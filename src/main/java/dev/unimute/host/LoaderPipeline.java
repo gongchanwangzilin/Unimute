@@ -134,6 +134,9 @@ public final class LoaderPipeline {
     /** 能力缺口造成的欠账（{@code UNMAPPED_DECLARATIONS} 一族）：默认继续加载，进启动摘要逐条写。 */
     private final List<String> unmappedDebts = new ArrayList<>();
 
+    /** 同一批欠账的结构化形态：{@link #unmappedDebts()} 的那一行由它生成，两者不会各说一套。 */
+    private final List<ConversionGap> conversionGaps = new ArrayList<>();
+
     /** 归不到具体模组的能力缺口：留着给入口打印，不因此拒绝整组。 */
     private final List<LoadRefusal> misplacedGaps = new ArrayList<>();
 
@@ -171,6 +174,48 @@ public final class LoaderPipeline {
     /** 本次转换带的所有能力缺口行：启动摘要「我们放弃了什么」那一节逐条打印。 */
     public List<String> unmappedDebts() {
         return List.copyOf(unmappedDebts);
+    }
+
+    /**
+     * 一条**转换期**缺口的结构化形态。
+     *
+     * <p>为什么要有它：这些缺口此前只以一句话存在（{@link #unmappedDebts()} 的字符串），于是
+     * {@code unimute-report.json}、Mods 屏、启动摘要三处只能各自再解析那句话——同一事实三个解析器，
+     * 分叉只是时间问题。字符串仍然保留，但它由本记录生成，不再是独立的一份。
+     *
+     * <p>字段一个都不能少：缺了 {@code artifact} 就分不清是哪件制品，缺了 {@code declaration} 开发者无从复核，
+     * 缺了 {@code reason} 只剩「我们没做到」而没有「为什么」。
+     *
+     * @param artifact    制品文件名（外层的那个；内层载荷沿用外层制品名）
+     * @param modId       声明方模组 id
+     * @param code        缺口码（{@code UNMAPPED_DECLARATIONS} 一族）
+     * @param declaration 未承载的声明原文
+     * @param reason      我们为什么没承载
+     */
+    public record ConversionGap(
+            String artifact, String modId, String code, String declaration, String reason) {
+
+        public ConversionGap {
+            artifact = artifact == null ? "" : artifact;
+            modId = modId == null ? "" : modId;
+            code = code == null ? "" : code;
+            declaration = declaration == null ? "" : declaration;
+            reason = reason == null ? "" : reason;
+        }
+
+        /** 给人看的一行（启动摘要与 Mods 屏都印它，措辞与结构化字段同源）。 */
+        public String line() {
+            return "模组 " + modId + " 的声明 " + declaration + " 没有承载（" + code + "）：" + reason;
+        }
+    }
+
+    /**
+     * 本次转换期缺口的**结构化**清单（单通道单读者：装配层与报表层取这一份，不解析字符串）。
+     *
+     * <p>与 {@link #unmappedDebts()} 同源同序：那批字符串就是这批记录逐条 {@link ConversionGap#line()} 出来的。
+     */
+    public List<ConversionGap> conversionGaps() {
+        return List.copyOf(conversionGaps);
     }
 
     /**
@@ -1118,8 +1163,14 @@ public final class LoaderPipeline {
     private List<String> debtLinesOf(UmIr.Mod mod, List<String> sink) {
         List<String> lines = new ArrayList<>();
         for (UmIr.UnmappedDeclaration declaration : mod.unmappedDeclarations()) {
-            String line = "模组 " + mod.mod().id() + " 的声明 " + declaration.declaration()
-                    + " 没有承载（" + UNMAPPED_DECLARATIONS + "）：" + declaration.reason();
+            ConversionGap gap = new ConversionGap(
+                    mod.artifact().fileName(),
+                    mod.mod().id(),
+                    UNMAPPED_DECLARATIONS,
+                    declaration.declaration(),
+                    declaration.reason());
+            conversionGaps.add(gap);
+            String line = gap.line();
             lines.add(line);
             sink.add(line);
         }

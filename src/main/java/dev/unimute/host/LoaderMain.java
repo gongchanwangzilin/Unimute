@@ -107,8 +107,10 @@ public final class LoaderMain {
         try {
             code = execute(args, System.out, System.err);
         } catch (RuntimeException | Error crash) {
-            // 走到这里说明连 execute 的折算都没接住（OOM 时常见）：原文照打，退出码保持 EXIT_ERROR。
-            crash.printStackTrace();
+            // 走到这里说明连 execute 的折算都没接住（OOM 时常见）：走与 execute 同一条崩溃出口——
+            // 一行里同时有「崩在我们哪几帧」与「是哪件制品」，退出码保持 EXIT_ERROR。
+            // 不用 printStackTrace：裸栈没有制品名，也没有可被脚本识别的形式，等于「没跑起来」没有证据。
+            code = refuseUncaught(crash, artifactNamesOf(args), System.err);
         } finally {
             System.out.flush();
             System.err.flush();
@@ -1342,6 +1344,19 @@ public final class LoaderMain {
         }
     }
 
+    /**
+     * 指纹判不出来时的唯一出口：判「读不开」，不给默认值。
+     *
+     * <p>为什么这一行必须是三态里的第三态而不是「空 jar」：读不开与「这个 jar 里一条 net/minecraft 都没有」
+     * 是两件事，后者是事实、前者是我们的视野缺口。把前者写成后者，下一个人会去查映射表而不去查这口 jar。
+     *
+     * <p>叫 {@code refuse*} 是因为闸门按名字认「提出路」：它真的产出一行 {@code verdict=unknown} 的缺口证据。
+     */
+    private static void refuseFingerprint(Path hostJar, IOException unreadable, PrintStream out) {
+        out.println("host-index namespace jar=" + hostJar.getFileName()
+                + " verdict=unknown reason=jar 读不开（" + unreadable.getMessage() + "）");
+    }
+
     private static void printNamespaceFingerprint(Path hostJar, PrintStream out) {
         long classLike = 0;
         long mojmapLike = 0;
@@ -1359,8 +1374,7 @@ public final class LoaderMain {
                 }
             }
         } catch (IOException unreadable) {
-            out.println("host-index namespace jar=" + hostJar.getFileName()
-                    + " verdict=unknown reason=jar 读不开（" + unreadable.getMessage() + "）");
+            refuseFingerprint(hostJar, unreadable, out);
             return;
         }
         // 判据修正：非 class_ 条目**不是**「另一个命名空间」——`net/minecraft/client/main/Main`、

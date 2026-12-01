@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.211",
+  "frozenVersion" : "1.2.212",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-005 新增 1 项、变更 1 项、移除 0 项：src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java 新增垫片面成员表判据（键为名字+描述符），src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java 同步改用同一套键，两处一起进冻结清单",
-    "added" : [ "src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java" ],
-    "changed" : [ "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java（f7a7eb2fba741cde29ed30c67272720ddf75b2e5dc41075188982869bd120a34 → 870787cb888a27e3af63df52a51c00b5f9fa7389f886cbc34a30bd4e2e688c5b）" ],
+    "reason" : "CLS-005 新增 0 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记宿主级缺口码 CAPABILITY_DATA_NOT_PERSISTED 与 scope 两向用例，码表条目的归属级分量随之进本文件",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（a4c6cad3d372a98e30169f4c7e534f9ad67f1455821982ef8f2ab477f603a2b2 → 652ec45a4e31b20c3311aa339b7f021c5c1d11735c81798deaf18e0f3bffa543）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -968,6 +968,11 @@
     "added" : [ "src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java" ],
     "changed" : [ "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java（f7a7eb2fba741cde29ed30c67272720ddf75b2e5dc41075188982869bd120a34 → 870787cb888a27e3af63df52a51c00b5f9fa7389f886cbc34a30bd4e2e688c5b）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-005 新增 0 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记宿主级缺口码 CAPABILITY_DATA_NOT_PERSISTED 与 scope 两向用例，码表条目的归属级分量随之进本文件",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（a4c6cad3d372a98e30169f4c7e534f9ad67f1455821982ef8f2ab477f603a2b2 → 652ec45a4e31b20c3311aa339b7f021c5c1d11735c81798deaf18e0f3bffa543）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1102,7 +1107,7 @@
     "src/test/java/dev/unimute/depend/VersionRangePredicateSyntaxTest.java" : [ "brokenSyntaxIsReportedAsUnparseableNotAsMismatch", "emptyPrereleaseMarkerKeepsTheBoundExclusive", "endpointKeepsPrereleaseRank", "newMinorLineDoesNotAcceptOurTarget", "openLowerBoundMavenRangeMatchesAnythingAbove", "prereleaseEndpointComparesByRank", "wildcardsAreEvaluable" ],
     "src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java" : [ "coreSegmentsAreNeverTruncated", "segmentedPrereleaseEndpointIsEvaluable" ],
     "src/test/java/dev/unimute/failure/AttributionTableTest.java" : [ "duplicateRegistrationSplitsByWhetherTheSourceIsTheSameArtifact", "everyRegisteredGapCodeHasAnAnswer", "malformedSelectorIsTheModsFaultEvenThoughItStaysInTheEnum", "memberUnresolvedDependsOnCoverageAndNothingElse", "tableKeysAreAllBackedByDeclaredCodes", "unknownCodeThrowsInsteadOfDefaulting" ],
-    "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" : [ "enumAndRegisteredStringsAgree", "everyCodeComesFromADeclaredGapFamily", "registeredSetMatchesDeclaredCodesExactly", "unknownCodesAreNotTreatedAsCapabilityGaps" ],
+    "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" : [ "enumAndRegisteredStringsAgree", "everyCodeComesFromADeclaredGapFamily", "registeredSetMatchesDeclaredCodesExactly", "scopeIsHostOnlyForTheHostLevelFamily", "unknownCodesAreNotTreatedAsCapabilityGaps" ],
     "src/test/java/dev/unimute/failure/CapabilityGapTest.java" : [ "blankFieldsAreRefused", "countsAreGroupedByCodeWithoutDroppingEntries", "registeredCodeIsAcceptedAndCarriesItsEvidence", "unregisteredCodeIsRefusedAtConstruction", "vagueReasonsAreRefused" ],
     "src/test/java/dev/unimute/failure/EventCodesTest.java" : [ "eventCodesAreNotCapabilityGaps", "eventCodesAreNotRefusalCodes", "eventCodesAreStableAndListedOnce" ],
     "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java" : [ "conflictClaimWithoutWitnessDegradesToLoaderDefect", "kindIsBoundToOneEvidenceForm", "loaderDefectWhenInjectionTargetIsMissing", "modConflictWhenTwoIndividuallyValidModsClaimSameExclusiveSlot", "modDefectWhenSingleArtifactViolatesPlatformSpec", "refusalRejectsBlankReasonAndUnknownClause", "singleModConflictSetIsNotAConflict", "unprovenAttributionDefaultsToLoaderDefect" ],
@@ -1878,7 +1883,7 @@
     "sha256" : "2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "a4c6cad3d372a98e30169f4c7e534f9ad67f1455821982ef8f2ab477f603a2b2"
+    "sha256" : "652ec45a4e31b20c3311aa339b7f021c5c1d11735c81798deaf18e0f3bffa543"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"

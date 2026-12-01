@@ -1868,5 +1868,15 @@
     "parentCommit" : "4bc766b335daa6a433a3cb23d639b4e7c8dffec3",
     "changed" : [ "src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java", "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java" ],
     "reason" : "CLS-005 新增 1 项、变更 1 项、移除 0 项：src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java 新增垫片面成员表判据（键为名字+描述符），src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java 同步改用同一套键，两处一起进冻结清单"
+  }, {
+    "seq" : 186,
+    "version" : "1.2.212",
+    "manifestSha256" : "82839dc43e08be0b87e0c0a5df789b0e143ed0fae9028350bfcf375323aa9247",
+    "anchorSha256" : "3a4661366cc759f9dc4c5e8e9c3a1e94ca00a59ef86f7cc873bd5d00102204f3",
+    "previousEntrySha256" : "9aff2f6d4e1577fc0e0af67df934a441c557b340ebe8de3eddabc6fa761a1afa",
+    "commit" : "f3cf9a628e8d9730ee8181a437ed3ef035951bc3",
+    "parentCommit" : "8b9e8d52e6b91259699e8114135d98b453c9a840",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-005 新增 0 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记宿主级缺口码 CAPABILITY_DATA_NOT_PERSISTED 与 scope 两向用例，码表条目的归属级分量随之进本文件"
   } ]
 }

@@ -990,7 +990,7 @@ public final class LoaderMain {
             Path versionJson,
             boolean strict,
             dev.unimute.host.LoadClassSet classes,
-            JarInjectionTargetRegistry index,
+            JarInjectionTargetRegistry hostIndex,
             PrintStream out)
             throws IOException {
         Map<String, Path> jarsByFileName = new LinkedHashMap<>();
@@ -1073,7 +1073,7 @@ public final class LoaderMain {
         // 类型层级端口接的是本次加载真正在用的那份索引（{@code index()} 而不是另建一份）：
         // {@code @Coerce} 的宽返回靠它判「真能赋值 / 确知不能 / 查不到」，三态一一对应、不许折。
         InjectionWiring.Applied injection = InjectionWiring.apply(
-                mods, jarsByFileName, classTable, HostTypeAssignability.of(index));
+                mods, jarsByFileName, classTable, HostTypeAssignability.of(hostIndex));
         out.println(injection.summary());
         for (String line : injection.ledgerLines()) {
             out.println(line);

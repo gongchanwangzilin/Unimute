@@ -447,6 +447,11 @@ public final class LoaderMain {
                 + (hostProjection == null ? " source=absent（没有 --mojmap：目标类名不做命名空间归位）"
                         : " source=host-index"));
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
+        // 依赖求值的视野：每条依赖落在哪一档、素材覆盖到第几档。判决行只说「谁缺依赖」，
+        // 这一行说「我们是带着第几档的视野说这句话的」——两者缺一个，读者分不出误杀与真缺口。
+        for (String note : pipeline.dependencyNotes()) {
+            out.println("dependencies " + note);
+        }
         // 逐件判决先行：组模式下每件制品都要有一行，被拒的那件只记它自己。
         // 此前聚合处遇到第一件拒绝就整批结束，45 件语料那次只有 1 件有判决行、44 件连转换都没做——
         // 没有逐件判决就没有通过率。

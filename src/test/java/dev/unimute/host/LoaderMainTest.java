@@ -169,7 +169,10 @@ class LoaderMainTest {
         assertEquals(LoaderMain.EXIT_REFUSED, captured.exitCode());
         // 旧断言编码的是「非 zip = 零条目 = 缺元数据」；现在的证据形态是制品根本读不出条目，
         // 因此结论从「缺元数据」改为「制品不可读」，归因仍是模组制品侧。
-        assertTrue(captured.out().contains("ARTIFACT_UNREADABLE"), captured.out());
+        // 断言的对象不变：拒绝行里必须出现**那个码**（L2 把 ARTIFACT_UNREADABLE 收成
+        // Refusals.MOD_ARCHIVE_UNREADABLE 的别名后，值跟着变）。不许改成「只要拒绝就行」——那样这条用例
+        // 就再也不验码了。
+        assertTrue(captured.out().contains(dev.unimute.failure.Refusals.MOD_ARCHIVE_UNREADABLE), captured.out());
         assertTrue(captured.out().contains("total=1"), captured.out());
     }
 

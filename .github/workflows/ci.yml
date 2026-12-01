@@ -25,6 +25,16 @@ on:
         description: 'freeze：为什么必须重算（数量 + 真实路径 + 受影响条款）'
         required: false
         default: ''
+      # 只在需要给某个分支头要一次**整树全量**时用：full = true 才让 build 跑。
+      # 为什么需要它：`build` 原本在 dispatch 上一律 skip，于是「success 的 run 可能是空跑」；
+      # 而当 GitHub 不给某个分支创建 pull_request 运行（2026-12-01 本仓实测发生过），
+      # 分支头就一次全量都跑不了，判「这个 sha 加没加新红」时只能写「未核」。
+      # 这条入口不制造假绿：它跑的是真的 build（staticCheck + 全量 test），run 的 event 写着
+      # workflow_dispatch 且这次 dispatch 显式要求了 full，谁看都知道它是怎么来的。
+      full:
+        description: '整树全量：true = 让 build 在 dispatch 上也跑（staticCheck + 全部测试）'
+        required: false
+        default: ''
       # 只给 xver 用：跨版本相容性判定在**真实制品**上跑一遍（不是夹具）。
       # 两个带 sha256 的固定 URL 写在这个 job 里：钉住的就是这两件，换了就是换了证据。
       xver:
@@ -34,7 +44,7 @@ on:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'workflow_dispatch' || inputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

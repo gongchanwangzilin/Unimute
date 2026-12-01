@@ -708,6 +708,21 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         }
     }
 
+    /**
+     * 表要把某个原版类的超类换成别的类时，那一侧必须真的取得到。
+     *
+     * <p>写死一个取不到的超类不会在定义期报错（JVM 延迟解析），要到第一次 {@code new} 才炸，
+     * 而那时栈在构造器上——读的人看不出这是「我们换错了父类」。所以在这里问一句。
+     */
+    private boolean resolvableSuper(String internal) {
+        try {
+            Class.forName(internal.replace('/', '.'), false, this);
+            return true;
+        } catch (ClassNotFoundException absent) {
+            return false;
+        }
+    }
+
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
         String internal = name.replace('.', '/');
@@ -740,7 +755,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             bytes = StaticMemberPatch.apply(internal, bytes);
             // Forge 的 interface injection：{@code implements IForge*} 必须在 defineClass 之前长上去——
             // 模组字节里是 INVOKEINTERFACE 打到接口上，类不实现那个接口就是链接期失败。
-            bytes = InterfaceInjection.apply(internal, bytes);
+            bytes = InterfaceInjection.apply(internal, bytes, this::resolvableSuper);
             // 写回校验：变换字节与重映射字节都是我们自己写出来的，坏了必须在这里带码拒绝，
             // 而不是等 JVM 在链接期抛一个指不回「谁写坏了」的 VerifyError。
             if (transformed.containsKey(internal) || (game != null && game.covers(internal))) {

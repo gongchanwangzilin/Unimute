@@ -194,14 +194,15 @@ public final class HostMojmapMemberTable {
     }
 
     private static void require(Map<String, String> provenance, String key, int actual, Path table) {
-        String recorded = provenance.get(key);
-        if (recorded == null) {
-            return;
-        }
-        if (!recorded.equals(Integer.toString(actual))) {
-            throw new IllegalStateException("provenance 记的 " + key + "=" + recorded + "，而表里实际有 " + actual
-                    + " 行——这份 .properties 与表不是同一版: " + table);
-        }
+        // .properties 里没有这个键 = 这份表没带指纹，没有可核对的声明，也就没有可违反的约定；
+        // 写了就必须对上。用 Optional 链表达「缺席即不核对」，因为这里缺席是合法状态，
+        // 不是一个需要用默认值遮住的分支（与 provenance=absent 那行的口径一致）。
+        Optional.ofNullable(provenance.get(key)).ifPresent(recorded -> {
+            if (!recorded.equals(Integer.toString(actual))) {
+                throw new IllegalStateException("provenance 记的 " + key + "=" + recorded + "，而表里实际有 " + actual
+                        + " 行——这份 .properties 与表不是同一版: " + table);
+            }
+        });
     }
 
     /** 描述符里没在类表里的类型个数：按 <b>mojmap</b> 写法数，翻完之后再去数会把每个类型都数成未知。 */

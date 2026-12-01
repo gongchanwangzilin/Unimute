@@ -811,11 +811,13 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         String internal = missing.replace('.', '/');
         System.out.println("class-absent name=" + internal + " requester=" + requesterOf()
                 + " via=" + name.replace('.', '/'));
-        ClassNotFoundException coded = new ClassNotFoundException(CLASS_ABSENT + ": " + missing
+        // cause 必须由构造器一并给出：{@code ClassNotFoundException(String)} 内部走的是
+        // {@code super(s, null)}，cause 已经被「初始化成 null」，之后再 {@code initCause} 会抛
+        // {@code IllegalStateException: Can't overwrite cause}——于是「缺超类」这条路离开加载器的不是
+        // 带码的 CNFE，而是一句与缺类无关的 ISE，读的人无从知道缺的是哪一环。
+        return new ClassNotFoundException(CLASS_ABSENT + ": " + missing
                 + " 解析 " + name + " 的过程中缺这一环，取不到字节；请求方 " + requesterOf()
-                + "；逐条查过：" + absenceReport(internal));
-        coded.initCause(absent);
-        return coded;
+                + "；逐条查过：" + absenceReport(internal), absent);
     }
 
     /**
@@ -935,6 +937,10 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         return java.lang.StackWalker.getInstance(java.lang.StackWalker.Option.RETAIN_CLASS_REFERENCE)
                 .walk(frames -> frames
                 .filter(frame -> !frame.getClassName().startsWith("dev.unimute.host.HostClassLoader"))
+                // 跳过类加载的「管道帧」：它们不是请求方，只是把 loadClass 一层层转发下来的 JDK 自己的代码。
+                // 不跳的话，findClass 那条路上的第一帧永远是 {@code java.lang.ClassLoader}，
+                // 于是「请求方」这一栏永远是同一句没有信息量的答案——而这一栏的用途恰恰是点名是谁在要它。
+                .filter(frame -> !isClassLoadingPlumbing(frame.getClassName()))
                 .findFirst()
                 .map(frame -> {
                     String cls = frame.getClassName();
@@ -944,6 +950,15 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                             + (definedBy == null ? "<bootstrap>" : definedBy.getClass().getSimpleName());
                 })
                 .orElse("<unknown>"));
+    }
+
+    /** 类加载自身的管道帧：{@code ClassLoader.loadClass/findClass}、{@code Class} 的反射入口、JDK 内部转发。 */
+    private static boolean isClassLoadingPlumbing(String className) {
+        return className.equals("java.lang.ClassLoader")
+                || className.startsWith("java.lang.ClassLoader$")
+                || className.equals("java.lang.Class")
+                || className.startsWith("jdk.internal.loader.")
+                || className.startsWith("jdk.internal.reflect.");
     }
 
     private static void probe(StringBuilder text, String source, boolean present) {

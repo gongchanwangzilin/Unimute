@@ -166,6 +166,37 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         }
     }
 
+    /**
+     * 版本清单那一格的两种事实：<b>声明了几条</b>、<b>我们实际解析出几件</b>。
+     *
+     * <p>为什么要两个数：{@code libs} 那一栏是归因行的依据，而「我们塞进索引的 jar 数」与「版本 json 声明的
+     * 库数」今天碰巧相等。哪一件解析失败就偏——那时只印一个数，读者会以为「声明 8 条、索引 8 条」，
+     * 实际是「声明 8 条、拿到 7 条」。两个数分开印，缺口自己会说话。
+     *
+     * <p>「拿到了清单，但清单是空的」是这一档里合法的取值（{@code declared=0, resolved=0}）：
+     * 版本 json 说这一版没有库，那正是正面证据。与「根本没拿到清单」（{@code Optional<LibraryInventory>}
+     * 为 empty）是相反的两句话，不许用 0 冒充后者。
+     *
+     * <p>{@code resolved} 记的是<b>清单里这一条解析成了文件</b>的件数，不是去重之后真正进索引的件数：
+     * 「这一条没取到」（我们少了一件）与「这一条与别人重复」（不是缺口）是两件事，混成一格就都看不出来。
+     * 去重的结果由索引自己的 {@code shadowed} 台账另说。
+     */
+    public record LibraryInventory(int declared, int resolved) {
+
+        public LibraryInventory {
+            if (declared < 0) {
+                throw new IllegalArgumentException("清单声明条数不得为负: " + declared);
+            }
+            if (resolved < 0) {
+                throw new IllegalArgumentException("清单解析成功条数不得为负: " + resolved);
+            }
+            if (resolved > declared) {
+                throw new IllegalArgumentException(
+                        "解析成功 " + resolved + " 件多于声明 " + declared + " 条：这两个数不是同一份清单的事实");
+            }
+        }
+    }
+
     private final HostClassIndex index;
     /**
      * 本批加载的**制品**（模组 jar）的类索引：空表示调用方没给，与「这批里没有这个类」是两件事。
@@ -178,8 +209,13 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     private final Optional<HostMemberProjection> projection;
     private final Optional<HostSrgMappings> srgNames;
     private final AccessWidenerView accessWideners;
-    /** 并入索引的库 jar 数；空表示**我们没取到**，与「取到了、是 0」是两件事。 */
-    private final OptionalInt knownLibraryJarCount;
+    /**
+     * 版本清单那一格；空表示**我们没拿到清单**（条数是未知），与「拿到了、里面是 0 条」是两件事。
+     *
+     * <p>存整条 {@link LibraryInventory}（声明数 + 解析数）而不是只存一个数：`libs` 印的是解析数，
+     * 而「声明几条」是它旁边那句话的依据。两件事分开存，才印得出「声明 8 条 / 解析 7 条」。
+     */
+    private final Optional<LibraryInventory> libraryInventory;
     private final ClassCoverage coverage;
     private final IndexProvenance indexProvenance;
     /**
@@ -266,7 +302,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 projection,
                 srgNames,
                 accessWideners,
-                OptionalInt.empty(),
+                Optional.empty(),
                 ClassCoverage.UNKNOWN,
                 new IndexProvenance(BuildSource.CALLER_INDEX, ProvenanceState.ABSENT));
     }
@@ -277,7 +313,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             HostMemberProjection projection,
             HostSrgMappings srgNames,
             AccessWidenerView accessWideners,
-            OptionalInt libraryJarCount,
+            Optional<LibraryInventory> libraryInventory,
             ClassCoverage coverage,
             IndexProvenance indexProvenance) {
         this.index = Objects.requireNonNull(index, "宿主索引不得为空");
@@ -285,19 +321,20 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         this.projection = Optional.ofNullable(projection);
         this.srgNames = Optional.ofNullable(srgNames);
         this.accessWideners = Objects.requireNonNull(accessWideners, "访问放宽视图不得为空");
-        this.knownLibraryJarCount = Objects.requireNonNull(libraryJarCount, "库 jar 数量不得为空");
+        this.libraryInventory = Objects.requireNonNull(libraryInventory, "库清单不得为空（没拿到就给 Optional.empty）");
         this.coverage = Objects.requireNonNull(coverage, "覆盖度不得为空");
         this.indexProvenance = Objects.requireNonNull(indexProvenance, "建源自述不得为空");
         this.memberView = LoadedHostClasses.indexOnly(this.index, this.projection);
-        if (libraryJarCount.isPresent() && libraryJarCount.getAsInt() < 0) {
-            throw new IllegalArgumentException("库 jar 数量不得为负: " + libraryJarCount.getAsInt());
+        if (coverage == ClassCoverage.COMPLETE && libraryInventory.isEmpty()) {
+            // 闸判的是「清单解析过了」，不是「数大于零」：「版本 json 说这一版没有库」是正面证据，
+            // 而「我们没拿到清单」不是。压成 `> 0` 之后，零库版本会在建索引时抛异常——
+            // 一次正常启动落进 EXIT=3 那一档，外部看起来是我们崩了。
+            throw new IllegalArgumentException(
+                    "COMPLETE 必须有正面证据：库清单解析过了（零条也算），否则「本版本没有这个类」这句话没有依据");
         }
         if (coverage == ClassCoverage.COMPLETE
-                && !(libraryJarCount.isPresent() && libraryJarCount.getAsInt() > 0)) {
-            throw new IllegalArgumentException(
-                    "COMPLETE 必须有正面证据：建源里至少有一个库 jar；否则「本版本没有这个类」这句话没有依据");
-        }
-        if (coverage == ClassCoverage.COMPLETE && indexProvenance.source() != BuildSource.CLIENT_JAR_WITH_LIBRARIES) {
+                && indexProvenance.source() != BuildSource.CLIENT_JAR_WITH_LIBRARIES
+                && indexProvenance.source() != BuildSource.CLIENT_JAR) {
             throw new IllegalArgumentException(
                     "COMPLETE 只允许来自「客户端 jar + 已解析库清单」这一种建源，实际是 "
                             + indexProvenance.source() + "：别的建源证明不了库全在索引里");
@@ -307,12 +344,14 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     /**
      * 覆盖度：三档的产出条件都可指着说清。
      *
-     * <p>{@link ClassCoverage#COMPLETE} 只由 {@link #fromClientJarWithLibraries} 产出——客户端 jar 已索引、
-     * 库清单已读、清单里每一个 jar 都成功打开并进了索引（缺文件或空清单直接抛）。
+     * <p>{@link ClassCoverage#COMPLETE} 只由两个入口产出：{@link #fromClientJarWithLibraries}（读一份库清单文件）
+     * 与 {@link #fromClientSources}(…, {@link LibraryInventory})（调用方把「声明几条 / 解析几条」一起交进来）。
+     * 两个入口的共同前提都是<b>清单解析过了</b>——客户端 jar 已索引、清单里每一个 jar 都成功打开并进了索引
+     * （缺文件直接抛）。清单解析过但一条库都没有，仍然算完整：那是版本清单自己说的事实。
      * <p><b>三档分界按「缺的东西能不能点名」划</b>：
      * <ul>
-     *   <li>{@code COMPLETE}：宿主索引完整 + 制品表问过 + 建源有指纹；</li>
-     *   <li>{@code INCOMPLETE}：缺的东西<b>能点名</b>——只有客户端 jar 没库清单、没接制品表、建源没有指纹；</li>
+     *   <li>{@code COMPLETE}：宿主索引完整 + 库清单解析过（含零条）+ 制品表问过 + 建源有指纹；</li>
+     *   <li>{@code INCOMPLETE}：缺的东西<b>能点名</b>——只有客户端 jar、没拿到库清单、没接制品表；</li>
      *   <li>{@code UNKNOWN}：连缺什么都说不出（调用方自建索引、类目录、直接 new）。</li>
      * </ul>
      *
@@ -352,7 +391,17 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      */
     @Override
     public OptionalInt libraryJarCount() {
-        return knownLibraryJarCount;
+        return libraryInventory.map(inventory -> OptionalInt.of(inventory.resolved())).orElseGet(OptionalInt::empty);
+    }
+
+    /**
+     * 版本清单那一格的原样事实：<b>声明几条、解析成功几条</b>；空表示我们没拿到清单。
+     *
+     * <p>{@link #libraryJarCount()} 只印解析数，而「声明几条」是它旁边那句话的依据。两者分开印，
+     * 「声明 8 条 / 解析 7 条」这种缺口自己会说话；合成一个数就只能靠猜。
+     */
+    public Optional<LibraryInventory> libraryInventory() {
+        return libraryInventory;
     }
 
     /**
@@ -411,7 +460,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 projection.orElse(null),
                 srgNames.orElse(null),
                 accessWideners,
-                knownLibraryJarCount,
+                libraryInventory,
                 coverage,
                 indexProvenance);
     }
@@ -443,7 +492,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         };
         return new dev.unimute.failure.ViewEvidence(
                 completeness,
-                knownLibraryJarCount.isPresent() ? knownLibraryJarCount.getAsInt() : -1,
+                libraryInventory.map(LibraryInventory::resolved).orElse(-1),
                 indexSource().kind());
     }
 
@@ -595,7 +644,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 null,
                 null,
                 AccessWidenerView.empty(),
-                OptionalInt.of(0),
+                Optional.empty(),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.HOST_JAR, provenanceStateOf(jarPath)));
         registry.aliasAudit = aliased.audit();
@@ -688,7 +737,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 null,
                 null,
                 AccessWidenerView.empty(),
-                OptionalInt.of(0),
+                Optional.empty(),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.CLIENT_JAR, ProvenanceState.ABSENT));
     }
@@ -710,9 +759,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 null,
                 AccessWidenerView.empty(),
                 // 这条入口的参数表里没有「库清单」这一类东西，它从不在能知道库数量的位置上：
-                // 报 0 是在说一件我们没被告知的事。空 OptionalInt 才是诚实的答复，与
-                // 「类不存在 / 我们看不见它」是同一组区分（0 只属于「拿到了一张不含库的清单」那一路）。
-                OptionalInt.empty(),
+                // 报 0 是在说一件我们没被告知的事。空才是诚实的答复，与「类不存在 / 我们看不见它」
+                // 是同一组区分（0 只属于「拿到了一张不含库的清单」那一路）。
+                Optional.empty(),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.CLIENT_JAR, ProvenanceState.ABSENT));
     }
@@ -742,7 +791,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 projection,
                 HostSrgMappings.fromTsrg(srgMappings),
                 AccessWidenerView.empty(),
-                OptionalInt.of(libraries.size()),
+                // 这条入口收到的**就是清单本身**：声明数与解析数同源（同一次读入），所以两栏相等。
+                Optional.of(new LibraryInventory(libraries.size(), libraries.size())),
                 ClassCoverage.COMPLETE,
                 new IndexProvenance(
                         BuildSource.CLIENT_JAR_WITH_LIBRARIES,
@@ -751,16 +801,14 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
-     * 生产入口（装配层用它建「客户端 jar + 版本 json 声明的全部库」这份索引）：
-     * 这一档才允许声称 {@link ClassCoverage#COMPLETE}。
+     * 生产入口（装配层用它建「客户端 jar + 版本 json 声明的全部库」这份索引）。
      *
-     * <p>凭什么声称完整：源清单是调用方<b>实际读过</b>的那些文件，provenance 走 PRESENT 并把源的摘要记进去——
-     * 「我们看过这些文件」与「本版本确实没有这个类」是同一句话的两半，缺了后半句就只是「我们没看到」。
+     * <p><b>这一档答不了「完不完整」</b>：它只收到一堆源，收不到「版本清单声明了几条库」这个事实。
+     * 于是 coverage 只能是 {@link ClassCoverage#INCOMPLETE}、库条数是未知（{@code libs=?}）——
+     * 「我们塞进来几个 jar」不等于「本版本声明了几条库」，拿它俩互相顶替，报表上就分不出
+     * 「这一版没有库」与「我们没拿到清单」。要声称完整，用带 {@link LibraryInventory} 的那个重载。
      *
-     * <p>为什么不让调用方自己拼：coverage 是个断言，不是个字段。谁建索引谁就该同时说出它完不完整；
-     * 分成两步（先建索引、再补一个 coverage）时，第二步忘了就是「完整」被静默声称，而这种错在报表上看不出来。
-     *
-     * @param sources    索引源：第一个必须是客户端 jar（或它的索引 jar），其余是同一份版本 json 声明的库
+     * @param sources    索引源：第一个必须是客户端 jar（或它的索引 jar），其余是同一份版本 json 声明里解析出的库
      * @param naming     索引换到哪个命名空间
      * @param projection 成员投影；给 {@code null} 表示这条路不做成员级命名空间换算
      */
@@ -769,28 +817,78 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             HostNameMappings naming,
             HostMemberProjection projection)
             throws IOException {
+        return fromClientSources(sources, naming, projection, null);
+    }
+
+    /**
+     * 生产入口（装配层用它建「客户端 jar + 版本 json 声明的全部库」这份索引）：
+     * <b>清单解析过了</b>才允许声称 {@link ClassCoverage#COMPLETE}。
+     *
+     * <p>凭什么声称完整：调用方把「版本清单声明几条、我们解析出几件」一起交进来，provenance 走 PRESENT
+     * 并把源的摘要记进去——「我们看过这些文件」与「本版本确实没有这个类」是同一句话的两半。
+     * <b>零条也是完整</b>：版本 json 说这一版没有库，那正是正面证据；「我们没拿到清单」（{@code null}）
+     * 与此相反，只能记 INCOMPLETE，且库条数是未知而不是 0。
+     *
+     * <p>为什么不让调用方自己拼：coverage 是个断言，不是个字段。谁建索引谁就该同时说出它完不完整；
+     * 分成两步（先建索引、再补一个 coverage）时，第二步忘了就是「完整」被静默声称，而这种错在报表上看不出来。
+     *
+     * <p><b>coverage 由这对数推，不由「有没有传清单」推</b>：{@code resolved == declared} 才 COMPLETE；
+     * {@code declared=8, resolved=7}（清单里有一件没取到）是真实可达的状态，那时声称完整就是替
+     * 「本版本没有这个类」伪造证据。两个数都照存，{@link #libraryInventory()} 因此仍印得出那条缺口。
+     *
+     * @param sources    索引源：第一个必须是客户端 jar（或它的索引 jar），其余是同一份版本 json 声明里解析出的库
+     * @param naming     索引换到哪个命名空间
+     * @param projection 成员投影；给 {@code null} 表示这条路不做成员级命名空间换算
+     * @param inventory  版本清单那一格：声明几条 + 解析成功几条；{@code null} 表示<b>没拿到清单</b>
+     */
+    public static JarInjectionTargetRegistry fromClientSources(
+            List<HostClassIndex.IndexSource> sources,
+            HostNameMappings naming,
+            HostMemberProjection projection,
+            LibraryInventory inventory)
+            throws IOException {
         Objects.requireNonNull(sources, "索引源不得为空");
         if (sources.isEmpty()) {
             throw new IllegalArgumentException("索引源不得为空");
         }
         HostClassIndex index = HostClassIndex.ofSources(sources).inNamespace(naming);
-        int libraryCount = sources.size() - 1;
-        // 覆盖度是从证据算出来的，不是从「走了这条工厂」推出来的：只有客户端 jar、没有库清单时，
-        // 索引里缺的类可能是「库里有而我们没并」，这时说 COMPLETE 就是把我们的视野缺口判成模组没有这个类。
-        // 空库列表因此是 INCOMPLETE（原因点名：没有并入库），不是异常——测量工具崩溃比不完整更糟。
-        ClassCoverage coverage = libraryCount > 0 ? ClassCoverage.COMPLETE : ClassCoverage.INCOMPLETE;
+        // 覆盖度从证据算，不从「走了这条工厂」推：只有客户端 jar、没有库清单时，索引里缺的类可能是
+        // 「库里有而我们没并」——那时说 COMPLETE 就是把我们的视野缺口判成模组没有这个类。
+        Optional<String> digest = Optional.of(sourceDigest(sources));
+        if (inventory == null) {
+            // 没拿到清单：源是我们真读过的（provenance 照实说 present），但「本版本还有没有别的库」
+            // 我们答不上来。这一档只翻 coverage 与库条数，不冒充「这一版没有库」。
+            return new JarInjectionTargetRegistry(
+                    index,
+                    Optional.empty(),
+                    projection,
+                    null,
+                    AccessWidenerView.empty(),
+                    Optional.empty(),
+                    ClassCoverage.INCOMPLETE,
+                    new IndexProvenance(
+                            sources.size() > 1 ? BuildSource.CLIENT_JAR_WITH_LIBRARIES : BuildSource.CLIENT_JAR,
+                            ProvenanceState.PRESENT,
+                            digest));
+        }
+        // coverage 由数据推，不由「有没有传 inventory」推：declared=8 / resolved=7 是真实可达的状态
+        // （清单里有一件没取到），那时声称 COMPLETE 就等于替「本版本没有这个类」伪造证据。
+        ClassCoverage claim =
+                inventory.resolved() == inventory.declared() ? ClassCoverage.COMPLETE : ClassCoverage.INCOMPLETE;
         return new JarInjectionTargetRegistry(
                 index,
                 Optional.empty(),
                 projection,
                 null,
                 AccessWidenerView.empty(),
-                OptionalInt.of(libraryCount),
-                coverage,
+                Optional.of(inventory),
+                claim,
                 new IndexProvenance(
-                        BuildSource.CLIENT_JAR_WITH_LIBRARIES,
+                        // 一条库都没有时，建源就是客户端 jar 本身：`source=client-jar+libraries` 会让人以为
+                        // 索引里有库条目，而它一条都没有。
+                        inventory.resolved() > 0 ? BuildSource.CLIENT_JAR_WITH_LIBRARIES : BuildSource.CLIENT_JAR,
                         ProvenanceState.PRESENT,
-                        Optional.of(sourceDigest(sources))));
+                        digest));
     }
 
     public static JarInjectionTargetRegistry fromClassesDirectory(Path classesRoot) throws IOException {
@@ -800,7 +898,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 null,
                 null,
                 AccessWidenerView.empty(),
-                OptionalInt.empty(),
+                Optional.empty(),
                 ClassCoverage.UNKNOWN,
                 new IndexProvenance(BuildSource.CLASSES_DIRECTORY, ProvenanceState.ABSENT));
     }

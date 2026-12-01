@@ -29,11 +29,16 @@ import net.minecraft.class_5321;
  * 标签数据来自这一次运行的原版注册表（实现类 {@code dev.unimute.host.shims.ForgeTagManager}）。
  *
  * <p><b>未实现、因此也不声明</b>：{@code getCodec}:55、{@code getHolder*}:63-73、
- * {@code getDelegate*}:80-85、{@code getSlaveMap}:95，以及四个回调接口 {@code AddCallback}:102、
- * {@code ClearCallback}:112、{@code CreateCallback}:121、{@code ValidateCallback}:130、{@code BakeCallback}:139、
- * {@code MissingFactory}:145。不声明意味着调用这些成员的模组在**链接期**拿到
+ * {@code getDelegate*}:80-85、{@code getSlaveMap}:95。不声明意味着调用这些成员的模组在**链接期**拿到
  * {@code NoSuchMethodError}，而不是拿到一个编出来的假值——假值会让模组继续跑到别的分支上去崩，
- * 崩溃点离真相更远。
+ * 崩溃点离真相更远。这些成员在具体类 {@link ForgeRegistry} 上有实现（声明并抛，或走 codec/Holder 委托表），
+ * 本接口按上游只保留接口里有的那几个。
+ *
+ * <p><b>六个回调嵌套接口</b>（{@code AddCallback}/{@code ClearCallback}/{@code CreateCallback}/
+ * {@code ValidateCallback}/{@code BakeCallback}/{@code MissingFactory}）由两棵树各自声明了一半：本接口保留它们的
+ * <b>类型</b>，让模组源码里 {@code IForgeRegistry.AddCallback} 这类写法能编译、能链接；它们的形参类型
+ * {@link IForgeRegistryInternal} 一并存在。**有类型不代表回调会被调用**——我们没有注册表引擎，
+ * {@code addCallback} 本身不声明，所以回调在链路上是显式失败，不是静默不触发。
  *
  * <p>本接口的实例由谁给出：{@code net.minecraftforge.registries.ForgeRegistries} 的静态字段，
  * 实现类是 {@code dev.unimute.host.shims.ForgeRegistryHandle}；取值一律来自这一次运行的原版注册表，
@@ -106,4 +111,45 @@ public interface IForgeRegistry<T> extends Iterable<T> {
 
     /** 本表的注册表名，上游返回 {@code ResourceLocation}（上游:30）。 */
     class_2960 getRegistryName();
+
+    // ---- 上游的回调嵌套接口（六个，签名与上游逐字一致）----
+    // 上游在 addCallback 时把它们挂到引擎上；我们没有引擎（见 RegistryManager 的类注释），
+    // 所以这里只提供**类型**，让模组源码里的 `IForgeRegistry.AddCallback` 这类写法能编译、能链接。
+    // 注意：光有类型不代表回调会被调用——addCallback 本身不声明，所以这一点在链路上是显式失败。
+
+    /** 值被加入表时触发（上游 {@code AddCallback}）。 */
+    @FunctionalInterface
+    interface AddCallback<V> {
+        void onAdd(IForgeRegistryInternal<V> owner, RegistryManager stage, int id, class_5321<V> key, V obj, V oldObj);
+    }
+
+    /** 表被清空时触发（上游 {@code ClearCallback}）。 */
+    @FunctionalInterface
+    interface ClearCallback<V> {
+        void onClear(IForgeRegistryInternal<V> owner, RegistryManager stage);
+    }
+
+    /** 表实例被创建时触发（上游 {@code CreateCallback}，用来填从属映射）。 */
+    @FunctionalInterface
+    interface CreateCallback<V> {
+        void onCreate(IForgeRegistryInternal<V> owner, RegistryManager stage);
+    }
+
+    /** 表内容校验时触发（上游 {@code ValidateCallback}）。 */
+    @FunctionalInterface
+    interface ValidateCallback<V> {
+        void onValidate(IForgeRegistryInternal<V> owner, RegistryManager stage, int id, class_2960 key, V obj);
+    }
+
+    /** 表处理完成时触发（上游 {@code BakeCallback}，用来算状态 id 表）。 */
+    @FunctionalInterface
+    interface BakeCallback<V> {
+        void onBake(IForgeRegistryInternal<V> owner, RegistryManager stage);
+    }
+
+    /** 缺项工厂（上游 {@code MissingFactory}）：{@code isNetwork} 表示这次缺项来自网络同步。 */
+    @FunctionalInterface
+    interface MissingFactory<V> {
+        V createMissing(class_2960 key, boolean isNetwork);
+    }
 }

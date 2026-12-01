@@ -51,6 +51,10 @@ import org.objectweb.asm.Opcodes;
  *       也不要求返回类型，于是 {@code unread} 空着、打出 {@code VERDICT COMPLETE}、退出码 0。
  *       现在按游标解析：字段描述符必须整串消费完，方法描述符必须 {@code (…)返回}，
  *       {@code V} 只许出现在返回位，{@code [} 后面必须有元素类型；任一条不成立就 {@link #refuse}。</li>
+ *   <li><b>常量池索引 0</b>。它能从 ASM 手里换回一个 {@code null} 类名或 {@code null} 描述符。
+ *       合法的 {@code null} 只有一处——类头上省略的父类（{@code java/lang/Object}），那一路由
+ *       {@code visit} 自己数 {@code class.no-super}；其余位置的 {@code null} 与空描述符一律 {@link #refuse}，
+ *       否则一件畸形制品会以「没有父类 / 没有引用可数」的样子混进合法数字。</li>
  *   <li><b>只有四个字节 {@code CAFEBABE} 的条目</b>。魔数检查放它过去，而 {@code ClassReader} 在
  *       <em>构造期</em>就因为越界抛 {@link ArrayIndexOutOfBoundsException}——不是
  *       {@link IllegalArgumentException}，旧写法只收后者，异常会穿出 {@code measure}，
@@ -263,11 +267,16 @@ public final class XrefCoverageMain {
             @Override
             public void visit(
                     int version, int access, String name, String signature, String superName, String[] interfaces) {
-                classRef(counts, name, mojmapToIntermediary, hostClasses);
-                classRef(counts, superName, mojmapToIntermediary, hostClasses);
+                classRef(counts, subject, name, mojmapToIntermediary, hostClasses);
+                if (superName == null) {
+                    // 只有 java/lang/Object 的类头省略父类。单列一格，才分得清「本来没有」与「我们漏读」。
+                    counts.classWithoutSuper++;
+                } else {
+                    classRef(counts, subject, superName, mojmapToIntermediary, hostClasses);
+                }
                 if (interfaces != null) {
                     for (String iface : interfaces) {
-                        classRef(counts, iface, mojmapToIntermediary, hostClasses);
+                        classRef(counts, subject, iface, mojmapToIntermediary, hostClasses);
                     }
                 }
             }
@@ -275,29 +284,29 @@ public final class XrefCoverageMain {
             @Override
             public FieldVisitor visitField(
                     int access, String name, String descriptor, String signature, Object value) {
-                descriptorRefs(counts, descriptor, mojmapToIntermediary, hostClasses);
+                descriptorRefs(counts, subject, descriptor, mojmapToIntermediary, hostClasses);
                 return null;
             }
 
             @Override
             public MethodVisitor visitMethod(
                     int access, String name, String descriptor, String signature, String[] exceptions) {
-                descriptorRefs(counts, descriptor, mojmapToIntermediary, hostClasses);
+                descriptorRefs(counts, subject, descriptor, mojmapToIntermediary, hostClasses);
                 if (exceptions != null) {
                     for (String exception : exceptions) {
-                        classRef(counts, exception, mojmapToIntermediary, hostClasses);
+                        classRef(counts, subject, exception, mojmapToIntermediary, hostClasses);
                     }
                 }
                 return new MethodVisitor(Opcodes.ASM9) {
                     @Override
                     public void visitTypeInsn(int opcode, String type) {
-                        classRef(counts, type, mojmapToIntermediary, hostClasses);
+                        classRef(counts, subject, type, mojmapToIntermediary, hostClasses);
                     }
 
                     @Override
                     public void visitFieldInsn(int opcode, String owner, String fieldName, String fieldDescriptor) {
-                        classRef(counts, owner, mojmapToIntermediary, hostClasses);
-                        descriptorRefs(counts, fieldDescriptor, mojmapToIntermediary, hostClasses);
+                        classRef(counts, subject, owner, mojmapToIntermediary, hostClasses);
+                        descriptorRefs(counts, subject, fieldDescriptor, mojmapToIntermediary, hostClasses);
                         memberRef(counts, owner, fieldName, fieldDescriptor, false,
                                 mojmapToIntermediary, srgToMojmap, hostClasses);
                     }
@@ -305,8 +314,8 @@ public final class XrefCoverageMain {
                     @Override
                     public void visitMethodInsn(
                             int opcode, String owner, String methodName, String methodDescriptor, boolean isInterface) {
-                        classRef(counts, owner, mojmapToIntermediary, hostClasses);
-                        descriptorRefs(counts, methodDescriptor, mojmapToIntermediary, hostClasses);
+                        classRef(counts, subject, owner, mojmapToIntermediary, hostClasses);
+                        descriptorRefs(counts, subject, methodDescriptor, mojmapToIntermediary, hostClasses);
                         memberRef(counts, owner, methodName, methodDescriptor, true,
                                 mojmapToIntermediary, srgToMojmap, hostClasses);
                     }
@@ -322,14 +331,19 @@ public final class XrefCoverageMain {
 
     /** 类引用：只数「另一套命名空间的原版类」——intermediary 名与模组自己的类不进分母。 */
     private static void classRef(
-            Counts counts, String internalName, Map<String, String> mojmapToIntermediary, Set<String> hostClasses) {
+            Counts counts,
+            String subject,
+            String internalName,
+            Map<String, String> mojmapToIntermediary,
+            Set<String> hostClasses) {
         if (internalName == null) {
-            // JVM 只在 java/lang/Object 自己的类头上省掉父类。单列一格，才分得清「本来没有」与「我们漏读」。
-            counts.classWithoutSuper++;
+            // 常量池索引 0 会让 ASM 回 null。合法的 null 只有一处：类头上省略的父类（java/lang/Object），
+            // 那一路由 visit 自己数 classWithoutSuper。其余位置的 null 是畸形，不许冒充「这个类没有父类」。
+            refuse(counts, subject, "null-class-name");
             return;
         }
         if (internalName.startsWith("[")) {
-            descriptorRefs(counts, internalName, mojmapToIntermediary, hostClasses);
+            descriptorRefs(counts, subject, internalName, mojmapToIntermediary, hostClasses);
             return;
         }
         if (internalName.startsWith(VANILLA_PACKAGE) && !internalName.contains(OBFUSCATED_CLASS)) {
@@ -353,11 +367,18 @@ public final class XrefCoverageMain {
     }
 
     private static void descriptorRefs(
-            Counts counts, String descriptor, Map<String, String> mojmapToIntermediary, Set<String> hostClasses) {
-        if (descriptor != null && !descriptor.isEmpty()) {
-            for (String objectName : objectNamesOf(counts, descriptor)) {
-                classRef(counts, objectName, mojmapToIntermediary, hostClasses);
-            }
+            Counts counts,
+            String subject,
+            String descriptor,
+            Map<String, String> mojmapToIntermediary,
+            Set<String> hostClasses) {
+        if (descriptor == null || descriptor.isEmpty()) {
+            // 字段与方法都必然带描述符；缺席只可能是常量池坏了。记 unread，别当「没有引用可数」放过去。
+            refuse(counts, subject, "descriptor-absent");
+            return;
+        }
+        for (String objectName : objectNamesOf(counts, subject, descriptor)) {
+            classRef(counts, subject, objectName, mojmapToIntermediary, hostClasses);
         }
     }
 
@@ -368,23 +389,23 @@ public final class XrefCoverageMain {
      * 而这个工具对「读不出来」只有一条出口——unread 桶。用 catch 兜住再往下走，等于把
      * 「这一格没读到」悄悄换成「这一格读到了、没问题」，正是这一栏要拦的形态。
      */
-    private static List<String> objectNamesOf(Counts counts, String descriptor) {
+    private static List<String> objectNamesOf(Counts counts, String subject, String descriptor) {
         List<String> names = new ArrayList<>();
         int cursor = 0;
         if (descriptor.startsWith("(")) {
             cursor = 1;
             while (cursor < descriptor.length() && descriptor.charAt(cursor) != ')') {
-                cursor = consumeType(counts, descriptor, cursor, false, names);
+                cursor = consumeType(counts, subject, descriptor, cursor, false, names);
             }
             if (cursor >= descriptor.length()) {
-                refuse(counts, "<descriptor>", "missing-parameter-close:" + descriptor);
+                refuse(counts, subject, "missing-parameter-close:" + descriptor);
                 return names;
             }
             cursor++;
         }
-        int end = consumeType(counts, descriptor, cursor, descriptor.startsWith("("), names);
+        int end = consumeType(counts, subject, descriptor, cursor, descriptor.startsWith("("), names);
         if (end != descriptor.length()) {
-            refuse(counts, "<descriptor>", "trailing-bytes:" + descriptor);
+            refuse(counts, subject, "trailing-bytes:" + descriptor);
         }
         return names;
     }
@@ -396,26 +417,27 @@ public final class XrefCoverageMain {
      * 而「整串必须被消费完」「{@code (} 必须有配对的 {@code )}」两条由调用方核对——
      * 少这两条，{@code (I} 这种截断描述符会被当成读全了，一份 INCOMPLETE 的测量就此冒充 COMPLETE。
      */
-    private static int consumeType(Counts counts, String descriptor, int start, boolean allowVoid, List<String> names) {
+    private static int consumeType(
+            Counts counts, String subject, String descriptor, int start, boolean allowVoid, List<String> names) {
         int cursor = start;
         while (cursor < descriptor.length() && descriptor.charAt(cursor) == '[') {
             cursor++;
         }
         if (cursor >= descriptor.length()) {
-            refuse(counts, "<descriptor>", "truncated-type:" + descriptor);
+            refuse(counts, subject, "truncated-type:" + descriptor);
             return descriptor.length();
         }
         char cell = descriptor.charAt(cursor);
         if (cell == 'L') {
             int end = descriptor.indexOf(';', cursor);
             if (end < 0) {
-                refuse(counts, "<descriptor>", "unterminated-object:" + descriptor);
+                refuse(counts, subject, "unterminated-object:" + descriptor);
                 return descriptor.length();
             }
             if (end == cursor + 1) {
                 // `L;`：名字是空的，JVMS 不认。放进 names 只会被 classRef 当成「不在分母里」丢掉，
                 // 于是又是一份「没读到却记成读全了」。
-                refuse(counts, "<descriptor>", "empty-object-name:" + descriptor);
+                refuse(counts, subject, "empty-object-name:" + descriptor);
                 return descriptor.length();
             }
             names.add(descriptor.substring(cursor + 1, end));
@@ -425,7 +447,7 @@ public final class XrefCoverageMain {
         if (isPrimitiveOrVoid(cell) && (cell != 'V' || (allowVoid && cursor == start))) {
             return cursor + 1;
         }
-        refuse(counts, "<descriptor>", "unexpected-char:" + cell + ":" + descriptor);
+        refuse(counts, subject, "unexpected-char:" + cell + ":" + descriptor);
         return descriptor.length();
     }
 

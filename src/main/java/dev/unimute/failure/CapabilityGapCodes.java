@@ -338,7 +338,7 @@ public final class CapabilityGapCodes {
          * <p><b>归我方债</b>：缺的是我们的表，不是模组的问题；这条必须出现在启动摘要
          * 「本次放弃了什么」里，否则「我们没投影」看起来和「模组装载成功」一模一样。
          */
-        MOD_BYTES_NOT_PROJECTED,
+        MOD_MAPPINGS_ABSENT,
         /** 元数据里可识别但 v1 无语义的键（custom / showAsResourcePack / modproperties / ordering 等）。 */
         METADATA_KEY_UNSUPPORTED,
         /** 制品没有声明它面向的 MC 版本：不拒，但必须留痕，否则「为哪个版本写的」无从追溯。 */
@@ -605,7 +605,7 @@ public final class CapabilityGapCodes {
             Code.EVENT_UNMAPPED.code(),
             Code.CLIENT_UNMAPPED.code(),
             Code.MOD_CLASS_UNRESOLVED.code(),
-            Code.MOD_BYTES_NOT_PROJECTED.code(),
+            Code.MOD_MAPPINGS_ABSENT.code(),
             Code.METADATA_KEY_UNSUPPORTED.code(),
             Code.MC_VERSION_UNDECLARED.code(),
             Code.DEPENDENCY_RANGE_UNPARSEABLE.code(),

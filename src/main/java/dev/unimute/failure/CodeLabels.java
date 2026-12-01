@@ -596,7 +596,7 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-006"));
         register(map, new Label(
-                CapabilityGapCodes.Code.MOD_BYTES_NOT_PROJECTED.code(), Owner.LOADER_DEBT,
+                CapabilityGapCodes.Code.MOD_MAPPINGS_ABSENT.code(), Owner.LOADER_DEBT,
                 "这批模组的字节我们没有可用的映射表做投影，一部分名字对不上；游戏可以继续，但对不上的部分不会生效。",
                 "装好映射表再启动即可；模组作者不用改。",
                 "CLS-006"));

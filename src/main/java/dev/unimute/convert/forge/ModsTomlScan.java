@@ -215,6 +215,14 @@ final class ModsTomlScan {
         private final List<ParsedTable> modTables = new ArrayList<>();
         private final List<ParsedTable> mixinTables = new ArrayList<>();
         private final List<Issue> issues = new ArrayList<>();
+        /** {@code [[accessTransformers]]} 块里读到的 {@code file} 值（可能一条都没有：块里没写这个键）。 */
+        private final List<String> accessTransformerFiles = new ArrayList<>();
+        /** 上面那些 {@code file} 是在哪个命名空间里写的；块里没写就是空串（不替它填 intermediary）。 */
+        private String accessTransformerNamespace = "";
+        /** {@code type}（{@code 1.21} 的 AT 块允许区分 {@code access_transformer} 一类语义）；没写就是空串。 */
+        private String accessTransformerType = "";
+        /** 块里见到但解不了的内容（数组形态、非文本、畸形行）：原文留在这里进缺口行，不许静默丢。 */
+        private final List<String> accessTransformerUndecoded = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
         /** 我们没映射的元数据键的声明名：键进缺口台账，不进 CLS-006 的硬拒通道。 */
         private final Set<String> metadataKeys = new LinkedHashSet<>();
@@ -307,6 +315,65 @@ final class ModsTomlScan {
             return Kind.UNSUPPORTED;
         }
 
+        /**
+         * {@code [[accessTransformers]]} 块的三个键：{@code file}（字符串或数组）、{@code namespace}、{@code type}。
+         *
+         * <p>只<b>记录</b>，不改变判决：AT 执行器仍然没有，这一块仍然是一条能力缺口。
+         * 但缺口行必须能指着具体文件说话——1.21 的制品把 AT 拆成「文件 + 命名空间 + 类型」三元组，
+         * 只说「有个 AT 块我们没接」的缺口行，读者既判断不了影响面，也没法在补上执行器之后复用。
+         *
+         * <p>数组形态（老写法 {@code file = ["a.cfg","b.cfg"]}）今天不解码：{@link NeoForgeModsToml.Assignment.NonText}
+         * 只带原文。原文进 {@link #accessTransformerUndecoded}，缺口行里逐条列出，绝不静默丢。
+         */
+        private void acceptAccessTransformerField(NeoForgeModsToml.Statement.Field field) {
+            switch (field.assignment()) {
+                case NeoForgeModsToml.Assignment.Values values -> {
+                    switch (values.key()) {
+                        case "file" -> accessTransformerFiles.add(values.value());
+                        case "namespace" -> accessTransformerNamespace = values.value();
+                        case "type" -> accessTransformerType = values.value();
+                        default -> accessTransformerUndecoded.add(values.key() + "=" + values.value());
+                    }
+                }
+                case NeoForgeModsToml.Assignment.NonText nonText ->
+                        accessTransformerUndecoded.add(nonText.key() + "=" + nonText.literal());
+                case NeoForgeModsToml.Assignment.MalformedLine malformed ->
+                        accessTransformerUndecoded.add("未成形的行：" + malformed.raw());
+                case NeoForgeModsToml.Assignment.MalformedValue malformed ->
+                        accessTransformerUndecoded.add(malformed.key() + " 的值读不出来：" + malformed.problem());
+            }
+        }
+
+        /**
+         * 缺口行的声明名：仍以 {@code [[accessTransformers]]} 开头（上层按这个前缀分桶），后面带上读到的三元组。
+         *
+         * <p>没写 {@code file} 时明说「块里没有 file 键」——这与「我们没读到」是两件事，
+         * 将来补执行器的人得能分清是哪一种。
+         */
+        private String accessTransformerDeclarationName() {
+            StringBuilder name = new StringBuilder("[[accessTransformers]]");
+            name.append(accessTransformerFiles.isEmpty()
+                    ? " file=<未声明>"
+                    : " file=" + String.join(",", accessTransformerFiles));
+            if (!accessTransformerNamespace.isEmpty()) {
+                name.append(" namespace=").append(accessTransformerNamespace);
+            }
+            if (!accessTransformerType.isEmpty()) {
+                name.append(" type=").append(accessTransformerType);
+            }
+            return name.toString();
+        }
+
+        /** 缺口理由：固定说明 + 这一块的实际内容（读不懂的键逐条列原文）。 */
+        private String accessTransformerReason() {
+            StringBuilder reason = new StringBuilder(ACCESS_TRANSFORMERS_REASON);
+            if (!accessTransformerUndecoded.isEmpty()) {
+                reason.append("；块内这些内容我们没解码，原文照录：")
+                        .append(String.join(" | ", accessTransformerUndecoded));
+            }
+            return reason.toString();
+        }
+
         private void acceptField(NeoForgeModsToml.Statement.Field field) {
             endLine = Math.max(endLine, field.lastLine());
             if (kind == Kind.TOP_LEVEL) {
@@ -319,6 +386,8 @@ final class ModsTomlScan {
                 }
             } else if (kind == Kind.MODPROPERTIES) {
                 acceptModProperty(field);
+            } else if (kind == Kind.ACCESS_TRANSFORMERS) {
+                acceptAccessTransformerField(field);
             }
             // Kind.UNSUPPORTED：整个区块已由一条区块级未映射声明覆盖，区块内键值不再重复定责。
         }
@@ -341,7 +410,11 @@ final class ModsTomlScan {
                     mixinTables.add(parsed);
                 }
             } else if (kind == Kind.ACCESS_TRANSFORMERS) {
-                unmapped.add(new UmIr.UnmappedDeclaration(header(), pointer(), ACCESS_TRANSFORMERS_REASON));
+                // 声明名仍以 [[accessTransformers]] 开头：上层按这个前缀分桶到 ACCESS_TRANSFORMER_UNSUPPORTED，
+                // 1.20.1 的判决因此一格不变。这一轮多带的是**证据**：哪个文件、哪个命名空间、哪种类型，
+                // 让缺口行能指着具体 AT 文件说话，而不是只说「有个 AT 块我们没接」。
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        accessTransformerDeclarationName(), pointer(), accessTransformerReason()));
             } else if (kind == Kind.UNSUPPORTED) {
                 // 整块未承载的表是「上游有这个语义、我们没实现」= 缺口（我方债），继续加载。
                 // 坏表头不是这一族：它已经记了 *_METADATA_INVALID，那块按制品缺陷走。

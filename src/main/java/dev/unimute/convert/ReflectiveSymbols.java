@@ -119,7 +119,7 @@ public final class ReflectiveSymbols {
                 }
                 families.append(family).append('=').append(count);
             });
-            return "REFLECTIVE_SYMBOLS artifact=" + artifact
+            return dev.unimute.failure.EventCodes.REFLECTIVE_SYMBOLS + " artifact=" + artifact
                     + " classFiles=" + classFiles
                     + " symbols=" + symbols.size()
                     + " families=" + (families.length() == 0 ? "none" : families)

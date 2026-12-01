@@ -8,6 +8,7 @@ import dev.unimute.inject.arg.ArgPlan;
 import dev.unimute.inject.arg.ArgPoint;
 import dev.unimute.inject.arg.ArgPointResolver;
 import dev.unimute.inject.arg.ArgRefusal;
+import dev.unimute.inject.arg.ArgRefusalCode;
 import dev.unimute.inject.arg.ArgResolveResult;
 import dev.unimute.inject.injectAt.HandlerLookup;
 import dev.unimute.inject.injectAt.HandlerMethod;
@@ -642,8 +643,8 @@ public final class InjectionEngine {
             ArgParseResult parsed = argParser.parse(bytes, inventory);
             if (parsed instanceof ArgParseResult.Rejected rejected) {
                 for (ArgRefusal refusal : rejected.refusals()) {
-                    ledger.add(parseRefusal(mixinClass, "（配置级）" + mixinClass, refusal.declaration(), refusal.code().name(),
-                            refusal.reason()));
+                    ledger.add(parseRefusal(mixinClass, "（配置级）" + mixinClass, refusal.declaration(),
+                            ledgerCodeOf(refusal.code()), refusal.reason()));
                 }
             } else if (parsed instanceof ArgParseResult.Accepted accepted) {
                 // 缺口不是拒绝（AGENTS.md「缺口是债，不是通过」）：这条声明放弃、同一类其余声明照常加载，
@@ -668,13 +669,13 @@ public final class InjectionEngine {
         if (parsed instanceof InjectionPlanResult.Rejected rejected) {
             for (InjectionRejection rejection : rejected.rejections()) {
                 ledger.add(parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(),
-                        rejection.code().name(), rejection.reason()));
+                        ledgerCodeOf(rejection.code()), rejection.reason()));
             }
             return;
         }
         for (InjectionRejection rejection : ((InjectionPlanResult.Accepted) parsed).rejections()) {
             ledger.add(parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(),
-                    rejection.code().name(), rejection.reason()));
+                    ledgerCodeOf(rejection.code()), rejection.reason()));
         }
         // 缺口不是拒绝：这条声明缺席，同一类的其余计划照常落地。码与理由一起进台账，
         // 报表按码聚合时能直接数出「我们没承载多少条」，而不必去读日志。
@@ -1590,6 +1591,29 @@ public final class InjectionEngine {
         }
         return "；via override relation selector=" + plan.selector() + " -> " + plan.targetSelector()
                 + " in " + plan.targetClass();
+    }
+
+    /**
+     * 实参族<b>拒绝</b>码 → 台账码。只有一枚要改，因为它已经不是台账里的码。
+     *
+     * <p>{@code ArgRefusalCode.TARGET_METHOD_ABSENT} 与「名字+描述符在宿主里不命中」是同一个事实，
+     * 主 2026-12-01 裁定只记 {@link LedgerCodes#TARGET_MEMBER_UNRESOLVED}、不再单立码（{@code 84147eb0b}
+     * 已把那枚台账码注销）。只注销常量而不改产出点，报表里就会出现一枚「未登记码」——按码聚合时那条
+     * 真实缺失会掉进「其它」，而台账看起来一切正常。
+     */
+    private static String ledgerCodeOf(ArgRefusalCode code) {
+        return switch (code) {
+            case TARGET_METHOD_ABSENT -> LedgerCodes.TARGET_MEMBER_UNRESOLVED;
+            default -> code.name();
+        };
+    }
+
+    /** 注入族拒绝码 → 台账码；同上，只有「目标方法不命中」这一枚要并进成员级的码。 */
+    private static String ledgerCodeOf(InjectionRejectionCode code) {
+        return switch (code) {
+            case TARGET_METHOD_ABSENT -> LedgerCodes.TARGET_MEMBER_UNRESOLVED;
+            default -> code.name();
+        };
     }
 
     /**

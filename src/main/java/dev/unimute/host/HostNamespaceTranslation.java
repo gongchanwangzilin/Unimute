@@ -1,11 +1,13 @@
 package dev.unimute.host;
 
+import dev.unimute.convert.RefMap;
 import dev.unimute.inject.TargetNameTranslation;
 import dev.unimute.preflight.host.HostNameMappings;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * 把「制品或我们自己的垫片写的类名」翻到**本次宿主类的命名空间**：注入目标的唯一翻译入口。
@@ -32,9 +34,36 @@ final class HostNamespaceTranslation implements TargetNameTranslation {
     /** 投影表（{@code mojmap↔intermediary} 这一族）；没有表时为空清单，此时只能按纯名字回答。 */
     private final List<HostNameMappings> tables;
 
-    private HostNamespaceTranslation(Map<String, byte[]> hostClasses, List<HostNameMappings> tables) {
+    /**
+     * 制品自己的 refmap（混合类内部名 → 表）。成员名的第一顺位对照。
+     *
+     * <p>为什么成员这一维必须用制品自己的表：refmap 是制品构建期为<b>自己的注解字符串</b>写下的对照，
+     * 它把 {@code babyHeadScale} 这类 mojmap 名指到 {@code field_20918}。没有它时我们拿 mojmap 名去
+     * intermediary 索引里找，真实存在的成员会被报成不存在——那是把我们的视野缺口算到模组头上。
+     */
+    private final Map<String, RefMap> refMaps;
+
+    /** SRG 成员名形态（{@code m_12345_} / {@code f_118468_}）：与 {@code inject/SrgMemberProjection} 同一判据。 */
+    private static final Pattern SRG_MEMBER = Pattern.compile("^[mfp]_\\d+_");
+
+    /** 成员翻译的请求数与翻出数：接线是否真的在生产路径上生效，只能靠这两个数证明。 */
+    private static final java.util.concurrent.atomic.AtomicLong MEMBER_REQUESTED =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong MEMBER_TRANSLATED =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    private HostNamespaceTranslation(
+            Map<String, byte[]> hostClasses, List<HostNameMappings> tables, Map<String, RefMap> refMaps) {
         this.hostClasses = Map.copyOf(hostClasses);
         this.tables = List.copyOf(tables);
+        this.refMaps = Map.copyOf(refMaps);
+    }
+
+    /** 本次运行成员翻译的自证行：请求 N 次、翻出 M 条。0 也照打，否则「没接上」与「接了但没命中」分不清。 */
+    static String memberProjectionLine() {
+        return "member-projection requested=" + MEMBER_REQUESTED.get() + " translated=" + MEMBER_TRANSLATED.get()
+                + " tables=" + ModByteProjection.srgBridge().map(bridge -> bridge.tables().size()).orElse(0)
+                + (MEMBER_REQUESTED.get() == 0 ? "（本次一条成员选择器都没走到翻译：接线没生效）" : "");
     }
 
     /**
@@ -43,11 +72,113 @@ final class HostNamespaceTranslation implements TargetNameTranslation {
      * @param hostClasses 宿主类字节表：内部名 → 字节（判定「这个名字在这个命名空间里存不存在」只认它）
      */
     static TargetNameTranslation forHost(Map<String, byte[]> hostClasses) {
+        return forHost(hostClasses, Map.of());
+    }
+
+    /**
+     * 同一份翻译，再叠上制品自己的 refmap（成员名这一维）。
+     *
+     * @param hostClasses 宿主类字节表：内部名 → 字节
+     * @param refMaps     混合类 → 该制品声明的 refmap；没有就传空表，此时成员按表与原文核对
+     */
+    static TargetNameTranslation forHost(Map<String, byte[]> hostClasses, Map<String, RefMap> refMaps) {
         Objects.requireNonNull(hostClasses, "hostNamespaceTranslation.hostClasses");
+        Objects.requireNonNull(refMaps, "hostNamespaceTranslation.refMaps");
+        MEMBER_REQUESTED.set(0);
+        MEMBER_TRANSLATED.set(0);
         List<HostNameMappings> tables = ModByteProjection.srgBridge()
                 .map(ModByteProjection.SrgBridge::tables)
                 .orElse(List.of());
-        return new HostNamespaceTranslation(hostClasses, tables);
+        return new HostNamespaceTranslation(hostClasses, tables, refMaps);
+    }
+
+    /**
+     * 成员名这一维：制品写的名字 → 本次宿主成员表里的名字。
+     *
+     * <p>三顺位，每一顺位都能说出「凭什么是它」：
+     * <ol>
+     *   <li><b>制品自己的 refmap</b>：它按混合类为每条注解字符串写了对照（{@code babyHeadScale → field_20918}），
+     *       是唯一能证明「这个名字指的是哪一格」的数据；</li>
+     *   <li><b>SRG 名</b>（{@code m_1_}）：SRG 名全工程唯一，按名字在 SRG 表里查一次就够，不经过第二跳；</li>
+     *   <li><b>投影表</b>：名字在 mojmap 命名空间、宿主在另一侧时按「类 + 名字 + 描述符」翻过去。</li>
+     * </ol>
+     *
+     * <p>三顺位都没命中时返回空——那是「这一处我不翻」，调用方按原文核对，<b>不是</b>「成员不存在」。
+     * 返回空与返回原名在调用方看来等价，所以这里不编一个默认值出来。
+     */
+    @Override
+    public Optional<String> translateMemberName(
+            String mixinClassInternal, String translatedClassInternal, String name, String descriptor) {
+        Objects.requireNonNull(mixinClassInternal, "translateMemberName.mixinClassInternal");
+        Objects.requireNonNull(translatedClassInternal, "translateMemberName.translatedClassInternal");
+        Objects.requireNonNull(name, "translateMemberName.name");
+        String shape = descriptor == null ? "" : descriptor;
+        MEMBER_REQUESTED.incrementAndGet();
+        Optional<String> fromRefMap = refMapName(mixinClassInternal, name, shape);
+        String candidate = fromRefMap.orElse(name);
+        Optional<String> projected = srgName(candidate, shape).or(() -> tableName(translatedClassInternal, candidate, shape));
+        if (projected.isPresent()) {
+            MEMBER_TRANSLATED.incrementAndGet();
+            return projected;
+        }
+        return fromRefMap.filter(translated -> !translated.equals(name));
+    }
+
+    /** refmap 的键是**混合类**；制品里两种写法（点分 / 内部名）都试，因为 JSON 的键没有统一形态。 */
+    private Optional<String> refMapName(String mixinClassInternal, String name, String descriptor) {
+        RefMap map = refMaps.get(mixinClassInternal);
+        if (map == null) {
+            map = refMaps.get(mixinClassInternal.replace('/', '.'));
+        }
+        if (map == null) {
+            return Optional.empty();
+        }
+        for (String mixinKey : List.of(mixinClassInternal, mixinClassInternal.replace('/', '.'))) {
+            for (String key : List.of(name + descriptor, name + ":" + descriptor, name)) {
+                Optional<String> hit = map.renameMemberExact(mixinKey, key);
+                if (hit.isPresent()) {
+                    return hit;
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** SRG 名 → 本次宿主命名空间：表里登记的就是这个形态，按名字查一次（SRG 名全工程唯一）。 */
+    private static Optional<String> srgName(String name, String descriptor) {
+        if (!SRG_MEMBER.matcher(name).find()) {
+            return Optional.empty();
+        }
+        return ModByteProjection.srgBridge().flatMap(bridge -> {
+            boolean method = descriptor.startsWith("(");
+            String mapped = method ? bridge.methodName(name) : bridge.fieldName(name);
+            return mapped.isEmpty() ? Optional.empty() : Optional.of(mapped);
+        });
+    }
+
+    /**
+     * 按投影表翻成员名：「宿主类在这张表的目标侧」才用这张表，源侧成员坐标由 {@code unmapDescriptor} 给出。
+     *
+     * <p>描述符翻不回来时退回按名字查（tsrg 本来就不给字段描述符），名字重载不唯一时 {@code mappedMemberByName}
+     * 自己会返回空——名字不替描述符做决定，这条与 {@code HostSrgMappings} 同一条判据。
+     */
+    private Optional<String> tableName(String translatedClassInternal, String name, String descriptor) {
+        HostNameMappings.MemberKind kind = descriptor.startsWith("(")
+                ? HostNameMappings.MemberKind.METHOD
+                : HostNameMappings.MemberKind.FIELD;
+        for (HostNameMappings table : tables) {
+            Optional<String> sourceOwner = table.sourceClassName(translatedClassInternal);
+            if (sourceOwner.isEmpty()) {
+                continue;
+            }
+            Optional<String> mapped = descriptor.isEmpty()
+                    ? table.mappedMemberByName(sourceOwner.get(), name, kind)
+                    : table.mappedMember(sourceOwner.get(), name, table.unmapDescriptor(descriptor), kind);
+            if (mapped.isPresent()) {
+                return mapped;
+            }
+        }
+        return Optional.empty();
     }
 
     @Override

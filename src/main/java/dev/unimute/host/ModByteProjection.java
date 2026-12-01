@@ -62,11 +62,11 @@ import org.objectweb.asm.commons.Remapper;
 final class ModByteProjection {
 
     /**
-     * 模组字节需要命名投影、而本次启动没有可用的映射表（或表里没有那一类）。加载器缺口：我们没给，
-     * 不是模组写错。
+     * 模组字节需要命名投影、而本次启动没有可用的映射表。加载器缺口：我们没给，不是模组写错。
      *
-     * <p>码登记在 {@link dev.unimute.failure.CapabilityGapCodes}，这里是它的引用：同一件事只许有一处字面量，
-     * 否则报表按码聚合时会把它算成「未登记码」。
+     * <p>这一族只留这一个码：GAP 行的码段、启动摘要里 {@code DEBT} 的回写都写它，理由正文不再另写一个
+     * 同义的码名。{@link #MOD_CLASS_NOT_PROJECTED} 讲的是另一个事实——表给了、只是表里没有那一类，
+     * 两者不许合并。
      */
     static final String MOD_MAPPINGS_ABSENT = dev.unimute.failure.CapabilityGapCodes.Code.MOD_MAPPINGS_ABSENT.code();
 

@@ -761,11 +761,15 @@ class JavaFile:
             return node.children
         return [node]
 
-    def abstain_clause(self, ancestor: Node, before: int) -> str:
-        """The clause cited by an @ExplicitAbstain annotation inside this declaration, if any.
+    MIN_ABSTAIN_REASON = 12
 
-        The repo's own rule is that an abstain must cite a clause and a reason; an annotation
-        without a clause is not evidence and is ignored here too.
+    def abstain_clause(self, ancestor: Node, before: int) -> str:
+        """The clause cited by an @ExplicitAbstain inside this declaration, if it is a real one.
+
+        A credential needs **both** a clause id and a reason long enough to say what stops the code
+        from doing better. An annotation without a clause is not evidence, and an annotation whose
+        reason is a placeholder ("later", "temporary") stays counted: an abstain is never a place to
+        park a defect. That is the crew rule, made mechanical.
         """
         tokens = self.tokens
         limit = min(before, len(tokens))
@@ -773,14 +777,17 @@ class JavaFile:
             token = tokens[index]
             if token.kind != "id" or not token.text.endswith("ExplicitAbstain"):
                 continue
-            for probe in range(index, min(index + 40, limit)):
-                if (
-                    tokens[probe].text == "clause"
-                    and self.text_at(probe + 1) == "="
-                    and probe + 2 < len(tokens)
-                    and tokens[probe + 2].kind == "str"
-                ):
-                    return tokens[probe + 2].text
+            clause = ""
+            reason = ""
+            for probe in range(index, min(index + 60, limit)):
+                if tokens[probe].text == "clause" and self.text_at(probe + 1) == "=":
+                    if probe + 2 < len(tokens) and tokens[probe + 2].kind == "str":
+                        clause = tokens[probe + 2].text
+                if tokens[probe].text == "reason" and self.text_at(probe + 1) == "=":
+                    if probe + 2 < len(tokens) and tokens[probe + 2].kind == "str":
+                        reason = tokens[probe + 2].text
+            if clause and len(reason.strip()) >= self.MIN_ABSTAIN_REASON:
+                return clause
             return ""
         return ""
 
@@ -2051,6 +2058,22 @@ class A {
 }
 """,
         "abstained",
+    ),
+    (
+        "NULL-GUARD-DEFAULT",
+        "positive: abstain with a placeholder reason stays counted",
+        """
+class A {
+    @dev.unimute.check.ExplicitAbstain(clause = "CLS-003", reason = "later")
+    String key(String owner) {
+        if (owner == null) {
+            return null;
+        }
+        return owner.trim();
+    }
+}
+""",
+        True,
     ),
     (
         "NULL-GUARD-DEFAULT",

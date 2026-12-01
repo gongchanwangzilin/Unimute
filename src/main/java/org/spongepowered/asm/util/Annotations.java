@@ -13,6 +13,9 @@ import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.MethodNode;
 
 /**
+ *
+ * upstream: Mixin 0.8.5 org.spongepowered.asm.util.Annotations —— 本类的返回 null / 兜底返回一律按上游语义，不是我们的降级。
+ * 这一行必须**顶格**（只允许前面有 `*` 和空格）：静态检查的垫片范围豁免只认它，写成 `<p><b>upstream:` 一类嵌在正文里的形态不算凭据。
  * 机械移植自 Mixin 0.8.5 的 {@code org.spongepowered.asm.util.Annotations}：从 ASM 的
  * {@link AnnotationNode} 里按名字取值的读侧工具（语料 32 个制品、196 处引用）。
  *

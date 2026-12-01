@@ -880,7 +880,7 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
         if (!SHIM_EXEMPT_RULES.contains(rule)) {
             return false;
         }
-        String normalized = file.replace('\', '/');
+        String normalized = file.replace('\\', '/');
         boolean inShim = false;
         for (String root : SHIM_ROOTS) {
             if (normalized.contains(root)) {
@@ -902,7 +902,7 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
         }
         try {
             String source = java.nio.file.Files.readString(path, java.nio.charset.StandardCharsets.UTF_8);
-            return java.util.regex.Pattern.compile("(?m)^\s*\*?\s*upstream:(\s|\S)").matcher(source).find();
+            return java.util.regex.Pattern.compile("(?m)^\\s*\\*?\\s*upstream:(\\s|\\S)").matcher(source).find();
         } catch (java.io.IOException unreadable) {
             // 读不出来就当没有凭据：豁免要有证据，读不到文件不是豁免理由。
             throw new java.io.UncheckedIOException("读不出待检查的源文件，无法核实 upstream: 行: " + file, unreadable);

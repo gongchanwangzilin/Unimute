@@ -73,6 +73,14 @@ jobs:
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           compileJava compileTestJava staticCheck
 
+      # runner 上没有 git 身份，于是任何「在临时仓里提交」的用例都以 "git commit 失败" 结束——
+      # 那个红与产品无关，却和真实缺陷混在同一张清单里。修环境，不修改测试。
+      - name: Give the runner a git identity
+        run: |
+          git config --global user.name "unimute-ci"
+          git config --global user.email "unimute-ci@example.invalid"
+          git config --global init.defaultBranch main
+
       - name: Test
         if: always()
         run: >

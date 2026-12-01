@@ -3,7 +3,6 @@ package dev.unimute.convert.forge;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.unimute.convert.BreaksDeclaration;
-import dev.unimute.convert.ConversionCache;
 import dev.unimute.convert.DescriptorVersion;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.MemberNamespace;
@@ -264,24 +263,6 @@ public final class ForgeConverter {
         record Refused(
                 LoadRefusal refusal, Optional<UmIr.Mod> auditIr, List<IgnoredDeclaration> ignoredDeclarations)
                 implements Outcome {}
-    }
-
-    /**
-     * 带缓存的转换入口：命中就复用，未命中就转换一次并写回。
-     *
-     * <p>命中时连 {@code gaps} 与 {@code ignoredDeclarations} 一起带回来，否则走缓存的制品会丢掉台账。
-     */
-    public Outcome convertCached(Path jarPath, ConversionCache cache) throws IOException {
-        ConversionCache.Decision decision = cache.lookup(jarPath);
-        if (decision instanceof ConversionCache.Decision.Hit hit) {
-            return new Outcome.Converted(List.of(hit.ir()), hit.gaps(), List.of(), List.of(), "CACHE");
-        }
-        Outcome outcome = convert(jarPath);
-        // 缓存的一份 umir.json 只装得下一个模组：多模组制品不进缓存（进的话读回来会少掉其余 modId）。
-        if (outcome instanceof Outcome.Converted converted && converted.irs().size() == 1) {
-            cache.store(jarPath, converted.ir(), converted.gaps());
-        }
-        return outcome;
     }
 
     private final MappingProfile profile;

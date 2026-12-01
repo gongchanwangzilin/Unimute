@@ -212,24 +212,6 @@ public final class NeoForgeConverter {
         record Refused(LoadRefusal refusal, Optional<UmIr.Mod> auditIr) implements Outcome {}
     }
 
-    /**
-     * 带缓存的转换入口：命中就复用，未命中就转换一次并写回。
-     *
-     * <p>命中时连 {@code gaps} 一起带回来——只带中间表示会让一个走缓存的制品在报表里变成「干净件」，
-     * 那是把已经算出来的债洗掉。命中的 {@code source} 标 {@code CACHE}，报表可区分来源。
-     */
-    public Outcome convertCached(Path jarPath, ConversionCache cache) throws IOException {
-        ConversionCache.Decision decision = cache.lookup(jarPath);
-        if (decision instanceof ConversionCache.Decision.Hit hit) {
-            return new Outcome.Converted(hit.ir(), hit.gaps(), "CACHE");
-        }
-        Outcome outcome = convert(jarPath);
-        if (outcome instanceof Outcome.Converted converted) {
-            cache.store(jarPath, converted.ir(), converted.gaps());
-        }
-        return outcome;
-    }
-
     private final MappingProfile profile;
 
     /** 目标类名的命名空间归位（refmap 之后的第二条来源）；判据只在 TargetProjection 一处。 */

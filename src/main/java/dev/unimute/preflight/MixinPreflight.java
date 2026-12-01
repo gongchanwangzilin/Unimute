@@ -377,17 +377,21 @@ public final class MixinPreflight {
                                                     target.targetClass() + "#" + target.member())))));
                         } else if (absentClass && coverage != complete) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT.code(),
+                                    // 只带制品事实：这个类在制品眼里没落地。码不携带判决——
+                                    // 「我方未证」是归因，不是另一个名字。此前这里自造了
+                                    // MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT，同一个未落地目标有了两个名字，
+                                    // 报表按码聚合时分不清「真的没有」与「我们没看清」，归因反而由名字代替了。
+                                    CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
                                     detail + "；" + evidence.describe()
                                             + "，判不了「本版本没有这个类」，举证责任在我们这边，先记加载器缺陷"
-                                            + "（→ MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT，"
-                                            + "Attribution.LoaderInternal）",
+                                            + "（→ MIXIN_TARGET_CLASS_UNRESOLVED 带 view 证据，"
+                                            + "Attribution.LoaderInternal；required=true 这个事实在 detail 里）",
                                     // reproducibleWithoutAnyMod=true：被破坏的不变量是「索引在该命名空间上的完整度」，
                                     // 它是建源本身的属性，与任何模组的语义无关——同一套建源、不放任何模组，也复现得出
                                     // 「我们说不了完整」这个状态。填 false 会让分类器把它降级成 ATTRIBUTION_UNPROVEN，
-                                    // 这个码就永远产不出来（那就是「判据看起来在工作、其实从没分过类」）。
+                                    // 这一档就永远分不出类（那就是「判据看起来在工作、其实从没分过类」）。
                                     new Attribution.LoaderInternal(
                                             "mixin-preflight",
                                             "required=true 的注入目标缺失时，必须能证明我方类表在该命名空间上完整",

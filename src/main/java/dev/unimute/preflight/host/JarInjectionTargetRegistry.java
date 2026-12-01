@@ -701,7 +701,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 projection,
                 null,
                 AccessWidenerView.empty(),
-                OptionalInt.of(0),
+                // 这条入口的参数表里没有「库清单」这一类东西，它从不在能知道库数量的位置上：
+                // 报 0 是在说一件我们没被告知的事。空 OptionalInt 才是诚实的答复，与
+                // 「类不存在 / 我们看不见它」是同一组区分（0 只属于「拿到了一张不含库的清单」那一路）。
+                OptionalInt.empty(),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.CLIENT_JAR, ProvenanceState.ABSENT));
     }
@@ -763,14 +766,19 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             throw new IllegalArgumentException("索引源不得为空");
         }
         HostClassIndex index = HostClassIndex.ofSources(sources).inNamespace(naming);
+        int libraryCount = sources.size() - 1;
+        // 覆盖度是从证据算出来的，不是从「走了这条工厂」推出来的：只有客户端 jar、没有库清单时，
+        // 索引里缺的类可能是「库里有而我们没并」，这时说 COMPLETE 就是把我们的视野缺口判成模组没有这个类。
+        // 空库列表因此是 INCOMPLETE（原因点名：没有并入库），不是异常——测量工具崩溃比不完整更糟。
+        ClassCoverage coverage = libraryCount > 0 ? ClassCoverage.COMPLETE : ClassCoverage.INCOMPLETE;
         return new JarInjectionTargetRegistry(
                 index,
                 Optional.empty(),
                 projection,
                 null,
                 AccessWidenerView.empty(),
-                OptionalInt.of(sources.size() - 1),
-                ClassCoverage.COMPLETE,
+                OptionalInt.of(libraryCount),
+                coverage,
                 new IndexProvenance(
                         BuildSource.CLIENT_JAR_WITH_LIBRARIES,
                         ProvenanceState.PRESENT,

@@ -1014,7 +1014,7 @@ public final class LoaderMain {
         if (versionJson == null) {
             libraries = libraryJars(libraryPaths);
         } else {
-            libraries = versionLibraries(versionJson, libraryPaths, out, true);
+            libraries = versionLibraries(versionJson, libraryPaths, out, true).jars();
             if (libraries.isEmpty()) {
                 // 0 条库会让帧计算与继承链全线退化，症状却是「模组的目标类不存在」——那条假缺口会把结论说反。
                 // 所以这里必须响亮地喊，不许安静地继续。
@@ -1247,7 +1247,16 @@ public final class LoaderMain {
      * 由 {@code host-libraries} 行说明），不做「找不到就换一个版本」的猜测。
      * 加载器自身的库（Forge / NeoForge / fabric-loader / Mixin）逐个拒绝，理由是运行时主导权在我们。
      */
-    private static List<Path> versionLibraries(
+    /**
+     * 一次库解析的两个事实：解析出来的 jar，以及<b>本该有多少条</b>。
+     *
+     * <p>两个数必须一起走：只有 {@code jars} 时，调用方无法区分「清单说这一版就这么多」与
+     * 「清单还有几条我们没取到」，而后者只能报不全、不许报完整。{@code expected} 为空表示
+     * 根本没有清单（{@code --libraries} 直接给 jar 的那种）。
+     */
+    private record ResolvedLibraries(List<Path> jars, java.util.OptionalInt expected) {}
+
+    private static ResolvedLibraries versionLibraries(
             Path versionJson, List<Path> libraryPaths, PrintStream out, boolean report) throws IOException {
         com.fasterxml.jackson.databind.JsonNode root;
         try (java.io.InputStream input = Files.newInputStream(versionJson)) {
@@ -1301,12 +1310,14 @@ public final class LoaderMain {
                 }
             }
         }
-        jars.addAll(libraryJars(libraryPaths.stream().filter(Files::isRegularFile).toList()));
+        List<Path> directJars = libraryPaths.stream().filter(Files::isRegularFile).toList();
+        jars.addAll(libraryJars(directJars));
         // declared 与 resolved 分开报：解析出 0 条而 json 里明明有库，是缺陷，不是「这个版本没有库」。
         if (report) {
             out.println("library-json declared=" + declared + " resolved=" + jars.size() + " roots=" + roots.size());
         }
-        return List.copyOf(jars);
+        // 直接交给 --libraries 的 jar 也在这份清单里（调用方声明了它们），所以算进本该有多少条。
+        return new ResolvedLibraries(List.copyOf(jars), java.util.OptionalInt.of(declared + directJars.size()));
     }
 
     /** {@code group:artifact:version[:classifier]} → maven 布局的相对路径；形态不合就返回空串。 */
@@ -1322,9 +1333,11 @@ public final class LoaderMain {
         return group + "/" + artifact + "/" + version + "/" + artifact + "-" + version + classifier + ".jar";
     }
 
-    private static List<Path> resolveLibraries(
+    private static ResolvedLibraries resolveLibraries(
             Path versionJson, List<Path> libraryPaths, PrintStream out, boolean report) throws IOException {
-        return versionJson == null ? libraryJars(libraryPaths) : versionLibraries(versionJson, libraryPaths, out, report);
+        return versionJson == null
+                ? new ResolvedLibraries(libraryJars(libraryPaths), java.util.OptionalInt.empty())
+                : versionLibraries(versionJson, libraryPaths, out, report);
     }
 
     /**
@@ -1416,9 +1429,9 @@ public final class LoaderMain {
     }
 
     private static JarInjectionTargetRegistry mojmapIndex(
-            Path hostJar, Path mappings, Path mojmap, List<Path> libraries, PrintStream out,
+            Path hostJar, Path mappings, Path mojmap, ResolvedLibraries libraries, PrintStream out,
             dev.unimute.preflight.host.HostMemberProjection projection) throws IOException {
-        List<Path> kept = deduplicatedLibraries(hostJar, libraries, out::println);
+        List<Path> kept = deduplicatedLibraries(hostJar, libraries.jars(), out::println);
         List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
         sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(hostJar));
         for (Path library : kept) {
@@ -1426,10 +1439,10 @@ public final class LoaderMain {
         }
         dev.unimute.preflight.host.HostNameMappings mojmapSide =
                 dev.unimute.preflight.host.HostNameMappings.fromProguardText("mojmap", mojmap);
-        JarInjectionTargetRegistry registry =
-                JarInjectionTargetRegistry.fromClientSources(sources, mojmapSide, projection);
+        JarInjectionTargetRegistry registry = JarInjectionTargetRegistry.fromClientSources(
+                sources, mojmapSide, projection, inventoryOf(libraries, kept));
         out.println("host-index mojmap classes=" + registry.size() + " sources=" + sources.size());
-        reportIndexProvenance(kept, registry.size(), out::println);
+        reportIndexProvenance(libraries, kept, registry.size(), out::println);
         return registry;
     }
 
@@ -1487,9 +1500,20 @@ public final class LoaderMain {
      * <p>为什么不沿用「先改写到临时目录再索引」：索引只需要类事实，那条路为此把整份客户端 jar
      * 重映射一遍并逐个类写盘。现在只读一遍 jar，启动少一次全量重写盘。
      */
+    /**
+     * 手上只有一份**已解析**清单的调用方（含测试）：这一份就是它声明的全部，声明数等于解析数。
+     * 它<b>不是</b>「没拿到清单」——没拿到清单只有 {@code fromClientSources} 的三参入口那一条路。
+     */
     static JarInjectionTargetRegistry intermediaryIndex(
             Path hostJar, Path mappings, List<Path> libraries, Consumer<String> log) throws IOException {
-        List<Path> kept = deduplicatedLibraries(hostJar, libraries, log);
+        return intermediaryIndex(
+                hostJar, mappings,
+                new ResolvedLibraries(libraries, java.util.OptionalInt.of(libraries.size())), log);
+    }
+
+    static JarInjectionTargetRegistry intermediaryIndex(
+            Path hostJar, Path mappings, ResolvedLibraries libraries, Consumer<String> log) throws IOException {
+        List<Path> kept = deduplicatedLibraries(hostJar, libraries.jars(), log);
         List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
         sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(hostJar));
         for (Path library : kept) {
@@ -1499,9 +1523,9 @@ public final class LoaderMain {
                 dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings);
         // 索引与「这份索引完不完整」必须由同一个出口给出：两者分两处写时，coverage 那一半迟早没人填，
         // 而它一旦没人填，「这个类本版本确实没有」就只能永远记成我们的债。
-        JarInjectionTargetRegistry registry =
-                JarInjectionTargetRegistry.fromClientSources(sources, naming, null);
-        reportIndexProvenance(kept, registry.size(), log);
+        JarInjectionTargetRegistry registry = JarInjectionTargetRegistry.fromClientSources(
+                sources, naming, null, inventoryOf(libraries, kept));
+        reportIndexProvenance(libraries, kept, registry.size(), log);
         return registry;
     }
 
@@ -1534,10 +1558,28 @@ public final class LoaderMain {
      * 它**不含制品自己的类**：制品源由转换与预检那一路补，索引这一层不替它答，所以本行不许被读成
      * 「整个加载集都看全了」。
      */
-    private static void reportIndexProvenance(List<Path> libraries, int indexed, Consumer<String> log) {
-        log.accept("host-index coverage=HOST_COMPLETE libs=" + libraries.size()
-                + " source=" + (libraries.isEmpty() ? "client-jar" : "client-jar+libraries")
+    private static void reportIndexProvenance(
+            ResolvedLibraries libraries, List<Path> kept, int indexed, Consumer<String> log) {
+        log.accept("host-index coverage=HOST_COMPLETE libs=" + kept.size()
+                + (libraries.expected().isPresent() ? " declared=" + libraries.expected().getAsInt() : "")
+                + " source=" + (kept.isEmpty() ? "client-jar" : "client-jar+libraries")
                 + " provenance=none indexed=" + indexed);
+    }
+
+    /**
+     * 交给注册表的库清单那一格：{@code null} 表示<b>根本没拿到清单</b>，那是与「拿到零条」相反的一句话。
+     *
+     * <p>声明数取解析这一步记下的「本该有多少条」，解析数取真正进了索引的件数——两个数分开，是因为
+     * 「清单里有、我们没取到」与「取到了、与别人重复」都要能看出来。声明数缺省时宁可说没拿到清单，
+     * 也不拿解析数冒充声明数：两者碰巧相等的那天，冒充过一次就再也分不出来。
+     */
+    private static JarInjectionTargetRegistry.LibraryInventory inventoryOf(
+            ResolvedLibraries libraries, List<Path> kept) {
+        if (libraries.expected().isEmpty()) {
+            return null;
+        }
+        int declared = Math.max(libraries.expected().getAsInt(), kept.size());
+        return new JarInjectionTargetRegistry.LibraryInventory(declared, kept.size());
     }
 
     /**

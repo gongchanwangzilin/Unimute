@@ -273,13 +273,33 @@ public final class UnimuteEntry {
         }
     }
 
-    /** 这两个码的形态是「已经崩了」，其余是「按条款拒绝」——界面上的措辞不同。 */
-    private static boolean isCrash(String code) {
-        return code.equals(HostLauncher.GAME_MAIN_THREW) || code.equals(HostLauncher.HOST_LOADER_UNRESOLVED);
+    /**
+     * 「加载器层面无法继续」的那一档码：界面说「崩了」，退出码按致命走，**不折成「按条款拒绝」**。
+     *
+     * <p>写成集合而不是一串 {@code ||}：这一档会随宿主拆分而增长（{@code HOST_LOADER_UNRESOLVED} 刚被拆成
+     * 七种事实），再加一个码只改这一行。**只有「加载器层面不可继续」能进来**——能力缺口（我们没实现的
+     * 注解/声明）与制品缺陷永远不进：那两类折进来，玩家会把「模组被拒」看成「加载器崩了」，两种剧情
+     * 的处置完全相反。
+     *
+     * <p>四条宿主侧的码目前写的是字符串：它们所在的分支还没进本层，常量在这里不存在（写了就编不过）。
+     * 等 主 把码登记进码表、那批合进来之后，这里换成常量引用——**没登记的裸串只是暂态，不许留下**。
+     */
+    private static final java.util.Set<String> FATAL_CODES = java.util.Set.of(
+            HostLauncher.GAME_MAIN_THREW,
+            HostLauncher.HOST_LOADER_UNRESOLVED,
+            "SHIM_INSTALL_UNRESOLVED",
+            "MOD_LOADER_UNRESOLVED",
+            "GAME_BINDING_UNRESOLVED",
+            "GAME_MAIN_NOT_INVOCABLE",
+            dev.unimute.failure.CrashDiagnostic.CODE);
+
+    /** 这一码是不是「加载器层面无法继续」：是则按崩溃处置，否则按条款拒绝。 */
+    private static boolean isFatal(String code) {
+        return FATAL_CODES.contains(code);
     }
 
     private static BootFailure.Kind kindOf(String code) {
-        return isCrash(code) ? BootFailure.Kind.CRASHED : BootFailure.Kind.REFUSED;
+        return isFatal(code) ? BootFailure.Kind.CRASHED : BootFailure.Kind.REFUSED;
     }
 
     /**

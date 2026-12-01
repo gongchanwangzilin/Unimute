@@ -230,6 +230,7 @@ public final class SymbolTable {
         Set<String> visited = new HashSet<>();
         List<String> unchecked = new ArrayList<>();
         List<String> uncovered = new ArrayList<>();
+        List<String> outOfScopeSeen = new ArrayList<>();
         String declaredIn = null;
         int declaredAccess = 0;
         queue.add(owner);
@@ -239,7 +240,13 @@ public final class SymbolTable {
                 if (declaredIn == null) {
                     ClassFacts facts = classes.get(current);
                     if (facts == null) {
-                        if (coverageOf(current).isEmpty()) {
+                        // JDK 与兼容垫片不在表里是常态，也不是「我们没看过 MC」：把它们记成 uncovered 会让
+                        // 任何一条走到 java/lang/Object 的成员查询都返回「未证」——那等于把「这个成员不存在」
+                        // 整类结论永久堵死（真语料上 493 条能查到的缺席全被压成未证）。
+                        if (outOfScope(current)) {
+                            // 链走过了 JDK / 兼容垫片：成员可能就继承自那里（枚举的 ordinal()、Object 的 toString()）。
+                            outOfScopeSeen.add(current);
+                        } else if (coverageOf(current).isEmpty()) {
                             uncovered.add(current);
                         }
                     } else if (!facts.membersIndexed()) {
@@ -268,11 +275,39 @@ public final class SymbolTable {
         if (outOfScope(owner)) {
             return new MemberStatus.Unchecked(owner, "JDK 或兼容垫片，不在版本判定范围内");
         }
+        if (!outOfScopeSeen.isEmpty() && !resolvableThroughObjectOnly(outOfScopeSeen, name, descriptor)) {
+            return new MemberStatus.Unchecked(owner,
+                    "继承链上有 JDK 或兼容垫片（" + outOfScopeSeen.get(0) + "），那里的成员我们答不上来");
+        }
         if (!identity.hierarchy()) {
             return new MemberStatus.Unchecked(owner,
                     "这张表没有记父子关系，继承来的成员查不出来：只能是「没查到」，不是「不存在」");
         }
         return new MemberStatus.Absent(owner);
+    }
+
+    /**
+     * {@code java/lang/Object} 的成员——这一族我们**认得完**，不用去问 JVM，也不用 catch 任何异常。
+     *
+     * <p>其余 JDK 类型（{@code java/lang/Enum} 的 {@code ordinal()}、{@code java/lang/Record} 的访问器…）
+     * 一律不枚举：链上出现过它们，就只能记「未核」。真语料上 sodium 打自己那张表报过 6 条「成员不存在」，
+     * 全是 {@code class_2350#ordinal()I} 这类继承自 Enum 的成员——把它们记成缺席就是拿我们的视野缺口指控模组。
+     */
+    private static final Set<String> OBJECT_MEMBERS = Set.of(
+            "equals(Ljava/lang/Object;)Z", "hashCode()I", "toString()Ljava/lang/String;",
+            "getClass()Ljava/lang/Class;", "clone()Ljava/lang/Object;", "notify()V", "notifyAll()V",
+            "wait()V", "wait(J)V", "wait(JI)V", "finalize()V");
+
+    /** 链上出现过的 out-of-scope 类是否只有 {@code java/lang/Object}，且成员不是 Object 自带的那几个。 */
+    private static boolean resolvableThroughObjectOnly(List<String> seen, String name, String descriptor) {
+        boolean onlyObject = true;
+        for (String internalName : seen) {
+            if (!"java/lang/Object".equals(internalName)) {
+                onlyObject = false;
+                break;
+            }
+        }
+        return onlyObject && !OBJECT_MEMBERS.contains(name + descriptor);
     }
 
     private static MemberFacts find(List<MemberFacts> candidates, String kind, String name, String descriptor) {

@@ -242,14 +242,14 @@ class XVersionJudgeTest {
                 CompatibilityJudge.JUDGEMENT_CALLS, XVersionCodes.CALLS_EXISTING_ONLY, partial, List.of(), Map.of());
         IllegalStateException thrown = assertThrows(IllegalStateException.class,
                 () -> new XVersionReport("artifact.jar", "0000000000000000000000000000000000000000000000000000000000000000",
-                        "1.20.1", "intermediary", table.identity(), table.coverage(), Map.of(), List.of(lying)));
+                        "1.20.1", "intermediary", table.identity(), table.coverage(), Map.of(), List.of(lying), 0));
         assertTrue(thrown.getMessage().contains("没核完"), thrown.getMessage());
 
         CompatibilityJudge.Judgement honest = new CompatibilityJudge.Judgement(
                 CompatibilityJudge.JUDGEMENT_CALLS, XVersionCodes.CALLS_NO_ABSENT_UNPROVEN, partial, List.of(), Map.of());
         XVersionReport accepted = new XVersionReport(
                 "artifact.jar", "0000000000000000000000000000000000000000000000000000000000000000",
-                "1.20.1", "intermediary", table.identity(), table.coverage(), Map.of(), List.of(honest));
+                "1.20.1", "intermediary", table.identity(), table.coverage(), Map.of(), List.of(honest), 0);
         assertEquals(XVersionCodes.CALLS_NO_ABSENT_UNPROVEN, accepted.judgements().get(0).verdict());
         assertFalse(accepted.judgements().get(0).decisive());
     }
@@ -329,6 +329,49 @@ class XVersionJudgeTest {
                 "一条选择器只该产生一个目标：view=" + targets.view().describe());
         assertTrue(targets.view().reasons().stream().noneMatch(reason -> reason.contains("只有方法名")),
                 "描述符里带 ; 不许被读成「只有方法名」：" + targets.view().reasons());
+    }
+
+    /**
+     * 覆盖到的类里确实没有的成员，必须报缺席——**哪怕它的超类型链走到 {@code java/lang/Object}**。
+     *
+     * <p>这条曾经是「成员缺席永远判不出来」的根因：走链到 JDK 的类时被记成 uncovered，于是
+     * 「类存在、成员不存在」也返回未证。三档要分开：缺席（表覆盖且查过）/ 只收类名（未核）/ 前缀没覆盖（没看）。
+     */
+    @Test
+    void aMemberMissingFromACoveredClassIsAbsentEvenWhenTheChainReachesTheJdk() throws IOException {
+        Path jar = jarOf("jdk-chain.jar", FixtureJars.spec("com/example/Calls")
+                .call("run", new FixtureJars.Call(HOST, "method_7777", "()V")));
+        Judgement calls = judge(jar, "1.20.1", CompatibilityJudge.JUDGEMENT_CALLS);
+        assertEquals(XVersionCodes.CALLS_ABSENT_SYMBOL, calls.verdict(),
+                "表覆盖 net/minecraft/ 且查过这条链，走不到 JDK 就不该翻案：" + calls.view().describe());
+        assertEquals(XVersionCodes.CALL_MEMBER_ABSENT, calls.findings().get(0).code());
+        assertEquals(0, calls.view().uncovered(), "JDK 不在表里不算「我们没看过」");
+    }
+
+    /**
+     * 继承自 JDK 的成员不许判成缺席：枚举的 {@code ordinal()} 由 {@code java/lang/Enum} 提供。
+     *
+     * <p>真语料上 sodium 打自己那张 1.20.1 表报出的 6 条「成员不存在」，全是 {@code class_2350#ordinal()I}
+     * 这类继承自 JDK 的成员。它们在表里永远查不到（JDK 不在表里），所以要么问运行这次判定的 JVM，
+     * 要么记未核——绝不能报成缺席，那是拿我们的视野缺口指控模组。
+     */
+    @Test
+    void aMemberInheritedFromTheJdkIsUnprovenNotAbsent() throws IOException {
+        Path tables = temp.resolve("tables-enum");
+        TestTables.single(tables, "1.20.1", List.of(
+                TestTables.Row.classWith("net/minecraft/class_2350", "java/lang/Enum", "-"),
+                TestTables.Row.method("net/minecraft/class_2350", "values",
+                        "()[Lnet/minecraft/class_2350;", 9)),
+                "net/minecraft/");
+        Path jar = jarOf("enum-derived.jar", FixtureJars.spec("com/example/Vanilla")
+                .call("run", new FixtureJars.Call("net/minecraft/class_2350", "ordinal", "()I")));
+        SymbolTable table = VersionTables.load(tables).table("1.20.1", "intermediary").table();
+        Judgement calls = new CompatibilityJudge(table).judge(ArtifactScan.scan(jar)).get(0);
+        assertEquals(List.of(), calls.findings(), "JDK 提供的成员不许被报成「不存在」");
+        assertEquals(XVersionCodes.UNPROVEN, calls.verdict(),
+                "Enum 那一格我们不枚举，只能记未核：" + calls.view().describe());
+        assertTrue(calls.view().reasons().stream().anyMatch(reason -> reason.contains("JDK")),
+                "原因要写明是 JDK 那一格：" + calls.view().reasons());
     }
 
     @Test

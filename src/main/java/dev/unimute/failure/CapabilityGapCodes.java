@@ -491,6 +491,14 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED.code(),
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
             Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
+            // 以下五枚是「同一事实的不同版本/不同侧面」，登记照旧；算不算债由 NOT_A_CAPABILITY_GAP 决定。
+            // 它们曾经只进了枚举与测试清单、没进这张登记表，于是静态初始化在运行时抛 IllegalStateException——
+            // 类初始化失败打中的是**所有消费者**，而闸门与编译都看不见它。
+            Code.MIXIN_TARGET_AMBIGUOUS_SAME_NAME.code(),
+            Code.MIXIN_TARGET_ID_CHANGED.code(),
+            Code.TARGET_MEMBER_ABSENT_SINCE_UPGRADE.code(),
+            Code.OVERWRITE_ON_CHANGED_BODY.code(),
+            Code.MIXIN_TARGET_UNPROVEN.code(),
             Code.MIXIN_TARGET_NOT_ACCESSIBLE.code(),
             Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED.code(),
@@ -614,7 +622,12 @@ public final class CapabilityGapCodes {
             }
         }
         if (!all.equals(new LinkedHashSet<>(REGISTERED))) {
-            throw new IllegalStateException("能力缺口码登记表与枚举不一致，新增码必须同时登记: " + all);
+            Set<String> missing = new LinkedHashSet<>(all);
+            missing.removeAll(REGISTERED);
+            Set<String> unknown = new LinkedHashSet<>(REGISTERED);
+            unknown.removeAll(all);
+            throw new IllegalStateException("能力缺口码登记表与枚举不一致：枚举有而未登记 " + missing
+                    + "；登记了但枚举里没有 " + unknown);
         }
         Set<String> gaps = new LinkedHashSet<>(all);
         for (String excluded : NOT_A_CAPABILITY_GAP) {

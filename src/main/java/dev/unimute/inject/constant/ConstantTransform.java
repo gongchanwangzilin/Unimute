@@ -279,10 +279,13 @@ public final class ConstantTransform {
                             + (params.length == 0 ? "无参数" : params[0].getDescriptor()));
         }
         Type returned = Type.getReturnType(handler.descriptor());
-        if (!returned.equals(constantType)) {
+        if (!handler.returnCoercible(constantType)) {
             return new Failure(TransformRejectionCode.CONSTANT_HANDLER_SHAPE_UNSUPPORTED,
                     "处理器 " + plan.handler() + " 的返回类型应为 " + constantType.getDescriptor()
-                            + "，实际是 " + returned.getDescriptor());
+                            + "，实际是 " + returned.getDescriptor()
+                            + (handler.returnCoerced()
+                                    ? "：方法上虽标了 @Coerce，但这个宽度不是上游 canCoerce 认得的那一档"
+                                    : "：上游这里要求方法上标 @Coerce，否则算签名错误"));
         }
         String captureFailure = captureFailure(params, 1, targetArgs);
         if (captureFailure != null) {
@@ -295,6 +298,8 @@ public final class ConstantTransform {
         replacement.add(copy(constant));
         appendCaptured(replacement, params, 1, targetArgs, targetStatic);
         replacement.add(invocation(handler));
+        handler.returnCast(constantType).ifPresent(descriptor ->
+                replacement.add(new TypeInsnNode(Opcodes.CHECKCAST, Type.getType(descriptor).getInternalName())));
         method.instructions.insert(constant, replacement);
         method.instructions.remove(constant);
         return null;

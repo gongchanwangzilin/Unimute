@@ -1,5 +1,6 @@
 package dev.unimute.inject.injectAt;
 
+import java.util.Optional;
 import java.util.Set;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
@@ -19,14 +20,25 @@ import org.objectweb.asm.Type;
  * @param coerced           标了 {@code @Coerce} 的形参下标（0 起）：这些位置允许声明一个与目标形参不同的类型，
  *                          发调用前按声明类型做一次 {@code CHECKCAST}。上游 {@code CallbackInjector#checkDescriptor}
  *                          就是这么判的：位置相同即过，不同则必须带 {@code @Coerce}，且 {@code canCoerce} 肯才行
+ * @param returnCoerced     方法本身标了 {@code @Coerce}：返回值允许声明成目标类型的<b>父类型</b>
+ *                          （例如目标要 {@code Flag}、处理器返回 {@code Object}），发调用后按目标类型补一次
+ *                          {@code CHECKCAST}。上游 {@code Injector#validateParams} 用
+ *                          {@code checkCoerce(-1, …)} 读这一位，{@code RedirectInjector} 据它决定是否
+ *                          在 {@code :407} 处插 {@code CHECKCAST}
  */
 public record HandlerMethod(String owner, String name, String descriptor, int access, boolean ownerIsInterface,
-        Set<Integer> coerced) {
+        Set<Integer> coerced, boolean returnCoerced) {
 
     /** 没有 {@code @Coerce} 形参的处理器：绝大多数处理器都是这一形态。 */
     public HandlerMethod(
             String owner, String name, String descriptor, int access, boolean ownerIsInterface) {
-        this(owner, name, descriptor, access, ownerIsInterface, Set.of());
+        this(owner, name, descriptor, access, ownerIsInterface, Set.of(), false);
+    }
+
+    /** 只有形参标了 {@code @Coerce}、方法本身没标的处理器。 */
+    public HandlerMethod(String owner, String name, String descriptor, int access, boolean ownerIsInterface,
+            Set<Integer> coerced) {
+        this(owner, name, descriptor, access, ownerIsInterface, coerced, false);
     }
 
     public HandlerMethod {
@@ -45,6 +57,55 @@ public record HandlerMethod(String owner, String name, String descriptor, int ac
     /** 第 {@code index} 个形参有没有 {@code @Coerce}。 */
     public boolean isCoerced(int index) {
         return coerced.contains(index);
+    }
+
+    /** 处理器的返回类型。 */
+    public Type returnType() {
+        return Type.getReturnType(descriptor);
+    }
+
+    /** 返回值位是不是与调用点要求一致：上游 {@code Injector#checkCoerce} 的「相等即过」。 */
+    public boolean returnMatches(Type expected) {
+        return returnType().equals(expected);
+    }
+
+    /**
+     * 返回值位能不能放行：上游 {@code Injector#canCoerce} 的本地版本。
+     *
+     * <p>引用类型只认「声明的是目标的父类型」，基本类型只认向 {@code int} 的数值拓宽
+     * （{@code byte/short/char/boolean -> int}，上游 {@code canCoerce(char,char)} 就这一条）。
+     * 我们手上没有运行期类层级表，所以父类型这一档只接受 {@code java/lang/Object}——它对任何引用类型都成立，
+     * 不需要查表。其余父类型关系一律判不可强转：宁可少一条能力，也不发一条可能抛
+     * {@code ClassCastException} 的 {@code CHECKCAST}。
+     */
+    public boolean returnCoercible(Type expected) {
+        if (returnMatches(expected)) {
+            return true;
+        }
+        if (!returnCoerced) {
+            return false;
+        }
+        Type declared = returnType();
+        boolean narrowsToInt = expected.getSort() == Type.INT && declared.getSort() != Type.VOID
+                && "IBSCZ".indexOf(declared.getDescriptor().charAt(0)) >= 0;
+        if (narrowsToInt) {
+            return true;
+        }
+        return expected.getSort() >= Type.ARRAY && declared.getSort() == Type.OBJECT
+                && "Ljava/lang/Object;".equals(declared.getDescriptor());
+    }
+
+    /**
+     * 放行之后要在调用处补的那条 {@code CHECKCAST} 的目标类型；空表示不用补。
+     *
+     * <p>只有引用类型需要这一步：基本类型之间的拓宽在栈上没有区别（{@code boolean} 与 {@code int} 同是 {@code I}）。
+     * 上游 {@code RedirectInjector:407} 判的也是 {@code returnType.getSort() >= Type.ARRAY}。
+     */
+    public Optional<String> returnCast(Type expected) {
+        if (returnMatches(expected) || expected.getSort() < Type.ARRAY) {
+            return Optional.empty();
+        }
+        return Optional.of(expected.getDescriptor());
     }
 
     /** 处理器的形参类型表。 */

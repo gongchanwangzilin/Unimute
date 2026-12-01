@@ -456,10 +456,17 @@ public final class LoaderPipeline {
         for (ModIdScopes.Claim claim : isolateless.claims()) {
             sources.add(claim.describe());
         }
+        // 行格式与主导者对齐：id 供报表聚合，a=/b= 是两份来源（各自 @版本）；
+        // 超过两份时多出来的放进 extra=，不并进 a/b——否则「哪两份」这件事就没法从行里读回来。
+        List<String> parents = isolateless.parents();
+        String extra = parents.size() > 2
+                ? " extra=" + (parents.size() - 2) + " " + String.join(",", sources.subList(2, sources.size()))
+                : "";
         System.out.println(dev.unimute.failure.CapabilityGapCodes.Code.NESTED_LIBRARY_UNISOLATED.code()
                 + " id=" + isolateless.modId()
-                + " parents=" + isolateless.parents().size()
-                + " sources=" + String.join(",", sources)
+                + " a=" + (sources.isEmpty() ? "-" : sources.get(0))
+                + " b=" + (sources.size() < 2 ? "-" : sources.get(1))
+                + extra
                 + " —— 两个父制品各带一份同名库，运行期未隔离（同一 id 的两份实现会并进同一个类空间）；"
                 + "不是制品的问题，是我们缺隔离能力，按缺口继续加载");
     }

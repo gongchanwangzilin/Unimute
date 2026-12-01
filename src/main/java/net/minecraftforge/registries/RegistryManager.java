@@ -1,6 +1,7 @@
 package net.minecraftforge.registries;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.class_2378;
@@ -143,7 +144,7 @@ public class RegistryManager {
      *
      * @throws UnsupportedOperationException 同上
      */
-    public Set<class_2960> getRegistryNamesForSyncToClient() {
+    public List<class_2960> getRegistryNamesForSyncToClient() {
         throw new UnsupportedOperationException(
                 "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name
                         + ".getRegistryNamesForSyncToClient() —— 没有引擎就没有同步清单");
@@ -160,9 +161,30 @@ public class RegistryManager {
                         + ".postNewRegistryEvent() —— 新表事件由引擎派发，我们没有引擎");
     }
 
-    // 不声明 takeSnapshot(boolean)：返回 Map<ResourceLocation, Snapshot>，Snapshot 是引擎内部类型，本树没有。
-    // 不声明 generateRegistryPackets(boolean)：返回 HandshakeMessages.S2CRegistry，本树没有。
-    // 调用它们会得到 NoSuchMethodError（明确），而不是一个编造的结果。
+    /**
+     * 上游 {@code takeSnapshot(boolean)}：把本阶段的表打成一份 {@code Map<ResourceLocation, Snapshot>}。
+     *
+     * <p>{@code Snapshot} 现在是 {@link ForgeRegistry.Snapshot}（本仓已声明该嵌套类），所以方法可以按上游
+     * 描述符声明；内容仍要靠引擎生成，故抛。
+     */
+    public Map<class_2960, ForgeRegistry.Snapshot> takeSnapshot(boolean allowMissing) {
+        throw new UnsupportedOperationException(
+                "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name
+                        + ".takeSnapshot(" + allowMissing + ") —— 快照要靠引擎生成，宿主尚未实现");
+    }
+
+    /**
+     * 上游 {@code generateRegistryPackets(boolean)}：生成同步包
+     * （元素类型是 {@code HandshakeMessages.S2CRegistry}，本树没有那个类型）。
+     *
+     * <p>描述符上只出现 {@code List}（泛型被擦除），所以这里按 {@code List<Object>} 声明、调用即抛——
+     * 模组按 {@code ()Ljava/util/List;} 链接能对上，拿到的是一次明确的失败而不是编造的空包。
+     */
+    public List<Object> generateRegistryPackets(boolean isDummy) {
+        throw new UnsupportedOperationException(
+                "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name
+                        + ".generateRegistryPackets(" + isDummy + ") —— 同步包引擎未实现");
+    }
 
     /**
      * 反查一张表的名字。

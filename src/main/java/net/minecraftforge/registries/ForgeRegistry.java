@@ -13,6 +13,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import com.mojang.serialization.Codec;
+import com.mojang.datafixers.util.Pair;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.DynamicOps;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.ints.IntRBTreeSet;
@@ -53,7 +55,7 @@ import net.minecraft.class_6880;
  *
  * @param <V> 注册值类型
  */
-public class ForgeRegistry<V> implements IForgeRegistry<V>, Iterator<V> {
+public class ForgeRegistry<V> implements IForgeRegistry<V>, Iterator<V>, IForgeRegistryModifiable<V> {
 
     private final class_2960 registryName;
     private final Map<Integer, V> valueById = new TreeMap<>();
@@ -157,9 +159,15 @@ public class ForgeRegistry<V> implements IForgeRegistry<V>, Iterator<V> {
         return id == null ? -1 : id;
     }
 
-    /** 上游 {@code getKey(int)}：不存在的序号返回 {@code null}。 */
-    public class_2960 getKey(int id) {
-        return keyById.get(id);
+    /**
+     * 上游 {@code getKey(int)}：序号 → 注册表键（{@code ResourceKey<V>}），不存在的序号返回 {@code null}。
+     *
+     * <p>返回类型是**键**不是标识符：上游声明 {@code ResourceKey<V> getKey(int)}，写成 {@code ResourceLocation}
+     * 能编过但描述符对不上。键由「表名 + 标识符」现算，所以本表没有表名时这里会抛（那本来也答不出键）。
+     */
+    public class_5321<V> getKey(int id) {
+        class_2960 location = keyById.get(id);
+        return location == null ? null : class_5321.method_29179(getRegistryKey(), location);
     }
 
     public boolean containsKey(class_2960 key) {
@@ -205,29 +213,44 @@ public class ForgeRegistry<V> implements IForgeRegistry<V>, Iterator<V> {
         return ordered.get(cursor++);
     }
 
-    /** 上游 {@code remove(ResourceLocation)}：按键摘掉一项；摘到了返回 {@code true}，本来就没有返回 {@code false}。 */
-    public boolean remove(class_2960 key) {
+    /**
+     * 上游 {@code remove(ResourceLocation)}：按键摘掉一项，**返回被摘掉的值**；本来就没有返回 {@code null}。
+     *
+     * <p>返回类型必须是 {@code V}——{@code IForgeRegistryModifiable#remove} 就是这么声明的，
+     * 写成 {@code boolean} 能编过，但实现不了那个接口，模组按接口调时描述符也对不上。
+     */
+    @Override
+    public V remove(class_2960 key) {
         Integer id = idByKey.remove(resolveAlias(key).toString());
-        return id != null && dropById(id);
+        return id == null ? null : dropById(id);
     }
 
-    private boolean dropById(Integer id) {
+    private V dropById(Integer id) {
         keyById.remove(id);
-        idByValue.remove(valueById.remove(id));
-        return true;
+        V removed = valueById.remove(id);
+        idByValue.remove(removed);
+        return removed;
     }
 
     /**
-     * 上游 {@code write()}：把「键 → 序号」导出给网络/存档。
+     * 「键 → 序号」的导出（<b>非上游成员</b>）：本表的 {@code idByKey} 摊平，不需要引擎。
      *
-     * <p>这一份我们有——它就是本表的 {@code idByKey}，不需要引擎。
+     * <p>名字刻意不叫 {@code write()}：上游的 {@code write()} 是把整张快照序列化成 {@code CompoundTag}，
+     * 返回类型是 {@code CompoundTag} 而不是 {@code Map}——两个不同的东西用同一个名字，
+     * 模组按上游描述符链接时就会错，所以这里改名避开。
      */
-    public Map<class_2960, Integer> write() {
+    public Map<class_2960, Integer> writeIds() {
         Map<class_2960, Integer> out = new TreeMap<>(java.util.Comparator.comparing(class_2960::toString));
         for (Map.Entry<String, Integer> e : idByKey.entrySet()) {
             out.put(new class_2960(e.getKey()), e.getValue());
         }
         return out;
+    }
+
+    /** 未实现：上游 {@code write()} 把整张快照序列化成 NBT，需要引擎的快照件。返回类型 {@code CompoundTag}。 */
+    public class_2487 write() {
+        throw new UnsupportedOperationException(
+                "ForgeRegistry#write 需要引擎快照（Snapshot）的序列化，宿主尚未实现");
     }
 
     /** 上游 {@code freeze()}：注册结束后锁表，之后的 {@link #register} 应被拒绝。 */
@@ -360,28 +383,26 @@ public class ForgeRegistry<V> implements IForgeRegistry<V>, Iterator<V> {
     }
 
     /** 未实现：{@code Holder} 委托表。 */
-    public class_6880.class_6881<V> getDelegateOrThrow(class_5321<V> rkey) {
+    public class_6880.class_6883<V> getDelegateOrThrow(class_5321<V> rkey) {
         throw new UnsupportedOperationException(
                 "ForgeRegistry#getDelegateOrThrow 需要 Holder 委托表，宿主尚未实现；不编一个委托对象冒充");
     }
 
     /** 未实现：{@code Holder} 委托表。 */
-    public class_6880.class_6881<V> getDelegateOrThrow(class_2960 key) {
+    public class_6880.class_6883<V> getDelegateOrThrow(class_2960 key) {
         throw new UnsupportedOperationException(
                 "ForgeRegistry#getDelegateOrThrow 需要 Holder 委托表，宿主尚未实现；不编一个委托对象冒充");
     }
 
     /** 未实现：{@code Holder} 委托表。 */
-    public class_6880.class_6881<V> getDelegateOrThrow(V value) {
+    public class_6880.class_6883<V> getDelegateOrThrow(V value) {
         throw new UnsupportedOperationException(
                 "ForgeRegistry#getDelegateOrThrow 需要 Holder 委托表，宿主尚未实现；不编一个委托对象冒充");
     }
 
-    /** 未实现：缺项事件（{@code MissingMappingsEvent}）由引擎在加载结束后统一派发。 */
-    public void getMissingEvent(class_2960 name, Object2IntMap<class_2960> missing) {
-        throw new UnsupportedOperationException(
-                "ForgeRegistry#getMissingEvent 需要 MissingMappingsEvent 流程，宿主尚未实现");
-    }
+    // 不声明 getMissingEvent(ResourceLocation, Object2IntMap)：上游返回 MissingMappingsEvent，
+    // 那个类型本树没有。声明成 void 会让「同名不同描述符」的调用看起来链接得上，实际仍是 NoSuchMethodError——
+    // 与其给一个会误导的形状，不如让调用明确失败。
 
     /** 未实现：同步包数据由引擎生成。返回类型按上游声明为 {@code FriendlyByteBuf}。 */
     public class_2540 getPacketData() {
@@ -403,26 +424,26 @@ public class ForgeRegistry<V> implements IForgeRegistry<V>, Iterator<V> {
                 "ForgeRegistry#loadIds 是客户端同步路径，需要引擎，宿主尚未实现");
     }
 
-    /** 未实现：读存档里的注册表块，需要引擎的序列化形态。 */
-    public void read(class_2487 tag) {
+    /** 未实现：读存档里的注册表块，需要引擎的序列化形态。返回类型按上游是 {@link Snapshot}。 */
+    public Snapshot read(class_2487 tag) {
         throw new UnsupportedOperationException(
                 "ForgeRegistry#read(CompoundTag) 需要引擎的存档形态，宿主尚未实现");
     }
 
-    /** 未实现：读网络缓冲里的注册表块。 */
-    public void read(class_2540 buf) {
+    /** 未实现：读网络缓冲里的注册表块。返回类型按上游是 {@link Snapshot}。 */
+    public Snapshot read(class_2540 buf) {
         throw new UnsupportedOperationException(
                 "ForgeRegistry#read(FriendlyByteBuf) 需要引擎的网络形态，宿主尚未实现");
     }
 
-    /** 未实现：上游的 codec 编码一半。 */
-    public <T> void encode(V input, DynamicOps<T> ops, T prefix) {
+    /** 未实现：上游的 codec 编码一半。返回类型按上游是 {@code DataResult<T>}。 */
+    public <T> DataResult<T> encode(V input, DynamicOps<T> ops, T prefix) {
         throw new UnsupportedOperationException(
                 "ForgeRegistry#encode 需要注册表 codec 表，宿主尚未实现");
     }
 
-    /** 未实现：上游的 codec 解码一半。 */
-    public <T> V decode(DynamicOps<T> ops, T input) {
+    /** 未实现：上游的 codec 解码一半。返回类型按上游是 {@code DataResult<Pair<V, T>>}。 */
+    public <T> DataResult<Pair<V, T>> decode(DynamicOps<T> ops, T input) {
         throw new UnsupportedOperationException(
                 "ForgeRegistry#decode 需要注册表 codec 表，宿主尚未实现");
     }

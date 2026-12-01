@@ -1928,5 +1928,15 @@
     "parentCommit" : "f36a40e0e99f5a8f7d65f7c2edf54cb20b81b13a",
     "changed" : [ "src/test/java/dev/unimute/host/NothingAssembledReportTest.java" ],
     "reason" : "CLS-005 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/NothingAssembledReportTest.java 钉住「一件都没装配出来时不许给每件制品盖 REFUSED」这条不变式（既验空拒绝集合走不通旧路，也验整体状态过 JSON 往返不丢码与原因）"
+  }, {
+    "seq" : 192,
+    "version" : "1.2.218",
+    "manifestSha256" : "f9d86ec2babc37283329f56c836001e09a166996a7397aa10ea856369eec0e7d",
+    "anchorSha256" : "40857b8370b9ae1dc0f69ca5cccf7f464e1edcba2d7376c979ee0137e946d60c",
+    "previousEntrySha256" : "297ca73c0eda97bf419a72039c4ac55d084286388208404657a0096b5ad31c00",
+    "commit" : "e9823d14c0d8a1b674fff31b02ffacec55938271",
+    "parentCommit" : "33eb877b7d542c416b672c4967057131a691b75d",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-005 变更 1 项、新增 0 项、移除 0 项：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的 EXPECTED 独立清单同批登记 MIXIN_TARGET_SIGNATURE_NOT_PROVEN 与 MIXIN_TARGET_MEMBER_NOT_PROVEN 两个视野不全时使用的对方码"
   } ]
 }

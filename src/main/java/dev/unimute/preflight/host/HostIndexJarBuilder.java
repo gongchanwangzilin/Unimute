@@ -43,6 +43,10 @@ import org.objectweb.asm.Opcodes;
  * 却会让后来想直接用这份 jar 的人踩坑。产物因此<b>明确不是可运行宿主</b>，只作索引输入；这一点写在
  * jar 的 {@code META-INF/unimute-host-index.properties} 里，也写在这里。
  *
+ * <p><b>骨架索引不能拿去 {@code defineClass}。</b>方法体整段没写，JVM 校验类时会对非 native、非 abstract 的
+ * 方法报 {@code ClassFormatError: Absent Code attribute}，而且报的是<b>它引用的那个类</b>，不是你想定义的那个
+ * ——看起来像「被测类坏了」。要反射枚举成员就换一份带代码的真客户端 jar；索引只回答「这个名字+描述符在不在」。
+ *
  * <h2>一次只投影一个命名空间</h2>
  *
  * <p>一份索引对应一个命名空间（本仓库用 {@code mojmap} 给 NeoForge 制品、{@code intermediary} 给 Fabric 制品），

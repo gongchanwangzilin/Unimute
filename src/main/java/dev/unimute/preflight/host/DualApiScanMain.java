@@ -219,6 +219,7 @@ public final class DualApiScanMain {
     }
 
     private static Scan scan(Path jar) throws IOException {
+        int skippedEntries = 0;
         Map<String, TreeSet<String>> byDomain = new TreeMap<>();
         Map<String, Integer> afterBranch = new TreeMap<>();
         Map<String, Integer> flat = new TreeMap<>();
@@ -227,12 +228,15 @@ public final class DualApiScanMain {
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
                 if (!entry.getName().endsWith(".class")) {
+                    skippedEntries++;
                     continue;
                 }
                 byte[] bytes = zip.getInputStream(entry).readAllBytes();
                 collect(bytes, byDomain, afterBranch, flat);
             }
         }
+        System.out.println("scan " + jar.getFileName() + ": entries.skipped=" + skippedEntries
+                + " reasons:not-a-class");
         return new Scan(byDomain, afterBranch, flat);
     }
 

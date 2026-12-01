@@ -191,11 +191,11 @@ public final class SrgObfTableMain {
                 "table.classes=" + byClass.size(),
                 "table.fields=" + fieldRows,
                 "table.methods=" + methodRows,
-                "source.srg.path=" + tsrg.toAbsolutePath(),
+                "source.srg.name=" + tsrg.getFileName(),
                 "source.srg.sha256=" + sha256(Files.readAllBytes(tsrg)),
-                "source.intermediary.path=" + tiny.toAbsolutePath(),
+                "source.intermediary.name=" + tiny.getFileName(),
                 "source.intermediary.sha256=" + sha256(Files.readAllBytes(tiny)),
-                "source.clientjar.path=" + clientJar.toAbsolutePath(),
+                "source.clientjar.name=" + clientJar.getFileName(),
                 "source.clientjar.sha256=" + sha256(Files.readAllBytes(clientJar)),
                 "source.clientjar.classes=" + client.classEntries(),
                 "source.clientjar.classes.parsed=" + clientTables.size(),
@@ -205,6 +205,7 @@ public final class SrgObfTableMain {
                 "usage=last.hop.only; a.member.that.has.an.intermediary.name.must.never.be.remapped.through.this.table",
                 "");
         Path provenancePath = out.resolve(tablePath.getFileName().toString().replace(".tiny", ".properties"));
+        ProvenancePaths.requireNoAbsolutePaths(provenance, tablePath.getFileName().toString());
         Files.write(provenancePath, provenance.getBytes(StandardCharsets.UTF_8));
         System.out.println("table " + tablePath);
         for (String line : provenance.split("\n")) {
@@ -264,7 +265,7 @@ public final class SrgObfTableMain {
                 "not.landed=" + (missingClass + missingMember),
                 "not.landed.host.class.absent=" + missingClass,
                 "not.landed.host.member.absent=" + missingMember,
-                "source.host.index.path=" + hostJar.toAbsolutePath(),
+                "source.host.index.name=" + hostJar.getFileName(),
                 "source.host.index.sha256=" + sha256(Files.readAllBytes(hostJar)),
                 "source.host.index.classes=" + host.classEntries(),
                 "source.host.index.classes.parsed=" + host.tables().size());
@@ -401,6 +402,14 @@ public final class SrgObfTableMain {
                 tables.put(internal, collector.toMembers());
             }
         }
+        // 「想要的类在 jar 里没有」是真正的跳过：它会静默变成「这个类没有成员」，
+        // 而那正是假缺口的入口。0 条也要说出来。
+        TreeSet<String> missing = new TreeSet<>(wanted);
+        missing.removeAll(tables.keySet());
+        System.out.println("members " + jar.getFileName() + ": wanted=" + wanted.size()
+                + " found=" + tables.size() + " skipped=" + missing.size()
+                + " reasons:class-absent-from-jar"
+                + (missing.isEmpty() ? "" : " first=" + missing.first()));
         return new JarMembers(tables, classEntries);
     }
 

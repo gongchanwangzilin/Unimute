@@ -272,7 +272,7 @@ class T1TailsProductionTest {
     }
 
     /**
-     * 半截 ZIP（头部是容器、中央目录不可解析）是可判定的形态：走 {@code ARTIFACT_UNREADABLE} 的正常拒绝，
+     * 半截 ZIP（头部是容器、中央目录不可解析）是可判定的形态：走 {@code MOD_ARCHIVE_UNREADABLE} 的正常拒绝，
      * 退出码 {@code EXIT_REFUSED}，并且进分桶统计。exit 3 只留给真正的未捕获内部错误。
      */
     @Test
@@ -290,7 +290,7 @@ class T1TailsProductionTest {
 
         Captured captured = runLoaderMain(host.toString(), broken.toString());
 
-        assertRefusal(captured, "ARTIFACT_UNREADABLE");
+        assertRefusal(captured, dev.unimute.failure.Refusals.MOD_ARCHIVE_UNREADABLE);
         assertTrue(refusalLine(captured).contains("ZIP 结构损坏"), refusalLine(captured));
     }
 

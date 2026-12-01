@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.failure.CapabilityGap;
 import dev.unimute.contract.ClauseRegistry;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.FailureKind;
@@ -189,9 +190,11 @@ class FabricDeclarationParsingTest {
         assertEquals(1, converted.ir().entrypoints().size(), "入口点必须真的进 IR，不是被整条丢掉");
         assertEquals("com.example.mod.ExampleMod", converted.ir().entrypoints().get(0).className());
         assertTrue(
-                converted.gaps().stream()
-                        .noneMatch(gap -> gap.declaration().startsWith("entrypoints.main[0]")),
-                "恒等适配器不该留缺口：" + converted.gaps());
+                converted.gaps().isEmpty(),
+                "恒等适配器是承载，不是缺口：干净夹具出现缺口说明判据放松了（缺口会被算成我方债）："
+                        + converted.gaps());
+        assertEquals(
+                converted.gaps().size(), converted.reconciliation().gaps(), "台账条数与缺口行数必须一致");
     }
 
     /**
@@ -216,12 +219,16 @@ class FabricDeclarationParsingTest {
                 FabricConverter.Outcome.Converted.class, new FabricConverter().convert(jar),
                 "没映射的入口点键是能力缺口，不是制品缺陷");
 
+        assertEquals(1, converted.gaps().size(), "一个没映射的入口点键就是一条缺口：" + converted.gaps());
+        CapabilityGap gap = converted.gaps().get(0);
+        assertEquals("METADATA_KEY_UNSUPPORTED", gap.code(), "缺口要带已登记的码：" + gap);
+        assertEquals("entrypoints.modmenu", gap.declaration(), "缺口要挂在那条声明上（制品原文的键名）：" + gap);
         assertTrue(
-                converted.gaps().stream()
-                        .anyMatch(gap -> gap.declaration().equals("entrypoints.modmenu")
-                                && gap.code().equals("METADATA_KEY_UNSUPPORTED")),
-                "缺口要挂在那个没映射的键上：" + converted.gaps());
+                gap.location().contains("fabric.mod.json"),
+                "缺口行必须指回描述符里那一处，位置不许留空：" + gap.location());
         assertTrue(converted.ir().unmappedDeclarations().isEmpty(), "键不进 unmappedDeclarations");
+        assertEquals(
+                converted.gaps().size(), converted.reconciliation().gaps(), "台账条数与缺口行数必须一致");
         assertEquals(1, converted.ir().entrypoints().size(), "已知的那条入口点照常承载");
     }
 

@@ -1,5 +1,8 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.CapabilityGapCodes;
+import dev.unimute.failure.HostCodes;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -60,16 +63,8 @@ import org.objectweb.asm.Opcodes;
 final class InterfaceInjection {
 
     /** 表里声明了某个类要补接口、而字节最终没变：表与字节对不上，按加载器缺陷响亮失败。 */
-    static final String INTERFACE_INJECTION_ABSENT = "INTERFACE_INJECTION_ABSENT";
-
-    /** 表要换的超类在宿主加载器里取不到：换上去会在实例化时炸，定义期就带码拒。 */
-    static final String INTERFACE_INJECTION_SUPER_UNRESOLVED = "INTERFACE_INJECTION_SUPER_UNRESOLVED";
-
-    /** 表的产物指纹与 properties 记的不一致：这份数据不是我们发布的那一份。 */
-    static final String INTERFACE_INJECTION_PROVENANCE_MISMATCH = "INTERFACE_INJECTION_PROVENANCE_MISMATCH";
-
-    /** 表装了、类也定义了，但自证（反射看接口）没看到那个接口：注入没生效。 */
-    static final String INTERFACE_INJECTION_SELF_PROOF_FAILED = "INTERFACE_INJECTION_SELF_PROOF_FAILED";
+    // 本族诊断码一律引用 failure/HostCodes 里的常量（码的字符串只在登记表里定义一次）；
+    // 算我方债的那几枚走 failure/CapabilityGapCodes。这里各持一份同名常量迟早分出两个字面值。
 
     private static final String TABLE_RESOURCE = "dev/unimute/host/forge-interface-injection.tsv";
     private static final String PROVENANCE_RESOURCE = "dev/unimute/host/forge-interface-injection.properties";
@@ -110,7 +105,7 @@ final class InterfaceInjection {
         byte[] tsv;
         try (InputStream stream = own.getResourceAsStream(TABLE_RESOURCE)) {
             if (stream == null) {
-                throw new IOException(INTERFACE_INJECTION_ABSENT + ": classpath 上找不到 " + TABLE_RESOURCE
+                throw new IOException(HostCodes.INTERFACE_INJECTION_ABSENT + ": classpath 上找不到 " + TABLE_RESOURCE
                         + "——表没随加载器发出去；「表不在」与「表是空的」是两件事，前者必须响亮");
             }
             tsv = stream.readAllBytes();
@@ -118,7 +113,7 @@ final class InterfaceInjection {
         Properties declared = new Properties();
         try (InputStream stream = own.getResourceAsStream(PROVENANCE_RESOURCE)) {
             if (stream == null) {
-                throw new IOException(INTERFACE_INJECTION_ABSENT + ": classpath 上找不到 " + PROVENANCE_RESOURCE
+                throw new IOException(HostCodes.INTERFACE_INJECTION_ABSENT + ": classpath 上找不到 " + PROVENANCE_RESOURCE
                         + "——没有指纹就无法判断这份表是不是我们发布的");
             }
             declared.load(stream);
@@ -126,7 +121,7 @@ final class InterfaceInjection {
         String expected = declared.getProperty("product.sha256", "");
         String actual = sha256(tsv);
         if (expected.isEmpty() || !expected.equalsIgnoreCase(actual)) {
-            throw new IllegalStateException(INTERFACE_INJECTION_PROVENANCE_MISMATCH
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_PROVENANCE_MISMATCH
                     + ": 表 sha256=" + actual + "，properties 记的是 " + (expected.isEmpty() ? "(空)" : expected)
                     + "——拿着来历不明的表去补接口，错会落在模组头上");
         }
@@ -142,7 +137,7 @@ final class InterfaceInjection {
 
     private static synchronized void install(Map<String, Row> source, String origin) {
         if (table != null) {
-            throw new IllegalStateException("INTERFACE_INJECTION_TABLE_TWICE: 本次启动已经装过接口注入表，"
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_TABLE_TWICE + ": 本次启动已经装过接口注入表，"
                     + "第二次安装会让「命中了几条」分不清是谁的账");
         }
         Map<String, Row> copy = new LinkedHashMap<>();
@@ -150,7 +145,7 @@ final class InterfaceInjection {
             List<String> interfaces = new ArrayList<>(new LinkedHashSet<>(entry.getValue().addedInterfaces()));
             String superClass = entry.getValue().superClass();
             if (interfaces.isEmpty() && superClass == null) {
-                throw new IllegalArgumentException("INTERFACE_INJECTION_TABLE_EMPTY_ROW: " + entry.getKey()
+                throw new IllegalArgumentException(HostCodes.INTERFACE_INJECTION_TABLE_EMPTY_ROW + ": " + entry.getKey()
                         + " 这一行既没有接口也没有超类——空行会把「声明了要改」变成「改了个寂寞」，必须在读表时就拒");
             }
             copy.put(entry.getKey(), new Row(List.copyOf(interfaces), superClass));
@@ -169,7 +164,7 @@ final class InterfaceInjection {
             }
             String[] cells = line.split("\t", -1);
             if (cells.length < 3) {
-                throw new IllegalArgumentException("INTERFACE_INJECTION_TABLE_MALFORMED: 行不足三列: " + line);
+                throw new IllegalArgumentException(HostCodes.INTERFACE_INJECTION_TABLE_MALFORMED + ": 行不足三列: " + line);
             }
             List<String> interfaces = new ArrayList<>();
             if (!cells[2].isBlank()) {
@@ -228,12 +223,12 @@ final class InterfaceInjection {
                 if (SUPER_GAPS.add(internalName)) {
                     System.out.println("interface-injection super-unsupported class=" + internalName
                             + " target=" + wantedSuper + " reason=" + unsupported
-                            + " (INTERFACE_INJECTION_SUPER_UNSUPPORTED)");
+                            + " (" + CapabilityGapCodes.Code.INTERFACE_INJECTION_SUPER_UNSUPPORTED.code() + ")");
                 }
             } else if (!resolvable.test(wantedSuper)) {
                 // 换上去就等于把一个取不到的父类写进字节：类能定义（延迟解析），第一次实例化才炸，
                 // 而那时候栈在我们替原版类换的构造器上。宁可在定义期带码拒。
-                throw new IllegalStateException(INTERFACE_INJECTION_SUPER_UNRESOLVED + ": " + internalName
+                throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_SUPER_UNRESOLVED + ": " + internalName
                         + " 的超类要换成 " + wantedSuper + "，但宿主加载器里取不到这个类");
             } else {
                 superNext = wantedSuper;
@@ -243,7 +238,7 @@ final class InterfaceInjection {
             return original;
         }
         if (!APPLIED.add(internalName)) {
-            throw new IllegalStateException("INTERFACE_INJECTION_APPLIED_TWICE: " + internalName
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_APPLIED_TWICE + ": " + internalName
                     + " 被补了两次接口——同一个类只能有一次，否则 JVM 报 ClassFormatError 而栈指向别处");
         }
         ClassWriter writer = new ClassWriter(reader, 0);
@@ -278,12 +273,14 @@ final class InterfaceInjection {
      * 这条不该作为本次启动的缺口出现（不打印的缺口与没人读的常量一样，是噪音）。
      */
     static boolean capabilityContainerInjected() {
-        Map<String, Row> current = table;
-        if (current == null) {
-            return false;
-        }
-        return current.values().stream()
-                .anyMatch(row -> "net/minecraftforge/common/capabilities/CapabilityProvider".equals(row.superClass()));
+        // 「表还没建」与「建了但没补容器」在这里是同一个结局：没有表就没有容器进过类，本次没有能力可丢。
+        // 写成 Optional 链而不是 null 早退，是因为本类的 {@link #line} 已经在用同一形状表达同一个状态
+        // （table=absent 那一行），两处对「缺席」的说法必须一致。
+        return Optional.ofNullable(table)
+                .map(current -> current.values().stream()
+                        .anyMatch(row -> "net/minecraftforge/common/capabilities/CapabilityProvider"
+                                .equals(row.superClass())))
+                .orElse(false);
     }
 
     /**
@@ -331,7 +328,7 @@ final class InterfaceInjection {
         try {
             type = Class.forName("net.minecraft.class_1799", false, loader);
         } catch (ClassNotFoundException absent) {
-            throw new IllegalStateException(INTERFACE_INJECTION_SELF_PROOF_FAILED
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_SELF_PROOF_FAILED
                     + ": 自证要用 class_1799，但宿主加载器里取不到它", absent);
         }
         boolean found = false;
@@ -342,7 +339,7 @@ final class InterfaceInjection {
             }
         }
         if (!found) {
-            throw new IllegalStateException(INTERFACE_INJECTION_SELF_PROOF_FAILED
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_SELF_PROOF_FAILED
                     + ": class_1799 的接口表里没有 " + wanted + "，实际有 " + type.getInterfaces().length
                     + " 个——表装了却没生效，接口注入那一步没走到定义期");
         }
@@ -352,7 +349,7 @@ final class InterfaceInjection {
         String superName = actualSuper == null ? "" : actualSuper.getName().replace('.', '/');
         String expectedSuper = "net/minecraftforge/common/capabilities/CapabilityProvider";
         if (!superName.equals(expectedSuper)) {
-            throw new IllegalStateException(INTERFACE_INJECTION_SELF_PROOF_FAILED
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_SELF_PROOF_FAILED
                     + ": class_1799 的父类是 " + (superName.isEmpty() ? "(无)" : superName)
                     + "，表里要求的是 " + expectedSuper + "——换超类那一步没走到定义期，"
                     + "能力容器不在继承链上，getCapability 永远是空");
@@ -366,7 +363,8 @@ final class InterfaceInjection {
     static Set<String> declaredInterfaces() {
         Map<String, Row> current = table;
         if (current == null) {
-            return Set.of();
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_ABSENT
+                    + ": 接口注入表还没装就问「补了哪些接口」——这个调用只该发生在装表之后，空集会让缺口漏报");
         }
         Set<String> all = new LinkedHashSet<>();
         current.values().forEach(row -> all.addAll(row.addedInterfaces()));

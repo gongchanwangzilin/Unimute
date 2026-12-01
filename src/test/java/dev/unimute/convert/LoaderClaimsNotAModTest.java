@@ -34,8 +34,8 @@ class LoaderClaimsNotAModTest {
         assertEquals(LoaderClaims.NotAMod.Basis.MANIFEST_LIBRARY, notAMod.basis());
         assertTrue(LoaderClaims.refusalFor(jar, selection).isEmpty(), "不是模组就不该产出拒绝");
         assertTrue(
-                LoaderClaims.describe(selection).stream().anyMatch(line -> line.startsWith("NOT_A_MOD")),
-                "跳过也要留一行，否则就是静默少算");
+                notAMod.notes().stream().anyMatch(line -> line.startsWith("NOT_A_MOD")),
+                "跳过也要留一行（由 notes() 承载，产品摘要读的就是它），否则就是静默少算");
     }
 
     @Test

@@ -1,5 +1,7 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.CapabilityGapCodes;
+
 import java.util.Map;
 import java.util.Optional;
 
@@ -24,14 +26,13 @@ import java.util.Optional;
  *
  * <h2>登记状态</h2>
  *
- * <p>{@code CLIENT_GUI_CUSTOMIZE_UNDISPATCHED} 目前只是本层的产出码，**尚未**登记进
- * {@code dev.unimute.failure.CapabilityGapCodes}（那是 L1 的路径，需转 主）。在那之前
- * 报表按码聚合时它会落在「未登记码」一栏，这一点在交付报告里写明。
+ * <p>{@code CLIENT_GUI_CUSTOMIZE_UNDISPATCHED} 已登记进 {@code dev.unimute.failure.CapabilityGapCodes}
+ * （口径见该枚举成员的注释：码已登记、语料暂零触发；报表不许写「有 N 件受影响」）。
  */
 final class UndispatchedClientEvents {
 
     /** 缺口码：制品订阅了我们按裁定永不派发的外观定制事件。 */
-    static final String CODE = "CLIENT_GUI_CUSTOMIZE_UNDISPATCHED";
+    static final String CODE = CapabilityGapCodes.Code.CLIENT_GUI_CUSTOMIZE_UNDISPATCHED.code();
 
     /** 内部名 → 人话（进 detail，玩家读得懂的那一句）。 */
     private static final Map<String, String> UNDISPATCHED = Map.of(
@@ -45,12 +46,18 @@ final class UndispatchedClientEvents {
     private UndispatchedClientEvents() {
     }
 
-    /** 该事件类型是不是我们永不派发的那三条之一；是则给人话理由。 */
+    /**
+     * 该事件类型是不是我们永不派发的那三条之一；是则给人话理由。
+     *
+     * <p>用「遍历比键」而不是「判空后查表」：空串是合法输入（第一个形参不是对象），null 不可能出现
+     * （{@link #firstObjectParam} 不返回 null），所以这里没有「先挡掉坏值」这一步——坏值只是比不中，
+     * 与「不在表里」是同一个结局，由通用的 {@code EVENT_UNMAPPED} 那条兜着。
+     */
     static Optional<String> reason(String eventTypeInternalName) {
-        if (eventTypeInternalName == null || eventTypeInternalName.isBlank()) {
-            return Optional.empty();
-        }
-        return Optional.ofNullable(UNDISPATCHED.get(eventTypeInternalName));
+        return UNDISPATCHED.entrySet().stream()
+                .filter(entry -> entry.getKey().equals(eventTypeInternalName))
+                .map(Map.Entry::getValue)
+                .findFirst();
     }
 
     /**
@@ -58,10 +65,16 @@ final class UndispatchedClientEvents {
      *
      * <p>空串的含义是「第一个形参不是对象」（无参、或基本类型），不是「没解析出来」——两者在这里的后果一样：
      * 落不进本表，由通用 {@code EVENT_UNMAPPED} 那条兜着。
+     *
+     * <p>描述符为 null 或不成形**不是**这两种合法情形：它来自我们自己的 ASM 扫描（{@code callback.descriptor()}），
+     * 而 ASM 读出来的方法描述符一定以 {@code (} 开头。所以那句话只可能是我们自己的解析算错——
+     * 立刻抛出来，别用它去查表：查不中的结局是「这个订阅正常，只是没落进本表」，
+     * 于是我们的 bug 会被记成模组的一条普通订阅。
      */
     static String firstObjectParam(String descriptor) {
         if (descriptor == null || descriptor.length() < 3 || descriptor.charAt(0) != '(') {
-            return "";
+            throw new IllegalStateException(
+                    "回调描述符不成形：" + descriptor + "——它由我们自己的扫描器给出，这是宿主侧的解析错误");
         }
         int end = descriptor.indexOf(';');
         if (descriptor.charAt(1) != 'L' || end < 0) {

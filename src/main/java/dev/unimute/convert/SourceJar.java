@@ -85,8 +85,12 @@ public final class SourceJar {
      * <p>这两种情形都不能按「零条目」呈现——零条目会让下游报 {@code MOD_METADATA_MISSING}
      * （「这个模组没写 fabric.mod.json」），那是把「我们没读到」说成「模组没写」的假阳性。
      * 与配额不同：配额超限是我们不收，这里是制品自身不是合法容器，因此归 {@code MOD_DEFECT}。
+     *
+     * <p><b>这是 {@code Refusals.MOD_ARCHIVE_UNREADABLE} 的别名，不是第二个字面量。</b>
+     * 原来这里写的是裸串 {@code "ARTIFACT_UNREADABLE"}，同一个事实于是有两个名字：报表上分成两行，
+     * 而其中一行还是「未登记码」。名字保留是为了日志与交接件里的老引用不必改口，值必须只有一个。
      */
-    public static final String CODE_ARTIFACT_UNREADABLE = "ARTIFACT_UNREADABLE";
+    public static final String CODE_ARTIFACT_UNREADABLE = dev.unimute.failure.Refusals.MOD_ARCHIVE_UNREADABLE;
 
     /** 嵌套 jar 展开深度超限：同样是本加载器的策略上限，归 LOADER_DEFECT。 */
     public static final String CODE_NESTED_TOO_DEEP = "ARTIFACT_NESTED_TOO_DEEP";

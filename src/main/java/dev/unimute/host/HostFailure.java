@@ -153,6 +153,11 @@ public record HostFailure(String code, String subject, String clause, String det
      * 且每个模组单独存在时判定为通过。调用方必须真的逐个复跑过单元素子集；
      * {@link #conflictPossible} 之外的情形（拿不出见证）应改用 {@link #modDefect}，
      * 让定责回到有证据的一侧（CLS-004）。
+     *
+     * <p><b>「两个互不相同的成员」这条判据是为「两件制品撞车」写的</b>：同一个制品自己把同一个 id 声明两遍时，
+     * 冲突集去重后只剩一个成员，见证永远不成立，{@code FailureClassifier} 会把它降级成
+     * {@code ATTRIBUTION_UNPROVEN}（加载器缺陷）——把模组写重记成我们的错。那种情形走
+     * {@link #refuseWithinArtifact}，判据是「这些声明是不是同一个制品」，不是「成员数量够不够」。
      */
     public static HostFailure refuseConflict(
             String code, String clause, String detail, List<String> minimalConflictSet) {
@@ -166,6 +171,18 @@ public record HostFailure(String code, String subject, String clause, String det
                 clause,
                 detail,
                 new Attribution.ConflictWitness(List.copyOf(minimalConflictSet), singletonVerdicts));
+    }
+
+    /**
+     * 同一制品内部自己撞车（同一个模组标识或同一个注册项声明两遍）：归 {@code MOD_DEFECT}。
+     *
+     * <p>为什么不复用 {@link #refuseConflict}：见那条的 javadoc——冲突的举证门槛在「一个制品内部撞车」上
+     * 永远不成立，走那条路等于把模组的错记成加载器的错。这里直接走 {@code SingleModArtifact} 归因，
+     * 证据是「两处声明的位置都在这一件制品里」，这条事实由调用侧核对后传进来。
+     */
+    public static HostFailure refuseWithinArtifact(
+            String modId, String code, String clause, String detail, List<String> locationsInArtifact) {
+        return refuseModDefect(modId, code, clause, detail, locationsInArtifact);
     }
 
     /** 折算成与预检拒绝同一种记录，因此运行期失败也能进四桶统计（CLS-022）。 */

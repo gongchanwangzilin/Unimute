@@ -135,6 +135,12 @@ public final class CodeLabels {
                 "删掉重复的那一处注册声明；同一个制品内同一 id 只允许声明一次。",
                 "CLS-001"));
         register(map, new Label(
+                Refusals.MOD_ID_DECLARED_TWICE, Owner.MOD_DEFECT,
+                "这个模组文件把自己的名字写了两遍，属于模组自身的问题；这件这次没有加载。",
+                "这一条是给作者看的：同一个制品里同一个模组标识只允许声明一次，"
+                        + "外层与内嵌 jar 各写一份也算两遍。",
+                "CLS-001"));
+        register(map, new Label(
                 Refusals.MOD_METADATA_AMBIGUOUS, Owner.MOD_DEFECT,
                 "这个模组同时带了两套加载器描述，我们不确定该按哪一套装，所以没有加载它。",
                 "只保留与目标加载器对应的那一份描述文件，删掉另一份。",
@@ -237,6 +243,13 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-005"));
 
+        // evidence: 处理器返回类型原文 + 目标类型 + 我们判不了宽度的那一步
+        register(map, new Label(
+                CapabilityGapCodes.Code.HANDLER_COERCION_UNSUPPORTED.code(), Owner.LOADER_DEBT,
+                "这个模组的注入处理器要求把返回值转成另一种类型，我们判断不了该转多宽；游戏可以继续，那一处注入不会生效。",
+                "debt=<待分配>；模组作者无需改动。",
+                "CLS-005"));
+
         // evidence: 重映射表条目原文 + 我们索引里该类型的键
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED.code(), Owner.LOADER_DEBT,
@@ -263,6 +276,16 @@ public final class CodeLabels {
                 CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(), Owner.MOD_DEFECT,
                 "这个模组声明的方法签名在游戏里不存在；这件模组这次没有加载。",
                 "把声明的方法签名改成宿主里真实存在的那一条。",
+                "CLS-005"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_NOT_PROVEN.code(), Owner.LOADER_DEBT,
+                "有个注入目标的名字和参数对不上，但这次我们没把宿主的类看全，所以还不能断定是模组写错了。",
+                "这是我们自己的视野问题：把宿主那份完整索引（含全部库）带上再跑一次，看这一条还在不在。",
+                "CLS-005"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_NOT_PROVEN.code(), Owner.LOADER_DEBT,
+                "有个注入目标的方法没找到，但这次我们没把宿主的类看全，查不到不等于不存在。",
+                "这是我们自己的视野问题：把宿主那份完整索引（含全部库）带上再跑一次。",
                 "CLS-005"));
 
         // evidence: 候选重载列表 + 选择器原文

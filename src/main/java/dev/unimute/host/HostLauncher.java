@@ -114,7 +114,8 @@ public final class HostLauncher {
      * 同一条事实在启动摘要里另有一行 {@code capability-storage}——两处是同一件事的两个出口，
      * 不是两份判据（摘要给人看，台账给统计用）。
      */
-    public static final String CAPABILITY_PERSISTENCE_GAP = "CAPABILITY_DATA_NOT_PERSISTED";
+    public static final String CAPABILITY_PERSISTENCE_GAP =
+            dev.unimute.failure.CapabilityGapCodes.Code.CAPABILITY_DATA_NOT_PERSISTED.code();
     /**
      * 登记了 N 个入口点、只执行了 M 个（N≠M）：接缝自己掉了执行，证据写清两个数与差在哪几条。
      *
@@ -259,7 +260,11 @@ public final class HostLauncher {
             case LoaderPipeline.Verdict.Refused refused -> {
                 // 拒绝也要落一份报表：被拒的制品不出现在 artifacts[] 里，就等于把拒绝藏起来——
                 // REFUSED 严格等于「没进运行期」，正是 L6 的 Mods 屏最该显示的一行。
-                reportSource.refused(refused.refusals(), refused.converted());
+                reportSource.refused(
+                        refused.refusals(),
+                        refused.converted(),
+                        HOST_LOADER_UNRESOLVED,
+                        "预检拒绝但没有给出拒绝记录：一件制品都没有被交给加载器");
                 writeReport(gameArgs, reportSource.get(), Set.of(), out, LoadReportWriter.Phase.LOADED);
                 reportAbandoned(reportSource.get(), out);
                 throw new LaunchRefused(
@@ -590,9 +595,16 @@ public final class HostLauncher {
             this.modJars = List.copyOf(modJars);
         }
 
-        /** 装配被拒：这份报告固定成拒绝形态，之后不再被事实覆盖。 */
-        void refused(List<LoadRefusal> refusals, List<UmIr.Mod> converted) {
-            this.fixed = LoadReportWriter.refused(refusals, converted, modJars);
+        /**
+         * 装配被拒：这份报告固定成拒绝形态，之后不再被事实覆盖。
+         *
+         * <p>拒绝记录为空时不许走「每件都拒」那条：那是「没有一件被交给加载器」，与「每一件都被拒」
+         * 是两件不同的事。空集合改成一条整体状态，码由调用方给（就是它接下来要抛的那个码）。
+         */
+        void refused(List<LoadRefusal> refusals, List<UmIr.Mod> converted, String emptyCode, String emptyDetail) {
+            this.fixed = refusals.isEmpty()
+                    ? LoadReportWriter.nothingAssembled(emptyCode, emptyDetail)
+                    : LoadReportWriter.refused(refusals, converted, modJars);
         }
 
         /** 组模式里有几件被拒、其余放行：被拒的那几件在报表里各自一行，不许因为整组装上了就消失。 */
@@ -621,7 +633,10 @@ public final class HostLauncher {
             }
             if (!filled) {
                 // 还没走到装配完成：零制品是事实，不是缺省值——报告里一件制品都没有，正是因为一件都没装配出来。
-                return LoadReportWriter.refused(List.of(), List.of(), modJars);
+                // 但它不许写成「每一件都被拒」：那些制品一次都没被交给加载器。
+                return LoadReportWriter.nothingAssembled(
+                        dev.unimute.failure.HostCodes.LOAD_REPORT_NOTHING_ASSEMBLED,
+                        "报告在装配完成前被取走：一件制品都没有被装配出来，真实原因见同一轮日志里的退出码与错误码");
             }
             try {
                 LoadReport delivered = LoadReportWriter.delivered(mods, ledger, entrypoints, gaps);

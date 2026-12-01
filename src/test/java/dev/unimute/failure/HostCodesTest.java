@@ -51,6 +51,7 @@ class HostCodesTest {
         // 裁决摘要屏：L6 先把切换点写在代码里，A 案（LoaderMain 写 unimute-arbitration.txt）落地后接上。
         pending.put("UI_ARBITRATION_SUMMARY_UNREADABLE", "L6 读裁决摘要失败时产出（A 案落地后）");
         pending.put("UI_ARBITRATION_SUMMARY_EMPTY", "L6 读到空摘要时产出（A 案落地后）");
+        pending.put("LOADER_SELF_CLASS_UNREACHABLE", "UNIM-82 的宿主类路径自报落地时产出（Steam_Rails EXIT=3 归因）");
         return java.util.Map.copyOf(pending);
     }
 

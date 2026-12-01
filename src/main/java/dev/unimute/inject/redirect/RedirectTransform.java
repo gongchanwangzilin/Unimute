@@ -244,10 +244,15 @@ public final class RedirectTransform {
                 sink.add(captured.rejection().get());
                 continue;
             }
-            if (!baseMatches(expected, handler.descriptor())) {
+            if (!baseArgsMatch(expected, handler.descriptor())) {
                 sink.add(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
                         "替换 " + callTarget.describe() + "（" + opcodeName(opcode) + "）要求处理器描述符 "
                                 + expected + "，处理器 " + plan.handler() + " 却是 " + handler.descriptor()));
+                continue;
+            }
+            ReturnShape returnShape = returnShape(handler, expected);
+            if (returnShape.refused()) {
+                sink.add(refuse(plan, returnShape.code(), returnShape.refusal()));
                 continue;
             }
             if (handler.needsReceiver() && facts.isStatic()) {
@@ -266,7 +271,8 @@ public final class RedirectTransform {
                     operandTypes(opcode, callTarget),
                     captured.slots(),
                     StackSpill.firstFreeSlot(plan.targetDescriptor(), facts.isStatic(),
-                            locals.getOrDefault(plan.targetSelector(), 0))));
+                            locals.getOrDefault(plan.targetSelector(), 0)),
+                    returnShape.cast()));
         }
     }
 
@@ -314,11 +320,16 @@ public final class RedirectTransform {
                 sink.add(captured.rejection().get());
                 continue;
             }
-            if (!baseMatches(expected, handler.descriptor())) {
+            if (!baseArgsMatch(expected, handler.descriptor())) {
                 sink.add(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
                         "替换 " + key + "（" + opcodeName(instruction.opcode()) + "）要求处理器描述符 "
                                 + expected + "，处理器 " + plan.handler() + " 却是 " + handler.descriptor()
                                 + "；字段的读与写是两种语义，不能共用一个处理器"));
+                continue;
+            }
+            ReturnShape returnShape = returnShape(handler, expected);
+            if (returnShape.refused()) {
+                sink.add(refuse(plan, returnShape.code(), returnShape.refusal()));
                 continue;
             }
             if (handler.needsReceiver() && facts.isStatic()) {
@@ -334,7 +345,8 @@ public final class RedirectTransform {
                     fieldOperands(instruction.opcode(), field),
                     captured.slots(),
                     StackSpill.firstFreeSlot(plan.targetDescriptor(), facts.isStatic(),
-                            locals.getOrDefault(plan.targetSelector(), 0))));
+                            locals.getOrDefault(plan.targetSelector(), 0)),
+                    returnShape.cast()));
         }
     }
 
@@ -431,7 +443,7 @@ public final class RedirectTransform {
     }
 
     /** 处理器的形参能不能被拆成「被替换指令那几位」+「目标方法形参的前若干位」。 */
-    private static boolean baseMatches(String expected, String actual) {
+    private static boolean baseArgsMatch(String expected, String actual) {
         Type[] wanted = Type.getArgumentTypes(expected);
         Type[] given = Type.getArgumentTypes(actual);
         if (given.length < wanted.length) {
@@ -442,7 +454,57 @@ public final class RedirectTransform {
                 return false;
             }
         }
-        return Type.getReturnType(expected).equals(Type.getReturnType(actual));
+        return true;
+    }
+
+    /**
+     * 返回值这一位，上游 {@code Injector#validateParams} 里那一行 {@code checkCoerce(-1, ...)}。
+     *
+     * <p>三种结局：类型相同就原样透传；处理器方法标了 {@code @Coerce} 且声明的返回类型是目标类型的父类型，
+     * 就放行并在调用后补一次 {@code CHECKCAST}（上游 {@code RedirectInjector:407} 就是这么发的）；其余一律拒绝。
+     * 上游在这一档抛 {@code InvalidInjectionException}，我们换成带码拒绝，并把是哪一种写进理由。
+     *
+     * @param castDescriptor 需要补 {@code CHECKCAST} 时的目标描述符；{@code null} 表示不用补
+     * @param refusal        非 {@code null} 表示拒绝理由
+     */
+    private record ReturnShape(String castDescriptor, TransformRejectionCode code, String refusal) {
+
+        static ReturnShape pass(String castDescriptor) {
+            return new ReturnShape(castDescriptor, null, null);
+        }
+
+        static ReturnShape refuse(TransformRejectionCode code, String reason) {
+            return new ReturnShape(null, code, reason);
+        }
+
+        boolean refused() {
+            return refusal != null;
+        }
+
+        Optional<String> cast() {
+            return Optional.ofNullable(castDescriptor);
+        }
+    }
+
+    private static ReturnShape returnShape(HandlerMethod handler, String expectedDescriptor) {
+        Type expected = Type.getReturnType(expectedDescriptor);
+        if (handler.returnMatches(expected)) {
+            return ReturnShape.pass(null);
+        }
+        if (handler.returnCoercible(expected)) {
+            return ReturnShape.pass(handler.returnCast(expected).orElse(null));
+        }
+        // 标了 @Coerce 而我们宽度不认，归我方债：上游有类层级表，能放行，模组没写错。
+        boolean cited = handler.returnCoerced();
+        return ReturnShape.refuse(
+                cited
+                        ? TransformRejectionCode.HANDLER_COERCION_UNSUPPORTED
+                        : TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
+                "处理器 " + handler.name() + " 声明返回 " + handler.returnType().getDescriptor()
+                        + "，被替换的位置要 " + expected.getDescriptor()
+                        + (cited
+                                ? "：方法上标了 @Coerce，但这个宽度要类层级表才判得了，我们没有那张表"
+                                : "：上游这里要求方法上标 @Coerce，否则算签名错误"));
     }
 
     /**
@@ -665,7 +727,8 @@ public final class RedirectTransform {
             HandlerMethod handler,
             List<Type> operands,
             List<CaptureLoad> captures,
-            int spillBase) {}
+            int spillBase,
+            Optional<String> returnCast) {}
 
     /** 一个捕获位：目标方法某个形参的类型与它的局部变量槽。 */
     private record CaptureLoad(Type type, int slot) {}
@@ -753,9 +816,13 @@ public final class RedirectTransform {
             if (site.handler().needsReceiver()) {
                 mv.visitMethodInsn(Opcodes.INVOKESPECIAL, site.handler().owner(), site.handler().name(),
                         site.handler().descriptor(), false);
-                return;
+            } else {
+                site.handler().emitInvocation(mv);
             }
-            site.handler().emitInvocation(mv);
+            // 处理器声明返回目标类型的父类型（@Coerce）时，落下来的静态类型比调用点要的宽：
+            // 不补这一步，校验器判的是「找到 Object、要 Flag」，整个类加载失败。
+            site.returnCast().ifPresent(descriptor ->
+                    mv.visitTypeInsn(Opcodes.CHECKCAST, Type.getType(descriptor).getInternalName()));
         }
 
         @Override

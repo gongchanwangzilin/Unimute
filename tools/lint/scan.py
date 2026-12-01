@@ -257,26 +257,35 @@ class JavaFile:
             for child in self._children(node):
                 self.parent_of[id(child)] = node
         self.structure = self._structure_counts()
-        self.type_names = self._type_names()
+        self.types = self._type_spans()
         self._verify_coverage()
 
-    def _type_names(self) -> Set[str]:
-        """Simple names of the types this file declares.
+    def _type_spans(self) -> List[Tuple[int, int, str]]:
+        """(start, end, name) of every type this file declares, outermost first.
 
-        A write through one of these names (`Foo.field = …`) reaches a field of a type that is
-        visible in the same file, which is what the decision trace needs to tell apart from a write
-        through an unrelated receiver.
+        A qualified write counts as evidence for a bare name only when the qualifier names the type
+        that encloses the use: another class in the same file owns a *different* field of that name.
         """
-        names: Set[str] = set()
-        for index, token in enumerate(self.tokens):
-            if token.kind != "id" or token.text not in ("class", "interface", "enum", "record"):
+        spans: List[Tuple[int, int, str]] = []
+        for node in self.walk():
+            if node.kind != "class":
                 continue
-            if self.text_at(index - 1) == ".":
-                continue
-            following = self.tokens[index + 1] if index + 1 < len(self.tokens) else None
-            if following is not None and following.kind == "id":
-                names.add(following.text)
-        return names
+            for index in range(node.start, min(node.end, len(self.tokens) - 1)):
+                token = self.tokens[index]
+                if token.kind == "id" and token.text in ("class", "interface", "enum", "record"):
+                    following = self.tokens[index + 1] if index + 1 < len(self.tokens) else None
+                    if following is not None and following.kind == "id":
+                        spans.append((node.start, node.end, following.text))
+                    break
+        return spans
+
+    def enclosing_type(self, index: int) -> str:
+        """Name of the innermost type declaration containing this token, "" when there is none."""
+        name = ""
+        for start, end, declared in self.types:
+            if start <= index <= end:
+                name = declared  # walk order is outermost first, so the last match is innermost
+        return name
 
     # -- structure ---------------------------------------------------------------------
 
@@ -1534,10 +1543,15 @@ def _local_holds_decision(
     write, and `mode == "ERROR"` upstream must not turn `println(mode)` into a decision line. This
     is a one-level syntactic trace — it does not follow branches, so an assignment in a branch is
     accepted on the same footing as one before the branch, which is the boundary of the rule.
-    A qualification by `this` or by a type this file declares (`Foo.field = …`) names storage the
-    bare name also reaches, so it counts; a write through any other receiver names a different
-    object and is not evidence. Local shadowing is not modelled: a method that both writes the field
-    through `this`/the type name and prints a same-named local is out of this trace's reach.
+    A qualification by `this`, or by the type that encloses the use (`A.field = …` inside class
+    `A`), names storage the bare name also reaches, so it counts. Any other qualifier names a
+    different object — a write through class `A` is not evidence for a bare `field` read inside
+    class `B` — and is skipped.
+
+    Declared scope, so the next reader does not have to infer it from what is missing: this trace
+    handles one level of storage identity and one path. Local shadowing is not modelled, and a write
+    through a supertype, an inherited field or a nested type's own name is not resolved. Those
+    shapes are out of reach of a token-level trace, and a hint that guesses on them is noise.
     """
     tokens = java.tokens
     last = None
@@ -1548,7 +1562,7 @@ def _local_holds_decision(
             continue
         if java.text_at(index - 1) == ".":
             qualifier = java.text_at(index - 2)
-            if qualifier != "this" and qualifier not in java.type_names:
+            if qualifier != "this" and qualifier != java.enclosing_type(stop):
                 continue
         last = index
     if last is None:
@@ -2297,6 +2311,24 @@ class A {
     private String message;
     void run() {
         other.message = "REFUSED/USAGE: missing argument";
+        System.err.println(message);
+        System.exit(2);
+    }
+}
+""",
+        True,
+    ),
+    (
+        "NO-DECISION-EXIT",
+        "positive: a write through a sibling type is not evidence",
+        """
+class A {
+    static String message;
+}
+class B {
+    private String message;
+    void run() {
+        A.message = "REFUSED/USAGE: missing argument";
         System.err.println(message);
         System.exit(2);
     }

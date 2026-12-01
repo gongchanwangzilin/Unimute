@@ -14,8 +14,13 @@
 #   C 拒绝 + 一个永远不退的关闭钩子          → 退出码仍是 1，靠 5 秒兜底退出（证「钩子挂住也退得掉」）
 #
 # 为什么必须 headless：有图形环境时失败页会**停在那儿等玩家读**（那是设计，不是挂死），
-# 计时就变成「等人」而不是「等退出」。这条判据管的是无头形态——也就是 `LoaderMain` 那种没有界面的跑法，
-# 15 分钟挂死正是从那里来的。
+# 计时就变成「等人」而不是「等退出」。那条等待在代码里是可判定的：`BootFailureWindow.showable()`
+# 为真才等，且会打一行 `UNIMUTE_FAILURE page=shown wait=user`；无头时打 `page=skipped reason=headless`
+# 并且**不等**。
+#
+# **本脚本的判据只覆盖无头路径**：图形路径（等玩家关窗）不在它的判据内——拿这个脚本去判图形路径
+# 会得出相反的结论（「5300ms 没退 = 失败」）。要判图形路径另写一条，判据是「窗口存在则必须等、
+# 且等的时候退出码已经确定」。
 #
 # 用法：bash scripts/tests/exit-within-limit.sh
 set -uo pipefail
@@ -115,7 +120,7 @@ check() {
 }
 
 run_case() {
-    local name=$1 mode=$2 directory=$3 want_code=$4 want_marker=$5
+    local name=$1 mode=$2 directory=$3 want_code=$4 want_marker=$5 second_marker=${6:-}
     local out="$WORK/$name.log"
     local start end elapsed code
     start=$(date +%s%3N)
@@ -137,6 +142,13 @@ run_case() {
             check "$name 证据行含 $want_marker" 0 "$(tail -5 "$out")"
         fi
     fi
+    if [ -n "$second_marker" ]; then
+        if grep -qa "$second_marker" "$out"; then
+            check "$name 证据行含 $second_marker" 1 ''
+        else
+            check "$name 证据行含 $second_marker" 0 "$(tail -5 "$out")"
+        fi
+    fi
     if grep -qa "PROBE_ENTRY_RETURNED_WITHOUT_EXIT" "$out"; then
         check "$name 入口没有「返回而不退出」" 0 "入口自己返回了"
     else
@@ -145,7 +157,8 @@ run_case() {
 }
 
 # A：拒绝（空的 gameDir 没有版本 json）+ 一个睡 10 分钟的非守护线程
-run_case "A-拒绝" "A" "$(cygpath -w "$WORK/game")" 1 "UNIMUTE_LAUNCH_REFUSED"
+# 第二枚断言就是「等不等玩家」那条：无头时必须明说跳过，而不是安静地少画一个窗口。
+run_case "A-拒绝" "A" "$(cygpath -w "$WORK/game")" 1 "UNIMUTE_LAUNCH_REFUSED"     "UNIMUTE_FAILURE page=skipped reason=headless"
 # B：崩溃（探针把 --gameDir 造成非法路径，连路径都解析不了）+ 非守护线程
 run_case "B-崩溃" "B" "-" 3 "UNIMUTE_CRASH source=boot code=INTERNAL_DEFECT"
 # C：拒绝 + 永远不返回的关闭钩子——这一条只能靠 5 秒兜底退出

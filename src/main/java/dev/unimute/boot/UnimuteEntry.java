@@ -181,10 +181,16 @@ public final class UnimuteEntry {
     /**
      * {@code run} 之外的兜底：连 gameDir 都可能还没解析出来。
      *
-     * <p><b>这条兜底自己一条异常都不许再抛</b>：它之所以被调用，就是因为有东西已经抛出过一次；
-     * 它再抛同一类异常就会从 {@code main} 里漏出去，JVM 的默认处理器接管后进程会被非守护线程拖住。
-     * 实测过：兜底里拿 {@code Path.of} 去解析那个坏掉的 {@code --gameDir}，同一个
-     * {@code InvalidPathException} 又抛了一次，进程 40 秒没退——这正是本类要消灭的形态。
+     * <p><b>硬约束（代码级，不是风格）：这条兜底里不许出现任何可能抛的调用。</b>
+     * 具体就是 {@code Path.of} / {@code Paths.get}（坏路径就抛 {@code InvalidPathException}）、
+     * {@code List.of(...)} 与 {@code Map.of(...)}（元素为 null 就抛 NPE）、{@code URL#toURI()} 与
+     * {@code Path#toRealPath}（受检异常）、任何 {@code Files.*} 写操作（目录不在、没权限）。
+     * 要拼证据就只用字符串。理由：兜底之所以被调用，就是因为已经有东西抛过一次；
+     * <b>兜底自己抛出一次，整个退出语义就归零</b>——异常从 {@code main} 漏出去、JVM 默认处理器接管、
+     * 非守护线程把进程拖住，而且是「越接近崩溃越不灵」的那种失效。
+     *
+     * <p>实测两次：第一次在兜底里拿 {@code Path.of} 去解析那个坏掉的 {@code --gameDir}，同一个
+     * {@code InvalidPathException} 又抛了一次，进程 40 秒没退；这正是本类要消灭的形态。
      *
      * <p>所以顺序是死的：**先把退出码定下来**，证据能落就落，落不下去也只打印、不改码。
      */
@@ -451,9 +457,15 @@ public final class UnimuteEntry {
         System.out.println(page.statusLine());
         System.out.flush();
         if (BootFailureWindow.showable()) {
+            // 有窗口就**等玩家读完再退**：这是设计，不是挂死——退出码已经定了，等着不影响它。
+            // 判据是「窗口建得出来」这一件事（BootFailureWindow.showable()），所以无头跑法永远不会等；
+            // 这一行把「等」这件事变成可 grep 的事实，免得将来有人拿无头脚本的结论去推图形路径。
+            System.out.println("UNIMUTE_FAILURE page=shown wait=user code=" + code);
+            System.out.flush();
             progress.ifPresent(screen -> screen.handOver(code));
             BootFailureWindow.show(page);
         } else {
+            System.out.println("UNIMUTE_FAILURE page=skipped reason=headless code=" + code);
             progress.ifPresent(screen -> holdOnSplash(screen, kind, code, detail));
         }
         // 退出码按「崩了」与「按条款拒绝」分开（3 / 1）：两者曾经共用 1，读密码的人只能再去翻 stdout。

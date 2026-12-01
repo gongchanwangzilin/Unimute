@@ -125,7 +125,7 @@ public final class MixinPreflight {
      * <p>此前它在产出点是一枚裸串——报表按码聚合时那一条会被算成「未登记码」，一条真实冲突就这么消失了。
      * 登记点同样在 L1 的码表里，落地后本常量换成那张表的引用。
      */
-    public static final String MIXIN_SLOT_EXCLUSIVE_CONFLICT = "MIXIN_SLOT_EXCLUSIVE_CONFLICT";
+    public static final String MIXIN_SLOT_EXCLUSIVE_CONFLICT = Refusals.MIXIN_SLOT_EXCLUSIVE_CONFLICT;
 
     /**
      * 跳过发生在哪一段：预检期整条配置不生效（配置级），还是注入期单条计划没落地（计划级）。

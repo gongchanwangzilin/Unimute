@@ -74,6 +74,8 @@ public final class AttributionTable {
         // 同一个制品自己把同一个 id 声明两遍：模组写重，不是两个模组打架（判据是来源是否同一制品）。
         table.put(Refusals.MOD_ID_DECLARED_TWICE, Debt.MOD_DEFECT);
         table.put(Refusals.REGISTRY_IDENTIFIER_DUPLICATE, Debt.MOD_CONFLICT);
+        // 同一个宿主插槽被两件制品以排他策略占用：撞车在来源之间，与同制品重定义分属两栏。
+        table.put(Refusals.MIXIN_SLOT_EXCLUSIVE_CONFLICT, Debt.MOD_CONFLICT);
         table.put(Refusals.PROVIDES_IMPERSONATES, Debt.MOD_CONFLICT);
         // 跨平台双开与关键依赖冲突：都是「两个东西撞车」，归冲突档；取证要求见各自 javadoc 的命中判据。
         table.put(Refusals.CROSS_PLATFORM_API_CONFLICT, Debt.MOD_CONFLICT);

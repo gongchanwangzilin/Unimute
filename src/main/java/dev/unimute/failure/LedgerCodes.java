@@ -118,6 +118,96 @@ public final class LedgerCodes {
     public static final String GROUP_MIN_UNMET = "GROUP_MIN_UNMET";
     public static final String GROUP_MAX_EXCEEDED = "GROUP_MAX_EXCEEDED";
 
+    // ---- 注解读不成计划：inject/InjectionRejectionCode 的全集 ----
+    // 说明只写在 descriptions() 里一处：常量与标签各持一份，改名一次就会静默分叉。
+    public static final String UNREADABLE_CLASS = "UNREADABLE_CLASS";
+    public static final String MIXIN_ANNOTATION_MISSING = "MIXIN_ANNOTATION_MISSING";
+    public static final String MIXIN_TARGETS_MISSING = "MIXIN_TARGETS_MISSING";
+    public static final String UNMAPPED_ANNOTATION = "UNMAPPED_ANNOTATION";
+    public static final String SELECTOR_MISSING = "SELECTOR_MISSING";
+    public static final String SELECTOR_WITHOUT_DESCRIPTOR = "SELECTOR_WITHOUT_DESCRIPTOR";
+    public static final String SELECTOR_MALFORMED = "SELECTOR_MALFORMED";
+    public static final String AT_MISSING = "AT_MISSING";
+    public static final String AT_KIND_UNKNOWN = "AT_KIND_UNKNOWN";
+    public static final String AT_CUSTOM_INJECTION_POINT_UNSUPPORTED = "AT_CUSTOM_INJECTION_POINT_UNSUPPORTED";
+    public static final String AT_SLICE_SELECTION_UNSUPPORTED = "AT_SLICE_SELECTION_UNSUPPORTED";
+    public static final String SLICE_ARRAY_UNSUPPORTED = "SLICE_ARRAY_UNSUPPORTED";
+    public static final String AT_KIND_UNSUPPORTED = "AT_KIND_UNSUPPORTED";
+    public static final String AT_TARGET_MISSING = "AT_TARGET_MISSING";
+    public static final String AT_TARGET_MALFORMED = "AT_TARGET_MALFORMED";
+    public static final String AT_TARGET_UNEXPECTED = "AT_TARGET_UNEXPECTED";
+    public static final String AT_ELEMENT_UNSUPPORTED = "AT_ELEMENT_UNSUPPORTED";
+    public static final String AT_SLICE_ID_UNKNOWN = "AT_SLICE_ID_UNKNOWN";
+    public static final String ELEMENT_UNSUPPORTED = "ELEMENT_UNSUPPORTED";
+    public static final String ACCESSOR_FIELD_MISSING = "ACCESSOR_FIELD_MISSING";
+    public static final String ACCESSOR_SHAPE_UNSUPPORTED = "ACCESSOR_SHAPE_UNSUPPORTED";
+    public static final String AT_CONSTANT_DISCRIMINATOR_MISSING = "AT_CONSTANT_DISCRIMINATOR_MISSING";
+    public static final String CONSTANT_DISCRIMINATOR_CONFLICT = "CONSTANT_DISCRIMINATOR_CONFLICT";
+    public static final String CONSTANT_ZERO_CONDITION_UNSUPPORTED = "CONSTANT_ZERO_CONDITION_UNSUPPORTED";
+    public static final String INVOKER_TARGET_NAME_MISSING = "INVOKER_TARGET_NAME_MISSING";
+    public static final String GROUP_CONSTRAINT_INVALID = "GROUP_CONSTRAINT_INVALID";
+    public static final String SLICE_ELEMENT_UNSUPPORTED = "SLICE_ELEMENT_UNSUPPORTED";
+    public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
+    public static final String TARGET_CLASS_NOT_IN_VERSION = "TARGET_CLASS_NOT_IN_VERSION";
+    public static final String TARGET_CLASS_NOT_INDEXED = "TARGET_CLASS_NOT_INDEXED";
+    public static final String TARGET_METHOD_ABSENT = "TARGET_METHOD_ABSENT";
+
+    // ---- 计划没落进字节码：inject/injectAt/TransformRejectionCode 的全集（与上一族同名的码不重复声明）----
+    public static final String HOST_UNREADABLE = "HOST_UNREADABLE";
+    public static final String TARGET_CLASS_MISMATCH = "TARGET_CLASS_MISMATCH";
+    public static final String TARGET_METHOD_ABSENT_IN_CLASS = "TARGET_METHOD_ABSENT_IN_CLASS";
+    public static final String KIND_UNSUPPORTED = "KIND_UNSUPPORTED";
+    public static final String AT_TARGET_ABSENT_IN_METHOD = "AT_TARGET_ABSENT_IN_METHOD";
+    public static final String SLICE_ENDPOINT_UNMATCHED = "SLICE_ENDPOINT_UNMATCHED";
+    public static final String INJECT_HEAD_IN_CONSTRUCTOR_UNSUPPORTED = "INJECT_HEAD_IN_CONSTRUCTOR_UNSUPPORTED";
+    public static final String SLICE_ENDPOINT_NOT_UNIQUE = "SLICE_ENDPOINT_NOT_UNIQUE";
+    public static final String SLICE_REVERSED = "SLICE_REVERSED";
+    public static final String INJECT_OUTPUT_BYTECODE_INVALID = "INJECT_OUTPUT_BYTECODE_INVALID";
+    public static final String INJECT_HANDLER_PARAMETERS_MISMATCH = "INJECT_HANDLER_PARAMETERS_MISMATCH";
+    public static final String INJECT_CAPTURE_SLOT_REWRITTEN = "INJECT_CAPTURE_SLOT_REWRITTEN";
+    public static final String INJECT_LOCALS_WITHOUT_LVT = "INJECT_LOCALS_WITHOUT_LVT";
+    public static final String INJECT_LOCALS_SIGNATURE_UNMATCHED = "INJECT_LOCALS_SIGNATURE_UNMATCHED";
+    public static final String INJECT_LOCALS_EMPTY_FRAME = "INJECT_LOCALS_EMPTY_FRAME";
+    public static final String INJECT_LOCALS_PRINT_ONLY = "INJECT_LOCALS_PRINT_ONLY";
+    public static final String HANDLER_NOT_STATIC = "HANDLER_NOT_STATIC";
+    public static final String HANDLER_NOT_ACCESSIBLE = "HANDLER_NOT_ACCESSIBLE";
+    public static final String INJECT_HANDLER_SHAPE_UNSUPPORTED = "INJECT_HANDLER_SHAPE_UNSUPPORTED";
+    public static final String FRAME_HIERARCHY_UNRESOLVED = "FRAME_HIERARCHY_UNRESOLVED";
+    public static final String CANCELLABLE_RETURN_VALUE_UNSUPPORTED = "CANCELLABLE_RETURN_VALUE_UNSUPPORTED";
+    public static final String REDIRECT_AT_KIND_UNSUPPORTED = "REDIRECT_AT_KIND_UNSUPPORTED";
+    public static final String INSTANCE_HANDLER_IN_STATIC_TARGET = "INSTANCE_HANDLER_IN_STATIC_TARGET";
+    public static final String CONSTANT_HANDLER_SHAPE_UNSUPPORTED = "CONSTANT_HANDLER_SHAPE_UNSUPPORTED";
+    public static final String CONSTANT_HANDLER_CAPTURE_MISMATCH = "CONSTANT_HANDLER_CAPTURE_MISMATCH";
+    public static final String CONSTANT_INSTANCEOF_HANDLER_UNSUPPORTED = "CONSTANT_INSTANCEOF_HANDLER_UNSUPPORTED";
+    public static final String CONSTANT_POINT_UNSUPPORTED = "CONSTANT_POINT_UNSUPPORTED";
+    public static final String REDIRECT_INIT_UNSUPPORTED = "REDIRECT_INIT_UNSUPPORTED";
+    public static final String REDIRECT_HANDLER_DESCRIPTOR_MISMATCH = "REDIRECT_HANDLER_DESCRIPTOR_MISMATCH";
+    public static final String HANDLER_COERCION_UNSUPPORTED = "HANDLER_COERCION_UNSUPPORTED";
+    public static final String REDIRECT_REQUIRE_UNMET = "REDIRECT_REQUIRE_UNMET";
+    public static final String REDIRECT_EXPECT_MISMATCH = "REDIRECT_EXPECT_MISMATCH";
+    public static final String REDIRECT_HANDLER_CAPTURE_MISMATCH = "REDIRECT_HANDLER_CAPTURE_MISMATCH";
+    public static final String ARG_POINT_UNMATCHED = "ARG_POINT_UNMATCHED";
+    public static final String ARG_HANDLER_NOT_STATIC = "ARG_HANDLER_NOT_STATIC";
+    public static final String ARG_INSTANCE_HANDLER_UNIMPLEMENTED = "ARG_INSTANCE_HANDLER_UNIMPLEMENTED";
+    public static final String ARG_HANDLER_DESCRIPTOR_MISMATCH = "ARG_HANDLER_DESCRIPTOR_MISMATCH";
+    public static final String MERGE_CLASS_TABLE_UNREADABLE = "MERGE_CLASS_TABLE_UNREADABLE";
+    public static final String OVERWRITE_HANDLER_SIGNATURE_MISMATCH = "OVERWRITE_HANDLER_SIGNATURE_MISMATCH";
+    public static final String OVERWRITE_SHADOW_MEMBER_ABSENT = "OVERWRITE_SHADOW_MEMBER_ABSENT";
+    public static final String OVERWRITE_SUPER_CALL_UNSUPPORTED = "OVERWRITE_SUPER_CALL_UNSUPPORTED";
+    public static final String MERGE_MIXIN_UNREADABLE = "MERGE_MIXIN_UNREADABLE";
+    public static final String MERGE_SHADOW_MEMBER_ABSENT = "MERGE_SHADOW_MEMBER_ABSENT";
+    public static final String MERGE_MEMBER_ABSENT = "MERGE_MEMBER_ABSENT";
+    public static final String MERGE_SELF_TYPE_REFERENCE = "MERGE_SELF_TYPE_REFERENCE";
+    public static final String MERGE_INSTANCE_HANDLER_IN_STATIC_METHOD = "MERGE_INSTANCE_HANDLER_IN_STATIC_METHOD";
+
+    /**
+     * 校验器判不了这份改写：它拿到的类表里没有这条方法引用到的类型。
+     *
+     * <p>与 {@code INJECT_OUTPUT_BYTECODE_INVALID} 分开放：那个码说「我们的改写把字节写坏了」，
+     * 这条说「我们没把类型交给校验器」。修复动作不同（改变换 vs 补类表），读的人也不同。
+     */
+    public static final String INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT = "INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT";
+
     /** 全部台账码，顺序固定；{@link #all()} 与 {@link #tryOf(String)} 都读这一份。 */
     private static final Map<String, String> DESCRIPTIONS = descriptions();
 
@@ -165,6 +255,87 @@ public final class LedgerCodes {
         map.put(GENERATED_MEMBER_EXISTS, "要生成的桥方法与目标类既有成员同名同描述符：不覆盖既有成员");
         map.put(GROUP_MIN_UNMET, "{@code @Group} 要求组内至少落成 N 处，实际不足（上游 {@code InjectorGroupInfo");
         map.put(GROUP_MAX_EXCEEDED, "{@code @Group} 允许组内至多落成 N 处，实际超出（上游同方法的 {@code total > max} ");
+
+    // 台账码全表：上面两族逐条登记在这里，报表按码聚合时只认这一份。
+        map.put(UNREADABLE_CLASS, "混入类的字节我们读不动（ASM 解析失败），这个类里声明的注入一条都没被看见");
+        map.put(MIXIN_ANNOTATION_MISSING, "类上没有 @Mixin，注入目标类无从确定，这个类里的声明全部放弃");
+        map.put(MIXIN_TARGETS_MISSING, "@Mixin 既没写 value 也没写 targets，不知道要改哪个类");
+        map.put(UNMAPPED_ANNOTATION, "出现我们没有解析器的注入注解（类级/字段级/方法级），这条声明不生效");
+        map.put(SELECTOR_MISSING, "注入注解没写 method，不知道该注入哪个方法；不推断默认值");
+        map.put(SELECTOR_WITHOUT_DESCRIPTOR, "方法选择器只给了名字没给描述符（如 tick）：上游按名字匹配全部重载，我们的落点只有一维，这条不注入");
+        map.put(SELECTOR_MALFORMED, "方法选择器的括号写法不合法（如 tick( 或 tick()），读不成名字加描述符");
+        map.put(AT_MISSING, "注入注解没写 @At，变换层同样不替它猜 HEAD");
+        map.put(AT_KIND_UNKNOWN, "@At 的值既不在注入点词表里也不像类名：多半是模组在自己的 Mixin 插件里注册的注入点，我们不执行模组插件，拿不到它的语义");
+        map.put(AT_CUSTOM_INJECTION_POINT_UNSUPPORTED, "@At 直接写了自定义注入点的全限定类名：我们不实例化模组的注入点实现，这条不注入");
+        map.put(AT_SLICE_SELECTION_UNSUPPORTED, "@At(slice=名字) 要在多条 @Slice 里按 id 挑一条，我们只承载单条，挑不中就不注入");
+        map.put(SLICE_ARRAY_UNSUPPORTED, "注解上的 slice 写成了数组，我们只承载一条，分不清该按哪一段范围搜索");
+        map.put(AT_KIND_UNSUPPORTED, "@At 的种类是已知的，但这条注解不接受它：拒绝，而不是挪到另一个注入点乱改");
+        map.put(AT_TARGET_MISSING, "@At 的种类需要 target（要匹配的调用或字段），但没给");
+        map.put(AT_TARGET_MALFORMED, "@At 的 target 不是 L<owner>;<name><descriptor> 形态，读不出要匹配哪条指令");
+        map.put(AT_TARGET_UNEXPECTED, "@At 的种类不需要 target，却给了：两条来源互相矛盾，拒绝而不是替模组挑一条");
+        map.put(AT_ELEMENT_UNSUPPORTED, "@At 上出现我们没解释的元素（shift / by / args / slice），这个注入点不按原样执行");
+        map.put(AT_SLICE_ID_UNKNOWN, "@At(id=…) 指名的 slice 在目标方法上不存在；上游会静默放大到整个方法，我们拒绝——范围放大比失败更贵");
+        map.put(ELEMENT_UNSUPPORTED, "注解上出现我们没解释的元素（例如 require 之外的某个写法、ModifyVariable 的 index），这条声明放弃");
+        map.put(ACCESSOR_FIELD_MISSING, "@Accessor 既没写字段名，方法名也推不出目标字段");
+        map.put(ACCESSOR_SHAPE_UNSUPPORTED, "@Accessor 的方法形状既不是 getter 也不是 setter");
+        map.put(AT_CONSTANT_DISCRIMINATOR_MISSING, "@At(“CONSTANT”) 的 args 里一个常量判别式都没写，不知道要匹配哪个常量（上游此处硬失败）");
+        map.put(CONSTANT_DISCRIMINATOR_CONFLICT, "@Constant 同时写了多个判别式，上游对此是硬失败，我们也拒绝");
+        map.put(CONSTANT_ZERO_CONDITION_UNSUPPORTED, "@Constant(expandZeroConditions) 要求把隐式零比较当常量改写，这一版没实现");
+        map.put(INVOKER_TARGET_NAME_MISSING, "@Invoker 既没写目标名，方法名也推不出目标名");
+        map.put(GROUP_CONSTRAINT_INVALID, "@Group 的 min/max 写了 0 或其它负值：上游只把 -1 当没声明、其余直接抛，我们在解析期就拒绝");
+        map.put(SLICE_ELEMENT_UNSUPPORTED, "@Slice 上出现我们没解释的元素，这段范围按原样给不出来");
+        map.put(MIXIN_SLICE_UNSUPPORTED, "@Slice 的端点是 STORE、端点带 shift，或形态我们没解释：给不出范围就不注入，不把范围放大到整个方法");
+        map.put(TARGET_CLASS_NOT_IN_VERSION, "类名翻译之后确认：索引完整，而这个类在 1.20.1 里确实不存在——归模组写错，不是我们没看见");
+        map.put(TARGET_CLASS_NOT_INDEXED, "目标类的命名空间我方索引没覆盖，判不了它到底存不存在：记我们没看清，不记到模组头上");
+        map.put(TARGET_METHOD_ABSENT, "宿主类存在，但没有这个成员：名字与描述符逐字段核对都不命中");
+        map.put(HOST_UNREADABLE, "要改的宿主类字节读不动（ASM 解析失败），这条计划没有落地");
+        map.put(TARGET_CLASS_MISMATCH, "计划的目标类与正在变换的类不是同一个，计划没有交给这个变换器执行");
+        map.put(TARGET_METHOD_ABSENT_IN_CLASS, "宿主类里没有这个名字加描述符的方法，计划没有落点");
+        map.put(KIND_UNSUPPORTED, "计划种类不归这个变换器管（例如把 @Redirect 的计划交给 @Inject 变换器）");
+        map.put(AT_TARGET_ABSENT_IN_METHOD, "目标方法里没有匹配的指令（没有这个调用、没有 return，或方法体是空的）");
+        map.put(SLICE_ENDPOINT_UNMATCHED, "@Slice 的某个端点在目标方法里一处都没匹配上，这段范围给不出来");
+        map.put(INJECT_HEAD_IN_CONSTRUCTOR_UNSUPPORTED, "@Inject(HEAD) 打在构造器上：上游要额外处理 super 调用之前那一小段窗口，我们没实现");
+        map.put(SLICE_ENDPOINT_NOT_UNIQUE, "同一个 @Slice 端点在方法里匹配到多处候选，上游取第一条，我们不猜：选哪一条没有依据就拒绝");
+        map.put(SLICE_REVERSED, "@Slice 的 from 落在 to 之后，这段范围在方法里不成立");
+        map.put(INJECT_OUTPUT_BYTECODE_INVALID, "我们的改写让字节通不过校验器（栈不平衡、执行会落到方法尾外），这条注入被丢弃，类保持原样");
+        map.put(INJECT_HANDLER_PARAMETERS_MISMATCH, "@Inject 处理器的形参与注解声明的形状对不上（cancellable、locals、capture 三个维度）");
+        map.put(INJECT_CAPTURE_SLOT_REWRITTEN, "capture 声明要抓的局部变量槽在改写过程中被重写了，抓到的不是原作者要的那个值");
+        map.put(INJECT_LOCALS_WITHOUT_LVT, "注解要按名字抓局部变量，而目标类没有 LocalVariableTable：名字与槽位对不上");
+        map.put(INJECT_LOCALS_SIGNATURE_UNMATCHED, "按名字找到的局部变量在那一处活跃区间里的类型，与注解声明的不一致");
+        map.put(INJECT_LOCALS_EMPTY_FRAME, "注入点的栈映射帧里没有可用的局部变量表，locals 的槽位索引无从解析");
+        map.put(INJECT_LOCALS_PRINT_ONLY, "注解要求按 locals 抓变量，而这一版只把读到的结果打印出来、没有真的按它改写字节");
+        map.put(HANDLER_NOT_STATIC, "处理器方法必须是 static，而它不是：调用点生成出来会缺少接收者");
+        map.put(HANDLER_NOT_ACCESSIBLE, "处理器方法不可从落点访问（private 且不在同一个混入类里，或所在类不公开）");
+        map.put(INJECT_HANDLER_SHAPE_UNSUPPORTED, "处理器方法的返回值或参数形状不是这条注解接受的那一种");
+        map.put(FRAME_HIERARCHY_UNRESOLVED, "栈映射帧里的类型层级解析不了（类表缺这个类型的父链），判不了两帧是否兼容");
+        map.put(CANCELLABLE_RETURN_VALUE_UNSUPPORTED, "cancellable 注入要给 CallbackInfoReturnable 设返回值，而目标方法的返回类型我们这一版装不下");
+        map.put(REDIRECT_AT_KIND_UNSUPPORTED, "@Redirect 的注入点种类不在它接受的范围内（只接受调用与字段访问这几类）");
+        map.put(INSTANCE_HANDLER_IN_STATIC_TARGET, "目标方法是 static 而处理器是实例方法（或反过来），调用点生成不出来");
+        map.put(CONSTANT_HANDLER_SHAPE_UNSUPPORTED, "@ModifyConstant 处理器的参数形状与目标常量的类型不符");
+        map.put(CONSTANT_HANDLER_CAPTURE_MISMATCH, "@ModifyConstant 的 capture 声明与实际捕获到的局部变量对不上");
+        map.put(CONSTANT_INSTANCEOF_HANDLER_UNSUPPORTED, "expandZeroConditions 下把 INSTANCEOF 当零比较改写的形态我们没实现");
+        map.put(CONSTANT_POINT_UNSUPPORTED, "@ModifyConstant 的注入点种类与判别式组合我们没实现，这条常量改写没做");
+        map.put(REDIRECT_INIT_UNSUPPORTED, "@Redirect 指向构造器调用：重定向要处理尚未初始化的对象，我们没实现");
+        map.put(REDIRECT_HANDLER_DESCRIPTOR_MISMATCH, "@Redirect 处理器的描述符与被重定向的调用或字段访问不符");
+        map.put(HANDLER_COERCION_UNSUPPORTED, "处理器返回类型与落点类型之间需要一次装箱或拓宽，这次转换我们没实现");
+        map.put(REDIRECT_REQUIRE_UNMET, "@Redirect 声明 require=N，实际落到的处数不足 N");
+        map.put(REDIRECT_EXPECT_MISMATCH, "@Redirect 声明 expect=N，实际处数对不上：作者写注解时看到的世界与我们看到的不一样");
+        map.put(REDIRECT_HANDLER_CAPTURE_MISMATCH, "@Redirect 的 capture 声明与实际捕获到的局部变量对不上");
+        map.put(ARG_POINT_UNMATCHED, "@ModifyArg 一族的 @At 在目标方法里一处都没匹配上，这个参数没有被改写");
+        map.put(ARG_HANDLER_NOT_STATIC, "@ModifyArg 一族的处理器必须是 static，而它不是");
+        map.put(ARG_INSTANCE_HANDLER_UNIMPLEMENTED, "@ModifyArg 一族的实例处理器（要带 this 的写法）我们没实现");
+        map.put(ARG_HANDLER_DESCRIPTOR_MISMATCH, "@ModifyArg 处理器的描述符与目标参数的类型不符");
+        map.put(MERGE_CLASS_TABLE_UNREADABLE, "合入 @Shadow 时要查的类表读不动，判不了成员在不在");
+        map.put(OVERWRITE_HANDLER_SIGNATURE_MISMATCH, "@Overwrite 处理器的签名与被覆盖的方法不一致（上游要求逐字一致）");
+        map.put(OVERWRITE_SHADOW_MEMBER_ABSENT, "@Overwrite 的方法体里引用的 @Shadow 成员在目标类里不存在");
+        map.put(OVERWRITE_SUPER_CALL_UNSUPPORTED, "@Overwrite 的方法体里调了父类的同名方法（super.xxx），那种调用我们还原不出来");
+        map.put(MERGE_MIXIN_UNREADABLE, "混入类字节读不动，@Shadow 成员一条都合不进去");
+        map.put(MERGE_SHADOW_MEMBER_ABSENT, "混入类声明的 @Shadow 成员在目标类与它的父类型里都不存在");
+        map.put(MERGE_MEMBER_ABSENT, "混入类自己的方法或字段要合进目标类时找不到落点");
+        map.put(MERGE_SELF_TYPE_REFERENCE, "混入成员里出现了指向混入类自身类型的引用，合入之后那个类型在运行期不存在");
+        map.put(MERGE_INSTANCE_HANDLER_IN_STATIC_METHOD, "要合入的实例成员落在 static 方法或字段的位置上，形状对不上");
+
+        map.put(INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT, "校验器拿到的类表里没有这条引用指向的类型：我们没把类型交进去，不是字节被写坏了");
         return Map.copyOf(map);
     }
 

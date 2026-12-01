@@ -26,7 +26,7 @@ import java.util.Objects;
 public record HostFailure(String code, String subject, String clause, String detail, Attribution attribution) {
 
     /** 模组自己的类被引用但既不在制品里、也不在父加载器可见范围内：证据不足以判定责任方。 */
-    public static final String MOD_CLASS_UNRESOLVED = "MOD_CLASS_UNRESOLVED";
+    public static final String MOD_CLASS_UNRESOLVED = dev.unimute.failure.CapabilityGapCodes.Code.MOD_CLASS_UNRESOLVED.code();
     /** 模组字节码在装载/链接阶段被 JVM 拒绝（校验失败、缺父类成员等）：缺陷在制品内部。 */
     public static final String MOD_CLASS_LINK_FAILED = "MOD_CLASS_LINK_FAILED";
     /** 模组类的静态初始化器抛了异常。 */

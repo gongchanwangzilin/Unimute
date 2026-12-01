@@ -83,7 +83,7 @@ public final class LedgerCodes {
      * {@code Targets.modClasses} 交进引擎后，这 14 条全部 APPLIED、零条验不过——字节从来没坏过。
      */
     public static final String INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT =
-            "INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT";
+            dev.unimute.failure.LedgerCodes.INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT;
 
     /**
      * 走到落点仲裁时，这条计划还没有目标描述符。

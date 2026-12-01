@@ -136,6 +136,18 @@ public final class Refusals {
     public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
 
     /**
+     * 同一个宿主插槽被多个模组以排他策略（{@code OVERWRITE}）占用。
+     *
+     * <p>归 {@code MOD_CONFLICT}：每个模组单独存在时预检都通过，组合之后不可能同时生效——这是两件制品之间
+     * 的撞车，不是哪一件写错了。证据是最小冲突集，且其中每个单元素子集都能独立重算通过（见
+     * {@link FailureClassifier} 的见证判据）。
+     *
+     * <p>此前这个码只在产出点是一枚裸串：报表按码聚合时会被算成「未登记码」，一条真实冲突就此消失，
+     * 而归因表里也查不到它该记在谁头上。
+     */
+    public static final String MIXIN_SLOT_EXCLUSIVE_CONFLICT = "MIXIN_SLOT_EXCLUSIVE_CONFLICT";
+
+    /**
      * 模组写了 {@code @At(id = X)}，而目标方法上不存在 id 为 X 的 slice。
      *
      * <p><b>这是我们有意比上游严的一条</b>：上游 {@code MethodSlices.java:81-83} 返回 null、不抛，
@@ -258,6 +270,7 @@ public final class Refusals {
             ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED,
             MOD_ARCHIVE_UNREADABLE,
             MIXIN_SLICE_UNSUPPORTED,
+            MIXIN_SLOT_EXCLUSIVE_CONFLICT,
             AT_SLICE_ID_UNKNOWN,
             DEPENDENCY_CYCLE,
             CROSS_PLATFORM_API_CONFLICT,

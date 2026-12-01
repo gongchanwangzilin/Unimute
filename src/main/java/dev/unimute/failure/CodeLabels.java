@@ -123,6 +123,11 @@ public final class CodeLabels {
                 "去掉其中一个制品，或换成不冲突的版本；冲突的注册表与 id 见证据段。",
                 "CLS-001"));
         register(map, new Label(
+                Refusals.MIXIN_SLOT_EXCLUSIVE_CONFLICT, Owner.MOD_CONFLICT,
+                "有两个模组要改写宿主里同一处代码，而且都要求独占，游戏没办法同时装上它们。去掉其中一个再启动。",
+                "去掉其中一个制品，或换成不抢同一插槽的版本；抢同一个插槽的两个制品见证据段。",
+                "CLS-001"));
+        register(map, new Label(
                 Refusals.PROVIDES_IMPERSONATES, Owner.MOD_CONFLICT,
                 "这个模组声称自己是另一个模组，会和真正的那个冲突。去掉其中一个再启动。",
                 "去掉声称方或被冒充方其中之一；两边 id 见证据段。",

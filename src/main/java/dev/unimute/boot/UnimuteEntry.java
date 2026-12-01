@@ -46,9 +46,6 @@ public final class UnimuteEntry {
     /** 自检开关：只报告接管事实与收到的参数，然后正常退出。 */
     public static final String SELF_CHECK = "--unimute-selfcheck";
 
-    /** 版本 json 当前的 {@code mainClass}（原版 profile 是 {@code net.minecraft.client.main.Main}）。 */
-    public static final String BOOTSTRAP_LAUNCHER = LoaderBootstraps.FORGE_BOOTSTRAP_LAUNCHER;
-
     /**
      * 引导链把「原版 profile 的 mainClass 是谁」用这个系统属性传进来。
      *

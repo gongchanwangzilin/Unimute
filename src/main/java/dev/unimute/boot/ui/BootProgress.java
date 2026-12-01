@@ -434,9 +434,11 @@ public final class BootProgress implements AutoCloseable {
     }
 
     /**
-     * 宿主内部分阶段的一行日志（与宿主的阶段机对齐）。
+     * 粗粒度轨迹的一行日志：<b>窗口的进度不看它</b>（窗口只看 {@link SplashStep} 的证据），
+     * 它只负责在日志里留下「本进程走到哪一段」的顺序记录。
      *
-     * <p>窗口的进度不看它——窗口只看 {@link SplashStep} 的证据；这条留作日志里的粗粒度轨迹。
+     * <p>产出方在宿主侧（转换/预检/注入/入口点都发生在宿主里），本类只提供这一格写入点；
+     * 也就是说这条轨迹目前<b>没有</b>产品调用方，不能拿它当「阶段机已经接通」的证据。
      */
     public void advance(BootPhase next, String mod, int handled, int totalCount) {
         if (closed) {

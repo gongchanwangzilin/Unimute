@@ -68,7 +68,6 @@ public final class WindowTitle {
     private static final List<String> GET_INSTANCE = List.of("getInstance", "method_1551");
     private static final List<String> GET_WINDOW = List.of("getWindow", "method_22683");
     private static final List<String> GET_HANDLE = List.of("getHandle", "method_4490");
-    private static final List<String> GET_TITLE = List.of("getTitle");
 
     private static final String GLFW = "org.lwjgl.glfw.GLFW";
 
@@ -373,15 +372,6 @@ public final class WindowTitle {
             return;
         }
         report.set(brand, windowHandle);
-    }
-
-    /** 本进程里游戏窗口当前标题（自检与验收用；拿不到就返回空列表，不猜）。 */
-    static List<String> titlesOfOwnWindows() {
-        Optional<Object> client = invokeStaticAny(MINECRAFT, GET_INSTANCE);
-        Optional<Object> window = client.flatMap(value -> invokeAny(value, GET_WINDOW));
-        Optional<String> title = window.flatMap(value -> invokeAny(value, GET_TITLE)).flatMap(value -> value
-                instanceof String text ? Optional.of(text) : Optional.empty());
-        return title.map(List::of).orElseGet(List::of);
     }
 
     /**

@@ -37,6 +37,7 @@ jobs:
             gradle-${{ runner.os }}-
 
       - name: Compile and static check
+        id: build
         run: >
           ./gradlew --no-daemon --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
@@ -49,6 +50,24 @@ jobs:
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           test --continue
 
+      # 入口 jar：这不是「开发形态」，这是玩家机器上真正跑的那一个。
+      # 之前只传 build/classes + build/resources + build/libs，于是工件里没有把我们自己的
+      # 运行时依赖（jackson、asm、tiny-remapper、mapping-io）塞进去的那个 jar——
+      # 子 JVM 的 classpath 里自然也没有，实跑因此以 HOST_LOADER_UNRESOLVED 停下。
+      # 只在编译与静态检查那一步成功后才打：编译失败时 build/classes 是半成品或空的，
+      # 打出来的 jar 看起来完全正常（build-gate.sh 记的那次事故就是这样）。
+      - name: Shaded entry jar
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          bash scripts/build-mark-ok.sh compileJava compileTestJava staticCheck
+          bash scripts/entry-jar.sh
+          ls -l dist/
+          sha256sum dist/*.jar
+          {
+            echo ""
+            echo "- entry jar: \`$(sha256sum dist/*.jar | cut -d' ' -f1)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload build output
         if: always()
         uses: actions/upload-artifact@v4
@@ -58,6 +77,7 @@ jobs:
             build/classes
             build/resources
             build/libs
+            dist
           retention-days: 7
           if-no-files-found: warn
 

@@ -134,8 +134,12 @@ public final class NestedModules {
      *
      * <p>为什么印在转换这一层：这些符号只活在常量池的一条字符串里，过了这次读取就再也拿不到；
      * 而「哪些符号跨版本会变」由符号表那一侧判，本层只交事实。
-     * 为什么只在非空时印：多数制品没有反射引用 Minecraft 符号，件件印一行会把启动摘要淹掉；
-     * 但<b>读不出来的类必须印</b>——零命中与没读到是两件事，后者印出来才不会被读成前者。
+     *
+     * <p><b>只在「有类读不出来」时印</b>（{@code unreadable>0}）。这个通道的每一行都会被
+     * {@code HostLauncher#nestedGaps} 变成缺口台账里的一行，而 {@code gaps>0} 就是「我方债」——
+     * 把「这个制品有 N 条反射字符串」印进去，等于给每一件用了 {@code Class.forName} 的正常模组记一笔债：
+     * 45 件里 xaerominimap 47 条、lithium 8 条，全都会被算成部分生效。符号本身不是债
+     * （要等符号表那一侧判出「这条会变」才是），所以在这里只记真正的「我们没读到」。
      */
     private static void reportReflectiveSymbols(SourceJar jar, List<String> notes) {
         List<ReflectiveSymbols.Scan> scans = new ArrayList<>();
@@ -144,7 +148,7 @@ public final class NestedModules {
             jar.sub(nestedPath).ifPresent(view -> scans.add(ReflectiveSymbols.scan(view)));
         }
         ReflectiveSymbols.Scan combined = ReflectiveSymbols.merge(scans);
-        if (combined.symbols().isEmpty() && combined.unresolvedClasses() == 0) {
+        if (combined.unresolvedClasses() == 0) {
             return;
         }
         notes.add(combined.reportLine(jar.fileName()));

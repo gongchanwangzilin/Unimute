@@ -92,8 +92,6 @@ public final class HostRunner implements AutoCloseable {
     private HostRunner(EntrypointArgumentProvider arguments, LoadClassSet classes) {
         this(arguments, classes, null);
     }
-        this(arguments, null);
-    }
 
     /**
      * 「看见了、但接不上」的一句话（**客户端那一栏**用）：Forge 的客户端事件总线还没接进启动路径。
@@ -513,7 +511,7 @@ public final class HostRunner implements AutoCloseable {
     }
 
     /** 带类视图的那一条：{@code view} 由持有索引的一方交进来（LoaderMain.runHost）。 */
-    static int run(
+    public static Outcome run(
             List<UmIr.Mod> mods,
             Map<String, Path> jarsByFileName,
             ClassLoader parent,

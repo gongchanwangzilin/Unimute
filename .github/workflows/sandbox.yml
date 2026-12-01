@@ -160,10 +160,12 @@ jobs:
           set -euo pipefail
           mkdir -p "$SANDBOX/run"
           touch "$SANDBOX/run/options.txt"
-          if ! grep -q '^renderDistance:' "$SANDBOX/run/options.txt"; then
-            echo 'renderDistance:2' >> "$SANDBOX/run/options.txt"
-          fi
-          grep -c . "$SANDBOX/run/options.txt" >/dev/null && cat "$SANDBOX/run/options.txt"
+          for key in renderDistance simulationDistance; do
+            if ! grep -q "^${key}:" "$SANDBOX/run/options.txt"; then
+              echo "${key}:2" >> "$SANDBOX/run/options.txt"
+            fi
+          done
+          cat "$SANDBOX/run/options.txt"
 
       - name: Launch under Xvfb
         run: |

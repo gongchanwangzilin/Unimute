@@ -67,6 +67,12 @@ public final class XVersionMain {
         } catch (IOException error) {
             return failWith(XVersionCodes.TABLE_REJECTED, "读符号表目录失败：" + tables + "（" + error + "）");
         }
+        if (!loaded.table().identity().namespace().equals(namespace)) {
+            return failWith(XVersionCodes.NOT_COMPARABLE_NAMESPACE,
+                    artifact + " 的字节码命名空间是 " + namespace + "，表是 "
+                            + loaded.table().identity().version() + "/" + loaded.table().identity().namespace()
+                            + "：两套名字之间没有投影，照答会把每一条引用都算成不存在");
+        }
         ArtifactScan.Result scan;
         try {
             scan = ArtifactScan.scan(artifact);

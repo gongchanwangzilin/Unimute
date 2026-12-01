@@ -32,12 +32,14 @@ JUDGEMENT = re.compile(
     r".*?findings=(?P<findings>\d+)")
 FINDING = re.compile(r"^xver-finding judgement=(?P<id>\S+) code=(?P<code>\S+) symbol=(?P<symbol>\S+)")
 REASON = re.compile(r"reasons=(?P<reasons>.+)$")
+ABORT = re.compile(r"^xver-abort (?P<code>\S+) .*?detail=(?P<detail>.+)$")
 
 
 def parse(path: str) -> dict:
     judgements: dict[str, dict] = {}
     first_finding: dict[str, str] = {}
     first_reason: dict[str, str] = {}
+    abort: str | None = None
     with open(path, encoding="utf-8", errors="replace") as handle:
         for line in handle:
             match = JUDGEMENT.match(line)
@@ -50,17 +52,22 @@ def parse(path: str) -> dict:
                     "reason": (reasons.group("reasons").split(" skipped=")[0][:160] if reasons else ""),
                 }
                 continue
+            aborted = ABORT.match(line.strip())
+            if aborted and abort is None:
+                abort = "abort=" + aborted.group("code") + " " + aborted.group("detail")[:140]
             finding = FINDING.match(line)
             if finding and finding.group("id") not in first_finding:
                 first_finding[finding.group("id")] = finding.group("code") + " " + finding.group("symbol")
-    return {"judgements": judgements, "first_finding": first_finding}
+    return {"judgements": judgements, "first_finding": first_finding, "abort": abort}
 
 
 def classify(parsed: dict) -> tuple[str, str]:
     """返回 (答案, 驱动这条答案的那一行凭据)。"""
     judgements = parsed["judgements"]
     if not judgements:
-        return "CANNOT_TELL", "没有判决行：" + "这次没跑起来，不是「都通过」"
+        if parsed.get("abort"):
+            return "CANNOT_TELL", parsed["abort"]
+        return "CANNOT_TELL", "没有判决行：这次没跑起来，不是「都通过」"
     for judgement_id in ("CALLS", "MODIFIES", "TARGETS"):
         entry = judgements.get(judgement_id)
         if entry and entry["verdict"] in NEGATIVE:
@@ -85,7 +92,7 @@ def main(argv: list[str]) -> int:
         return 2
     rows = []
     for spec in argv:
-        parts = spec.split(":")
+        parts = spec.split(":", 4)
         if len(parts) != 5:
             print("group-matrix: 参数不是 label:version:loader:target:output —— " + spec, file=sys.stderr)
             return 2

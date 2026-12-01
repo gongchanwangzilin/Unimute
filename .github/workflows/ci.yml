@@ -303,7 +303,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/xver-corpus
-          grep -v '^#' tools/version-table/matrix-corpus.tsv | while IFS=$'	' read -r label version loader url sha; do
+          grep -v '^#' tools/version-table/matrix-corpus.tsv | while IFS=$'	' read -r label version loader namespace url sha; do
             if [ -z "${label:-}" ]; then continue; fi
             curl -fsSL -o "build/xver-corpus/$label.jar" "$url"
             echo "$sha  build/xver-corpus/$label.jar" | sha256sum -c -
@@ -313,12 +313,12 @@ jobs:
         run: |
           set -uo pipefail
           CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
-          while IFS=$'	' read -r label version loader url sha; do
+          while IFS=$'	' read -r label version loader namespace url sha; do
             if [ -z "${label:-}" ]; then continue; fi
             for target in 1.20.1 1.21.1 26.3-snapshot-2; do
               out="build/xver-$label-$target.txt"
               # 判定中止（没有这张表）也是一种答案，口令要记下来而不是让 shell -e 把整轮打断。
-              if java -cp "$CP" dev.unimute.preflight.version.XVersionMain --artifact "build/xver-corpus/$label.jar" --target "$target" --namespace intermediary --tables build/xver-tables --out "build/xver-$label-$target.json" > "$out"; then
+              if java -cp "$CP" dev.unimute.preflight.version.XVersionMain --artifact "build/xver-corpus/$label.jar" --target "$target" --namespace "$namespace" --tables build/xver-tables --out "build/xver-$label-$target.json" > "$out"; then
                 rc=0
               else
                 rc=$?
@@ -331,7 +331,7 @@ jobs:
         run: |
           set -euo pipefail
           specs=()
-          while IFS=$'	' read -r label version loader url sha; do
+          while IFS=$'	' read -r label version loader namespace url sha; do
             if [ -z "${label:-}" ]; then continue; fi
             for target in 1.20.1 1.21.1 26.3-snapshot-2; do
               specs+=("$label:$version:$loader:$target:build/xver-$label-$target.txt")

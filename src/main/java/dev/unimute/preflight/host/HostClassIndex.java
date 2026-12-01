@@ -6,8 +6,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -818,6 +821,66 @@ public final class HostClassIndex {
         classes.get(name).superClassName().filter(superName -> !ROOT_CLASS_NAME.equals(superName)).ifPresent(types::add);
         types.addAll(interfaces.getOrDefault(name, Set.of()));
         return Optional.of(types);
+    }
+
+    /**
+     * 「{@code from} 能不能赋给 {@code to}」的三个答案。**只有三个，没有第四个**：
+     * 凡是查不全的都必须落在 {@link #UNKNOWN} 上，让消费方走缺口码——默认成 YES 会让一段注定失败的
+     * 注入在运行期抛 {@code ClassCastException}，而那时症状出现在别人身上。
+     */
+    public enum Assignability {
+        YES,
+        NO,
+        UNKNOWN
+    }
+
+    /**
+     * 类型层级查询：{@code from} 能否赋给 {@code to}（沿父类链 + 接口闭包，走 {@link #superTypes(String)} 这一份数据）。
+     *
+     * <p>只回答这一个问题，故意不提供「取父类」「取接口列表」那类通用查询：通用查询很快就会被拿来自造第二张层级表，
+     * 而两张表迟早不一致——那时「能不能赋值」会有两个答案，且谁也说不清哪个对。
+     *
+     * <p>三档判据：
+     * <ul>
+     *   <li>{@code to} 是 {@code java.lang.Object}：{@link Assignability#YES}——这是 JVM 层面的事实，不需要索引支撑；</li>
+     *   <li>两个类都在索引里、闭包走完没遇到 {@code to}：{@link Assignability#NO}；</li>
+     *   <li>任一类不在索引里，或闭包在某个索引外的类型处断掉：{@link Assignability#UNKNOWN}——
+     *       断掉的链不能拿来证明「不是父子」。</li>
+     * </ul>
+     */
+    public Assignability assignable(String from, String to) {
+        String target = canonicalOf(normalizeClassName(to));
+        String source = canonicalOf(normalizeClassName(from));
+        if (source.equals(target)) {
+            return Assignability.YES;
+        }
+        if (ROOT_CLASS_NAME.equals(target)) {
+            return Assignability.YES;
+        }
+        if (!classes.containsKey(source) || !classes.containsKey(target)) {
+            return Assignability.UNKNOWN;
+        }
+        Deque<String> pending = new ArrayDeque<>();
+        Set<String> seen = new HashSet<>();
+        pending.add(source);
+        boolean closureComplete = true;
+        while (!pending.isEmpty()) {
+            String name = pending.poll();
+            if (!seen.add(name)) {
+                continue;
+            }
+            if (name.equals(target)) {
+                return Assignability.YES;
+            }
+            Optional<Set<String>> supers = superTypes(name);
+            if (supers.isEmpty()) {
+                // 链断在一个索引里没有的类型上：这条链没走完，NO 就无从谈起。
+                closureComplete = false;
+                continue;
+            }
+            pending.addAll(supers.get());
+        }
+        return closureComplete ? Assignability.NO : Assignability.UNKNOWN;
     }
 
     /** 确定性快照：类名升序，每个类的方法升序，均为不可变结构。 */

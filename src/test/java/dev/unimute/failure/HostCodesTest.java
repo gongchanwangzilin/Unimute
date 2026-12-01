@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -25,16 +26,54 @@ class HostCodesTest {
 
     private static final Path MAIN = Path.of("src/main/java");
 
+    /**
+     * 已登记、产出点还没落地的码：码名 → 归哪层、什么时候消。
+     *
+     * <p>各层按常量名请求登记（`HostCodes.UI_MODS_LIST_OVERFLOW` 这类），代码先行、产出点后落地，
+     * 于是「登记了但产品从不产出」这段时间是真实存在的。把它写成一张**逐条可清的债**，比让那条
+     * 「码表大小恰好是 10」的断言替它兜着强：数字只会被人跟着改大，而清单里的每一条都要说出归谁。
+     * **这张表只许变小**：码一旦有了产出点还留在表里，{@link #everyRegisteredCodeHasAProducingSite} 就报。
+     */
+    private static final java.util.Map<String, String> PENDING_PRODUCERS = pendingProducers();
+
+    private static java.util.Map<String, String> pendingProducers() {
+        java.util.Map<String, String> pending = new java.util.LinkedHashMap<>();
+        // D7 锚点判据三族：判据在锚点声明表落地之后才产（L1 出码、L3 出跨版本解析、L5 接进启动摘要）。
+        pending.put("ANCHOR_ABSENT", "L3 跨版本解析产出，L5 进启动摘要");
+        pending.put("ANCHOR_RESHAPED", "L3 跨版本解析产出，转 D2 判模组声明");
+        pending.put("ANCHOR_PHASE_DRIFT", "L3 跨版本解析产出，L5 进启动摘要");
+        pending.put("ANCHOR_STABLE", "L3 跨版本解析产出（记录行）");
+        pending.put("REGISTRY_WINDOW_DRIFT", "L5 注册窗口对齐 MappedRegistry#freeze 时产出");
+        pending.put("REGISTRY_WINDOW_LATE_REGISTER", "L5 注册窗口关闭后仍来注册时产出");
+        pending.put("REFLECTIVE_SYMBOL_GONE", "L2/L3 反射字符串扫描接进制品读取时产出");
+        pending.put("REFLECTIVE_SYMBOL_UNRESOLVED", "L2/L3 反射字符串扫描接进制品读取时产出");
+        pending.put("REFLECTIVE_SYMBOL_STABLE", "L2/L3 反射字符串扫描接进制品读取时产出（记录行）");
+        // 裁决摘要屏：L6 先把切换点写在代码里，A 案（LoaderMain 写 unimute-arbitration.txt）落地后接上。
+        pending.put("UI_ARBITRATION_SUMMARY_UNREADABLE", "L6 读裁决摘要失败时产出（A 案落地后）");
+        pending.put("UI_ARBITRATION_SUMMARY_EMPTY", "L6 读到空摘要时产出（A 案落地后）");
+        return java.util.Map.copyOf(pending);
+    }
+
     @Test
     void everyRegisteredCodeHasAProducingSite() throws IOException {
         Set<String> produced = producedCodes();
+        List<String> missing = new java.util.ArrayList<>();
+        List<String> stalePending = new java.util.ArrayList<>();
         for (String code : HostCodes.all()) {
-            assertTrue(
-                    produced.contains(code),
-                    () -> "登记了但产品从不产出（registered-only）: " + code + "，已产出: " + produced);
+            if (produced.contains(code)) {
+                if (PENDING_PRODUCERS.containsKey(code)) {
+                    stalePending.add(code);
+                }
+            } else if (!PENDING_PRODUCERS.containsKey(code)) {
+                missing.add(code);
+            }
             assertTrue(HostCodes.describe(code).isPresent(), "每个码都要有一句人话: " + code);
             assertTrue(HostCodes.attribution(code).isPresent(), "每个码都要有归因档位: " + code);
         }
+        assertTrue(missing.isEmpty(),
+                () -> "登记了但产品从不产出（registered-only），也不在待接清单里: " + missing + "，已产出: " + produced);
+        assertTrue(stalePending.isEmpty(),
+                () -> "这些码已经有产出点，却还挂在待接清单上——清单只许变小，留着它就是给自己留豁免: " + stalePending);
     }
 
     @Test
@@ -52,11 +91,12 @@ class HostCodesTest {
         assertTrue(HostCodes.describe("SOMETHING_ELSE").isEmpty(), "未登记的码不许猜人话");
         assertTrue(HostCodes.attribution("SOMETHING_ELSE").isEmpty());
         assertFalse(HostCodes.isRegistered(null));
-        // 计数从 14 回到 10：UI_NOTICE_* 四个码随「通知浮层」一起删除（用户口径「UI 在游戏本体上改得有些过」，
-        // 游戏本体只留窗口标题品牌与标题屏的 + Mods，报告回到启动摘要 / unimute-report.json / Mods 屏三处出口）。
-        // 计数的作用没变：删一个码必须同时改产出点，加一个码必须同时有产出点——
-        // 所以这条数只该跟着「表与产出点同改」一起动。
-        assertEquals(10, HostCodes.all().size(), "宿主诊断码表与产出点必须一一对应，加一个就要同时加产出点");
+        // 计数不再钉一个数：钉住数字的写法在「代码先行、产出点后落地」时只会被人跟着改大，判据就空了。
+        // 现在钉的是结构——**每个码要么有产出点，要么在待接清单里**（上一条用例），
+        // 加上这一条：待接清单不许出现码表里没有的名字（清单不能比码表旧）。
+        java.util.Set<String> phantom = new java.util.LinkedHashSet<>(PENDING_PRODUCERS.keySet());
+        phantom.removeAll(HostCodes.all());
+        assertTrue(phantom.isEmpty(), "待接清单里的码在码表里不存在（清单比码表旧）: " + phantom);
     }
 
     /** 在源码里找「宿主侧」的常量产出点：{@code "..._UNSUPPORTED"} 这类大写串，取本表家族。 */

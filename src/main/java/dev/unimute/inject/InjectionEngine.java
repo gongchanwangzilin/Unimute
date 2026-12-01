@@ -176,7 +176,7 @@ public final class InjectionEngine {
          */
         public LedgerEntry withStatus(Status newStatus, String newCode, String newDetail) {
             return new LedgerEntry(mixinClass, annotation, kind, targetClass, targetMember, at, slice, newStatus,
-                    newCode, site, clauseTag(newCode) + " " + newDetail, owner);
+                    newCode, site, tagged(newCode, newDetail), owner);
         }
 
         public LedgerEntry withOwner(String value) {
@@ -667,7 +667,7 @@ public final class InjectionEngine {
                     // （HOST/MOD/PLATFORM），填自己的话每条「我们没承载」都会被记成 owner=MOD，
                     // 读起来像是模组的类有问题——而理由正文写的正是我们没拿到成员清单。
                     ledger.add(new LedgerEntry(mixinClass, annotationOf(gap.reason()), "", gap.targetClass(), "",
-                            "", "", Status.SKIPPED, code, "", clauseTag(code) + " " + gap.summary()));
+                            "", "", Status.SKIPPED, code, "", tagged(code, gap.summary())));
                 }
                 for (ArgPlan plan : accepted.plans()) {
                     argPlansByClass
@@ -693,7 +693,7 @@ public final class InjectionEngine {
         // 报表按码聚合时能直接数出「我们没承载多少条」，而不必去读日志。
         for (SelectorGap gap : ((InjectionPlanResult.Accepted) parsed).gaps()) {
             ledger.add(new LedgerEntry(gap.mixinClass(), annotationOf(gap.reason()), "", gap.targetClass(), "", "", "",
-                    Status.SKIPPED, gap.code(), "", clauseTag(gap.code()) + " " + gap.summary()));
+                    Status.SKIPPED, gap.code(), "", tagged(gap.code(), gap.summary())));
         }
         for (InjectionPlan plan : ((InjectionPlanResult.Accepted) parsed).plans()) {
             injectPlansByClass
@@ -730,9 +730,9 @@ public final class InjectionEngine {
                             plan.kind().name(), plan.targetClass(), plan.targetMethod(),
                             plan.at().map(InjectionPoint::describe).orElse(""), "",
                             Status.REFUSED, LedgerCodes.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION, "",
-                            clauseTag(LedgerCodes.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION)
-                                    + " 进仲裁时这条计划还没有目标描述符（制品选择器 " + plan.selector()
-                                    + "）：裸名应当在解析期按名字展开成具体重载，这里说明上一跳没做成"));
+                            tagged(LedgerCodes.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION,
+                                    "进仲裁时这条计划还没有目标描述符（制品选择器 " + plan.selector()
+                                    + "）：裸名应当在解析期按名字展开成具体重载，这里说明上一跳没做成")));
                     continue;
                 }
                 if (plan.kind() == InjectionKind.ACCESSOR || plan.kind() == InjectionKind.INVOKER) {
@@ -1706,7 +1706,7 @@ public final class InjectionEngine {
                             + declaration + ": " + reason);
         }
         return new LedgerEntry(mixinClass, annotationOf(reason), "", targetClass, "", "", "",
-                Status.REFUSED, code, "", clauseTag(code) + " " + declaration + ": " + reason);
+                Status.REFUSED, code, "", tagged(code, declaration + ": " + reason));
     }
 
     /**
@@ -1747,7 +1747,7 @@ public final class InjectionEngine {
         return new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(), plan.kind().name(),
                 plan.targetClass(), plan.targetSelector(), plan.at().map(InjectionPoint::describe).orElse(""),
                 plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
-                Status.SKIPPED, code, "", clauseTag(code) + " " + detail);
+                Status.SKIPPED, code, "", tagged(code, detail));
     }
 
     /**
@@ -1847,7 +1847,7 @@ public final class InjectionEngine {
         return new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(), plan.kind().name(),
                 plan.targetClass(), plan.targetSelector(), plan.at().map(InjectionPoint::describe).orElse(""),
                 plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
-                Status.REFUSED, code, "", clauseTag(code) + " " + detail);
+                Status.REFUSED, code, "", tagged(code, detail));
     }
 
     /**
@@ -1874,7 +1874,8 @@ public final class InjectionEngine {
      *       不由条款标签承载（CLS-005 自身两条用例已按 coverage 分开）。</li>
      *   <li><b>模组声明写坏 / 指名了不可能存在的东西</b> → {@code [CLS-032]}「模组声明缺陷不得折成加载器插槽不完备」。
      *       该条由主新增，<b>尚未落表</b>：在那之前这些行<b>不带标签</b>，不许拿 CLS-005 顶——CLS-005 说的是反话。</li>
-     *   <li><b>我方缺陷（不是缺口）</b> → {@code [CLS-001]} 按证据形态三分法归因。</li>
+     *   <li><b>我方缺陷（不是缺口）</b> → {@code [CLS-004]}：玩家文案已经把我方缺陷挂在 CLS-004 上，
+     *       标签与正文说同一件事比换一个更精确的 id 重要（主 2026-12-01 定，主导者认可）。</li>
      *   <li><b>我们主动跳过的能力缺口</b>（不认识的选择器/切片形态） → <b>不带标签</b>：缺口不是拒绝，
      *       CLS-010 把拒绝记录绑到真实条款，而这些行是 {@code SKIPPED}。</li>
      * </ul>
@@ -1887,7 +1888,7 @@ public final class InjectionEngine {
             java.util.Map.entry(LedgerCodes.TARGET_OVERRIDE_AMBIGUOUS, "[CLS-005]"),
             java.util.Map.entry(LedgerCodes.SHADOW_MEMBER_ABSENT, "[CLS-005]"),
             // 族三：我方缺陷（不是缺口），按证据形态三分法归因
-            java.util.Map.entry(LedgerCodes.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION, "[CLS-001]"));
+            java.util.Map.entry(LedgerCodes.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION, "[CLS-004]"));
 
     /**
      * 台账码 → 契约条款标签；表里没有的码<b>不带标签</b>（见 {@link #CLAUSE_BY_CODE} 的四族归属）。
@@ -1896,6 +1897,18 @@ public final class InjectionEngine {
      */
     static String clauseTag(String code) {
         return CLAUSE_BY_CODE.getOrDefault(code, "");
+    }
+
+    /**
+     * 台账 detail 的唯一拼装点：有标签就 {@code "<tag> <detail>"}，没有就原样返回 detail。
+     *
+     * <p>此前每个调用点自己写 {@code clauseTag(code) + " " + detail}，于是不带标签的行会多出一个
+     * 前导空格——判决一样、字符串不一样，将来某个下游比较会因为一个空格对不上而无从解释。
+     * 拼装只留这一处，格式由 {@code LedgerDetailFormatTest} 钉住。
+     */
+    static String tagged(String code, String detail) {
+        String tag = clauseTag(code);
+        return tag.isEmpty() ? detail : tag + " " + detail;
     }
 
     /**

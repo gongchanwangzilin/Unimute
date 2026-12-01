@@ -86,11 +86,15 @@ public final class BuildStamp {
         String line = "UNIMUTE_BUILD build=" + stamp.sha + " time=" + stamp.time + " tree=" + stamp.tree
                 + " source=" + stamp.source
                 + " libs=" + stamp.libs;
-        // 缺席要给出**原因与去向**：三个 unknown 读不出发行人该补哪一步，而下一次启动的日志
-        // 恰恰要靠这一行归因到某个提交。
-        return "entry-jar".equals(stamp.source) ? line
-                : line + " why=没有包内清单 " + RESOURCE + "（这次不是入口 jar：直接跑 classes 目录），"
-                        + "发行件由 scripts/entry-jar.sh 写这一份";
+        // 三种「不知道」的原因各不相同，混成一句话就会把读的人引到错的地方：
+        // 没清单 ≠ 清单在但字段不全 ≠ 用调试属性覆盖过。只有第一种该让人去打包。
+        return switch (stamp.source) {
+            case "absent" -> line + " why=没有包内清单 " + RESOURCE
+                    + "（这次不是入口 jar：直接跑 classes 目录），发行件由 scripts/entry-jar.sh 写这一份";
+            case "entry-jar-incomplete", "property-incomplete" ->
+                    line + " why=清单在但 sha/time/tree 缺项，缺一个即整条作废";
+            default -> line;
+        };
     }
 
     /** 短 sha；未打包时为 {@link #UNKNOWN}。 */
@@ -135,7 +139,7 @@ public final class BuildStamp {
                 && tree != null && !tree.isBlank();
         return complete
                 ? new BuildStamp(sha.trim(), time.trim(), tree.trim(), source, libs == null || libs.isBlank() ? "-" : libs.trim())
-                : new BuildStamp(UNKNOWN, UNKNOWN, UNKNOWN, source + "（字段不全）", "-");
+                : new BuildStamp(UNKNOWN, UNKNOWN, UNKNOWN, source + "-incomplete", "-");
     }
 
     /**

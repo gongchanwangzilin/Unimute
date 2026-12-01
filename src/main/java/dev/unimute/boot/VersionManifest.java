@@ -157,9 +157,12 @@ public record VersionManifest(
         for (JsonNode rule : rules) {
             JsonNode os = rule.path("os");
             Map<String, String> features = new LinkedHashMap<>();
+            // 规则里写 false 与写 null 是同一个意思：「这个 feature 没有开」。`asText()` 会把 false 读成
+            // 字符串 "false"，于是 feature 表里为空的运行期永远等不上它——那条规则本该命中却被跳过，
+            // classpath 与参数就少一项。上游按 Boolean 比较，这里折成同一种表示。
             rule.path("features").properties().forEach(feature -> features.put(
                     feature.getKey(),
-                    feature.getValue().isNull() ? null : feature.getValue().asText()));
+                    feature.getValue().asBoolean(false) ? "true" : null));
             parsed.add(new LaunchRule(
                     rule.path("action").asText(""),
                     os.has("name") ? os.path("name").asText() : null,

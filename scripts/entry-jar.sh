@@ -81,8 +81,14 @@ entry_jar_stage_resources "$STAGE" "$REPO" || exit $?
 # 打包集合的身份：**坐标集合的指纹**，而不是一句「来自构建解析」的空话——后者只有一个取值，
 # 读起来像出处却不携带信息。同一个 sha 的两次构建若坐标集合不同，这个指纹就不同。
 LIBS_COUNT=$(cut -f1 "$LIBS_FILE" | sort -u | wc -l | tr -d ' ')
-LIBS_ID=$(cut -f1 "$LIBS_FILE" | sort -u | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12)
-[ -n "${LIBS_ID:-}" ] || LIBS_ID=unhashable
+HASHER=
+for candidate in sha256sum shasum; do
+    if command -v "$candidate" >/dev/null 2>&1; then HASHER=$candidate; break; fi
+done
+[ -n "${HASHER:-}" ] || { echo "找不到 sha256sum 也找不到 shasum：坐标集合指纹算不出来，而戳里那一行不能空着" >&2; exit 1; }
+if [ "$HASHER" = "shasum" ]; then HASHER_ARGS="-a 256"; else HASHER_ARGS=""; fi
+LIBS_ID=$(cut -f1 "$LIBS_FILE" | sort -u | "$HASHER" $HASHER_ARGS | cut -c1-12)
+[ -n "${LIBS_ID:-}" ] || { echo "$HASHER 没有输出指纹：戳里那一行不能空着" >&2; exit 1; }
 
 {
     printf 'asm.core=%s\n' "$ASM_CORE"
@@ -160,8 +166,20 @@ require_path() {
         exit 1
     }
 }
-PYTHON=${PYTHON:-$(command -v python3 || command -v python || true)}
-[ -n "${PYTHON:-}" ] || { echo "找不到 python（打包器要运行它）" >&2; exit 1; }
+pick_python() {
+    local candidate
+    for candidate in python3 python; do
+        # 只 `command -v` 不够：Windows 上 python3 常是 Microsoft Store 的 App Execution Alias 桩，
+        # 名字在、跑起来什么都不做。探一次 `-c pass` 才算数。
+        if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'pass' >/dev/null 2>&1; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+PYTHON=${PYTHON:-$(pick_python || true)}
+[ -n "${PYTHON:-}" ] || { echo "找不到能跑的 python（python3 与 python 都各探了一次 -c pass）" >&2; exit 1; }
 PACK_SCRIPT=$(to_native "$HERE/entry-jar-pack.py")
 require_path script "$PACK_SCRIPT"
 PACK_STAGE=$(to_native "$STAGE")

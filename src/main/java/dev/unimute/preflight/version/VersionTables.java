@@ -128,17 +128,17 @@ public final class VersionTables {
         if (lineage.isEmpty()) {
             throw new TableRejected(XVersionCodes.TABLE_REJECTED, "lineage 为空：没有任何版本，顺序也就无从谈起");
         }
-        Map<String, SymbolTable> tables = new LinkedHashMap<>();
+        Map<String, Loaded> tables = new LinkedHashMap<>();
         Set<String> tableVersions = new TreeSet<>();
         for (JsonNode node : requireArray(manifest, "tables", manifestPath.toString())) {
-            SymbolTable table = readTable(root, node, manifestPath);
-            String key = key(table.identity().version(), table.identity().namespace());
+            Loaded loaded = readTable(root, node, manifestPath);
+            String key = key(loaded.table().identity().version(), loaded.table().identity().namespace());
             if (tables.containsKey(key)) {
                 throw new TableRejected(XVersionCodes.TABLE_REJECTED,
                         "同一 (version, namespace) 出现两张表：" + key.replace('\u0000', '/'));
             }
-            tables.put(key, table);
-            tableVersions.add(table.identity().version());
+            tables.put(key, loaded);
+            tableVersions.add(loaded.table().identity().version());
         }
         for (String version : tableVersions) {
             if (!lineage.contains(version)) {

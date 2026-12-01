@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "1ac827b9d1bf2a9850ea2c598d98291dbcd33687a2f486a7d546d76fbae9d280",
+  "sha256" : "e799fe5467e644cb823efcac74c753d05a7815735d051a57da0f42fd0badb570",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java 与 src/test/java/dev/unimute/ir/NullComponentOmittedTest.java 是 L4 与 L3 这批带进来的用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记处理器强转缺口码 HANDLER_COERCION_UNSUPPORTED",
-  "chainVersion" : "1.2.215"
+  "lastChangeReason" : "CLS-005 新增 4 项、变更 4 项、移除 1 项：新增 records/round19/removal-1908.json 与 src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java、src/test/java/dev/unimute/convert/LoaderClaimsPlaceholderTest.java、src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java；变更 src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java、src/test/java/dev/unimute/failure/HostCodesTest.java、src/test/java/dev/unimute/host/LoaderMainTest.java 与 src/test/java/dev/unimute/host/T1TailsProductionTest.java；移除 src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java（由 removal-1908.json 声明）",
+  "chainVersion" : "1.2.216"
 }

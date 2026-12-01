@@ -20,7 +20,8 @@ import java.util.Set;
  *   <li>监听器解析不出来（例如扫描只给出「某个类的 {@code <clinit>} 里的 lambda」）不隐藏：订阅仍然登记，
  *       但派发时记录 {@code EVENT_LISTENER_UNRESOLVED}，让缺口在报告里看得见；</li>
  *   <li>监听器自己抛异常 → {@code EVENT_DISPATCH_FAILED}（MOD_DEFECT），同一事件的其它监听器照常派发，
- *       失败逐条收集而不是中断整轮。</li>
+ *       失败逐条收集而不是中断整轮。<b>但这条只在荷载完整时成立</b>：事件对象里缺协作对象（我们这条路径上
+ *       没有服务端/玩家实例）时，同一个异常进 {@code incomplete} 栏，按我方缺口记——见 {@link #fire} 的重载。</li>
  * </ul>
  *
  * <p>派发顺序固定为 (事件类型名, 模组标识, 回调类名, 回调方法名)，与登记顺序无关。
@@ -52,25 +53,54 @@ public final class HostEvents {
     }
 
     /**
-     * 一次派发的结果，三栏分开：
+     * 一次派发的结果，四栏分开：
      * <ul>
      *   <li>{@code delivered}：真的调用成功；</li>
      *   <li>{@code unresolved}：只有声明、宿主还接不到监听器（能力缺口，记进报告，不判模组缺陷）；</li>
-     *   <li>{@code failures}：监听器自己抛异常（模组缺陷，会导致整包拒绝）。</li>
+     *   <li>{@code failures}：监听器自己抛异常，而<strong>我们是带着完整事件对象派发的</strong>（模组缺陷，会导致整包拒绝）；</li>
+     *   <li>{@code incomplete}：监听器抛异常，但这一派的荷载本来就不全（例如服务端实例在我们这条路径上不存在）。
+     *       这些不能记成模组缺陷：分不出「它自己写坏了」与「它依赖的东西我们没给」，而把我们的缺口算到模组头上，
+     *       玩家会去找模组作者，作者会说不是他的问题——两边都输。</li>
      * </ul>
-     * 把「宿主没接上」与「模组自己炸了」混成一栏，会让缺口被算成模组缺陷——那是误杀。
+     * 把「宿主没接上」「我们给的东西不全」与「模组自己炸了」混成一栏，会让缺口被算成模组缺陷——那是误杀。
      */
     public record Dispatch(
-            List<Subscription> delivered, List<Subscription> unresolved, List<HostFailure> failures) {
+            List<Subscription> delivered,
+            List<Subscription> unresolved,
+            List<HostFailure> failures,
+            List<Incomplete> incomplete) {
 
         public Dispatch {
             delivered = List.copyOf(delivered);
             unresolved = List.copyOf(unresolved);
             failures = List.copyOf(failures);
+            incomplete = List.copyOf(incomplete);
+        }
+
+        /** 荷载完整的那一次派发：没有 {@code incomplete} 栏。 */
+        public Dispatch(
+                List<Subscription> delivered, List<Subscription> unresolved, List<HostFailure> failures) {
+            this(delivered, unresolved, failures, List.of());
         }
 
         public boolean clean() {
             return failures.isEmpty();
+        }
+    }
+
+    /**
+     * 一条「监听器抛了异常，但这一派的荷载不全」的记录。
+     *
+     * @param subscription 出事的订阅
+     * @param detail 异常原文（类名与消息），进缺口台账供复核
+     */
+    public record Incomplete(Subscription subscription, String detail) {
+
+        public Incomplete {
+            Objects.requireNonNull(subscription, "incomplete.subscription");
+            if (detail == null || detail.isBlank()) {
+                throw new IllegalArgumentException("荷载不全的异常详情不得为空白");
+            }
         }
     }
 
@@ -207,11 +237,24 @@ public final class HostEvents {
     }
 
     /**
-     * 派发一次事件。
+     * 派发一次事件，荷载按**完整**处理。
      *
      * @param event 事件对象；监听器拿到的是同一个对象，宿主不加工也不复制
      */
     public Dispatch fire(EventKind kind, Object event) {
+        return fire(kind, event, true);
+    }
+
+    /**
+     * 派发一次事件。
+     *
+     * @param event 事件对象；监听器拿到的是同一个对象，宿主不加工也不复制
+     * @param payloadComplete 这一派的荷载是否完整，也就是监听器可能依赖的协作对象（服务端实例、玩家实例）
+     *        是否都在事件对象里。为 {@code false} 时监听器抛出的异常进 {@link Dispatch#incomplete()}：
+     *        那种情形下我们分不出「它自己写坏了」与「它依赖的东西我们没给」，按我方缺口记，
+     *        绝不记成模组缺陷
+     */
+    public Dispatch fire(EventKind kind, Object event, boolean payloadComplete) {
         Objects.requireNonNull(kind, "kind");
         List<Subscription> ordered = new ArrayList<>(subscriptions.getOrDefault(kind, Set.of()));
         ordered.sort(Comparator.comparing(Subscription::modId)
@@ -220,6 +263,7 @@ public final class HostEvents {
         List<Subscription> delivered = new ArrayList<>();
         List<Subscription> unresolved = new ArrayList<>();
         List<HostFailure> failures = new ArrayList<>();
+        List<Incomplete> incomplete = new ArrayList<>();
         for (Subscription subscription : ordered) {
             LiveListener liveListener = live.get(subscription.key());
             if (liveListener != null) {
@@ -227,14 +271,8 @@ public final class HostEvents {
                     callLive(liveListener, event);
                     delivered.add(subscription);
                 } catch (RuntimeException | LinkageError thrown) {
-                    failures.add(HostFailure.refuseModDefect(
-                            subscription.modId(),
-                            "EVENT_DISPATCH_FAILED",
-                            "CLS-022",
-                            "监听器 " + liveListener.handle() + "#" + liveListener.method() + " 处理 "
-                                    + kind.key() + " 时抛出 " + thrown.getClass().getName() + ": "
-                                    + thrown.getMessage(),
-                            List.of("event/" + kind.key() + "#" + liveListener.handle())));
+                    recordDispatchFailure(liveListener.handle() + "#" + liveListener.method(), kind,
+                            subscription, thrown, payloadComplete, failures, incomplete);
                 }
                 continue;
             }
@@ -245,30 +283,46 @@ public final class HostEvents {
                 continue;
             }
             Listener listener = ((Resolution.Bound) resolution).listener();
+            String label = subscription.callbackClass() + "#" + subscription.callbackMethod();
             try {
                 listener.onEvent(event);
                 delivered.add(subscription);
             } catch (RuntimeException | LinkageError thrown) {
-                failures.add(HostFailure.refuseModDefect(
-                        subscription.modId(),
-                        "EVENT_DISPATCH_FAILED",
-                        "CLS-022",
-                        "监听器 " + subscription.callbackClass() + "#" + subscription.callbackMethod()
-                                + " 处理 " + kind.key() + " 时抛出 " + thrown.getClass().getName() + ": "
-                                + thrown.getMessage(),
-                        List.of("event/" + kind.key() + "#" + subscription.callbackClass())));
+                recordDispatchFailure(label, kind, subscription, thrown, payloadComplete, failures, incomplete);
             } catch (Exception thrown) {
-                failures.add(HostFailure.refuseModDefect(
-                        subscription.modId(),
-                        "EVENT_DISPATCH_FAILED",
-                        "CLS-022",
-                        "监听器 " + subscription.callbackClass() + "#" + subscription.callbackMethod()
-                                + " 处理 " + kind.key() + " 时抛出 " + thrown.getClass().getName() + ": "
-                                + thrown.getMessage(),
-                        List.of("event/" + kind.key() + "#" + subscription.callbackClass())));
+                recordDispatchFailure(label, kind, subscription, thrown, payloadComplete, failures, incomplete);
             }
         }
-        return new Dispatch(delivered, unresolved, failures);
+        return new Dispatch(delivered, unresolved, failures, incomplete);
+    }
+
+    /**
+     * 监听器抛异常时的归因：荷载完整才记模组缺陷，不完整就记我方缺口。
+     *
+     * <p>为什么这条必须在同一个地方判：同一件事有两个读者（拒绝列表与缺口台账），两处各判一次，
+     * 迟早会出现「同一条异常在报表里既是模组缺陷又是能力缺口」。
+     */
+    private static void recordDispatchFailure(
+            String listenerLabel,
+            EventKind kind,
+            Subscription subscription,
+            Throwable thrown,
+            boolean payloadComplete,
+            List<HostFailure> failures,
+            List<Incomplete> incomplete) {
+        String detail = "监听器 " + listenerLabel + " 处理 " + kind.key() + " 时抛出 "
+                + thrown.getClass().getName() + ": " + thrown.getMessage();
+        if (!payloadComplete) {
+            incomplete.add(new Incomplete(subscription, detail
+                    + "（本次派发的荷载不全：事件对象里缺协作对象，分不出是模组自身的问题还是我们没给，记我方缺口）"));
+            return;
+        }
+        failures.add(HostFailure.refuseModDefect(
+                subscription.modId(),
+                "EVENT_DISPATCH_FAILED",
+                "CLS-022",
+                detail,
+                List.of("event/" + kind.key() + "#" + listenerLabel)));
     }
 
     /** 调用运行期监听器：一个参数，事件对象原样传进去。 */

@@ -12,9 +12,25 @@ import java.util.Objects;
 /**
  * 把事件订阅扫描结果挂到宿主派发器上：扫描器只描述「谁订阅了什么」，这里让订阅真的在表上。
  *
- * <p>未映射的订阅逐条变成 {@code EVENT_UNMAPPED} 拒绝记录（CLS-006），不静默丢弃——
- * 宿主必须知道自己漏掉了哪条订阅。同一个模组重复登记同一条订阅是模组自身声明的重复（MOD_DEFECT），
- * 不是覆盖：覆盖会让「它声明了两次」这个事实消失。
+ * <h2>未映射的订阅去哪：能力缺口，不是拒绝（判据写在下面，别改代码不改这里）</h2>
+ *
+ * <p>一条订阅认不出来，落到 {@link Applied#gaps()}，带码 {@code EVENT_UNMAPPED}（已登记的能力缺口码，
+ * 归 {@code LOADER_DEBT}），默认继续加载，{@code --strict} 下才中止。判据是模组与加载器谁缺东西：
+ *
+ * <ul>
+ *   <li><b>模组写错了</b>——它自己的声明互相矛盾，或者它违反了上游的写法要求（例如同一条订阅登记了两次）。
+ *       这类<b>必须显式拒绝</b>：它要么是模组缺陷，要么是冲突，两者都在「显式拒绝 + 停止 + 显示」那一栏；</li>
+ *   <li><b>我们没承载</b>——模组按上游写法声明了一条真实存在的事件订阅，而宿主的规范事件身份表里没有这个类型。
+ *       模组没有写错任何东西，欠缺在我们这边。这类是<b>能力缺口（我们的债）</b>，按项目口径默认继续加载，
+ *       但必须逐条出现在启动摘要里——玩家有权知道「这个模组装了，但它的这块功能没生效」。</li>
+ * </ul>
+ *
+ * <p>判据不是「我们认不认识」，而是「模组有没有写错」。同一个模组订阅了一个我们不派发的事件类型，
+ * 它在真正的 Forge 上完全正常——把它判成拒绝，等于把我们的债务记成模组的缺陷，玩家会去找模组作者，
+ * 作者会说不是他的问题。</p>
+ *
+ * <p>同一个模组重复登记同一条订阅是模组自身声明的重复（{@code MOD_DEFECT}，{@code EVENT_DUPLICATE_SUBSCRIPTION}），
+ * 那一栏是<b>拒绝</b>，不是覆盖：覆盖会让「它声明了两次」这个事实消失，也会让玩家少看一条错误。
  */
 public final class EventBinder {
 
@@ -61,14 +77,9 @@ public final class EventBinder {
                     throw new IllegalStateException("把没扫过的事件扫描结果交给了绑定: modId=" + modId);
                 }
                 for (UnmappedEventSubscription unmapped : scan.unmapped()) {
-                    // 认不出的订阅形态是适配面不全（我方债），记缺口继续加载；--strict 下才中止。
-                    gaps.add(new HostRunner.Gap(
-                            unmapped.code(),
-                            modId,
-                            (UnmappedEventSubscription.DEFAULT_CODE.equals(unmapped.code())
-                                    ? "事件订阅形态认不出（适配面缺口）: "
-                                    : "")
-                                    + unmapped.message()));
+                    // 每一条的理由由产出点写全（是哪条规则、哪个事件类型、为什么不承载），这里不再加一句概括：
+                    // 加过的「事件订阅形态认不出」在「形态认得、只是我们没承载这个事件类型」的情形下是错的。
+                    gaps.add(new HostRunner.Gap(unmapped.code(), modId, unmapped.message()));
                 }
                 for (EventSubscription subscription : scan.subscriptions()) {
                     EventKind kind = EventKind.byKey().get(subscription.eventType());

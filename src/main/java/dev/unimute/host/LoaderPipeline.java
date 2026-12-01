@@ -385,32 +385,76 @@ public final class LoaderPipeline {
     }
 
     /**
-     * 跨制品重名：两个制品声明同一个模组 id 时显式拒绝并停止。
+     * 同名判定：按作用域分成「真冲突」与「跨父同名库」两档，判据只有 {@link ModIdScopes} 一份。
      *
-     * <p>这条属于用户写死的冲突类：主流加载器在同一加载器里遇到重名也一样会崩，所以不做
+     * <p>真冲突属于用户写死的冲突类：主流加载器在同一加载器里遇到重名也一样会崩，所以不做
      * 「先到者胜 / 跳过后者 / 记降级台账继续跑」，直接停，并让人从一行里看出是哪个制品和谁撞了。
-     * 判定点只能在这里——只有这一层同时看得到全部制品。
+     *
+     * <p>跨父同名库**不是冲突**：两个父制品各自把同一个库打进来是生态常态（实测 45 件批里 15 个 id）。
+     * 它们走「隔离缺口」这一档——默认继续加载，但必须把两份来源与版本显式打出来。
+     * 判定点只能在这里：只有这一层同时看得到全部制品。
      */
     private Optional<Stage> duplicateModId(List<UmIr.Mod> mods) {
-        Map<String, List<UmIr.Mod>> byId = mods.stream()
-                .collect(java.util.stream.Collectors.groupingBy(
-                        mod -> mod.mod().id(), java.util.LinkedHashMap::new, java.util.stream.Collectors.toList()));
-        for (Map.Entry<String, List<UmIr.Mod>> sharing : byId.entrySet()) {
-            List<UmIr.Mod> claimants = sharing.getValue();
-            if (claimants.size() > 1) {
-                UmIr.Mod earlier = claimants.get(0);
-                UmIr.Mod later = claimants.get(1);
-                return Optional.of(new Stage.Refused(List.of(HostFailure.refuseConflict(
-                        Refusals.MOD_ID_DUPLICATE,
-                        "CLS-022",
-                        "模组 id " + sharing.getKey() + " 被 " + claimants.size() + " 个制品同时声明："
-                                + earlier.artifact().fileName() + " 与 " + later.artifact().fileName()
-                                + "；同场加载无法决定谁生效，按冲突类停止加载（不做先到者胜）",
-                        List.of(earlier.artifact().fileName(), later.artifact().fileName()))
-                        .asRefusal())));
+        List<ModIdScopes.Collision> collisions = ModIdScopes.classify(ModIdScopes.claimsOf(mods));
+        List<ModIdScopes.Collision.Duplicate> duplicates = new ArrayList<>();
+        for (ModIdScopes.Collision collision : collisions) {
+            if (collision instanceof ModIdScopes.Collision.Duplicate duplicate) {
+                duplicates.add(duplicate);
+            } else if (collision instanceof ModIdScopes.Collision.Isolateless isolateless) {
+                reportIsolateless(isolateless);
+            } else {
+                throw new IllegalStateException("未登记的作用域碰撞结论 " + collision.getClass().getName()
+                        + "（id=" + collision.modId() + "）：判据加了分支却没有结算点");
             }
         }
-        return Optional.empty();
+        if (duplicates.isEmpty()) {
+            return Optional.empty();
+        }
+        ModIdScopes.Collision.Duplicate first = duplicates.get(0);
+        List<String> sources = new ArrayList<>();
+        for (ModIdScopes.Claim claim : first.claims()) {
+            sources.add(claim.describe());
+        }
+        // 每一个都打一行：只报第一条会让「本批撞了几个」变成一句话里的数字，查不出其余是哪些 id。
+        for (ModIdScopes.Collision.Duplicate duplicate : duplicates) {
+            List<String> each = new ArrayList<>();
+            for (ModIdScopes.Claim claim : duplicate.claims()) {
+                each.add(claim.describe());
+            }
+            System.out.println("mod-id-scope-duplicate id=" + duplicate.modId()
+                    + " sources=" + String.join(",", each));
+        }
+        return Optional.of(new Stage.Refused(List.of(HostFailure.refuseConflict(
+                Refusals.MOD_ID_DUPLICATE,
+                "CLS-022",
+                "模组 id " + first.modId() + " 被 " + first.claims().size() + " 个来源同时声明："
+                        + String.join("、", sources)
+                        + "；同场加载无法决定谁生效，按冲突类停止加载（不做先到者胜）"
+                        + (duplicates.size() > 1 ? "；本批共有 " + duplicates.size() + " 个 id 这样撞了" : ""),
+                first.claims().stream().map(ModIdScopes.Claim::artifact).toList())
+                .asRefusal())));
+    }
+
+    /**
+     * 跨父同名库：显式写出隔离缺口与两份来源，然后继续加载。
+     *
+     * <p>这条不是拒绝：制品没有做错什么，缺的是我们「同一 id 两份实现运行期隔离」的能力。
+     * 但静默并进同一个类空间会让模组按另一份实现的版本走分支，而症状会在别人的代码里出现，
+     * 所以两个父制品与各自版本必须在这一行里点出来。
+     *
+     * <p>缺口码待 {@code failure/CapabilityGapCodes} 登记（那一栏不归本层），登记之前这条只落在
+     * 启动输出里、不进报表台账——宁可在报表里缺席，也不用一个语义不同的码去凑数。
+     */
+    private static void reportIsolateless(ModIdScopes.Collision.Isolateless isolateless) {
+        List<String> sources = new ArrayList<>();
+        for (ModIdScopes.Claim claim : isolateless.claims()) {
+            sources.add(claim.describe());
+        }
+        System.out.println("mod-id-scope-isolateless id=" + isolateless.modId()
+                + " parents=" + isolateless.parents().size()
+                + " sources=" + String.join(",", sources)
+                + " —— 两个父制品各带一份同名库，运行期未隔离（同一 id 的两份实现会并进同一个类空间）；"
+                + "不是制品的问题，是我们缺隔离能力，按缺口继续加载");
     }
 
     /**

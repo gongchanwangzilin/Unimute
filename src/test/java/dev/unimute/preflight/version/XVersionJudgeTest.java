@@ -87,6 +87,23 @@ class XVersionJudgeTest {
     }
 
     @Test
+    void arrayOperandIsRecordedAsItsElementClassNotAsADescriptor() throws IOException {
+        Path jar = jarOf("multi-array.jar", FixtureJars.spec("com/example/Calls")
+                .multiArray("allocate", "net/minecraft/class_DEAD"));
+
+        Judgement calls = judge(jar, "1.20.1", CompatibilityJudge.JUDGEMENT_CALLS);
+
+        assertEquals(XVersionCodes.CALLS_ABSENT_SYMBOL, calls.verdict());
+        assertEquals(1, calls.findings().size());
+        assertEquals(XVersionCodes.CALL_CLASS_ABSENT, calls.findings().get(0).code());
+        assertEquals("net/minecraft/class_DEAD", calls.findings().get(0).symbol());
+        for (CompatibilityJudge.Finding finding : calls.findings()) {
+            assertFalse(finding.symbol().startsWith("["),
+                    "数组描述符进了符号栏：" + finding.symbol());
+        }
+    }
+
+    @Test
     void modificationTurnsOnlyOnTheArtifact() throws IOException {
         Path plain = callsOnlyJar("com/example/Plain");
         Path overrider = jarOf("overrider.jar", FixtureJars.spec("com/example/Plain")

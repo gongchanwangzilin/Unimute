@@ -109,6 +109,11 @@ public final class InjectionWiring {
             "dev.unimute.host.builtin.LoadingPhaseHook",
             "dev.unimute.host.builtin.InGameHudHook",
             "dev.unimute.host.builtin.CropGrowHook",
+            "dev.unimute.host.builtin.StemGrowHook",
+            "dev.unimute.host.builtin.NetherWartGrowHook",
+            "dev.unimute.host.builtin.SugarCaneGrowHook",
+            "dev.unimute.host.builtin.SweetBerryGrowHook",
+            "dev.unimute.host.builtin.ChorusFlowerGrowHook",
             "dev.unimute.host.builtin.BootstrapHook");
 
     /** 入口点触发点的注入源：它的落地状态决定走 ② 钩子还是 ① 兜底。 */
@@ -130,7 +135,7 @@ public final class InjectionWiring {
             new HandlerCall("dev.unimute.host.builtin.ModsButton", "install"),
             new HandlerCall("dev.unimute.host.builtin.HudDispatch", "render", Object.class, float.class),
             new HandlerCall("dev.unimute.host.builtin.CropGrowDispatch", "before",
-                    Object.class, Object.class, Object.class),
+                    Object.class, Object.class, Object.class, boolean.class),
             new HandlerCall("dev.unimute.host.builtin.CropGrowDispatch", "after",
                     Object.class, Object.class),
             new HandlerCall("dev.unimute.host.PendingEntrypoints", "triggerFromBootstrap"));

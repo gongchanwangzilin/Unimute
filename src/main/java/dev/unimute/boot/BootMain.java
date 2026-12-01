@@ -358,9 +358,6 @@ public final class BootMain {
 
     /** 两条流的失败合成一句；都没有就是空串（0 条也要说得出来，而不是留白）。 */
     private static String describeStreamFailures(IOException stdoutFailure, IOException stderrFailure) {
-        if (stdoutFailure == null && stderrFailure == null) {
-            return "";
-        }
         StringBuilder described = new StringBuilder();
         if (stdoutFailure != null) {
             described.append("stdout: ").append(stdoutFailure);
@@ -377,11 +374,11 @@ public final class BootMain {
     /**
      * 读流失败的唯一出口：记进 {@code failure}（判读那一步会消费它），并打一行带码的证据。
      *
-     * <p>名字取 {@code reportDefect*} 不是风格：静态检查认的提出路只有「抛出」或「交给以 refuse/reportDefect
-     * 命名的汇」。而这里确实把事实交给了下游——`refuseNoDecision` 会把它写进判决行，
-     * 让「我们没读到」与「它没写」分开。
+     * <p>名字必须是 {@code refuse*}：静态检查认的提出路只有「抛出」或「交给以 {@code refuse} <b>前缀</b>
+     * 命名 / 名字恰为 {@code reportDefect} 的汇」。上一版叫 {@code reportDefectStream}，看着沾亲带故，
+     * 规则里却是**精确匹配**——于是这一处被判成「静默处理」，而它其实一直是那条带上游的出路。
      */
-    private static void reportDefectStream(
+    private static void refuseStreamUnreadable(
             PrintStream echo, String name, IOException unreadable, AtomicReference<IOException> failure) {
         failure.compareAndSet(null, unreadable);
         echo.println("CHILD_STREAM_UNREADABLE code=" + BootCode.CHILD_STREAM_UNREADABLE.text()
@@ -406,7 +403,7 @@ public final class BootMain {
             } catch (IOException unreadable) {
                 // 读不动这条流：不是「忽略」，是一条带码的事实——记进 failure，由判读那一步消费。
                 // 判读据此把结论落进 EXIT_NO_DECISION 并在那一行里写出读流失败（见 refuseNoDecision）。
-                reportDefectStream(echo, name, unreadable, failure);
+                refuseStreamUnreadable(echo, name, unreadable, failure);
             }
         }, name);
         thread.setDaemon(true);

@@ -342,6 +342,21 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
+     * 类与成员「在不在」的唯一视图，交给运行期加载方（宿主层）用，不是第二份。
+     *
+     * <p>为什么要有这个出口：宿主线程手里只有 {@code LoadClassSet}，拿不到这里的视图；而另一条路——把索引再传一份下去、
+     * 在那边重建成第二个 {@code HostClassView}——就是「同一个世界两份视图」，桥从一份答、加载器拿另一份验，
+     * 分歧最后会读成「这个类在这边存在、在那边不存在」，而这正是本项目最贵的一类错。
+     *
+     * <p>返回的就是 {@link #memberView}：实例注入预检的成员级判定（{@link HostClassView#resolveMember}）
+     * 走的是同一个对象。跨过 {@link #withArtifactClasses} 会得到一个新的注册表与一份新视图（同一份 {@code index}
+     * 之上），所以取视图时要从<b>真正拿去校验的那个注册表</b>上取，别从旧的那个上取。
+     */
+    public HostClassView hostView() {
+        return memberView;
+    }
+
+    /**
      * 覆盖度：三档的产出条件都可指着说清。
      *
      * <p>{@link ClassCoverage#COMPLETE} 只由两个入口产出：{@link #fromClientJarWithLibraries}（读一份库清单文件）

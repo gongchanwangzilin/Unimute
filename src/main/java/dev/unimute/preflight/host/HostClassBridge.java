@@ -25,8 +25,9 @@ import java.util.Objects;
  *       {@code spelling} 是调用方<b>提问时</b>用的那套写法——两者不同就是「以另一个名字存在」。</li>
  *   <li>{@link Loaded.Absent}：视图视野完整（索引有条目）且三套写法都没有这个名字，是有证据的否定。</li>
  *   <li>{@link Loaded.Uncovered}：我们答不了（索引为空、或没有投影表）。<b>这一档不许写成「不存在」</b>。</li>
- *   <li>{@link Loaded.Present} 之后加载失败：视图说在、加载器里没有，<b>抛</b>。视图与加载器不是同一份
- *       快照时，静默返回标记串会把一个加载器缺陷变成运行期少功能。</li>
+ *   <li>{@link Loaded.Present} 之后加载失败：视图说在、加载器里没有，<b>抛</b> {@link HostClassUnloadable}——
+ *       带 {@code INTERNAL_DEFECT} 码与三样证据（问的名字、答的内部名、那个加载器）。静默返回标记串会把一个
+ *       加载器缺陷变成运行期少功能；裸抛无名字的异常会让最迷惑的那次失败留下最没信息的一行。</li>
  * </ul>
  *
  * <p>用法（宿主层唯一入口）：
@@ -88,7 +89,7 @@ public final class HostClassBridge {
      * @param loader  运行期真正加载宿主类的加载器（游戏那个），不是我们的索引
      * @param anyName 官方名 / intermediary / 混淆名，点分或斜杠分隔都行，{@code L…;} 也认
      * @return 四档结局之一
-     * @throws IllegalStateException 视图说这个类在，而该加载器里加载不到——视图与加载器不是同一份快照
+     * @throws HostClassUnloadable 视图说这个类在，而该加载器里加载不到——内部不一致，带码与证据上报
      */
     public Loaded load(ClassLoader loader, String anyName) {
         Objects.requireNonNull(loader, "类加载器不得为空：加载失败要能说出是谁的加载器");
@@ -105,11 +106,18 @@ public final class HostClassBridge {
             Class<?> type = Class.forName(binaryName, false, loader);
             return new Loaded.Present(type, hit.internalName(), hit.namespace());
         } catch (ClassNotFoundException | NoClassDefFoundError missing) {
-            throw new IllegalStateException(
-                    "视图答 " + anyName + " 在运行期是 " + hit.internalName() + "（提问写法 " + hit.namespace()
-                            + "），但该类加载器里加载不到它；视图与加载器不是同一份快照，这是加载器缺陷，"
-                            + "不是模组的问题",
-                    missing);
+            throw new HostClassUnloadable(anyName, hit.internalName(), hit.namespace(), describe(loader), missing);
         }
+    }
+
+    /**
+     * 加载器的可读描述，进诊断行用。
+     *
+     * <p>不带哈希也不带时间：诊断行要能贴进日志、比对两个 run，随机部分只会让两行看起来不同。
+     */
+    static String describe(ClassLoader loader) {
+        String name = loader.getName();
+        String type = loader.getClass().getName();
+        return name == null || name.isBlank() ? type : type + "/" + name;
     }
 }

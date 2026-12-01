@@ -26,9 +26,17 @@ import java.util.TreeMap;
  */
 public final class RefusalTally {
 
-    /** 统计桶。前三个对应失败三分法，能力缺口单列。 */
+    /**
+     * 统计桶。前三个对应失败三分法，能力缺口与「我方实现错了」各单列。
+     *
+     * <p>{@link #LOADER_SELF_DEFECT} 与 {@link #CAPABILITY_GAP} 分开，是因为两者对玩家说的话完全不同：
+     * 缺口是「这个功能我们还没做」，自缺陷是「这个功能我们做了，但做错了」——前者是待偿清单，
+     * 后者是 bug。印成同一栏时，{@code TRACE_INVALID} / {@code ENTRYPOINT_NOT_REACHED} 会被读成
+     * 「还没实现」，修的人方向就错了。
+     */
     public enum Bucket {
         CAPABILITY_GAP,
+        LOADER_SELF_DEFECT,
         LOADER_DEFECT,
         MOD_DEFECT,
         MOD_CONFLICT
@@ -105,10 +113,16 @@ public final class RefusalTally {
         }
         // 分桶读归因表，不读 isCapabilityGap：后者回答「是不是缺口」（给审计与启动摘要用），
         // 前者回答「算谁的债」。两件事混用一个判断时，同一个码能在拒绝链上归我方、在报表里进另一栏。
+        // 缺口与否只认 CapabilityGapCodes：那一张表回答的是「这件事我们是不是还没做」。
+        // 归因表里的 OUR_DEBT 包含两类——没做（缺口）与做错（自缺陷），把它整体映进 CAPABILITY_GAP
+        // 会让 TRACE_INVALID / ENTRYPOINT_NOT_REACHED 这类「我们做错了」印成「我们还没实现」。
+        if (CapabilityGapCodes.isCapabilityGap(refusal.code())) {
+            return Bucket.CAPABILITY_GAP;
+        }
         java.util.Optional<AttributionTable.Debt> debt = AttributionTable.tryOf(refusal.code());
         if (debt.isPresent()) {
             return switch (debt.orElseThrow()) {
-                case OUR_DEBT -> Bucket.CAPABILITY_GAP;
+                case OUR_DEBT -> Bucket.LOADER_SELF_DEFECT;
                 case MOD_DEFECT -> Bucket.MOD_DEFECT;
                 case MOD_CONFLICT -> Bucket.MOD_CONFLICT;
             };

@@ -107,8 +107,10 @@ public final class LoaderMain {
         try {
             code = execute(args, System.out, System.err);
         } catch (RuntimeException | Error crash) {
-            // 走到这里说明连 execute 的折算都没接住（OOM 时常见）：原文照打，退出码保持 EXIT_ERROR。
-            crash.printStackTrace();
+            // 走到这里说明连 execute 的折算都没接住（OOM 时常见）：走与 execute 同一条崩溃出口——
+            // 一行里同时有「崩在我们哪几帧」与「是哪件制品」，退出码保持 EXIT_ERROR。
+            // 不用 printStackTrace：裸栈没有制品名，也没有可被脚本识别的形式，等于「没跑起来」没有证据。
+            code = refuseUncaught(crash, artifactNamesOf(args), System.err);
         } finally {
             System.out.flush();
             System.err.flush();
@@ -447,6 +449,18 @@ public final class LoaderMain {
                 + (hostProjection == null ? " source=absent（没有 --mojmap：目标类名不做命名空间归位）"
                         : " source=host-index"));
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
+        // 依赖求值的视野：每条依赖落在哪一档、素材覆盖到第几档。判决行只说「谁缺依赖」，
+        // 这一行说「我们是带着第几档的视野说这句话的」——两者缺一个，读者分不出误杀与真缺口。
+        for (String note : pipeline.dependencyNotes()) {
+            out.println("dependencies " + note);
+        }
+        // 条款登记表取不到时的缺口：拒绝记录照旧构造，但「引用条款」那一栏无法核对。
+        // 正常时这一行是 0——0 也要打，「没有缺口」与「这条路没接上」在别的日志里长得一模一样。
+        List<String> clauseGaps = dev.unimute.contract.ClauseRegistry.unavailableGaps();
+        out.println("clause-registry unavailable-gaps=" + clauseGaps.size());
+        for (String gap : clauseGaps) {
+            out.println("clause-registry gap " + gap);
+        }
         // 逐件判决先行：组模式下每件制品都要有一行，被拒的那件只记它自己。
         // 此前聚合处遇到第一件拒绝就整批结束，45 件语料那次只有 1 件有判决行、44 件连转换都没做——
         // 没有逐件判决就没有通过率。
@@ -503,6 +517,7 @@ public final class LoaderMain {
                     RefusalTally tally = RefusalTally.of(refusedByKernel.refusals());
                     Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
                     out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                            + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
                             + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
                             + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                             + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
@@ -534,7 +549,7 @@ public final class LoaderMain {
                         InterfaceInjection.loadDefault();
                     }
                     yield runHost(planned.mods(), modJars, hostJar, mappings, libraryPaths, versionJson, strict,
-                            planned.classSet(), out);
+                            planned.classSet(), index, out);
                 }
                 yield EXIT_PLANNED;
             }
@@ -824,6 +839,7 @@ public final class LoaderMain {
         RefusalTally tally = RefusalTally.of(List.of(refusal));
         Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
         out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
                 + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
@@ -844,6 +860,7 @@ public final class LoaderMain {
         RefusalTally tally = RefusalTally.of(List.of(refusal));
         Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
         out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
                 + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
@@ -870,6 +887,7 @@ public final class LoaderMain {
         RefusalTally tally = RefusalTally.of(List.of(refusal));
         Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
         out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
                 + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
@@ -976,6 +994,7 @@ public final class LoaderMain {
             Path versionJson,
             boolean strict,
             dev.unimute.host.LoadClassSet classes,
+            JarInjectionTargetRegistry hostIndex,
             PrintStream out)
             throws IOException {
         Map<String, Path> jarsByFileName = new LinkedHashMap<>();
@@ -1055,7 +1074,10 @@ public final class LoaderMain {
         // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
         // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
         ModByteProjection.useIndexAliasesFromJar(hostJar);
-        InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, classTable);
+        // 类型层级端口接的是本次加载真正在用的那份索引（{@code index()} 而不是另建一份）：
+        // {@code @Coerce} 的宽返回靠它判「真能赋值 / 确知不能 / 查不到」，三态一一对应、不许折。
+        InjectionWiring.Applied injection = InjectionWiring.apply(
+                mods, jarsByFileName, classTable, HostTypeAssignability.of(hostIndex));
         out.println(injection.summary());
         for (String line : injection.ledgerLines()) {
             out.println(line);
@@ -1178,6 +1200,7 @@ public final class LoaderMain {
             RefusalTally tally = RefusalTally.of(refused.failures());
             Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
             out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                    + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
                     + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
                     + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                     + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
@@ -1337,6 +1360,19 @@ public final class LoaderMain {
         }
     }
 
+    /**
+     * 指纹判不出来时的唯一出口：判「读不开」，不给默认值。
+     *
+     * <p>为什么这一行必须是三态里的第三态而不是「空 jar」：读不开与「这个 jar 里一条 net/minecraft 都没有」
+     * 是两件事，后者是事实、前者是我们的视野缺口。把前者写成后者，下一个人会去查映射表而不去查这口 jar。
+     *
+     * <p>叫 {@code refuse*} 是因为闸门按名字认「提出路」：它真的产出一行 {@code verdict=unknown} 的缺口证据。
+     */
+    private static void refuseFingerprint(Path hostJar, IOException unreadable, PrintStream out) {
+        out.println("host-index namespace jar=" + hostJar.getFileName()
+                + " verdict=unknown reason=jar 读不开（" + unreadable.getMessage() + "）");
+    }
+
     private static void printNamespaceFingerprint(Path hostJar, PrintStream out) {
         long classLike = 0;
         long mojmapLike = 0;
@@ -1354,8 +1390,7 @@ public final class LoaderMain {
                 }
             }
         } catch (IOException unreadable) {
-            out.println("host-index namespace jar=" + hostJar.getFileName()
-                    + " verdict=unknown reason=jar 读不开（" + unreadable.getMessage() + "）");
+            refuseFingerprint(hostJar, unreadable, out);
             return;
         }
         // 判据修正：非 class_ 条目**不是**「另一个命名空间」——`net/minecraft/client/main/Main`、
@@ -1619,6 +1654,7 @@ public final class LoaderMain {
         RefusalTally tally = RefusalTally.of(refusals);
         Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
         out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
                 + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
@@ -1634,6 +1670,7 @@ public final class LoaderMain {
         RefusalTally tally = refused.tally();
         Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
         out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
                 + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)

@@ -1,15 +1,51 @@
 name: ci
 
-# 只做「这棵树能不能编译、静态检查过不过」——测试要用户点头才跑，所以 test 步骤在下面注释着，
-# 谁要开它，先问用户。
+# 编译 + 静态检查 + 测试。测试在 2026-12-01 由用户批准在 CI 里跑（本机跑不动构建）。
+# 静态检查目前有已知红（清单见 NOTES.md 的「已知错误总表」），所以测试步骤用 if: always()
+# 保证它照样跑——否则静态检查一红，测试就被跳过，得到的信号是「没跑」而不是「跑红了」。
+#
+# 另外有一个手动触发的 `freeze` job：本机跑不了 gradle，`freezeContract` 只能在 runner 上跑，
+# 产物以 artifact 交回来由人提交。**清单与链不许手写**——链锚在 git 历史上，手写的条目与伪造无法区分。
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      # 只给 probe 用：一条测试的全限定名（可带通配）。留空则跑 freeze。
+      tests:
+        description: '只跑这些测试（gradle --tests 的取值，例如 dev.unimute.foo.BarTest）'
+        required: false
+        default: ''
+      # 只给 freeze 用：重算冻结清单的理由。必须写出新增/变更/移除数量与至少一个真实路径，
+      # 并点名受影响条款。以前它写死在 ci.yml 里——那等于理由由上一个改工作流的人决定，
+      # 而需要理由的是这一次重算。写死在文件里的不是理由，是文本。
+      reason:
+        description: 'freeze：为什么必须重算（数量 + 真实路径 + 受影响条款）'
+        required: false
+        default: ''
+      # 只给 mixed-format 用：三件真实制品的下载地址与校验和（换行分隔，每行 <url> <sha512>）。
+      # 留空则本 job 跳过。制品不进仓、不进历史，只在这一个 run 里存在。
+      mixed_artifacts:
+        description: 'mixed-format：每行 <url> <sha512>，最多三件（Fabric / Forge / NeoForge）'
+        required: false
+        default: ''
+      # 只给「在 main 上按需跑全量构建」用。前面四个手动 job 里，
+      # freeze / probe / mixed-format 都不编译，于是手动跑完会留下一个 build: skipped 的头——
+      # 「skipped 不是 pass」，那等于 main 的最新一笔没人编过。
+      full_build:
+        description: '跑一次完整的编译 + staticCheck + 测试（不触发放行 job）'
+        required: false
+        default: ''
+      mixed_label:
+        description: 'mixed-format：本次实际覆盖了哪几种格式，例如 fabric+forge（无 neoforge 样本时明写）'
+        required: false
+        default: ''
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.full_build != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,11 +67,274 @@ jobs:
             gradle-${{ runner.os }}-
 
       - name: Compile and static check
+        id: build
         run: >
           ./gradlew --no-daemon --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           compileJava compileTestJava staticCheck
 
-      # 测试要用户明确同意才在 CI 里跑。加回来之前先问。
-      # - name: Test
-      #   run: ./gradlew --no-daemon --max-workers=2 test
+      # runner 上没有 git 身份，于是任何「在临时仓里提交」的用例都以 "git commit 失败" 结束——
+      # 那个红与产品无关，却和真实缺陷混在同一张清单里。修环境，不修改测试。
+      - name: Give the runner a git identity
+        run: |
+          git config --global user.name "unimute-ci"
+          git config --global user.email "unimute-ci@example.invalid"
+          git config --global init.defaultBranch main
+
+      - name: Test
+        if: always()
+        run: >
+          ./gradlew --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          test --continue
+
+      # 入口 jar：这不是「开发形态」，这是玩家机器上真正跑的那一个。
+      # 之前只传 build/classes + build/resources + build/libs，于是工件里没有把我们自己的
+      # 运行时依赖（jackson、asm、tiny-remapper、mapping-io）塞进去的那个 jar——
+      # 子 JVM 的 classpath 里自然也没有，实跑因此以 HOST_LOADER_UNRESOLVED 停下。
+      # 只在编译与静态检查那一步成功后才打：编译失败时 build/classes 是半成品或空的，
+      # 打出来的 jar 看起来完全正常（build-gate.sh 记的那次事故就是这样）。
+      - name: Shaded entry jar
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          bash scripts/build-mark-ok.sh compileJava compileTestJava staticCheck
+          bash scripts/entry-jar.sh
+          ls -l dist/
+          sha256sum dist/*.jar
+          {
+            echo ""
+            echo "- entry jar: \`$(sha256sum dist/*.jar | cut -d' ' -f1)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unimute-build-${{ github.sha }}
+          path: |
+            build/classes
+            build/resources
+            build/libs
+            dist
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## unimute CI"
+            echo ""
+            echo "- commit: \`${{ github.sha }}\`"
+            echo "- 构建产物：\`unimute-build-${{ github.sha }}\`（保留 7 天）"
+            echo ""
+            echo "取回产物："
+            echo '```'
+            echo "gh run download ${{ github.run_id }} -n unimute-build-${{ github.sha }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # 手动触发：本机不能跑 gradle，契约重新冻结只能在 runner 上做，产物交回由人提交。
+  freeze:
+    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests == '' && inputs.mixed_artifacts == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Freeze contract
+        run: >
+          ./gradlew --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          freezeContract
+          -PcontractChangeReason="$CONTRACT_CHANGE_REASON"
+        env:
+          CONTRACT_CHANGE_REASON: ${{ inputs.reason }}
+
+      - name: Upload frozen manifests
+        uses: actions/upload-artifact@v4
+        with:
+          name: frozen-contracts-${{ github.sha }}
+          path: |
+            contracts/frozen-files.json
+            contracts/frozen-files.anchor.json
+            contracts/frozen-chain.json
+          retention-days: 7
+          if-no-files-found: error
+
+  # 手动触发：只跑点名的那一条（或几条）测试，把结论原样带回来。
+  #
+  # 存在理由只有一个：有一类结论**读代码分不开**——例如夹具 jar 里的类到底 extends Object，
+  # 还是投影把 super 丢了。两个结论对应相反的修法，而本机不许构建，于是「跑一条测试」
+  # 在很长一段时间里没有合规做法，只能靠猜。它不是闸门：不改 main、不挡任何合并、
+  # 只有人点名时才跑；tests 留空时本 job 直接跳过（那时跑的是 freeze）。
+  probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests != '' && inputs.mixed_artifacts == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      # --info：断言消息与夹具路径都在这个级别；没有它，一条「期望 A 实际 B」看不出
+      # 是夹具写错了还是投影丢了东西。失败不提前退出，报告要完整。
+      - name: Run the named tests
+        continue-on-error: true
+        run: >
+          ./gradlew --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          test --tests "${{ inputs.tests }}" --info
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-report-${{ github.sha }}
+          path: |
+            build/reports/tests
+            build/test-results
+          retention-days: 7
+          if-no-files-found: warn
+
+  # 手动触发：三格式混排的计划层实测。
+  #
+  # 为什么必须有宿主 jar 与映射：`LoaderMain <hostJar> <modJar>...` 没有宿主就判不了插槽，
+  # 出来的拒绝行全是「视野不全」——那种输出读起来和「混排失败」一模一样，而它不是。
+  # 所以取不到客户端 jar 或映射表就**让 job 失败**，不带着一只眼睛跑。
+  #
+  # 为什么先核校验和再跑：制品的身份要成为日志里的事实，而不是谁记得什么。
+  # 装载器 facet 只是上传者的声明，不是制品的属性——所以每件都要读它自己的描述符，
+  # 并把「我们判定它是什么格式、凭什么」打印出来。
+  mixed-format:
+    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.mixed_artifacts != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Compile
+        run: >
+          ./gradlew --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          compileJava staticCheck
+
+      - name: Fetch artifacts and verify every hash
+        env:
+          MIXED_ARTIFACTS: ${{ inputs.mixed_artifacts }}
+        run: |
+          set -euo pipefail
+          mkdir -p mixed/mods
+          i=0
+          while read -r url sha; do
+            [ -n "${url:-}" ] || continue
+            i=$((i+1))
+            out="mixed/mods/artifact-$i-$(basename "${url%%\?*}")"
+            curl -fsSL --retry 3 -o "$out" "$url"
+            actual=$(sha512sum "$out" | cut -d' ' -f1)
+            if [ "$actual" != "$sha" ]; then
+              echo "HASH_MISMATCH artifact-$i expected=$sha actual=$actual url=$url" >&2
+              exit 1
+            fi
+            echo "ARTIFACT artifact-$i sha512=$actual file=$(basename "$out")"
+          done <<< "$MIXED_ARTIFACTS"
+          [ "$i" -ge 1 ] || { echo "没有可用制品：mixed_artifacts 为空" >&2; exit 1; }
+
+      - name: Determine each artifact's format from its own manifest
+        run: |
+          set -euo pipefail
+          for f in mixed/mods/*.jar; do
+            fmt=unknown; evidence=none
+            if unzip -l "$f" | grep -q 'META-INF/neoforge.mods.toml'; then
+              fmt=neoforge; evidence=META-INF/neoforge.mods.toml
+            elif unzip -l "$f" | grep -q 'META-INF/mods.toml'; then
+              fmt=forge; evidence=META-INF/mods.toml
+            elif unzip -l "$f" | grep -q 'fabric.mod.json'; then
+              fmt=fabric; evidence=fabric.mod.json
+            fi
+            echo "FORMAT $(basename "$f") fmt=$fmt evidence=$evidence sha512=$(sha512sum "$f" | cut -d' ' -f1)"
+          done
+          echo "COVERED ${{ inputs.mixed_label }}"
+
+      - name: Fetch client jar and mappings (fail loudly if either is unreachable)
+        run: |
+          set -euo pipefail
+          mkdir -p mixed/host
+          meta=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json)
+          ver_url=$(printf '%s' "$meta" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(next(v["url"] for v in d["versions"] if v["id"]=="1.20.1"))')
+          client_url=$(curl -fsSL "$ver_url" | python3 -c 'import sys,json;print(json.load(sys.stdin)["downloads"]["client"]["url"])')
+          curl -fsSL --retry 3 -o mixed/host/client-1.20.1.jar "$client_url"
+          curl -fsSL --retry 3 -o mixed/host/intermediary.tiny             https://maven.fabricmc.net/net/fabricmc/intermediary/1.20.1/intermediary-1.20.1-v2.jar             || { echo "SOURCES_MISSING 映射表取不到，拒绝带一只眼睛跑" >&2; exit 1; }
+          (cd mixed/host && unzip -o -q intermediary.tiny && ls mappings/)
+          echo "HOST_CLIENT sha256=$(sha256sum mixed/host/client-1.20.1.jar | cut -d' ' -f1)"
+
+      # 库 jar 不是可选项：没有它们，建源只能说「视野残缺」，而我们昨天立的规矩是
+      # 残缺视野上不许判「目标不存在」，于是它会抛（run 46709349383 就是这么停的）。
+      # 那次抛是对的——它把「job 少给了库」和「混排失败」区分开了。
+      - name: Fetch every 1.20.1 library jar from the version manifest
+        run: |
+          set -euo pipefail
+          mkdir -p mixed/libs
+          ver_url=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | python3 -c "import sys,json;m=json.load(sys.stdin);print(next(v['url'] for v in m['versions'] if v['id']=='1.20.1'))")
+          curl -fsSL "$ver_url" -o mixed/host/1.20.1.json
+                    # --libraries 指向的是**maven 布局的根**（version-json 模式按 group/artifact/version 相对路径解析），
+          # 不是一堆平铺的 jar。第一次实测把 88 个 jar 平铺进 mixed/libs，解析出 0 条，
+          # 于是建源仍是「没有任何库 jar」——同一个拒绝又来一次，而原因已经换了。
+          python3 -c "import json,os,urllib.request;d=json.load(open('mixed/host/1.20.1.json'));arts=[l['downloads']['artifact'] for l in d['libraries'] if 'artifact' in l.get('downloads',{})];[ (os.makedirs(os.path.dirname(os.path.join('mixed/libs',a['path'])) or 'mixed/libs',exist_ok=True), urllib.request.urlretrieve(a['url'],os.path.join('mixed/libs',a['path']))) for a in arts];print('LIBS_TOTAL',sum(1 for r,_,fs in os.walk('mixed/libs') for f in fs if f.endswith('.jar')))"
+          echo "LIBS_LAYOUT mixed/libs/<group path>/<artifact>/<version>/<file>.jar"
+
+      - name: Plan three formats together
+        run: |
+          set -euo pipefail
+          cp=$(./gradlew -q printRuntimeClasspath)
+          set +e
+          java -cp "build/classes/java/main:$(echo "$cp" | tr ';' ':')"             dev.unimute.host.LoaderMain             --mappings mixed/host/mappings/mappings.tiny             --version-json mixed/host/1.20.1.json             --libraries mixed/libs             mixed/host/client-1.20.1.jar mixed/mods/*.jar | tee mixed/plan.log
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "PLAN_EXIT $code"
+          echo "MODS_LINE $(grep -c '^mods=' mixed/plan.log || true)"
+          grep -E '^(PASS|REFUSED|refusal)' mixed/plan.log || echo "NO_DECISION_LINE"
+          exit "$code"

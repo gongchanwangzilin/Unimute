@@ -34,8 +34,8 @@ public final class TypeAliasLookupMain {
 
     public static void main(String[] args) throws IOException {
         if (args.length != 4) {
-            System.err.println(
-                    "用法: TypeAliasLookupMain <索引 jar> <mojmap 映射> <intermediary tiny> <srg tsrg>");
+            System.err.println("REFUSED/USAGE: 需要 4 个参数 —— 用法: TypeAliasLookupMain"
+                    + " <索引 jar> <mojmap 映射> <intermediary tiny> <srg tsrg>");
             System.exit(2);
             return;
         }

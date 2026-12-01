@@ -1,9 +1,12 @@
 package dev.unimute.boot;
 
-import java.io.BufferedReader;
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.PrintStream;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
@@ -16,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 引导链的命令行工具：把 {@code meta} 里真实的版本 json 拼成可执行的 java 命令行，并能用它起一个短命的见证进程。
@@ -98,7 +102,23 @@ public final class BootMain {
 
     /** 进程入口。 */
     public static void main(String[] args) throws IOException, InterruptedException {
-        System.exit(run(args, System.out, System.err));
+        PrintStream out = utf8(FileDescriptor.out);
+        PrintStream err = utf8(FileDescriptor.err);
+        // 也换掉 System.out/err：引导链里散着几处直接打印，日志的编码不能取决于「这一行走的是哪条流」。
+        System.setOut(out);
+        System.setErr(err);
+        System.exit(run(args, out, err));
+    }
+
+    /**
+     * 父进程自己的输出固定成 UTF-8，<b>不看控制台代码页</b>。
+     *
+     * <p>实测那一轮：日志里中文全是乱码，而字节本身是好的——{@code System.out} 按控制台代码页
+     * （这台机器是 GBK）编码，读的人按 UTF-8 打开，于是「加载器把中文写坏了」和「读者解错了」长得一样。
+     * 我们自己写的日志只有一种编码才对：UTF-8。
+     */
+    private static PrintStream utf8(FileDescriptor descriptor) {
+        return new PrintStream(new FileOutputStream(descriptor), true, StandardCharsets.UTF_8);
     }
 
     /** 一次调用，返回退出码而不是直接终止进程：用例可以复用同一条路径。 */
@@ -291,8 +311,10 @@ public final class BootMain {
                 .start();
         Deque<String> stdoutTail = new ArrayDeque<>();
         Deque<String> stderrTail = new ArrayDeque<>();
-        Thread outPump = pump(process.getInputStream(), out, stdoutTail, "unimute-child-stdout");
-        Thread errPump = pump(process.getErrorStream(), err, stderrTail, "unimute-child-stderr");
+        AtomicReference<IOException> stdoutFailure = new AtomicReference<>();
+        AtomicReference<IOException> stderrFailure = new AtomicReference<>();
+        Thread outPump = pump(process.getInputStream(), out, stdoutTail, stdoutFailure, "unimute-child-stdout");
+        Thread errPump = pump(process.getErrorStream(), err, stderrTail, stderrFailure, "unimute-child-stderr");
         if (!process.waitFor(timeout, TimeUnit.SECONDS)) {
             process.destroyForcibly();
             err.println("RUN_TIMEOUT: 子进程 " + timeout + " 秒内仍在运行，已强制结束（没有判决，不是失败判据；"
@@ -330,35 +352,141 @@ public final class BootMain {
                     + " 首帧=" + frame);
             return EXIT_CHILD_FAILED;
         }
+        return refuseNoDecision(label, childExit, stdoutTail, stderrTail,
+                stdoutFailure.get(), stderrFailure.get(), err);
+    }
+
+    /**
+     * 「子进程非零退出，但两条流里都没有判决行」的唯一出口。
+     *
+     * <p>读流本身失败时（{@link BootCode#CHILD_STREAM_UNREADABLE}）也必须走这里，而且要把那条失败写进
+     * 这一行里：那样「我们没读到」与「它没写」在报表上才分得开——两者的处置完全不同
+     * （一个是我们的观察坏了，一个是子进程根本没跑起来）。
+     */
+    private static int refuseNoDecision(
+            String label, int childExit, Deque<String> stdoutTail, Deque<String> stderrTail,
+            IOException stdoutFailure, IOException stderrFailure, PrintStream err) {
+        String unreadable = describeStreamFailures(stdoutFailure, stderrFailure);
         err.println("CHILD_NO_DECISION exit=" + childExit + ": " + label + " 的子 JVM 非零退出，但 stdout 里既没有"
                 + " UNIMUTE_LAUNCH_REFUSED/REFUSED，stderr 里也没有 Exception in thread \"main\"——按「没跑起来」处理"
-                + "（先查命令行与 classpath，不要记成被拒绝）。stdout 末尾=" + stdoutTail + " stderr 末尾=" + stderrTail);
+                + "（先查命令行与 classpath，不要记成被拒绝）。"
+                + (unreadable.isEmpty() ? "" : "读流失败=" + unreadable + "（判决可能就在没读到的那一段里）。")
+                + " stdout 末尾=" + stdoutTail + " stderr 末尾=" + stderrTail);
         return EXIT_NO_DECISION;
     }
 
+    /** 两条流的失败合成一句；都没有就是空串（0 条也要说得出来，而不是留白）。 */
+    private static String describeStreamFailures(IOException stdoutFailure, IOException stderrFailure) {
+        StringBuilder described = new StringBuilder();
+        if (stdoutFailure != null) {
+            described.append("stdout: ").append(stdoutFailure);
+        }
+        if (stderrFailure != null) {
+            if (!described.isEmpty()) {
+                described.append("；");
+            }
+            described.append("stderr: ").append(stderrFailure);
+        }
+        return described.toString();
+    }
+
+    /**
+     * 读流失败的唯一出口：记进 {@code failure}（判读那一步会消费它），并打一行带码的证据。
+     *
+     * <p>名字必须是 {@code refuse*}：静态检查认的提出路只有「抛出」或「交给以 {@code refuse} <b>前缀</b>
+     * 命名 / 名字恰为 {@code reportDefect} 的汇」。上一版叫 {@code reportDefectStream}，看着沾亲带故，
+     * 规则里却是**精确匹配**——于是这一处被判成「静默处理」，而它其实一直是那条带上游的出路。
+     */
+    private static void refuseStreamUnreadable(
+            PrintStream echo, String name, IOException unreadable, AtomicReference<IOException> failure) {
+        failure.compareAndSet(null, unreadable);
+        echo.println("CHILD_STREAM_UNREADABLE code=" + BootCode.CHILD_STREAM_UNREADABLE.text()
+                + " stream=" + name + " reason=" + unreadable);
+    }
+
     /** 起一条泵：逐行回显某一条流，并把最后若干行留在 {@code tail} 里供判读。 */
-    private static Thread pump(java.io.InputStream stream, PrintStream echo, Deque<String> tail, String name) {
+    private static Thread pump(java.io.InputStream stream, PrintStream echo, Deque<String> tail,
+            AtomicReference<IOException> failure, String name) {
         Thread thread = new Thread(() -> {
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    echo.println(line);
-                    synchronized (tail) {
-                        tail.addLast(line);
-                        while (tail.size() > DECISION_TAIL_LINES) {
-                            tail.removeFirst();
-                        }
+            try (BufferedInputStream bytes = new BufferedInputStream(stream)) {
+                ByteArrayOutputStream line = new ByteArrayOutputStream();
+                int next;
+                while ((next = bytes.read()) >= 0) {
+                    if (next == '\n') {
+                        emitChildLine(echo, tail, line.toByteArray());
+                        line.reset();
+                    } else {
+                        line.write(next);
                     }
                 }
+                if (line.size() > 0) {
+                    emitChildLine(echo, tail, line.toByteArray());
+                }
             } catch (IOException unreadable) {
-                // 读不动这条流本身就是一条证据，不许静默：判读会看到 tail 里没有判决行，
-                // 于是落进 EXIT_NO_DECISION——那是正确的结论（我们确实没读到判决）。
-                echo.println("CHILD_STREAM_UNREADABLE " + name + ": " + unreadable);
+                // 读不动这条流：不是「忽略」，是一条带码的事实——记进 failure，由判读那一步消费。
+                // 判读据此把结论落进 EXIT_NO_DECISION 并在那一行里写出读流失败（见 refuseNoDecision）。
+                refuseStreamUnreadable(echo, name, unreadable, failure);
             }
         }, name);
         thread.setDaemon(true);
         thread.start();
         return thread;
+    }
+
+    /** 一条子进程输出行：回显并留进末尾窗口。行尾的 {@code \r}（Windows 的 {@code \r\n}）不进正文。 */
+    private static void emitChildLine(PrintStream echo, Deque<String> tail, byte[] bytes) {
+        int length = bytes.length;
+        if (length > 0 && bytes[length - 1] == '\r') {
+            length--;
+        }
+        String line = decodeChildLine(bytes, length);
+        echo.println(line);
+        synchronized (tail) {
+            tail.addLast(line);
+            while (tail.size() > DECISION_TAIL_LINES) {
+                tail.removeFirst();
+            }
+        }
+    }
+
+    /**
+     * 子进程输出的一行怎么解码：<b>先按 UTF-8，解不动再按本机编码</b>（{@code native.encoding}）——两个方向都必须能读。
+     *
+     * <p>子 JVM 的输出编码不由我们单方面决定：我们自己那几行（{@code UNIMUTE_*}）在带
+     * {@code -Dstdout.encoding=UTF-8} 时是 UTF-8，而游戏里的日志框架跟着控制台代码页走，
+     * 模组名里的中文往往按 GBK 落字节。上一版固定按 UTF-8 解，那几行整行变成 U+FFFD，
+     * 于是「加载器把中文写坏了」与「我们解错了」在日志里分不开。
+     *
+     * <p>判据是严格解码会不会留下替换字符 U+FFFD：GBK 字节凑成合法 UTF-8 序列的概率极低，
+     * 所以「有替换字符 ⇒ 不是 UTF-8」这个判断在真机上稳定；反过来（合法 UTF-8 被当成 GBK 解）
+     * 不会发生，因为我们只在 UTF-8 失败后才退回。判决行本身是 ASCII，两种解都还原成原文，
+     * 因此这条降级<b>不会影响任何判读</b>，只影响中文是否可读。
+     */
+    static String decodeChildLine(byte[] bytes, int length) {
+        return decodeChildLine(bytes, length, nativeChildCharset());
+    }
+
+    /** 同上，退回用的字符集由调用方给：用例用它钉住「UTF-8 优先、解不动才退回」这两条分支。 */
+    static String decodeChildLine(byte[] bytes, int length, Charset fallback) {
+        String utf8 = new String(bytes, 0, length, StandardCharsets.UTF_8);
+        return utf8.indexOf('\uFFFD') >= 0 ? new String(bytes, 0, length, fallback) : utf8;
+    }
+
+    /**
+     * 退回时用的字符集：<b>本机编码（{@code native.encoding}），不是 JVM 默认字符集</b>。
+     *
+     * <p>这两者在 JDK 18+ 上通常<b>不是一回事</b>：JEP 400 把 {@code Charset.defaultCharset()} 固定成 UTF-8，
+     * 而控制台/系统区域给出的编码仍然是 {@code native.encoding}（Windows 中文系统上是 {@code GBK}）。
+     * 拿默认字符集做退回，退回的那一步解的还是 UTF-8——替换字符一个不少，等于没修，而调用点看起来「有兜底」。
+     */
+    static Charset nativeChildCharset() {
+        return nativeChildCharset(System.getProperty("native.encoding"));
+    }
+
+    /** 取值这一步单独可测：属性缺席或名字不认识时退回 UTF-8，而不是让一条日志行把整个泵打挂。 */
+    static Charset nativeChildCharset(String nativeEncoding) {
+        return nativeEncoding != null && Charset.isSupported(nativeEncoding)
+                ? Charset.forName(nativeEncoding) : StandardCharsets.UTF_8;
     }
 
     private static String firstLineStartingWith(Deque<String> tail, String prefix) {
@@ -460,7 +588,13 @@ public final class BootMain {
      */
     private static Path pathOption(String name, String value) {
         try {
-            return Path.of(value);
+            // **就地转绝对路径**，按调用方那一刻的工作目录解一次。
+            // 理由不是美观：子 JVM 是用 `directory(gameDirectory)` 起的，于是 `-cp` 里的相对条目
+            // 由它在**游戏目录**里解，而不是在我们这里。JVM 遇到不存在的 classpath 条目是静默丢弃，
+            // 症状于是变成「入口类加载不到」——离真因（一个相对路径）隔了整整一层。
+            // 实测过：`--entry-jar dist/unimute-boot-0.1.0.jar` 让子进程的 -cp 指向
+            // `<gameDir>/dist/…`，jar 不存在，`dev.unimute.boot.UnimuteEntry` 根本进不去。
+            return Path.of(value).toAbsolutePath();
         } catch (InvalidPathException malformed) {
             throw refuseMalformedOption(name, value, malformed);
         }

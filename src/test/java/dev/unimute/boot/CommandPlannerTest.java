@@ -99,6 +99,12 @@ class CommandPlannerTest {
                 "-cp",
                 String.join(";", plain.toString(), derived.toString()),
                 "-D" + LaunchRequest.HOST_JAR_PROPERTY + "=" + versionJar,
+                // 这三行是 planner 在「json 派生参数之后、入口点自身额外 JVM 参数之前」插进去的编码参数。
+                // 次序是 planner 的性质，不是这份夹具的性质：这个夹具不带额外参数，所以它们紧挨 hostJar；
+                // 若哪天夹具带上 -Dunimute.bootstrap.main，这三行会落到那一行之后。
+                "-Dfile.encoding=UTF-8",
+                "-Dstdout.encoding=UTF-8",
+                "-Dstderr.encoding=UTF-8",
                 "cpw.mods.bootstraplauncher.BootstrapLauncher",
                 "--username", "Player",
                 "--version", "1.20.1-test",

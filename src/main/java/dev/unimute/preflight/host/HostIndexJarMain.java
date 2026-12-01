@@ -163,7 +163,8 @@ public final class HostIndexJarMain {
 
     private static void usage() {
         PrintStream err = new PrintStream(System.err, true, StandardCharsets.UTF_8);
-        err.println("用法: HostIndexJarMain <client.jar> <" + MOJMAP + "|" + INTERMEDIARY
+        err.println("REFUSED/USAGE: 参数不足或在解析阶段被拒 —— 用法: HostIndexJarMain <client.jar> <"
+                + MOJMAP + "|" + INTERMEDIARY
                 + "> <mapping-file> <out.jar|目录> [--alias <固定名文件>] [--extra <运行时补进来的 jar>]…"
                 + " [--srg <tsrg2> --mojmap <client.txt>]");
         err.println("  --extra 的类按 mojmap 原名写入；给 --srg/--mojmap 时它们的成员名一并从 SRG 换成 mojmap");

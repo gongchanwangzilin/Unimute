@@ -1,0 +1,15 @@
+{
+  "version": "1.21.1",
+  "namespace": "intermediary",
+  "source": {
+    "path": "D:/Minecraft/meta/versions/1.21.1-0.20.1/1.21.1-0.20.1.jar",
+    "note": "本机语料里的 1.21.1 客户端 jar（混淆名）。只读引用，不写回。"
+  },
+  "remap": {
+    "kind": "tiny",
+    "table": {
+      "path": "D:/Minecraft/meta/libraries/net/fabricmc/intermediary/1.21.1/intermediary-1.21.1.jar",
+      "note": "Fabric 官方发布的 1.21.1 official→intermediary 映射表（tiny v1）。"
+    }
+  }
+}

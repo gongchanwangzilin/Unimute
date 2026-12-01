@@ -619,6 +619,7 @@ public final class HostRunner implements AutoCloseable {
         gaps.addAll(ModByteProjection.takeGaps());
         summary = scan.summary(landing.landed());
         RegistryBridge.remember(summary);
+        out.accept(registryColumns(summary));
         if (!pending.failures().isEmpty()) {
             return new Outcome.Refused(
                     pending.failures(),
@@ -748,6 +749,7 @@ public final class HostRunner implements AutoCloseable {
                 binding.scan().summary(landing.landed(), RegistryBridge.Landing.DONE);
         RegistryBridge.remember(summary);
         out.accept(summary.line());
+        out.accept(registryColumns(summary));
         reconcileReadback(before, loader, landing.landed(), out);
         return summary;
     }
@@ -995,9 +997,34 @@ public final class HostRunner implements AutoCloseable {
      * 运行期的注册桥（{@code RegistryBridge}），扫描只回答「这个制品里有几个注册站点、
      * 我们认出几个」。
      *
+     * <p><b>因此 {@code registered} 这一栏今天为什么是 0</b>：绑定点还没有接上，而接上之前它也不许用计划数顶替——
+     * 静态面只能交出 {@code planned}（{@link RegistryBridge.Summary#matched()}），运行期那条路（模组真的调我们的
+     * {@code register}）跑出多少条才算多少条。判据见 {@link #registryColumns}：两栏永不相加。
+     *
      * <p><b>没扫过就不交</b>：交一份 {@code notScanned()} 会被 {@code RegistryBinder} 直接抛，
      * 因为把没扫过当成扫过就是它要阻止的那条假绿。
      */
+    /**
+     * 注册的两栏——{@code planned}（静态计划里解析出的注册点）与 {@code registered}（运行期真的进了注册表的对象）。
+     *
+     * <p><b>两栏永不相加、永不互相顶替</b>：它们回答的是两个问题——「我们看见了什么」与「真的发生了什么」。
+     * 把计划数写进 {@code registered} 会得到一个看起来成功的数，而模组一个对象都没注册；反过来只印
+     * {@code registered} 又会让「计划里有 3 条、运行时 0 条」看起来像「这个模组没声明注册」。这与距离表
+     * 分「判定分 / 运行分」是同一条规矩。
+     *
+     * <p>数字一律从 {@link RegistryBridge.Summary} 取，<b>不在这里重算</b>：同一条链上出现两个算法，
+     * 报表迟早会说出两个数，而读者只会相信其中一个。{@code planned} 就是 {@code Summary#matched()}——
+     * 它是静态计划里被认出来的注册点，不是「注册成功的条目」。
+     */
+    private static String registryColumns(RegistryBridge.Summary summary) {
+        return "registry planned=" + summary.matched() + " registered="
+                + (summary.declarationsWired()
+                        ? Integer.toString(summary.landed().size())
+                        : RegistryBridge.UNKNOWN)
+                + " unmatched=" + summary.unmatched()
+                + "（planned=静态计划解析出的注册点；registered=运行期真的进了注册表的对象，两者永不相加）";
+    }
+
     private static List<RegistryScanResult> registryScansOf(String modId, RegistrySiteScanner.Scan sites) {
         if (!sites.scanned()) {
             return List.of();

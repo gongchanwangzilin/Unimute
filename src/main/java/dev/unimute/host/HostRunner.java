@@ -1354,6 +1354,15 @@ public final class HostRunner implements AutoCloseable {
                 .findFirst()
                 .orElse(null);
         Object event = eventClass == null ? null : newLifecycleEvent(modParent, eventClass);
+        if (event == null) {
+            // 退回标记串不是「成功派发」：监听器形参要的是事件对象，拿到的却是一个字符串。
+            // 这一行必须是**缺口**而不是一句日志——缺口进「本次放弃了什么」，日志只进 stdout 的中段。
+            // 一次派发只记一条：每个监听器各记一条会把一个缺口数成七八个。
+            System.out.println("GAP " + CapabilityGapCodes.Code.EVENT_UNMAPPED.code()
+                    + " kind=" + kind.key() + " payload=marker"
+                    + (eventClass == null ? " reason=这个规范身份没有对应的上游事件类" : " reason=事件类取不到")
+                    + "（这一派的监听器拿到的是标记串，不是事件对象）");
+        }
         HostEvents.Dispatch dispatch = events.fire(kind, event == null ? marker : event, false);
         // 派发台账：三种结局各一个数。只印成功那一半，会让「扫到 7 条、派发 0 条」看起来像没事。
         System.out.println("event dispatch kind=" + kind.key()

@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.212",
+  "frozenVersion" : "1.2.213",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-005 新增 0 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记宿主级缺口码 CAPABILITY_DATA_NOT_PERSISTED 与 scope 两向用例，码表条目的归属级分量随之进本文件",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（a4c6cad3d372a98e30169f4c7e534f9ad67f1455821982ef8f2ab477f603a2b2 → 652ec45a4e31b20c3311aa339b7f021c5c1d11735c81798deaf18e0f3bffa543）" ],
+    "reason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java 与 src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java 是 L3 九笔带入的选择器两侧用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记参数变换缺口码 ARG_TRANSFORM_UNIMPLEMENTED 与其家族",
+    "added" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java", "src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（652ec45a4e31b20c3311aa339b7f021c5c1d11735c81798deaf18e0f3bffa543 → aa7004c17f6bde13381cd75fa9d5452d0218d7f50606bb810943cb0a6f447bbb）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -973,6 +973,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（a4c6cad3d372a98e30169f4c7e534f9ad67f1455821982ef8f2ab477f603a2b2 → 652ec45a4e31b20c3311aa339b7f021c5c1d11735c81798deaf18e0f3bffa543）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java 与 src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java 是 L3 九笔带入的选择器两侧用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记参数变换缺口码 ARG_TRANSFORM_UNIMPLEMENTED 与其家族",
+    "added" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java", "src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（652ec45a4e31b20c3311aa339b7f021c5c1d11735c81798deaf18e0f3bffa543 → aa7004c17f6bde13381cd75fa9d5452d0218d7f50606bb810943cb0a6f447bbb）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1288,6 +1293,7 @@
     "src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java" : [ "absentClassCarriesAReasonNamingTheTableAndItsSize", "identityClassGetsAClassRowAndKeepsItsMemberRows", "provenanceSaysHowManyIdentityClassesWereWritten", "readingTheTableBackDoesNotCallAnIdentityClassAbsent" ],
     "src/test/java/dev/unimute/preflight/host/IndexShadowingTest.java" : [ "hostAndLibraryCopyOfTheSameClassIsStillRejected", "identicalLibraryCopiesRecordNothing", "secondLibraryCopyWithDifferentFactsKeepsTheFirstAndRecordsTheShadow" ],
     "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java" : [ "bareFieldNameResolvesToo", "bareNameOnAnInterfaceDefaultMethodResolves", "bareNameThatMatchesExactlyOneMemberResolvesWithItsRealDescriptor", "bareNameThatMatchesNothingIsNotReportedAsMalformed", "bareNameWithTwoOverloadsTakesTheFirstAndRecordsEveryCandidate", "descriptorlessShapesFromRefmapAreNotMalformed", "interfaceDefaultAndImplementorOverrideCountAsOneMemberNotTwo", "rewriteWithInterface", "sameNameAsMethodAndFieldStaysAmbiguous", "writeClass" ],
+    "src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java" : [ "doubleColonIsStillMalformed", "fieldSelectorBehindAnOwnerPrefixResolves", "fieldSelectorForAMemberThatIsNotThereIsNotMalformed", "fieldSelectorWithDescriptorResolves", "fieldSelectorWithObjectDescriptorResolves", "nonTypeCharacterInDescriptorIsStillMalformed" ],
     "src/test/java/dev/unimute/preflight/host/JarInjectionTargetProjectionTest.java" : [ "productionPreflightAcceptsWhatItRefusedWithoutTheProjection", "projectionNeverInventsAMemberThatTheHostDoesNotDeclare", "registryWithProjectionResolvesToMojmapCoordinates", "registryWithoutProjectionRefusesTheIntermediaryTarget", "tick" ],
     "src/test/java/dev/unimute/preflight/host/LoadedClassSetTest.java" : [ "classFromNestedModuleOfTheSameArtifactResolves", "classThatExistsNowhereIsNamedAndUncoveredStaysDistinct" ],
     "src/test/java/dev/unimute/preflight/host/MappingProfileClientMappingsTest.java" : [ "absentCarryingMappingTablesIsRejected", "absentProfileIsAcceptedAndForbidsProjection", "absentWithRequiredRemapIsRejected", "jsonForAnUnmappedVersionLoadsAndAnswersItsVersion", "presentWithIdentityRemapIsRejected", "profileJsonWithoutClientMappingsIsRejected" ],
@@ -1299,6 +1305,7 @@
     "src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java" : [ "method", "privateMemberIsNotAccessibleWithoutAnyWidener", "sameMemberBecomesWidenedOnceTheWidenerIsInTheRegistry", "unresolvableTargetGetsNoAccessVerdictAtAll" ],
     "src/test/java/dev/unimute/preflight/host/RegistryMemberNamespaceTest.java" : [ "fieldNamespaceResolvesTheFieldOnly", "methodNamespaceResolvesTheMethodAndIgnoresTheField", "sameNameFieldAndMethodIsAmbiguousWithoutANamespace" ],
     "src/test/java/dev/unimute/preflight/host/WildcardSelectorGapTest.java" : [ "bareNameStillResolvesAgainstTheHostMethodTable", "genuinelyBrokenSyntaxStillRefusesWithTheMalformedCode", "m", "plusQuantifierReportsItsOwnMeaning", "quantifierSelectorsAreACapabilityGapNotMalformed", "tick" ],
+    "src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java" : [ "bareDottedClassNameStaysMalformed", "brokenDescriptorsStayMalformed", "dottedOwnerMethodSelectorIsQualified", "internalNameWithDottedSeparatorIsQualified", "simpleDottedOwnerFieldSelectorIsQualified" ],
     "src/test/java/dev/unimute/preflight/selector/SelectorDescriptorOriginTest.java" : [ "bareNameInMixinAttributeStaysResolvable", "bareNameOnAtArgsIsOurDebtNotTheModsFault", "bareNameOnAtKindIsASeparateCode", "everyGapDecisionCarriesARegisteredCode", "explicitSelectorNeedsNoGapAtAnyOrigin", "malformedSelectorStaysTheModsFaultAtAnyOrigin" ],
     "src/test/java/dev/unimute/preflight/selector/SelectorResolverTest.java" : [ "explicitDescriptorPassesThroughAndRegexStaysUnexplained", "methodDeclaredByTheDirectParentResolves", "nameMissingFromTheExploredHierarchyIsUnresolved", "overloadedNameIsAmbiguousAndListsEveryCandidate", "uniquelyNamedMethodResolvesToTheHostDescriptor" ],
     "src/test/java/dev/unimute/preflight/selector/SelectorShapesTest.java" : [ "everyRowAgreesOnBothShapeAndDisposition", "everyShapeAppearsInTheTable", "quantifiersStayDistinctAndBareQuantifierIsNotMalformed", "wildcardAndRegexAreOurGapWhileMalformedIsTheModsDefect" ],
@@ -1883,7 +1890,7 @@
     "sha256" : "2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "652ec45a4e31b20c3311aa339b7f021c5c1d11735c81798deaf18e0f3bffa543"
+    "sha256" : "aa7004c17f6bde13381cd75fa9d5452d0218d7f50606bb810943cb0a6f447bbb"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"
@@ -2425,6 +2432,9 @@
     "path" : "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java",
     "sha256" : "7659cf97fc984172e43d079ea3bf4d102631604c52a69c26d6bcdcab06aacc2e"
   }, {
+    "path" : "src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java",
+    "sha256" : "4745ab2858b5118a2d57f0b417275f18648468a4a27284eee43fa1904573b2eb"
+  }, {
     "path" : "src/test/java/dev/unimute/preflight/host/JarInjectionTargetProjectionTest.java",
     "sha256" : "45ddcc53b63e61a088f3c61159683961e279a08b5b971a577db7ff6042b96aad"
   }, {
@@ -2457,6 +2467,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/WildcardSelectorGapTest.java",
     "sha256" : "7e8876370011776c6f03e56c093178ef819cbd0294449aecec731f6e9e08206d"
+  }, {
+    "path" : "src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java",
+    "sha256" : "b59f6408d7bdad0198ec86fc44f8d549bb08b3bac6ebbe1122283bee31b5fdc2"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/selector/SelectorDescriptorOriginTest.java",
     "sha256" : "04423518298c74b95c5de95f2102068586fa269239c295ca83121ea332eb23de"

@@ -1878,5 +1878,15 @@
     "parentCommit" : "8b9e8d52e6b91259699e8114135d98b453c9a840",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "CLS-005 新增 0 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记宿主级缺口码 CAPABILITY_DATA_NOT_PERSISTED 与 scope 两向用例，码表条目的归属级分量随之进本文件"
+  }, {
+    "seq" : 187,
+    "version" : "1.2.213",
+    "manifestSha256" : "110d8ac2e162f0f01f684e7a86892148340423125cfe4687c0e73eab4d444d6d",
+    "anchorSha256" : "eeedc5056430ad5a5868680c90b38fc9db4546b606a4594766bef8c7f03293a8",
+    "previousEntrySha256" : "b84f780b0c3f41e2ae31d61e90d7630ae78a843a63818bac588051029df03be1",
+    "commit" : "9f944558400ebf8699714f0464d293c4cbb9b535",
+    "parentCommit" : "ebb21da194a50396ccfe463a3d584833bc843093",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java", "src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java" ],
+    "reason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java 与 src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java 是 L3 九笔带入的选择器两侧用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记参数变换缺口码 ARG_TRANSFORM_UNIMPLEMENTED 与其家族"
   } ]
 }

@@ -53,6 +53,9 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
     /** 上游语义：失效之后 {@code getCapability} 一律给空，直到复活。 */
     private boolean valid = true;
 
+    /** 收集进行中：监听者在挂载期回头查同一个对象时不能再进去一次（会无限递归）。 */
+    private boolean gathering;
+
     /** {@code gatherCapabilities(parent)} 交进来的上一层容器（物品 → 物品栈这种链）。 */
     private ICapabilityProvider parentProvider;
 
@@ -73,15 +76,11 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
     /**
      * 带上一层容器的收集：上游语义是「先问自己挂的，再问 parent」。
      *
-     * <p>重复 gather 直接抛：第二次会把已经挂上的能力覆盖掉一份（同一个 key 两个提供者），
-     * 症状是「能力有时在有时不在」，而栈指向调用方构造函数。
+     * <p>重复调用是**重新收集**而不是错误：上游 {@code gatherCapabilities} 第二次调用会整份替换，
+     * 模组在构造期显式调一次、我们在首次查询时再兜一次，属于合法形态；把它做成失败就是误杀。
      */
     @SuppressWarnings("unchecked")
     protected final void gatherCapabilities(ICapabilityProvider parent) {
-        if (attached != null) {
-            throw new IllegalStateException("CAPABILITY_PROVIDER_GATHER_TWICE: " + getClass().getName()
-                    + " 已经收集过一次能力；重复收集会让同一份状态有两个副本");
-        }
         Object provider = getProvider();
         Class<Object> type = (Class<Object>) (baseClass == null ? provider.getClass() : baseClass);
         AttachCapabilitiesEvent<Object> event = new AttachCapabilitiesEvent<>(type, provider);
@@ -92,6 +91,33 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
         }
         parentProvider = parent;
         attached = Map.copyOf(collected);
+    }
+
+    /**
+     * 首次用到时才收集。
+     *
+     * <p>为什么不放在构造期：{@code ItemStack} 每帧被造上万次，构造期派发 {@code AttachCapabilitiesEvent}
+     * 会把每一次 new 都变成一次总线派发，而且监听者一旦在回调里再 new 一个就是递归。
+     * 上游对 {@code ItemStack} 用的也是延迟形态（{@code CapabilityProvider.AsField(isLazy=true)}），
+     * 这里把这个延迟用在四个换过超类的原版类上。
+     *
+     * <p>递归：挂载监听者在回调里回头查同一个对象时，返回空而不是再进去一遍——
+     * 再进去就是无限递归，栈会指向模组的监听器。
+     */
+    private Map<class_2960, ICapabilityProvider> attached() {
+        if (attached != null) {
+            return attached;
+        }
+        if (gathering) {
+            return Map.of();
+        }
+        gathering = true;
+        try {
+            gatherCapabilities(null);
+        } finally {
+            gathering = false;
+        }
+        return attached;
     }
 
     /** 宿主自己的实例；上游同样是这个 {@code (B) this} 的无检查转换。 */
@@ -106,8 +132,8 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
             throw new NullPointerException("getCapability 的能力为 null：上游同样 NPE；"
                     + "这里返回空会让调用方以为「没有这个能力」而不是「你传错了参数」");
         }
-        Map<class_2960, ICapabilityProvider> current = attached;
-        if (!valid || current == null) {
+        Map<class_2960, ICapabilityProvider> current = attached();
+        if (!valid) {
             return LazyOptional.empty();
         }
         for (ICapabilityProvider candidate : current.values()) {
@@ -121,30 +147,22 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
 
     @Override
     public void invalidateCaps() {
-        valid = false;
-        Map<class_2960, ICapabilityProvider> current = attached;
-        if (current == null) {
-            return;
-        }
-        for (ICapabilityProvider candidate : current.values()) {
+        for (ICapabilityProvider candidate : attached().values()) {
             if (candidate instanceof ICapabilityProviderImpl<?> nested) {
                 nested.invalidateCaps();
             }
         }
+        valid = false;
     }
 
     @Override
     public void reviveCaps() {
-        valid = true;
-        Map<class_2960, ICapabilityProvider> current = attached;
-        if (current == null) {
-            return;
-        }
-        for (ICapabilityProvider candidate : current.values()) {
+        for (ICapabilityProvider candidate : attached().values()) {
             if (candidate instanceof ICapabilityProviderImpl<?> nested) {
                 nested.reviveCaps();
             }
         }
+        valid = true;
     }
 
     /**
@@ -167,12 +185,8 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
      * @return 没收集过能力时 {@code null}（上游同样返回 {@code null}，调用方据此跳过这个键）
      */
     protected final class_2520 serializeCaps() {
-        Map<class_2960, ICapabilityProvider> current = attached;
-        if (current == null) {
-            return null;
-        }
         class_2487 out = new class_2487();
-        for (Map.Entry<class_2960, ICapabilityProvider> entry : current.entrySet()) {
+        for (Map.Entry<class_2960, ICapabilityProvider> entry : attached().entrySet()) {
             if (entry.getValue() instanceof ICapabilitySerializable<?> serializable) {
                 class_2520 data = serializable.serializeNBT();
                 if (data != null) {
@@ -186,11 +200,10 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
     /** 读回 {@link #serializeCaps()} 写出的那份 NBT；键对不上的提供者跳过，不是我们的提供者就不属于我们。 */
     @SuppressWarnings({"unchecked", "rawtypes"})
     protected final void deserializeCaps(class_2520 tag) {
-        Map<class_2960, ICapabilityProvider> current = attached;
-        if (current == null || !(tag instanceof class_2487 compound)) {
+        if (!(tag instanceof class_2487 compound)) {
             return;
         }
-        for (Map.Entry<class_2960, ICapabilityProvider> entry : current.entrySet()) {
+        for (Map.Entry<class_2960, ICapabilityProvider> entry : attached().entrySet()) {
             if (!(entry.getValue() instanceof ICapabilitySerializable serializable)) {
                 continue;
             }
@@ -217,13 +230,4 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
         deserializeCaps(tag);
     }
 
-    /** 容器此刻的形态，给启动自证与报告用（不进玩家摘要）。 */
-    public String describe() {
-        Map<class_2960, ICapabilityProvider> current = attached;
-        if (current == null) {
-            return "capability-provider class=" + getClass().getName() + " state=not-gathered";
-        }
-        return "capability-provider class=" + getClass().getName() + " attached=" + current.size()
-                + " keys=" + current.keySet() + " valid=" + valid;
-    }
 }

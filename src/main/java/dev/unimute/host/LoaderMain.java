@@ -383,9 +383,17 @@ public final class LoaderMain {
         // 不并进来就一律答成「不知道」——那是把我们的视野缺口记到模组头上。并进来之后 coverage 才敢说 COMPLETE：
         // 它同时要求「客户端 jar + 全部库在索引里」与「制品表在手上」，少一样都退回 INCOMPLETE。
         if (!modJars.isEmpty()) {
-            index = index.withArtifactClasses(artifactIndex(modJars));
-            out.println("host-index " + index.attributionEvidence("net.minecraft.client.main.Main")
-                    + " indexed=" + index.size());
+            java.util.Optional<dev.unimute.preflight.host.HostClassIndex> artifacts = artifactIndex(modJars, out);
+            if (artifacts.isPresent()) {
+                index = index.withArtifactClasses(artifacts.get());
+                out.println("host-index " + index.attributionEvidence("net.minecraft.client.main.Main")
+                        + " indexed=" + index.size());
+            } else {
+                // 一个制品类表都没有时不许冒充「并进来了」：这行要说清退回到了哪一档，
+                // 否则读者会把「索引里没有制品类」读成「这批制品的类都在宿主里」。
+                out.println("host-index artifact-classes=none reason=本批制品一个都打不开，索引不含制品类表；"
+                        + "依赖制品自有类的目标一律答 UNKNOWN（我方未证），不归模组");
+            }
         }
         LoaderPipeline pipeline = new LoaderPipeline();
         // 转换器的目标类名归位表来自同一次宿主投影：Jade 这类制品的 refmap 只有成员键、没有类级映射，
@@ -1347,14 +1355,59 @@ public final class LoaderMain {
         return registry;
     }
 
-    /** 本批制品的类表（先到者胜，被丢的那份记在索引的 shadowed 里）。 */
-    private static dev.unimute.preflight.host.HostClassIndex artifactIndex(List<Path> modJars) throws IOException {
+    /**
+     * 本批制品的类表（先到者胜，被丢的那份记在索引的 shadowed 里）。
+     *
+     * <p><b>读不开的 jar 整份丢弃、一个条目都不进表</b>：{@code HostClassIndex.ofArtifacts} 的语义是
+     * 「一个源失败整份抛」，直接把它喂进来，一件坏制品就会把整次启动带成 {@code exit 3}——那是把
+     * 制品级问题记成加载器崩溃，比少一件制品糟得多。所以这里先逐个开 zip 预检：打不开的整份跳过。
+     *
+     * <p><b>为什么必须整份丢弃而不是「能读多少读多少」</b>：部分条目进表会得到一份幽灵索引——
+     * 某个类的父类链来自一份我们其实拒绝了的制品，症状是「某模组的注入打到了不该打的地方」，
+     * 而那种错会以别人的名义出现。
+     *
+     * <p><b>它不代替制品级拒绝</b>：读不开的制品会在制品读取那一步按 {@code Refusals.MOD_ARCHIVE_UNREADABLE}
+     * 被显式拒绝；这里只负责别把索引一起带崩，并把跳过原因打成一行带制品名的记录。
+     *
+     * <p><b>残余风险（如实记下）</b>：预检只证明 zip 中央目录可读，条目流在 {@code ofArtifacts} 里读坏仍会整份抛。
+     * 等 {@code preflight/host} 的「成功索引 + 失败源清单」出口落地后收掉这一条。
+     *
+     * @return 没有任何可读制品时为空——调用方据此退回「索引不含制品类表」那一档，而不是拿空索引冒充
+     */
+    private static java.util.Optional<dev.unimute.preflight.host.HostClassIndex> artifactIndex(
+            List<Path> modJars, PrintStream out) throws IOException {
         List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
+        List<String> skipped = new ArrayList<>();
         for (Path jar : modJars) {
+            if (!readableArchive(jar)) {
+                skipped.add(jar.getFileName().toString());
+                continue;
+            }
             sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.artifact(
                     jar.getFileName().toString(), jar));
         }
-        return dev.unimute.preflight.host.HostClassIndex.ofArtifacts(sources);
+        if (!skipped.isEmpty()) {
+            // 一行一件，带制品名：跳过必须能对回具体是哪一个 jar，不然「少了一份类表」无从查起。
+            for (String jar : skipped) {
+                out.println("host-index skip-artifact=" + jar
+                        + " reason=jar 打不开（截断/坏 zip），本份整份不进索引；"
+                        + "它会在制品读取那一步按 MOD_ARCHIVE_UNREADABLE 显式拒绝");
+            }
+        }
+        if (sources.isEmpty()) {
+            // ofArtifacts 要求至少一个源；全被跳过时不能拿它兜底，也不能拿空表冒充。
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(dev.unimute.preflight.host.HostClassIndex.ofArtifacts(sources));
+    }
+
+    /** zip 中央目录能不能读。只证明「像个能打开的 jar」，不证明每个条目流都好。 */
+    private static boolean readableArchive(Path jar) {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
+            return zip.size() >= 0;
+        } catch (IOException | RuntimeException unreadable) {
+            return false;
+        }
     }
 
     /**

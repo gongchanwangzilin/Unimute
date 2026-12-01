@@ -4,12 +4,20 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonSyntaxException;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import net.minecraft.class_1856;
+import net.minecraft.class_1792;
+import net.minecraft.class_1799;
+import net.minecraft.class_1802;
+import net.minecraft.class_2487;
+import net.minecraft.class_2522;
+import net.minecraft.class_2540;
 import net.minecraft.class_2960;
 import net.minecraftforge.common.crafting.conditions.ICondition;
 import net.minecraftforge.common.crafting.conditions.IConditionSerializer;
+import net.minecraftforge.registries.ForgeRegistries;
 
 /**
  * 配方条件与自定义原料序列化器的注册中心（对标 Forge 47.4.28
@@ -32,12 +40,16 @@ import net.minecraftforge.common.crafting.conditions.IConditionSerializer;
  *   <li>{@code processConditions(JsonArray, ctx)}：<b>全部条件都成立才算通过</b>，遇到第一个不成立即返回。</li>
  * </ul>
  *
- * <p><b>未声明（缺原版解析入口）</b>：{@code getIngredient(JsonElement,boolean)}、
- * {@code getIngredient(ResourceLocation,FriendlyByteBuf)}、{@code getItemStack(JsonObject,boolean)}、
- * {@code getItem(String,boolean)}、{@code getNBT(JsonElement)}、{@code write(FriendlyByteBuf,T)}。
- * 它们要把 JSON/网络字节还原成 {@code Ingredient}/{@code ItemStack}，依赖原版类的解析入口；
- * 我们当前的编译视图里还没核过那些入口，声明了只能返回空对象——
- * <b>空原料会让配方静默变成「什么都匹配」或「什么都不匹配」</b>，比缺方法贵得多。
+ * <p><b>解析向成员（第二批，`604e879de` 之后）</b>：{@code getItem(String,boolean)}、{@code getNBT(JsonElement)}、
+ * {@code getItemStack(JsonObject,boolean)} 与三参版、{@code getIngredient(ResourceLocation,FriendlyByteBuf)}。
+ * 依赖的原版入口按 {@code javap -p -s} + tiny 表核对过：{@code class_2522.method_10718}（TagParser）、
+ * {@code class_1799.method_7915}（of）、{@code CompoundTag} 的 {@code method_10566/10545/10580/10551/10582/10569}。
+ *
+ * <p><b>仍不声明（各缺一样东西）</b>：
+ * {@code getIngredient(JsonElement,boolean)} 的数组分支要 {@code CompoundIngredient}（我们还没有这个类，
+ * 缺了它数组里的自定义原料会被悄悄丢掉），{@code write(FriendlyByteBuf, Ingredient)} 要
+ * {@code Ingredient#getSerializer()}——那是 Forge 给原版类加的 patch 成员，我们的编译视图里没有。
+ * 两件的需求都写在 {@code handoffs/UNIM-80-forgehooks-seam-requests.md}。
  *
  * <p>成员边界的依据：{@code handoffs/UNIM-80-forgehooks-seam-requests.md}。
  */
@@ -137,5 +149,95 @@ public final class CraftingHelper {
             }
         }
         return true;
+    }
+
+    /**
+     * 按 id 从网络字节还原自定义原料（上游 {@code getIngredient(ResourceLocation, FriendlyByteBuf)}）。
+     * 没登记过的 id 抛 {@code IllegalArgumentException}，消息原文 {@code "Can not deserialize unknown Ingredient type: "}。
+     */
+    public static class_1856 getIngredient(class_2960 type, class_2540 buffer) {
+        IIngredientSerializer<?> serializer = INGREDIENTS_BY_ID.get(type);
+        if (serializer == null) {
+            throw new IllegalArgumentException("Can not deserialize unknown Ingredient type: " + type);
+        }
+        return serializer.parse(buffer);
+    }
+
+    /**
+     * 按注册名取物品（上游 {@code getItem(String, boolean)}）。
+     * 查的是 {@link ForgeRegistries#ITEMS}；名字不在表里抛 {@code JsonSyntaxException}（{@code "Unknown item '<name>'"}"），
+     * {@code allowEmpty} 且取到空气时抛 {@code "Invalid item: <name>"}。
+     *
+     * <p>{@code ForgeRegistries.ITEMS} 在我们这里是 {@code IForgeRegistry<Object>}，取出来要显式收窄成
+     * {@code class_1792}——不是 {@code Item} 的一律按「名字不在表里」拒，不许 {@code (Item)} 硬转。
+     */
+    public static class_1792 getItem(String name, boolean allowEmpty) {
+        class_2960 key = new class_2960(name);
+        Object value = ForgeRegistries.ITEMS.getValue(key);
+        if (!(value instanceof class_1792 item)) {
+            throw new JsonSyntaxException("Unknown item '" + name + "'");
+        }
+        if (allowEmpty && item == class_1802.field_8162) {
+            throw new JsonSyntaxException("Invalid item: " + name);
+        }
+        return item;
+    }
+
+    /**
+     * 把 JSON 里的 NBT 解析成 {@code CompoundTag}（上游 {@code getNBT(JsonElement)}）：
+     * 对象形态走「先序列化成字符串再 {@code TagParser.parseTag}」，其余形态当字符串读。
+     * 解析失败抛 {@code JsonSyntaxException("Invalid NBT Entry: …")}——不吞、不返回空 tag，
+     * 空 tag 会让「带了 NBT 的配方」静默变成「没带 NBT」。
+     */
+    public static class_2487 getNBT(JsonElement json) {
+        try {
+            if (json.isJsonObject()) {
+                return class_2522.method_10718(json.toString());
+            }
+            return class_2522.method_10718(json.getAsString());
+        } catch (CommandSyntaxException e) {
+            throw new JsonSyntaxException("Invalid NBT Entry: " + e);
+        }
+    }
+
+    /** 上游 {@code getItemStack(JsonObject, boolean)}：转调三参版，第三参固定 {@code false}（字节码如此）。 */
+    public static class_1799 getItemStack(JsonObject json, boolean readNbt) {
+        return getItemStack(json, readNbt, false);
+    }
+
+    /**
+     * 从 JSON 造 {@code ItemStack}（上游三参版）。带 {@code nbt} 且要求读 NBT 时：
+     * 先把 {@code ForgeCaps} 摘出来、剩下的包进 {@code tag}，再连同 {@code id}/{@code Count} 组成整份 NBT 走
+     * {@code ItemStack.of(CompoundTag)}；否则直接 {@code new ItemStack(item, count)}。
+     *
+     * <p>{@code count} 缺省 1（上游 {@code GsonHelper.getAsInt(json, "count", 1)}）。
+     * 这两条路径**不能合并**：走 NBT 那条会经过物品的 {@code Item#verifyTagAfterLoad} 一类的装配，
+     * 直接 new 出来再塞 tag 会少那一步。
+     */
+    public static class_1799 getItemStack(JsonObject json, boolean readNbt, boolean allowEmpty) {
+        String itemName = requireString(json, "item");
+        class_1792 item = getItem(itemName, allowEmpty);
+        int count = json.has("count") ? json.get("count").getAsInt() : 1;
+        if (readNbt && json.has("nbt")) {
+            class_2487 tag = getNBT(json.get("nbt"));
+            class_2487 outer = new class_2487();
+            if (tag.method_10545("ForgeCaps")) {
+                outer.method_10566("ForgeCaps", tag.method_10580("ForgeCaps"));
+                tag.method_10551("ForgeCaps");
+            }
+            outer.method_10566("tag", tag);
+            outer.method_10582("id", itemName);
+            outer.method_10569("Count", count);
+            return class_1799.method_7915(outer);
+        }
+        return new class_1799(item, count);
+    }
+
+    private static String requireString(JsonObject json, String key) {
+        JsonElement element = json.get(key);
+        if (element == null || !element.isJsonPrimitive()) {
+            throw new JsonSyntaxException("Missing or non-string \"" + key + "\" in " + json);
+        }
+        return element.getAsString();
     }
 }

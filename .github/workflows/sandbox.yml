@@ -78,6 +78,7 @@ jobs:
       - name: Entry jar
         run: |
           set -euo pipefail
+          mkdir -p "$SANDBOX"
           ./gradlew --no-daemon --max-workers=2 \
             -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m" \
             compileJava compileTestJava

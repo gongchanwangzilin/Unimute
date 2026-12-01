@@ -285,7 +285,11 @@ public final class MixinPreflight {
      * <ul>
      *   <li>{@code required=true}：目标缺失是模组声明落空，按 MOD_DEFECT 拒绝，并在 detail 里保留注册表给出的
      *       具体解析码与证据；</li>
-     *   <li>{@code required=false}：Mixin 语义允许该配置整体不生效，放行并把跳过的注入记入静态计划。</li>
+     *   <li>{@code @Overwrite}：<b>与 required 无关，一律按上面那一档处置</b>。它换的是目标方法的整块方法体，
+     *       目标成员不存在时这段方法体没有落地的地方；把它读成「可选」会让这件制品的一条声明永远不生效，
+     *       而玩家只是少了一个功能。</li>
+     *   <li>{@code required=false} 的其余策略：Mixin 语义允许该配置整体不生效（{@code @Inject} 一族本来就是
+     *       soft-fail），放行并把跳过的注入记入静态计划。</li>
      * </ul>
      */
     private void collectUnresolvedTargets(
@@ -337,7 +341,11 @@ public final class MixinPreflight {
                                                 target.targetClass() + "#" + target.member())))));
                         continue;
                     }
-                    if (config.required()) {
+                    // `@Overwrite` 的目标解析不到，不许走「可选跳过」那一档，与配置写没写 required 无关：
+                    // 它换的是目标方法的**整块方法体**，目标成员不存在，这段方法体就没有落地的地方——
+                    // 那不是「这一处注入可选」，是这件制品的这条声明永远不会生效，而玩家的功能会静默消失。
+                    // 其余策略（@Inject / @Redirect 一族）允许缺席：上游对它们本来就是 soft-fail。
+                    if (config.required() || target.strategy() == UmIr.InjectionStrategy.OVERWRITE) {
                         String innerCode = unresolved.refusal().code();
                         String detail = unresolved.refusal().detail()
                                 + "；目标 " + target.targetClass() + "#" + target.member()
@@ -391,7 +399,7 @@ public final class MixinPreflight {
                                     // 这个码就永远产不出来（那就是「判据看起来在工作、其实从没分过类」）。
                                     new Attribution.LoaderInternal(
                                             "mixin-preflight",
-                                            "required=true 的注入目标缺失时，必须能证明我方类表在该命名空间上完整",
+                                            "不许缺席的注入目标（required=true 或 @Overwrite）缺失时，必须能证明我方类表在该命名空间上完整",
                                             true))));
                         } else if (absentClass && coverage == complete) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
@@ -403,13 +411,13 @@ public final class MixinPreflight {
                                             + "（→ MIXIN_REQUIRED_TARGET_UNRESOLVED，Attribution.SingleModArtifact）",
                                     new Attribution.SingleModArtifact(
                                             mod.artifact().fileName(),
-                                            "Mixin 配置 required=true 的注入目标必须可从宿主解析",
+                                            "Mixin 配置里不许缺席的目标（required=true 或 @Overwrite）必须可从宿主解析",
                                             List.of(target.origin().path() + " " + target.origin().pointer(),
                                                     target.targetClass() + "#" + target.member())))));
                         } else if (CapabilityGapCodes.isCapabilityGap(innerCode)) {
                             refusals.add(Refusals.capabilityGap(
                                     "mixin-preflight",
-                                    "required=true 的注入目标必须能被我们的解析器解析",
+                                    "不许缺席的注入目标（required=true 或 @Overwrite）必须能被我们的解析器解析",
                                     unresolved.refusal().clause(),
                                     innerCode,
                                     mod.mod().id(),
@@ -442,7 +450,7 @@ public final class MixinPreflight {
                                             + "（→ MIXIN_REQUIRED_TARGET_UNRESOLVED，Attribution.SingleModArtifact）",
                                     new Attribution.SingleModArtifact(
                                             mod.artifact().fileName(),
-                                            "Mixin 配置 required=true 的注入目标必须可从宿主解析",
+                                            "Mixin 配置里不许缺席的目标（required=true 或 @Overwrite）必须可从宿主解析",
                                             List.of(target.origin().path() + " " + target.origin().pointer(),
                                                     target.targetClass() + "#" + target.member())))));
                         } else {
@@ -456,7 +464,7 @@ public final class MixinPreflight {
                                             + "Attribution.LoaderInternal）",
                                     new Attribution.LoaderInternal(
                                             "mixin-preflight",
-                                            "required=true 的注入目标缺失时，必须能证明我方类表在该命名空间上完整",
+                                            "不许缺席的注入目标（required=true 或 @Overwrite）缺失时，必须能证明我方类表在该命名空间上完整",
                                             false))));
                         }
                     } else {

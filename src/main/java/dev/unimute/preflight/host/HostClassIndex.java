@@ -463,7 +463,41 @@ public final class HostClassIndex {
                 throw new IllegalArgumentException("索引源不是文件: " + source.label());
             }
             try (InputStream raw = Files.newInputStream(jar)) {
-                indexJarStream(raw, 0, source, index, origins, kinds, interfaces, shadowed);
+                indexJarStream(raw, 0, source, index, origins, kinds, interfaces, shadowed, false);
+            }
+        }
+        return new HostClassIndex(index, origins, kinds, interfaces, shadowed);
+    }
+
+    /**
+     * 从**本批制品**建索引：同名类先到者胜，被丢的那份进 {@link #shadowed()}。
+     *
+     * <p>为什么制品之间允许先到者胜，而宿主源之间不允许：Fabric 给每个模组各自的类加载器，
+     * 两个模组各带一份同名类、字节不同，在运行期都是合法的（各自加载自己那份）。索引只是一张查表，
+     * 取先到的那份不改变任何模组的解析结果，而抛异常会把一个能跑的批次判死——那正是「把我们的判据错误
+     * 算成模组的问题」的老路。取舍不是静默的：被丢的那份逐条记 {@link Shadowed}。
+     */
+    public static HostClassIndex ofArtifacts(List<IndexSource> sources) throws IOException {
+        Objects.requireNonNull(sources, "制品索引源不得为空");
+        if (sources.isEmpty()) {
+            throw new IllegalArgumentException("制品索引源不得为空");
+        }
+        Map<String, ClassFacts> index = new TreeMap<>();
+        Map<String, String> origins = new TreeMap<>();
+        Map<String, SourceKind> kinds = new TreeMap<>();
+        Map<String, Set<String>> interfaces = new TreeMap<>();
+        List<Shadowed> shadowed = new ArrayList<>();
+        for (IndexSource source : sources) {
+            if (source.kind() != SourceKind.ARTIFACT) {
+                throw new IllegalArgumentException(
+                        "ofArtifacts 只收制品源，收到 " + source.kind() + "（" + source.label() + "）");
+            }
+            Path jar = requirePath(source.path(), "source.path");
+            if (!Files.isRegularFile(jar)) {
+                throw new IllegalArgumentException("索引源不是文件: " + source.label());
+            }
+            try (InputStream raw = Files.newInputStream(jar)) {
+                indexJarStream(raw, 0, source, index, origins, kinds, interfaces, shadowed, true);
             }
         }
         return new HostClassIndex(index, origins, kinds, interfaces, shadowed);
@@ -540,7 +574,8 @@ public final class HostClassIndex {
                 throw new IllegalStateException("制品 " + label + " 的类清单包含 " + internalName
                         + "，但取不到它的字节：清单与字节不是同一份快照，不能拿它当索引基准");
             }
-            indexClass(bytes, internalName + CLASS_SUFFIX, source, index, origins, kinds, interfaces, List.of());
+            indexClass(bytes, internalName + CLASS_SUFFIX, source, index, origins, kinds, interfaces, List.<Shadowed>of(),
+                    false);
         }
         return new HostClassIndex(index, origins, kinds, interfaces, List.of());
     }
@@ -577,7 +612,7 @@ public final class HostClassIndex {
                         + "，但取不到它的字节：清单与字节不是同一份快照，不能拿它当索引基准");
             }
             indexClass(bytes, internalName + CLASS_SUFFIX, source, merged, mergedOrigins, mergedKinds,
-                    mergedInterfaces, mergedShadowed);
+                    mergedInterfaces, mergedShadowed, false);
         }
         return new HostClassIndex(merged, mergedOrigins, mergedKinds, mergedInterfaces, mergedShadowed, aliases);
     }
@@ -606,7 +641,8 @@ public final class HostClassIndex {
                         origins,
                         kinds,
                         interfaces,
-                        List.of());
+                        List.<Shadowed>of(),
+                        false);
             }
         }
         return new HostClassIndex(index, origins, kinds, interfaces, List.of());
@@ -817,7 +853,8 @@ public final class HostClassIndex {
             Map<String, String> origins,
             Map<String, SourceKind> kinds,
             Map<String, Set<String>> interfaces,
-            List<Shadowed> shadowed)
+            List<Shadowed> shadowed,
+            boolean tolerateArtifactClash)
             throws IOException {
         if (depth > MAX_NESTED_DEPTH) {
             throw new IllegalStateException("jar 内嵌层数超过 " + MAX_NESTED_DEPTH + " 层，无法确定该走哪一层: "
@@ -831,9 +868,10 @@ public final class HostClassIndex {
                     byte[] nested = readEntry(zip);
                     indexJarStream(
                             new ByteArrayInputStream(nested), depth + 1, source, sink, origins, kinds, interfaces,
-                            shadowed);
+                            shadowed, tolerateArtifactClash);
                 } else if (!entry.isDirectory() && name.endsWith(CLASS_SUFFIX) && !name.startsWith(JAR_METADATA_PREFIX)) {
-                    indexClass(readEntry(zip), name, source, sink, origins, kinds, interfaces, shadowed);
+                    indexClass(readEntry(zip), name, source, sink, origins, kinds, interfaces, shadowed,
+                            tolerateArtifactClash);
                 }
                 zip.closeEntry();
                 entry = zip.getNextEntry();
@@ -849,7 +887,8 @@ public final class HostClassIndex {
             Map<String, String> origins,
             Map<String, SourceKind> kinds,
             Map<String, Set<String>> interfaces,
-            List<Shadowed> shadowed) {
+            List<Shadowed> shadowed,
+            boolean tolerateArtifactClash) {
         ClassReader reader;
         try {
             reader = new ClassReader(bytes);
@@ -868,7 +907,9 @@ public final class HostClassIndex {
         if (previous != null && !previous.equals(facts)) {
             SourceKind existingKind = kinds.get(className);
             boolean libraryOnlyPair = existingKind == SourceKind.LIBRARY && source.kind() == SourceKind.LIBRARY;
-            if (!libraryOnlyPair) {
+            boolean artifactOnlyPair = tolerateArtifactClash
+                    && existingKind == SourceKind.ARTIFACT && source.kind() == SourceKind.ARTIFACT;
+            if (!libraryOnlyPair && !artifactOnlyPair) {
                 // 宿主与任何源重名、或两份制品重名且事实不同：classpath 语义解释不了，必须人看。
                 throw new ConflictingClassException(className, origins.get(className), source.label());
             }

@@ -765,6 +765,44 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                         Optional.of(sourceDigest(sources))));
     }
 
+    /**
+     * 生产入口（装配层用它建「客户端 jar + 版本 json 声明的全部库」这份索引）：
+     * 这一档才允许声称 {@link ClassCoverage#COMPLETE}。
+     *
+     * <p>凭什么声称完整：源清单是调用方<b>实际读过</b>的那些文件，provenance 走 PRESENT 并把源的摘要记进去——
+     * 「我们看过这些文件」与「本版本确实没有这个类」是同一句话的两半，缺了后半句就只是「我们没看到」。
+     *
+     * <p>为什么不让调用方自己拼：coverage 是个断言，不是个字段。谁建索引谁就该同时说出它完不完整；
+     * 分成两步（先建索引、再补一个 coverage）时，第二步忘了就是「完整」被静默声称，而这种错在报表上看不出来。
+     *
+     * @param sources    索引源：第一个必须是客户端 jar（或它的索引 jar），其余是同一份版本 json 声明的库
+     * @param naming     索引换到哪个命名空间
+     * @param projection 成员投影；给 {@code null} 表示这条路不做成员级命名空间换算
+     */
+    public static JarInjectionTargetRegistry fromClientSources(
+            List<HostClassIndex.IndexSource> sources,
+            HostNameMappings naming,
+            HostMemberProjection projection)
+            throws IOException {
+        Objects.requireNonNull(sources, "索引源不得为空");
+        if (sources.isEmpty()) {
+            throw new IllegalArgumentException("索引源不得为空");
+        }
+        HostClassIndex index = HostClassIndex.ofSources(sources).inNamespace(naming);
+        return new JarInjectionTargetRegistry(
+                index,
+                Optional.empty(),
+                projection,
+                null,
+                AccessWidenerView.empty(),
+                OptionalInt.of(sources.size() - 1),
+                ClassCoverage.COMPLETE,
+                new IndexProvenance(
+                        BuildSource.CLIENT_JAR_WITH_LIBRARIES,
+                        ProvenanceState.PRESENT,
+                        Optional.of(sourceDigest(sources))));
+    }
+
     public static JarInjectionTargetRegistry fromClassesDirectory(Path classesRoot) throws IOException {
         return new JarInjectionTargetRegistry(
                 HostClassIndex.ofClassesDirectory(classesRoot),

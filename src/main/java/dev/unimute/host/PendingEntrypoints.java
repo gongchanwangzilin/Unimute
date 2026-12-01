@@ -176,7 +176,7 @@ public final class PendingEntrypoints {
                         "CLS-022",
                         item.modId(),
                         "模组 " + item.modId() + " 的入口点 " + item.entrypoint().slot() + " 执行时逃出一条未分类异常："
-                                + describeThrowable(unclassified)));
+                                + describeThrowable(unclassified))));
             }
         }
         // 入口点全部跑完（含失败的）：把「跑完」与「跑到一半」在看门狗那一侧分开。跑完就写满格的分母，

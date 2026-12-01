@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# CI 上的入口 jar：gradle 刚以 0 退出，这一步只做两件事——把「构建成功」落成标记，
-# 再调打包脚本产出 dist/unimute-boot-0.1.0.jar（我们的类 + 运行时依赖 + 构建戳）。
+# CI 上的入口 jar：gradle 以 0 退出之后，打出 dist/unimute-boot-0.1.0.jar
+# （我们的类 + 运行时依赖 + 构建戳）。
+#
+# **它不写「构建成功」标记。** 那份标记是打包闸门的证据（scripts/build-gate.sh），
+# 由**构建那一步**落下来：CI 里就是 gradle 命令之后接 printf finished=... 到 build/.unimute-build-ok。
+# 让打包脚本自己写标记，等于让被检查的一方给自己发证——闸门就此失去意义。
 #
 # 为什么必须有这一步：CI 只跑 compileJava/compileTestJava/staticCheck，产出的
 # build/classes + build/resources + build/libs 是**开发形态**，不是发行形态。从它启动的实测账：
@@ -23,10 +27,12 @@ CLASSES=build/classes/java/main
     exit 1
 }
 
-# 构建成功标记：gradle 就在本次调用之前以 0 退出，那就是证据。scripts/build-gate.sh 读 finished=，
-# 并核对「标记不比最新 .class 旧」——所以这一步必须排在编译之后。
-mkdir -p build
-printf 'finished=%s\nsource=ci-entry-jar\n' "$(date +%s)" > build/.unimute-build-ok
+# 标记必须在编译那一步写（见文件头）。这里只核对它在不在，不在就拒绝——理由与整改一行给全。
+if [ ! -f build/.unimute-build-ok ]; then
+    echo "[CI_ENTRY_JAR] 没有 build/.unimute-build-ok：构建那一步没落「成功」标记。" >&2
+    echo "[CI_ENTRY_JAR] 在 ci.yml 的编译步骤后加：mkdir -p build && printf 'finished=%s\n' \"\$(date +%s)\" > build/.unimute-build-ok" >&2
+    exit 5
+fi
 
 OUT=${1:-dist/unimute-boot-0.1.0.jar}
 mkdir -p "$(dirname "$OUT")"

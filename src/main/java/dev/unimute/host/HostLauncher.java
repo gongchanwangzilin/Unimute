@@ -37,9 +37,14 @@ import java.util.function.Supplier;
  *       的类解析在半路炸掉。本方法自己不开也不关它。</li>
  *   <li><b>参数原样透传</b>：不筛、不改、不补。启动器的参数里有 {@code --gameDir} 这类由玩家决定的位置，
  *       我们改一个字节就等于替玩家搬家。</li>
- *   <li><b>三个码各自只说一种事实</b>：{@value #HOST_LOADER_UNRESOLVED}（宿主加载器建不起来）/
+ *   <li><b>一码一事实</b>：{@value #HOST_LOADER_UNRESOLVED}（宿主加载器建不起来）/
+ *       {@value #SHIM_INSTALL_UNRESOLVED}（垫片装不进已建好的加载器）/
+ *       {@value #MOD_LOADER_UNRESOLVED}（模组类加载器建不起来）/
+ *       {@value #GAME_BINDING_UNRESOLVED}（游戏内加载期绑定建不起来）/
  *       {@value #GAME_MAIN_ABSENT}（宿主加载器里解析不到主类）/
- *       {@value #GAME_MAIN_THREW}（主类 {@code main} 抛出，带首帧）。</li>
+ *       {@value #GAME_MAIN_NOT_INVOCABLE}（主类找到了但 {@code main} 不可调用）/
+ *       {@value #GAME_MAIN_THREW}（主类 {@code main} 抛出，带首帧）/
+ *       {@value #INTERNAL_DEFECT}（我们自己的装配或记账被破坏）。</li>
  * </ol>
  *
  * <p>入口点的触发点也在这一层定：② 的钩子（{@code BootstrapHook}）装上了，就由
@@ -62,6 +67,36 @@ public final class HostLauncher {
 
     /** 宿主类加载器建不起来：类表、注入变换或加载器构造本身失败。 */
     public static final String HOST_LOADER_UNRESOLVED = "HOST_LOADER_UNRESOLVED";
+    /**
+     * 兼容垫片装不进宿主加载器：加载器本身建起来了，{@code ForgeCompat}/{@code FabricCompat} 的安装失败。
+     *
+     * <p>与 {@link #HOST_LOADER_UNRESOLVED} 分开的理由是处置不同：那一条要查类表与注入变换，
+     * 这一条要查垫片面自己的强链接（垫片静态初始化里引到宿主没有的类型就炸在这里）。一个码说两件事，
+     * 读的人只能同时查两处，而其中一处永远是空跑。
+     */
+    public static final String SHIM_INSTALL_UNRESOLVED = "SHIM_INSTALL_UNRESOLVED";
+
+    /** 模组类加载器建不起来：{@code HostRunner.openModLoaders} 在制品字节或声明上失败。 */
+    public static final String MOD_LOADER_UNRESOLVED = "MOD_LOADER_UNRESOLVED";
+
+    /** 游戏内加载期绑定建不起来：声明扫描或绑定点装配失败（注册表还没到这一步）。 */
+    public static final String GAME_BINDING_UNRESOLVED = "GAME_BINDING_UNRESOLVED";
+
+    /**
+     * 主类存在、方法签名也对，但 {@code main} 不可调用（访问修饰符或实参类型不符）。
+     *
+     * <p>与 {@link #GAME_MAIN_ABSENT} 分开：那一条是「找不到主类」，这一条是「找到了却不是我们以为的那个方法」。
+     * 合成一条会让读的人去查类名，而问题在签名。
+     */
+    public static final String GAME_MAIN_NOT_INVOCABLE = "GAME_MAIN_NOT_INVOCABLE";
+
+    /**
+     * 我们自己的装配或记账被破坏（报告来源没登记、拒绝判决却没有任何拒绝记录）。
+     *
+     * <p>不用 {@link #HOST_LOADER_UNRESOLVED}：那会把「我们的前提被破坏」写进「加载器建不起来」那一栏，
+     * 而玩家看到的就此变成一句他去查不了的话。
+     */
+    public static final String INTERNAL_DEFECT = "INTERNAL_DEFECT";
     /**
      * 本次启动没有提供映射表：无法把 intermediary 名解析成官方名，游戏类改不出来。
      *
@@ -218,7 +253,7 @@ public final class HostLauncher {
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
         // 装配返回值的**每一档都要有归宿**，写成一个穷尽的 switch：sealed 接口多出一档时这里编译不过，
         // 而不是静默落到一条「未登记的判决形态」把整次启动打死。真实事故：iris 打出 PartiallyRefused，
-        // 那一档此前没有消费者，于是 `HOST_LOADER_UNRESOLVED`——任何走到「部分拒绝」的制品都会撞同一扇门。
+        // 那一档此前没有消费者，于是一律落成「宿主加载器建不起来」——任何走到「部分拒绝」的制品都会撞同一扇门。
         List<LoadRefusal> partialRefusals = new ArrayList<>();
         LoaderPipeline.Verdict.Planned planned = switch (verdict) {
             case LoaderPipeline.Verdict.Refused refused -> {
@@ -228,7 +263,7 @@ public final class HostLauncher {
                 writeReport(gameArgs, reportSource.get(), Set.of(), out, LoadReportWriter.Phase.LOADED);
                 reportAbandoned(reportSource.get(), out);
                 throw new LaunchRefused(
-                        refused.refusals().isEmpty() ? HOST_LOADER_UNRESOLVED : refused.refusals().get(0).code(),
+                        refused.refusals().isEmpty() ? INTERNAL_DEFECT : refused.refusals().get(0).code(),
                         refused.refusals().isEmpty() ? "预检拒绝但没有给出拒绝记录" : refused.refusals().get(0).detail(),
                         null);
             }
@@ -273,7 +308,7 @@ public final class HostLauncher {
         try {
             loader = HostClassLoader.openRemapped(hostJar, injection.transformedClasses(), names, libraries);
         } catch (IOException | RuntimeException | LinkageError unusable) {
-            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, String.valueOf(unusable), unusable);
+            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "宿主加载器建不起来: " + unusable, unusable);
         }
         // 整个游戏生命周期都在这个 TCCL 里：不关、不恢复。恢复成父加载器会让运行期后加载的类
         // 走回原版字节，等于接缝只在前几秒存在。
@@ -283,7 +318,7 @@ public final class HostLauncher {
             ForgeCompat.install();
             FabricCompat.install();
         } catch (RuntimeException | LinkageError unusable) {
-            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "兼容垫片装不进宿主加载器: " + unusable, unusable);
+            throw new LaunchRefused(SHIM_INSTALL_UNRESOLVED, "兼容垫片装不进宿主加载器: " + unusable, unusable);
         }
 
         Class<?> mainClass;
@@ -310,7 +345,7 @@ public final class HostLauncher {
         try {
             modLoaders = HostRunner.openModLoaders(planned.mods(), jarsByFileName, loader, planned.classSet());
         } catch (IOException | RuntimeException | LinkageError unusable) {
-            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "模组类加载器建不起来: " + unusable, unusable);
+            throw new LaunchRefused(MOD_LOADER_UNRESOLVED, "模组类加载器建不起来: " + unusable, unusable);
         }
         EntrypointArgumentProvider arguments = ForgeEntrypointArguments.combined(
                 NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(loader));
@@ -324,7 +359,7 @@ public final class HostLauncher {
             binding = HostRunner.bindInGame(planned.mods(), declarations, modLoaders, jarsByFileName,
                     LoadReportWriter.gameDirOf(gameArgs).orElse(null), arguments, planned.classSet());
         } catch (IOException | RuntimeException | LinkageError unusable) {
-            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "游戏内加载期绑定建不起来: " + unusable, unusable);
+            throw new LaunchRefused(GAME_BINDING_UNRESOLVED, "游戏内加载期绑定建不起来: " + unusable, unusable);
         }
         // 事实到这里就齐了（注入台账 + 适配面缺口），**必须在第一次要报告之前**交给已登记好的来源：
         // 标题屏要读的数字与落盘写的是同一个对象，两边各算一遍就是「界面说 0 项、文件里 3 条」的土壤。
@@ -536,7 +571,7 @@ public final class HostLauncher {
      * 装配期事实的持有器：**来源先登记、事实随后填进来**。
      *
      * <p>为什么需要它：「界面与落盘不能各算一份」这条判据要求报告只有一个来源，但登记发生在装配之后时，
-     * 装配期的任何一条拒绝都会让「报告来源没有登记」把这次启动判成 {@code HOST_LOADER_UNRESOLVED}——
+     * 装配期的任何一条拒绝都会让「报告来源没有登记」把这次启动判成 {@code INTERNAL_DEFECT}——
      * <b>拒绝路径本身成了新的崩溃点</b>。持有器把「已登记」与「已填满」拆开：登记永远成功，
      * 填不满时报告照实说「本次没有装配出任何制品」，那就是此刻的事实。
      */
@@ -624,7 +659,7 @@ public final class HostLauncher {
     private static LoadReport resolvedReport() throws LaunchRefused {
         return LoadReportHandle.current()
                 .orElseThrow(() -> new LaunchRefused(
-                        HOST_LOADER_UNRESOLVED, "报告来源没有登记，界面与落盘不能各算一份", null));
+                        INTERNAL_DEFECT, "报告来源没有登记，界面与落盘不能各算一份", null));
     }
 
     /**
@@ -864,7 +899,7 @@ public final class HostLauncher {
             showGameCrashPage(main.getDeclaringClass().getClassLoader(), cause, crashContext, out);
             throw new LaunchRefused(GAME_MAIN_THREW, firstFrame(cause), cause);
         } catch (IllegalAccessException | IllegalArgumentException unusable) {
-            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "主类 main 不可调用: " + unusable, unusable);
+            throw new LaunchRefused(GAME_MAIN_NOT_INVOCABLE, "主类 main 不可调用: " + unusable, unusable);
         }
     }
 

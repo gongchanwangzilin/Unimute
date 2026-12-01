@@ -402,6 +402,14 @@ public final class SrgObfTableMain {
                 tables.put(internal, collector.toMembers());
             }
         }
+        // 「想要的类在 jar 里没有」是真正的跳过：它会静默变成「这个类没有成员」，
+        // 而那正是假缺口的入口。0 条也要说出来。
+        TreeSet<String> missing = new TreeSet<>(wanted);
+        missing.removeAll(tables.keySet());
+        System.out.println("members " + jar.getFileName() + ": wanted=" + wanted.size()
+                + " found=" + tables.size() + " skipped=" + missing.size()
+                + " reasons:class-absent-from-jar"
+                + (missing.isEmpty() ? "" : " first=" + missing.first()));
         return new JarMembers(tables, classEntries);
     }
 

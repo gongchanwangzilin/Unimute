@@ -383,11 +383,14 @@ public final class ForgePatchSurfaceMain {
             throws IOException {
         Map<String, ClassFacts> classes = new TreeMap<>();
         int unmapped = 0;
+        int skippedEntries = 0;
+        int skippedFacts = 0;
         try (ZipFile zip = new ZipFile(jar.toFile())) {
             Enumeration<? extends ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
                 if (!entry.getName().endsWith(".class")) {
+                    skippedEntries++;
                     continue;
                 }
                 byte[] bytes = zip.getInputStream(entry).readAllBytes();
@@ -398,6 +401,8 @@ public final class ForgePatchSurfaceMain {
                 ClassFacts facts = collector.facts();
                 if (facts != null) {
                     classes.put(facts.name(), facts);
+                } else {
+                    skippedFacts++;
                 }
                 unmapped += collector.unmappedMembers();
             }
@@ -405,6 +410,9 @@ public final class ForgePatchSurfaceMain {
         if (unmappedOut != null) {
             unmappedOut[0] = unmapped;
         }
+        System.out.println("read " + jar.getFileName() + ": classes=" + classes.size()
+                + " skipped=" + (skippedEntries + skippedFacts) + " reasons:not-a-class=" + skippedEntries
+                + ",no-class-facts=" + skippedFacts);
         return classes;
     }
 

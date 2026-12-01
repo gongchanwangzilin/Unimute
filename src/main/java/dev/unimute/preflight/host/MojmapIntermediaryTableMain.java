@@ -80,8 +80,10 @@ public final class MojmapIntermediaryTableMain {
         TreeMap<String, TreeSet<String>> members = new TreeMap<>();
         int mappedMembers = 0;
         int unmappedMembers = 0;
+        int membersOwnerUnknown = 0;
         for (HostNameMappings.MemberEntry entry : toIntermediary.memberEntries()) {
             if (!classes.containsKey(toMojmap.classNameOrSame(entry.owner()))) {
+                membersOwnerUnknown++;
                 continue;
             }
             Optional<String> mojmapName =
@@ -136,6 +138,9 @@ public final class MojmapIntermediaryTableMain {
                 "identity.classes.names=" + String.join(",", identityClasses),
                 "table.members=" + memberLines,
                 "members.without.mojmap.name=" + unmappedMembers,
+                "members.owner.not.in.table=" + membersOwnerUnknown,
+                "skipped.rows=" + (membersOwnerUnknown + unmappedMembers)
+                        + " reasons:owner-not-in-table,no-mojmap-name",
                 "members.joined=" + mappedMembers,
                 "");
         Path properties = out.resolve(table.getFileName().toString().replace(".tiny", ".properties"));
@@ -192,6 +197,10 @@ public final class MojmapIntermediaryTableMain {
         int referencedMembers = 0;
         for (String jar : options.getOrDefault("jar", List.of())) {
             Scan scan = scanJar(Path.of(jar));
+            // 跳过要留痕：非 class 条目（META-INF/、assets/ 之类）既不是类也不是成员，
+            // 「扫过了没算」与「压根没扫」在报表上长得一模一样，所以 0 也要自己说出来。
+            System.out.println("scan " + jar + ": entries.class=" + scan.classes().size()
+                    + " entries.skipped=" + scan.skippedEntries() + " reasons:not-a-class");
             for (String name : scan.classes()) {
                 if (!name.startsWith("net/minecraft/")) {
                     continue;
@@ -257,16 +266,18 @@ public final class MojmapIntermediaryTableMain {
         }
     }
 
-    record Scan(TreeSet<String> classes, TreeSet<String> members) {}
+    record Scan(TreeSet<String> classes, TreeSet<String> members, int skippedEntries) {}
 
     static Scan scanJar(Path jar) throws IOException {
         TreeSet<String> classes = new TreeSet<>();
         TreeSet<String> members = new TreeSet<>();
+        int skipped = 0;
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
             java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {
                 java.util.zip.ZipEntry entry = entries.nextElement();
                 if (!entry.getName().endsWith(".class")) {
+                    skipped++;
                     continue;
                 }
                 byte[] bytes = zip.getInputStream(entry).readAllBytes();
@@ -274,7 +285,7 @@ public final class MojmapIntermediaryTableMain {
                         org.objectweb.asm.ClassReader.SKIP_DEBUG | org.objectweb.asm.ClassReader.SKIP_FRAMES);
             }
         }
-        return new Scan(classes, members);
+        return new Scan(classes, members, skipped);
     }
 
     private static final class ReferenceCollector extends org.objectweb.asm.ClassVisitor {

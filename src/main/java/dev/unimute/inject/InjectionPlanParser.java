@@ -198,6 +198,10 @@ public final class InjectionPlanParser {
         List<InjectionPlan> plans = new ArrayList<>();
         List<SelectorGap> gaps = new ArrayList<>();
         if (scan.hasMixin() && !resolvedTargets.isEmpty()) {
+            // 本混入类的 @Intrinsic 成员里，目标类当前还没有的那些会被 MAIN 阶段合并进去（上游
+            // MixinApplicatorStandard:96/:291 的阶段顺序、:509 的 targetClass.methods.add），
+            // 所以它们也算这个混入类自己的注入选择器的候选。算一次、交给每个 ParseContext。
+            IntrinsicMembers.SelfMerged selfMerged = IntrinsicMembers.compute(scan, resolvedTargets, inventory);
             for (MixinScanner.Handler handler : scan.handlers()) {
                 ParseContext context = new ParseContext(
                         scan.className(),
@@ -205,7 +209,8 @@ public final class InjectionPlanParser {
                         handler.descriptor(),
                         resolvedTargets,
                         inventory,
-                        translation);
+                        translation,
+                        selfMerged);
                 GroupOutcome group = groupOf(scan, handler, rejections);
                 int plansBefore = plans.size();
                 for (MixinScanner.Annotated annotation : handler.annotations()) {

@@ -16,7 +16,8 @@ record ParseContext(
         String handlerDescriptor,
         List<String> targetClasses,
         TargetMethodInventory inventory,
-        TargetNameTranslation translation) {
+        TargetNameTranslation translation,
+        IntrinsicMembers.SelfMerged selfMerged) {
 
     ParseContext {
         mixinClass = Texts.require(mixinClass, "parseContext.mixinClass");
@@ -25,6 +26,14 @@ record ParseContext(
         targetClasses = List.copyOf(targetClasses);
         Objects.requireNonNull(inventory, "parseContext.inventory");
         Objects.requireNonNull(translation, "parseContext.translation");
+        Objects.requireNonNull(selfMerged, "parseContext.selfMerged");
+    }
+
+    /** 不带自合并成员的上下文：候选集只有宿主成员表。 */
+    ParseContext(String mixinClass, String handlerName, String handlerDescriptor, List<String> targetClasses,
+            TargetMethodInventory inventory, TargetNameTranslation translation) {
+        this(mixinClass, handlerName, handlerDescriptor, targetClasses, inventory, translation,
+                IntrinsicMembers.SelfMerged.NONE);
     }
 
     /** 不带翻译的上下文：成员名按字面量核对，行为与没有翻译入口时逐字相同。 */
@@ -84,6 +93,16 @@ record ParseContext(
         java.util.Set<String> translated =
                 translation.translateBareName(mixinClassInternal(), translatedTargetClass, requestedName);
         return translated.isEmpty() ? java.util.Set.of(requestedName) : translated;
+    }
+
+    /**
+     * 本混入类会真的合并进 {@code translatedTargetClass}、且名字命中 {@code names} 的成员。
+     *
+     * <p>这份候选来自混入类自己的 {@code @Intrinsic} 声明（见 {@link IntrinsicMembers}），不是宿主成员表：
+     * 它在宿主里本来就还不存在，是 MAIN 阶段合并之后才出现的。
+     */
+    java.util.Set<String> selfMergedMembers(String translatedTargetClass, java.util.Collection<String> names) {
+        return selfMerged.named(translatedTargetClass, names);
     }
 
     /**

@@ -282,7 +282,27 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                     }
                 }
             }
-            if (!expandedAny && !absentTrace.isEmpty()) {
+            // 本混入类自己的 @Intrinsic 成员也是候选：它在宿主里还不存在，是 MAIN 阶段合并之后才出现的
+            // ——上游阶段顺序 MAIN → INJECT_PREPARE → INJECT_PREINJECT → INJECT_APPLY
+            // （MixinApplicatorStandard.java:96 的 ApplicatorPass、:291 applyMixin 的 switch 分派），
+            // 合并落在 :509 的 targetClass.methods.add(method)；:606 mergeIntrinsic 只在目标类本来就有
+            // 同一成员时才被调到，displace=false 时直接跳过。判据只对「本混入类确实会送出这个成员」成立，
+            // 别的裸名照旧走 unresolved / ambiguous —— 这条通路不是全局放宽。
+            java.util.Set<String> namedCandidates = new java.util.TreeSet<>(hostNames);
+            namedCandidates.add(bare);
+            java.util.Set<String> selfMerged = context.selfMergedMembers(targetClass, namedCandidates);
+            for (String selfMember : selfMerged) {
+                Optional<Member> parsed = Member.parse(selfMember);
+                if (parsed.isEmpty()) {
+                    rejections.add(refuse(context, InjectionRejectionCode.SELECTOR_MALFORMED,
+                            "@Intrinsic 成员 " + selfMember + " 解析不出 name+descriptor：混入类字节本身有病，"
+                                    + "不能静默丢掉这个成员"));
+                    continue;
+                }
+                addPlans(context, selector, targetClass, parsed.get(), at, slice, cancellable, locals, require,
+                        expect, allow, constants, plans, true);
+            }
+            if (!expandedAny && selfMerged.isEmpty() && !absentTrace.isEmpty()) {
                 rejections.add(refuse(context, InjectionRejectionCode.TARGET_METHOD_ABSENT,
                         "@" + annotationName() + " 的裸名选择器 " + bare + " " + absentTrace
                                 + "。上游按名字匹配全部重载；该类的成员表在我们手里，查过全表都没有这个名字，"
@@ -368,41 +388,66 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             if (!TargetChecks.requireDeclared(context, targetClass, resolved.get().selector(), rejections)) {
                 continue;
             }
-            // 注入点盯住的那条指令（`@At(target = …)`）与选择器同一套坐标系，一并翻到宿主命名空间：
-            // 宿主字节里只有一套名字，不翻的话匹配一条都落不上，而落空会被读成「模组的 @At 写错了」。
-            InjectionPoint hostAt = context.hostAtTarget(at, targetClass);
-            if (constants.isEmpty()) {
-                if (kind.requiresConstant()) {
-                    // 判别式一个都没读出来（全被拒）：此时既不能按「没有判别式」放行，也不能造一条
-                    // 不带判别式的 MODIFY_CONSTANT 计划——那条计划在 InjectionPlan 里根本不合法。
-                    continue;
-                }
-                plans.add(new InjectionPlan(
-                        targetClass,
-                        resolved.get().name(),
-                        Optional.of(resolved.get().descriptor()),
-                        kind,
-                        context.handlerMember(),
-                        Optional.of(hostAt),
-                        slice,
-                        new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
-                        cancellable, selector, Optional.empty(), require, expect, Optional.empty(), allow,
-                        Optional.empty(), locals));
-                continue;
+            addPlans(context, selector, targetClass, resolved.get(), at, slice, cancellable, locals, require,
+                    expect, allow, constants, plans, false);
+        }
+    }
+
+    /**
+     * 按目标类建计划：宿主成员与「本混入类自合并成员」共用这一段。
+     *
+     * <p>两处各写一份，迟早会在「常量判别式、三个计数要求、注入点翻译」这三格上分叉，而分叉的表现是
+     * 同一条注解读出来的计划不一样，读台账的人却看不出是哪一份写错了。
+     */
+    private void addPlans(
+            ParseContext context,
+            String selector,
+            String targetClass,
+            Member member,
+            InjectionPoint at,
+            Optional<dev.unimute.inject.arg.Slice> slice,
+            boolean cancellable,
+            LocalsCapture locals,
+            OptionalInt require,
+            OptionalInt expect,
+            OptionalInt allow,
+            List<ConstantMatch> constants,
+            List<InjectionPlan> plans,
+            boolean selfMerged) {
+        // 注入点盯住的那条指令（`@At(target = …)`）与选择器同一套坐标系，一并翻到宿主命名空间：
+        // 宿主字节里只有一套名字，不翻的话匹配一条都落不上，而落空会被读成「模组的 @At 写错了」。
+        InjectionPoint hostAt = context.hostAtTarget(at, targetClass);
+        if (constants.isEmpty()) {
+            if (kind.requiresConstant()) {
+                // 判别式一个都没读出来（全被拒）：此时既不能按「没有判别式」放行，也不能造一条
+                // 不带判别式的 MODIFY_CONSTANT 计划——那条计划在 InjectionPlan 里根本不合法。
+                return;
             }
-            for (ConstantMatch constant : constants) {
-                plans.add(new InjectionPlan(
-                        targetClass,
-                        resolved.get().name(),
-                        Optional.of(resolved.get().descriptor()),
-                        kind,
-                        context.handlerMember(),
-                        Optional.of(hostAt),
-                        slice,
-                        new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
-                        cancellable, selector, Optional.empty(), require, expect, Optional.of(constant), allow,
-                        Optional.empty(), locals));
-            }
+            plans.add(new InjectionPlan(
+                    targetClass,
+                    member.name(),
+                    Optional.of(member.descriptor()),
+                    kind,
+                    context.handlerMember(),
+                    Optional.of(hostAt),
+                    slice,
+                    new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
+                    cancellable, selector, Optional.empty(), require, expect, Optional.empty(), allow,
+                    Optional.empty(), locals, selfMerged));
+            return;
+        }
+        for (ConstantMatch constant : constants) {
+            plans.add(new InjectionPlan(
+                    targetClass,
+                    member.name(),
+                    Optional.of(member.descriptor()),
+                    kind,
+                    context.handlerMember(),
+                    Optional.of(hostAt),
+                    slice,
+                    new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
+                    cancellable, selector, Optional.empty(), require, expect, Optional.of(constant), allow,
+                    Optional.empty(), locals, selfMerged));
         }
     }
 

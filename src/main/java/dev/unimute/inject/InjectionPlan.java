@@ -35,6 +35,8 @@ import java.util.OptionalInt;
  * @param allow            注解的 {@code allow}：匹配数多于它就是硬失败（上游 {@code require} 覆盖 {@code allow}）
  * @param group            处理器方法上的 {@code @Group}：这些注入共同承担的计数要求；生成式成员没有这一维
  * @param locals           {@code @Inject(locals = …)} 的捕获模式；其余注解只有 {@link LocalsCapture#NO_CAPTURE}
+ * @param selfMergedMember 落点是本混入类自己 {@code @Intrinsic} 合并进目标类的成员：宿主成员表里本来没有它，
+ *                         归位时不许再按宿主查找（见 {@code InjectionEngine#relocate}）
  */
 public record InjectionPlan(
         String targetClass,
@@ -53,7 +55,8 @@ public record InjectionPlan(
         Optional<ConstantMatch> constant,
         OptionalInt allow,
         Optional<InjectionGroup> group,
-        LocalsCapture locals) {
+        LocalsCapture locals,
+        boolean selfMergedMember) {
 
     /**
      * 兼容构造：不带 {@code @Inject(locals)} 的那一维（其余注解都没有它，本来就没有值可丢）。
@@ -78,7 +81,7 @@ public record InjectionPlan(
             OptionalInt allow,
             Optional<InjectionGroup> group) {
         this(targetClass, targetMethod, declaredDescriptor, kind, handler, at, slice, sourceRef, cancellable,
-                selector, declaredBy, require, expect, constant, allow, group, LocalsCapture.NO_CAPTURE);
+                selector, declaredBy, require, expect, constant, allow, group, LocalsCapture.NO_CAPTURE, false);
     }
 
     /**
@@ -92,7 +95,7 @@ public record InjectionPlan(
         return new InjectionPlan(
                 targetClass.equals(dotted) ? targetClass : dotted,
                 targetMethod, declaredDescriptor, kind, handler, at, slice, sourceRef, cancellable, selector,
-                Optional.of(declaringInternal), require, expect, constant, allow, group, locals);
+                Optional.of(declaringInternal), require, expect, constant, allow, group, locals, selfMergedMember);
     }
 
     public InjectionPlan {
@@ -169,7 +172,8 @@ public record InjectionPlan(
      */
     public InjectionPlan withGroup(Optional<InjectionGroup> group) {
         return new InjectionPlan(targetClass, targetMethod, declaredDescriptor, kind, handler, at, slice, sourceRef,
-                cancellable, selector, declaredBy, require, expect, constant, allow, group, locals);
+                cancellable, selector, declaredBy, require, expect, constant, allow, group, locals,
+                selfMergedMember);
     }
 
     /**
@@ -203,7 +207,8 @@ public record InjectionPlan(
             OptionalInt allow,
             Optional<InjectionGroup> group) {
         this(targetClass, targetMethod, Optional.of(targetDescriptor), kind, handler, at, slice, sourceRef,
-                cancellable, selector, declaredBy, require, expect, constant, allow, group, LocalsCapture.NO_CAPTURE);
+                cancellable, selector, declaredBy, require, expect, constant, allow, group, LocalsCapture.NO_CAPTURE,
+                false);
     }
 
     public String targetDescriptor() {

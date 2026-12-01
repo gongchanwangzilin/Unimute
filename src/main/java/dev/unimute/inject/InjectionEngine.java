@@ -707,20 +707,28 @@ public final class InjectionEngine {
         Map<String, List<InjectionPlan>> relocated = new TreeMap<>();
         for (Map.Entry<String, List<InjectionPlan>> entry : injectPlansByClass.entrySet()) {
             for (InjectionPlan original : entry.getValue()) {
+                if (original.selfMergedMember()) {
+                    // 自合并成员的落点就是 @Mixin 声明的那个目标类，不查宿主成员表：这个成员此刻还没被
+                    // 合并进去，查下去只会拿到 Missing，把解析期刚放行的计划在仲裁期原样再拒一次——
+                    // 看起来「改对了地方」，实际只是把拒绝挪了个位置。上游的正确性来自阶段顺序：
+                    // MAIN 先合并（MixinApplicatorStandard.java:96 的 ApplicatorPass、:291 applyMixin 的
+                    // switch），mergeMethod 在 :509 把成员加进 targetClass.methods，:606 mergeIntrinsic 在
+                    // displace=false 时跳过；注入点扫描在 MAIN 之后，所以那时它就是目标类的成员。
+                    Optional<LedgerEntry> unresolvedSelfMerged = unresolvedAtArbitration(original);
+                    if (unresolvedSelfMerged.isPresent()) {
+                        ledger.add(unresolvedSelfMerged.get());
+                        continue;
+                    }
+                    relocated.computeIfAbsent(entry.getKey(), unused -> new ArrayList<>())
+                            .add(original.withDeclaring(entry.getKey()));
+                    continue;
+                }
                 // 投影给 0 条还是 1 条：给 0 条时拒绝行已经在 projectMember 里写过，
                 // 这里用值组合而不是「查空就 continue」（SC006）。
                 for (InjectionPlan plan : projectMember(translation, entry.getKey(), original, ledger)) {
-                if (plan.declaredDescriptor().isEmpty()) {
-                    // 裸名应当在解析期按名字展开成具体重载；走到仲裁还空着，说明上一跳没做成。
-                    // 不许让 targetSelector() 抛 UnresolvedDescriptorException——那是把决定推给运行期，
-                    // 栈上只有我们自己的类名。带码拒绝，文字写明是哪一条声明。
-                    ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
-                            plan.kind().name(), plan.targetClass(), plan.targetMethod(),
-                            plan.at().map(InjectionPoint::describe).orElse(""), "",
-                            Status.REFUSED, LedgerCodes.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION, "",
-                            clauseTag(LedgerCodes.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION)
-                                    + " 进仲裁时这条计划还没有目标描述符（制品选择器 " + plan.selector()
-                                    + "）：裸名应当在解析期按名字展开成具体重载，这里说明上一跳没做成"));
+                Optional<LedgerEntry> unresolved = unresolvedAtArbitration(plan);
+                if (unresolved.isPresent()) {
+                    ledger.add(unresolved.get());
                     continue;
                 }
                 if (plan.kind() == InjectionKind.ACCESSOR || plan.kind() == InjectionKind.INVOKER) {
@@ -882,6 +890,26 @@ public final class InjectionEngine {
             case MODIFY_CONSTANT -> "ConstantTransform";
             default -> "InjectTransform";
         };
+    }
+
+    /**
+     * 进仲裁时计划还没有目标描述符。
+     *
+     * <p>裸名应当在解析期按名字展开成具体重载；走到仲裁还空着，说明上一跳没做成。不许让
+     * {@code targetSelector()} 抛 {@link UnresolvedDescriptorException}——那是把决定推给运行期，
+     * 栈上只有我们自己的类名。带码拒绝，文字写明是哪一条声明。
+     */
+    private static Optional<LedgerEntry> unresolvedAtArbitration(InjectionPlan plan) {
+        if (plan.declaredDescriptor().isPresent()) {
+            return Optional.empty();
+        }
+        return Optional.of(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                plan.kind().name(), plan.targetClass(), plan.targetMethod(),
+                plan.at().map(InjectionPoint::describe).orElse(""), "",
+                Status.REFUSED, LedgerCodes.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION, "",
+                clauseTag(LedgerCodes.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION)
+                        + " 进仲裁时这条计划还没有目标描述符（制品选择器 " + plan.selector()
+                        + "）：裸名应当在解析期按名字展开成具体重载，这里说明上一跳没做成"));
     }
 
     /** 同一份计划换到声明者身上：目标类改成声明者，成员与注入点原样保留。 */
@@ -1590,6 +1618,13 @@ public final class InjectionEngine {
     }
 
     private static String overrideNote(InjectionPlan plan) {
+        if (plan.selfMergedMember()) {
+            // 「本次加载我们做了什么」这一侧的一行：落点是本混入类自己送出、由 MAIN 阶段合并进目标类的成员。
+            // 它既不是缺口、也不是 TARGET_MEMBER_UNRESOLVED —— 那个码说的是「成员在宿主里找不到」，
+            // 而这里的事实是「宿主原本没有、由这条混入补上」。
+            return "；self-merged intrinsic member selector=" + plan.selector() + " -> " + plan.targetSelector()
+                    + " in " + plan.targetClass() + "（落点是本混入类 @Intrinsic 合并进目标类的成员）";
+        }
         if (plan.selector().equals(plan.targetSelector())) {
             return "";
         }

@@ -166,6 +166,37 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         }
     }
 
+    /**
+     * 版本清单那一格的两种事实：<b>声明了几条</b>、<b>我们实际解析出几件</b>。
+     *
+     * <p>为什么要两个数：{@code libs} 那一栏是归因行的依据，而「我们塞进索引的 jar 数」与「版本 json 声明的
+     * 库数」今天碰巧相等。哪一件解析失败就偏——那时只印一个数，读者会以为「声明 8 条、索引 8 条」，
+     * 实际是「声明 8 条、拿到 7 条」。两个数分开印，缺口自己会说话。
+     *
+     * <p>「拿到了清单，但清单是空的」是这一档里合法的取值（{@code declared=0, resolved=0}）：
+     * 版本 json 说这一版没有库，那正是正面证据。与「根本没拿到清单」（{@code Optional<LibraryInventory>}
+     * 为 empty）是相反的两句话，不许用 0 冒充后者。
+     *
+     * <p>{@code resolved} 记的是<b>清单里这一条解析成了文件</b>的件数，不是去重之后真正进索引的件数：
+     * 「这一条没取到」（我们少了一件）与「这一条与别人重复」（不是缺口）是两件事，混成一格就都看不出来。
+     * 去重的结果由索引自己的 {@code shadowed} 台账另说。
+     */
+    public record LibraryInventory(int declared, int resolved) {
+
+        public LibraryInventory {
+            if (declared < 0) {
+                throw new IllegalArgumentException("清单声明条数不得为负: " + declared);
+            }
+            if (resolved < 0) {
+                throw new IllegalArgumentException("清单解析成功条数不得为负: " + resolved);
+            }
+            if (resolved > declared) {
+                throw new IllegalArgumentException(
+                        "解析成功 " + resolved + " 件多于声明 " + declared + " 条：这两个数不是同一份清单的事实");
+            }
+        }
+    }
+
     private final HostClassIndex index;
     /**
      * 本批加载的**制品**（模组 jar）的类索引：空表示调用方没给，与「这批里没有这个类」是两件事。
@@ -178,8 +209,13 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     private final Optional<HostMemberProjection> projection;
     private final Optional<HostSrgMappings> srgNames;
     private final AccessWidenerView accessWideners;
-    /** 并入索引的库 jar 数；空表示**我们没取到**，与「取到了、是 0」是两件事。 */
-    private final OptionalInt knownLibraryJarCount;
+    /**
+     * 版本清单那一格；空表示**我们没拿到清单**（条数是未知），与「拿到了、里面是 0 条」是两件事。
+     *
+     * <p>存整条 {@link LibraryInventory}（声明数 + 解析数）而不是只存一个数：`libs` 印的是解析数，
+     * 而「声明几条」是它旁边那句话的依据。两件事分开存，才印得出「声明 8 条 / 解析 7 条」。
+     */
+    private final Optional<LibraryInventory> libraryInventory;
     private final ClassCoverage coverage;
     private final IndexProvenance indexProvenance;
     /**
@@ -205,6 +241,14 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 一次加载建一份、解析是单线程的，列表不加同步。
      */
     private final List<Choice> choices = new ArrayList<>();
+    /**
+     * 「同名成员」那一档的自证行（{@code target=<类>#<请求> matches=N members=[…]}）。
+     *
+     * <p>与 {@link #choices} 的分工：那一条记「我们替上游选了哪一条」，这一条记「这个请求在宿主里到底
+     * 对上了几条」。零命中的行<b>不过滤</b>——「一条都没对上」正是下游要判断的那一格，滤掉它，
+     * 报表上「没对上」就会与「我们没问过」长得一模一样。一次加载建一份、解析是单线程的，列表不加同步。
+     */
+    private final List<String> hitLines = new ArrayList<>();
     /**
      * 别名表的落地账（{@code alias.applied mojmap=… yarn=… skipped …}）。
      *
@@ -258,7 +302,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 projection,
                 srgNames,
                 accessWideners,
-                OptionalInt.empty(),
+                Optional.empty(),
                 ClassCoverage.UNKNOWN,
                 new IndexProvenance(BuildSource.CALLER_INDEX, ProvenanceState.ABSENT));
     }
@@ -269,7 +313,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             HostMemberProjection projection,
             HostSrgMappings srgNames,
             AccessWidenerView accessWideners,
-            OptionalInt libraryJarCount,
+            Optional<LibraryInventory> libraryInventory,
             ClassCoverage coverage,
             IndexProvenance indexProvenance) {
         this.index = Objects.requireNonNull(index, "宿主索引不得为空");
@@ -277,19 +321,20 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         this.projection = Optional.ofNullable(projection);
         this.srgNames = Optional.ofNullable(srgNames);
         this.accessWideners = Objects.requireNonNull(accessWideners, "访问放宽视图不得为空");
-        this.knownLibraryJarCount = Objects.requireNonNull(libraryJarCount, "库 jar 数量不得为空");
+        this.libraryInventory = Objects.requireNonNull(libraryInventory, "库清单不得为空（没拿到就给 Optional.empty）");
         this.coverage = Objects.requireNonNull(coverage, "覆盖度不得为空");
         this.indexProvenance = Objects.requireNonNull(indexProvenance, "建源自述不得为空");
         this.memberView = LoadedHostClasses.indexOnly(this.index, this.projection);
-        if (libraryJarCount.isPresent() && libraryJarCount.getAsInt() < 0) {
-            throw new IllegalArgumentException("库 jar 数量不得为负: " + libraryJarCount.getAsInt());
+        if (coverage == ClassCoverage.COMPLETE && libraryInventory.isEmpty()) {
+            // 闸判的是「清单解析过了」，不是「数大于零」：「版本 json 说这一版没有库」是正面证据，
+            // 而「我们没拿到清单」不是。压成 `> 0` 之后，零库版本会在建索引时抛异常——
+            // 一次正常启动落进 EXIT=3 那一档，外部看起来是我们崩了。
+            throw new IllegalArgumentException(
+                    "COMPLETE 必须有正面证据：库清单解析过了（零条也算），否则「本版本没有这个类」这句话没有依据");
         }
         if (coverage == ClassCoverage.COMPLETE
-                && !(libraryJarCount.isPresent() && libraryJarCount.getAsInt() > 0)) {
-            throw new IllegalArgumentException(
-                    "COMPLETE 必须有正面证据：建源里至少有一个库 jar；否则「本版本没有这个类」这句话没有依据");
-        }
-        if (coverage == ClassCoverage.COMPLETE && indexProvenance.source() != BuildSource.CLIENT_JAR_WITH_LIBRARIES) {
+                && indexProvenance.source() != BuildSource.CLIENT_JAR_WITH_LIBRARIES
+                && indexProvenance.source() != BuildSource.CLIENT_JAR) {
             throw new IllegalArgumentException(
                     "COMPLETE 只允许来自「客户端 jar + 已解析库清单」这一种建源，实际是 "
                             + indexProvenance.source() + "：别的建源证明不了库全在索引里");
@@ -297,14 +342,31 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
+     * 类与成员「在不在」的唯一视图，交给运行期加载方（宿主层）用，不是第二份。
+     *
+     * <p>为什么要有这个出口：宿主线程手里只有 {@code LoadClassSet}，拿不到这里的视图；而另一条路——把索引再传一份下去、
+     * 在那边重建成第二个 {@code HostClassView}——就是「同一个世界两份视图」，桥从一份答、加载器拿另一份验，
+     * 分歧最后会读成「这个类在这边存在、在那边不存在」，而这正是本项目最贵的一类错。
+     *
+     * <p>返回的就是 {@link #memberView}：实例注入预检的成员级判定（{@link HostClassView#resolveMember}）
+     * 走的是同一个对象。跨过 {@link #withArtifactClasses} 会得到一个新的注册表与一份新视图（同一份 {@code index}
+     * 之上），所以取视图时要从<b>真正拿去校验的那个注册表</b>上取，别从旧的那个上取。
+     */
+    public HostClassView hostView() {
+        return memberView;
+    }
+
+    /**
      * 覆盖度：三档的产出条件都可指着说清。
      *
-     * <p>{@link ClassCoverage#COMPLETE} 只由 {@link #fromClientJarWithLibraries} 产出——客户端 jar 已索引、
-     * 库清单已读、清单里每一个 jar 都成功打开并进了索引（缺文件或空清单直接抛）。
+     * <p>{@link ClassCoverage#COMPLETE} 只由两个入口产出：{@link #fromClientJarWithLibraries}（读一份库清单文件）
+     * 与 {@link #fromClientSources}(…, {@link LibraryInventory})（调用方把「声明几条 / 解析几条」一起交进来）。
+     * 两个入口的共同前提都是<b>清单解析过了</b>——客户端 jar 已索引、清单里每一个 jar 都成功打开并进了索引
+     * （缺文件直接抛）。清单解析过但一条库都没有，仍然算完整：那是版本清单自己说的事实。
      * <p><b>三档分界按「缺的东西能不能点名」划</b>：
      * <ul>
-     *   <li>{@code COMPLETE}：宿主索引完整 + 制品表问过 + 建源有指纹；</li>
-     *   <li>{@code INCOMPLETE}：缺的东西<b>能点名</b>——只有客户端 jar 没库清单、没接制品表、建源没有指纹；</li>
+     *   <li>{@code COMPLETE}：宿主索引完整 + 库清单解析过（含零条）+ 制品表问过 + 建源有指纹；</li>
+     *   <li>{@code INCOMPLETE}：缺的东西<b>能点名</b>——只有客户端 jar、没拿到库清单、没接制品表；</li>
      *   <li>{@code UNKNOWN}：连缺什么都说不出（调用方自建索引、类目录、直接 new）。</li>
      * </ul>
      *
@@ -344,7 +406,17 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      */
     @Override
     public OptionalInt libraryJarCount() {
-        return knownLibraryJarCount;
+        return libraryInventory.map(inventory -> OptionalInt.of(inventory.resolved())).orElseGet(OptionalInt::empty);
+    }
+
+    /**
+     * 版本清单那一格的原样事实：<b>声明几条、解析成功几条</b>；空表示我们没拿到清单。
+     *
+     * <p>{@link #libraryJarCount()} 只印解析数，而「声明几条」是它旁边那句话的依据。两者分开印，
+     * 「声明 8 条 / 解析 7 条」这种缺口自己会说话；合成一个数就只能靠猜。
+     */
+    public Optional<LibraryInventory> libraryInventory() {
+        return libraryInventory;
     }
 
     /**
@@ -403,7 +475,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 projection.orElse(null),
                 srgNames.orElse(null),
                 accessWideners,
-                knownLibraryJarCount,
+                libraryInventory,
                 coverage,
                 indexProvenance);
     }
@@ -435,7 +507,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         };
         return new dev.unimute.failure.ViewEvidence(
                 completeness,
-                knownLibraryJarCount.isPresent() ? knownLibraryJarCount.getAsInt() : -1,
+                libraryInventory.map(LibraryInventory::resolved).orElse(-1),
                 indexSource().kind());
     }
 
@@ -587,7 +659,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 null,
                 null,
                 AccessWidenerView.empty(),
-                OptionalInt.of(0),
+                Optional.empty(),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.HOST_JAR, provenanceStateOf(jarPath)));
         registry.aliasAudit = aliased.audit();
@@ -680,7 +752,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 null,
                 null,
                 AccessWidenerView.empty(),
-                OptionalInt.of(0),
+                Optional.empty(),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.CLIENT_JAR, ProvenanceState.ABSENT));
     }
@@ -701,7 +773,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 projection,
                 null,
                 AccessWidenerView.empty(),
-                OptionalInt.of(0),
+                // 这条入口的参数表里没有「库清单」这一类东西，它从不在能知道库数量的位置上：
+                // 报 0 是在说一件我们没被告知的事。空才是诚实的答复，与「类不存在 / 我们看不见它」
+                // 是同一组区分（0 只属于「拿到了一张不含库的清单」那一路）。
+                Optional.empty(),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.CLIENT_JAR, ProvenanceState.ABSENT));
     }
@@ -731,7 +806,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 projection,
                 HostSrgMappings.fromTsrg(srgMappings),
                 AccessWidenerView.empty(),
-                OptionalInt.of(libraries.size()),
+                // 这条入口收到的**就是清单本身**：声明数与解析数同源（同一次读入），所以两栏相等。
+                Optional.of(new LibraryInventory(libraries.size(), libraries.size())),
                 ClassCoverage.COMPLETE,
                 new IndexProvenance(
                         BuildSource.CLIENT_JAR_WITH_LIBRARIES,
@@ -740,16 +816,14 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
-     * 生产入口（装配层用它建「客户端 jar + 版本 json 声明的全部库」这份索引）：
-     * 这一档才允许声称 {@link ClassCoverage#COMPLETE}。
+     * 生产入口（装配层用它建「客户端 jar + 版本 json 声明的全部库」这份索引）。
      *
-     * <p>凭什么声称完整：源清单是调用方<b>实际读过</b>的那些文件，provenance 走 PRESENT 并把源的摘要记进去——
-     * 「我们看过这些文件」与「本版本确实没有这个类」是同一句话的两半，缺了后半句就只是「我们没看到」。
+     * <p><b>这一档答不了「完不完整」</b>：它只收到一堆源，收不到「版本清单声明了几条库」这个事实。
+     * 于是 coverage 只能是 {@link ClassCoverage#INCOMPLETE}、库条数是未知（{@code libs=?}）——
+     * 「我们塞进来几个 jar」不等于「本版本声明了几条库」，拿它俩互相顶替，报表上就分不出
+     * 「这一版没有库」与「我们没拿到清单」。要声称完整，用带 {@link LibraryInventory} 的那个重载。
      *
-     * <p>为什么不让调用方自己拼：coverage 是个断言，不是个字段。谁建索引谁就该同时说出它完不完整；
-     * 分成两步（先建索引、再补一个 coverage）时，第二步忘了就是「完整」被静默声称，而这种错在报表上看不出来。
-     *
-     * @param sources    索引源：第一个必须是客户端 jar（或它的索引 jar），其余是同一份版本 json 声明的库
+     * @param sources    索引源：第一个必须是客户端 jar（或它的索引 jar），其余是同一份版本 json 声明里解析出的库
      * @param naming     索引换到哪个命名空间
      * @param projection 成员投影；给 {@code null} 表示这条路不做成员级命名空间换算
      */
@@ -758,23 +832,78 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             HostNameMappings naming,
             HostMemberProjection projection)
             throws IOException {
+        return fromClientSources(sources, naming, projection, null);
+    }
+
+    /**
+     * 生产入口（装配层用它建「客户端 jar + 版本 json 声明的全部库」这份索引）：
+     * <b>清单解析过了</b>才允许声称 {@link ClassCoverage#COMPLETE}。
+     *
+     * <p>凭什么声称完整：调用方把「版本清单声明几条、我们解析出几件」一起交进来，provenance 走 PRESENT
+     * 并把源的摘要记进去——「我们看过这些文件」与「本版本确实没有这个类」是同一句话的两半。
+     * <b>零条也是完整</b>：版本 json 说这一版没有库，那正是正面证据；「我们没拿到清单」（{@code null}）
+     * 与此相反，只能记 INCOMPLETE，且库条数是未知而不是 0。
+     *
+     * <p>为什么不让调用方自己拼：coverage 是个断言，不是个字段。谁建索引谁就该同时说出它完不完整；
+     * 分成两步（先建索引、再补一个 coverage）时，第二步忘了就是「完整」被静默声称，而这种错在报表上看不出来。
+     *
+     * <p><b>coverage 由这对数推，不由「有没有传清单」推</b>：{@code resolved == declared} 才 COMPLETE；
+     * {@code declared=8, resolved=7}（清单里有一件没取到）是真实可达的状态，那时声称完整就是替
+     * 「本版本没有这个类」伪造证据。两个数都照存，{@link #libraryInventory()} 因此仍印得出那条缺口。
+     *
+     * @param sources    索引源：第一个必须是客户端 jar（或它的索引 jar），其余是同一份版本 json 声明里解析出的库
+     * @param naming     索引换到哪个命名空间
+     * @param projection 成员投影；给 {@code null} 表示这条路不做成员级命名空间换算
+     * @param inventory  版本清单那一格：声明几条 + 解析成功几条；{@code null} 表示<b>没拿到清单</b>
+     */
+    public static JarInjectionTargetRegistry fromClientSources(
+            List<HostClassIndex.IndexSource> sources,
+            HostNameMappings naming,
+            HostMemberProjection projection,
+            LibraryInventory inventory)
+            throws IOException {
         Objects.requireNonNull(sources, "索引源不得为空");
         if (sources.isEmpty()) {
             throw new IllegalArgumentException("索引源不得为空");
         }
         HostClassIndex index = HostClassIndex.ofSources(sources).inNamespace(naming);
+        // 覆盖度从证据算，不从「走了这条工厂」推：只有客户端 jar、没有库清单时，索引里缺的类可能是
+        // 「库里有而我们没并」——那时说 COMPLETE 就是把我们的视野缺口判成模组没有这个类。
+        Optional<String> digest = Optional.of(sourceDigest(sources));
+        if (inventory == null) {
+            // 没拿到清单：源是我们真读过的（provenance 照实说 present），但「本版本还有没有别的库」
+            // 我们答不上来。这一档只翻 coverage 与库条数，不冒充「这一版没有库」。
+            return new JarInjectionTargetRegistry(
+                    index,
+                    Optional.empty(),
+                    projection,
+                    null,
+                    AccessWidenerView.empty(),
+                    Optional.empty(),
+                    ClassCoverage.INCOMPLETE,
+                    new IndexProvenance(
+                            sources.size() > 1 ? BuildSource.CLIENT_JAR_WITH_LIBRARIES : BuildSource.CLIENT_JAR,
+                            ProvenanceState.PRESENT,
+                            digest));
+        }
+        // coverage 由数据推，不由「有没有传 inventory」推：declared=8 / resolved=7 是真实可达的状态
+        // （清单里有一件没取到），那时声称 COMPLETE 就等于替「本版本没有这个类」伪造证据。
+        ClassCoverage claim =
+                inventory.resolved() == inventory.declared() ? ClassCoverage.COMPLETE : ClassCoverage.INCOMPLETE;
         return new JarInjectionTargetRegistry(
                 index,
                 Optional.empty(),
                 projection,
                 null,
                 AccessWidenerView.empty(),
-                OptionalInt.of(sources.size() - 1),
-                ClassCoverage.COMPLETE,
+                Optional.of(inventory),
+                claim,
                 new IndexProvenance(
-                        BuildSource.CLIENT_JAR_WITH_LIBRARIES,
+                        // 一条库都没有时，建源就是客户端 jar 本身：`source=client-jar+libraries` 会让人以为
+                        // 索引里有库条目，而它一条都没有。
+                        inventory.resolved() > 0 ? BuildSource.CLIENT_JAR_WITH_LIBRARIES : BuildSource.CLIENT_JAR,
                         ProvenanceState.PRESENT,
-                        Optional.of(sourceDigest(sources))));
+                        digest));
     }
 
     public static JarInjectionTargetRegistry fromClassesDirectory(Path classesRoot) throws IOException {
@@ -784,7 +913,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 null,
                 null,
                 AccessWidenerView.empty(),
-                OptionalInt.empty(),
+                Optional.empty(),
                 ClassCoverage.UNKNOWN,
                 new IndexProvenance(BuildSource.CLASSES_DIRECTORY, ProvenanceState.ABSENT));
     }
@@ -880,6 +1009,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
 
         Optional<Resolution> projected = projectedResolution(className, memberText);
         if (projected.isPresent()) {
+            if (projected.get() instanceof Resolution.Resolved resolved) {
+                // 投影命中也是一条命中：访问位取真实声明处，自证行与本地命中同一种写法。
+                noteHits(new MemberHits.Fetched(
+                        className, memberText, List.of(hitOf(resolved.member(), resolved.declaredBy()))));
+            }
             return projected.get();
         }
         // 投影给过拒绝理由就留着：形态判定只能回答「这串写法成不成立」，
@@ -985,6 +1119,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className,
                 wanted::contains,
                 text -> text.startsWith(methodName + "("));
+        noteHits(hitView(className, memberText, walk, wanted));
         for (String variant : wanted) {
             if (walk.declarers().containsKey(variant)) {
                 return new Resolution.Resolved(className, variant, walk.declarers().get(variant));
@@ -1040,6 +1175,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             String className, String memberText, SelectorResolver.Quantifier quantifier) {
         PrefixExpansion expansion = expandPrefix(className, memberText);
         List<Resolution.Resolved> matches = expansion.matches();
+        noteHits(bareHitView(className, memberText, expansion.walk()));
         if (matches.size() == 1) {
             return matches.get(0);
         }
@@ -1103,6 +1239,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className,
                 member -> isNamed(member, memberText, namespace),
                 member -> false);
+        noteHits(bareHitView(className, memberText, walk));
         if (walk.declarers().size() == 1) {
             Map.Entry<String, String> only = walk.declarers().entrySet().iterator().next();
             return new Resolution.Resolved(className, only.getKey(), only.getValue());
@@ -1192,10 +1329,12 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         List<String> skipped = new ArrayList<>();
         List<String> expanded = new ArrayList<>();
         for (int index = 0; index < ordered.size(); index++) {
-            String member = ordered.get(index).getKey() + " @" + ordered.get(index).getValue();
+            String member = ordered.get(index).getKey();
+            // expanded 存的是**成员文本**（name+descriptor），skipped 才带声明者：
+            // 「展开成几处注入」用的是成员文本，声明者只是让人看清它在哪一层声明。
             expanded.add(member);
             if (index > 0) {
-                skipped.add(member);
+                skipped.add(member + " @" + ordered.get(index).getValue());
             }
         }
         choices.add(new Choice(
@@ -1292,6 +1431,251 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         public int expandCount() {
             return expanded.size();
         }
+    }
+
+    /**
+     * 「同名成员」这一档：一次查询要么取到了成员表（命中数可以是 0），要么根本没取到。
+     *
+     * <p>为什么必须是两种结局、不许都用空列表表达：<b>空列表是事实</b>（宿主里确实没有同名成员），
+     * <b>没取到是视野</b>（这个类不在索引里、继承链断了、这一档答不了这种形态）。合成一个空列表，
+     * 下游只能把「我们没看见」当成「它不存在」——那是本项目最贵的一类误判。
+     * 所以 {@link NotFetched} 的自证行印 {@code matches=?}，只有 {@link Fetched} 才印 {@code matches=N}，
+     * 而 {@code N=0} 照样印出来。
+     */
+    public sealed interface MemberHits permits MemberHits.Fetched, MemberHits.NotFetched {
+
+        /** 目标类（索引命名空间里的写法）。 */
+        String target();
+
+        /** 请求原文（裸名或 name+descriptor）：自证行印这一串，读的人才看得出问的是哪一条。 */
+        String requested();
+
+        /** 自证行：{@code target=<类>#<请求> matches=N|? members=[…]}。 */
+        String line();
+
+        /** 取到了成员表：{@code members} 是过滤后的命中，{@code matches()==0} 也是一个事实。 */
+        record Fetched(String target, String requested, List<Hit> members) implements MemberHits {
+
+            public Fetched {
+                Objects.requireNonNull(target, "target");
+                Objects.requireNonNull(requested, "requested");
+                members = List.copyOf(members);
+            }
+
+            /** 命中条数：带描述符的请求最多 1，裸名可以更多，0 也照数。 */
+            public int matches() {
+                return members.size();
+            }
+
+            @Override
+            public String line() {
+                StringBuilder rendered = new StringBuilder();
+                for (Hit hit : members) {
+                    if (rendered.length() > 0) {
+                        rendered.append(", ");
+                    }
+                    rendered.append(hit.text()).append(" access=").append(hit.accessText());
+                }
+                return "MIXIN_TARGET_MATCHES target=" + target + "#" + requested
+                        + " matches=" + members.size() + " members=[" + rendered + "]";
+            }
+        }
+
+        /** 没取到成员表：{@code reason} 写清卡在哪一步。这一档<b>不许</b>印 {@code matches=0}。 */
+        record NotFetched(String target, String requested, String reason) implements MemberHits {
+
+            public NotFetched {
+                Objects.requireNonNull(target, "target");
+                Objects.requireNonNull(requested, "requested");
+                Objects.requireNonNull(reason, "reason");
+            }
+
+            @Override
+            public String line() {
+                return "MIXIN_TARGET_MATCHES target=" + target + "#" + requested
+                        + " matches=? members=[] unavailable=" + reason;
+            }
+        }
+    }
+
+    /**
+     * 一个命中：{@code name + descriptor + access}，外加真实声明者。
+     *
+     * <p>{@code access} 是 {@code Integer} 而不是 {@code int}：这份索引可能没有访问位（只装了名字事实的
+     * 构造），那时「没取到」与「取到 0」是两件事——印 {@code access=?}，不印 {@code access=0x0}。
+     */
+    public record Hit(String name, String descriptor, Integer access, String declaredBy) {
+
+        /** 成员文本：方法 {@code name(desc)}，字段 {@code name:desc}（描述符里不含那个冒号）。 */
+        public String text() {
+            return descriptor.startsWith("(") ? name + descriptor : name + ":" + descriptor;
+        }
+
+        /** 访问位的日志写法；没取到印 {@code ?}。 */
+        public String accessText() {
+            return access == null ? "?" : "0x" + Integer.toHexString(access);
+        }
+    }
+
+    /**
+     * 命中列表的固定次序：<b>描述符升序，访问位次键</b>，两者相等时按声明者定序。
+     *
+     * <p>次序不是风格问题：多命中要被抓成计划里的多个注入点，顺序一变注入点的位置就变，
+     * 同一份制品在两次运行里会得到两份不同的字节码。声明者只在前两键相等时用到（同一描述符在不同层
+     * 各声明一次），它不参与主序。
+     */
+    private static final Comparator<Hit> HIT_ORDER = Comparator.comparing(Hit::descriptor)
+            .thenComparing(hit -> hit.access() == null ? Integer.valueOf(Integer.MAX_VALUE) : hit.access())
+            .thenComparing(Hit::declaredBy);
+
+    /**
+     * 「同名成员」查询：把这个请求在宿主继承链上对上的成员<b>全部</b>给出来，每一项带描述符与访问位。
+     *
+     * <p>两条口径写死在这里：
+     * <ol>
+     *   <li><b>带描述符的请求按描述符过滤，只剩一条</b>（{@code matches=1} 是常态）；只有裸名才给全部
+     *       同名成员——裸名本来就没有描述符可供取舍；</li>
+     *   <li>次序按 {@link #HIT_ORDER}：描述符升序，访问位次键。</li>
+     * </ol>
+     *
+     * <p>这一档<b>不改解析结论</b>：{@link #resolveIn} 仍按上游口径取第一条并记 {@link Choice}。
+     * 两者回答的是不同问题——「能落到几处」与「这一次落在哪一处」。
+     */
+    public MemberHits hitsIn(String targetClass, String member) {
+        String className = intoIndexNamespace(requireText(targetClass, "targetClass").replace('/', '.'));
+        String request = requireText(member, "member");
+        // SRG 名先在注册表侧换算：与 resolveIn 同一处判据。多候选 / 未映射都是「没取到」，不许报成 matches=0。
+        List<String> srgMatches =
+                srgNames.map(names -> names.officialCandidates(className, request)).orElse(List.of());
+        if (srgMatches.size() > 1) {
+            return noteHits(new MemberHits.NotFetched(
+                    className,
+                    request,
+                    "SRG 名对应 " + srgMatches.size() + " 个成员: " + String.join("、", srgMatches)
+                            + "；换算不成一个名字，这一格无从判定"));
+        }
+        if (srgMatches.isEmpty() && HostSrgMappings.looksSrg(request)) {
+            return noteHits(new MemberHits.NotFetched(
+                    className,
+                    request,
+                    "SRG 表里没有 " + className + " 的这条对照（表覆盖 "
+                            + srgNames.map(HostSrgMappings::classCount).orElse(0) + " 个类）：是表没覆盖到，不是宿主里没有"));
+        }
+        String memberText = srgMatches.isEmpty() ? request : srgMatches.get(0);
+
+        if (factsOf(className).isEmpty()) {
+            return noteHits(new MemberHits.NotFetched(
+                    className,
+                    request,
+                    "宿主索引里没有类 " + className + "（索引共 " + index.classCount() + " 个类）"));
+        }
+
+        Optional<String> bare = descriptorlessShell(memberText);
+        if (bare.isPresent()) {
+            ChainWalk walk = walkChain(
+                    className,
+                    candidate -> isNamed(candidate, bare.get(), Namespace.ANY),
+                    candidate -> false);
+            if (walk.declarers().isEmpty() && unjudgedForLackOfProjection(className, memberText)) {
+                return noteHits(new MemberHits.NotFetched(
+                        className,
+                        request,
+                        "本次没有成员投影，而这个名字的拼写风格与索引不同：这一格无从判定（不是它不存在）"));
+            }
+            return noteHits(bareHitView(className, request, walk));
+        }
+
+        int paren = memberText.indexOf('(');
+        if (paren > 0 || memberText.indexOf(':') > 0) {
+            String name = memberNameOf(memberText);
+            Set<String> wanted = memberTextVariants(memberText);
+            ChainWalk walk = walkChain(className, wanted::contains, candidate -> candidate.startsWith(name + "("));
+            if (walk.declarers().isEmpty() && unjudgedForLackOfProjection(className, memberText)) {
+                return noteHits(new MemberHits.NotFetched(
+                        className,
+                        request,
+                        "本次没有成员投影，描述符换算不到索引的拼写里：这一格无从判定（不是它不存在）"));
+            }
+            return noteHits(hitView(className, request, walk, wanted));
+        }
+
+        return noteHits(new MemberHits.NotFetched(
+                className,
+                request,
+                "这一档只回答裸名与 name+descriptor 两种形态；\"" + memberText + "\" 是别的形态，不在这里猜"));
+    }
+
+    /** 已经产出的「同名成员」自证行，按产生顺序。消费方（注入台账 / 启动摘要）原样印；零命中的行也在里面。 */
+    public List<String> hitLines() {
+        return List.copyOf(hitLines);
+    }
+
+    /**
+     * 一次走链之后的命中视图：原文优先的那一条命中 → 空列表；链走不全 → 「没取到」。
+     *
+     * <p>「带描述符的请求只剩一条」正是这里的循环：{@code wanted} 的次序就是原文优先，
+     * 命中第一条就停——与 {@link #resolveIn} 取第一条同一条判据，不另写一份。
+     */
+    private MemberHits hitView(String className, String request, ChainWalk walk, Set<String> wanted) {
+        for (String variant : wanted) {
+            if (walk.declarers().containsKey(variant)) {
+                return new MemberHits.Fetched(
+                        className, request, hitsOf(Map.of(variant, walk.declarers().get(variant))));
+            }
+        }
+        if (!walk.broken().isEmpty()) {
+            return new MemberHits.NotFetched(
+                    className, request, "继承链上有未索引的类型: " + describeBroken(walk.broken()));
+        }
+        return new MemberHits.Fetched(className, request, List.of());
+    }
+
+    /** 裸名路径的命中视图：所有同名成员；一个都没对上且链走不全时是「没取到」。 */
+    private MemberHits bareHitView(String className, String request, ChainWalk walk) {
+        if (walk.declarers().isEmpty() && !walk.broken().isEmpty()) {
+            return new MemberHits.NotFetched(
+                    className, request, "继承链上有未索引的类型: " + describeBroken(walk.broken()));
+        }
+        return new MemberHits.Fetched(className, request, hitsOf(walk.declarers()));
+    }
+
+    /** 把「成员文本 → 声明者」逐条变成命中（带访问位），按 {@link #HIT_ORDER} 定序。 */
+    private List<Hit> hitsOf(Map<String, String> declarers) {
+        List<Hit> hits = new ArrayList<>(declarers.size());
+        for (Map.Entry<String, String> entry : declarers.entrySet()) {
+            hits.add(hitOf(entry.getKey(), entry.getValue()));
+        }
+        hits.sort(HIT_ORDER);
+        return List.copyOf(hits);
+    }
+
+    private Hit hitOf(String memberText, String declaredBy) {
+        return new Hit(
+                memberNameOf(memberText),
+                memberDescriptorOf(memberText),
+                accessAt(declaredBy, memberText),
+                declaredBy);
+    }
+
+    /** 声明处的访问位；这份索引没有访问位时返回 {@code null}（「没取到」不是 0）。 */
+    private Integer accessAt(String declaringClass, String memberText) {
+        return factsOf(declaringClass)
+                .map(facts -> memberText.indexOf('(') >= 0
+                        ? facts.methodAccess().get(memberText)
+                        : facts.fieldAccess().get(memberText))
+                .orElse(null);
+    }
+
+    private MemberHits noteHits(MemberHits hits) {
+        hitLines.add(hits.line());
+        return hits;
+    }
+
+    /** 断在哪些类型上、各在第几层：一条「继承不支持」要能直接指到该去查索引还是查映射表。 */
+    private static String describeBroken(Map<String, Integer> broken) {
+        List<String> listed = new ArrayList<>();
+        broken.forEach((type, level) -> listed.add(type + "(第" + level + "层)"));
+        return String.join("、", listed);
     }
 
     /**
@@ -1629,6 +2013,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         }
         Set<String> wanted = fieldTextVariants(memberText);
         ChainWalk walk = walkChain(className, wanted::contains, member -> member.startsWith(name + ":"));
+        noteHits(hitView(className, memberText, walk, wanted));
         for (String variant : wanted) {
             if (walk.declarers().containsKey(variant)) {
                 return new Resolution.Resolved(className, variant, walk.declarers().get(variant));

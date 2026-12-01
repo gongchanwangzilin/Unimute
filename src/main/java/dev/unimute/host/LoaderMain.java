@@ -1188,8 +1188,21 @@ public final class LoaderMain {
             for (HostRunner.Gap gap : report.gaps()) {
                 out.println("refusal STRICT/" + gap.code() + " subject=" + gap.modId() + " detail=" + gap.declaration());
             }
-            out.println("tally CAPABILITY_GAP=" + report.gaps().size() + " LOADER_DEFECT=0 MOD_DEFECT=0 MOD_CONFLICT=0 total="
-                    + report.gaps().size());
+            // 同一批里可能既有缺口又有已被拒的件：拒的记录不许因为「先看见缺口」而被吞掉，
+            // 四个桶的数字必须是量出来的，不是照着「缺口之外都为 0」填的。
+            List<LoadRefusal> alsoRefused =
+                    outcome instanceof HostRunner.Outcome.Refused refused ? refused.failures() : List.of();
+            for (LoadRefusal refusal : alsoRefused) {
+                out.println("refusal " + refusal);
+            }
+            RefusalTally alongside = RefusalTally.of(alsoRefused);
+            Map<RefusalTally.Bucket, Integer> byBucket = alongside.byBucket();
+            out.println("tally CAPABILITY_GAP=" + report.gaps().size()
+                    + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
+                    + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                    + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                    + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                    + " total=" + (report.gaps().size() + alongside.total()));
             return EXIT_REFUSED;
         }
         if (outcome instanceof HostRunner.Outcome.Refused refused) {

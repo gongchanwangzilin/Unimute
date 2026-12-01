@@ -317,8 +317,12 @@ printf '%q ' "${BOOT_CMD[@]}" > "$RECIPE"
 printf '\n' >> "$RECIPE"
 
 echo "SANDBOX_RUN sandbox=$SANDBOX gameDir=$RUN_DIR version=$VERSION timeout=${TIMEOUT}s probe=$PROBE quickplay=${QUICKPLAY:-none} heap=$MAX_HEAP"
+# 出生区推进的**速率**只有配着这段墙钟才有意义：绝对点数取决于这台机器这段时间有多挤，
+# 而判据脚本要把它当证据打出来（同一份代码实测 300 秒涨 40 点、600 秒涨 17 点）。
+LAUNCH_STARTED=$(date +%s)
 "${BOOT_CMD[@]}" > "$LOG" 2>&1
 CODE=$?
+elapsed=$(( $(date +%s) - LAUNCH_STARTED ))
 
 # 日志语言未定：原版在中文环境下打「准备生成区域中：N%」，英文是 "Preparing spawn area: N%"。
 # 中文那支必须**同时**认全角冒号与半角冒号：实测游戏在中文 locale 下打全角（U+FF1A），
@@ -390,12 +394,17 @@ echo "verdict:      $VERDICT   (退出码 + 判决行 + 未捕获崩溃 三项�
 echo "exit:         $CODE   child_exit=${child_exit:-none}   progress_steps=$progress_steps (step= 行 $step_lines)"
 echo "refusal:      ${refusal_code:-none}   failure_page: ${failure_code:-none}"
 echo "atlas:        $atlas"
-echo "spawn area:   $spawn_lines lines  first=${spawn_first:-none} last=${spawn_last:-none}"
+echo "spawn area:   $spawn_lines lines over ${elapsed}s wall clock  first=${spawn_first:-none} last=${spawn_last:-none}"
 echo "tick lines:   $tick_lines   first=${tick_first:-none} last=${tick_last:-none}"
 echo "main loop:    $lag_lines line(s) matching \"Can't keep up | 后运行了\"（主循环判据）"
 echo "brand leaks:  $brand / surface=$brand_surface   (品牌面里的 Forge/FML/earlydisplay/KnotClient，必须为 0)$brand_note"
 echo 'main exceptions: '"$crashes"
-echo "SANDBOX_VERDICT verdict=$VERDICT crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand brand_surface=${brand_surface:-0}"
+VERDICT_LINE="SANDBOX_VERDICT verdict=$VERDICT elapsed=${elapsed}s crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand brand_surface=${brand_surface:-0}"
+echo "$VERDICT_LINE"
+# 判决行**同时写进日志本身**：日志是会被单独拿走判读的东西（CI artifact 就只上传它），
+# 而这一行刚才只在终端上。判据脚本读日志时找不到它，就会报「判决行缺失」——
+# 而那时的实际形态是「跑完了、判决就在终端里」。实测踩过一次（run 46714382640）。
+echo "$VERDICT_LINE" >> "$LOG"
 
 # `last-success.sh` 这个名字只配给 RAN：退出码 0/4 但一条进度行都没有的启动不是成功，照着它复现只会复现一次没跑起来。
 if [ "$VERDICT" = "RAN" ]; then

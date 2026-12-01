@@ -368,7 +368,7 @@ public final class InjectionWiring {
             for (Map.Entry<String, byte[]> own : artifact.classes().entrySet()) {
                 byte[] previous = modClasses.putIfAbsent(own.getKey(), own.getValue());
                 if (previous != null && !java.util.Arrays.equals(previous, own.getValue())) {
-                    classTableNotes.add("injection-class-table duplicate class=" + own.getKey()
+                    classTableNotes.add("injection class-table duplicate class=" + own.getKey()
                             + " from=" + artifact.name()
                             + "（同名两份字节不同；类归属的裁决在装载那一步，这里保留先读到的那份参与注入）");
                 }
@@ -399,7 +399,10 @@ public final class InjectionWiring {
                         .withTypeAssignability(types));
         List<String> lines = new ArrayList<>();
         // 自证行：两张表各多少类、读了几件制品。0 也照打——「表没装配上」与「装配了但没类」必须区分得开。
-        lines.add("injection-class-table host=" + hostClasses.size() + " mod=" + modClasses.size()
+        // 前缀统一写成 `injection `：台账是**一种语法**的若干行（injection <kind> <描述>），
+        // 混进一行 `injection-class-table host=…` 会让「每行都以 injection 开头」这条解析约定当场失效——
+        // 报表侧按行首切分时，那一行会被读成「不认识的类别」而不是「一张表的自证」。
+        lines.add("injection class-table host=" + hostClasses.size() + " mod=" + modClasses.size()
                 + " artifacts=" + artifactsRead + " duplicates=" + classTableNotes.size());
         lines.addAll(classTableNotes);
         // 成员翻译的自证行：请求多少次、翻出多少条。没有这一行时，「接线没生效」与「接了但一条也没命中」

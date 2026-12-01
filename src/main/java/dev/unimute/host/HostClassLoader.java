@@ -811,11 +811,13 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         String internal = missing.replace('.', '/');
         System.out.println("class-absent name=" + internal + " requester=" + requesterOf()
                 + " via=" + name.replace('.', '/'));
-        ClassNotFoundException coded = new ClassNotFoundException(CLASS_ABSENT + ": " + missing
+        // cause 必须由构造器一并给出：{@code ClassNotFoundException(String)} 内部走的是
+        // {@code super(s, null)}，cause 已经被「初始化成 null」，之后再 {@code initCause} 会抛
+        // {@code IllegalStateException: Can't overwrite cause}——于是「缺超类」这条路离开加载器的不是
+        // 带码的 CNFE，而是一句与缺类无关的 ISE，读的人无从知道缺的是哪一环。
+        return new ClassNotFoundException(CLASS_ABSENT + ": " + missing
                 + " 解析 " + name + " 的过程中缺这一环，取不到字节；请求方 " + requesterOf()
-                + "；逐条查过：" + absenceReport(internal));
-        coded.initCause(absent);
-        return coded;
+                + "；逐条查过：" + absenceReport(internal), absent);
     }
 
     /**
@@ -885,9 +887,12 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         // 这条的存在理由很具体：一次真实启动里 Forge 模组引用 mojmap 名而宿主是 intermediary 空间，
         // 报出来的只有一句 NoClassDefFoundError——分不清「投影没跑」与「投影跑了但没换掉」。
         // 判据是「请求方由哪个加载器定义」：ModClassLoader ⇒ 投影该跑而过；HostClassLoader/父层 ⇒ 投影根本没跑。
-        System.out.println("class-absent name=" + internal + " requester=" + requesterOf());
-        throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 取不到字节；逐条查过："
-                + absenceReport(internal)
+        String requester = requesterOf();
+        System.out.println("class-absent name=" + internal + " requester=" + requester);
+        // 请求方必须同时进异常消息，不能只打在 stdout：判决行与拒绝记录是从异常消息里取的，
+        // 玩家/开发者拿到的那一行如果只有类名，就只能靠猜是谁在要它。
+        throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 取不到字节，requester=" + requester
+                + "；逐条查过：" + absenceReport(internal)
                 + (startsWith(internal, EXCLUSIVE_PREFIXES)
                         ? "；该包由本加载器独占定义，不回落父加载器——同一 package 两种来源会让 JVM 以"
                                 + " signer information does not match 拒绝整个加载"
@@ -932,6 +937,10 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         return java.lang.StackWalker.getInstance(java.lang.StackWalker.Option.RETAIN_CLASS_REFERENCE)
                 .walk(frames -> frames
                 .filter(frame -> !frame.getClassName().startsWith("dev.unimute.host.HostClassLoader"))
+                // 跳过类加载的「管道帧」：它们不是请求方，只是把 loadClass 一层层转发下来的 JDK 自己的代码。
+                // 不跳的话，findClass 那条路上的第一帧永远是 {@code java.lang.ClassLoader}，
+                // 于是「请求方」这一栏永远是同一句没有信息量的答案——而这一栏的用途恰恰是点名是谁在要它。
+                .filter(frame -> !isClassLoadingPlumbing(frame.getClassName()))
                 .findFirst()
                 .map(frame -> {
                     String cls = frame.getClassName();
@@ -941,6 +950,15 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                             + (definedBy == null ? "<bootstrap>" : definedBy.getClass().getSimpleName());
                 })
                 .orElse("<unknown>"));
+    }
+
+    /** 类加载自身的管道帧：{@code ClassLoader.loadClass/findClass}、{@code Class} 的反射入口、JDK 内部转发。 */
+    private static boolean isClassLoadingPlumbing(String className) {
+        return className.equals("java.lang.ClassLoader")
+                || className.startsWith("java.lang.ClassLoader$")
+                || className.equals("java.lang.Class")
+                || className.startsWith("jdk.internal.loader.")
+                || className.startsWith("jdk.internal.reflect.");
     }
 
     private static void probe(StringBuilder text, String source, boolean present) {

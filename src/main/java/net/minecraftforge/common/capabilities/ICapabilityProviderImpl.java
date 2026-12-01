@@ -7,9 +7,10 @@ package net.minecraftforge.common.capabilities;
  * 分开——容器之间能比较兼容性，也能成批失效/复活。公开面照上游：不加成员，也不把它做成 public，
  * 否则模组会开始实现一个上游从没让他们实现的接口。
  *
- * <p>与上游的差异只有一处：上游还有 {@code areCapsCompatible(CapabilityDispatcher)} 这个重载，
- * 而 {@code CapabilityDispatcher} 是另一条线（能力登记与派发）的类型，这里还没有；所以只保留
- * {@code areCapsCompatible(CapabilityProvider)}。等那条线落地时两处要合并成一份判据，不许并存两份。
+ * <p>我们比上游少一个 {@code areCapsCompatible(CapabilityDispatcher)}：{@code CapabilityDispatcher} 是
+ * 另一条线（能力登记与派发）的类型，这里还没有。这条差异由 {@code CapabilitySurfaceTest} 的白名单持有
+ * （键是「名字 + 描述符」，能区分同名的两个重载），**不在注释里各记一份**——注释会漂，判据不会。
+ * 那条线落地时把成员补上、把白名单那一条删掉。
  */
 interface ICapabilityProviderImpl<B extends ICapabilityProviderImpl<B>> extends ICapabilityProvider {
 

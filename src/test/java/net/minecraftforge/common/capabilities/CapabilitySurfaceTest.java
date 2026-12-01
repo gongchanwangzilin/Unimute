@@ -10,102 +10,135 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
 /**
- * 能力族的垫片面判据：容器（{@code CapabilityProvider} / {@code ICapabilityProviderImpl}）的成员表
- * 必须**恰好是上游成员表减已知缺口、加已登记的额外成员**。
+ * 能力族容器（{@code CapabilityProvider} / {@code ICapabilityProviderImpl}）的垫片面判据。
  *
  * <p>上游客体：{@code forge-1.20.1-47.4.28-universal.jar}，sha256
- * {@code 9a6e4341cb5fc92ac6efdea4a9bc7e83cdec75c0f996f9af376c58af7ea7bf97}，由
- * {@code javap -p} 取出成员。键用「成员名/形参个数」——同名的重载在这个粒度上合并成同一个键，
- * 那正是我们要的：判据管的是「这个名字和这个形状在不在」，不是具体形参类型（形参里的 MC 类型
- * 在我们这边是 intermediary 名，逐字比对必然不同源）。
+ * {@code 9a6e4341cb5fc92ac6efdea4a9bc7e83cdec75c0f996f9af376c58af7ea7bf97}，成员表与描述符取自
+ * {@code javap -p -s}。
  *
- * <p>两边都要判，理由同 {@code ForgeRegistriesSurfaceTest}：
- * <ul>
- *   <li><b>缺</b>：上游有、我们没有，且没进白名单 —— 模组链接到这个成员时 {@code NoSuchMethodError}。</li>
- *   <li><b>多</b>：我们声明了上游没有的成员，且没进额外名单 —— 垫片公开面与上游拉开，同一个能力出现两个入口。</li>
- * </ul>
+ * <p><b>键是「名字 + 描述符」，不是「名字 + 形参个数」。</b>后者会把上游 `areCapsCompatible` 的两个重载
+ * （一个收 {@code CapabilityProvider}、一个收 {@code CapabilityDispatcher}）塌成同一个键，缺口就看不见了——
+ * 那是判据上的洞，不是可接受的近似。
  *
- * <p><b>白名单（已知缺口）</b>——全是 {@code CapabilityDispatcher} 那条线：上游把「有哪些能力、谁提供、
- * 怎么合并」折进那个类，它属于能力登记与派发那条线，尚未落地。四个缺口各自的后果写在注释里；
- * 那条线落地后白名单必须清零。
- *
- * <p><b>额外名单</b>——我们比上游多出来的两个 protected 转发成员（{@code serializeInto}/{@code deserializeFrom}）
- * 与无参构造器。无参构造器是必需的：原版类的 {@code super(...)} 指向 {@code Object}，我们靠换
- * {@code super_class} 让它继承容器，没有补丁面去改那句调用，所以只能有无参形态。
+ * <p>描述符里唯一被抹平的是 **MC 类型**：上游写 {@code net.minecraft.core.Direction}，我们运行期是
+ * {@code net.minecraft.class_2350}，逐字比必然不同源。所以两侧都把 {@code net.minecraft.*}（不含
+ * {@code net.minecraftforge.*}）折成 {@code net.minecraft.<mc>}。代价是「只有 MC 类型不同的两个重载」
+ * 也会塌在一起——本族没有这种形态，且 Forge 侧的类型（{@code CapabilityProvider}/{@code CapabilityDispatcher}/
+ * {@code Supplier}/{@code ICapabilityProvider}）全部保留，正是我们要区分的那些。
  */
 class CapabilitySurfaceTest {
 
     private static final String UPSTREAM_JAR =
             "forge-1.20.1-47.4.28-universal.jar sha256=9a6e4341cb5fc92ac6efdea4a9bc7e83cdec75c0f996f9af376c58af7ea7bf97";
 
-    /** 上游 {@code CapabilityProvider} 的非 private 成员。 */
+    /** 上游 {@code CapabilityProvider} 的非 private 成员（名字 + 描述符）。 */
     private static final Set<String> UPSTREAM_PROVIDER = names(
-            "CapabilityProvider/1 CapabilityProvider/2 gatherCapabilities/0 gatherCapabilities/1"
-                    + " getProvider/0 getCapabilities/0 areCapsCompatible/1 serializeCaps/0"
-                    + " deserializeCaps/1 invalidateCaps/0 reviveCaps/0 getCapability/2");
+            "CapabilityProvider(java.lang.Class)V"
+            + " CapabilityProvider(java.lang.Class,boolean)V"
+            + " gatherCapabilities()V"
+            + " gatherCapabilities(net.minecraftforge.common.capabilities.ICapabilityProvider)V"
+            + " gatherCapabilities(java.util.function.Supplier)V"
+            + " getProvider()net.minecraftforge.common.capabilities.ICapabilityProviderImpl"
+            + " getCapabilities()net.minecraftforge.common.capabilities.CapabilityDispatcher"
+            + " areCapsCompatible(net.minecraftforge.common.capabilities.CapabilityProvider)boolean"
+            + " areCapsCompatible(net.minecraftforge.common.capabilities.CapabilityDispatcher)boolean"
+            + " serializeCaps()net.minecraft.<mc>"
+            + " deserializeCaps(net.minecraft.<mc>)void"
+            + " invalidateCaps()void"
+            + " reviveCaps()void"
+            + " getCapability(net.minecraftforge.common.capabilities.Capability,net.minecraft.<mc>)"
+            + "net.minecraftforge.common.util.LazyOptional");
 
-    /** 已知缺口：`CapabilityDispatcher` 那条线。四个名字各自对应一个上游成员。 */
+    /** 已知缺口：全部属于 `CapabilityDispatcher` 那条线。 */
     private static final Set<String> KNOWN_ABSENT_PROVIDER = names(
-            // (Class, boolean)：lazy 模式开关，依赖 CapabilityDispatcher 的延迟收集
-            "CapabilityProvider/2 "
-            // getProvider()：上游返回容器自身的 provider 视图，容器换 Dispatcher 之后才有意义
-            + "getProvider/0 "
+            // (Class, boolean)：lazy 收集开关，依赖 Dispatcher 的延迟路径
+            "CapabilityProvider(java.lang.Class,boolean)V"
+            // getProvider()：上游返回容器自身的 provider 视图，换 Dispatcher 之后才有意义
+            + " getProvider()net.minecraftforge.common.capabilities.ICapabilityProviderImpl"
             // getCapabilities()：直接给出 Dispatcher
-            + "getCapabilities/0");
+            + " getCapabilities()net.minecraftforge.common.capabilities.CapabilityDispatcher"
+            // areCapsCompatible(CapabilityDispatcher)：同一族的另一半
+            + " areCapsCompatible(net.minecraftforge.common.capabilities.CapabilityDispatcher)boolean");
 
-    /** 我们比上游多出来的成员（上游没有，但我们需要）。 */
+    /** 我们比上游多出来的成员。 */
     private static final Set<String> EXTRA_PROVIDER = names(
             // 无参构造器：原版类的 super() 指向 Object，换 super_class 之后必须有无参形态
-            "CapabilityProvider/0 "
+            "CapabilityProvider()V"
             // 两个 protected 转发成员：给实现了 ICapabilitySerializable 的提供者做转发
-            + "serializeInto/1 deserializeFrom/1");
+            + " serializeInto(net.minecraft.<mc>)net.minecraft.<mc> deserializeFrom(net.minecraft.<mc>)void");
 
+    /** 上游 {@code ICapabilityProviderImpl} 的成员。 */
     private static final Set<String> UPSTREAM_IMPL = names(
-            "areCapsCompatible/1 invalidateCaps/0 reviveCaps/0");
+            "areCapsCompatible(net.minecraftforge.common.capabilities.CapabilityProvider)boolean"
+            + " areCapsCompatible(net.minecraftforge.common.capabilities.CapabilityDispatcher)boolean"
+            + " invalidateCaps()void"
+            + " reviveCaps()void");
+
+    private static final Set<String> KNOWN_ABSENT_IMPL = names(
+            "areCapsCompatible(net.minecraftforge.common.capabilities.CapabilityDispatcher)boolean");
 
     @Test
     void providerSurfaceIsUpstreamMinusWhitelistPlusExtras() {
         assertEquals(union(UPSTREAM_PROVIDER, EXTRA_PROVIDER),
-                union(surface(CapabilityProvider.class, Set.of("attached")), KNOWN_ABSENT_PROVIDER),
+                union(surface(CapabilityProvider.class), KNOWN_ABSENT_PROVIDER),
                 "CapabilityProvider 的成员表与上游不一致。依据：" + UPSTREAM_JAR);
     }
 
-    /**
-     * 上游 {@code ICapabilityProviderImpl} 有**两个** {@code areCapsCompatible/1}
-     * （分别收 {@code CapabilityProvider} 与 {@code CapabilityDispatcher}），我们只有一个。
-     * 在「名字/形参个数」这个粒度上两者是同一个键，**判据看不见这个缺口**——所以它不进白名单
-     * （进了就成了「白名单点名一个我们其实有的成员」），而是把差异写在 {@code ICapabilityProviderImpl}
-     * 的 javadoc 里，与 {@code CapabilityProvider} 白名单里的 {@code CapabilityDispatcher} 同族，
-     * 等那条线落地时两处合成一份判据。
-     */
     @Test
     void implSurfaceIsUpstreamMinusWhitelist() {
-        assertEquals(UPSTREAM_IMPL, surface(ICapabilityProviderImpl.class, Set.of()),
+        assertEquals(UPSTREAM_IMPL, union(surface(ICapabilityProviderImpl.class), KNOWN_ABSENT_IMPL),
                 "ICapabilityProviderImpl 的成员表与上游不一致。依据：" + UPSTREAM_JAR);
     }
 
     @Test
     void whitelistsOnlyNameUpstreamMembers() {
-        Set<String> stray = new TreeSet<>(KNOWN_ABSENT_PROVIDER);
-        stray.removeAll(UPSTREAM_PROVIDER);
-        assertEquals(Set.of(), stray, "白名单里出现了上游根本没有的成员：" + stray);
+        assertEquals(Set.of(), difference(KNOWN_ABSENT_PROVIDER, UPSTREAM_PROVIDER),
+                "CapabilityProvider 白名单里出现了上游根本没有的成员");
+        assertEquals(Set.of(), difference(KNOWN_ABSENT_IMPL, UPSTREAM_IMPL),
+                "ICapabilityProviderImpl 白名单里出现了上游根本没有的成员");
     }
 
-    /** 非 private 的成员：构造器 + 方法，键为「名字/形参个数」，跳过合成成员（lambda 体）。 */
-    private static Set<String> surface(Class<?> type, Set<String> ignored) {
+    @Test
+    void extrasAreNotUpstreamMembers() {
+        assertEquals(Set.of(), intersection(EXTRA_PROVIDER, UPSTREAM_PROVIDER),
+                "额外名单里出现了上游本来就有的成员——那应当进公开面，不是额外名单");
+    }
+
+    /** 非 private 成员的「名字 + 描述符」键；跳过合成成员（lambda 体）与私有助手。 */
+    private static Set<String> surface(Class<?> type) {
         Set<String> keys = new TreeSet<>();
         for (Constructor<?> ctor : type.getDeclaredConstructors()) {
             if (!Modifier.isPrivate(ctor.getModifiers()) && !ctor.isSynthetic()) {
-                keys.add(simpleName(type) + "/" + ctor.getParameterCount());
+                keys.add(simpleName(type) + parameters(ctor.getParameterTypes()) + "V");
             }
         }
         for (Method method : type.getDeclaredMethods()) {
-            if (!Modifier.isPrivate(method.getModifiers()) && !method.isSynthetic()
-                    && !method.isBridge() && !ignored.contains(method.getName())) {
-                keys.add(method.getName() + "/" + method.getParameterCount());
+            if (!Modifier.isPrivate(method.getModifiers()) && !method.isSynthetic() && !method.isBridge()) {
+                keys.add(method.getName() + parameters(method.getParameterTypes())
+                        + erased(method.getReturnType()));
             }
         }
         return keys;
+    }
+
+    private static String parameters(Class<?>[] types) {
+        StringBuilder text = new StringBuilder("(");
+        for (int i = 0; i < types.length; i++) {
+            if (i > 0) {
+                text.append(',');
+            }
+            text.append(erased(types[i]));
+        }
+        return text.append(')').toString();
+    }
+
+    /** MC 类型两侧不同源（mojmap 对 intermediary），统一折成占位符；Forge 侧的类型原样保留。 */
+    private static String erased(Class<?> type) {
+        String name = type.getName();
+        if (!name.startsWith("net.minecraftforge.") && name.startsWith("net.minecraft.")) {
+            return "net.minecraft.<mc>";
+        }
+        return name;
     }
 
     private static String simpleName(Class<?> type) {
@@ -116,6 +149,18 @@ class CapabilitySurfaceTest {
     private static Set<String> union(Set<String> left, Set<String> right) {
         Set<String> both = new TreeSet<>(left);
         both.addAll(right);
+        return both;
+    }
+
+    private static Set<String> difference(Set<String> left, Set<String> right) {
+        Set<String> only = new TreeSet<>(left);
+        only.removeAll(right);
+        return only;
+    }
+
+    private static Set<String> intersection(Set<String> left, Set<String> right) {
+        Set<String> both = new TreeSet<>(left);
+        both.retainAll(right);
         return both;
     }
 

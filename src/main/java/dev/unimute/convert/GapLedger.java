@@ -188,7 +188,9 @@ public final class GapLedger {
             return CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code();
         }
         if (declaration.equals("mixin-class-without-target")) {
-            return CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code();
+            // 我们读到了那个 mixin 类（字节在制品里），缺的是模组自己没写 @Mixin(targets=…)：
+            // 这是模组写坏的声明（CLS-032），不是「我们没在视野里看到那个类」。
+            return CapabilityGapCodes.Code.MIXIN_TARGETS_UNDECLARED.code();
         }
         if (declaration.equals("accessWidener")) {
             return CapabilityGapCodes.Code.ACCESS_WIDENER_UNSUPPORTED.code();

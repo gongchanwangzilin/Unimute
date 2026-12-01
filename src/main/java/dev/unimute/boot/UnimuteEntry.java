@@ -169,7 +169,10 @@ public final class UnimuteEntry {
             try {
                 Thread.sleep(EXIT_GRACE_MILLIS);
             } catch (InterruptedException interrupted) {
-                return;
+                // 恢复中断位，然后**照常往下走 halt**。这条线程的职责是「到点必退」：被中断就 return，
+                // 等于把「退出码已定却挂在关闭钩子上」重新变回无上限——那正是它存在的原因。
+                // 也不给任何默认值：这里没有「默认继续」这种结局，只有「退」这一种。
+                Thread.currentThread().interrupt();
             }
             Runtime.getRuntime().halt(code);
         }, "unimute-exit-guard");

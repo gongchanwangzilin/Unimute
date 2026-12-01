@@ -206,12 +206,26 @@ public final class ArtifactScan {
             }
         }
 
+        /** 方法描述符：形参与返回值里的类型都是引用面的一部分。 */
         private void refDescriptor(String descriptor) {
             if (descriptor != null) {
                 for (Type type : Type.getArgumentTypes(descriptor)) {
                     refType(type);
                 }
                 refType(Type.getReturnType(descriptor));
+            }
+        }
+
+        /**
+         * 字段描述符：是**类型**描述符，不是方法描述符。
+         *
+         * <p>两者不能混着喂给 {@code Type.getArgumentTypes}——它按方法形态解析，遇到 {@code I}
+         * 这种字段描述符会读越界。这正是本类第一版在 {@code @Shadow} 字段上抛
+         * {@code StringIndexOutOfBoundsException} 的原因。
+         */
+        private void refFieldDescriptor(String descriptor) {
+            if (descriptor != null) {
+                refType(Type.getType(descriptor));
             }
         }
 
@@ -251,7 +265,7 @@ public final class ArtifactScan {
 
         @Override
         public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
-            refDescriptor(descriptor);
+            refFieldDescriptor(descriptor);
             return new FieldVisitor(Opcodes.ASM9) {
                 @Override
                 public AnnotationVisitor visitAnnotation(String desc, boolean visible) {
@@ -289,7 +303,7 @@ public final class ArtifactScan {
                 @Override
                 public void visitFieldInsn(int opcode, String fieldOwner, String fieldName, String fieldDescriptor) {
                     ref(KIND_FIELD, fieldOwner, fieldName, fieldDescriptor);
-                    refDescriptor(fieldDescriptor);
+                    refFieldDescriptor(fieldDescriptor);
                 }
 
                 @Override
@@ -320,7 +334,7 @@ public final class ArtifactScan {
 
                 @Override
                 public void visitMultiANewArrayInsn(String descriptor, int dimensions) {
-                    refDescriptor(descriptor);
+                    refFieldDescriptor(descriptor);
                 }
 
                 @Override

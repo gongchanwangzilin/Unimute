@@ -1772,5 +1772,15 @@
     "parentCommit" : "345e195073348634cd18ad709c03b8207efc115c",
     "changed" : [ "records/round19/removal-1907.json", "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java", "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java" ],
     "reason" : "CLS-016 的冻结清单随同批测试调整重算：LaunchChoiceScreenTest 随产品侧 LaunchChoiceScreen 一并删除（有 records/round19/removal-1907.json 声明原始 sha256），LaunchArbitrationTest 的两处构造改指 LaunchChoiceModel，断言不变；新增 1 项（records/round19/removal-1907.json）、变更 1 项（src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java）、移除 1 项（src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java）。"
+  }, {
+    "seq" : 177,
+    "version" : "1.2.203",
+    "manifestSha256" : "9ef34c4507faf399a4b6fec2889cac587f838311cfde92b5bd9eba5bda33295b",
+    "anchorSha256" : "30f4f6aba1552bda1979b7ad8a4cb6e17734493cad598b1b2a20e13f3d971933",
+    "previousEntrySha256" : "3245c0e7daa908e934e7a073f4ca9d4f31043379482cd448d452a48f5ce10278",
+    "commit" : "d492595fd69eec6ebbc2fa39ddc9df44cf0e383a",
+    "parentCommit" : "8a78fdf4c5f1d52ca30d1793878fcc59a3129d9a",
+    "changed" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java" ],
+    "reason" : "CLS-030 涉及的登记与产出对应关系判据改造：HostCodesTest 不再钉死码表大小，改为每个码要么在 src/main/java 有一处 HostCodes.<名> 引用、要么列入声明的待接清单（每条形如「归哪层、何时消」），清单只许变小；新增 0 项、变更 1 项（src/test/java/dev/unimute/failure/HostCodesTest.java）、移除 0 项。"
   } ]
 }

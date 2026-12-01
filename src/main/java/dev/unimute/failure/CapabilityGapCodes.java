@@ -70,6 +70,27 @@ public final class CapabilityGapCodes {
          */
         MIXIN_TARGET_MEMBER_AMBIGUOUS,
         /**
+         * 目标身份换了名字、描述符没变：**唯一硬动作是跳过那一处挂载并点名**，不硬拒整件制品。
+         *
+         * <p>归环境（版本跨度）：这是上游改了名字，不是模组写错，也不是我们看不懂。
+         * 跳过挂载是「这一处不生效」，整件制品照常加载——把整件拒掉会让玩家以为模组装坏了。
+         */
+        MIXIN_TARGET_ID_CHANGED,
+        /**
+         * {@code @Overwrite} 压在上游已经变过的体上：不让它生效并打印。
+         *
+         * <p>归环境（版本跨度）：上游那段的语义已经变了，用旧的覆写体盖上去会静默改掉新版行为，
+         * 比不生效更糟——玩家看到的是「新版功能莫名其妙坏了」。
+         */
+        OVERWRITE_ON_CHANGED_BODY,
+        /** 挂载成员只在新版本里整个不存在（不是判据错、不是没取到）。 */
+        TARGET_MEMBER_ABSENT_SINCE_UPGRADE,
+        /**
+         * 同名多条、不猜：**我方债**——上游有同名多条是常态，我们没做到「按语义选一条」，
+         * 所以跳过并记账，不按第一条硬塞。
+         */
+        MIXIN_TARGET_AMBIGUOUS_SAME_NAME,
+        /**
          * 目标成员存在，但对外不可访问：既不是 public / protected，也没有被 access widener 放宽。
          *
          * <p>判定是三态，理由文本里必须写清是哪一态，因为「不可访问」这个结论只对第三态成立：

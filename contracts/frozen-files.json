@@ -1,12 +1,12 @@
 {
-  "frozenVersion" : "1.2.202",
+  "frozenVersion" : "1.2.203",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-016 的冻结清单随同批测试调整重算：LaunchChoiceScreenTest 随产品侧 LaunchChoiceScreen 一并删除（有 records/round19/removal-1907.json 声明原始 sha256），LaunchArbitrationTest 的两处构造改指 LaunchChoiceModel，断言不变；新增 1 项（records/round19/removal-1907.json）、变更 1 项（src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java）、移除 1 项（src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java）。",
-    "added" : [ "records/round19/removal-1907.json" ],
-    "changed" : [ "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java（bcd0b2a9329216bdca63f145ddd7c3f336f88d1cedb7d27973aa21ed5fa51a40 → c5cd5844399b678ee711d68ecab986a354496e87052232106b2188901bfeba9b）" ],
-    "removed" : [ "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java" ]
+    "reason" : "CLS-030 涉及的登记与产出对应关系判据改造：HostCodesTest 不再钉死码表大小，改为每个码要么在 src/main/java 有一处 HostCodes.<名> 引用、要么列入声明的待接清单（每条形如「归哪层、何时消」），清单只许变小；新增 0 项、变更 1 项（src/test/java/dev/unimute/failure/HostCodesTest.java）、移除 0 项。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java（761527efd94e9393ffde292b4246c066c6870b3f7dd50f6ef54c33aece5df569 → 484b6bc0be8de9b9ecd5102b87f12245e501426da72beb6540da6f0c6c76bc11）" ],
+    "removed" : [ ]
   },
   "changes" : [ {
     "reason" : "CLS-016 归档：新增 9 项、变更 9 项、移除 0 项——新增 records/round6/monitoring-6001.json（第六轮监测记录）与 5 个静态检查样本、3 个测试类（LoaderMainTest / CommandCatalogTest 等），变更 ContractIntegrityTest.java（重算链校验、理由-vs-diff、方法级删除检测）、SealedFailureBranchTest.java、NeoForgeConverterTest.java、EntrypointArgumentPreflightTest.java、RealArtifactTest.java、StaticCheckRulesTest.java、ProductionPathCodesTest.java 与对应样本，全部是本轮门禁硬化与静态规则修复的实测。",
@@ -923,6 +923,11 @@
     "added" : [ "records/round19/removal-1907.json" ],
     "changed" : [ "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java（bcd0b2a9329216bdca63f145ddd7c3f336f88d1cedb7d27973aa21ed5fa51a40 → c5cd5844399b678ee711d68ecab986a354496e87052232106b2188901bfeba9b）" ],
     "removed" : [ "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java" ]
+  }, {
+    "reason" : "CLS-030 涉及的登记与产出对应关系判据改造：HostCodesTest 不再钉死码表大小，改为每个码要么在 src/main/java 有一处 HostCodes.<名> 引用、要么列入声明的待接清单（每条形如「归哪层、何时消」），清单只许变小；新增 0 项、变更 1 项（src/test/java/dev/unimute/failure/HostCodesTest.java）、移除 0 项。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java（761527efd94e9393ffde292b4246c066c6870b3f7dd50f6ef54c33aece5df569 → 484b6bc0be8de9b9ecd5102b87f12245e501426da72beb6540da6f0c6c76bc11）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1810,7 +1815,7 @@
     "sha256" : "2d75b4b3b97f6c027674a3561acc39fbbd3b9fe7addb3cee10e605c116588ec6"
   }, {
     "path" : "src/test/java/dev/unimute/failure/HostCodesTest.java",
-    "sha256" : "761527efd94e9393ffde292b4246c066c6870b3f7dd50f6ef54c33aece5df569"
+    "sha256" : "484b6bc0be8de9b9ecd5102b87f12245e501426da72beb6540da6f0c6c76bc11"
   }, {
     "path" : "src/test/java/dev/unimute/failure/LoadReportIdentityTest.java",
     "sha256" : "f8874aa72a9e549d169c0f70d53c3e9adea08d970dc87a0a4cc4282a12e919a4"

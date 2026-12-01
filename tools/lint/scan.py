@@ -257,72 +257,7 @@ class JavaFile:
             for child in self._children(node):
                 self.parent_of[id(child)] = node
         self.structure = self._structure_counts()
-        self.types = self._type_spans()
         self._verify_coverage()
-
-    def _type_spans(self) -> List[Tuple[int, int, str, "Node"]]:
-        """(start, end, name, node) of every type this file declares, outermost first.
-
-        A qualified write counts as evidence for a bare name only when the qualifier names the type
-        whose field that bare name reads, so the trace needs both the span (is the use inside it?)
-        and the members (does it declare a field of that name?).
-        """
-        spans: List[Tuple[int, int, str, Node]] = []
-        for node in self.walk():
-            if node.kind != "class":
-                continue
-            name = ""
-            for index in range(node.start, min(node.end, len(self.tokens) - 1)):
-                token = self.tokens[index]
-                if token.kind != "id" or token.text not in ("class", "interface", "enum", "record"):
-                    continue
-                if self.text_at(index - 1) == ".":
-                    continue  # `Foo.class` in an annotation argument is not a declaration
-                following = self.tokens[index + 1] if index + 1 < len(self.tokens) else None
-                if following is not None and following.kind == "id":
-                    name = following.text
-                break
-            if name:
-                spans.append((node.start, node.end, name, node))
-        return spans
-
-    def enclosing_types(self, index: int) -> List[Tuple[int, int, str, "Node"]]:
-        """Type declarations containing this token, outermost first."""
-        return [span for span in self.types if span[0] <= index <= span[1]]
-
-    def declares_field(self, type_node: Node, name: str) -> bool:
-        """Does this type declare a field called `name` in its own body?"""
-        for child in type_node.children:
-            if child.kind != "raw":
-                continue
-            for index in range(child.start, min(child.end, len(self.tokens) - 1)):
-                token = self.tokens[index]
-                if token.kind != "id" or token.text != name:
-                    continue
-                # `Type name = …;`, `Type name;`, `Type name, other;` — a declaration, not a use.
-                if self.tokens[index - 1].kind != "id":
-                    continue
-                if self.text_at(index + 1) in ("=", ";", ","):
-                    return True
-        return False
-
-    def reaches_field(self, use: int, qualifier: str, name: str) -> bool:
-        """Does a write through `qualifier` reach the field a bare `name` at `use` reads?
-
-        Java resolves a bare name to the innermost enclosing type that declares it, so the qualifier
-        must name that type: in `class A { static String m; class B { static String m; … m … } }`
-        a bare `m` inside `B` is `B.m`, and an `A.m = …` write is not evidence for it. When no
-        enclosing type declares the name at all — a local, a parameter, an inherited field — the
-        storage is not knowable from tokens, and any enclosing type name is accepted: the trace then
-        refuses to accuse rather than guess.
-        """
-        enclosing = self.enclosing_types(use)[::-1]  # innermost first
-        if qualifier == "this":
-            return bool(enclosing)
-        declaring = [span[2] for span in enclosing if self.declares_field(span[3], name)]
-        if declaring:
-            return qualifier == declaring[0]
-        return qualifier in {span[2] for span in enclosing}
 
     # -- structure ---------------------------------------------------------------------
 
@@ -1580,16 +1515,16 @@ def _local_holds_decision(
     write, and `mode == "ERROR"` upstream must not turn `println(mode)` into a decision line. This
     is a one-level syntactic trace — it does not follow branches, so an assignment in a branch is
     accepted on the same footing as one before the branch, which is the boundary of the rule.
-    A qualification by `this`, or by the type whose field the bare name reads, names storage that
-    read reaches, so it counts: `A.field = …` inside class `A`, or inside a type nested in `A` when
-    nothing nearer declares `field`. Any other qualifier names a different object — a write through
-    class `A` is not evidence for a bare `field` read inside a sibling class `B`, nor for an inner
-    class `B` that declares its own `field` — and is skipped.
+    A write qualified by `this` counts: `this.message` is the field the bare name reads. A write
+    through any other receiver does not, and this is deliberate. A token-level trace cannot prove
+    which storage a bare name reads once nesting, shadowing and record components are in play —
+    three rounds of trying each answered one shape and broke another, one of them by crediting an
+    outer write to a field the inner type owns, which hides a real defect. So the rule declines:
+    when the only write is `A.field = …`, the site stays counted, and the fix at the site is one
+    line — print the decision literal where the exit is, or carry it in a local.
 
-    Declared scope, so the next reader does not have to infer it from what is missing: this trace
-    handles one level of storage identity and one path. Local shadowing is not modelled, and a write
-    through a supertype, an inherited field or a nested type's own name is not resolved. Those
-    shapes are out of reach of a token-level trace, and a hint that guesses on them is noise.
+    Declared scope: one level of storage identity (`this` or a bare name), one path. That is the
+    whole of it, so a reader can tell what a site would have to look like to be missed.
     """
     tokens = java.tokens
     last = None
@@ -1599,7 +1534,7 @@ def _local_holds_decision(
         if java.text_at(index + 1) != "=" or java.text_at(index + 2) == "=":
             continue
         if java.text_at(index - 1) == ".":
-            if not java.reaches_field(stop, java.text_at(index - 2), name):
+            if java.text_at(index - 2) != "this":
                 continue
         last = index
     if last is None:
@@ -2327,21 +2262,6 @@ class A {
     ),
     (
         "NO-DECISION-EXIT",
-        "legit: decision field assigned through the enclosing class",
-        """
-class A {
-    static String message;
-    public static void main(String[] args) {
-        A.message = "REFUSED/USAGE: missing argument";
-        System.err.println(message);
-        System.exit(2);
-    }
-}
-""",
-        False,
-    ),
-    (
-        "NO-DECISION-EXIT",
         "positive: a write through another object is not evidence",
         """
 class A {
@@ -2357,40 +2277,7 @@ class A {
     ),
     (
         "NO-DECISION-EXIT",
-        "legit: annotated class whose annotation names a class literal",
-        """
-@Deprecated(since = "1")
-class A {
-    static String message;
-    public static void main(String[] args) {
-        A.message = "REFUSED/USAGE: missing argument";
-        System.err.println(message);
-        System.exit(2);
-    }
-}
-""",
-        False,
-    ),
-    (
-        "NO-DECISION-EXIT",
-        "legit: nested type writes the field of its enclosing type",
-        """
-class A {
-    static String message;
-    static class B {
-        void run() {
-            A.message = "REFUSED/USAGE: missing argument";
-            System.err.println(message);
-            System.exit(2);
-        }
-    }
-}
-""",
-        False,
-    ),
-    (
-        "NO-DECISION-EXIT",
-        "positive: nested type shadows the outer field it does not read",
+        "positive: a class-qualified write is not evidence (deliberate narrowing)",
         """
 class A {
     static String message;

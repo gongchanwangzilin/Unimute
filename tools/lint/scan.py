@@ -211,6 +211,8 @@ CONTROL_KEYWORDS = {
     "assert",
 }
 CLASS_KEYWORDS = {"class", "interface", "enum", "record"}
+
+
 @dataclass
 class Node:
     kind: str  # block|if|for|while|do|try|catch|switch|return|throw|continue|break|raw|method|class|case
@@ -234,6 +236,9 @@ class JavaFile:
         self.tokens: List[Token] = tokenize(source, path)
         self.match: dict[int, int] = {}
         self._build_matches()
+        # Keyword tokens that belong to a construct already parsed under another kind: the
+        # `while` of a `do ... while (...)` is part of the `do` node, not a second loop.
+        self.consumed_keywords: set = set()
         self.statements: List[Node] = self._parse(0, len(self.tokens))
         self.methods_by_name: dict[str, List[Node]] = {}
         for node in self.walk():
@@ -254,7 +259,7 @@ class JavaFile:
         """How many control structures this file actually contains, counted two ways."""
         keywords: dict = {kind: 0 for kind in self.STRUCTURES}
         for token in self.tokens:
-            if token.kind == "id" and token.text in keywords:
+            if token.kind == "id" and token.text in keywords and token.index not in self.consumed_keywords:
                 keywords[token.text] += 1
         parsed: dict = {kind: 0 for kind in self.STRUCTURES}
         for node in self.walk():
@@ -477,6 +482,7 @@ class JavaFile:
             body, cursor = self._statement(index + 1, hi)
             if cursor >= hi or self.tokens[cursor].text != "while":
                 raise ScanError(f"{self.path}:{token.line}: 'do' without 'while'")
+            self.consumed_keywords.add(cursor)
             header_open = cursor + 1
             header_close = self.match[header_open]
             end = self._semicolon_after(header_close, hi)
@@ -811,8 +817,10 @@ LOG_NAMES = {
     "severe",
     "warning",
 }
+# Typed absence (`Optional.empty()`) is the *correct* way to hand back "we could not determine
+# it", so it is deliberately absent from this table: a guard or catch that returns an empty
+# Optional carries the absence out, which is the fix this scanner asks for, not the defect.
 EMPTY_COLLECTION_CALLS = {
-    "Optional.empty",
     "Collections.emptyList",
     "Collections.emptySet",
     "Collections.emptyMap",
@@ -820,7 +828,6 @@ EMPTY_COLLECTION_CALLS = {
     "Set.of",
     "Map.of",
     "Stream.empty",
-    "Optional.ofNullable",
 }
 
 
@@ -885,8 +892,12 @@ def empty_return_is_default(expression: List[Token]) -> bool:
     if len(texts) == 1 and expression[0].kind == "str":
         return expression[0].text == ""
     joined = "".join(texts)
-    if joined in EMPTY_COLLECTION_CALLS:
-        return True
+    if joined.endswith("()"):
+        callee = joined[:-2]
+        if callee in EMPTY_COLLECTION_CALLS or any(
+            callee.endswith("." + entry) for entry in EMPTY_COLLECTION_CALLS
+        ):
+            return True
     if ".orElse(" in joined or ".orElseGet(" in joined or ".getOrDefault(" in joined:
         return True
     return False
@@ -1312,12 +1323,24 @@ def _parameter_names(java: JavaFile, method: Node) -> set:
 def _decision_before(
     java: JavaFile, start: int, stop: int, pattern: re.Pattern, depth: int, seen: Tuple[str, ...]
 ) -> bool:
-    for index in range(start, stop):
-        token = java.tokens[index]
-        if token.kind == "str" and pattern.search(token.text):
-            return True
+    """Is a decision line or a code actually *printed* on this path before the exit?
+
+    A code-shaped string literal alone does not count: `String m = "REFUSED/USAGE"; exit(2);`
+    prints nothing, and that is precisely the shape this rule exists to catch. Only a literal
+    that reaches an output call (print/println/printf/format/log family) counts, together with a
+    refusal-sink call, a refusal throw, or a call to a same-file helper that does one of those.
+    """
     span = (start, stop - 1)
+    emitting = {
+        "print", "println", "printf", "log", "info", "warn", "warning",
+        "error", "debug", "trace", "fine", "finer", "finest", "severe",
+    }
     for call in java.calls(span):
+        if call.name in emitting:
+            for index in range(call.args[0], call.args[1] + 1):
+                token = java.tokens[index]
+                if token.kind == "str" and pattern.search(token.text):
+                    return True
         if is_sink_call(call) or call.receiver in REFUSAL_RECEIVERS or "Refus" in call.receiver:
             return True
     if java.has_word(span, "throw"):
@@ -1367,19 +1390,22 @@ def check_null_guard_default(java: JavaFile) -> Iterator[Finding]:
     for node in java.walk():
         if node.kind != "if" or node.cond is None:
             continue
-        condition = java.text(node.cond)
+        display = java.text(node.cond)
+        # Conditions are matched on the glued token text: text() inserts a space before every
+        # identifier ("Objects. isNull( x)"), which would defeat every `Objects.isNull(` test.
+        condition = java.flat(node.cond)
         missing_when_true = None
-        if re.search(r"(==|!=)\s*null\b|Objects\.(isNull|nonNull)\s*\(", condition):
-            if "== null" in condition or "Objects.isNull(" in condition:
+        if re.search(r"(==|!=)\s*null(?!\w)|Objects\.(isNull|nonNull)\(", condition):
+            if re.search(r"==\s*null(?!\w)", condition) or "Objects.isNull(" in condition:
                 missing_when_true = True
-            elif "!= null" in condition or "Objects.nonNull(" in condition:
+            elif re.search(r"!=\s*null(?!\w)", condition) or "Objects.nonNull(" in condition:
                 missing_when_true = False
         elif any(
-            re.search(rf"\b{re.escape(name)}\s*\.\s*(isEmpty|isPresent)\s*\(", condition)
+            re.search(rf"\b{re.escape(name)}\.(isEmpty|isPresent)\(", condition)
             for name in optional_names
         ):
-            negated = bool(re.search(r"!\s*\w+\s*\.\s*(isEmpty|isPresent)", condition))
-            if ".isEmpty" in condition:
+            negated = bool(re.search(r"!\s*\w+\.(isEmpty|isPresent)\(", condition))
+            if re.search(r"\.isEmpty\(", condition):
                 missing_when_true = not negated
             else:
                 missing_when_true = negated
@@ -1397,7 +1423,7 @@ def check_null_guard_default(java: JavaFile) -> Iterator[Finding]:
             java,
             node,
             "NULL-GUARD-DEFAULT",
-            f"guard '{condition}' takes a silent '{shape}' instead of carrying the absence out: "
+            f"guard '{display}' takes a silent '{shape}' instead of carrying the absence out: "
             f"the caller cannot tell 'missing' from an empty answer",
         )
 
@@ -1454,8 +1480,12 @@ def check_dead_predicate(java: JavaFile) -> Iterator[Finding]:
 
     1. ``x != null`` (or ``x == null``) where ``x`` was assigned a ``new …`` within the two
        preceding statements of the same block — the check is constant;
-    2. ``map.containsKey(k)`` where ``k`` was just taken out of the same ``map``
-       (``get``/``put``/``getOrDefault``) within the two preceding statements.
+    2. ``map.containsKey(k)`` immediately after ``map.put(k, …)`` in the same block — the key was
+       just inserted, so the membership test is constant.
+
+    A ``get`` is deliberately **not** evidence of membership: ``get`` does not insert, so
+    ``value = map.get(k); if (map.containsKey(k))`` is a legitimate "absent versus null value"
+    check and stays quiet (an earlier revision of this rule flagged it, which was wrong).
 
     Anything needing data flow across methods or branches is out of scope on purpose: a hint
     that guesses is noise, and noise is how a gate gets switched off.
@@ -1480,7 +1510,8 @@ def check_dead_predicate(java: JavaFile) -> Iterator[Finding]:
                         f"'{name} {('==' if '==' in condition else '!=')} null' never varies",
                     )
             for map_name, key_name in re.findall(
-                r"\b([A-Za-z_$][\w$]*)\.(?:get|put|getOrDefault)\(\s*([A-Za-z_$][\w$]*)", recent_text
+                r"\b([A-Za-z_$][\w$]*)\.(?:put|putIfAbsent|computeIfAbsent|merge)\(\s*([A-Za-z_$][\w$]*)",
+                recent_text,
             ):
                 if re.search(
                     rf"\b{re.escape(map_name)}\s*\.\s*containsKey\s*\(\s*{re.escape(key_name)}\s*\)",
@@ -1490,7 +1521,7 @@ def check_dead_predicate(java: JavaFile) -> Iterator[Finding]:
                         java,
                         statement,
                         "DEAD-PREDICATE-HINT",
-                        f"'{key_name}' was just taken from '{map_name}', so "
+                        f"'{key_name}' was just inserted into '{map_name}', so "
                         f"'{map_name}.containsKey({key_name})' is constant here",
                     )
 
@@ -1685,6 +1716,26 @@ class A {
         True,
     ),
     (
+        "SWALLOWED-CATCH",
+        "legit: do-while parses (coverage check must accept the trailing while)",
+        """
+class A {
+    void run(java.util.List<String> names) {
+        java.util.Iterator<String> iterator = names.iterator();
+        do {
+            try {
+                work(iterator.next());
+            } catch (java.lang.IllegalStateException e) {
+                throw new IllegalStateException(e);
+            }
+        } while (iterator.hasNext());
+    }
+    void work(String name) {}
+}
+""",
+        False,
+    ),
+    (
         "SILENT-SKIP",
         "positive: log-only skip",
         """
@@ -1774,6 +1825,20 @@ class A {
     ),
     (
         "NO-DECISION-EXIT",
+        "positive: decision text built but never printed",
+        """
+class A {
+    public static void main(String[] args) {
+        String message = "REFUSED/USAGE";
+        System.err.println(message);
+        System.exit(2);
+    }
+}
+""",
+        True,
+    ),
+    (
+        "NO-DECISION-EXIT",
         "legit: decision line before exit",
         """
 class A {
@@ -1802,6 +1867,53 @@ class A {
     ),
     (
         "NULL-GUARD-DEFAULT",
+        "positive: Objects.isNull",
+        """
+class A {
+    String key(String owner) {
+        if (java.util.Objects.isNull(owner)) {
+            return null;
+        }
+        return owner.trim();
+    }
+}
+""",
+        True,
+    ),
+    (
+        "NULL-GUARD-DEFAULT",
+        "positive: Optional guard",
+        """
+class A {
+    String key(java.util.Optional<String> found) {
+        if (found.isEmpty()) {
+            return null;
+        }
+        return found.get();
+    }
+}
+""",
+        True,
+    ),
+    (
+        "DEFAULT-AFTER-CATCH",
+        "positive: empty collection factory",
+        """
+class A {
+    java.util.List<String> names() {
+        try {
+            return look();
+        } catch (RuntimeException e) {
+            return java.util.List.of();
+        }
+    }
+    java.util.List<String> look() { return java.util.List.of("x"); }
+}
+""",
+        True,
+    ),
+    (
+        "NULL-GUARD-DEFAULT",
         "legit: guard refuses",
         """
 class A {
@@ -1818,7 +1930,22 @@ class A {
     ),
     (
         "DEAD-PREDICATE-HINT",
-        "positive",
+        "positive: containsKey after put",
+        """
+class A {
+    void run(java.util.Map<String, String> map, String key) {
+        map.put(key, "value");
+        if (map.containsKey(key)) {
+            System.out.println("present");
+        }
+    }
+}
+""",
+        True,
+    ),
+    (
+        "DEAD-PREDICATE-HINT",
+        "legit: containsKey after get is an absent-vs-null check",
         """
 class A {
     void run(java.util.Map<String, String> map, String key) {
@@ -1829,7 +1956,7 @@ class A {
     }
 }
 """,
-        True,
+        False,
     ),
 ]
 

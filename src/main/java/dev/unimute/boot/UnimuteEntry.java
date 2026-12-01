@@ -188,10 +188,17 @@ public final class UnimuteEntry {
      *
      * <p>为什么不按中断退出：这条线程存在的前提是「退出码已定就必须退」，谁打断它都不改变那个事实；
      * 但「谁打断的」是一次可数的事件，只在心里恢复一下中断位，等于让「退出被谁提前了」在日志里不存在。
+     *
+     * <p>证据走**另一条守护线程**，不在这条线程上直接打印：兜底线存在的理由是「进程被挂住时也要退」，
+     * 而挂住的地方往往正是 stdout（管道没人读、管道满）。在这里同步 {@code println} 等于让证据去堵它
+     * 本来要救的那条路。写不出来就随 {@code halt} 一起消失——宁可少一条证据，不可少一次退出。
      */
     private static void refuseExitGuardInterrupted(int code, InterruptedException interrupted) {
-        System.out.println("UNIMUTE_EXIT_GUARD_INTERRUPTED code=" + BootCode.EXIT_GUARD_INTERRUPTED.text()
-                + " exit=" + code + " reason=" + interrupted);
+        String line = "UNIMUTE_EXIT_GUARD_INTERRUPTED code=" + BootCode.EXIT_GUARD_INTERRUPTED.text()
+                + " exit=" + code + " reason=" + interrupted;
+        Thread evidence = new Thread(() -> System.out.println(line), "unimute-exit-guard-evidence");
+        evidence.setDaemon(true);
+        evidence.start();
     }
 
     /**

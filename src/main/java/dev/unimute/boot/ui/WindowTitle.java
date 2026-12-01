@@ -327,8 +327,15 @@ public final class WindowTitle {
      * 这种形态在日志里至少有一条可数的记录。
      */
     private static int scheduleOnMainThread(Object client, long windowHandle, String brand, PrintStream out) {
-        boolean[] applied = {false};
-        Runnable setTitle = () -> applied[0] = setTitle(windowHandle, brand, out);
+        java.util.concurrent.atomic.AtomicBoolean applied = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        Runnable setTitle = () -> {
+            try {
+                applied.set(setTitle(windowHandle, brand, out));
+            } finally {
+                done.countDown();
+            }
+        };
         Optional<Method> execute = findMethod(client.getClass(), "execute", Runnable.class);
         if (execute.isEmpty()) {
             reportDefect(out, CapabilityGapCodes.Code.UI_BRAND_TITLE_THREAD_UNPROVEN.code(),
@@ -336,9 +343,33 @@ public final class WindowTitle {
                     "拿不到 Minecraft#execute 这条主线程队列，只能在当前线程直调 GLFW——"
                             + "GLFW 的窗口 API 只在主线程安全，这条在别的平台上可能不成立");
             setTitle.run();
-            return applied[0] ? 1 : 0;
+            return applied.get() ? 1 : 0;
         }
-        return invokeOnQueue(execute.get(), client, setTitle, out, windowHandle) && applied[0] ? 1 : 0;
+        if (!invokeOnQueue(execute.get(), client, setTitle, out, windowHandle)) {
+            return 0;
+        }
+        // 队列是**异步**的：排上去就返回，任务要等游戏线程空下来才跑。不等这一下就读结果，会把
+        // 「已排队」读成「没设上」——日志里于是出现「UNIMUTE_TITLE result=absent」，而标题其实
+        // 几毫秒后就改好了。同一份日志里两句话互相否认，正是这个文件上半段要消灭的形态。
+        awaitQueued(done);
+        return applied.get() ? 1 : 0;
+    }
+
+    /** 排上游戏线程之后等它跑完的上限；等不到就按「还没设上」返回，不把它算成成功。 */
+    private static final long QUEUED_TITLE_WAIT_MILLIS = 250L;
+
+    /**
+     * 等排进游戏线程的那次改名跑完，最多等 {@link #QUEUED_TITLE_WAIT_MILLIS}。
+     *
+     * <p>用 {@code parkNanos} 轮询而不是 {@code await}：后者要 catch {@code InterruptedException}，
+     * 而这个 catch 只有「返回默认值」一种写法，正是静态检查拦的那种静默降级。
+     */
+    private static void awaitQueued(java.util.concurrent.CountDownLatch done) {
+        long deadline = System.nanoTime()
+                + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(QUEUED_TITLE_WAIT_MILLIS);
+        while (done.getCount() > 0L && System.nanoTime() < deadline) {
+            java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
+        }
     }
 
     /** 把改名排进游戏主线程队列；排上了返回 {@code true}，排不上记一条码并返回 {@code false}。 */

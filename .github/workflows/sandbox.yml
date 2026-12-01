@@ -19,9 +19,11 @@ on:
   workflow_dispatch:
     inputs:
       timeout_seconds:
-        description: '客户端运行上限（秒）：llvmpipe 慢，2 核上 300 是保守值'
+        # 实测（run 46717959626，2 核 llvmpipe，视距与模拟距离都压到 2）：600 秒爬到 96%，
+        # 出生区还差最后几格。这一格测的是「生成能不能跑完」，判据仍是 99%，抬的是给它的时间预算。
+        description: '客户端运行上限（秒）：2 核 llvmpipe 上 600 只到 96%，默认给 900'
         required: false
-        default: '300'
+        default: '900'
       include_audio:
         description: '连音频对象一起下（多 520 MiB；默认不下，起得来不需要声音）'
         type: boolean

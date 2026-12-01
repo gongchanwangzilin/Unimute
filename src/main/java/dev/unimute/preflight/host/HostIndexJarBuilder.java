@@ -305,10 +305,24 @@ public final class HostIndexJarBuilder {
         int[] srgUnresolved = new int[1];
         Map<String, Integer> rejectReasons = new TreeMap<>();
         List<String> rejectSamples = new ArrayList<>();
+        List<String> rejectedNames = new ArrayList<>();
         for (Path extraJar : extraJars) {
             Path extra = requireFile(extraJar, "extraJar");
             overlays.add(extra);
-            for (SourceClass sourceClass : readClasses(extra).values()) {
+            Map<String, SourceClass> extraClasses = readClasses(extra);
+            if (mojmapToIntermediary == null) {
+                // 「表没给」与「表里没这一行」是两件事：前者是构建参数错，不该在产物里表现成一堆零散拒绝。
+                long vanillaClasses = extraClasses.values().stream()
+                        .filter(candidate -> candidate.name().startsWith(VANILLA_PACKAGE))
+                        .count();
+                if (vanillaClasses > 0) {
+                    throw new IllegalArgumentException("overlay " + extra.getFileName() + " 含 " + vanillaClasses
+                            + " 个 " + VANILLA_PACKAGE + "** 的类，但本次构建没给别名表（--alias-table）："
+                            + "原样拷进来会让产物同时有两套命名空间，而混空间的索引无法自证（同一个身份两个键）。"
+                            + "要么给表，要么别把这类 jar 当 overlay。");
+                }
+            }
+            for (SourceClass sourceClass : extraClasses.values()) {
                 OverlayName overlay = overlayCanonicalName(sourceClass.name(), naming, mojmapToIntermediary);
                 if (overlay.canonical() == null && ownerByEntry.containsKey(sourceClass.name() + CLASS_SUFFIX)) {
                     // 未混淆类（Main / MinecraftServer 这类）在表里没有行，因为它两边同名；
@@ -321,6 +335,8 @@ public final class HostIndexJarBuilder {
                     // 翻不过去的类不许按原名写进去：混进第二套命名空间的索引无法自证——它同一个身份有两个键。
                     extraRejected[0]++;
                     rejectReasons.merge(overlay.rejection(), 1, Integer::sum);
+                    // 拒掉的类是真的没进索引，属于缺口：名字要能点名，不能只留一个数。
+                    rejectedNames.add(sourceClass.name() + "(" + overlay.rejection() + ")");
                     if (rejectSamples.size() < 20) {
                         rejectSamples.add(sourceClass.name() + " reason=" + overlay.rejection());
                     }
@@ -345,6 +361,30 @@ public final class HostIndexJarBuilder {
         }
         if (extraRejected[0] > 0) {
             System.out.println("extra.class.rejected.total=" + extraRejected[0] + " reasons=" + rejectReasons);
+        }
+        List<String> identityNames = new ArrayList<>();
+        int dualKeyClasses = 0;
+        if (mojmapToIntermediary != null) {
+            for (String entry : entries.keySet()) {
+                if (!entry.startsWith(VANILLA_PACKAGE) || !entry.endsWith(CLASS_SUFFIX)) {
+                    continue;
+                }
+                String className = entry.substring(0, entry.length() - CLASS_SUFFIX.length());
+                if (mojmapToIntermediary.resolveClass(className) instanceof HostNameMappings.ClassResolution.Mapped mapped
+                        && !mapped.target().equals(className)
+                        && entries.containsKey(mapped.target() + CLASS_SUFFIX)) {
+                    // 同一个类在产物里有两个键：这正是「混命名空间」的可测定义，必须为 0。
+                    dualKeyClasses++;
+                }
+            }
+        }
+        for (String entry : entries.keySet()) {
+            if (entry.startsWith(VANILLA_PACKAGE) && entry.endsWith(CLASS_SUFFIX)) {
+                String className = entry.substring(0, entry.length() - CLASS_SUFFIX.length());
+                if (!className.substring(VANILLA_PACKAGE.length()).contains("class_")) {
+                    identityNames.add(className);
+                }
+            }
         }
         int extraClasses = extraAdded[0];
         MemberCoverage members = memberCoverage(sources, naming);
@@ -388,6 +428,9 @@ public final class HostIndexJarBuilder {
                         extraRejected[0],
                         extraIdentitySkips[0],
                         rejectReasons,
+                        rejectedNames,
+                        dualKeyClasses,
+                        identityNames,
                         srgUnresolved[0],
                         officialNames != null,
                         aliasRows.size(),
@@ -1092,6 +1135,9 @@ public final class HostIndexJarBuilder {
             int extraRejected,
             int extraIdentitySkips,
             Map<String, Integer> rejectReasons,
+            List<String> rejectedNames,
+            int dualKeyClasses,
+            List<String> identityNames,
             int srgUnresolved,
             boolean overlayOfficial,
             int aliasRows,
@@ -1139,6 +1185,16 @@ public final class HostIndexJarBuilder {
         text.append("source.extra.namespace=mapped-to-").append(naming.namespace()).append('\n');
         text.append("source.extra.classes.rejected.namespace=").append(extraRejected).append('\n');
         text.append("source.extra.classes.skipped.identity=").append(extraIdentitySkips).append('\n');
+        // 混命名空间的可测定义：产物里某个 net/minecraft/** 条目按表查出的目标名**与它不同**、**且也在产物里**
+        // ——那就是同一个类的两个键。计数必须为 0；「class_ 与非 class_ 各自计数」只是代理指标，
+        // 它会在两边同名的未混淆类（Main 这类）上造假。
+        text.append("namespace.aliases=").append(dualKeyClasses).append('\n');
+        text.append("namespace.identity.names=")
+                .append(identityNames.isEmpty() ? "none" : String.join(",", identityNames))
+                .append('\n');
+        text.append("source.extra.rejected.names=")
+                .append(rejectedNames.isEmpty() ? "none" : String.join(",", rejectedNames))
+                .append('\n');
         text.append("source.extra.rejected.reasons=")
                 .append(extraRejected == 0 ? "none" : rejectReasons.toString())
                 .append('\n');

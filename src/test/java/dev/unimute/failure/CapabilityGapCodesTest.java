@@ -99,7 +99,9 @@ class CapabilityGapCodesTest {
             "NESTED_LIBRARY_UNISOLATED",
             "INTERFACE_INJECTION_REFERENCE_UNREACHED",
             "INTERFACE_INJECTION_SUPER_UNSUPPORTED",
-            "BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED");
+            "BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED",
+            "CLIENT_GUI_CUSTOMIZE_UNDISPATCHED",
+            "CAPABILITY_DATA_NOT_PERSISTED");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
@@ -175,7 +177,18 @@ class CapabilityGapCodesTest {
     private static final Set<String> INJECTION_SURFACE_GAPS = Set.of(
             "INTERFACE_INJECTION_REFERENCE_UNREACHED",
             "INTERFACE_INJECTION_SUPER_UNSUPPORTED",
-            "BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED");
+            "BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED",
+            "CLIENT_GUI_CUSTOMIZE_UNDISPATCHED");
+
+    /**
+     * 宿主级缺口码族：点不出受影响者、只能记 {@code mod=host} 的那几条。
+     *
+     * <p>与其它族分开的理由不是「另一个形状」，而是<b>归属级不同</b>：这一族默认
+     * {@link CapabilityGapCodes.Scope#HOST}，报表里单列一栏、不动任何制品的判决；
+     * 其余各族的码默认制品级。合成一栏会让「点得名的制品债」与「点不出的宿主债」进同一个计数，
+     * 而前者的补救是补该模组的承载、后者是补我们自己的容器。
+     */
+    private static final Set<String> HOST_LEVEL_GAPS = Set.of("CAPABILITY_DATA_NOT_PERSISTED");
 
     @Test
     void registeredSetMatchesDeclaredCodesExactly() {
@@ -222,6 +235,7 @@ class CapabilityGapCodesTest {
                             || INDEX_SIDE_GAPS.contains(code)
                             || DIAGNOSTIC_SIDE_GAPS.contains(code)
                             || INJECTION_SURFACE_GAPS.contains(code)
+                            || HOST_LEVEL_GAPS.contains(code)
                             || code.equals("SOURCE_LOADER_UNSUPPORTED")
                             || code.equals("ENTRYPOINT_ARGUMENT_UNSUPPORTED")
                             || code.equals("MIXIN_INJECTOR_UNSUPPORTED")
@@ -283,5 +297,31 @@ class CapabilityGapCodesTest {
         assertFalse(CapabilityGapCodes.isCapabilityGap(FailureClassifier.CODE_ATTRIBUTION_UNPROVEN));
         assertFalse(CapabilityGapCodes.isCapabilityGap("MIXIN_SLOT_EXCLUSIVE_CONFLICT"));
         assertFalse(CapabilityGapCodes.isCapabilityGap(null));
+    }
+
+    /**
+     * 归属级（{@code scope}）的两个方向：宿主级那一族默认 {@code HOST}，其余默认 {@code ARTIFACT}。
+     *
+     * <p>两个方向都要断，是因为这条判据只有一种答案时它是常量：只断「宿主级那条是 HOST」，
+     * 把默认值改成 HOST 也照样过；只断「别的码是 ARTIFACT」，把 {@link CapabilityGapCodes.Scope}
+     * 表整个删掉也照样过。两向同断才说明这张表真的在区分。
+     */
+    @Test
+    void scopeIsHostOnlyForTheHostLevelFamily() {
+        for (String code : HOST_LEVEL_GAPS) {
+            assertEquals(
+                    CapabilityGapCodes.Scope.HOST,
+                    CapabilityGapCodes.scopeOf(code),
+                    "宿主级缺口码的默认归属级必须是 HOST：" + code);
+        }
+        for (String code : CapabilityGapCodes.all()) {
+            if (HOST_LEVEL_GAPS.contains(code)) {
+                continue;
+            }
+            assertEquals(
+                    CapabilityGapCodes.Scope.ARTIFACT,
+                    CapabilityGapCodes.scopeOf(code),
+                    "点得名的缺口默认是制品级，别让它偷偷变成宿主级：" + code);
+        }
     }
 }

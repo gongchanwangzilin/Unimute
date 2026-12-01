@@ -273,12 +273,14 @@ final class InterfaceInjection {
      * 这条不该作为本次启动的缺口出现（不打印的缺口与没人读的常量一样，是噪音）。
      */
     static boolean capabilityContainerInjected() {
-        Map<String, Row> current = table;
-        if (current == null) {
-            return false;
-        }
-        return current.values().stream()
-                .anyMatch(row -> "net/minecraftforge/common/capabilities/CapabilityProvider".equals(row.superClass()));
+        // 「表还没建」与「建了但没补容器」在这里是同一个结局：没有表就没有容器进过类，本次没有能力可丢。
+        // 写成 Optional 链而不是 null 早退，是因为本类的 {@link #line} 已经在用同一形状表达同一个状态
+        // （table=absent 那一行），两处对「缺席」的说法必须一致。
+        return Optional.ofNullable(table)
+                .map(current -> current.values().stream()
+                        .anyMatch(row -> "net/minecraftforge/common/capabilities/CapabilityProvider"
+                                .equals(row.superClass())))
+                .orElse(false);
     }
 
     /** 启动摘要里的自证行：命中几条/表里几条、覆盖几个类、表在不在、来历是什么。 */

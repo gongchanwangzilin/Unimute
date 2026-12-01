@@ -79,7 +79,8 @@ public final class HostLauncher {
      * 同一条事实在启动摘要里另有一行 {@code capability-storage}——两处是同一件事的两个出口，
      * 不是两份判据（摘要给人看，台账给统计用）。
      */
-    public static final String CAPABILITY_PERSISTENCE_GAP = "CAPABILITY_DATA_NOT_PERSISTED";
+    public static final String CAPABILITY_PERSISTENCE_GAP =
+            dev.unimute.failure.CapabilityGapCodes.Code.CAPABILITY_DATA_NOT_PERSISTED.code();
     /**
      * 登记了 N 个入口点、只执行了 M 个（N≠M）：接缝自己掉了执行，证据写清两个数与差在哪几条。
      *

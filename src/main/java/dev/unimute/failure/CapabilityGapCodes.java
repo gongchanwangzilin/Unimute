@@ -3,6 +3,7 @@ package dev.unimute.failure;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -344,6 +345,14 @@ public final class CapabilityGapCodes {
          */
         INTERFACE_INJECTION_SUPER_UNSUPPORTED,
         /**
+         * 制品订阅了 {@code CustomizeGuiOverlayEvent} 一族的外观定制事件，而我们按裁定不派发它们。
+         *
+         * <p>归<b>我方债</b>：事件表是我们自己划的，划掉的那几条就是没做到。**注意口径**：
+         * 语料 38 件与 45 件对这三条事件的订阅命中都是 0，所以这条缺口手上没有触发者——
+         * 报表里不许写成「有 N 件受影响」，只能记「码已登记、暂零触发」。
+         */
+        CLIENT_GUI_CUSTOMIZE_UNDISPATCHED,
+        /**
          * {@code BlockEvent.CropGrowEvent} 的 {@code ALLOW} 结果我们做不到（原版那一处只有 SET/RESULT 语义）。
          *
          * <p>归<b>我方债</b>：上游有的能力我们没实现，不是模组写错。玩家看到的是：这条作物生长被允许/拒绝
@@ -499,7 +508,31 @@ public final class CapabilityGapCodes {
          * <p>这是最容易从日志里消失的形态——它不失败、也不成功，只是没有出现。归我方债：源文件在、
          * 我们却什么都没读出来，说明扫描那一段没跑到。产出点：注入汇总。
          */
-        INJECTION_NO_PLAN;
+        INJECTION_NO_PLAN,
+        /**
+         * 能力数据不落盘：任何一次存档重载都会把挂在物品 / 方块实体上的能力清零。
+         *
+         * <p>归<b>我方债</b>：既没有写出点也没有读入点，是我们没实现，模组没做错任何事
+         * （载入已有 Forge 存档同样读不回，这一句要在理由里写出来）。
+         *
+         * <p><b>归属分两级（{@code scope}）</b>，这是本表里第一个不是纯制品级的码：
+         *
+         * <ul>
+         *   <li>{@code scope=artifact}：点得名受影响的是哪几件制品——一个模组一条，模组 id 就是归属；</li>
+         *   <li>{@code scope=host}：点不出（或还点不出）受影响者，记 {@code mod=host}，<b>不动任何制品的判决</b>，
+         *       但启动摘要、{@code unimute-report.json} 与报表里各占一行。</li>
+         * </ul>
+         *
+         * <p>产出点签名是 {@code HostLauncher#capabilityPersistenceGap(Set<String> affectedModIds)}，
+         * 那条语义写死在这里，别让下一个读码表的人以为是零影响：<b>空集合表示「归属暂时算不出来」，
+         * 不是「没有受影响者」</b>——容器真的注入过才会产出，而那时受影响者一定存在，只是我们还没有
+         * 「监听者 → 模组归属」那一手。所以现在调用点传 {@code Set.of()}，产出的是 {@code scope=host} 一条；
+         * 归属接入后只改实参，判据与产出点都不动。
+         *
+         * <p>{@link #SCOPES} 里登记的是<b>默认级</b>（{@link Scope#HOST}）：报表在缺口行没带 {@code scope}
+         * 分量时按它兜底；带了就以那一行为准——一条码可以两种级别都产，级别是行的属性，不是码的。
+         */
+        CAPABILITY_DATA_NOT_PERSISTED;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -592,7 +625,10 @@ public final class CapabilityGapCodes {
             // 2026-12-01 第二批：接口注入引用未覆盖 / 作物生长 ALLOW 不支持。两条都算我方债。
             Code.INTERFACE_INJECTION_REFERENCE_UNREACHED.code(),
             Code.INTERFACE_INJECTION_SUPER_UNSUPPORTED.code(),
-            Code.BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED.code());
+            Code.CLIENT_GUI_CUSTOMIZE_UNDISPATCHED.code(),
+            Code.BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED.code(),
+            // 2026-12-01 第三批：宿主级缺口的第一条（scope 见该枚举成员的注释）。
+            Code.CAPABILITY_DATA_NOT_PERSISTED.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。
@@ -639,6 +675,38 @@ public final class CapabilityGapCodes {
                      */
                     Code.DEPENDENCY_METADATA_INVALID.code());
 
+    /**
+     * 缺口归属的两级：这一条债<b>点不点得名</b>。
+     *
+     * <p>为什么不并进 {@link Code}：级别是<b>行的属性</b>，不是码的属性——同一条码在归属数据接上之前
+     * 产 {@code scope=host}，接上之后按模组逐条产 {@code scope=artifact}。写死在码上会让那一天变成改码表。
+     *
+     * <p>两级在报表里的处置不同（主导者 2026-12-01 定）：制品级进该制品的 {@code gaps}、不进通过率分子；
+     * 宿主级单列一栏，<b>不动任何制品的判决</b>，但启动摘要、{@code unimute-report.json}、报表各占一行。
+     */
+    public enum Scope {
+        /** 制品级：点得名受影响的是哪件制品。 */
+        ARTIFACT,
+        /** 宿主级：点不出受影响者，记 {@code mod=host}，不拿某个模组的名字替我们背债。 */
+        HOST
+    }
+
+    /**
+     * 码 → <b>默认</b>归属级。表里没写的码是 {@link Scope#ARTIFACT}——缺口绝大多数长在某个制品上。
+     *
+     * <p>「默认」两个字是实的：缺口行自带 {@code scope=} 分量时以那一行为准（见
+     * {@link Code#CAPABILITY_DATA_NOT_PERSISTED}），这张表只在行里没写时兜底。
+     */
+    private static final Map<String, Scope> SCOPES = Map.of(Code.CAPABILITY_DATA_NOT_PERSISTED.code(), Scope.HOST);
+
+    /**
+     * 该码的默认归属级。未登记的码按 {@link Scope#ARTIFACT} 回答——它只用于兜底打印，
+     * 不承担「这个码存不存在」的判定，那个问题归 {@link #isCapabilityGap(String)}。
+     */
+    static Scope scopeOf(String code) {
+        return SCOPES.getOrDefault(code, Scope.ARTIFACT);
+    }
+
     private static final Set<String> ALL;
 
     static {
@@ -662,6 +730,18 @@ public final class CapabilityGapCodes {
                 throw new IllegalStateException("排除表里的码不在枚举里，排除它就是空的: " + excluded);
             }
             gaps.remove(excluded);
+        }
+        // 归属级表的两个自检：键必须是真码；宿主级的债按定义是我们的，不许被排除成模组的事。
+        for (String scopeKey : SCOPES.keySet()) {
+            if (!all.contains(scopeKey)) {
+                throw new IllegalStateException("归属级表里的码不在枚举里: " + scopeKey);
+            }
+        }
+        for (String code : all) {
+            if (scopeOf(code) == Scope.HOST && NOT_A_CAPABILITY_GAP.contains(code)) {
+                throw new IllegalStateException(
+                        "宿主级缺口码不许算成模组的事——那是拿模组的名字替我们背债: " + code);
+            }
         }
         ALL = Collections.unmodifiableSet(gaps);
     }

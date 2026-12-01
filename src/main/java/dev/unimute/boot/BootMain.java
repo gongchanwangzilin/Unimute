@@ -158,7 +158,7 @@ public final class BootMain {
                             : "（检测前就不是 null：这一版没有这道闸，或者我们定位到的不是那道闸）"));
             out.println("HEADLESS_VERSION gateClass=" + opened.gateDescription());
             out.println("HEADLESS_VERSION detected fields=" + opened.observedValues());
-            out.println("HEADLESS_VERSION intGetters=" + opened.intGetters());
+            out.println("HEADLESS_VERSION gateIntGetters=" + opened.gateIntGetters());
             return EXIT_OK;
         }
     }

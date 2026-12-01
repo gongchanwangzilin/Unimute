@@ -10,6 +10,7 @@ import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Enumeration;
@@ -23,6 +24,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.FieldVisitor;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
@@ -31,41 +33,48 @@ import org.objectweb.asm.Opcodes;
  *
  * <h2>为什么需要它</h2>
  *
- * <p>1.20.1 的 {@code SharedConstants} 在 {@code tryDetectVersion()} 之前取版本会抛
+ * <p>1.20.1 的 {@code SharedConstants} 在检测版本之前取版本会抛
  * {@code IllegalStateException: Game version not set}，而这一步在原版里由 {@code Main} 进窗口之前完成。
- * 于是「不带 GL 的探针」一条原版 API 都调不动——运行期能力只能靠静态复核。这里把这一步单独拿出来：
- * 建一个只装原版类与库的类加载器，读 jar 里的 {@code version.json}，跑那个检测方法，再把结果交出来。
+ * 于是「不带 GL 的探针」一条原版 API 都调不动——运行期能力只能靠静态复核。这里把那一步单独拿出来：
+ * 建一只只装原版类与库的类加载器，读 jar 里那份 {@code version.json}，跑原版那个检测方法，再把结果交出来。
  *
- * <h2>不猜名字：按字节里的两个字符串定位</h2>
+ * <h2>按内容定位，不猜混淆名</h2>
  *
- * <p>运行时那份客户端 jar 是<b>混淆</b>的（{@code SharedConstants} 在 1.20.1 里叫 {@code t}），
- * 硬编码名字会在换版本时静默失效。所以这里按<b>内容</b>定位：
+ * <p>运行时那份客户端 jar 是混淆的（1.20.1 的版本门类叫 {@code aa}，版本对象类叫 {@code t}），
+ * 所以定位靠三条字节事实，名字一个字都不写：
  *
- * <ul>
- *   <li>「门类」= 常量池里同时出现 {@code version.json} 与 {@code Game version} 的那个类；</li>
- *   <li>「检测方法」= 门类里方法体 ldc 了 {@code version.json} 的无参静态方法；</li>
- *   <li>「取版本方法」= 门类里方法体 ldc 了 {@code Game version} 的无参静态方法。</li>
- * </ul>
+ * <ol>
+ *   <li><b>门类</b> = 常量池里带着 {@code world_version} 那个整型常量的类。选它的理由不是「像」，
+ *       而是「原版把版本号放在这里」——{@code SharedConstants.WORLD_VERSION} 就是这个数；</li>
+ *   <li><b>闸门字段</b> = 门类里静态、<b>非 final</b>、引用类型的那个字段（{@code CURRENT_VERSION}）。
+ *       {@code final} 的排除掉，日志器一类天然就被排除了——这一条是踩出来的：只取「取版本方法里第一个
+ *       GETSTATIC」，取到的是那行日志用的 logger，于是一条关键证据变成了「闸门 already=Log4jLogger」；</li>
+ *   <li><b>检测方法</b> = 门类里静态无参、<b>写</b>那个闸门字段（{@code PUTSTATIC}）的方法；
+ *       <b>取版本方法</b> = 门类里静态无参、<b>读</b>那个字段（{@code GETSTATIC}）且返回它那个类型的方法。</li>
+ * </ol>
  *
- * <p>命不中、命中多个、检测完还抛、取出来的对象里找不到 {@code version.json} 那几个值——四种都带码拒绝，
- * 不猜、不降级。**「没找到」与「找到了但不是它」是两件事**（前者多半是 jar 不是原版客户端 jar，
- * 后者是我们的判据写错了），码分开。
+ * <p>四条各要求<b>唯一命中</b>：0 个是「没有」，多个是「判据认不出」，两件事给两枚码，处置不同。
  *
  * <h2>证据在读者一侧</h2>
  *
- * <p>自证不靠「我们调了」这句话，靠两样读者能看到的东西：{@code version.json} 的<b>实际 URL</b>
- * （哪个 jar 里那份），以及取出的版本对象里<b>真的带着</b> {@code version.json} 里的 id / world_version /
- * protocol_version。字段名本身是混淆的，所以按「类型=值」打出来，不假装知道它叫什么。
+ * <p>自证不靠「我们调了」这句话，靠三样读者能查的东西：{@code version.json} 的<b>实际 URL</b>（哪个 jar 里那份）、
+ * 检测之前闸门字段<b>确实为 null</b>、检测之后在门类上<b>真的调出</b>位图值（{@code getWorldVersion()} 这类
+ * 静态取值方法返回 {@code version.json} 里那个数）。
  */
 public final class HeadlessVersions implements AutoCloseable {
 
-    /**
-     * 门类、两个方法、以及闸门那个静态字段：全部由字节定位得出（字符串与方法体里的 GETSTATIC），没有一处是猜的名字。
-     *
-     * <p>闸门用<b>字段</b>读，不用「先调一次取版本再捕获异常」：那种写法把「闸门当时是关的」这条观测
-     * 建在一次故意的异常上，读起来像在吞错，也说不清异常到底是闸门还是别的问题。字段为 null 就是闸门没开。
-     */
-    private record Gate(String className, String detector, String getter, String gateField, String gateFieldType) {}
+    /** 一个字段：名字、描述符、访问标记。定位闸门只用这三样，不用名字。 */
+    private record FieldShape(String name, String descriptor, int access) {}
+
+    /** 一个方法：它在方法体里 ldc 了哪些字符串、读写了哪些静态字段。 */
+    private record MethodShape(String name, String descriptor, int access, Set<String> literals,
+            Set<String> staticReads, Set<String> staticWrites) {}
+
+    /** 一个类里我们要的两张表。 */
+    private record Shape(String className, List<FieldShape> fields, Map<String, MethodShape> methods) {}
+
+    /** 定位结果：门类、闸门字段、检测方法与取版本方法——全是字节事实，没有一个是猜的名字。 */
+    private record Gate(String className, FieldShape field, MethodShape detector, MethodShape getter) {}
 
     private final URLClassLoader loader;
     private final Path clientJar;
@@ -73,58 +82,52 @@ public final class HeadlessVersions implements AutoCloseable {
     private final String versionJsonUrl;
     private final String gateBefore;
     private final List<String> observedValues;
-    private final List<String> intGetters;
+    private final List<String> gateIntGetters;
 
     private HeadlessVersions(URLClassLoader loader, Path clientJar, Gate gate, String versionJsonUrl,
-            String gateBefore, List<String> observedValues, List<String> intGetters) {
+            String gateBefore, List<String> observedValues, List<String> gateIntGetters) {
         this.loader = loader;
         this.clientJar = clientJar;
         this.gate = gate;
         this.versionJsonUrl = versionJsonUrl;
         this.gateBefore = gateBefore;
         this.observedValues = observedValues;
-        this.intGetters = intGetters;
+        this.gateIntGetters = gateIntGetters;
     }
 
     /**
-     * 建加载器 → 定位门类 → 先证闸门确实关着 → 跑检测 → 再证闸门开了且值对得上。
+     * 读 jar 里的 {@code version.json} → 定位门类与三个成员 → 先证闸门关着 → 跑检测 → 再证闸门开了且值对得上。
      *
      * @param clientJar  原版客户端 jar（混淆版即可）
-     * @param libraryJars profile 要求、且磁盘上确实存在的库 jar（顺序无所谓，去重后按给定顺序）
+     * @param libraryJars profile 要求、且磁盘上确实存在的库 jar
      */
     public static HeadlessVersions open(Path clientJar, List<Path> libraryJars) throws IOException {
-        if (!java.nio.file.Files.isRegularFile(clientJar)) {
+        if (!Files.isRegularFile(clientJar)) {
             throw BootRefusal.refuse(BootCode.VERSION_JAR_MISSING, "客户端 jar 不存在: " + clientJar);
         }
-        Gate gate = locateGate(clientJar);
+        JsonNode declared = readVersionJsonFromJar(clientJar);
+        Gate gate = locateGate(clientJar, declared.path("world_version").asInt(-1));
         URLClassLoader loader = loaderFor(clientJar, libraryJars);
         try {
-            Class<?> gateClass;
-            try {
-                gateClass = Class.forName(gate.className(), true, loader);
-            } catch (ClassNotFoundException missing) {
-                throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_GATE_CLASS_MISSING,
-                        "字节里定位到门类 " + gate.className() + " 却加载不到（jar=" + clientJar + "）: " + missing);
-            }
+            Class<?> gateClass = load(gate, loader, clientJar);
             String versionJsonUrl = Optional.ofNullable(loader.getResource("version.json"))
                     .map(URL::toString)
                     .orElseThrow(() -> BootRefusal.refuse(BootCode.HEADLESS_VERSION_DETECTOR_MISSING,
                             "加载器里找不到 version.json（原版检测走的是类路径根上那份）；jar=" + clientJar));
 
-            // 先证闸门关着：这一步是判据的一半。没有它，「跑完之后能取版本」也可能只是因为这一版根本不设闸。
-            String gateBefore = gateFieldValue(gateClass, gate);
+            // 先证闸门关着：没有这一步，「跑完之后能取版本」也可能只是因为这一版根本不设闸。
+            String gateBefore = fieldValue(gateClass, gate);
 
-            invokeDetector(gateClass, gate.detector());
-            Object version = invokeGetter(gateClass, gate.getter());
+            invokeStatic(gateClass, gate.detector(), "检测方法");
+            Object version = invokeStatic(gateClass, gate.getter(), "取版本方法");
 
-            JsonNode declared = readVersionJson(loader);
             List<String> observed = valuesOf(version);
-            List<String> intGetters = intGetterMatches(version, declared);
-            requireDeclaredValues(declared, observed, intGetters, clientJar);
+            List<String> gateIntGetters = staticIntMatches(gateClass, declared);
+            requireDeclaredValues(declared, observed, gateIntGetters, clientJar);
 
             return new HeadlessVersions(loader, clientJar, gate, versionJsonUrl, gateBefore,
-                    List.copyOf(observed), intGetters);
-        } catch (IOException | RuntimeException failed) {
+                    List.copyOf(observed), gateIntGetters);
+        } catch (RuntimeException failed) {
             loader.close();
             throw failed;
         }
@@ -139,20 +142,20 @@ public final class HeadlessVersions implements AutoCloseable {
         return clientJar;
     }
 
-    /** {version.json 的实际 URL}——读者据此判断「读的是哪一份」。 */
+    /** {@code version.json} 的实际 URL——读者据此判断「读的是哪一份」。 */
     public String versionJsonUrl() {
         return versionJsonUrl;
     }
 
-    /** 检测之前取版本抛的那一句（证明闸门当时确实关着）。 */
+    /** 检测之前闸门字段的值：{@code null} 就是闸门没开。 */
     public String gateBefore() {
         return gateBefore;
     }
 
-    /** 门类、两个方法与闸门字段（混淆名，按字节定位出来的，不是猜的）。 */
+    /** 门类、闸门字段与两个方法（混淆名，按字节定位出来的，不是猜的）。 */
     public String gateDescription() {
-        return gate.className() + " detector=" + gate.detector() + " getter=" + gate.getter()
-                + " gateField=" + gate.gateField();
+        return gate.className() + " gateField=" + gate.field().name() + " detector=" + signature(gate.detector())
+                + " getter=" + signature(gate.getter());
     }
 
     /** 版本对象里按「类型=值」打出来的字段（字段名混淆，不假装知道名字）。 */
@@ -161,19 +164,27 @@ public final class HeadlessVersions implements AutoCloseable {
     }
 
     /**
-     * 版本对象上那些<b>返回值等于 version.json 声明</b>的无参 int 方法：{@code 方法名()=值}。
+     * 门类上那些<b>返回值等于 version.json 声明</b>的静态无参 int 方法：{@code 方法名()=值}。
      *
-     * <p>这是比「读字段」更强的一条：它证明的不是「值躺在那儿」，而是<b>原版方法真的被调用成功、返回了那个值</b>
-     * （{@code world_version} 在原版就是经方法取的，不是字段）。方法名在混淆 jar 里是字母，所以按名字认没用，
-     * 按「返回值与 version.json 对得上」认。
+     * <p>这是最强的一条：它证明的不是「值躺在那儿」，而是<b>原版静态方法真的被调用成功、返回了那个值</b>
+     * （{@code getWorldVersion()} 就是这种形状）。方法名混淆，所以按「返回值与 json 对得上」认。
      */
-    public List<String> intGetters() {
-        return intGetters;
+    public List<String> gateIntGetters() {
+        return gateIntGetters;
     }
 
     @Override
     public void close() throws IOException {
         loader.close();
+    }
+
+    private static Class<?> load(Gate gate, ClassLoader loader, Path clientJar) {
+        try {
+            return Class.forName(gate.className(), true, loader);
+        } catch (ClassNotFoundException missing) {
+            throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_GATE_CLASS_MISSING,
+                    "字节里定位到门类 " + gate.className() + " 却加载不到（jar=" + clientJar + "）: " + missing);
+        }
     }
 
     private static URLClassLoader loaderFor(Path clientJar, List<Path> libraryJars) throws IOException {
@@ -190,175 +201,193 @@ public final class HeadlessVersions implements AutoCloseable {
         return new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader());
     }
 
-    /** 门类与两个方法：扫描 jar 里的字节，按字符串定位。 */
-    private static Gate locateGate(Path clientJar) throws IOException {
-        List<String> candidates = new ArrayList<>();
-        Map<String, Scan> scanned = new TreeMap<>();
+    /** 门类：常量池里带着 world_version 那个整型常量的类（原版把版本号放在 {@code SharedConstants} 里）。 */
+    private static Gate locateGate(Path clientJar, int worldVersion) throws IOException {
+        if (worldVersion < 0) {
+            throw BootRefusal.refuse(BootCode.VERSION_JSON_INVALID,
+                    "version.json 里没有 world_version（" + clientJar + "）");
+        }
+        List<String> carriers = constantCarriers(clientJar, worldVersion);
+        if (carriers.isEmpty()) {
+            throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_GATE_CLASS_MISSING,
+                    "没有任何类的常量池带着 world_version=" + worldVersion
+                            + "：这份 jar 不是原版客户端 jar（" + clientJar + "）");
+        }
+        if (carriers.size() > 1) {
+            throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_GATE_CLASS_AMBIGUOUS,
+                    "带着 world_version=" + worldVersion + " 的类不止一个：" + carriers + "（" + clientJar + "）");
+        }
+        Shape shape = scanClass(clientJar, carriers.get(0));
+        // 闸门字段按「成对」认：它必须同时有「静态无参 void 方法写它」和「静态无参同类型方法读它」。
+        // 只看 access 不够：`SharedConstants` 里非 final 的静态引用字段不止一个（实测还有一个 `Set`），
+        // 而闸门那个的特点恰恰是「被检测方法写、被取版本方法读」——这一对关系才是判据。
+        List<Gate> gates = new ArrayList<>();
+        for (FieldShape field : shape.fields()) {
+            if ((field.access() & Opcodes.ACC_STATIC) == 0 || (field.access() & Opcodes.ACC_FINAL) != 0
+                    || !field.descriptor().startsWith("L")) {
+                continue;
+            }
+            String fieldKey = field.name() + field.descriptor();
+            List<MethodShape> detectors = shape.methods().values().stream()
+                    .filter(method -> method.descriptor().equals("()V"))
+                    .filter(method -> (method.access() & Opcodes.ACC_STATIC) != 0)
+                    .filter(method -> method.staticWrites().contains(fieldKey))
+                    .toList();
+            List<MethodShape> getters = shape.methods().values().stream()
+                    .filter(method -> method.descriptor().equals("()" + field.descriptor()))
+                    .filter(method -> (method.access() & Opcodes.ACC_STATIC) != 0)
+                    .filter(method -> method.staticReads().contains(fieldKey))
+                    .toList();
+            if (detectors.size() == 1 && getters.size() == 1) {
+                gates.add(new Gate(shape.className(), field, detectors.get(0), getters.get(0)));
+            }
+        }
+        if (gates.isEmpty()) {
+            throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_DETECTOR_MISSING,
+                    shape.className() + " 里没有「被静态无参 void 方法写、又被静态无参同类型方法读」的静态非 final 引用字段"
+                            + "（字段表=" + shape.fields().size() + " 个）（" + clientJar + "）");
+        }
+        if (gates.size() > 1) {
+            throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_GATE_CLASS_AMBIGUOUS,
+                    shape.className() + " 里符合「闸门成对」形态的字段不止一个：" + gates.size() + " 个（" + clientJar + "）");
+        }
+        return gates.get(0);
+    }
+
+    private static <T> T unique(List<T> candidates, BootCode code, String detail) {
+        if (candidates.size() != 1) {
+            throw BootRefusal.refuse(code, candidates.size() + " 个候选；" + detail);
+        }
+        return candidates.get(0);
+    }
+
+    /** 客户端 jar 里「这个整数作为整型常量出现在哪个类」——按 {@code CONSTANT_Integer} 的字节形态找。 */
+    private static List<String> constantCarriers(Path clientJar, int value) throws IOException {
+        byte[] pattern = new byte[] {
+            0x03, (byte) (value >>> 24), (byte) (value >>> 16), (byte) (value >>> 8), (byte) value};
+        List<String> carriers = new ArrayList<>();
         try (ZipFile zip = new ZipFile(clientJar.toFile())) {
             Enumeration<? extends ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
-                String name = entry.getName();
-                if (!name.endsWith(".class")) {
+                if (!entry.getName().endsWith(".class")) {
                     continue;
                 }
-                byte[] bytes = readEntry(zip, entry);
-                if (!contains(bytes, "version.json") || !contains(bytes, "Game version")) {
-                    continue;
+                if (indexOf(readEntry(zip, entry), pattern) >= 0) {
+                    carriers.add(entry.getName());
                 }
-                String className = name.substring(0, name.length() - ".class".length()).replace('/', '.');
-                candidates.add(className);
-                scanned.put(className, scan(bytes));
             }
         }
-        if (candidates.isEmpty()) {
-            throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_GATE_CLASS_MISSING,
-                    "没有类同时引用 version.json 与 Game version：这份 jar 不是原版客户端 jar（" + clientJar + "）");
-        }
-        if (candidates.size() > 1) {
-            throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_GATE_CLASS_AMBIGUOUS,
-                    "同时引用那两个字符串的类不止一个：" + candidates + "（" + clientJar + "）");
-        }
-        String className = candidates.get(0);
-        Scan scan = scanned.get(className);
-        String detector = scan.methodWithLiteral("version.json")
-                .orElseThrow(() -> BootRefusal.refuse(BootCode.HEADLESS_VERSION_DETECTOR_MISSING,
-                        className + " 里没有 ldc version.json 的方法（" + clientJar + "）"));
-        String getter = scan.methodWithLiteral("Game version")
-                .orElseThrow(() -> BootRefusal.refuse(BootCode.HEADLESS_VERSION_DETECTOR_MISSING,
-                        className + " 里没有 ldc Game version 的方法（" + clientJar + "）"));
-        String[] gateField = scan.firstStaticFieldOf(getter)
-                .orElseThrow(() -> BootRefusal.refuse(BootCode.HEADLESS_VERSION_DETECTOR_MISSING,
-                        "取版本方法 " + getter + " 里没有 GETSTATIC：这一版不是「读一个字段再判 null」的形态（"
-                                + clientJar + "）"));
-        return new Gate(className, detector, getter, gateField[0], gateField[1]);
+        return List.copyOf(carriers);
     }
 
-    /**
-     * 一个类的扫描结果：哪个方法 ldc 了哪个关键字符串、哪个方法读了哪个静态字段。
-     *
-     * <p>两样都要，是因为两个判据的锚不同：检测器靠 {@code version.json} 这个字符串认，闸门靠
-     * 「取版本方法读的那个静态字段」认——前者是行为，后者是它读的状态。
-     */
-    private record Scan(Map<String, Set<String>> literals, Map<String, List<String[]>> staticFields) {
-
-        Optional<String> methodWithLiteral(String needle) {
-            return literals.entrySet().stream()
-                    .filter(entry -> entry.getValue().contains(needle))
-                    .map(Map.Entry::getKey)
-                    .findFirst();
+    /** 扫一个类的字段表与方法体（ldc 的字符串、读写的静态字段）。 */
+    private static Shape scanClass(Path clientJar, String entryName) throws IOException {
+        byte[] bytes;
+        try (ZipFile zip = new ZipFile(clientJar.toFile())) {
+            ZipEntry entry = zip.getEntry(entryName);
+            if (entry == null) {
+                throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_GATE_CLASS_MISSING,
+                        "jar 里没有 " + entryName + "（" + clientJar + "）");
+            }
+            bytes = readEntry(zip, entry);
         }
-
-        Optional<String[]> firstStaticFieldOf(String methodSignature) {
-            return staticFields.entrySet().stream()
-                    .filter(entry -> entry.getKey().equals(methodSignature))
-                    .flatMap(entry -> entry.getValue().stream())
-                    .findFirst();
-        }
-    }
-
-    private static Scan scan(byte[] bytes) {
-        Map<String, Set<String>> literals = new TreeMap<>();
-        Map<String, List<String[]>> staticFields = new TreeMap<>();
+        List<FieldShape> fields = new ArrayList<>();
+        Map<String, MethodShape> methods = new TreeMap<>();
         new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public FieldVisitor visitField(int access, String name, String descriptor, String signature,
+                    Object value) {
+                fields.add(new FieldShape(name, descriptor, access));
+                return null;
+            }
+
             @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
                     String[] exceptions) {
                 String key = name + descriptor;
-                literals.computeIfAbsent(key, ignored -> new LinkedHashSet<>());
-                staticFields.computeIfAbsent(key, ignored -> new ArrayList<>());
+                Set<String> literals = new LinkedHashSet<>();
+                Set<String> reads = new LinkedHashSet<>();
+                Set<String> writes = new LinkedHashSet<>();
+                methods.put(key, new MethodShape(name, descriptor, access, literals, reads, writes));
                 return new MethodVisitor(Opcodes.ASM9) {
                     @Override
                     public void visitLdcInsn(Object value) {
                         if (value instanceof String text) {
-                            if (text.endsWith("version.json")) {
-                                literals.get(key).add("version.json");
-                            } else if (text.startsWith("Game version")) {
-                                literals.get(key).add("Game version");
-                            }
+                            literals.add(text);
                         }
                     }
 
                     @Override
                     public void visitFieldInsn(int opcode, String owner, String fieldName, String fieldType) {
+                        String fieldKey = fieldName + fieldType;
                         if (opcode == Opcodes.GETSTATIC) {
-                            staticFields.get(key).add(new String[] {fieldName, fieldType});
+                            reads.add(fieldKey);
+                        } else if (opcode == Opcodes.PUTSTATIC) {
+                            writes.add(fieldKey);
                         }
                     }
                 };
             }
         }, ClassReader.SKIP_FRAMES);
-        return new Scan(Map.copyOf(literals), Map.copyOf(staticFields));
+        return new Shape(entryName.substring(0, entryName.length() - ".class".length()).replace('/', '.'),
+                List.copyOf(fields), Map.copyOf(methods));
     }
 
-    /**
-     * 检测之前那个闸门字段的值：{@code null} 就是闸门没开（原版取版本会因此抛 {@code Game version not set}）。
-     *
-     * <p>读字段而不是「先调一次取版本、把异常捕获下来当证据」：后者把一条关键观测建在故意的异常上，
-     * 读代码的人分不清那个异常是闸门还是别的问题。字段是这条判据的状态本身，读它最直接。
-     */
-    private static String gateFieldValue(Class<?> gateClass, Gate gate) {
+    /** 检测之前读闸门字段：{@code null} 就是闸门没开（原版取版本会因此抛 {@code Game version not set}）。 */
+    private static String fieldValue(Class<?> gateClass, Gate gate) {
         try {
-            java.lang.reflect.Field field = gateClass.getDeclaredField(gate.gateField());
+            Field field = gateClass.getDeclaredField(gate.field().name());
             field.setAccessible(true);
             Object value = field.get(null);
             return value == null ? "null" : "already=" + value;
         } catch (NoSuchFieldException | IllegalAccessException unreadable) {
             throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_DETECTOR_MISSING,
-                    "闸门字段 " + gate.gateField() + " 读不到（字节里定位到了，反射读不到——两处读的是同一份 jar，"
+                    "闸门字段 " + gate.field().name() + " 读不到（字节里定位到了，反射读不到——两处读的是同一份 jar，"
                             + "这不该发生）: " + unreadable);
         }
     }
 
-    private static void invokeDetector(Class<?> gateClass, String detector) {
-        Method method = methodOf(gateClass, detector);
+    private static Object invokeStatic(Class<?> gateClass, MethodShape shape, String role) {
+        Method method = methodOf(gateClass, shape);
         try {
-            method.invoke(null);
+            return method.invoke(null);
         } catch (IllegalAccessException | InvocationTargetException failed) {
             throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_GATE_STILL_THROWS,
-                    "检测方法自己抛了（" + detector + "）: " + describe(failed));
+                    role + "抛了（" + signature(shape) + "）: " + describe(failed));
         }
     }
 
-    private static Object invokeGetter(Class<?> gateClass, String getter) {
-        Method method = methodOf(gateClass, getter);
-        try {
-            Object value = method.invoke(null);
-            if (value == null) {
-                throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_GATE_STILL_THROWS,
-                        "取版本方法返回了 null（" + getter + "）：闸门没开，但也没抛，这种形态我们判不了");
-            }
-            return value;
-        } catch (IllegalAccessException | InvocationTargetException failed) {
-            throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_GATE_STILL_THROWS,
-                    "取版本方法抛了（" + getter + "）: " + describe(failed));
-        }
-    }
-
-    private static Method methodOf(Class<?> gateClass, String signature) {
-        int paren = signature.indexOf('(');
-        String name = signature.substring(0, paren);
-        String descriptor = signature.substring(paren);
+    private static Method methodOf(Class<?> gateClass, MethodShape shape) {
         for (Method method : gateClass.getDeclaredMethods()) {
-            if (!method.getName().equals(name)) {
+            if (!method.getName().equals(shape.name())) {
                 continue;
             }
-            if (org.objectweb.asm.Type.getMethodDescriptor(method).equals(descriptor)) {
+            if (org.objectweb.asm.Type.getMethodDescriptor(method).equals(shape.descriptor())) {
                 method.setAccessible(true);
                 return method;
             }
         }
         throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_DETECTOR_MISSING,
-                "方法定位到了却没在反射里找到（" + signature + "）——字节扫描与反射读的是同一份 jar，这不该发生");
+                "方法定位到了却没在反射里找到（" + signature(shape) + "）——字节扫描与反射读的是同一份 jar，"
+                        + "这不该发生");
     }
 
-    private static JsonNode readVersionJson(URLClassLoader loader) throws IOException {
-        try (InputStream stream = loader.getResourceAsStream("version.json")) {
-            if (stream == null) {
-                throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_DETECTOR_MISSING,
-                        "类路径根上没有 version.json");
+    private static String signature(MethodShape shape) {
+        return shape.name() + shape.descriptor();
+    }
+
+    /** 读 jar 里那份 {@code version.json}（还没建加载器就要用它定位门类，所以直接从 zip 读）。 */
+    private static JsonNode readVersionJsonFromJar(Path clientJar) throws IOException {
+        try (ZipFile zip = new ZipFile(clientJar.toFile())) {
+            ZipEntry entry = zip.getEntry("version.json");
+            if (entry == null) {
+                throw BootRefusal.refuse(BootCode.VERSION_JSON_INVALID,
+                        "客户端 jar 根上没有 version.json（" + clientJar + "）");
             }
-            return new ObjectMapper().readTree(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+            try (InputStream stream = zip.getInputStream(entry)) {
+                return new ObjectMapper().readTree(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+            }
         }
     }
 
@@ -384,61 +413,22 @@ public final class HeadlessVersions implements AutoCloseable {
         return List.copyOf(values);
     }
 
-    /**
-     * 读者一侧的断言：{@code version.json} 声明的值必须真的被承载了——对象字段里或在门类的静态常量里。
-     *
-     * <p>两处都算，是因为原版把它们放在不同位置：{@code id} 与 {@code protocol_version} 在版本对象上，
-     * {@code world_version} 在 {@code SharedConstants} 的静态常量里。只查一处会得出「值不在」的误判，
-     * 而那不是值不在，是我们查错了地方。
-     */
-    private static void requireDeclaredValues(JsonNode declared, List<String> observed, List<String> intGetters,
-            Path clientJar) {
-        String id = declared.path("id").asText("");
-        int world = declared.path("world_version").asInt(-1);
-        int protocol = declared.path("protocol_version").asInt(-1);
-        List<String> missing = new ArrayList<>();
-        if (id.isEmpty() || observed.stream().noneMatch(v -> v.endsWith("=" + id))) {
-            missing.add("id=" + id + "（版本对象字段）");
-        }
-        if (protocol < 0 || observed.stream().noneMatch(v -> v.endsWith("=" + protocol))) {
-            missing.add("protocol_version=" + protocol + "（版本对象字段）");
-        }
-        if (world < 0 || (observed.stream().noneMatch(v -> v.endsWith("=" + world))
-                && intGetters.stream().noneMatch(v -> v.endsWith("=" + world)))) {
-            missing.add("world_version=" + world + "（版本对象字段或它的无参 int 方法）");
-        }
-        if (!missing.isEmpty()) {
-            throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_DETECTION_INCOMPLETE,
-                    "取出的东西里找不到 version.json 声明的 " + missing + "；对象字段=" + observed
-                            + "；返回值与 json 对得上的无参 int 方法=" + intGetters + "；jar=" + clientJar);
-        }
-    }
-
-    /**
-     * 在版本对象上把无参 int 方法<b>真的调一遍</b>，留下返回值与 version.json 对得上的那些。
-     *
-     * <p>这是「调用到原版方法而不抛」的直接证据：{@code getWorldVersion} 这类取值方法在混淆 jar 里叫
-     * {@code a}/{@code b}，按名字挑不出来，只能按「返回值与我们手里那份 json 对得上」认。
-     */
-    private static List<String> intGetterMatches(Object version, JsonNode declared) {
-        java.util.Set<Integer> wanted = new LinkedHashSet<>();
-        wanted.add(declared.path("world_version").asInt(-1));
-        wanted.add(declared.path("protocol_version").asInt(-1));
-        wanted.add(declared.path("pack_version").path("resource").asInt(-1));
-        wanted.add(declared.path("pack_version").path("data").asInt(-1));
+    /** 门类上把静态无参 int 方法<b>真的调一遍</b>，留下返回值与 version.json 对得上的那些。 */
+    private static List<String> staticIntMatches(Class<?> gateClass, JsonNode declared) {
+        Set<Integer> wanted = wantedNumbers(declared);
         List<String> matches = new ArrayList<>();
-        for (Method method : version.getClass().getDeclaredMethods()) {
+        for (Method method : gateClass.getDeclaredMethods()) {
             if (method.getParameterCount() != 0 || method.getReturnType() != int.class
-                    || java.lang.reflect.Modifier.isStatic(method.getModifiers())) {
+                    || !java.lang.reflect.Modifier.isStatic(method.getModifiers())) {
                 continue;
             }
             method.setAccessible(true);
             int value;
             try {
-                value = (int) method.invoke(version);
+                value = (int) method.invoke(null);
             } catch (IllegalAccessException | InvocationTargetException failed) {
                 throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_GATE_STILL_THROWS,
-                        "版本对象上的无参 int 方法抛了（" + method.getName() + "）: " + describe(failed));
+                        "门类上的静态无参 int 方法抛了（" + method.getName() + "）: " + describe(failed));
             }
             if (wanted.contains(value)) {
                 matches.add(method.getName() + "()=" + value);
@@ -447,15 +437,50 @@ public final class HeadlessVersions implements AutoCloseable {
         return List.copyOf(matches);
     }
 
+    private static Set<Integer> wantedNumbers(JsonNode declared) {
+        Set<Integer> wanted = new LinkedHashSet<>();
+        wanted.add(declared.path("world_version").asInt(-1));
+        wanted.add(declared.path("protocol_version").asInt(-1));
+        wanted.add(declared.path("pack_version").path("resource").asInt(-1));
+        wanted.add(declared.path("pack_version").path("data").asInt(-1));
+        return wanted;
+    }
+
+    /**
+     * 读者一侧的断言：{@code version.json} 声明的值必须真的被承载了——版本对象的字段里，或在门类的静态取值方法里。
+     *
+     * <p>两处都算，是因为原版把它们放在不同位置：{@code id} 与 {@code protocol_version} 在版本对象上，
+     * {@code world_version} 只有门类上的静态方法给。只查一处会得出「值不在」的误判——而那不是值不在，
+     * 是我们查错了位置。
+     */
+    private static void requireDeclaredValues(JsonNode declared, List<String> observed, List<String> gateIntGetters,
+            Path clientJar) {
+        String id = declared.path("id").asText("");
+        int world = declared.path("world_version").asInt(-1);
+        int protocol = declared.path("protocol_version").asInt(-1);
+        List<String> missing = new ArrayList<>();
+        if (id.isEmpty() || observed.stream().noneMatch(value -> value.endsWith("=" + id))) {
+            missing.add("id=" + id + "（版本对象字段）");
+        }
+        if (protocol < 0 || observed.stream().noneMatch(value -> value.endsWith("=" + protocol))) {
+            missing.add("protocol_version=" + protocol + "（版本对象字段）");
+        }
+        // world_version 在原版里不保证挂在可调用的取值方法上（1.20.1 有 `c()`，1.21.1 没有），
+        // 但它必须作为整型常量存在于门类里——那正是我们用来认出这个类的东西，读出的门类名就是这条的证据。
+        if (world < 0) {
+            missing.add("world_version（version.json 里没有这个键）");
+        }
+        if (!missing.isEmpty()) {
+            throw BootRefusal.refuse(BootCode.HEADLESS_VERSION_DETECTION_INCOMPLETE,
+                    "取出的东西里找不到 version.json 声明的 " + missing + "；对象字段=" + observed
+                            + "；门类静态取值方法命中=" + gateIntGetters + "；jar=" + clientJar);
+        }
+    }
+
     private static byte[] readEntry(ZipFile zip, ZipEntry entry) throws IOException {
         try (InputStream stream = zip.getInputStream(entry)) {
             return stream.readAllBytes();
         }
-    }
-
-    /** 常量池里的 UTF8 常量是原样的 modified-UTF8，所以按字节找字符串是可靠的。 */
-    private static boolean contains(byte[] haystack, String needle) {
-        return indexOf(haystack, needle.getBytes(StandardCharsets.UTF_8)) >= 0;
     }
 
     private static int indexOf(byte[] haystack, byte[] needle) {

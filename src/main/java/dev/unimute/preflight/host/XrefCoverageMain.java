@@ -271,7 +271,7 @@ public final class XrefCoverageMain {
                 if (superName == null) {
                     // 省略父类只有两处合法：java/lang/Object 自己，和 module-info（super_class 恒为 0）。
                     // 其它类 head 上出现 0 号常量池索引是畸形——记 unread，不许混进「本来没有父类」。
-                    if (name.equals("java/lang/Object") || name.equals("module-info")) {
+                    if ("java/lang/Object".equals(name) || "module-info".equals(name)) {
                         counts.classWithoutSuper++;
                     } else {
                         refuse(counts, subject, "null-super-name");

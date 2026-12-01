@@ -77,10 +77,21 @@ import java.util.regex.Pattern;
  * 声明、以及表头声明方不是本制品的依赖块。判定依据统一是：它们不改变本宿主上「加载哪些类、注入哪里、
  * 依赖谁」。留痕不是可选项——这些字段静默消失后，审计时没人能回答它们去哪了。
  *
- * <p><b>能力缺口：显式拒绝</b>（记 {@code unmappedDeclarations}，非空即拒绝加载）：{@code [[accessTransformers]]}
- * 与 {@code [[mods]].accessTransformers}（AT 是字节码级访问拓宽，我们没有执行器）、{@code modLoader} 不是
- * {@code javafml}（例如 Kotlin 的 {@code klf}）、{@code [[mods]]} 的未知键、以及依赖映射器判定的格式违规。
- * 这些拒绝的声明名固定、理由写明「我们没实现，不是制品缺陷」。
+ * <p><b>能力缺口的三种去处，不是一律拒绝</b>（{@link Outcome#ignoredDeclarations()} 之外的未承载声明由
+ * {@code convert/GapLedger#split} 分桶，判据是「我们打算怎么处置」而不是「从哪儿产出」）：
+ *
+ * <ul>
+ *   <li><b>记缺口、继续加载</b>：声明名在 {@code GapLedger#codeOf} 里有已登记的缺口码（例如
+ *       {@code [[accessTransformers]]} 的 {@code ACCESS_TRANSFORMER_UNSUPPORTED}）——那是「我们没实现」，
+ *       台账逐条点名、判决 PARTIALLY_EFFECTIVE，{@code --strict} 才中止；</li>
+ *   <li><b>整件拒绝</b>：没有已登记码的声明（{@code codeOf} 返回 null）或分桶判为 BLOCKED（{@code CLS-006}），
+ *       理由里写清「我们没实现，不是制品缺陷」；</li>
+ *   <li><b>只留痕</b>：制品没声明的键（观测），进 {@code notes}，不进缺口桶——把「没声明」记成缺口等于
+ *       给每个正常模组造一条假债。</li>
+ * </ul>
+ *
+ * <p>{@code modLoader} 不是 {@code javafml}（例如 Kotlin 的 {@code klf}）、{@code [[mods]]} 的未知键、
+ * 依赖映射器判定的格式违规仍在第一、二类里逐条判定。
  *
  * <h2>入口点：{@code @Mod} 类的构造器即 INIT 插槽</h2>
  *

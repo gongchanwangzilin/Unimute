@@ -139,7 +139,7 @@ public final class CompatibilityJudge {
 
     private void judgeClassReference(ArtifactScan.Ref ref, String owner, ViewCoverage.Counter view,
             Map<String, Finding> findings) {
-        SymbolTable.ClassStatus status = table.classStatus(owner);
+        SymbolTable.ClassStatus status = table.classStatus(table.canonicalClass(owner));
         if (status instanceof SymbolTable.ClassStatus.Present) {
             view.checked();
         } else if (status instanceof SymbolTable.ClassStatus.Absent absent) {
@@ -153,7 +153,7 @@ public final class CompatibilityJudge {
     }
 
     private void judgeMemberReference(ArtifactScan.Ref ref, ViewCoverage.Counter view, Map<String, Finding> findings) {
-        SymbolTable.ClassStatus ownerStatus = table.classStatus(ref.owner());
+        SymbolTable.ClassStatus ownerStatus = table.classStatus(table.canonicalClass(ref.owner()));
         if (ownerStatus instanceof SymbolTable.ClassStatus.Absent absent) {
             view.checked();
             findings.putIfAbsent(XVersionCodes.CALL_CLASS_ABSENT + ref.symbol(), new Finding(
@@ -162,14 +162,14 @@ public final class CompatibilityJudge {
         } else if (ownerStatus instanceof SymbolTable.ClassStatus.Uncovered uncovered) {
             view.uncovered("包前缀不在表的覆盖范围内: " + uncovered.owner());
         } else {
-            judgeMemberOfPresentClass(ref, view, findings);
+            judgeMemberOfPresentClass(ref, table.canonicalClass(ref.owner()), view, findings);
         }
     }
 
-    private void judgeMemberOfPresentClass(ArtifactScan.Ref ref, ViewCoverage.Counter view,
+    private void judgeMemberOfPresentClass(ArtifactScan.Ref ref, String owner, ViewCoverage.Counter view,
             Map<String, Finding> findings) {
         SymbolTable.MemberStatus status =
-                table.memberStatus(ref.kind(), ref.owner(), ref.member(), ref.descriptor());
+                table.memberStatus(ref.kind(), owner, ref.member(), ref.descriptor());
         if (status instanceof SymbolTable.MemberStatus.Present) {
             view.checked();
         } else if (status instanceof SymbolTable.MemberStatus.Absent absent) {
@@ -283,7 +283,7 @@ public final class CompatibilityJudge {
     }
 
     private void judgeTarget(ArtifactScan.Target target, ViewCoverage.Counter view, Map<String, Finding> findings) {
-        SymbolTable.ClassStatus classStatus = table.classStatus(target.targetClass());
+        SymbolTable.ClassStatus classStatus = table.classStatus(table.canonicalClass(target.targetClass()));
         if (classStatus instanceof SymbolTable.ClassStatus.Absent absent) {
             view.checked();
             findings.putIfAbsent(XVersionCodes.TARGET_CLASS_ABSENT + absent.owner(), new Finding(
@@ -300,8 +300,8 @@ public final class CompatibilityJudge {
 
     private void judgeTargetMember(ArtifactScan.Target target, ViewCoverage.Counter view,
             Map<String, Finding> findings) {
-        SymbolTable.MemberStatus status =
-                table.memberStatus(target.kind(), target.targetClass(), target.member(), target.descriptor());
+        SymbolTable.MemberStatus status = table.memberStatus(
+                target.kind(), table.canonicalClass(target.targetClass()), target.member(), target.descriptor());
         if (status instanceof SymbolTable.MemberStatus.Present) {
             view.checked();
         } else if (status instanceof SymbolTable.MemberStatus.Absent absent) {

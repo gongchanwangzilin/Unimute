@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "f9d86ec2babc37283329f56c836001e09a166996a7397aa10ea856369eec0e7d",
+  "sha256" : "8bde3a90e86d1618581ab9550fef78eda7a32a6eba59423a8e453228eb8a611a",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-005 变更 1 项、新增 0 项、移除 0 项：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的 EXPECTED 独立清单同批登记 MIXIN_TARGET_SIGNATURE_NOT_PROVEN 与 MIXIN_TARGET_MEMBER_NOT_PROVEN 两个视野不全时使用的对方码",
-  "chainVersion" : "1.2.218"
+  "lastChangeReason" : "CLS-032 重算：新增 20 项、变更 4 项、移除 2 项。新增 CLS-032 模组声明缺陷不得折成加载器插槽不完备，其执行器为 src/test/java/dev/unimute/inject/ModDeclarationAttributionTest.java，契约 contracts/clauses.json 由 31 条到 32 条。移除 src/test/java/dev/unimute/convert/ConversionCacheTest.java 与 src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java，删除声明记录为 records/round19/removal-1909.json，理由是被测类型 ConversionCache 在产品里没有第二个消费方。CLS-032 的 enforcedBy 只有一条测试且只断言标签归因那一半（MIXIN_TARGETS_UNDECLARED 只许挂 CLS-032，TARGET_CLASS_ABSENT 仍挂 CLS-005），覆盖依赖那一整条链在 inject 内够不着，不得读成已全覆盖",
+  "chainVersion" : "1.2.219"
 }

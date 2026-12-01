@@ -1938,5 +1938,15 @@
     "parentCommit" : "33eb877b7d542c416b672c4967057131a691b75d",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "CLS-005 变更 1 项、新增 0 项、移除 0 项：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的 EXPECTED 独立清单同批登记 MIXIN_TARGET_SIGNATURE_NOT_PROVEN 与 MIXIN_TARGET_MEMBER_NOT_PROVEN 两个视野不全时使用的对方码"
+  }, {
+    "seq" : 193,
+    "version" : "1.2.219",
+    "manifestSha256" : "8bde3a90e86d1618581ab9550fef78eda7a32a6eba59423a8e453228eb8a611a",
+    "anchorSha256" : "5a0dfbcd10dc7b3f873144eacda3d12a99a891d56e201c946babc72ca7d2ec72",
+    "previousEntrySha256" : "a53ca3c8fd1f036b700ba23b33b36ae98aaa6185945367d6bbb21f598cda2fae",
+    "commit" : "52992ec4b3dc5b15990810aff2c8f232dfd88c4f",
+    "parentCommit" : "fd5219ec0d1ebf10a6b51007f90b671ce754244a",
+    "changed" : [ "contracts/clauses.json", "records/round19/removal-1909.json", "src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java", "src/test/java/dev/unimute/convert/ConversionCacheTest.java", "src/test/java/dev/unimute/convert/MemberNamespaceClassifyTest.java", "src/test/java/dev/unimute/convert/MixinRequireOverrideEvidenceTest.java", "src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java", "src/test/java/dev/unimute/convert/NestedModIdDeclaredTwiceTest.java", "src/test/java/dev/unimute/convert/NestedModulesBundledTest.java", "src/test/java/dev/unimute/convert/RefMapBareNameKeyTest.java", "src/test/java/dev/unimute/convert/RefMapMemberValueFormsTest.java", "src/test/java/dev/unimute/convert/member/MemberHostClaimTest.java", "src/test/java/dev/unimute/depend/DependencyConflictWitnessTest.java", "src/test/java/dev/unimute/depend/DependencyRangeAbsentTest.java", "src/test/java/dev/unimute/depend/DependencyTierVisibilityTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/EventDispatchCoverageTest.java", "src/test/java/dev/unimute/host/EventWiringTest.java", "src/test/java/dev/unimute/host/HostClassAbsenceTest.java", "src/test/java/dev/unimute/host/ProcessExitWithinSecondsTest.java", "src/test/java/dev/unimute/inject/InjectionEngineHostKeyTest.java", "src/test/java/dev/unimute/inject/LedgerDetailFormatTest.java", "src/test/java/dev/unimute/inject/ModDeclarationAttributionTest.java", "src/test/java/dev/unimute/inject/arg/ArgTargetTranslationTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgsLedgerRowTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java" ],
+    "reason" : "CLS-032 重算：新增 20 项、变更 4 项、移除 2 项。新增 CLS-032 模组声明缺陷不得折成加载器插槽不完备，其执行器为 src/test/java/dev/unimute/inject/ModDeclarationAttributionTest.java，契约 contracts/clauses.json 由 31 条到 32 条。移除 src/test/java/dev/unimute/convert/ConversionCacheTest.java 与 src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java，删除声明记录为 records/round19/removal-1909.json，理由是被测类型 ConversionCache 在产品里没有第二个消费方。CLS-032 的 enforcedBy 只有一条测试且只断言标签归因那一半（MIXIN_TARGETS_UNDECLARED 只许挂 CLS-032，TARGET_CLASS_ABSENT 仍挂 CLS-005），覆盖依赖那一整条链在 inject 内够不着，不得读成已全覆盖"
   } ]
 }

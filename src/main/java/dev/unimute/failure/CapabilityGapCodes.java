@@ -515,7 +515,22 @@ public final class CapabilityGapCodes {
          * <p>字面量仍定义在 {@link LedgerCodes#ARG_TRANSFORM_UNIMPLEMENTED}（那边引用本枚举，
          * 不是第二份字面量）：注入台账要按码打印，缺口表要按码统计，同一个码在两处被读，值只在这里定。
          */
-        ARG_TRANSFORM_UNIMPLEMENTED;
+        ARG_TRANSFORM_UNIMPLEMENTED,
+        /**
+         * 模组标了 {@code @Coerce}（要求注入器把处理器返回值/常量强转成目标类型），但那个宽度要类层级表才判得了，
+         * 而我们没有那张表。
+         *
+         * <p>归<b>我方债</b>（{@code LOADER_DEBT}）：声明是合法的上游语义，判不了是我们没做到。
+         * 产出点两处，都走同一个判据：{@code RedirectTransform.returnShape}（INVOKE 与字段读共用）、
+         * {@code ConstantTransform} 的常量位。
+         *
+         * <p><b>与 {@code REDIRECT_HANDLER_DESCRIPTOR_MISMATCH} 是两件事，不许合成一个</b>：那个是
+         * 「模组没标 {@code @Coerce}，返回类型本来就不该变」（模组缺陷）；这个是「标了、我们判不了」（我方债）。
+         * 合成一个码就等于把我们的债记到模组头上——那是我们最不能犯的那类错。
+         *
+         * <p>归属级 {@code scope=artifact}：点得名，是某件制品的某条声明。
+         */
+        HANDLER_COERCION_UNSUPPORTED;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -607,7 +622,8 @@ public final class CapabilityGapCodes {
             Code.BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED.code(),
             // 2026-12-01 第三批：宿主级缺口的第一条（scope 见该枚举成员的注释）。
             Code.CAPABILITY_DATA_NOT_PERSISTED.code(),
-            Code.ARG_TRANSFORM_UNIMPLEMENTED.code());
+            Code.ARG_TRANSFORM_UNIMPLEMENTED.code(),
+            Code.HANDLER_COERCION_UNSUPPORTED.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。

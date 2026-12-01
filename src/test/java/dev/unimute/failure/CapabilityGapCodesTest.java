@@ -97,7 +97,8 @@ class CapabilityGapCodesTest {
             "BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED",
             "CLIENT_GUI_CUSTOMIZE_UNDISPATCHED",
             "CAPABILITY_DATA_NOT_PERSISTED",
-            "ARG_TRANSFORM_UNIMPLEMENTED");
+            "ARG_TRANSFORM_UNIMPLEMENTED",
+            "HANDLER_COERCION_UNSUPPORTED");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
@@ -195,6 +196,14 @@ class CapabilityGapCodesTest {
      */
     private static final Set<String> ARG_TRANSFORM_GAPS = Set.of("ARG_TRANSFORM_UNIMPLEMENTED");
 
+    /**
+     * 处理器强转缺口码族：模组标了 {@code @Coerce}，但那个宽度要类层级表才判得了，我们没有那张表。
+     *
+     * <p>与「模组没标 {@code @Coerce} 却改了返回类型」分属两栏（那是模组缺陷）：合成一个数就等于把我们的债
+     * 记到模组头上。这也是它单独成族而不是塞进 {@link #ARG_TRANSFORM_GAPS} 的理由——那一栏讲的是参数位。
+     */
+    private static final Set<String> HANDLER_COERCION_GAPS = Set.of("HANDLER_COERCION_UNSUPPORTED");
+
     @Test
     void registeredSetMatchesDeclaredCodesExactly() {
         assertEquals(EXPECTED, CapabilityGapCodes.all(), "能力缺口码登记表与独立清单不一致：新增码必须同时登记");
@@ -242,6 +251,7 @@ class CapabilityGapCodesTest {
                             || INJECTION_SURFACE_GAPS.contains(code)
                             || HOST_LEVEL_GAPS.contains(code)
                             || ARG_TRANSFORM_GAPS.contains(code)
+                            || HANDLER_COERCION_GAPS.contains(code)
                             || code.equals("SOURCE_LOADER_UNSUPPORTED")
                             || code.equals("ENTRYPOINT_ARGUMENT_UNSUPPORTED")
                             || code.equals("MIXIN_INJECTOR_UNSUPPORTED")

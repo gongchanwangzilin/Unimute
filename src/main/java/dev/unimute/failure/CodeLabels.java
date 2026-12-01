@@ -237,6 +237,13 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-005"));
 
+        // evidence: 处理器返回类型原文 + 目标类型 + 我们判不了宽度的那一步
+        register(map, new Label(
+                CapabilityGapCodes.Code.HANDLER_COERCION_UNSUPPORTED.code(), Owner.LOADER_DEBT,
+                "这个模组的注入处理器要求把返回值转成另一种类型，我们判断不了该转多宽；游戏可以继续，那一处注入不会生效。",
+                "debt=<待分配>；模组作者无需改动。",
+                "CLS-005"));
+
         // evidence: 重映射表条目原文 + 我们索引里该类型的键
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED.code(), Owner.LOADER_DEBT,

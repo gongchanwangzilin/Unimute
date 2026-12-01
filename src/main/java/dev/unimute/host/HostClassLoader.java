@@ -243,7 +243,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 + "表现为静默少功能、不崩"
                 + " trigger=任何一次存档重载——世界保存再载入后挂在物品/方块实体上的能力全部消失"
                 + "（不是上游格式兼容问题，是我们没有写出点）；载入已有 Forge 存档读不回是同一件事的附带后果"
-                + " code=CAPABILITY_DATA_NOT_PERSISTED mod=host");
+                + " code=" + HostLauncher.CAPABILITY_PERSISTENCE_GAP + " mod=host");
     }
 
     /**

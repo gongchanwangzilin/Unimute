@@ -103,7 +103,7 @@ class HostClassBridgeTest {
         assertEquals(OFFICIAL, defect.requested(), "证据要带提问用的名字");
         assertEquals(CANONICAL, defect.internalName(), "证据要带视图答出来的内部名");
         assertEquals("mojmap", defect.spelling());
-        assertTrue(defect.loader().contains("ClassLoader"), "证据要带那个加载器: " + defect.loader());
+        assertTrue(defect.loader().contains("HostClassBridgeTest"), "证据要带那个加载器: " + defect.loader());
         assertTrue(defect.evidence().contains("requested=" + OFFICIAL), defect.evidence());
         assertTrue(defect.evidence().contains("resolved=" + CANONICAL), defect.evidence());
         assertInstanceOf(java.lang.ClassNotFoundException.class, defect.getCause(), "原始异常不许被吞掉");

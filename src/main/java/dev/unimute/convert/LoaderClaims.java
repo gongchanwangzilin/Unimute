@@ -276,22 +276,27 @@ public final class LoaderClaims {
             notes = List.copyOf(notes);
         }
 
+        /** 一行说明用的依据原话（写进日志，玩家和开发者都不用猜）。 */
+        public String basisText() {
+            return basis.text();
+        }
+
         /** 「不是模组」的两种正面证据。 */
         public enum Basis {
             /** Forge 侧的显式声明：{@code META-INF/MANIFEST.MF} 的 {@code FMLModType} 是库里那几类。 */
             MANIFEST_LIBRARY,
             /** 外层一份模组描述符都没有，却装着内嵌 jar：这是分发用的包装，不是模组本身。 */
-            NESTED_LIBRARY_WRAPPER
-        }
+            NESTED_LIBRARY_WRAPPER;
 
-        /** 一行说明用的依据原话（写进日志，玩家和开发者都不用猜）。 */
-        public String basisText() {
-            return switch (basis) {
-                case MANIFEST_LIBRARY ->
-                        "MANIFEST.MF 的 FMLModType 声明本制品是 LIBRARY / GAMELIBRARY / LANGPROVIDER（随包库，不是模组）";
-                case NESTED_LIBRARY_WRAPPER ->
-                        "外层没有任何模组描述符，但装着内嵌 jar：这是分发用的包装（随包库），不是模组";
-            };
+            /** 依据原话：谁在什么位置能看到它，决定这一行写给谁看。 */
+            public String text() {
+                return switch (this) {
+                    case MANIFEST_LIBRARY ->
+                            "MANIFEST.MF 的 FMLModType 声明本制品是 LIBRARY / GAMELIBRARY / LANGPROVIDER（随包库，不是模组）";
+                    case NESTED_LIBRARY_WRAPPER ->
+                            "外层没有任何模组描述符，但装着内嵌 jar：这是分发用的包装（随包库），不是模组";
+                };
+            }
         }
     }
 
@@ -344,7 +349,7 @@ public final class LoaderClaims {
         List<Claim> claims = claims(jar);
         java.util.Optional<NotAMod.Basis> notAMod = notAModBasis(jar, claims);
         if (notAMod.isPresent()) {
-            return new NotAMod(claims, notAMod.get(), List.of());
+            return new NotAMod(claims, notAMod.get(), List.of(notAModLine(notAMod.get())));
         }
         if (claims.isEmpty()) {
             return new Unsubstantiated(
@@ -370,7 +375,7 @@ public final class LoaderClaims {
             return new Ambiguous(claims, ambiguousDetail(substantive), notes.contradictions);
         }
         List<Claim> candidates = narrowed(substantive, instance, notes);
-        Optional<Tag> tag = formatTag(jar);
+        Optional<Tag> tag = formatTag(jar, notes);
         Decision decision = launcherDecision(candidates, substantive, instance)
                 .or(() -> cacheDecision(candidates, jar, cache))
                 .orElseGet(() -> evidenceDecision(candidates, jar, cache, asker, notes, tag));
@@ -408,20 +413,14 @@ public final class LoaderClaims {
         return Optional.empty();
     }
 
-    /** 逐条结论的一行人话，供启动摘要与拒绝理由复用。 */
-    public static List<String> describe(Selection selection) {
-        List<String> lines = new ArrayList<>();
-        if (selection instanceof NotAMod notAMod) {
-            // 「跳过」也是一种结论，必须有它自己的那一行：没有这行，跳过就退化成静默少算。
-            lines.add("NOT_A_MOD basis=" + notAMod.basis() + " " + notAMod.basisText());
-        }
-        for (Claim claim : selection.claims()) {
-            lines.add((claim.substantiated() ? "SUBSTANTIATED " : "NOT_SUBSTANTIATED ")
-                    + claim.format().label() + " descriptor=" + claim.descriptor() + " id=" + claim.declaredId()
-                    + " level=" + claim.level() + " evidence=" + claim.evidence());
-        }
-        lines.addAll(selection.notes());
-        return List.copyOf(lines);
+    /**
+     * 「跳过」也要留一行，否则跳过就退化成静默少算。
+     *
+     * <p>这一行必须由 {@link NotAMod#notes()} 承载：以前它只由 {@code describe()} 现拼，
+     * 于是产品从不打印它，只有用例看得见——那等于跳过了却不留痕。
+     */
+    private static String notAModLine(NotAMod.Basis basis) {
+        return "NOT_A_MOD basis=" + basis + " " + basis.text();
     }
 
     /**
@@ -521,17 +520,24 @@ public final class LoaderClaims {
      * <p>三类词只认一个（{@code neoforge} 先于 {@code forge}）：两个以上不同格式同时出现时编号串没有信号，
      * 返回空——那种制品确实不该靠名字判。
      */
-    private static Optional<Tag> formatTag(SourceJar jar) throws IOException {
+    private static Optional<Tag> formatTag(SourceJar jar, Notes notes) throws IOException {
         List<String> texts = new ArrayList<>();
         texts.add(jar.fileName());
         if (jar.has(FABRIC_DESCRIPTOR)) {
             texts.add(JSON.readTree(jar.requireEntry(FABRIC_DESCRIPTOR)).path("version").asText(""));
         }
-        if (jar.has(NEOFORGE_DESCRIPTOR)) {
-            texts.add(versionOf(NEOFORGE_DESCRIPTOR, jar));
-        }
-        if (jar.has(FORGE_DESCRIPTOR)) {
-            texts.add(versionOf(FORGE_DESCRIPTOR, jar));
+        for (String descriptor : List.of(NEOFORGE_DESCRIPTOR, FORGE_DESCRIPTOR)) {
+            if (!jar.has(descriptor)) {
+                continue;
+            }
+            DescriptorVersion version = versionOf(descriptor, jar);
+            if (!version.reason().isEmpty()) {
+                // 「我们主动不取」必须说出来：占位描述符的版本号是包装渠道的说明，不是格式信号。
+                // 与「这个键根本不存在」是两件事——前者是决策，后者是事实，两栏不许合成一个空串。
+                notes.decision(dev.unimute.failure.EventCodes.METADATA_STUB_IGNORED
+                        + " stub=" + descriptor + " reason=" + version.reason());
+            }
+            texts.add(version.text());
         }
         Set<Format> found = new TreeSet<>();
         String matched = "";
@@ -552,13 +558,22 @@ public final class LoaderClaims {
 
     /**
      * 一份 toml 的 {@code version} 字段，占位描述符除外——占位描述符是包装渠道的说明，不能当格式依据。
+     *
+     * <p><b>三态，不许折成一个空串</b>：{@code text} 有值 = 取到了；{@code text} 为空且
+     * {@code reason} 为空 = 这份描述符里<b>本来就没有</b> version 键（事实，不构成「我们没取到」）；
+     * {@code reason} 非空 = 我们<b>主动不取</b>（占位描述符），这条决策必须进启动摘要，
+     * 否则「按定义不用它」和「读的时候失败了」在数据上长得一模一样。
      */
-    private static String versionOf(String descriptor, SourceJar jar) throws IOException {
+    private record DescriptorVersion(String text, String reason) {}
+
+    private static DescriptorVersion versionOf(String descriptor, SourceJar jar) throws IOException {
         String text = new String(jar.requireEntry(descriptor), StandardCharsets.UTF_8);
         if (isPlaceholderDescriptor(text)) {
-            return "";
+            return new DescriptorVersion(
+                    "", "占位描述符（connector:placeholder=true）：version 描述的是包装/发行渠道，"
+                            + "不是格式信号，因此不参与编号判定");
         }
-        return firstModsTableValue(text, "version").orElse("");
+        return new DescriptorVersion(firstModsTableValue(text, "version").orElse(""), "");
     }
 
     /** 一段文本里的来源格式词，{@code neoforge} 先判（它含 {@code forge}）。 */
@@ -727,6 +742,11 @@ public final class LoaderClaims {
             // 只有一份实质化声明时，摘要里带「矛盾」那一栏与桩那一行：两份证据互相矛盾必须可见，
             // 而「我们按证据级选了这个」在只有一个候选时是噪声。
             List<String> singleNotes = new ArrayList<>(notes.contradictions);
+            // 决策行也要带上：单候选时「按证据级选了哪个」是噪声，但「我们主动不取某条证据」（占位描述符、
+            // 编号冲突）不是噪声——那是玩家要知道的「这次放弃了什么」。丢掉它，那条决策就只活在一次计算里。
+            singleNotes.addAll(notes.decisions);
+            // 单候选也要出这一行：最常见的形态以前一条都不出，于是「凭什么算实质化」在摘要上看不到。
+            singleNotes.add(evidenceLine(chosen, claims));
             for (Claim other : claims) {
                 if (!other.equals(chosen)) {
                     singleNotes.add("METADATA_STUB_IGNORED stub=" + other.format().label() + " id=" + other.declaredId()
@@ -742,9 +762,38 @@ public final class LoaderClaims {
                 .toList();
         hybridNotes.add("HYBRID_FORMAT_CHOSEN format=" + chosen.format().label() + " id=" + chosen.declaredId()
                 + " notLoaded=" + notLoaded + " entrypoints=" + chosen.entrypoints());
+        hybridNotes.add(evidenceLine(chosen, claims));
         hybridNotes.addAll(notes.decisions);
         hybridNotes.addAll(notes.contradictions);
         return new Chosen(chosen.format(), claims, true, hybridNotes, decision.by(), decision.basis());
+    }
+
+    /**
+     * 「凭什么算实质化」这一行：等级是<b>字段</b>，不是散文。
+     *
+     * <h2>为什么必须是一行独立的结构化记录</h2>
+     *
+     * <p>证据等级（E0–E3）回答的是「这条声明被 jar 里的什么代码实质化」：E3 是入口点类能落地、
+     * E2 是 jar 里引用了对应 API、E1 只有 mixin/适配器/放宽文件落在地上、E0 是纯声明。
+     * 它此前只寄生在某条决策行的 {@code evidence=} 自由文本里，散文里的字段既查不到也断言不了，
+     * 于是「为什么这件被当成桩」只能靠人回头读代码。这一行把它变回字段。
+     *
+     * <p>{@code losers=} 必须带名字：只说「winner 是谁」的摘要答不出「谁输了、输在哪一级」，
+     * 而那正是两份描述符并存时唯一的可复核信息。
+     */
+    private static String evidenceLine(Claim decisive, List<Claim> claims) {
+        List<String> losers = new ArrayList<>();
+        for (Claim other : claims) {
+            if (other.equals(decisive)) {
+                continue;
+            }
+            losers.add(other.format().label() + "@" + other.descriptor()
+                    + (other.substantiated() ? "(" + other.level().name() + ")" : "(NOT_SUBSTANTIATED)"));
+        }
+        return "CLASSIFY_EVIDENCE Level=" + decisive.level().name()
+                + " format=" + decisive.format().label()
+                + " decisive=" + (decisive.substantiated() ? "SUBSTANTIATED" : "NOT_SUBSTANTIATED")
+                + " losers=" + (losers.isEmpty() ? "<none>" : String.join(",", losers));
     }
 
     private static String levelOf(List<Claim> candidates, Format format) {

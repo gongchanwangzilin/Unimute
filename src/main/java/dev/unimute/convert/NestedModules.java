@@ -15,7 +15,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -295,6 +297,7 @@ public final class NestedModules {
             }
             entries.addAll(((Step.One) nested).entries());
         }
+        notes.addAll(collisionNotes(entries));
         if (entries.isEmpty()) {
             // 「零条目 + 零说明」是静默少算：调用方拿到空清单时无法区分「这件不是模组」和
             // 「我们把它丢了」。外层与内嵌都没有描述符时必须有这一行，且在条数上自证扫过哪几层。
@@ -310,6 +313,39 @@ public final class NestedModules {
                     + "判决仍按制品级元数据缺失拒绝");
         }
         return new Result.Collected(entries, notes);
+    }
+
+    /**
+     * 同一制品里两处声明同一个 mod id：一条观测行，带回两处来源。
+     *
+     * <p>为什么必须在这里写一行：上层装配按 id 去重（{@code LoaderPipeline} 的 {@code present.add}），
+     * 于是第二条会被丢掉——而丢掉这件事此前一行都不留。玩家看到的是一份被装上了、另一份不见了，
+     * 报表上看不出我们做过选择。上游遇到同一作用域的同名 id 也是硬失败，不是先到者胜。
+     *
+     * <p>判决归仲裁（跨制品同 id 由 {@code Arbitrator} 判冲突），这里只负责让事实可见：
+     * 哪一层、哪两处、各自什么来源。码待 L1 登记（当前是观测前缀，不进拒绝码表、不进缺口台账的 GAP 桶）。
+     */
+    private static List<String> collisionNotes(List<Entry> entries) {
+        Map<String, List<Entry>> byId = new LinkedHashMap<>();
+        for (Entry entry : entries) {
+            byId.computeIfAbsent(entry.modId(), unused -> new ArrayList<>()).add(entry);
+        }
+        List<String> lines = new ArrayList<>();
+        for (Map.Entry<String, List<Entry>> group : byId.entrySet()) {
+            List<Entry> same = group.getValue();
+            if (same.size() < 2) {
+                continue;
+            }
+            List<String> origins = new ArrayList<>();
+            for (Entry entry : same) {
+                origins.add(origin(entry.outerArtifact(), entry.innerPath()));
+            }
+            lines.add("NESTED_MOD_ID_COLLIDES artifact=" + same.get(0).outerArtifact() + " id=" + group.getKey()
+                    + " sources=" + String.join(",", origins)
+                    + " reason=同一个制品里两处声明了同一个 mod id，运行期只能装一份；"
+                    + "这是冲突不是能力缺口，判决按冲突规则显式拒绝而不是先到者胜");
+        }
+        return lines;
     }
 
     /**

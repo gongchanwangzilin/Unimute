@@ -110,7 +110,7 @@ public final class CompatibilityJudge {
             }
         }
         return finish(JUDGEMENT_CALLS, findings, view,
-                XVersionCodes.CALLS_ABSENT_SYMBOL, XVersionCodes.CALLS_EXISTING_ONLY, skipped);
+                XVersionCodes.CALLS_ABSENT_SYMBOL, XVersionCodes.CALLS_EXISTING_ONLY, skipped, true);
     }
 
     private void judgeClassReference(ArtifactScan.Ref ref, ViewCoverage.Counter view, Map<String, Finding> findings) {
@@ -193,7 +193,7 @@ public final class CompatibilityJudge {
             }
         }
         return finish(JUDGEMENT_MODIFIES, findings, view,
-                XVersionCodes.MODIFIES_HOST_API, XVersionCodes.NO_HOST_MODIFICATION, Map.of());
+                XVersionCodes.MODIFIES_HOST_API, XVersionCodes.NO_HOST_MODIFICATION, Map.of(), false);
     }
 
     /** 覆写：非 static、非 private，且直接超类型里确有同 name+descriptor 的成员。 */
@@ -254,7 +254,7 @@ public final class CompatibilityJudge {
             view.unchecked(unresolved.annotation() + " 未解析：" + unresolved.detail());
         }
         return finish(JUDGEMENT_TARGETS, findings, view,
-                XVersionCodes.TOUCHES_ABSENT_TARGET, XVersionCodes.NO_ABSENT_TARGET, Map.of());
+                XVersionCodes.TOUCHES_ABSENT_TARGET, XVersionCodes.NO_ABSENT_TARGET, Map.of(), true);
     }
 
     private void judgeTarget(ArtifactScan.Target target, ViewCoverage.Counter view, Map<String, Finding> findings) {
@@ -299,19 +299,19 @@ public final class CompatibilityJudge {
      *
      * <ol>
      *   <li>有否定证据 → 否定结论（{@code absentVerdict}）；</li>
-     *   <li>没有否定证据、但<b>一条都没真正核对过</b> → {@link XVersionCodes#UNPROVEN}；
+     *   <li>没有否定证据、但<b>一条都没真正核对过</b>且这条判定需要证据 → {@link XVersionCodes#UNPROVEN}；
      *       「没看」不是「通过」；</li>
      *   <li>其余 → 肯定结论（{@code okVerdict}），视野那一栏同时说明还有多少未证。</li>
      * </ol>
      */
     private Judgement finish(String id, Map<String, Finding> findings, ViewCoverage.Counter view,
-            String absentVerdict, String okVerdict, Map<String, Integer> skipped) {
+            String absentVerdict, String okVerdict, Map<String, Integer> skipped, boolean needsEvidence) {
         ViewCoverage coverage = view.freeze();
         List<Finding> recorded = List.copyOf(findings.values());
         if (!recorded.isEmpty()) {
             return new Judgement(id, absentVerdict, coverage, recorded, skipped);
         }
-        if (coverage.checked() == 0) {
+        if (needsEvidence && coverage.checked() == 0) {
             return new Judgement(id, XVersionCodes.UNPROVEN, coverage, List.of(), skipped);
         }
         return new Judgement(id, okVerdict, coverage, List.of(), skipped);

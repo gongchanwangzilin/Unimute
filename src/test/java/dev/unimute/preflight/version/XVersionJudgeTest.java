@@ -112,7 +112,7 @@ class XVersionJudgeTest {
     void mixinInjectionIsHostModification() throws IOException {
         Path jar = jarOf("mixin.jar", FixtureJars.spec("com/example/Mixin")
                 .mixins(HOST)
-                .inject("hook", PRESENT_METHOD));
+                .inject("hook", PRESENT_METHOD + "()V"));
         Judgement modifies = judge(jar, "1.20.1", CompatibilityJudge.JUDGEMENT_MODIFIES);
         assertEquals(XVersionCodes.MODIFIES_HOST_API, modifies.verdict());
         assertEquals(XVersionCodes.MIXIN_MODIFIES_HOST, modifies.findings().get(0).code());
@@ -124,7 +124,7 @@ class XVersionJudgeTest {
     void mixinTargetClassAbsentIsTouchingSomethingNotThere() throws IOException {
         Path jar = jarOf("ghost.jar", FixtureJars.spec("com/example/Ghost")
                 .mixins("net/minecraft/class_DEAD")
-                .inject("hook", PRESENT_METHOD));
+                .inject("hook", PRESENT_METHOD + "()V"));
         Judgement targets = judge(jar, "1.20.1", CompatibilityJudge.JUDGEMENT_TARGETS);
         assertEquals(XVersionCodes.TOUCHES_ABSENT_TARGET, targets.verdict());
         assertEquals(XVersionCodes.TARGET_CLASS_ABSENT, targets.findings().get(0).code());

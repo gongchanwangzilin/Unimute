@@ -198,22 +198,21 @@ public final class ArtifactScan {
             return this;
         }
 
+        /** 记一条引用。空 owner 不记：ASM 给的 owner 不会是空串，空串只可能是我们自己的归属逻辑算错。 */
         private void ref(String kind, String refOwner, String member, String descriptor) {
-            if (refOwner == null || refOwner.isEmpty()) {
-                return;
+            if (refOwner != null && !refOwner.isEmpty()) {
+                Ref ref = new Ref(kind, refOwner, member, descriptor, where);
+                refs.putIfAbsent(ref.key(), ref);
             }
-            Ref ref = new Ref(kind, refOwner, member, descriptor, where);
-            refs.putIfAbsent(ref.key(), ref);
         }
 
         private void refDescriptor(String descriptor) {
-            if (descriptor == null) {
-                return;
+            if (descriptor != null) {
+                for (Type type : Type.getArgumentTypes(descriptor)) {
+                    refType(type);
+                }
+                refType(Type.getReturnType(descriptor));
             }
-            for (Type type : Type.getArgumentTypes(descriptor)) {
-                refType(type);
-            }
-            refType(Type.getReturnType(descriptor));
         }
 
         private void refType(Type type) {
@@ -401,10 +400,14 @@ public final class ArtifactScan {
                 }
             }
 
+            /**
+             * 记一个 Mixin 目标类。**不**往调用面（{@link Ref}）里塞：判定的三分法是
+             * 「它调了谁」/「它改了谁」/「它瞄了谁」，同一个 {@code targets} 值进两次会把
+             * 「注解目标不存在」重复计成一次调用缺失。它归 TARGETS 那一栏。
+             */
             private void addTarget(String internalName) {
                 if (internalName != null && !internalName.isBlank()) {
                     mixinTargets.add(internalName);
-                    ref(KIND_CLASS, internalName, "", "");
                 }
             }
         }

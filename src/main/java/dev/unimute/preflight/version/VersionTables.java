@@ -183,13 +183,16 @@ public final class VersionTables {
         }
         List<SymbolTable.Prefix> coverage = new ArrayList<>();
         for (JsonNode entry : requireArray(node, "coverage", where)) {
-            String prefix = requireText(entry, "prefix", where);
+            JsonNode prefixNode = entry.get("prefix");
+            if (prefixNode == null || !prefixNode.isTextual()) {
+                throw new TableRejected(XVersionCodes.TABLE_REJECTED, where + ": coverage 的元素缺字符串键「prefix」");
+            }
             JsonNode membersNode = entry.get("members");
             if (membersNode == null || !membersNode.isBoolean()) {
                 throw new TableRejected(XVersionCodes.TABLE_REJECTED,
-                        where + ": coverage[" + prefix + "] 缺 members 布尔值——「成员表完整吗」是 ABSENT 的凭据");
+                        where + ": coverage[" + prefixNode.asText() + "] 缺 members 布尔值——「成员表完整吗」是 ABSENT 的凭据");
             }
-            coverage.add(new SymbolTable.Prefix(prefix, membersNode.asBoolean()));
+            coverage.add(new SymbolTable.Prefix(prefixNode.asText(), membersNode.asBoolean()));
         }
         if (coverage.isEmpty()) {
             throw new TableRejected(XVersionCodes.TABLE_REJECTED,

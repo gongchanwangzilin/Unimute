@@ -41,9 +41,7 @@ public final class XVersionMain {
         try {
             options = parse(args);
         } catch (IllegalArgumentException error) {
-            System.out.println("XV_USAGE " + error.getMessage());
-            System.out.println(usage());
-            return EXIT_USAGE;
+            return failWith(error.getMessage());
         }
         if (options.containsKey("help")) {
             System.out.println(usage());
@@ -59,9 +57,7 @@ public final class XVersionMain {
             namespace = required(options, "namespace");
             tables = Path.of(required(options, "tables"));
         } catch (IllegalArgumentException error) {
-            System.out.println("XV_USAGE " + error.getMessage());
-            System.out.println(usage());
-            return EXIT_USAGE;
+            return failWith(error.getMessage());
         }
         VersionTables.Loaded loaded;
         try {
@@ -108,6 +104,16 @@ public final class XVersionMain {
     private static int failWith(String code, String detail) {
         System.out.println("XV_ABORT " + code + " " + XVersionCodes.label(code) + " detail=" + detail);
         return EXIT_ABORTED;
+    }
+
+    /**
+     * 参数错：不是判决，是用法。与 {@link #failWith(String, String)} 同一个失败汇（SC008 只许一个名字），
+     * 区别只在「有没有码」——参数错没有制品可言，给码反而会让它混进按码聚合的报表。
+     */
+    private static int failWith(String detail) {
+        System.out.println("XV_USAGE " + detail);
+        System.out.println(usage());
+        return EXIT_USAGE;
     }
 
     private static Map<String, String> parse(String[] args) {

@@ -53,9 +53,9 @@ class XVersionCodesCoverageTest {
         Path overrider = FixtureJars.jar(temp.resolve("jars"), "overrider.jar", Map.of("com/example/Plain",
                 FixtureJars.spec("com/example/Plain").superName(HOST).override("method_1550", "()V").bytes()));
         Path mixin = FixtureJars.jar(temp.resolve("jars"), "mixin.jar", Map.of("com/example/Mixin",
-                FixtureJars.spec("com/example/Mixin").mixins(HOST).inject("hook", "method_1550").bytes()));
+                FixtureJars.spec("com/example/Mixin").mixins(HOST).inject("hook", "method_1550()V").bytes()));
         Path ghost = FixtureJars.jar(temp.resolve("jars"), "ghost.jar", Map.of("com/example/Ghost",
-                FixtureJars.spec("com/example/Ghost").mixins("net/minecraft/class_DEAD").inject("hook", "method_1550")
+                FixtureJars.spec("com/example/Ghost").mixins("net/minecraft/class_DEAD").inject("hook", "method_1550()V")
                         .bytes()));
         Path shadow = FixtureJars.jar(temp.resolve("jars"), "shadow.jar", Map.of("com/example/Shadowed",
                 FixtureJars.spec("com/example/Shadowed").mixins(HOST).shadowField("field_9999", "I").bytes()));

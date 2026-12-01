@@ -285,25 +285,26 @@ public final class HostBridge {
      * <p>按名字而不是 {@code instanceof}：装载 {@code Item} 会触发它的静态初始化，而我们的宿主还没有
      * 完整的注册表底座——判类型这件事不该有副作用。
      */
+    /**
+     * 注册值的基类简单名：沿父类链往上找，**认哪个基类由 {@link RegistryKind} 说了算**。
+     *
+     * <p>此前这里硬编码了四个 FQN（Item / BlockItem / Block / EntityType），于是另外十四种基类
+     * （声音、粒子、方块实体、村民职业、附魔、药水、状态效果…）永远返回自己的简单名，
+     * 而 {@link #kindOf} 认不出它们 → 这条注册既没有值类型也没有槽位，**永远到不了回读**
+     * ——账上写着「注册过」，差集里永远看不见它。
+     *
+     * <p>判据改为由枚举驱动：白名单认哪个简单名，这里就返回哪个。加一种槽位只改
+     * {@link RegistryKind}，这里不会漏，因为「有没有值类型」和「有没有槽位」共用同一份名单。
+     *
+     * <p>代价（写明，不藏）：按**简单名**比较，所以自己写一个同名的 {@code Block} 也会命中。
+     * 这与 {@link RegistryKind} 的既定口径一致（模组侧的构造形态本来就按基类收敛），
+     * 而且落到这里的东西必须真的被当作那个基类注册进注册表，误认的后果是台账里多一行，不是错装。
+     */
     private static String valueTypeOf(Class<?> type) {
         for (Class<?> current = type; current != null; current = current.getSuperclass()) {
-            String name = current.getName();
-            switch (name) {
-                case "net.minecraft.class_1792", "net.minecraft.item.Item" -> {
-                    return "Item";
-                }
-                case "net.minecraft.class_1747", "net.minecraft.item.BlockItem" -> {
-                    return "BlockItem";
-                }
-                case "net.minecraft.class_2248", "net.minecraft.world.level.block.Block" -> {
-                    return "Block";
-                }
-                case "net.minecraft.class_1299", "net.minecraft.world.entity.EntityType" -> {
-                    return "EntityType";
-                }
-                default -> {
-                    // 继续往上找：模组自己的子类先落到这里，父类才是白名单里的基类。
-                }
+            String simple = current.getSimpleName();
+            if (kindOf(simple) != null) {
+                return simple;
             }
         }
         return type.getSimpleName();

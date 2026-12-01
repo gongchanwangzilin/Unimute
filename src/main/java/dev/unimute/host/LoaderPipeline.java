@@ -630,6 +630,13 @@ public final class LoaderPipeline {
                         + " reason=" + notAMod.basisText();
                 System.out.println(line);
                 formatNotes.add(line);
+                // 判定时写下的 notes（按哪条证据、忽略了哪份描述符桩……）同样要进摘要：
+                // 它们此前只活在 LoaderClaims 的返回值里，产品侧一行都不印——「这件被跳过了」
+                // 于是只剩我们这一行通用说明，而玩家要问的「为什么」在返回值里没有读者。
+                for (String note : notAMod.notes()) {
+                    System.out.println(note);
+                    formatNotes.add(note);
+                }
                 return new Stage.Converted(List.of(), Map.of(), LoadClassSet.ofJar(path));
             }
             case LoaderClaims.Unsubstantiated unsubstantiated -> {
@@ -653,6 +660,10 @@ public final class LoaderPipeline {
      * <p>合并顺序：外层在前（外层若已在转换结果里就跳过），内嵌按条目路径字典序——由
      * {@link NestedModules#collect(Path)} 给的顺序决定，本方法不再排一次。
      *
+     * <p><b>同 id 的内嵌件不在这里去重。</b>去重会让一个真装了嵌套库的制品少掉整整一层，而日志里一个字都没有；
+     * 判「同 id 算不算冲突」只有 {@link ModIdScopes} 一份判据：同一个父制品里两份同 id 是
+     * {@code MOD_ID_DUPLICATE}（显式拒绝并写两个来源），不同父制品各带一份是跨父同名库（缺口继续加载）。
+     *
      * <p>类集合不在这里重建：{@code Collector} 建类集合时已经遍历了 {@code jar.nestedJars()}，内嵌容器的
      * 类条目本来就在同一份 {@link LoadClassSet} 里。再建一份就回到「同一事实两个答案」的老路。
      */
@@ -675,9 +686,13 @@ public final class LoaderPipeline {
                     .computeIfAbsent(path.getFileName().toString(), unused -> new ArrayList<>())
                     .addAll(collected.notes());
         }
-        java.util.Set<String> present = new java.util.LinkedHashSet<>();
+        // 精确重复只并一次：{@link NestedModules#collect(Path)} 会把同一份内嵌 jar 报两次（外层扫描与内嵌扫描
+        // 各一次），那是同一句声明被读了两遍，不是两个来源。判据逐字段：同一件制品、同一个 id、同一个版本。
+        // 不同的来源（外层 vs 内嵌、两个不同内嵌）一律并进装载集，由 {@link ModIdScopes} 判是不是冲突——
+        // 那份作用域判据是唯一的，这里不许再有一份「谁赢」的私判。
+        java.util.Set<String> claimed = new java.util.LinkedHashSet<>();
         for (UmIr.Mod mod : convertedStage.mods()) {
-            present.add(mod.mod().id());
+            claimed.add(claimKey(mod));
         }
         List<UmIr.Mod> merged = new ArrayList<>(convertedStage.mods());
         for (NestedModules.Entry entry : collected.entries()) {
@@ -685,12 +700,24 @@ public final class LoaderPipeline {
             if (!entry.nested()) {
                 continue;
             }
-            if (present.add(entry.modId())) {
+            // 同 id 不在这里丢弃：那等于静默少装一层，而日志里一个字都没有。
+            if (claimed.add(claimKey(entry.ir()))) {
                 merged.add(entry.ir());
             }
         }
         return new Stage.Converted(List.copyOf(merged), convertedStage.reconciliations(),
                 convertedStage.classSet());
+    }
+
+    /**
+     * 一条声明的身份键：制品原文 + 模组 id + 版本。三样都相同，才是「同一句声明被读了两遍」。
+     *
+     * <p>为什么不只按 id 去重：外层与内嵌层同 id、或两个内嵌层同 id，是**两份来源**——玩家能看出该去掉哪一件，
+     * 冲突行里也会印出两个制品。按 id 去重会把它们合成一条，于是冲突判据永远看不到第二次声明，
+     * 那就是「静默少装一层」的形态。
+     */
+    private static String claimKey(UmIr.Mod mod) {
+        return mod.artifact().fileName() + "#" + mod.mod().id() + "@" + mod.mod().version();
     }
 
     /**

@@ -50,8 +50,6 @@ class DependencyClosureTest {
         assertEquals(List.of("createaddition"), closure.levels().get(3));
         assertEquals(3, closure.affected());
         assertFalse(closure.truncated(), "四层链在默认上限内，不该被截断");
-        assertEquals(List.of("L1: embeddium", "L2: architectury", "L3: createaddition"),
-                DependencyClosure.levelLines(closure));
     }
 
     @Test

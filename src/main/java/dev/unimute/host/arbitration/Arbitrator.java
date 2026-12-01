@@ -717,18 +717,6 @@ public final class Arbitrator {
                         "仲裁输入里没有制品 " + fileName + "：能算出结论却找不到文件，那是接线错，不是模组的问题"));
     }
 
-    /** 给报告用：按 kind 分组的小计数，避免各处再遍历一遍。 */
-    public static Map<String, Integer> countByKind(Result result) {
-        Map<String, Integer> counts = new LinkedHashMap<>();
-        for (ArbitrationFinding.Kind kind : ArbitrationFinding.Kind.values()) {
-            long count = result.findings().stream().filter(finding -> finding.kind() == kind).count();
-            if (count > 0) {
-                counts.put(kind.name(), (int) count);
-            }
-        }
-        return counts;
-    }
-
     /** 参与本次仲裁的全部身份（报告与指纹复核用）。 */
     public static Set<String> identities(Case input) {
         Set<String> identities = new TreeSet<>();

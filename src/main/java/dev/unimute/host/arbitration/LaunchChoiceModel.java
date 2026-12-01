@@ -191,10 +191,6 @@ public final class LaunchChoiceModel {
         selectedOption = index;
     }
 
-    public void moveSelection(int delta) {
-        selectedOption = Math.floorMod(selectedOption + delta, options.size());
-    }
-
     public int expandedDepth() {
         return expandedDepth;
     }
@@ -212,6 +208,9 @@ public final class LaunchChoiceModel {
     /**
      * 回车：把当前高亮的选项变成决定。
      *
+     * <p>下标校验只有一份（{@link #decisionAt(int)}）——「没选」与「越界」在这里是同一件事：
+     * 都不该变成一个落盘的选项。
+     *
      * @throws IllegalStateException 还没选过（调用方必须先 {@link #selectOption(int)}）——
      *                               默认高亮 0 会把一次「没选」变成「选了第一项」
      */
@@ -220,7 +219,7 @@ public final class LaunchChoiceModel {
             throw new IllegalStateException("还没有选过任何一项（" + finding.kind() + " " + finding.subject()
                     + "）：先 selectOption(i) 再 confirm()");
         }
-        return decisionOf(options.get(selectedOption));
+        return decisionAt(selectedOption);
     }
 
     private ArbitrationDecision decisionOf(Option option) {

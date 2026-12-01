@@ -192,14 +192,4 @@ public final class DependencyClosure {
         }
     }
 
-    /** 扁平化后的确定性别表：{@code L1: a, b} 这类，供日志与界面共用一个来源。 */
-    public static List<String> levelLines(Closure closure) {
-        List<String> lines = new ArrayList<>();
-        new TreeMap<>(closure.levels()).forEach((level, ids) -> {
-            List<String> sorted = new ArrayList<>(ids);
-            sorted.sort(Comparator.naturalOrder());
-            lines.add("L" + level + ": " + String.join(", ", sorted));
-        });
-        return List.copyOf(lines);
-    }
 }

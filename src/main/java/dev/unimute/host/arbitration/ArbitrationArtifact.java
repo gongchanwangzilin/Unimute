@@ -152,13 +152,4 @@ public record ArbitrationArtifact(
         return List.copyOf(result);
     }
 
-    /** 一件从未被转换过的制品：只给出文件与身份，用于「同一 modId 两份文件」这类纯文件级判定。 */
-    public static ArbitrationArtifact ofFile(
-            String fileName, String sha256, Optional<Path> file, List<String> modIds, String version) {
-        List<Member> members = new ArrayList<>();
-        for (String modId : modIds) {
-            members.add(new Member(modId, version, List.of()));
-        }
-        return new ArbitrationArtifact(fileName, sha256, fileName.contains("!/"), file, members);
-    }
 }

@@ -351,7 +351,6 @@ class ArbitratorTest {
                 "证据行要逐条给出：" + lines);
         assertTrue(lines.stream().anyMatch(line -> line.startsWith("observation ")),
                 "观测行也要进报告：" + lines);
-        assertEquals(Map.of("FAMILY_EXCLUSIVE", 1), Arbitrator.countByKind(result));
         Set<String> identities = Arbitrator.identities(new Arbitrator.Case(
                 artifacts,
                 rules(),

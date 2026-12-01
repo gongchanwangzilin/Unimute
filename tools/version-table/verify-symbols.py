@@ -115,14 +115,14 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="用真实客户端 jar 核对符号表抽样")
     parser.add_argument("--table", required=True, type=Path)
     parser.add_argument("--jar", required=True)
-    parser.add_argument("--mapping", required=True)
+    parser.add_argument("--mapping", help="映射表；省略即 identity（该版本发布的是官方名）")
     parser.add_argument("--sample", type=int, default=100)
     parser.add_argument("--seed", type=int, default=20261202)
     parser.add_argument("--out", type=Path, help="逐条结果写入这个 tsv（可选）")
     args = parser.parse_args(argv)
 
     gen = load_generator()
-    classmap, methodmap, fieldmap = gen.read_mapping(args.mapping)
+    classmap, methodmap, fieldmap = gen.read_mapping(args.mapping) if args.mapping else ({}, {}, {})
     declared, supers, classes = jar_facts(gen, args.jar, classmap, methodmap, fieldmap)
     rows = read_table(gen, args.table)
 
@@ -200,7 +200,7 @@ def main(argv=None) -> int:
     summary = {
         "table": str(args.table),
         "jar": Path(args.jar).name,
-        "mapping": Path(args.mapping).name,
+        "mapping": Path(args.mapping).name if args.mapping else "identity",
         "sample": len(sample),
         "quota": quota,
         "seed": args.seed,

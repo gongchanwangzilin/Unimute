@@ -3,14 +3,19 @@ name: ci
 # 编译 + 静态检查 + 测试。测试在 2026-12-01 由用户批准在 CI 里跑（本机跑不动构建）。
 # 静态检查目前有已知红（清单见 NOTES.md 的「已知错误总表」），所以测试步骤用 if: always()
 # 保证它照样跑——否则静态检查一红，测试就被跳过，得到的信号是「没跑」而不是「跑红了」。
+#
+# 另外有一个手动触发的 `freeze` job：本机跑不了 gradle，`freezeContract` 只能在 runner 上跑，
+# 产物以 artifact 交回来由人提交。**清单与链不许手写**——链锚在 git 历史上，手写的条目与伪造无法区分。
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,3 +75,49 @@ jobs:
             echo "gh run download ${{ github.run_id }} -n unimute-build-${{ github.sha }}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # 手动触发：本机不能跑 gradle，契约重新冻结只能在 runner 上做，产物交回由人提交。
+  freeze:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Freeze contract
+        run: >
+          ./gradlew --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          freezeContract
+          -PcontractChangeReason="$CONTRACT_CHANGE_REASON"
+        env:
+          CONTRACT_CHANGE_REASON: >-
+            冻结测试文件 src/test/java/dev/unimute/host/RealArtifactTraceTest.java 被修改：
+            让 UNIMUTE_REAL_MODS_STRICT 在语料缺席时失败而不是 abort（与 convert/RealArtifactTest 对齐），
+            改为经 requireCorpus 一个出口。变更 1 项，新增 0，移除 0。
+
+      - name: Upload frozen manifests
+        uses: actions/upload-artifact@v4
+        with:
+          name: frozen-contracts-${{ github.sha }}
+          path: |
+            contracts/frozen-files.json
+            contracts/frozen-files.anchor.json
+            contracts/frozen-chain.json
+          retention-days: 7
+          if-no-files-found: error

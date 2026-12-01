@@ -115,6 +115,20 @@ public final class EventCodes {
     public static final String LIBRARY_ARTIFACT_SKIPPED = "LIBRARY_ARTIFACT_SKIPPED";
 
     /**
+     * 这件制品里**有 N 条反射字符串**——「用字符串反射找类/成员」的计数。
+     *
+     * <p>这是**观测，不是债**。反射字符串是我们用来判「模组会不会在运行期去找一个我们看不见的名字」的
+     * 输入面之一；数出多少条只说明这件的面积，不说明我们做错了什么。
+     *
+     * <p>为什么必须单独成码、而且必须算事件：第一版把条数写进了 {@code notes}，而
+     * {@code HostLauncher#nestedGaps} 是**每行都变缺口**的，于是一件正常模组只要写上这个数就
+     * {@code gaps>0}，按既定口径立刻从 PASS 掉成「部分生效（我方债）」——xaerominimap 47 条、
+     * lithium 8 条差点全被这么算掉。**只有「有类读不出来」才是债**，那条走
+     * {@link dev.unimute.failure.CapabilityGapCodes}，不在这里。
+     */
+    public static final String REFLECTIVE_SYMBOLS = "REFLECTIVE_SYMBOLS";
+
+    /**
      * 用制品文件名里的版本号标签补出了目标版本（描述符没写或写得不足时）。
      *
      * <p>算事件而不是拒绝：这是我们**怎么判出来的**的记账。标签与证据冲突时另见
@@ -274,6 +288,7 @@ public final class EventCodes {
             REPORT_PENDING,
             REPORT_STALE,
             LIBRARY_ARTIFACT_SKIPPED,
+            REFLECTIVE_SYMBOLS,
             CLASSIFY_VERSION_TAG,
             VERSION_TAG_CONTRADICTS_EVIDENCE,
             MANIFEST_ABSENT,

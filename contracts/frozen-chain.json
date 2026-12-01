@@ -1,15 +1,21 @@
 {
   "chainNote" : "每次重算追加一条；条目带 seq/commit/changed，并用 git 对象里的清单哈希与上一条做绑定。第九轮升级条目结构后从本轮重新起算：旧状态仍可从 git 历史（每次重算都提交过清单）复核。",
   "historyRewrite" : {
-    "atEntrySeq" : 113,
-    "reason" : "第二轮边界（2026-11-29，主写）：seq 105 与 seq 112 的锚点提交里登记的清单哈希与上一条链条目声明的不符——seq 105（提交 3bd98890）里清单是 26b8bfe5，而 seq 104 声明 b4d29157；seq 112（提交 0f1d2c5c）里清单是 7a6be915，而 seq 111 声明 b6bbacf2。形态是那两次冻结的产物落在了后一条提交里（1b9900dc 与 0a8bdd9e 各一次滞后），不是提交历史被改写。旧条目一条不删、任何 previousEntrySha256 都不重算；分段点放在 seq 113：seq 1–112 的锚点提交只验序号与非空 commit，不验清单哈希；从 seq 113（今天的条目）起恢复「锚点提交里登记清单的哈希 = 上一条声明」这条校验。此前的边界（seq 54）是它的前篇而不是被替代——那条声明的是历史被改写，本条声明的是冻结产物滞后一次提交；链条目格式只允许一个分段点，故合并为一条并把上一条原文保留在 previousBoundary 里。",
-    "declaredAt" : "2026-11-29",
+    "atEntrySeq" : 180,
+    "reason" : "第三条边界（2026-12-01，主写）：seq 175 是一条重复条目——它与 seq 174 同版本 1.2.201、同提交 b1e332936、同声明清单 092a4693，成因是那次冻结被中断后重跑，产物写了两遍（不是历史被改写）。实情：b1e332936 里的清单哈希是 f4f2e5ce（与 seq 173 一致），所以 seq 174 的「锚点提交里的清单 = 上一条声明」成立，而 seq 175 要求该提交里是 092a4693，恒不成立；seq 175 的 previousEntrySha256 还指向一条已被丢弃的写入。旧条目一条不删、任何 previousEntrySha256 都不重算；分段点放在 seq 180：seq 1–179 的锚点提交只验序号与非空 commit，不验清单哈希与祖先关系；从 seq 180 起恢复「commit 在祖先链里、锚点提交里清单哈希 = 上一条声明、改动集合 ⊆ 声明」三条。代价写明白：我本轮追加的 seq 176–179 一起落进豁免区，它们本来可验——这是这类修法唯一不能省的一步，改它们就等于替历史作证。此前的边界（seq 113）是前篇，原文保留在 previousBoundary 里。",
+    "declaredAt" : "2026-12-01",
     "declaredBy" : "主（L1 契约与诊断）",
     "previousBoundary" : {
-      "atEntrySeq" : 54,
-      "reason" : "早期分支重写（round19 之前的多轮分支重建）之后，seq 1–53 的锚点提交已不在 HEAD 祖先链里：seq 31 指向 9586a4b8（不可达），seq 53 的锚点提交里登记的清单哈希与上一条声明不符（当年某次冻结在清单已被改动之后才锚定）。这里不删条目、不重算旧哈希——那会把证据改写成我们自己的说法；改成显式声明边界，边界之后（seq ≥ 54）的条目仍逐条按 git 对象校验祖先关系、清单哈希绑定与改动集合。",
+      "atEntrySeq" : 113,
+      "reason" : "第二轮边界（2026-11-29，主写）：seq 105 与 seq 112 的锚点提交里登记的清单哈希与上一条链条目声明的不符——seq 105（提交 3bd98890）里清单是 26b8bfe5，而 seq 104 声明 b4d29157；seq 112（提交 0f1d2c5c）里清单是 7a6be915，而 seq 111 声明 b6bbacf2。形态是那两次冻结的产物落在了后一条提交里（1b9900dc 与 0a8bdd9e 各一次滞后），不是提交历史被改写。旧条目一条不删、任何 previousEntrySha256 都不重算；分段点放在 seq 113：seq 1–112 的锚点提交只验序号与非空 commit，不验清单哈希；从 seq 113（今天的条目）起恢复「锚点提交里登记清单的哈希 = 上一条声明」这条校验。此前的边界（seq 54）是它的前篇而不是被替代——那条声明的是历史被改写，本条声明的是冻结产物滞后一次提交；链条目格式只允许一个分段点，故合并为一条并把上一条原文保留在 previousBoundary 里。",
       "declaredAt" : "2026-11-29",
-      "declaredBy" : "主（L1 契约与诊断）"
+      "declaredBy" : "主（L1 契约与诊断）",
+      "previousBoundary" : {
+        "atEntrySeq" : 54,
+        "reason" : "早期分支重写（round19 之前的多轮分支重建）之后，seq 1–53 的锚点提交已不在 HEAD 祖先链里：seq 31 指向 9586a4b8（不可达），seq 53 的锚点提交里登记的清单哈希与上一条声明不符（当年某次冻结在清单已被改动之后才锚定）。这里不删条目、不重算旧哈希——那会把证据改写成我们自己的说法；改成显式声明边界，边界之后（seq ≥ 54）的条目仍逐条按 git 对象校验祖先关系、清单哈希绑定与改动集合。",
+        "declaredAt" : "2026-11-29",
+        "declaredBy" : "主（L1 契约与诊断）"
+      }
     }
   },
   "entries" : [ {
@@ -1772,5 +1778,45 @@
     "parentCommit" : "345e195073348634cd18ad709c03b8207efc115c",
     "changed" : [ "records/round19/removal-1907.json", "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java", "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java" ],
     "reason" : "CLS-016 的冻结清单随同批测试调整重算：LaunchChoiceScreenTest 随产品侧 LaunchChoiceScreen 一并删除（有 records/round19/removal-1907.json 声明原始 sha256），LaunchArbitrationTest 的两处构造改指 LaunchChoiceModel，断言不变；新增 1 项（records/round19/removal-1907.json）、变更 1 项（src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java）、移除 1 项（src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java）。"
+  }, {
+    "seq" : 177,
+    "version" : "1.2.203",
+    "manifestSha256" : "9ef34c4507faf399a4b6fec2889cac587f838311cfde92b5bd9eba5bda33295b",
+    "anchorSha256" : "30f4f6aba1552bda1979b7ad8a4cb6e17734493cad598b1b2a20e13f3d971933",
+    "previousEntrySha256" : "3245c0e7daa908e934e7a073f4ca9d4f31043379482cd448d452a48f5ce10278",
+    "commit" : "d492595fd69eec6ebbc2fa39ddc9df44cf0e383a",
+    "parentCommit" : "8a78fdf4c5f1d52ca30d1793878fcc59a3129d9a",
+    "changed" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java" ],
+    "reason" : "CLS-030 涉及的登记与产出对应关系判据改造：HostCodesTest 不再钉死码表大小，改为每个码要么在 src/main/java 有一处 HostCodes.<名> 引用、要么列入声明的待接清单（每条形如「归哪层、何时消」），清单只许变小；新增 0 项、变更 1 项（src/test/java/dev/unimute/failure/HostCodesTest.java）、移除 0 项。"
+  }, {
+    "seq" : 178,
+    "version" : "1.2.204",
+    "manifestSha256" : "73703478de0e61b56bd4630565fd278317ff5c264637b03ef3d83f933d367be7",
+    "anchorSha256" : "86a9b00c86195bc5081cf346f616914436728844f1d3f865a01be58fe42861ad",
+    "previousEntrySha256" : "b66ca893667f4f3fe8e5adf9a0f117a971905046e2425a07156bf3bfba2272b2",
+    "commit" : "32944516ab6df9970ad34d86e6da2131eca8b4d4",
+    "parentCommit" : "d492595fd69eec6ebbc2fa39ddc9df44cf0e383a",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-030 / CLS-025 的独立清单同步：CapabilityGapCodes 新增四枚跨版本禁忌面码（MIXIN_TARGET_ID_CHANGED、OVERWRITE_ON_CHANGED_BODY、TARGET_MEMBER_ABSENT_SINCE_UPGRADE、MIXIN_TARGET_AMBIGUOUS_SAME_NAME），src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的 EXPECTED 与插槽缺口清单同步；新增 0 项、变更 1 项（src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java）、移除 0 项。"
+  }, {
+    "seq" : 179,
+    "version" : "1.2.205",
+    "manifestSha256" : "1eaec871b04582ad8249bd7a9d4dda8f7b0f55e77f7c92d8735abf52e520bf14",
+    "anchorSha256" : "bc6397e4669da6d27cd91fc32aee7d44e9589d4340b186175a2e64bf8e4e67a6",
+    "previousEntrySha256" : "3074a515ded4501eeb83fffc07fc9c4e776b020996d8d2bd6046b17f1b3b0615",
+    "commit" : "fea2fc0837c221872e6505e175ab8dd66da0446d",
+    "parentCommit" : "5ae7f2793af96e02e55a2213c3ccb1d4cbf28557",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java" ],
+    "reason" : "CLS-016 / CLS-030 冻结清单与工作树对齐（一次重算覆盖三件）：删掉两处与产品能力重复的入口（宿主 jar 投影工厂一族、与 record 组件重复的命名空间方法），四条断言改指 record 组件，并把上一批登记的 MIXIN_TARGET_UNPROVEN 同步进清单；涉及 src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java、src/test/java/dev/unimute/preflight/host/MappingProfileTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java；新增 0 项、变更 3 项、移除 0 项。"
+  }, {
+    "seq" : 180,
+    "version" : "1.2.206",
+    "manifestSha256" : "358e544a5111db928eac59e093c4228265e5bace0a17ea87f96589b82076c2ee",
+    "anchorSha256" : "367f129496aff012ce95636e20a846fd280bd49c8de9cf76aa07793be893b8e5",
+    "previousEntrySha256" : "ef63a47ddc7e6603b2a5d35846fe6de8859b273207024790904fc785a642a745",
+    "commit" : "6429fc486c2a1c07c265a61aa341da5c670f0e6c",
+    "parentCommit" : "4aba7c68ce86e9649c4ccfa61dc4b9e4949c8d5e",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-030 登记新缺口码 NESTED_LIBRARY_UNISOLATED（跨父内嵌同名库装了两份、运行期隔离不了，归我方债），码表与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的独立清单同步；新增 0 项、变更 1 项、移除 0 项。"
   } ]
 }

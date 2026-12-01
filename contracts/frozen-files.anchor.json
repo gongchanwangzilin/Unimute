@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "b131c50bfb612921f1802358ce06ff8ffd971077a3b4b6e49cf2db8e50712025",
+  "sha256" : "864e5817cb7c3e56f005df58ed51b99082c6111422326314ce5578790cb0eab3",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-016 的冻结清单随同批测试调整重算：LaunchChoiceScreenTest 随产品侧 LaunchChoiceScreen 一并删除（有 records/round19/removal-1907.json 声明原始 sha256），LaunchArbitrationTest 的两处构造改指 LaunchChoiceModel，断言不变；新增 1 项（records/round19/removal-1907.json）、变更 1 项（src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java）、移除 1 项（src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java）。",
-  "chainVersion" : "1.2.202"
+  "lastChangeReason" : "CLS-016 合并 L4 语义那一批后重算冻结清单：六份注入面用例随批进入清单，含 src/test/java/dev/unimute/inject/SrgMemberProjectionMojmapTest.java、src/test/java/dev/unimute/inject/InjectionSurfaceWriterTest.java、src/test/java/dev/unimute/inject/arg/ModifyVariableStoreLoadDispatchTest.java、src/test/java/dev/unimute/inject/injectAt/MergeArgHandlerTest.java、src/test/java/dev/unimute/inject/patch/ForgeVanillaPatchTableTest.java、src/test/java/dev/unimute/inject/patch/PatchedMemberReaderSideTest.java；新增 6 项、变更 0 项、移除 0 项。",
+  "chainVersion" : "1.2.207"
 }

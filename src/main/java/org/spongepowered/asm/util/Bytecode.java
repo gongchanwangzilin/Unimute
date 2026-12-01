@@ -23,6 +23,11 @@ import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
 /**
+ *
+ * upstream: Mixin 0.8.5 org.spongepowered.asm.util.Bytecode —— 本类的返回 null / 兜底返回一律按上游语义，不是我们的降级。
+ * 这一行必须**顶格**（只允许前面有 `*` 和空格）：静态检查的垫片范围豁免只认它，写成 `<p><b>upstream:` 一类嵌在正文里的形态不算凭据。
+ * 这里的 {@code null} 是上游语义（「注解不在」「值不是常量」），模组字节码按它分支，**不得**改成 {@code Optional}——
+ * 那会让模组看见与上游不同的语义，而豁免只管「照上游写」，不管「我们换个写法把它藏掉」。
  * 机械移植自 Mixin 0.8.5 的 {@code org.spongepowered.asm.util.Bytecode}：注入器作者最常用的那批
  * 「描述符 / 常量 / 局部变量槽位 / 访问标记」小工具（语料 28 个制品、283 处引用）。
  *

@@ -33,6 +33,11 @@ class CapabilityGapCodesTest {
             "MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED",
             "MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED",
             "MIXIN_TARGET_MEMBER_AMBIGUOUS",
+            "MIXIN_TARGET_ID_CHANGED",
+            "OVERWRITE_ON_CHANGED_BODY",
+            "MIXIN_TARGET_UNPROVEN",
+            "TARGET_MEMBER_ABSENT_SINCE_UPGRADE",
+            "MIXIN_TARGET_AMBIGUOUS_SAME_NAME",
             "MIXIN_TARGET_NOT_ACCESSIBLE",
             "MIXIN_TARGET_WILDCARD_UNSUPPORTED",
             "MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED",
@@ -90,7 +95,8 @@ class CapabilityGapCodesTest {
             "REFMAP_DECLARED_BUT_ABSENT",
             "MIXIN_TARGET_NAME_NOT_PROJECTED",
             "UNIQUE_CLASS_LEVEL_UNSUPPORTED",
-            "NESTED_LIBRARY_SKIPPED");
+            "NESTED_LIBRARY_SKIPPED",
+            "NESTED_LIBRARY_UNISOLATED");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
@@ -118,6 +124,7 @@ class CapabilityGapCodesTest {
             "MOD_ARTIFACT_UNRESOLVED",
             "INJECTION_NO_PLAN",
             "NESTED_LIBRARY_SKIPPED",
+            "NESTED_LIBRARY_UNISOLATED",
             // 访问转换器是宿主侧在应用：规则解析不到、随加载器发布的 AT 资产没读到，都是我们没做到。
             "ACCESS_TRANSFORMER_UNRESOLVED",
             "ACCESS_TRANSFORMER_SOURCE_MISSING");
@@ -229,6 +236,9 @@ class CapabilityGapCodesTest {
                         "MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED",
                         "MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED",
                         "MIXIN_TARGET_MEMBER_AMBIGUOUS",
+                        "MIXIN_TARGET_ID_CHANGED",
+                        "MIXIN_TARGET_UNPROVEN",
+                        "MIXIN_TARGET_AMBIGUOUS_SAME_NAME",
                         "MIXIN_TARGET_NOT_ACCESSIBLE",
                         "MIXIN_TARGET_WILDCARD_UNSUPPORTED",
                         "MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED",

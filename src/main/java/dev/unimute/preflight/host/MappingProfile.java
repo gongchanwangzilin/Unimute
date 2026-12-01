@@ -609,17 +609,6 @@ public record MappingProfile(
         return Optional.ofNullable(sources.get(direction(from, to)));
     }
 
-    /** 这个格式的制品字节码用哪套命名空间；格式不在本档案里就抛，不返回空让调用方猜。 */
-    public String artifactNamespace(String format) {
-        String namespace = artifactNamespaces.get(requireText(format, "format"));
-        if (namespace == null) {
-            throw new IllegalArgumentException(
-                    "档案 " + id + " 不认识制品格式「" + format + "」，它只声明了 " + formats.keySet()
-                            + "；空着的槽位见 emptySlots()=" + emptySlots());
-        }
-        return namespace;
-    }
-
     /** 这个加载器的版本取契约版本表的哪一条；没声明就是空。 */
     public Optional<String> contractKey(String loader) {
         for (LoaderVersionLine line : loaderVersionLines) {

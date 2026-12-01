@@ -109,16 +109,6 @@ class ClassCoverageTest {
     }
 
     @Test
-    void hostJarWithProjectionStaysIncomplete(@TempDir Path directory) throws IOException {
-        Path hostJar = jarWith(directory, "host.jar", "epq", "java/lang/Object", "tick:()V");
-
-        JarInjectionTargetRegistry registry =
-                JarInjectionTargetRegistry.fromHostJarWithProjection(hostJar, mojmap(directory), tiny(directory));
-
-        assertEquals(ClassCoverage.INCOMPLETE, registry.classCoverage("net/minecraft/world/entity/Entity"));
-    }
-
-    @Test
     void callerBuiltIndexAndClassDirectoriesStayUnknown(@TempDir Path directory) throws IOException {
         Path classes = directory.resolve("classes");
         writeClass(classes, "net/minecraft/Entity", "java/lang/Object", "tick:()V");

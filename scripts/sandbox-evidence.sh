@@ -9,8 +9,10 @@
 #                  —— 缺失类出现在启动之前是"我们自己没跑起来"，之后是"装配漏了库"。
 #   E3 atlas       一轮 **12** 条 `Created: <w>x<h>x<mip> minecraft:textures/atlas/…`
 #                  —— 依据是 vanilla 四份日志实测单轮都是 12 条。
-#   E4a 生成在推进（云端闸）  `Preparing spawn area: N%` 单调不减，且至少涨 50 个百分点，末值原样打出来。
-#                  这是 2 核共享 runner 能诚实作证的那一格：客户端活着、世界在生成、而且是被我们拉起来的。
+#   E4a 生成在跑（云端闸）  `Preparing spawn area: N%` 单调不减、末值严格高于首值、且末值 ≥5%。
+#                  **不判速度**：同一份代码实测 300 秒涨 40 点、600 秒涨 17 点（12 倍速率差），
+#                  绝对点数测的是共享 runner 有多挤，不是我们的加载器。末值与实测速率作为证据打在行上，不当闸。
+#                  5% 这个下限取「我们见过的最坏情况 17%」的三倍余量，是为了扛住邻居负载，不是目标值。
 #   E4b 生成完成（本机窗口闸） 到 99%。**云端只打 NOTE 不打 MISS**：
 #                  实测同一份代码 600 秒到 96%、900 秒到 78%——云端那一格测的是邻居负载，不是我们的加载器；
 #                  一条在我们自己的硬件上永远满足不了的判据，只会教所有人学会无视 MISS。
@@ -91,18 +93,22 @@ else
 fi
 
 # E4 出生区：**两件事，两条判据**——云端与本机窗口测的不是同一个东西。
-#   E4a 生成在推进（云端闸）：单调不减 + 至少涨 50 个百分点，末值原样打出来。
+#   E4a 生成在跑（云端闸）：单调不减 + 末值严格高于首值 + 末值 ≥5 个百分点；末值与实测速率打在行上。
 #       2 核共享 runner 能诚实作证的就是这一格：客户端活着、世界在生成、而且是被我们拉起来的。
+#       速度不进闸——同一份代码的绝对点数随邻居负载摆动 12 倍，拿它当闸就是拿抽签当验收。
 #   E4b 生成完成（只在**本机窗口**判）：到 99%。云端打 NOTE 不打 MISS——
 #       一条在我们自己的硬件上永远满足不了的判据，教学效果是让所有人学会无视 MISS。
 # 中文 locale 是全角的「准备生成区域中：N%」，两种写法都要认。
-spawn=$("$PY" - "$LOG" <<'PY'
+# 日志**从 stdin 读**，不传路径：Windows 上 bash 给的是 `/tmp/x`、`/c/...` 这种 MSYS 路径，
+# 而 `python` 是原生 Windows 解释器，`open()` 它一律 FileNotFoundError——判据会在「出生区采样 0 个」
+# 上把一次成功的启动判成没跑起来，而那个形态与「客户端没在生成区块」一模一样（实测踩到）。
+spawn=$("$PY" -c '
 import re, sys
-text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
-pattern = re.compile(r'Preparing spawn area:?\s*(\d+)%|准备生成区域中[：:]?\s*(\d+)%')
-values = [match.group(1) or match.group(2) for match in pattern.finditer(text)]
+text = sys.stdin.buffer.read().decode("utf-8", "replace")
+pattern = re.compile(r"Preparing spawn area:?\s*(\d+)%|准备生成区域中[：:]?\s*(\d+)%")
+values = [m.group(1) or m.group(2) for m in pattern.finditer(text)]
 print(" ".join(values))
-PY
+' < "$LOG"
 )
 read -r -a spawn_values <<< "$spawn"
 if [ "${#spawn_values[@]}" -lt 2 ]; then
@@ -117,13 +123,24 @@ PY
     first=${spawn_values[0]}
     last=${spawn_values[${#spawn_values[@]}-1]}
     gained=$(( last - first ))
+    # 速率只是证据：墙钟来自 SANDBOX_VERDICT 的 elapsed=，缺了就写「未记录」而不猜。
+    elapsed=$(grep -a -o 'elapsed=[0-9]\{1,\}s' "$LOG" | tail -1 | tr -dc '0-9')
+    if [ -n "$elapsed" ] && [ "$elapsed" -gt 0 ]; then
+        rate=$(awk -v g="$gained" -v e="$elapsed" 'BEGIN{printf "%.2f", g / e}')
+        rate_text="${rate} 点/秒"
+    else
+        rate_text="速率未记录（SANDBOX_VERDICT 没有 elapsed=）"
+    fi
     if [ "$monotonic" != "yes" ]; then
         miss "E4a spawn 不单调：${spawn_values[*]:0:10}"
-    elif [ "$gained" -lt 50 ]; then
-        # 「单调」不等于「在推进」：两行相等的百分比也满足 a <= b，而客户端停在原地不动时正是这个形态。
-        miss "E4a spawn 推进不足（first=$first% last=$last%，涨了 $gained 个百分点，要求 ≥50）"
+    elif [ "$gained" -le 0 ]; then
+        # 「单调」不等于「在跑」：两行相等的百分比也满足 a <= b，而客户端停在原地不动时正是这个形态。
+        miss "E4a spawn 没有推进（first=$first% last=$last%，末值必须严格高于首值）"
+    elif [ "$last" -lt 5 ]; then
+        # 下限只为区分「开始了」与「打了一行就停住」，与速度无关。
+        miss "E4a spawn 末值只有 ${last}%（下限 5%：低于这个数说明世界刚起步就停住了）"
     else
-        ok "E4a spawn=${first}%→${last}%（${#spawn_values[@]} 个采样，涨 $gained 个百分点）"
+        ok "E4a spawn=${first}%→${last}%（${#spawn_values[@]} 个采样，${elapsed:-?} 秒，${rate_text}；速度是证据不是闸）"
     fi
     if [ "$MACHINE" = "local" ]; then
         if [ "$last" -ge 99 ]; then

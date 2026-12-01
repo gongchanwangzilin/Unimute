@@ -100,7 +100,7 @@ class HostClassBridgeTest {
                 "视图说在、加载器里没有：这是加载器缺陷，不许退回标记串让监听器收到 String");
 
         assertTrue(defect.getMessage().contains(OFFICIAL), defect.getMessage());
-        assertTrue(defect.getMessage().contains(CANONICAL.replace('/', '.')), defect.getMessage());
+        assertTrue(defect.getMessage().contains(CANONICAL), defect.getMessage());
         assertInstanceOf(java.lang.ClassNotFoundException.class, defect.getCause(), "原始异常不许被吞掉");
     }
 

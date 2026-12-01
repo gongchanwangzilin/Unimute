@@ -335,6 +335,15 @@ public final class CapabilityGapCodes {
          */
         INTERFACE_INJECTION_REFERENCE_UNREACHED,
         /**
+         * 表里还声明了「把父类换成 {@code PartEntity}」，但换不动：原版构造器调的是
+         * {@code super(EntityType, Level)}，而 {@code PartEntity} 只有 {@code (T parent)}，
+         * 上游是打补丁改掉了那句调用，我们没有那一手。
+         *
+         * <p>归<b>我方债</b>：字节层面我们做不到，不是模组写错。玩家看到的是：龙部件仍按原版类跑，
+         * 引用 {@code PartEntity} 的代码路径会在链接期炸——所以这一条必须进启动摘要。
+         */
+        INTERFACE_INJECTION_SUPER_UNSUPPORTED,
+        /**
          * {@code BlockEvent.CropGrowEvent} 的 {@code ALLOW} 结果我们做不到（原版那一处只有 SET/RESULT 语义）。
          *
          * <p>归<b>我方债</b>：上游有的能力我们没实现，不是模组写错。玩家看到的是：这条作物生长被允许/拒绝
@@ -582,6 +591,7 @@ public final class CapabilityGapCodes {
             Code.UI_BRAND_TITLE_THREAD_UNPROVEN.code(),
             // 2026-12-01 第二批：接口注入引用未覆盖 / 作物生长 ALLOW 不支持。两条都算我方债。
             Code.INTERFACE_INJECTION_REFERENCE_UNREACHED.code(),
+            Code.INTERFACE_INJECTION_SUPER_UNSUPPORTED.code(),
             Code.BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED.code());
 
     /**

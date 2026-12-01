@@ -1848,5 +1848,15 @@
     "parentCommit" : "2594092384656a62662c0ef657e30e14fbed807e",
     "changed" : [ "build.gradle", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/net/minecraftforge/common/ForgeCommonBasicsTest.java", "src/test/java/net/minecraftforge/fml/ForgeFmlLifecycleShimsTest.java", "src/test/java/net/minecraftforge/fml/loading/ForgeFmlLoadingShimsTest.java", "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java" ],
     "reason" : "CLS-005 新增 4 项、变更 2 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 登记 INTERFACE_INJECTION_REFERENCE_UNREACHED 与 BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED 两条能力缺口码，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加两条并新增垫片面缺口家族"
+  }, {
+    "seq" : 184,
+    "version" : "1.2.210",
+    "manifestSha256" : "663b5caa4af00849dcea2d65ef8c42a9a4029cf7f0fe1594ddd0412b49833c5b",
+    "anchorSha256" : "98566e9940fa26b70ddcb0211c0c19b52646750f147441344f7add27b7ddd686",
+    "previousEntrySha256" : "003c1183b5c4be5437838e83c2bdd3ad134491b5a0485568c7e8d0d2d0088d04",
+    "commit" : "4bc766b335daa6a433a3cb23d639b4e7c8dffec3",
+    "parentCommit" : "1f753251abf76a7d3c8be27219e4eb1d55f4ec6a",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-005 新增 0 项、变更 1 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 追加上游换超类做不到的能力缺口码 INTERFACE_INJECTION_SUPER_UNSUPPORTED，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加一条"
   } ]
 }

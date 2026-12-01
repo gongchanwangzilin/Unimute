@@ -98,6 +98,7 @@ class CapabilityGapCodesTest {
             "NESTED_LIBRARY_SKIPPED",
             "NESTED_LIBRARY_UNISOLATED",
             "INTERFACE_INJECTION_REFERENCE_UNREACHED",
+            "INTERFACE_INJECTION_SUPER_UNSUPPORTED",
             "BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
@@ -173,6 +174,7 @@ class CapabilityGapCodesTest {
      */
     private static final Set<String> INJECTION_SURFACE_GAPS = Set.of(
             "INTERFACE_INJECTION_REFERENCE_UNREACHED",
+            "INTERFACE_INJECTION_SUPER_UNSUPPORTED",
             "BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED");
 
     @Test

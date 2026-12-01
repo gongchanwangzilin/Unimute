@@ -98,6 +98,9 @@ public final class HostCodes {
     /** 表的指纹与仓里登记的不一致：我们读到的是另一版表。 */
     public static final String INTERFACE_INJECTION_PROVENANCE_MISMATCH = "INTERFACE_INJECTION_PROVENANCE_MISMATCH";
 
+    /** 表要换的超类在宿主加载器里取不到：换上去会在实例化时炸，所以在定义期带码失败。 */
+    public static final String INTERFACE_INJECTION_SUPER_UNRESOLVED = "INTERFACE_INJECTION_SUPER_UNRESOLVED";
+
     /** 表装了，但自证目标类上没看到被补的接口——定义期那一手没走到。 */
     public static final String INTERFACE_INJECTION_SELF_PROOF_FAILED = "INTERFACE_INJECTION_SELF_PROOF_FAILED";
 
@@ -273,6 +276,7 @@ public final class HostCodes {
         table.put(UI_MODS_OPEN_FOLDER_UNAVAILABLE, new String[] {"打不开模组所在的文件夹", "环境或我方债（按证据分）"});
         table.put(UI_MODS_CONFIG_UNAVAILABLE, new String[] {"这个模组的配置界面我们还没建", "能力缺口（我方债）"});
         table.put(INTERFACE_INJECTION_ABSENT, new String[] {"接口注入表不在或还没装好", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
+        table.put(INTERFACE_INJECTION_SUPER_UNRESOLVED, new String[] {"要换的超类在宿主加载器里取不到，只能不换", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
         table.put(INTERFACE_INJECTION_PROVENANCE_MISMATCH, new String[] {"接口注入表的指纹对不上，读到的是另一版", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
         table.put(INTERFACE_INJECTION_SELF_PROOF_FAILED, new String[] {"接口注入没生效：自证目标类上没有补的接口", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
         table.put(INTERFACE_INJECTION_APPLIED_TWICE, new String[] {"同一个类被补了两次接口", "我方缺陷（INTERNAL_DEFECT，exit 3）"});

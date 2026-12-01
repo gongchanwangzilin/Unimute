@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "08aab4a511704c3831be5882bde60365d6fd60517acc76bbd0bb86ff68e116d9",
+  "sha256" : "663b5caa4af00849dcea2d65ef8c42a9a4029cf7f0fe1594ddd0412b49833c5b",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-005 新增 4 项、变更 2 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 登记 INTERFACE_INJECTION_REFERENCE_UNREACHED 与 BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED 两条能力缺口码，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加两条并新增垫片面缺口家族",
-  "chainVersion" : "1.2.209"
+  "lastChangeReason" : "CLS-005 新增 0 项、变更 1 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 追加上游换超类做不到的能力缺口码 INTERFACE_INJECTION_SUPER_UNSUPPORTED，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加一条",
+  "chainVersion" : "1.2.210"
 }

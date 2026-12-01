@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.209",
+  "frozenVersion" : "1.2.210",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-005 新增 4 项、变更 2 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 登记 INTERFACE_INJECTION_REFERENCE_UNREACHED 与 BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED 两条能力缺口码，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加两条并新增垫片面缺口家族",
-    "added" : [ "src/test/java/net/minecraftforge/common/ForgeCommonBasicsTest.java", "src/test/java/net/minecraftforge/fml/ForgeFmlLifecycleShimsTest.java", "src/test/java/net/minecraftforge/fml/loading/ForgeFmlLoadingShimsTest.java", "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java" ],
-    "changed" : [ "build.gradle（be9c5936470cf5ef945cec8cad13e5ddb197c617bc456fceb59b2afcaee0cafc → 7338ae2a88fcd1343539067af47ddd7e2ae64b387c14d40fc57485aee4c103d9）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（8e0150d71ced728527f04efe4bbf3ea682336d3c631483a33dd8f612979e8604 → 8872d057c411669a5e89cd3caf5a9f4643b5f93ecc2063cbb8b26597214b547b）" ],
+    "reason" : "CLS-005 新增 0 项、变更 1 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 追加上游换超类做不到的能力缺口码 INTERFACE_INJECTION_SUPER_UNSUPPORTED，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加一条",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（8872d057c411669a5e89cd3caf5a9f4643b5f93ecc2063cbb8b26597214b547b → a4c6cad3d372a98e30169f4c7e534f9ad67f1455821982ef8f2ab477f603a2b2）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -958,6 +958,11 @@
     "added" : [ "src/test/java/net/minecraftforge/common/ForgeCommonBasicsTest.java", "src/test/java/net/minecraftforge/fml/ForgeFmlLifecycleShimsTest.java", "src/test/java/net/minecraftforge/fml/loading/ForgeFmlLoadingShimsTest.java", "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java" ],
     "changed" : [ "build.gradle（be9c5936470cf5ef945cec8cad13e5ddb197c617bc456fceb59b2afcaee0cafc → 7338ae2a88fcd1343539067af47ddd7e2ae64b387c14d40fc57485aee4c103d9）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（8e0150d71ced728527f04efe4bbf3ea682336d3c631483a33dd8f612979e8604 → 8872d057c411669a5e89cd3caf5a9f4643b5f93ecc2063cbb8b26597214b547b）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-005 新增 0 项、变更 1 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 追加上游换超类做不到的能力缺口码 INTERFACE_INJECTION_SUPER_UNSUPPORTED，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加一条",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（8872d057c411669a5e89cd3caf5a9f4643b5f93ecc2063cbb8b26597214b547b → a4c6cad3d372a98e30169f4c7e534f9ad67f1455821982ef8f2ab477f603a2b2）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1867,7 +1872,7 @@
     "sha256" : "2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "8872d057c411669a5e89cd3caf5a9f4643b5f93ecc2063cbb8b26597214b547b"
+    "sha256" : "a4c6cad3d372a98e30169f4c7e534f9ad67f1455821982ef8f2ab477f603a2b2"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"

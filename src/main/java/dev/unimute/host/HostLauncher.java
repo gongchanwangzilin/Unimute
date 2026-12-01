@@ -71,6 +71,16 @@ public final class HostLauncher {
      */
     public static final String MAPPINGS_ABSENT = "MAPPINGS_ABSENT";
     /**
+     * 能力数据不落盘：我们既没有写出点也没有读入点，任何一次存档重载都会把挂在物品/方块实体上的能力清零。
+     *
+     * <p>归 {@code LOADER_DEFECT} 一侧的债（模组没做错任何事），产出点在
+     * {@code capabilityPersistenceGap(Set.of())}：容器真的注入过才产，否则本次启动没有能力可丢。
+     * 归属分 {@code scope=host|artifact} 两级，默认宿主级——逐件归属等监听者→模组归属落地。
+     * 同一条事实在启动摘要里另有一行 {@code capability-storage}——两处是同一件事的两个出口，
+     * 不是两份判据（摘要给人看，台账给统计用）。
+     */
+    public static final String CAPABILITY_PERSISTENCE_GAP = "CAPABILITY_DATA_NOT_PERSISTED";
+    /**
      * 登记了 N 个入口点、只执行了 M 个（N≠M）：接缝自己掉了执行，证据写清两个数与差在哪几条。
      *
      * <p>归 {@code LOADER_DEFECT}：登记项与加载器都是我们给的，模组没参与这一步。
@@ -321,10 +331,13 @@ public final class HostLauncher {
         // 适配面的缺口（认不出的注册/订阅/钩子形态）与注入面的缺口进同一份报告：
         // 「缺口是债」这条要求只认一个地方能查到全部债，分两个来源就没人能数清。
         List<HostRunner.Gap> adapterGaps = binding.gaps();
+        // 空集合 = 归属暂时算不出来（宿主级）；接入监听者→模组归属后只改这个实参。
+        List<HostRunner.Gap> capabilityGaps = capabilityPersistenceGap(Set.of());
         reportSource.partialRefusals(partialRefusals);
         reportSource.facts(
                 planned.mods(), injection.ledger(), PendingEntrypoints.outcomesSnapshot(),
-                combine(injection.gaps(), adapterGaps, nestedGaps(pipeline.nestedNotes(), planned.mods())));
+                combine(injection.gaps(), adapterGaps, capabilityGaps,
+                        nestedGaps(pipeline.nestedNotes(), planned.mods())));
         // 落地挂在这里而不是 launch 末尾：入口点刚跑完、引导已过，正是延迟项能落进原版注册表的那一格。
         java.util.concurrent.atomic.AtomicReference<RegistryBridge.Summary> registry =
                 new java.util.concurrent.atomic.AtomicReference<>(binding.survey());
@@ -438,10 +451,49 @@ public final class HostLauncher {
     }
 
     /** 两份缺口合成一份，按模组与码排序：报告里同一件事只出现一次。 */
+    /** 宿主级缺口的归属标识：把它记成某个模组的名字，就是拿模组的名字替我们背债。 */
+    private static final String HOST_SCOPE = "host";
+
+    /**
+     * 「能力数据不落盘」这条债进缺口台账。
+     *
+     * <p><b>归属分两级</b>：受影响的是**我们的容器**，不是某个模组写错了，所以默认按
+     * {@code scope=host} 记（{@code mod=host}）。逐件归属要等「监听者→模组归属」
+     * （{@code ModLoader#postEventWithWrapInModOrder} 那条语义）落地——在那之前按看起来相关的模组点数就是编造，
+     * 而编造的归属代价最高：玩家会去找模组作者，作者会说不是他的问题，两边都输。
+     *
+     * @param affectedModIds 受影响制品的模组标识。**空集合表示「归属暂时算不出来」，不是「没有受影响者」**；
+     *        那一天的改动只在这个实参的来源上（把归属数据接进来），判据与产出点都不动。
+     *        非空时一个模组一条，{@code scope=artifact}。
+     */
+    private static List<HostRunner.Gap> capabilityPersistenceGap(Set<String> affectedModIds) {
+        if (!InterfaceInjection.capabilityContainerInjected()) {
+            return List.of();
+        }
+        String consequence = "能力数据不落盘：世界保存并重载后，挂在物品/方块实体上的能力全部消失"
+                + "（我们没有 serializeCaps/deserializeCaps 的调用点，也没有写出点）。"
+                + "这不是上游存档格式兼容问题，是我们没实现；"
+                + "附带一句：载入已有 Forge 存档同样读不回。";
+        if (affectedModIds.isEmpty()) {
+            return List.of(new HostRunner.Gap(
+                    CAPABILITY_PERSISTENCE_GAP, HOST_SCOPE, "scope=" + HOST_SCOPE + " " + consequence));
+        }
+        List<String> mods = new ArrayList<>(affectedModIds);
+        mods.sort(java.util.Comparator.naturalOrder());
+        List<HostRunner.Gap> gaps = new ArrayList<>();
+        for (String modId : mods) {
+            gaps.add(new HostRunner.Gap(
+                    CAPABILITY_PERSISTENCE_GAP, modId, "scope=artifact " + consequence));
+        }
+        return List.copyOf(gaps);
+    }
+
     private static List<HostRunner.Gap> combine(
-            List<HostRunner.Gap> injected, List<HostRunner.Gap> adapter, List<HostRunner.Gap> conversion) {
+            List<HostRunner.Gap> injected, List<HostRunner.Gap> adapter, List<HostRunner.Gap> capability,
+            List<HostRunner.Gap> conversion) {
         List<HostRunner.Gap> all = new ArrayList<>(injected);
         all.addAll(adapter);
+        all.addAll(capability);
         all.addAll(conversion);
         all.sort(java.util.Comparator.comparing(HostRunner.Gap::modId)
                 .thenComparing(HostRunner.Gap::code)

@@ -266,6 +266,21 @@ final class InterfaceInjection {
         return writer.toByteArray();
     }
 
+    /**
+     * 能力容器是否真的成了某个原版类的超类。
+     *
+     * <p>它回答的是「能力数据不落盘」这条缺口**有没有受影响者**：容器没注入，就没有对象挂着能力可丢，
+     * 这条不该作为本次启动的缺口出现（不打印的缺口与没人读的常量一样，是噪音）。
+     */
+    static boolean capabilityContainerInjected() {
+        Map<String, Row> current = table;
+        if (current == null) {
+            return false;
+        }
+        return current.values().stream()
+                .anyMatch(row -> "net/minecraftforge/common/capabilities/CapabilityProvider".equals(row.superClass()));
+    }
+
     /** 启动摘要里的自证行：命中几条/表里几条、覆盖几个类、表在不在、来历是什么。 */
     static String line() {
         Map<String, Row> current = table;

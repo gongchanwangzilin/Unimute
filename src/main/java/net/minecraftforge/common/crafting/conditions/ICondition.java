@@ -19,10 +19,11 @@ import net.minecraft.class_6880;
  * （{@code getAllTags} 抛 {@code UnsupportedOperationException("Usage of tag-based conditions is not permitted in this context!")}
  * ——上游在同一处用这句原文拒绝，照抄）。
  *
- * <p><b>未实现</b>：{@code shouldRegisterEntry(JsonElement)}。它读 {@code "forge:conditions"} 键后调用
- * {@code CraftingHelper.processConditions(json, key, IContext.TAGS_INVALID)}，而 {@code CraftingHelper}
- * 这一批还没落地。先把判据写在 {@code CraftingHelper} 里、再由这里调它，是为了避免同一套条件求值写两份——
- * 两处各写一份必然漂移，而漂移的后果是「数据包被跳过」这种静默少算。
+ * <p><b>「这个条目该不该注册」的判据只有一处</b>：
+ * {@code CraftingHelper.processConditions(JsonObject, key, IContext)} 与它调用的数组重载（{@code ee001cc2e} 之后的
+ * {@code CraftingHelper} 一批）。本接口**不声明** {@code shouldRegisterEntry}——上游 1.20.1 的 {@code ICondition}
+ * 也没有这个成员（{@code javap -p} 只有 {@code getID} 与 {@code test}），凭空加一个等于给模组一个我们自造的入口。
+ * 两处各写一份条件求值必然漂移，而漂移的后果是「数据包被跳过」这种静默少算。
  */
 public interface ICondition {
 

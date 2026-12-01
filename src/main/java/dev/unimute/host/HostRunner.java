@@ -826,12 +826,22 @@ public final class HostRunner implements AutoCloseable {
         List<String> coveredClasses = new ArrayList<>();
         for (EventSubscriberScanner.Callback callback : subscribers.callbacks()) {
             coveredClasses.add(callback.className());
+            // 回调的第一个形参就是订阅的事件类型。这三条客户端外观定制事件我们按裁定永不派发，
+            // 与「派发路径还没接上」不是一件事（一个是我们选择不做，一个是我们漏了），所以带自己的码。
+            String eventType = UndispatchedClientEvents.firstObjectParam(callback.descriptor());
+            Optional<String> undispatched = UndispatchedClientEvents.reason(eventType);
             unmapped.add(new UnmappedEventSubscription(
                     EventRule.CALLBACK_METHOD,
                     EventRule.CALLBACK_METHOD.field(),
                     callback.method() + callback.descriptor(),
-                    SUBSCRIBER_REASON + "（回调已点名到方法，但派发路径没接上）",
-                    callback.className()));
+                    undispatched
+                            .map(reason -> SUBSCRIBER_REASON + "（回调目标是" + reason
+                                    + " " + eventType + "，我们按裁定不接管原版渲染，永不派发）")
+                            .orElse(SUBSCRIBER_REASON + "（回调已点名到方法，但派发路径没接上）"),
+                    callback.className(),
+                    undispatched.isPresent()
+                            ? UndispatchedClientEvents.CODE
+                            : UnmappedEventSubscription.DEFAULT_CODE));
         }
         for (String className : subscribers.subscriberClasses()) {
             if (coveredClasses.contains(className)) {

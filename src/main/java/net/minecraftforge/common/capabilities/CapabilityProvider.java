@@ -3,8 +3,6 @@ package net.minecraftforge.common.capabilities;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import net.minecraft.class_2350;
-import net.minecraft.class_2487;
-import net.minecraft.class_2520;
 import net.minecraft.class_2960;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.LazyOptional;
@@ -21,8 +19,7 @@ import net.minecraftforge.event.AttachCapabilitiesEvent;
  *   <li>{@link #gatherCapabilities()} 在游戏总线上派发 {@code AttachCapabilitiesEvent}，
  *       把监听者 {@code addCapability(key, provider)} 挂上来的提供者按 key 收进容器；</li>
  *   <li>{@link #getCapability} 逐个问这些提供者，第一个「有」的答案就是结果；</li>
- *   <li>{@code invalidateCaps}/{@code reviveCaps} 成批失效与复活，序列化交给实现了
- *       {@link ICapabilitySerializable} 的那些提供者。</li>
+ *   <li>{@code invalidateCaps}/{@code reviveCaps} 成批失效与复活。</li>
  * </ol>
  *
  * <h2>与上游的三处差异（都写在这里，不靠读者猜）</h2>
@@ -35,12 +32,29 @@ import net.minecraftforge.event.AttachCapabilitiesEvent;
  *       调的是 {@code super()}（原本指向 {@code Object}）。我们靠换 {@code super_class} 让原版类继承它，
  *       没有补丁面去改那句 {@code super(...)}，所以必须有无参构造；那时基础类型取运行期类，
  *       {@code getClass()} 在构造期就已经是最终类型，语义等价。</li>
- *   <li><b>序列化的 NBT 布局按挂载 key 分组</b>：上游按能力分组。两者对同一份数据自洽（写和读用同一套键），
- *       但**不能与上游产出的存档互相读**——这一条记在能力缺口里，不许当成「和上游一样」。</li>
+ *   <li><b>能力数据完全不落盘</b>：上游的 {@code serializeCaps}/{@code deserializeCaps} 由补丁后的原版类
+ *       （{@code ItemStack}、{@code Entity}）在存档写出/读入时调用；我们不拥有那条补丁面，产品里也没有任何
+ *       调用点，所以那两个入口连同我此前加的 {@code serializeInto}/{@code deserializeFrom} 一并删掉了
+ *       ——**留着没人调的方法就是把「没做」写成「做了」**。三个条件写死在这里：
+ *       <br>① 这是**已知边界**，进启动摘要与交付报告，不只写在本 javadoc 里（玩家会遇到它，改代码的人才会看注释）；
+ *       <br>② 后果是**读不出任何能力数据**（物品/实体的附着数据在存档里根本不存在），
+ *       表现为**静默少功能而不是崩溃**；写和读各一半都没有，不存在「与上游格式不同」这种程度的问题；
+ *       <br>③ 从「已知边界」变「阻塞」的触发点只有一句：**开始支持载入已有 Forge 存档/世界，或要做跨会话持久化时**。
+ *       那时正确做法是接上补丁面调用点，不是把方法加回来当摆设。</li>
  * </ol>
  *
- * <p>没 {@code gather} 过就查能力一律给空（上游在没有 dispatcher 时也这样）：
+ * <h2>为什么是「首次使用时收集」，不是「构造器里收集」——后来者不要照搬上游</h2>
+ *
+ * <p>上游把 {@code gatherCapabilities()} 写在补丁后的构造器里，那是**补丁环境**下成立的写法。
+ * 我们换的是超类，一样的写法会把**每一次 {@code new ItemStack}** 变成一次
+ * {@code AttachCapabilitiesEvent} 的总线派发——世界加载期每秒上万次，而且挂载监听者里再 new 一个
+ * 就是无限递归。所以这一版是：{@link #getCapability} / 失效这些入口先走
+ * {@code attached()}，**第一次用到时才收集**，并带一个递归闸（收集进行中再进来返回空）。
+ * 上游对 {@code ItemStack} 用的也是延迟形态，这里把这个延迟用在四个换过超类的原版类上。
+ *
+ * <p>没收集过就查能力一律给空（上游在没有 dispatcher 时也这样）：
  * 返回空是「这个对象还没装能力」，不是「加载器坏了」；两者不能混成同一个结果。
+ * 代价写清：构造完立刻 {@code invalidateCaps()} 的对象会先触发一次收集，语义不变。
  */
 public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements ICapabilityProviderImpl<B> {
 
@@ -177,57 +191,6 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
         Map<class_2960, ICapabilityProvider> mine = attached == null ? Map.of() : attached;
         Map<class_2960, ICapabilityProvider> theirs = other.attached == null ? Map.of() : other.attached;
         return mine.keySet().equals(theirs.keySet());
-    }
-
-    /**
-     * 把挂了 {@link ICapabilitySerializable} 的那些提供者写成一份 NBT。
-     *
-     * @return 没收集过能力时 {@code null}（上游同样返回 {@code null}，调用方据此跳过这个键）
-     */
-    protected final class_2520 serializeCaps() {
-        class_2487 out = new class_2487();
-        for (Map.Entry<class_2960, ICapabilityProvider> entry : attached().entrySet()) {
-            if (entry.getValue() instanceof ICapabilitySerializable<?> serializable) {
-                class_2520 data = serializable.serializeNBT();
-                if (data != null) {
-                    out.method_10566(entry.getKey().toString(), data);
-                }
-            }
-        }
-        return out;
-    }
-
-    /** 读回 {@link #serializeCaps()} 写出的那份 NBT；键对不上的提供者跳过，不是我们的提供者就不属于我们。 */
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    protected final void deserializeCaps(class_2520 tag) {
-        if (!(tag instanceof class_2487 compound)) {
-            return;
-        }
-        for (Map.Entry<class_2960, ICapabilityProvider> entry : attached().entrySet()) {
-            if (!(entry.getValue() instanceof ICapabilitySerializable serializable)) {
-                continue;
-            }
-            class_2520 data = compound.method_10580(entry.getKey().toString());
-            if (data != null) {
-                serializable.deserializeNBT(data);
-            }
-        }
-    }
-
-    /** 序列化入口的对外形态（上游由子类转发给 {@code serializeCaps}）；供实现了 NBT 接口的子类复用。 */
-    protected final <T extends class_2520> T serializeInto(T target) {
-        class_2520 data = serializeCaps();
-        if (data instanceof class_2487 compound && target instanceof class_2487 into) {
-            for (String key : compound.method_10541()) {
-                into.method_10566(key, compound.method_10580(key));
-            }
-        }
-        return target;
-    }
-
-    /** 与 {@link #serializeInto} 对称的读入入口：只动本容器挂着的那些 key。 */
-    protected final void deserializeFrom(class_2520 tag) {
-        deserializeCaps(tag);
     }
 
 }

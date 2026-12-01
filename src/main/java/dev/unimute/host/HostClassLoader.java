@@ -235,6 +235,13 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 : accessTransformers.summary());
         // 接口注入的自证行同样无条件打印：`table=absent` 与「表装了但一条没命中」必须能分开。
         System.out.println(InterfaceInjection.line());
+        // 能力存档的已知边界：进启动摘要，不只写在 javadoc 里——数据不落盘是玩家会遇到的事，
+        // 而 javadoc 只有改代码的人看。方向必须写清：不是「格式不同」这种中性话，是「根本没有写出点」。
+        System.out.println("capability-storage format=none keyed-by=attach-key"
+                + " write=none read=none upstream-read=not-supported"
+                + " note=能力数据不落盘（我们没有 serializeCaps/deserializeCaps 的调用点，入口已删），"
+                + "表现为静默少功能、不崩"
+                + " trigger=开始支持载入已有 Forge 存档/世界或跨会话持久化时，本条从「已知边界」转为「阻塞」");
     }
 
     /**

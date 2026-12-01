@@ -7,7 +7,11 @@ package net.minecraftforge.common.capabilities;
  * 分开——容器之间能比较兼容性，也能成批失效/复活。公开面照上游：不加成员，也不把它做成 public，
  * 否则模组会开始实现一个上游从没让他们实现的接口。
  *
- * <p>与上游的差异只有一处：上游还有 {@code areCapsCompatible(CapabilityDispatcher)} 这个重载，
+ * <p>它的实现方 {@link CapabilityProvider} 有一处与上游不同、必须知道：**收集是首次使用时做的，
+ * 不在构造器里**（构造期做会把每次 {@code new ItemStack} 变成一次总线派发，且监听者再 new 就递归）。
+ * 所以「刚构造完、还没查过」的容器是空集合，第一次 {@code getCapability} 才把能力装进来。
+ *
+ * <p>与上游的差异还有一处：上游还有 {@code areCapsCompatible(CapabilityDispatcher)} 这个重载，
  * 而 {@code CapabilityDispatcher} 是另一条线（能力登记与派发）的类型，这里还没有；所以只保留
  * {@code areCapsCompatible(CapabilityProvider)}。等那条线落地时两处要合并成一份判据，不许并存两份。
  */

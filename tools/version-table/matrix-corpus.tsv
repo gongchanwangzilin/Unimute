@@ -1,0 +1,19 @@
+# 跨版本判定矩阵的语料：每行 <label>\t<artifactVersion>\t<loader>\t<url>\t<sha256>
+#
+# 只有能按 sha256 复核的件才进这张表。`artifactVersion` 是这个制品自己声明的 MC 版本，
+# 「打哪张表」由跑法决定，不由这一列决定——它只用来分组：1.20.1 的件打 1.21.1 表是升级问题，
+# 1.21.1 的件打 1.21.1 表是对照组。
+#
+# `namespace` 是制品字节码自己的写法：Fabric 制品编到 intermediary，Forge/NeoForge 制品编到 mojmap。
+# 这一列不是装饰：拿 mojmap 的件去打 intermediary 的表，每一条引用都会「不存在」——那不是模组的错。
+#
+# 1.20.1 那四件的 sha256 是我在本机语料文件上算的（与 Modrinth 目录里登记的 sha512/sha1 同源）：
+# 跑的时候 URL 下载下来必须与这一列对上，对不上就停，不许拿「差不多的那件」顶替。
+sodium-0.5.13-mc1.20.1	1.20.1	fabric	intermediary	https://cdn.modrinth.com/data/AANobbMI/versions/OihdIimA/sodium-fabric-0.5.13%2Bmc1.20.1.jar	688c26029ce69f0b1f7cf936866656ca6723228ac46c4aef5b5f793b1e6abd22
+iris-1.7.6-mc1.20.1	1.20.1	fabric	intermediary	https://cdn.modrinth.com/data/YL57xq9U/versions/s5eFLITc/iris-1.7.6%2Bmc1.20.1.jar	9eb15e563e0c9ae6eff15b7863f8432dd290cf9f724c7373e9b15b14aa829ed5
+create-6.0.8-mc1.20.1	1.20.1	forge	mojmap	https://cdn.modrinth.com/data/LNytGWDc/versions/8amzvn9x/create-1.20.1-6.0.8.jar	6fbb910c367dbce8e4fc7e5bf64b6edd4de980906ed00af8e47e4af843c0d9b0
+touhoulittlemaid-1.5.3-mc1.20.1	1.20.1	forge	mojmap	https://cdn.modrinth.com/data/R0bDWFAW/versions/g1SKoGQJ/touhoulittlemaid-1.5.3-forge%2Bmc1.20.1.jar	8c341567e57aa3c006f9fa85c7a5e3bc36a53b1cca4e3538c3db705eeeea1bbc
+sodium-0.8.14-neoforge-mc1.21.1	1.21.1	neoforge	mojmap	https://cdn.modrinth.com/data/AANobbMI/versions/bTgVRS6I/sodium-neoforge-0.8.14-beta.2%2Bmc1.21.1.jar	8d0ab05f32963073c0e128281af574eecaedf990429f8aaab9268b983ca2be6c
+lithium-0.15.4-neoforge-mc1.21.1	1.21.1	neoforge	mojmap	https://cdn.modrinth.com/data/gvQqBUqZ/versions/DDUrRVCA/lithium-neoforge-0.15.4%2Bmc1.21.1.jar	488f33216030c1cb0baa33e59de3d657d08d5795a6c2080c8c8bbbc133fc8757
+cloth-config-15.0.140-neoforge-mc1.21.1	1.21.1	neoforge	mojmap	https://cdn.modrinth.com/data/9s6osm5g/versions/izKINKFg/cloth-config-15.0.140-neoforge.jar	65e722e0d98431a07c45f8bdd8d529a217cc8c175fde1740248bd5c1b4f3c0d4
+immediatelyfast-1.6.15-neoforge-mc1.21.1	1.21.1	neoforge	mojmap	https://cdn.modrinth.com/data/5ZwdcRci/versions/EJzmEPZV/ImmediatelyFast-NeoForge-1.6.15%2B1.21.1.jar	7d7b1d7b9f71d5303e42b2fa45f222a5ab06e0ef5982abb6da5dd9cc449b3702

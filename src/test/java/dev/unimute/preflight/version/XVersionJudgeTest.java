@@ -254,6 +254,83 @@ class XVersionJudgeTest {
         assertFalse(accepted.judgements().get(0).decisive());
     }
 
+    /**
+     * 没有父子链的表：继承来的成员查不到，只能记「未核」，不许记「模组引用了一个不存在的成员」。
+     *
+     * <p>正反两件一起测，唯一变量是表的 {@code hierarchy}：同一件制品（调用 {@code class_310} 上
+     * 由父类继承的 {@code method_1551}）、同一份行集合，有链时必须报缺席（证明判据真的会查），
+     * 没链时必须记未证（证明它不会把「我们看不见」算到模组头上）。
+     */
+    @Test
+    void aTableWithoutHierarchyCannotAccuseTheArtifactOfAMissingInheritedMember() throws IOException {
+        Path artifact = jarOf("inherited-call.jar", FixtureJars.spec("com/example/Calls")
+                .call("run", new FixtureJars.Call(HOST, "method_1551", "()Lnet/minecraft/class_310;")));
+
+        Path withHierarchy = temp.resolve("tables-hierarchy");
+        TestTables.single(withHierarchy, "1.20.1",
+                List.of(TestTables.Row.classWith(HOST, "net/minecraft/class_4370", "-"),
+                        TestTables.Row.method("net/minecraft/class_4370", "method_1551",
+                                "()Lnet/minecraft/class_310;", 1)),
+                "net/minecraft/");
+        SymbolTable chained = VersionTables.load(withHierarchy).table("1.20.1", "intermediary").table();
+        Judgement accused = new CompatibilityJudge(chained).judge(ArtifactScan.scan(artifact)).get(0);
+        assertEquals(XVersionCodes.CALLS_ABSENT_SYMBOL, accused.verdict(),
+                "有父子链时沿 super 找不到就该报缺席——不然这条用例证明不了判据走的是同一条路");
+        assertEquals(XVersionCodes.CALL_MEMBER_ABSENT, accused.findings().get(0).code());
+
+        Path noHierarchy = temp.resolve("tables-no-hierarchy");
+        TestTables.singleWithoutHierarchy(noHierarchy, "1.20.1",
+                List.of(TestTables.Row.classWith(HOST, "net/minecraft/class_4370", "-")),
+                "net/minecraft/");
+        SymbolTable flat = VersionTables.load(noHierarchy).table("1.20.1", "intermediary").table();
+        Judgement quiet = new CompatibilityJudge(flat).judge(ArtifactScan.scan(artifact)).get(0);
+        assertEquals(List.of(), quiet.findings(), "没有父子链就不许有「成员不存在」这条结论");
+        assertEquals(XVersionCodes.CALLS_NO_ABSENT_UNPROVEN, quiet.verdict(),
+                "核过的那部分都在，继承来的那一条没核到——这就是半肯定，不是空判也不是通过");
+        assertTrue(quiet.view().reasons().stream().anyMatch(reason -> reason.contains("父子关系")),
+                "原因要写明为什么未核：" + quiet.view().reasons());
+    }
+
+    /**
+     * 基本类型数组不是版本的事：{@code [B}/{@code [I} 不许把结论压成「未证」，类数组按元素类型判。
+     *
+     * <p>真语料上这一层漏掉时，sodium 自己那张 1.20.1 表的 uncovered 里 661 条有一大半是 {@code [B}；
+     * 结果每件制品都「未证」——**全表未证与不报表一样没用，而且看上去很谨慎**。
+     */
+    @Test
+    void primitiveArraysAreNotAVersionQuestion() throws IOException {
+        Path jar = jarOf("arrays.jar", FixtureJars.spec("com/example/Arrays")
+                .call("run", new FixtureJars.Call("[I", "clone", "()Ljava/lang/Object;"))
+                .call("alsoRun", new FixtureJars.Call("[Lnet/minecraft/class_310;", "clone", "()Ljava/lang/Object;")));
+        Judgement calls = judge(jar, "1.20.1", CompatibilityJudge.JUDGEMENT_CALLS);
+        assertEquals(1, calls.skipped().get("primitive-array"), "基本类型数组记「跳过」，并写明理由：" + calls.skipped());
+        assertEquals(0, calls.view().uncovered(), "基本类型数组不许算成「我们没看过这个包」");
+        assertEquals(1, calls.view().checked(), "类数组 {@code [Lnet/minecraft/class_310;} 按元素类型 checked");
+    }
+
+    /**
+     * 带对象参数的选择器不许被切坏：{@code method_1550(Lnet/minecraft/class_2561;)V} 是一条，不是两条。
+     *
+     * <p>描述符自己带 {@code ;}，按 {@code ;} 切会把一条选择器切成「只有方法名」与 {@code )V} 两段，
+     * 前者记成未证、后者又造出一条打在目标类上的假目标。真语料上 iris 一行 244 条未证理由全是这个形状。
+     */
+    @Test
+    void aDescriptorWithObjectTypesStaysOneSelector() throws IOException {
+        Path jar = jarOf("object-descriptor.jar", FixtureJars.spec("com/example/ObjMixin")
+                .mixins(HOST)
+                .inject("hook", "method_1550(Lnet/minecraft/class_2561;)V"));
+        Judgement targets = judge(jar, "1.20.1", CompatibilityJudge.JUDGEMENT_TARGETS);
+        assertEquals(1, targets.findings().size(),
+                "一条选择器只该产生一条结论：view=" + targets.view().describe());
+        assertEquals("method_1550(Lnet/minecraft/class_2561;)V", targets.findings().get(0).symbol()
+                .substring(targets.findings().get(0).symbol().indexOf('#') + 1),
+                "结论里的描述符必须是原样那一条，不是被切成两半的「只有方法名」");
+        assertEquals(1, targets.view().checked() + targets.view().unchecked(),
+                "一条选择器只该产生一个目标：view=" + targets.view().describe());
+        assertTrue(targets.view().reasons().stream().noneMatch(reason -> reason.contains("只有方法名")),
+                "描述符里带 ; 不许被读成「只有方法名」：" + targets.view().reasons());
+    }
+
     @Test
     void fingerprintMismatchAbortsInsteadOfGuessing() throws IOException {
         Path tables = temp.resolve("tables-corrupt");

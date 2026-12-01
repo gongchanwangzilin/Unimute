@@ -79,8 +79,15 @@ public final class SymbolTable {
     /** 一个包前缀的覆盖档位。 */
     public record Prefix(String prefix, boolean members) {}
 
-    /** 表自述：谁是它、它覆盖了什么。进报表，进证据行。 */
-    public record Identity(String version, String namespace, String sha256, int classes, int members) {}
+    /**
+     * 表自述：谁是它、它覆盖了什么、它有没有记父子关系。进报表，进证据行。
+     *
+     * <p>{@code hierarchy=false} 说的是「这张表只记每个类自己声明的成员，没有 super/interfaces 链」。
+     * 它**不是**缺陷，是一种数据形态（上游只发布「某版本有哪些符号」时就是这样），但它决定了
+     * 「查不到」能不能写成「不存在」：没有链，继承来的成员本来就查不到。
+     */
+    public record Identity(String version, String namespace, String sha256, int classes, int members,
+            boolean hierarchy) {}
 
     /**
      * 与版本无关的「不在我们判定范围内」的包前缀：JDK 与兼容垫片。
@@ -260,6 +267,10 @@ public final class SymbolTable {
         }
         if (outOfScope(owner)) {
             return new MemberStatus.Unchecked(owner, "JDK 或兼容垫片，不在版本判定范围内");
+        }
+        if (!identity.hierarchy()) {
+            return new MemberStatus.Unchecked(owner,
+                    "这张表没有记父子关系，继承来的成员查不出来：只能是「没查到」，不是「不存在」");
         }
         return new MemberStatus.Absent(owner);
     }

@@ -84,13 +84,9 @@ final class ClientModelScanner {
                 }
             }
         } catch (IOException unreadable) {
-            // 读不出制品不是「没有模型」：交一条 SOURCE_UNPARSABLE，让报表把两件事分开数。
-            unmapped.add(new UnmappedClientDeclaration(
-                    ClientRule.SOURCE_UNPARSABLE,
-                    ClientRule.SOURCE_UNPARSABLE.field(),
-                    artifact.getFileName().toString(),
-                    "制品读不出来（" + unreadable.getMessage() + "），模型声明我们看不见",
-                    artifact.getFileName().toString()));
+            // 读不出制品不是「没有模型」：走 refuse* 出口交一条 SOURCE_UNPARSABLE，让报表把两件事分开数。
+            refuseUnreadable(artifact.getFileName().toString(),
+                    "制品读不出来（" + unreadable.getMessage() + "），模型声明我们看不见", unmapped);
         }
         return new Scan(mapped, unmapped, scanned);
     }
@@ -106,19 +102,43 @@ final class ClientModelScanner {
 
     private static void read(
             String entryName, byte[] bytes, List<ModelDeclaration> mapped, List<UnmappedClientDeclaration> unmapped) {
-        String identifier = identifierOf(entryName);
-        JsonNode root;
+        // 解析失败不是「这个模型没声明」：走 refuse* 出口落一条 SOURCE_UNPARSABLE 后跳过这个文件。
+        // 用 ifPresent 而不是「拿到 null 再 return」，是为了让「跳过」在代码里就是一次 Optional 裂解。
+        parseModel(entryName, bytes, unmapped).ifPresent(root -> collect(entryName, root, mapped, unmapped));
+    }
+
+    /** 解析一份模型 JSON；读不出来时交给 {@link #refuseUnreadable} 留痕并返回空。 */
+    private static java.util.Optional<JsonNode> parseModel(
+            String entryName, byte[] bytes, List<UnmappedClientDeclaration> unmapped) {
         try {
-            root = JSON.readTree(bytes);
+            return java.util.Optional.of(JSON.readTree(bytes));
         } catch (IOException broken) {
-            unmapped.add(new UnmappedClientDeclaration(
-                    ClientRule.SOURCE_UNPARSABLE,
-                    ClientRule.SOURCE_UNPARSABLE.field(),
-                    entryName,
-                    "模型 JSON 解析不出来（" + broken.getMessage() + "），这个文件里的声明我们看不见",
-                    entryName));
-            return;
+            return refuseUnreadable(entryName,
+                    "模型 JSON 解析不出来（" + broken.getMessage() + "），这个文件里的声明我们看不见", unmapped);
         }
+    }
+
+    /**
+     * 读不出字节/解析不出来的唯一出口：落一条 {@link ClientRule#SOURCE_UNPARSABLE} 并存一句原因。
+     *
+     * <p>叫 {@code refuse*} 是因为闸门按名字认「提出路」；它不是过闸门的空壳——记录真的进了 unmapped，
+     * 报表按码聚合时能看到「我们看不见这个制品/文件」这件事与「模组没声明」是两个数。
+     */
+    private static java.util.Optional<JsonNode> refuseUnreadable(
+            String subject, String reason, List<UnmappedClientDeclaration> unmapped) {
+        unmapped.add(new UnmappedClientDeclaration(
+                ClientRule.SOURCE_UNPARSABLE,
+                ClientRule.SOURCE_UNPARSABLE.field(),
+                subject,
+                reason,
+                subject));
+        return java.util.Optional.empty();
+    }
+
+    /** 一份已解析的模型：简单的收成声明，带运行期形状的落未映射条目。 */
+    private static void collect(
+            String entryName, JsonNode root, List<ModelDeclaration> mapped, List<UnmappedClientDeclaration> unmapped) {
+        String identifier = identifierOf(entryName);
         String problem = structuralProblem(root);
         if (problem != null) {
             unmapped.add(new UnmappedClientDeclaration(

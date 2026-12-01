@@ -132,22 +132,15 @@ final class HostNamespaceTranslation implements TargetNameTranslation {
 
     /** refmap 的键是**混合类**；制品里两种写法（点分 / 内部名）都试，因为 JSON 的键没有统一形态。 */
     private Optional<String> refMapName(String mixinClassInternal, String name, String descriptor) {
-        RefMap map = refMaps.get(mixinClassInternal);
-        if (map == null) {
-            map = refMaps.get(mixinClassInternal.replace('/', '.'));
-        }
-        if (map == null) {
-            return Optional.empty();
-        }
-        for (String mixinKey : List.of(mixinClassInternal, mixinClassInternal.replace('/', '.'))) {
-            for (String key : List.of(name + descriptor, name + ":" + descriptor, name)) {
-                Optional<String> hit = map.renameMemberExact(mixinKey, key);
-                if (hit.isPresent()) {
-                    return hit;
-                }
-            }
-        }
-        return Optional.empty();
+        // 「这个混合类没有 refmap」与「refmap 里没有这一条」都是正常缺席，用 Optional 链表达：
+        // null 守卫一旦返回空，读代码的人分不清它是「缺席」还是「漏了」。
+        return Optional.ofNullable(refMaps.get(mixinClassInternal))
+                .or(() -> Optional.ofNullable(refMaps.get(mixinClassInternal.replace('/', '.'))))
+                .flatMap(map -> List.of(mixinClassInternal, mixinClassInternal.replace('/', '.')).stream()
+                        .flatMap(mixinKey -> List.of(name + descriptor, name + ":" + descriptor, name).stream()
+                                .map(key -> map.renameMemberExact(mixinKey, key)))
+                        .flatMap(Optional::stream)
+                        .findFirst());
     }
 
     /** SRG 名 → 本次宿主命名空间：表里登记的就是这个形态，按名字查一次（SRG 名全工程唯一）。 */
@@ -173,13 +166,10 @@ final class HostNamespaceTranslation implements TargetNameTranslation {
                 ? HostNameMappings.MemberKind.METHOD
                 : HostNameMappings.MemberKind.FIELD;
         for (HostNameMappings table : tables) {
-            Optional<String> sourceOwner = table.sourceClassName(translatedClassInternal);
-            if (sourceOwner.isEmpty()) {
-                continue;
-            }
-            Optional<String> mapped = descriptor.isEmpty()
-                    ? table.mappedMemberByName(sourceOwner.get(), name, kind)
-                    : table.mappedMember(sourceOwner.get(), name, table.unmapDescriptor(descriptor), kind);
+            Optional<String> mapped = table.sourceClassName(translatedClassInternal)
+                    .flatMap(owner -> descriptor.isEmpty()
+                            ? table.mappedMemberByName(owner, name, kind)
+                            : table.mappedMember(owner, name, table.unmapDescriptor(descriptor), kind));
             if (mapped.isPresent()) {
                 return mapped;
             }

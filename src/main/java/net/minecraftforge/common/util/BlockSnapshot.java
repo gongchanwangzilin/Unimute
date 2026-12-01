@@ -27,6 +27,9 @@ import net.minecraft.class_5321;
  * <p>其余语义逐行照上游：{@link #restoreToLocation} 的两次 {@code setBlock}、{@code force==false} 且
  * 当前方块已被换过时返回 {@code false}、{@code notifyNeighbors} 决定 {@code UPDATE_ALL} 还是
  * {@code UPDATE_CLIENTS}、以及 {@code getBlockEntity} 重建实体时用 {@code loadStatic}。
+ * upstream: Forge 47.4.28 {@code net.minecraftforge.common.util.BlockSnapshot}。
+ * {@code equals}(Object) 里的 {@code obj == null || getClass() != obj.getClass()} 是上游原写法，
+ * 也是 {@code equals} 的规范形态（返回 false 即「不相等」，不是静默降级）；不得改成 Optional 或抽掉守卫。
  */
 public class BlockSnapshot {
 

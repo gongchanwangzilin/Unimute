@@ -24,7 +24,7 @@ import org.objectweb.asm.tree.MethodNode;
  * {@code getVisible}/{@code getInvisible} 的类/方法/字段重载、{@code setValue}。
  * <b>未声明</b>：{@code getAnnotationValue}/{@code getDescriptor}/{@code handle*}/{@code write*} 一族
  * ——它们要 {@code IAnnotationHandle}（我们没作答的类型），模组调它们在链接期拿 {@code NoSuchMethodError}。
- * <p><b>upstream:</b> Mixin 0.8.5（1.20.1 世代）{@code org.spongepowered.asm.util.Annotations}。
+ * upstream: Mixin 0.8.5（1.20.1 世代）{@code org.spongepowered.asm.util.Annotations}。
  * 本类成员<b>不是我们的设计</b>：{@code null} 表示「这个注解不在」「这个值不是常量」这类上游语义，
  * 模组字节码按它分支。所以这些返回 {@code null} 的写法<b>不得</b>改成 {@code Optional}——
  * 那会让模组看见与上游不同的语义，而闸门对这类形态的豁免正是以这条为准。

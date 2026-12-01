@@ -238,15 +238,16 @@ public final class ForgeTagManager implements ITagManager<Object> {
             if (bound.isPresent()) {
                 return RegistryBridge.tagValues(bound.get());
             }
-            List<Supplier<?>> registered = synchronizedDefaults().get(key);
-            if (registered == null) {
-                return List.of();
-            }
-            List<Object> resolved = new ArrayList<>(registered.size());
-            for (Supplier<?> supplier : registered) {
-                resolved.add(supplier.get());
-            }
-            return Collections.unmodifiableList(resolved);
+            // 没有默认值时给空表：用 Optional 链表达「这一格不存在」，不写 null 守卫。
+            return java.util.Optional.ofNullable(synchronizedDefaults().get(key))
+                    .map(registered -> {
+                        List<Object> resolved = new ArrayList<>(registered.size());
+                        for (Supplier<?> supplier : registered) {
+                            resolved.add(supplier.get());
+                        }
+                        return Collections.unmodifiableList(resolved);
+                    })
+                    .orElseGet(List::of);
         }
 
         @Override

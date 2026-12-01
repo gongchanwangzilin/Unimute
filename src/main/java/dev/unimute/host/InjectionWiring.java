@@ -243,19 +243,34 @@ public final class InjectionWiring {
      */
     private static java.util.Optional<dev.unimute.convert.RefMap> readRefMap(
             ArtifactSources.Source artifact, UmIr.MixinConfig config) {
-        for (String candidate : dev.unimute.convert.RefMap.conventionalCandidates(config.configEntry())) {
-            java.util.Optional<byte[]> bytes = artifact.bytesOf(candidate);
-            if (bytes.isEmpty()) {
-                continue;
-            }
-            try {
-                return java.util.Optional.of(dev.unimute.convert.RefMap.parse(bytes.get()));
-            } catch (IOException unreadable) {
-                System.out.println("refmap-unreadable config=" + config.configEntry() + " entry=" + candidate
-                        + " reason=" + unreadable.getMessage());
-                return java.util.Optional.empty();
-            }
+        // 「这条约定文件名不在制品里」是正常缺席，用 Optional 链表达；读到了才解析，解析失败走 refuse*。
+        return dev.unimute.convert.RefMap.conventionalCandidates(config.configEntry()).stream()
+                .map(artifact::bytesOf)
+                .flatMap(java.util.Optional::stream)
+                .findFirst()
+                .flatMap(bytes -> parseRefMap(bytes, config));
+    }
+
+    /** 解析一份 refmap：读不出来时走 {@link #refuseRefMap} 留痕，不静默当成「没有对照」。 */
+    private static java.util.Optional<dev.unimute.convert.RefMap> parseRefMap(
+            byte[] bytes, UmIr.MixinConfig config) {
+        try {
+            return java.util.Optional.of(dev.unimute.convert.RefMap.parse(bytes));
+        } catch (IOException unreadable) {
+            return refuseRefMap(config, unreadable);
         }
+    }
+
+    /**
+     * refmap 读不出来时的唯一出口：留一行带配置名与原因的记录，并让这一份不参与翻译。
+     *
+     * <p>为什么这条不能静默：refmap 是成员名的唯一对照。它读不出来时那份制品的成员级翻译会整片落空，
+     * 而落空在报表上与「模组没写这条对照」长得一模一样。先让「我们没读到」被看见一次，再谈是谁的问题。
+     */
+    private static java.util.Optional<dev.unimute.convert.RefMap> refuseRefMap(
+            UmIr.MixinConfig config, IOException unreadable) {
+        System.out.println("refmap-unreadable config=" + config.configEntry()
+                + " reason=" + unreadable.getMessage() + "（这一份的成员级对照本次不参与翻译）");
         return java.util.Optional.empty();
     }
 

@@ -17,6 +17,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 WORKTREE=$(cd "$HERE/.." && pwd)
 SANDBOX=${HOME}/.capy/work/mc-sandbox
 WORLD=unimute-probe
+VERSION=${UNIMUTE_VERSION:-1.20.1}
 RESTAGE=0
 
 while [ $# -gt 0 ]; do
@@ -62,8 +63,16 @@ done
 TOOLCP="$(classpath "$WORKTREE/build/classes/java/main" ${TOOL_JAR_LIST[@]+"${TOOL_JAR_LIST[@]}"})"
 
 # `--java` 同理（见 scripts/sandbox-run.sh 的同一段理由）：干净 runner 上没有 `<meta>/java_versions`。
-CP=$("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain classpath --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$SANDBOX/run")" --java "$(cygpath -w "$JAVA")") || {
+CP=$("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain classpath --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$SANDBOX/run")" --java "$(cygpath -w "$JAVA")" --version "$VERSION") || {
         echo "WORLDGEN_ERROR: 取 classpath 失败" >&2; exit 3; }
+
+# **客户端 jar 自己接上去**：启动 classpath 里故意没有它（游戏类只由宿主加载器从文件里打开），
+# 而 `net.minecraft.server.Main` 就在这只 jar 里。少了它，专用服务器报的是
+# `ClassNotFoundException: net.minecraft.server.Main`——离真因（我们自己没把它接上）隔了一层。
+CLIENT_JAR="$META/versions/$VERSION/$VERSION.jar"
+[ -f "$CLIENT_JAR" ] || { echo "WORLDGEN_ERROR: 没有客户端 jar：$CLIENT_JAR" >&2; exit 2; }
+CP="$CP$CLASSPATH_SEP$(cygpath -w "$CLIENT_JAR")"
+echo "WORLDGEN_CLASSPATH entries=$(printf '%s' "$CP" | awk -v sep="$CLASSPATH_SEP" '{print split($0, a, sep)}') client_jar=$CLIENT_JAR"
 
 rm -rf "$GEN"
 mkdir -p "$GEN"

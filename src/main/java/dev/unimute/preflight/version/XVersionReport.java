@@ -1,0 +1,195 @@
+package dev.unimute.preflight.version;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.TreeMap;
+
+/**
+ * 一次判定的台账：三个结论 + 逐条证据 + 视野 + 用的是哪张表。**进台账**这件事是硬要求——
+ * 三种结局都必须可计数、可回溯，不许只出现在一行日志里。
+ *
+ * <p>报表的形状固定为「结论行 + 证据行」，且每条结论行都带视野与跳过计数（{@code skipped=0} 也写出来）。
+ * 读报表的人要能只凭这个文件回答三件事：这一件碰了什么、凭什么这么说、我们的眼睛看了多少。
+ */
+public record XVersionReport(
+        String artifact,
+        String sha256,
+        String targetVersion,
+        String namespace,
+        SymbolTable.Identity table,
+        List<SymbolTable.Prefix> coverage,
+        Map<String, Object> tableSource,
+        List<CompatibilityJudge.Judgement> judgements) {
+
+    public XVersionReport {
+        Objects.requireNonNull(artifact, "artifact");
+        Objects.requireNonNull(sha256, "sha256");
+        Objects.requireNonNull(targetVersion, "targetVersion");
+        Objects.requireNonNull(namespace, "namespace");
+        Objects.requireNonNull(table, "table");
+        coverage = List.copyOf(coverage);
+        tableSource = Map.copyOf(tableSource);
+        judgements = List.copyOf(judgements);
+    }
+
+    /** 结论行的共同前缀：与仓库既有的判决行同一形态（首词大写、`key=value` 平铺）。 */
+    private static final String RESULT = "XV_RESULT";
+
+    /** 一行 = 一条证据；码在前，符号与位置在后。 */
+    private static final String FINDING = "XV_FINDING";
+
+    /** stdout 的判决块：第一行是总览，随后每个判定一行，再随后逐条证据。 */
+    public List<String> lines() {
+        List<String> lines = new ArrayList<>();
+        lines.add(RESULT + " artifact=" + artifact + " sha256=" + sha256.substring(0, 8)
+                + " target=" + targetVersion + " namespace=" + namespace
+                + " table=" + table.version() + "/" + table.namespace() + "@" + table.sha256().substring(0, 8)
+                + " classes=" + table.classes() + " members=" + table.members()
+                + " coverage=" + coverageText());
+        for (CompatibilityJudge.Judgement judgement : judgements) {
+            lines.add("XV_JUDGEMENT id=" + judgement.id() + " verdict=" + judgement.verdict()
+                    + " label=" + XVersionCodes.label(judgement.verdict())
+                    + " " + judgement.view().describe()
+                    + " skipped=" + skippedText(judgement.skipped())
+                    + " findings=" + judgement.findings().size());
+            for (CompatibilityJudge.Finding finding : judgement.findings()) {
+                lines.add(FINDING + " judgement=" + judgement.id() + " code=" + finding.code()
+                        + " symbol=" + finding.symbol() + " where=" + finding.where()
+                        + " evidence=" + finding.evidence());
+            }
+        }
+        return List.copyOf(lines);
+    }
+
+    /** 覆盖声明的一行文本：`前缀(成员完整/仅类名)`，让「否定凭什么成立」跟着结论一起走。 */
+    private String coverageText() {
+        StringBuilder text = new StringBuilder();
+        for (SymbolTable.Prefix prefix : coverage) {
+            if (text.length() > 0) {
+                text.append(',');
+            }
+            text.append(prefix.prefix().isEmpty() ? "(其余)" : prefix.prefix())
+                    .append(prefix.members() ? "(成员完整)" : "(仅类名)");
+        }
+        return text.toString();
+    }
+
+    /** 一行总账：按码聚合（报表侧只认码，不认散文）。 */
+    public String summaryLine() {
+        Map<String, Integer> counts = codeCounts();
+        StringBuilder text = new StringBuilder("XV_SUMMARY artifact=" + artifact
+                + " target=" + targetVersion + " namespace=" + namespace);
+        for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+            text.append(' ').append(entry.getKey()).append('=').append(entry.getValue());
+        }
+        text.append(" skipped=").append(totalSkipped());
+        return text.toString();
+    }
+
+    /** 码 → 条数（结论码与证据码分开统计，同一个码即可区分是谁）。 */
+    public Map<String, Integer> codeCounts() {
+        Map<String, Integer> counts = new TreeMap<>();
+        for (CompatibilityJudge.Judgement judgement : judgements) {
+            counts.merge(judgement.verdict(), 1, Integer::sum);
+            for (CompatibilityJudge.Finding finding : judgement.findings()) {
+                counts.merge(finding.code(), 1, Integer::sum);
+            }
+        }
+        return counts;
+    }
+
+    public int totalSkipped() {
+        int total = 0;
+        for (CompatibilityJudge.Judgement judgement : judgements) {
+            for (int count : judgement.skipped().values()) {
+                total += count;
+            }
+        }
+        return total;
+    }
+
+    private static String skippedText(Map<String, Integer> skipped) {
+        if (skipped.isEmpty()) {
+            return "0";
+        }
+        StringBuilder text = new StringBuilder();
+        new TreeMap<>(skipped).forEach((reason, count) -> {
+            if (text.length() > 0) {
+                text.append(',');
+            }
+            text.append(reason).append(':').append(count);
+        });
+        return text.toString();
+    }
+
+    /** 台账 JSON。键固定，缺的写 0/空数组——读者不必区分「没有」与「没写」。 */
+    public Map<String, Object> toJson() {
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("artifact", artifact);
+        root.put("sha256", sha256);
+        root.put("targetVersion", targetVersion);
+        root.put("namespace", namespace);
+        Map<String, Object> tableJson = new LinkedHashMap<>();
+        tableJson.put("version", table.version());
+        tableJson.put("namespace", table.namespace());
+        tableJson.put("sha256", table.sha256());
+        tableJson.put("classes", table.classes());
+        tableJson.put("members", table.members());
+        List<Object> coverageJson = new ArrayList<>();
+        for (SymbolTable.Prefix prefix : coverage) {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("prefix", prefix.prefix());
+            entry.put("members", prefix.members());
+            coverageJson.add(entry);
+        }
+        tableJson.put("coverage", coverageJson);
+        tableJson.put("source", tableSource);
+        root.put("table", tableJson);
+        List<Object> judgementJson = new ArrayList<>();
+        for (CompatibilityJudge.Judgement judgement : judgements) {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("id", judgement.id());
+            entry.put("verdict", judgement.verdict());
+            entry.put("verdictLabel", XVersionCodes.label(judgement.verdict()));
+            entry.put("verdictOwner", XVersionCodes.ownerOf(judgement.verdict()).name());
+            entry.put("decisive", judgement.decisive());
+            entry.put("view", judgement.view().toJson());
+            entry.put("skipped", new TreeMap<>(judgement.skipped()));
+            List<Object> findings = new ArrayList<>();
+            for (CompatibilityJudge.Finding finding : judgement.findings()) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("code", finding.code());
+                row.put("label", XVersionCodes.label(finding.code()));
+                row.put("owner", XVersionCodes.ownerOf(finding.code()).name());
+                row.put("symbol", finding.symbol());
+                row.put("where", finding.where());
+                row.put("evidence", finding.evidence());
+                findings.add(row);
+            }
+            entry.put("findings", findings);
+            judgementJson.add(entry);
+        }
+        root.put("judgements", judgementJson);
+        root.put("codeCounts", new TreeMap<>(codeCounts()));
+        root.put("skippedTotal", totalSkipped());
+        return root;
+    }
+
+    /** 写台账；目录不存在就建。**不吞异常**：写不出去就是写不出去。 */
+    public void write(Path file) throws IOException {
+        Objects.requireNonNull(file, "file");
+        Path parent = file.toAbsolutePath().getParent();
+        if (parent != null) {
+            java.nio.file.Files.createDirectories(parent);
+        }
+        ObjectMapper mapper = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
+        mapper.writeValue(file.toFile(), toJson());
+    }
+}

@@ -25,6 +25,12 @@ on:
         description: 'freeze：为什么必须重算（数量 + 真实路径 + 受影响条款）'
         required: false
         default: ''
+      # 只给 xver 用：跨版本相容性判定在**真实制品**上跑一遍（不是夹具）。
+      # 两个带 sha256 的固定 URL 写在这个 job 里：钉住的就是这两件，换了就是换了证据。
+      xver:
+        description: '跨版本判定：real = 下载两件固定真实制品并对 1.20.1 表判定'
+        required: false
+        default: ''
 
 jobs:
   build:
@@ -151,6 +157,80 @@ jobs:
             contracts/frozen-chain.json
           retention-days: 7
           if-no-files-found: error
+
+  # 手动触发：跨版本相容性判定跑在**真实制品**上。
+  #
+  # 为什么放在 CI 而不是本机：本机不编译、不起 JVM（用户 2026-12-01 明令），而「两条来自真实制品的结果」
+  # 是验收判据。这里的输入全部钉死——两件制品的 URL 与 sha256 取自语料台账，版本表由仓库里已有的
+  # 1.20.1 客户端索引 jar 现场生成（9.4 MB 的表不进仓库，生成是确定性的）。
+  #
+  # 判定的是同一件制品在不同**表**上的两条结论：
+  #   1. 1.20.1 的 sodium 对 1.20.1 表 → 它这个版本本来就可能没问题；
+  #   2. 1.21.1 的 sodium 对 1.20.1 表 → 跨版本的真实缺口，逐条带符号与证据。
+  xver:
+    if: github.event_name == 'workflow_dispatch' && inputs.xver == 'real'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Compile
+        run: >
+          ./gradlew --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          compileJava
+
+      - name: Build the 1.20.1 symbol table from the committed index jar
+        run: >
+          python3 tools/version-table/gen.py
+          --version 1.20.1 --namespace intermediary
+          --jar libs/minecraft-1.20.1-intermediary.jar
+          --out-dir build/xver-tables
+
+      - name: Fetch the pinned real artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p build/xver-artifacts
+          fetch() {
+            curl -fsSL -o "build/xver-artifacts/$2" "$1"
+            echo "$3  build/xver-artifacts/$2" | sha256sum -c -
+          }
+          fetch 'https://cdn.modrinth.com/data/AANobbMI/versions/OihdIimA/sodium-fabric-0.5.13%2Bmc1.20.1.jar'             'sodium-0.5.13-mc1.20.1.jar'             '688c26029ce69f0b1f7cf936866656ca6723228ac46c4aef5b5f793b1e6abd22'
+          fetch 'https://cdn.modrinth.com/data/AANobbMI/versions/S7r4WOXY/sodium-fabric-0.8.14-beta.2%2Bmc1.21.1.jar'             'sodium-0.8.14-mc1.21.1.jar'             '16f150585f324b59b7e97cd61fa7d4f82c1d678eb8f9ae3986d1606f0952f49d'
+
+      - name: Judge both artifacts against the 1.20.1 table
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          for artifact in build/xver-artifacts/*.jar; do
+            name=$(basename "$artifact" .jar)
+            java -cp "$CP" dev.unimute.preflight.version.XVersionMain               --artifact "$artifact" --target 1.20.1 --namespace intermediary               --tables build/xver-tables --out "build/xver-$name.json"
+            echo "XV_EXIT artifact=$name exit=$?"
+          done
+
+      - name: Upload the ledgers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xver-${{ github.sha }}
+          path: build/xver-*.json
+          retention-days: 7
+          if-no-files-found: warn
 
   # 手动触发：只跑点名的那一条（或几条）测试，把结论原样带回来。
   #

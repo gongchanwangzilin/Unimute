@@ -43,9 +43,13 @@ public final class SymbolQueryMain {
 
     public static void main(String[] args) throws IOException {
         List<String> arguments = List.of(args);
-        if (arguments.isEmpty() || arguments.contains("--help")) {
+        if (arguments.isEmpty()) {
             System.out.println(USAGE);
-            System.exit(arguments.isEmpty() ? 2 : 0);
+            System.exit(failWith(BAD_ARGUMENT, "没有参数：至少给一个查询（--versions / --facts / --class）", 2));
+            return;
+        }
+        if (arguments.contains("--help")) {
+            System.out.println(USAGE);
             return;
         }
         try {

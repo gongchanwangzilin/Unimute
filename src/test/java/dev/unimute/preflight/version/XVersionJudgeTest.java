@@ -290,6 +290,23 @@ class XVersionJudgeTest {
                 "原因要写明为什么未核：" + quiet.view().reasons());
     }
 
+    /**
+     * 基本类型数组不是版本的事：{@code [B}/{@code [I} 不许把结论压成「未证」，类数组按元素类型判。
+     *
+     * <p>真语料上这一层漏掉时，sodium 自己那张 1.20.1 表的 uncovered 里 661 条有一大半是 {@code [B}；
+     * 结果每件制品都「未证」——**全表未证与不报表一样没用，而且看上去很谨慎**。
+     */
+    @Test
+    void primitiveArraysAreNotAVersionQuestion() throws IOException {
+        Path jar = jarOf("arrays.jar", FixtureJars.spec("com/example/Arrays")
+                .call("run", new FixtureJars.Call("[I", "clone", "()Ljava/lang/Object;"))
+                .call("alsoRun", new FixtureJars.Call("[Lnet/minecraft/class_310;", "clone", "()Ljava/lang/Object;")));
+        Judgement calls = judge(jar, "1.20.1", CompatibilityJudge.JUDGEMENT_CALLS);
+        assertEquals(1, calls.skipped().get("primitive-array"), "基本类型数组记「跳过」，并写明理由：" + calls.skipped());
+        assertEquals(0, calls.view().uncovered(), "基本类型数组不许算成「我们没看过这个包」");
+        assertEquals(1, calls.view().checked(), "类数组 {@code [Lnet/minecraft/class_310;} 按元素类型 checked");
+    }
+
     @Test
     void fingerprintMismatchAbortsInsteadOfGuessing() throws IOException {
         Path tables = temp.resolve("tables-corrupt");

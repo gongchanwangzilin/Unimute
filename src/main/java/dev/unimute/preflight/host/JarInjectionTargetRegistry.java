@@ -67,19 +67,21 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             "宿主注入目标必须是宿主类或其直接父类字节码中真实声明的方法：类名存在且 name+descriptor 精确匹配";
     private static final int MAX_LISTED_METHODS = 8;
     /**
-     * 通配选择器的能力缺口码。
+     * 通配选择器的能力缺口码，引用登记处的常量。
      *
-     * <p>写成字面量而不是枚举常量：{@code CapabilityGapCodes} 属于契约层，登记由主做；
-     * 在它登记之前 {@code isCapabilityGap} 会返回 false，这条会临时落进加载器缺陷桶——
-     * 这是可见的、待偿的，不是藏起来的。
+     * <p>此前这里是一份字面量的第二定义，理由是「登记由主做，登记前 isCapabilityGap 返回 false」——
+     * 那个理由已经过期：码在 {@link CapabilityGapCodes.Code} 里登记了。两份并存时，产出点写裸串的那一条
+     * 在报表里会被算成「未登记码」，一次真实拒绝就这么消失在「其它」里。
      */
-    private static final String WILDCARD_UNSUPPORTED = "MIXIN_TARGET_WILDCARD_UNSUPPORTED";
+    private static final String WILDCARD_UNSUPPORTED =
+            CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code();
 
     /** 正则选择器的能力缺口码，与通配分开：修复动作不同（正则要改写，通配可以补精确名）。 */
-    private static final String REGEX_UNSUPPORTED = "MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED";
+    private static final String REGEX_UNSUPPORTED =
+            CapabilityGapCodes.Code.MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED.code();
 
-    /** 裸名/ SRG 名在继承链上对应多个成员；主已在整合分支登记，本分支用字面量，合并后切常量。 */
-    private static final String MEMBER_AMBIGUOUS = "MIXIN_TARGET_MEMBER_AMBIGUOUS";
+    /** 裸名 / SRG 名在继承链上对应多个成员：归我方债，修法是补精确名或补继承解析。 */
+    private static final String MEMBER_AMBIGUOUS = CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code();
 
     private static final String CONSTRUCTOR = "<init>";
     private static final String STATIC_INITIALIZER = "<clinit>";

@@ -61,6 +61,28 @@ public final class ForgeRegistries {
     public static final IForgeRegistry<Object> BIOMES = handle("minecraft:worldgen/biome");
     public static final IForgeRegistry<Object> STRUCTURES = handle("minecraft:worldgen/structure");
 
+    /** 上游 {@code ForgeRegistries} 里有、此前本文件漏掉的十张原版注册表（按 {@code javap -p} 字段表补齐）。 */
+    public static final IForgeRegistry<Object> PAINTING_VARIANTS = handle("minecraft:painting_variant");
+    public static final IForgeRegistry<Object> WORLD_CARVERS = handle("minecraft:worldgen/carver");
+    public static final IForgeRegistry<Object> CHUNK_STATUS = handle("minecraft:chunk_status");
+    public static final IForgeRegistry<Object> BLOCK_STATE_PROVIDER_TYPES = handle("minecraft:worldgen/block_state_provider_type");
+    public static final IForgeRegistry<Object> FOLIAGE_PLACER_TYPES = handle("minecraft:worldgen/foliage_placer_type");
+    public static final IForgeRegistry<Object> TREE_DECORATOR_TYPES = handle("minecraft:worldgen/tree_decorator_type");
+    public static final IForgeRegistry<Object> MEMORY_MODULE_TYPES = handle("minecraft:memory_module_type");
+    public static final IForgeRegistry<Object> SENSOR_TYPES = handle("minecraft:sensor_type");
+    public static final IForgeRegistry<Object> SCHEDULES = handle("minecraft:schedule");
+    public static final IForgeRegistry<Object> ACTIVITIES = handle("minecraft:activity");
+
+    /**
+     * 上游还有四张<b>借 {@code DeferredRegister} 迟建</b>的注册表，这里<b>不声明</b>，因为它们不是加个字段就能对的：
+     * {@code ENTITY_DATA_SERIALIZERS}、{@code GLOBAL_LOOT_MODIFIER_SERIALIZERS}、{@code BIOME_MODIFIER_SERIALIZERS}、
+     * {@code STRUCTURE_MODIFIER_SERIALIZERS} 在上游是 {@code Supplier<IForgeRegistry<Codec<? extends X>>>}，
+     * 由 {@code DEFERRED_*}（{@code DeferredRegister.create(ResourceKey, "forge")} 形态）在 {@code init()} 里建。
+     * 我们的 {@code DeferredRegister} 目前只有 {@code create(IForgeRegistry, namespace)} 一种构造形态，
+     * 所以这四张要连带「按 ResourceKey 建的 deferred 注册表」一起做——单独把字段声明成 {@code Supplier}
+     * 而背后没有真注册表，就是把 codec 查询导到一个永远空的表上（模组的 {@code BiomeModifier} 全被判「未知类型」，
+     * 世界生成静默丢失）。故按批做，不先出字段。
+     */
     private ForgeRegistries() {}
 
     /**

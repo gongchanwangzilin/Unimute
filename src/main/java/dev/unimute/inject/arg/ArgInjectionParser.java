@@ -2,6 +2,7 @@ package dev.unimute.inject.arg;
 
 import dev.unimute.inject.BareNameExpansion;
 import dev.unimute.inject.TargetMethodInventory;
+import dev.unimute.inject.TargetNameTranslation;
 
 import dev.unimute.inject.AtKind;
 import dev.unimute.preflight.selector.SelectorShapes;
@@ -70,7 +71,7 @@ public final class ArgInjectionParser {
      * @param mixinClassBytes class 文件字节
      */
     public ArgParseResult parse(byte[] mixinClassBytes) {
-        return parse(mixinClassBytes, null);
+        return parse(mixinClassBytes, null, TargetNameTranslation.IDENTITY);
     }
 
     /**
@@ -80,6 +81,22 @@ public final class ArgInjectionParser {
      * @param inventory       目标类成员清单；为空时裸名按缺口记，原因写进台账
      */
     public ArgParseResult parse(byte[] mixinClassBytes, TargetMethodInventory inventory) {
+        return parse(mixinClassBytes, inventory, TargetNameTranslation.IDENTITY);
+    }
+
+    /**
+     * 带目标名翻译的解析：{@code @Mixin(targets=...)} 里写的是制品命名空间的名字，进字节查找前必须换到宿主命名空间。
+     *
+     * <p>翻译有两种失败，<b>不许落同一个码</b>：{@code NotInVersion}（该命名空间索引完整、确实没有这个类）归模组；
+     * {@code NotIndexed}（我们没覆盖这个命名空间）归我方债，走 {@link ArgGapCode#TARGET_NOT_INDEXED}。
+     * 合成一个码就是拿不完整的视野去判模组有罪。
+     *
+     * @param mixinClassBytes class 文件字节
+     * @param inventory       目标类成员清单；为空时裸名按缺口记
+     * @param translation     目标类名翻译；{@link TargetNameTranslation#IDENTITY} 表示原样使用
+     */
+    public ArgParseResult parse(
+            byte[] mixinClassBytes, TargetMethodInventory inventory, TargetNameTranslation translation) {
         // inventory 只作为参数往下传，不存成实例字段：同一个解析器实例被并发复用时，
         // 实例字段会让两次解析互相覆盖（AGENTS.md 第 6 条确定性）。
         AnnotationScan.Scan scan;
@@ -107,12 +124,14 @@ public final class ArgInjectionParser {
 
         List<ArgPlan> plans = new ArrayList<>();
         List<ArgGap> gaps = new ArrayList<>();
+        scan = withTranslatedTargets(scan, translation, refusals, gaps);
         if (scan.hasMixin() && !scan.targets().isEmpty()) {
             for (AnnotationScan.AnnotatedMethod method : scan.methods()) {
                 for (AnnotationScan.Annotated annotation : method.annotations()) {
                     Optional<ArgKind> kind = kindOf(annotation.descriptor());
                     if (kind.isPresent()) {
-                        plans.addAll(parseAnnotation(scan, method, annotation, kind.get(), inventory, refusals, gaps));
+                        plans.addAll(parseAnnotation(
+                                scan, method, annotation, kind.get(), inventory, refusals, gaps, translation));
                     }
                 }
             }
@@ -124,6 +143,39 @@ public final class ArgInjectionParser {
         return new ArgParseResult.Accepted(sortedPlans(plans), sortedGaps(gaps));
     }
 
+    /**
+     * 把 {@code @Mixin(targets=...)} 里的类名换到宿主命名空间，两种失败各自落在它该在的账上。
+     *
+     * <p>成功的两种形态原样往下走：{@code Translated}（命中我方类表）与 {@code ModOwnClass}
+     * （制品自己的类，缺失与否由制品字节说了算）。
+     */
+    private static AnnotationScan.Scan withTranslatedTargets(
+            AnnotationScan.Scan scan,
+            TargetNameTranslation translation,
+            List<ArgRefusal> refusals,
+            List<ArgGap> gaps) {
+        List<String> translated = new ArrayList<>();
+        for (String requested : scan.targets()) {
+            switch (translation.translate(requested)) {
+                case TargetNameTranslation.Outcome.Translated mapped -> translated.add(mapped.internalName());
+                case TargetNameTranslation.Outcome.ModOwnClass own -> translated.add(own.internalName());
+                case TargetNameTranslation.Outcome.NotInVersion absent -> refusals.add(new ArgRefusal(
+                        ArgRefusalCode.TARGET_CLASS_ABSENT,
+                        scan.className(),
+                        requested,
+                        "目标类 " + requested + " 不在本版本里：" + absent.evidence()));
+                case TargetNameTranslation.Outcome.NotIndexed notIndexed -> gaps.add(new ArgGap(
+                        ArgGapCode.TARGET_NOT_INDEXED,
+                        scan.className(),
+                        "<class>",
+                        requested,
+                        "目标类 " + requested + " 所在的命名空间我们没覆盖：" + notIndexed.evidence()
+                                + "；这是我们的视野缺口，不是模组写错"));
+            }
+        }
+        return new AnnotationScan.Scan(scan.className(), scan.hasMixin(), translated, scan.methods());
+    }
+
     private List<ArgPlan> parseAnnotation(
             AnnotationScan.Scan scan,
             AnnotationScan.AnnotatedMethod method,
@@ -131,7 +183,8 @@ public final class ArgInjectionParser {
             ArgKind kind,
             TargetMethodInventory inventory,
             List<ArgRefusal> refusals,
-            List<ArgGap> gaps) {
+            List<ArgGap> gaps,
+            TargetNameTranslation translation) {
         String subject = scan.className();
         String declaration = method.member();
         String name = annotationName(annotation.descriptor());
@@ -271,7 +324,7 @@ public final class ArgInjectionParser {
                         queryAt, querySlice, method, selectors, bareNames, gaps, scan, kind, inventory,
                         plannedArgumentIndex,
                         plannedVariableIndex, plannedVariableOrdinal, plannedVariableNames, plannedArgsOnly,
-                        subject, name, sliceWritten, require, expect, allow)))
+                        subject, name, sliceWritten, require, expect, allow, translation)))
                 .orElseGet(List::of);
     }
 
@@ -296,17 +349,26 @@ public final class ArgInjectionParser {
             boolean sliceWritten,
             OptionalInt require,
             OptionalInt expect,
-            OptionalInt allow) {
+            OptionalInt allow,
+            TargetNameTranslation translation) {
         HandlerRef handler = new HandlerRef(method.name(), method.descriptor());
         List<ArgPlan> plans = new ArrayList<>();
+        String mixinInternal = scan.className().replace('.', '/');
+        ArgAt plannedAt = translateAtTarget(queryAt, translation, mixinInternal);
         for (MemberRef selector : selectors) {
             for (String targetClass : scan.targets()) {
+                String selectedName = selector.name().orElseThrow();
+                // 成员名先换到宿主命名空间：类名翻过、成员名还留在制品命名空间，字节查找一定落空，
+                // 而失败会以「成员不存在」的样子出现——那正是假缺口最常见的形状。
+                String translatedName = translation
+                        .translateMemberName(mixinInternal, targetClass, selectedName, selector.descriptor())
+                        .orElse(selectedName);
                 plans.add(new ArgPlan(
                         kind,
                         targetClass,
-                        selector.name().orElseThrow(),
+                        translatedName,
                         selector.descriptor(),
-                        queryAt,
+                        plannedAt,
                         querySlice,
                         optionalInt(argumentIndex),
                         optionalInt(variableIndex),
@@ -323,7 +385,7 @@ public final class ArgInjectionParser {
             }
         }
         for (String targetClass : scan.targets()) {
-            for (String bare : bareNames) {
+            for (String bare : bareNamesFor(translation, mixinInternal, targetClass, bareNames)) {
                 switch (BareNameExpansion.expand(inventory, targetClass, bare)) {
                     case BareNameExpansion.Result.Expanded expanded -> {
                         for (String member : expanded.methods()) {
@@ -337,7 +399,7 @@ public final class ArgInjectionParser {
                             }
                             plans.add(new ArgPlan(
                                     kind, targetClass, ref.get().name().orElseThrow(), ref.get().descriptor(),
-                                    queryAt, querySlice,
+                                    plannedAt, querySlice,
                                     optionalInt(argumentIndex), optionalInt(variableIndex),
                                     optionalInt(variableOrdinal), variableNames, argsOnly, handler,
                                     subject, name, sliceWritten, require, expect, allow));
@@ -672,6 +734,60 @@ public final class ArgInjectionParser {
     }
 
     /** 唯一目标类；多目标或没有目标时为空。 */
+    /**
+     * 裸名翻译：一处裸名可能对应宿主命名空间里的<b>多个</b>重载（同一个 mojmap 名下的不同重载在 intermediary 里
+     * 叫不同的名字），所以展开要按翻出来的每一个名字各做一次。
+     *
+     * <p>翻译空集表示「这一处我不翻」——不是失败，继续用原文展开（与没有翻译入口时逐字相同）。
+     */
+    private static List<String> bareNamesFor(
+            TargetNameTranslation translation,
+            String mixinInternal,
+            String targetClass,
+            List<String> requested) {
+        List<String> expanded = new ArrayList<>();
+        for (String bare : requested) {
+            java.util.Set<String> mapped = translation.translateBareName(mixinInternal, targetClass, bare);
+            if (mapped.isEmpty()) {
+                expanded.add(bare);
+            } else {
+                expanded.addAll(new java.util.TreeSet<>(mapped));
+            }
+        }
+        return expanded;
+    }
+
+    /**
+     * {@code @At(target=...)} 里的成员名同样要换到宿主命名空间：它指名的是<b>被调用</b>的那个成员，
+     * 不翻就永远只匹配制品命名空间里的那串字面量，注入点一处都定位不到。
+     *
+     * <p>类名两种失败（不存在 / 我们没覆盖）在这里保持原文——它们的账已经在目标类那一段记过，
+     * 这一处再记一次就是同一件事两条账。名字返回空同样表示「这一处我不翻」，继续用原文。
+     */
+    private static ArgAt translateAtTarget(
+            ArgAt at, TargetNameTranslation translation, String mixinInternal) {
+        Optional<MemberRef> target = at.target();
+        if (target.isEmpty()) {
+            return at;
+        }
+        MemberRef ref = target.get();
+        Optional<String> owner = ref.owner().map(name -> switch (translation.translate(name)) {
+            case TargetNameTranslation.Outcome.Translated mapped -> mapped.internalName();
+            case TargetNameTranslation.Outcome.ModOwnClass own -> own.internalName();
+            case TargetNameTranslation.Outcome.NotInVersion absent -> name;
+            case TargetNameTranslation.Outcome.NotIndexed notIndexed -> name;
+        });
+        Optional<String> member = ref.name();
+        if (owner.isPresent() && member.isPresent()) {
+            member = Optional.of(translation
+                    .translateMemberName(mixinInternal, owner.get(), member.get(), ref.descriptor())
+                    .orElse(member.get()));
+        }
+        return new ArgAt(at.kind(),
+                Optional.of(new MemberRef(owner, member, ref.descriptor())),
+                at.ordinal(), at.shift(), at.specifier(), at.constant());
+    }
+
     private static String soleTarget(AnnotationScan.Scan scan) {
         return scan.targets().size() == 1 ? scan.targets().get(0) : "";
     }

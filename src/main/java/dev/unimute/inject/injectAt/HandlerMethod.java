@@ -64,48 +64,81 @@ public record HandlerMethod(String owner, String name, String descriptor, int ac
         return Type.getReturnType(descriptor);
     }
 
-    /** 返回值位是不是与调用点要求一致：上游 {@code Injector#checkCoerce} 的「相等即过」。 */
-    public boolean returnMatches(Type expected) {
-        return returnType().equals(expected);
-    }
-
     /**
-     * 返回值位能不能放行：上游 {@code Injector#canCoerce} 的本地版本。
+     * 返回值这一位：上游 {@code Injector#validateParams} 里那一行 {@code checkCoerce(-1, ...)}。
      *
-     * <p>引用类型只认「声明的是目标的父类型」，基本类型只认向 {@code int} 的数值拓宽
-     * （{@code byte/short/char/boolean -> int}，上游 {@code canCoerce(char,char)} 就这一条）。
-     * 我们手上没有运行期类层级表，所以父类型这一档只接受 {@code java/lang/Object}——它对任何引用类型都成立，
-     * 不需要查表。其余父类型关系一律判不可强转：宁可少一条能力，也不发一条可能抛
-     * {@code ClassCastException} 的 {@code CHECKCAST}。
+     * <p>四种结局，每种只对应一个动作：
+     * <ul>
+     *   <li>类型相同 → 原样透传；</li>
+     *   <li>基本类型 {@code IBSCZ -> I} → 放行，栈上没有区别（上游 {@code canCoerce(char,char)} 就这一条）；</li>
+     *   <li>引用类型且层级查询说 {@code YES} → 放行并补 {@code CHECKCAST} 到目标类型
+     *       （上游 {@code RedirectInjector:407} 只在 {@code sort >= ARRAY} 时发这一步）；</li>
+     *   <li>层级查询说 {@code NO} → 拒绝，归模组（上游同一位置也会拒）；
+     *       说 {@code UNKNOWN} → 拒绝，归我方债（{@code HANDLER_COERCION_UNSUPPORTED}）。</li>
+     * </ul>
+     *
+     * <p>{@code java/lang/Object} 这一档不查表就放行：凡引用类型都可赋给 {@code Object}，是 JVM 层面的事实。
+     *
+     * @param expected     调用点要求的返回类型
+     * @param types        类型层级查询端口；没有数据时传 {@link dev.unimute.inject.TypeAssignability#NONE}
+     * @param modDefectCode 确知不可赋值时用的码（各变换器自己的模组缺陷码）
      */
-    public boolean returnCoercible(Type expected) {
-        if (returnMatches(expected)) {
-            return true;
+    public ReturnCoercion returnCoercion(
+            Type expected, dev.unimute.inject.TypeAssignability types, TransformRejectionCode modDefectCode) {
+        Type declared = returnType();
+        if (declared.equals(expected)) {
+            return ReturnCoercion.accepted(null);
         }
         if (!returnCoerced) {
-            return false;
+            return ReturnCoercion.refused(modDefectCode,
+                    "处理器 " + name + " 声明返回 " + declared.getDescriptor()
+                            + "，被替换的位置要 " + expected.getDescriptor()
+                            + "：上游这里要求方法上标 @Coerce，否则算签名错误");
         }
-        Type declared = returnType();
         boolean narrowsToInt = expected.getSort() == Type.INT && declared.getSort() != Type.VOID
                 && "IBSCZ".indexOf(declared.getDescriptor().charAt(0)) >= 0;
         if (narrowsToInt) {
-            return true;
+            return ReturnCoercion.accepted(null);
         }
-        return expected.getSort() >= Type.ARRAY && declared.getSort() == Type.OBJECT
-                && "Ljava/lang/Object;".equals(declared.getDescriptor());
+        if (declared.getSort() != Type.OBJECT || expected.getSort() < Type.ARRAY) {
+            return ReturnCoercion.refused(TransformRejectionCode.HANDLER_COERCION_UNSUPPORTED,
+                    "处理器 " + name + " 标了 @Coerce，但 " + declared.getDescriptor() + " 与 "
+                            + expected.getDescriptor() + " 不是「父类型 ← 子类型」这一档，强转在这里没有意义");
+        }
+        boolean rootDeclared = "Ljava/lang/Object;".equals(declared.getDescriptor());
+        dev.unimute.inject.TypeAssignability.Answer answer = rootDeclared
+                ? dev.unimute.inject.TypeAssignability.Answer.YES
+                : types.assignable(expected.getInternalName(), declared.getInternalName());
+        return switch (answer) {
+            case YES -> ReturnCoercion.accepted(expected.getDescriptor());
+            case NO -> ReturnCoercion.refused(modDefectCode,
+                    "处理器 " + name + " 标了 @Coerce 声明返回 " + declared.getDescriptor() + "，而 "
+                            + expected.getDescriptor() + " 不能赋给它：上游在同一个位置也会判签名错误");
+            case UNKNOWN -> ReturnCoercion.refused(TransformRejectionCode.HANDLER_COERCION_UNSUPPORTED,
+                    "处理器 " + name + " 标了 @Coerce 声明返回 " + declared.getDescriptor() + "，而 "
+                            + expected.getDescriptor() + " 能不能赋给它我们查不到（索引里没有这两端的层级）："
+                            + "这是我们的债，不是模组写错");
+        };
     }
 
     /**
-     * 放行之后要在调用处补的那条 {@code CHECKCAST} 的目标类型；空表示不用补。
-     *
-     * <p>只有引用类型需要这一步：基本类型之间的拓宽在栈上没有区别（{@code boolean} 与 {@code int} 同是 {@code I}）。
-     * 上游 {@code RedirectInjector:407} 判的也是 {@code returnType.getSort() >= Type.ARRAY}。
+     * 返回值这一位的判决：放行时给要补的 {@code CHECKCAST} 目标描述符（{@code null} 表示不用补），
+     * 拒绝时给码与理由。
      */
-    public Optional<String> returnCast(Type expected) {
-        if (returnMatches(expected) || expected.getSort() < Type.ARRAY) {
-            return Optional.empty();
+    public record ReturnCoercion(Optional<String> castDescriptor, TransformRejectionCode code, String refusal) {
+
+        static ReturnCoercion accepted(String castDescriptor) {
+            return new ReturnCoercion(Optional.ofNullable(castDescriptor), null, null);
         }
-        return Optional.of(expected.getDescriptor());
+
+        static ReturnCoercion refused(TransformRejectionCode code, String reason) {
+            return new ReturnCoercion(Optional.empty(), code, reason);
+        }
+
+        /** 放行了吗。 */
+        public boolean accepted() {
+            return refusal == null;
+        }
     }
 
     /** 处理器的形参类型表。 */

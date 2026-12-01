@@ -30,6 +30,15 @@ public enum ArgGapCode {
     TARGET_CLASS_ABSENT,
 
     /**
+     * 目标类名所在的命名空间我们没覆盖：索引里查不到这个类，<b>不能</b>据此说模组写错了。
+     *
+     * <p>与 {@link #TARGET_CLASS_ABSENT} 必须分开：那个是「该命名空间的索引完整，确实没有这个类」（归模组），
+     * 这个是「我们没取到」（归我方债）。合成一个码就是拿不完整的视野去判模组有罪——本项目最贵的一类错。
+     * 台账码映射到已登记的 {@code MIXIN_TARGET_COVERAGE_UNPROVEN}，但本条码本身作为独立事实留在理由里。
+     */
+    TARGET_NOT_INDEXED,
+
+    /**
      * 选择器是合法的不带描述符形态（{@code tick}、{@code <init>}、{@code Owner.tick}）。
      *
      * <p>上游 {@code MemberInfo.parse} 在没有 {@code (} 也没有 {@code :} 时把描述符留成 {@code null}

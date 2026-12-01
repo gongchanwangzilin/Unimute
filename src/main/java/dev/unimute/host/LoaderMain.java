@@ -1092,6 +1092,8 @@ public final class LoaderMain {
                 : HostClassLoader.openRemapped(hostJar, injection.transformedClasses(), names, libraries)) {
             // 界面注入要用同一个加载器解析游戏类：登记在这里，注入处理器在游戏运行时会读它。
             HostLoaderHandle.set(hostLoader);
+            // 别名按**这一份**视图作答（就是实际用于校验的那一份）：宿主类的三种写法在这里合成同一个 Class。
+            hostLoader.hostView(hostIndex.hostView());
             // 自证：接口注入有没有真的落到类上。`interface-injection=` 数的是我们改了几份字节，
             // 这一行是读者一侧的证据——反射看 class_1799 的接口表里到底有没有 IForgeItemStack。
             out.println(InterfaceInjection.selfProof(hostLoader));
@@ -1119,7 +1121,7 @@ public final class LoaderMain {
             // 出口传进去：入口点台账与落地台账走同一条流，不在这里写死 System.out。
             outcome = HostRunner.run(
                     mods, jarsByFileName, hostLoader, arguments, declarations(mods, jarsByFileName), TRACE_TICKS,
-                    classes, out::println);
+                    classes, hostIndex.hostView(), out::println);
         } finally {
             // 加载器随 try-with-resources 关掉，句柄必须跟着清：留着它，同进程的第二次运行会撞
             // UI_HOST_LOADER_ALREADY_SET，而更糟的是拿到一个**已关掉的**加载器——界面注入会以一个

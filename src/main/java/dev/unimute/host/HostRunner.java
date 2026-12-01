@@ -20,6 +20,8 @@ import dev.unimute.adapt.registry.UnmappedRegistryCall;
 import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.ir.UmIr;
+import dev.unimute.preflight.host.HostClassBridge;
+import dev.unimute.preflight.host.HostClassView;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -77,8 +79,19 @@ public final class HostRunner implements AutoCloseable {
 
     /** 本次加载的唯一类集合（{@code null} 表示调用方没有现成的一份，加载器按自己的制品各建一份）。 */
     private final LoadClassSet classes;
+    /**
+     * 宿主类视图：事件对象的宿主类按它作答（一份条目答三套写法）。为空表示这条路径没有视图
+     * （接缝与证据探针），那时事件类取不到就记缺口，不退回标记串假装派发成功。
+     */
+    private final HostClassView hostView;
 
     private HostRunner(EntrypointArgumentProvider arguments) {
+        this(arguments, null, null);
+    }
+
+    private HostRunner(EntrypointArgumentProvider arguments, LoadClassSet classes) {
+        this(arguments, classes, null);
+    }
         this(arguments, null);
     }
 
@@ -174,8 +187,9 @@ public final class HostRunner implements AutoCloseable {
                         + "按父类型派发还没实现——这是我们没承载，不是模组写错了");
     }
 
-    private HostRunner(EntrypointArgumentProvider arguments, LoadClassSet classes) {
+    private HostRunner(EntrypointArgumentProvider arguments, LoadClassSet classes, HostClassView view) {
         this.classes = classes;
+        this.hostView = view;
         this.invoker = new EntrypointInvoker(arguments);
     }
 
@@ -495,8 +509,23 @@ public final class HostRunner implements AutoCloseable {
             LoadClassSet classes,
             Consumer<String> out)
             throws IOException {
+        return run(byModId(mods), jarsByFileName, parent, arguments, declarations, ticks, classes, null, out);
+    }
+
+    /** 带类视图的那一条：{@code view} 由持有索引的一方交进来（LoaderMain.runHost）。 */
+    static int run(
+            List<UmIr.Mod> mods,
+            Map<String, Path> jarsByFileName,
+            ClassLoader parent,
+            EntrypointArgumentProvider arguments,
+            Map<String, ModDeclarations> declarations,
+            int ticks,
+            LoadClassSet classes,
+            HostClassView view,
+            Consumer<String> out)
+            throws IOException {
         Objects.requireNonNull(out, "out");
-        try (HostRunner runner = new HostRunner(arguments, classes)) {
+        try (HostRunner runner = new HostRunner(arguments, classes, view)) {
             return runner.execute(byModId(mods), jarsByFileName, parent, declarations, ticks, out);
         }
     }
@@ -1339,7 +1368,7 @@ public final class HostRunner implements AutoCloseable {
      * @param marker 兜底荷载：事件类取不到时交给监听器的标记串（监听器形参须是 {@code String}）
      */
     private HostEvents.Dispatch dispatch(EventKind kind, String marker) {
-        return fire(events, modParentLoader(), kind, marker);
+        return fire(events, modParentLoader(), hostView, kind, marker);
     }
 
     /**
@@ -1348,12 +1377,22 @@ public final class HostRunner implements AutoCloseable {
      * @param modParent 模组加载器的父层：{@code net/minecraftforge/**} 由它定义，监听器形参解析到的就是那一份
      */
     static HostEvents.Dispatch fire(HostEvents events, ClassLoader modParent, EventKind kind, String marker) {
+        return fire(events, modParent, null, kind, marker);
+    }
+
+    /**
+     * 带类视图的那一次派发：事件对象的宿主类按**三种结局**取，取法只有 HostClassBridge 一条。
+     *
+     * <p>{@code view} 为空表示调用方没有视图：那时结论只能是「我们答不了」，不是「宿主里没有」。
+     */
+    static HostEvents.Dispatch fire(
+            HostEvents events, ClassLoader modParent, HostClassView view, EventKind kind, String marker) {
         String eventClass = FORGE_EVENT_KINDS.entrySet().stream()
                 .filter(entry -> entry.getValue() == kind)
                 .map(Map.Entry::getKey)
                 .findFirst()
                 .orElse(null);
-        Object event = eventClass == null ? null : newLifecycleEvent(modParent, eventClass);
+        Object event = eventClass == null ? null : newLifecycleEvent(modParent, view, eventClass);
         HostEvents.Dispatch dispatch = events.fire(kind, event == null ? marker : event, false);
         // 派发台账：三种结局各一个数。只印成功那一半，会让「扫到 7 条、派发 0 条」看起来像没事。
         System.out.println("event dispatch kind=" + kind.key()
@@ -1388,19 +1427,32 @@ public final class HostRunner implements AutoCloseable {
      *
      * @return 事件类取不到或造不出来时 {@code null}，由调用方退回标记串并把荷载标成不完整
      */
-    private static Object newLifecycleEvent(ClassLoader parent, String name) {
-        String binaryName = name.replace('/', '.');
-        try {
-            Class<?> type = Class.forName(binaryName, false, parent);
-            for (java.lang.reflect.Constructor<?> constructor : type.getConstructors()) {
-                if (constructor.getParameterCount() == 1) {
+    private static Object newLifecycleEvent(ClassLoader parent, HostClassView view, String name) {
+        if (view == null) {
+            return refuseEventPayload(name, new IllegalStateException(
+                    "这条派发路径没有类视图：既不能说这个事件类不存在，也取不到它"));
+        }
+        HostClassBridge.Loaded loaded = HostClassBridge.over(view).load(parent, name);
+        if (loaded instanceof HostClassBridge.Loaded.Absent absent) {
+            return refuseEventPayload(absent.requested(), new IllegalStateException(
+                    "类视图完整且三套写法都没有这个名字：宿主里没有这个事件类"));
+        }
+        if (loaded instanceof HostClassBridge.Loaded.Uncovered uncovered) {
+            return refuseEventPayload(uncovered.requested(), new IllegalStateException(
+                    "我们答不了这个名字（" + uncovered.reason() + "）：这是我们的视野缺口，不是宿主里没有"));
+        }
+        Class<?> type = ((HostClassBridge.Loaded.Present) loaded).type();
+        for (java.lang.reflect.Constructor<?> constructor : type.getConstructors()) {
+            if (constructor.getParameterCount() == 1) {
+                try {
                     return constructor.newInstance(new Object[] {null});
+                } catch (ReflectiveOperationException | LinkageError failed) {
+                    return refuseEventPayload(name, failed);
                 }
             }
-            return null;
-        } catch (ReflectiveOperationException | LinkageError absent) {
-            return refuseEventPayload(binaryName, absent);
         }
+        return refuseEventPayload(name, new IllegalStateException(
+                "事件类没有单参数的构造器，这条派发路径不知道该怎么造它"));
     }
 
     /**

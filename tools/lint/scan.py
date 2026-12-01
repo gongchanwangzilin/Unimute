@@ -257,7 +257,26 @@ class JavaFile:
             for child in self._children(node):
                 self.parent_of[id(child)] = node
         self.structure = self._structure_counts()
+        self.type_names = self._type_names()
         self._verify_coverage()
+
+    def _type_names(self) -> Set[str]:
+        """Simple names of the types this file declares.
+
+        A write through one of these names (`Foo.field = …`) reaches a field of a type that is
+        visible in the same file, which is what the decision trace needs to tell apart from a write
+        through an unrelated receiver.
+        """
+        names: Set[str] = set()
+        for index, token in enumerate(self.tokens):
+            if token.kind != "id" or token.text not in ("class", "interface", "enum", "record"):
+                continue
+            if self.text_at(index - 1) == ".":
+                continue
+            following = self.tokens[index + 1] if index + 1 < len(self.tokens) else None
+            if following is not None and following.kind == "id":
+                names.add(following.text)
+        return names
 
     # -- structure ---------------------------------------------------------------------
 
@@ -1515,8 +1534,10 @@ def _local_holds_decision(
     write, and `mode == "ERROR"` upstream must not turn `println(mode)` into a decision line. This
     is a one-level syntactic trace — it does not follow branches, so an assignment in a branch is
     accepted on the same footing as one before the branch, which is the boundary of the rule.
-    A qualification by `this` still reaches the same field a bare name reads, so it counts; a write
-    through any other receiver names a different object and is not evidence.
+    A qualification by `this` or by a type this file declares (`Foo.field = …`) names storage the
+    bare name also reaches, so it counts; a write through any other receiver names a different
+    object and is not evidence. Local shadowing is not modelled: a method that both writes the field
+    through `this`/the type name and prints a same-named local is out of this trace's reach.
     """
     tokens = java.tokens
     last = None
@@ -1525,8 +1546,10 @@ def _local_holds_decision(
             continue
         if java.text_at(index + 1) != "=" or java.text_at(index + 2) == "=":
             continue
-        if java.text_at(index - 1) == "." and java.text_at(index - 2) != "this":
-            continue
+        if java.text_at(index - 1) == ".":
+            qualifier = java.text_at(index - 2)
+            if qualifier != "this" and qualifier not in java.type_names:
+                continue
         last = index
     if last is None:
         return False
@@ -2250,6 +2273,36 @@ class A {
 }
 """,
         False,
+    ),
+    (
+        "NO-DECISION-EXIT",
+        "legit: decision field assigned through the enclosing class",
+        """
+class A {
+    static String message;
+    public static void main(String[] args) {
+        A.message = "REFUSED/USAGE: missing argument";
+        System.err.println(message);
+        System.exit(2);
+    }
+}
+""",
+        False,
+    ),
+    (
+        "NO-DECISION-EXIT",
+        "positive: a write through another object is not evidence",
+        """
+class A {
+    private String message;
+    void run() {
+        other.message = "REFUSED/USAGE: missing argument";
+        System.err.println(message);
+        System.exit(2);
+    }
+}
+""",
+        True,
     ),
     (
         "NO-DECISION-EXIT",

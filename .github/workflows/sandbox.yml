@@ -152,6 +152,19 @@ jobs:
       - name: World skeleton
         run: bash scripts/worldgen.sh --sandbox "$SANDBOX" --world unimute-probe
 
+      # 2 核 llvmpipe 在默认视距 12 下要生成 400+ 区块：实测 300 秒只爬到 78%（run 46714382640，
+      # 130 条 spawn 行、atlas 12 条都齐，唯独没到 99%）。要的是「出生区真的在生成、而且能生成完」，
+      # 不是「渲染得快」——所以压视距，不抬超时。
+      - name: View distance
+        run: |
+          set -euo pipefail
+          mkdir -p "$SANDBOX/run"
+          touch "$SANDBOX/run/options.txt"
+          if ! grep -q '^renderDistance:' "$SANDBOX/run/options.txt"; then
+            echo 'renderDistance:2' >> "$SANDBOX/run/options.txt"
+          fi
+          grep -c . "$SANDBOX/run/options.txt" >/dev/null && cat "$SANDBOX/run/options.txt"
+
       - name: Launch under Xvfb
         run: |
           set -euo pipefail

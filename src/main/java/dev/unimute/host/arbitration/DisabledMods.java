@@ -288,10 +288,11 @@ public final class DisabledMods {
      * {@code Path#startsWith} 上：字符串前缀比较会让 {@code D:/Minecraft/profiles} 与
      * {@code d:\minecraft\profiles\…} 对不上。
      *
-     * <p>没有配置时按平台给默认值：Windows 上是威胁模型点名的那一个；**其它平台没有默认值，返回空表**。
-     * 在 Linux 上保留一个 {@code D:/Minecraft/profiles} 字面量，会让这道护栏「看起来已配置、实际保护着一个
-     * 不存在的目录」——比没有护栏更糟，因为没人会去复查一个自称已配置的默认值。{@code mode=unconfigured}
-     * 由 {@link #forbiddenRootsAttestation()} 印在摘要行里。
+     * <p>没有配置时按平台给**各自的标准位置**（见 {@link #defaultForbiddenRoots()}）：Windows 上是威胁模型
+     * 点名的那一个，其余平台是官方启动器的默认目录。两条否定都写在这儿，因为它们各错过一次：
+     * ① 把 {@code D:/Minecraft/profiles} 当所有平台的默认值——在 Linux 上它保护的是一个不存在的目录，
+     * 而配置看起来完全正常；② 反过来让「非 Windows 没有默认护栏」——那等于给这条保护加了个平台门槛，
+     * 而 Java 版在 Linux/macOS 上一样跑。摘要行同时印 {@code mode} 与具体路径，读者能自己核对是哪一种。
      */
     public static List<Path> forbiddenRoots() {
         return Optional.ofNullable(System.getProperty(FORBIDDEN_ROOTS_PROPERTY))
@@ -311,25 +312,35 @@ public final class DisabledMods {
         return List.copyOf(roots);
     }
 
-    /** 默认护栏根：只在 Windows 上成立；别的平台没有「那个目录」，返回空表而不是编一个。 */
+    /**
+     * 默认护栏根：按平台给各自的标准位置。
+     *
+     * <p>Windows 上是威胁模型点名的那一个；其余平台是官方启动器的默认目录（{@code ~/.minecraft}）。
+     * 两个都要给：Java 版在 Linux/macOS 上一样跑，「这条保护只在 Windows 存在」就是一个平台门槛，
+     * 而用户明令过不许有平台门槛的功能缺失。
+     *
+     * <p>列出来不检查目录当前在不在：摘要行同时印 {@code mode} 与具体路径，读者能自己核对；
+     * 静默把不存在的目录当成「已配置」是问题，静默把整条护栏关掉同样是问题。
+     */
     private static List<Path> defaultForbiddenRoots() {
-        if (java.io.File.separatorChar != '\\') {
-            return List.of();
-        }
-        return List.of(Path.of("D:", "Minecraft", "profiles").toAbsolutePath().normalize());
+        Path root = java.io.File.separatorChar == '\\'
+                ? Path.of("D:", "Minecraft", "profiles")
+                : Path.of(System.getProperty("user.home"), ".minecraft");
+        return List.of(root.toAbsolutePath().normalize());
     }
 
     /**
      * 护栏的自证：用的是哪种模式、几条、具体哪几个根。
      *
-     * <p>{@code mode=unconfigured} 与 {@code mode=configured count=0} 是两个不同的值，不许折起来：
-     * 前者是「这个平台没有默认护栏」，后者是「有人配了但配成空的」，要做的下一件事不一样。
+     * <p>{@code mode=configured} 与 {@code mode=default} 是两件事：前者是有人显式配了（可能配成空表），
+     * 后者是我们按平台取的默认位置。摘要里两种都要能认出来，因为「配了但配错」和「用的默认值」要做的
+     * 下一件事不一样。
      */
     public static String forbiddenRootsAttestation() {
         List<Path> roots = forbiddenRoots();
         boolean configured = Optional.ofNullable(System.getProperty(FORBIDDEN_ROOTS_PROPERTY)).isPresent();
-        String mode = configured ? "configured" : roots.isEmpty() ? "unconfigured" : "default";
-        return "forbidden-roots mode=" + mode + " count=" + roots.size() + " roots=" + roots;
+        return "forbidden-roots mode=" + (configured ? "configured" : "default")
+                + " count=" + roots.size() + " roots=" + roots;
     }
 
     /** 文件的 sha256（小写十六进制），与 UMIR 里那一栏同一种写法。 */

@@ -614,6 +614,9 @@ public final class CapabilityGapCodes {
             Code.DEPENDENCY_METADATA_INVALID.code(),
             Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(),
+            // 视野不全时用的两个对方码：它们有产出点（Refusals.capabilityGap 的视野闸），不是只登记不产出。
+            Code.MIXIN_TARGET_SIGNATURE_NOT_PROVEN.code(),
+            Code.MIXIN_TARGET_MEMBER_NOT_PROVEN.code(),
             Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code(),
             Code.LAUNCH_PLUGIN_UNSUPPORTED.code(),
             Code.HOST_INDEX_PROVENANCE_MISMATCH.code(),

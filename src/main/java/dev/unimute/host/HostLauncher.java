@@ -373,6 +373,21 @@ public final class HostLauncher {
         List<HostRunner.Gap> adapterGaps = binding.gaps();
         // 空集合 = 归属暂时算不出来（宿主级）；接入监听者→模组归属后只改这个实参。
         List<HostRunner.Gap> capabilityGaps = capabilityPersistenceGap(Set.of());
+        // 绑定阶段的逐条失败：这些制品**已经放行**（真拒绝会让整次启动在这一步之前停），所以它们走
+        // partialRefusals 那一栏，在报表里各自一行；摘要另印一行总数与码，别让人为了看一眼码去开文件。
+        // 此前这批失败没有任何读者——等于「我们看见了却没写下来」，也正是审计器标的「有回读但无决策」。
+        // 这里不重算判据，只把已经算好的事实挪到能被读到的地方。
+        List<LoadRefusal> bindingFailures = binding.failures();
+        if (!bindingFailures.isEmpty()) {
+            partialRefusals.addAll(bindingFailures);
+            out.accept("game-binding failures=" + bindingFailures.size() + " codes="
+                    + bindingFailures.stream()
+                            .map(LoadRefusal::code)
+                            .distinct()
+                            .sorted()
+                            .collect(java.util.stream.Collectors.joining(","))
+                    + "（制品已放行，逐条在报告的 artifacts 段里）");
+        }
         reportSource.partialRefusals(partialRefusals);
         reportSource.facts(
                 planned.mods(), injection.ledger(), PendingEntrypoints.outcomesSnapshot(),

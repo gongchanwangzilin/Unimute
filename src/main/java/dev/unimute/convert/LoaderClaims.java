@@ -276,22 +276,27 @@ public final class LoaderClaims {
             notes = List.copyOf(notes);
         }
 
+        /** 一行说明用的依据原话（写进日志，玩家和开发者都不用猜）。 */
+        public String basisText() {
+            return basis.text();
+        }
+
         /** 「不是模组」的两种正面证据。 */
         public enum Basis {
             /** Forge 侧的显式声明：{@code META-INF/MANIFEST.MF} 的 {@code FMLModType} 是库里那几类。 */
             MANIFEST_LIBRARY,
             /** 外层一份模组描述符都没有，却装着内嵌 jar：这是分发用的包装，不是模组本身。 */
-            NESTED_LIBRARY_WRAPPER
-        }
+            NESTED_LIBRARY_WRAPPER;
 
-        /** 一行说明用的依据原话（写进日志，玩家和开发者都不用猜）。 */
-        public String basisText() {
-            return switch (basis) {
-                case MANIFEST_LIBRARY ->
-                        "MANIFEST.MF 的 FMLModType 声明本制品是 LIBRARY / GAMELIBRARY / LANGPROVIDER（随包库，不是模组）";
-                case NESTED_LIBRARY_WRAPPER ->
-                        "外层没有任何模组描述符，但装着内嵌 jar：这是分发用的包装（随包库），不是模组";
-            };
+            /** 依据原话：谁在什么位置能看到它，决定这一行写给谁看。 */
+            public String text() {
+                return switch (this) {
+                    case MANIFEST_LIBRARY ->
+                            "MANIFEST.MF 的 FMLModType 声明本制品是 LIBRARY / GAMELIBRARY / LANGPROVIDER（随包库，不是模组）";
+                    case NESTED_LIBRARY_WRAPPER ->
+                            "外层没有任何模组描述符，但装着内嵌 jar：这是分发用的包装（随包库），不是模组";
+                };
+            }
         }
     }
 
@@ -415,7 +420,7 @@ public final class LoaderClaims {
      * 于是产品从不打印它，只有用例看得见——那等于跳过了却不留痕。
      */
     private static String notAModLine(NotAMod.Basis basis) {
-        return "NOT_A_MOD basis=" + basis + " " + basis.basisText();
+        return "NOT_A_MOD basis=" + basis + " " + basis.text();
     }
 
     /**

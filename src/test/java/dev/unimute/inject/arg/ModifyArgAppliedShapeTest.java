@@ -37,13 +37,18 @@ class ModifyArgAppliedShapeTest {
     private static final String AT_ANNOTATION = "Lorg/spongepowered/asm/mixin/injection/At;";
 
     private static byte[] host() {
-        return ArgFixture.host(HOST)
-                .staticMethod("call", "()V", steps -> steps
-                        .iconst(1)
-                        .iconst(2)
-                        .invokeStatic(SINK, "mix", "(II)V")
-                        .returnVoid())
-                .build();
+        return host(true);
+    }
+
+    /** 目标方法是不是 static。实例方法多一个接收者槽，实参位置与栈形状都跟着变。 */
+    private static byte[] host(boolean staticMethod) {
+        ArgFixture.Host host = ArgFixture.host(HOST);
+        java.util.function.Consumer<ArgFixture.Steps> body = steps -> steps
+                .iconst(1)
+                .iconst(2)
+                .invokeStatic(SINK, "mix", "(II)V")
+                .returnVoid();
+        return (staticMethod ? host.staticMethod("call", "()V", body) : host.method("call", "()V", body)).build();
     }
 
     /** 一个 {@code @Mixin(targets=Host)} + 静态处理器 {@code onArg(I)I}，改写第 {@code index} 个实参。 */
@@ -90,10 +95,23 @@ class ModifyArgAppliedShapeTest {
         assertRewritten(1);
     }
 
+    /**
+     * 目标方法是<b>实例</b>方法：实参从槽 1 起，接收者在槽 0。位置错一格写出来的调用点仍然「看起来对」，
+     * 只有校验器能抓住。
+     */
+    @Test
+    void rewritingArgumentsOfAnInstanceTargetLeavesVerifiableBytes() {
+        assertRewritten(0, false);
+    }
+
     private static void assertRewritten(int index) {
+        assertRewritten(index, true);
+    }
+
+    private static void assertRewritten(int index, boolean staticTarget) {
         InjectionEngine.Outcome outcome = InjectionEngine.apply(
                 List.of(new InjectionEngine.MixinSource(MIXIN, mixin(index))),
-                new InjectionEngine.Targets(Map.of(HOST.replace('.', '/'), host()), Map.of()));
+                new InjectionEngine.Targets(Map.of(HOST.replace('.', '/'), host(staticTarget)), Map.of()));
 
         String ledger = outcome.ledger().toString();
         assertEquals(1, outcome.of(InjectionEngine.Status.APPLIED).size(),

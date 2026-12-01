@@ -588,7 +588,13 @@ public final class BootMain {
      */
     private static Path pathOption(String name, String value) {
         try {
-            return Path.of(value);
+            // **就地转绝对路径**，按调用方那一刻的工作目录解一次。
+            // 理由不是美观：子 JVM 是用 `directory(gameDirectory)` 起的，于是 `-cp` 里的相对条目
+            // 由它在**游戏目录**里解，而不是在我们这里。JVM 遇到不存在的 classpath 条目是静默丢弃，
+            // 症状于是变成「入口类加载不到」——离真因（一个相对路径）隔了整整一层。
+            // 实测过：`--entry-jar dist/unimute-boot-0.1.0.jar` 让子进程的 -cp 指向
+            // `<gameDir>/dist/…`，jar 不存在，`dev.unimute.boot.UnimuteEntry` 根本进不去。
+            return Path.of(value).toAbsolutePath();
         } catch (InvalidPathException malformed) {
             throw refuseMalformedOption(name, value, malformed);
         }

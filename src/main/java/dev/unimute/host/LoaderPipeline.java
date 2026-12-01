@@ -1047,7 +1047,7 @@ public final class LoaderPipeline {
 
 
     /** 未承载声明导致整件拒绝的码（与转换器同一个码，报表按码聚合才对得上）。 */
-    static final String UNMAPPED_DECLARATIONS = "UNMAPPED_DECLARATIONS";
+    static final String UNMAPPED_DECLARATIONS = Refusals.UNMAPPED_DECLARATIONS;
 
     private LoadRefusal refuseAmbiguousMetadata(SourceJar jar, LoaderClaims.Ambiguous ambiguous) {
         List<String> locations = ambiguous.claims().stream()

@@ -212,13 +212,20 @@ final class ModByteProjection {
         if (ready.isEmpty()) {
             Optional<String> official = firstOfficialName(classBytes);
             if (official.isPresent()) {
-                // 没有表不是模组的错：表是我们产出的，缺表就是我们的债。按缺口继续加载并留一行，
-                // 让「原样带着官方名进了运行期」这件事在启动摘要里可见；--strict 下这条债会中止加载。
-                recordUnprojected(MOD_MAPPINGS_ABSENT, modId, binaryName, official.get(),
+
+                // 缺表不是模组的错（表是我们产出的），但结局是**必然**的：这份字节按官方名硬加载，
+                // 运行期走到那处引用一定 NoClassDefFoundError。既然必然炸，就不许「先加载、等它后面炸」——
+                // 那样报错落在模组身上，玩家只会以为模组坏了。所以在第一次看见这份字节时就带码拒。
+                throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                        COMPONENT,
+                        MOD_MAPPINGS_ABSENT,
+                        CLAUSE,
+                        "host",
+
                         "模组 " + modId + " 的类 " + binaryName + " 引用按官方名拼的 " + official.get()
-                                + "，本次没有可用的 mod 映射表（" + current.detail()
-                                + "，码 " + MOD_MAPPINGS_ABSENT + "）：该类按原样加载，"
-                                + "运行期走到那处引用时会以 NoClassDefFoundError 暴露，归因是我们缺表");
+                                + "，而本次启动没有可用的 mod 映射表（" + current.detail()
+                                + "）：按官方名硬加载，运行期走到那处引用必然 NoClassDefFoundError，"
+                                + "所以在这里拒绝并终止，而不是把它留成一条指向模组的运行期崩溃"));
             }
             return classBytes;
         }

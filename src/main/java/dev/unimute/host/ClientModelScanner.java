@@ -158,7 +158,33 @@ final class ClientModelScanner {
             Map.Entry<String, JsonNode> field = fields.next();
             textures.put(field.getKey(), normalizeReference(field.getValue().asText()));
         }
-        mapped.add(new ModelDeclaration(identifier, normalizeReference(parent), textures, entryName));
+        // 没有 parent 是**合法**模型（原版 ModelResolver 把缺省 parent 当 null，只有几何的模型本来就不带父模型），
+        // 而我们的简单模型声明要求 parent 非空。此前这里直接构造，于是一件正常制品里的 13 个无 parent 模型
+        // 就让整个加载器 EXIT=3——**上游只是加载不了那个模型，我们却把整件踢出运行期**，性质是我们最严重的一档。
+        // 现在按「我们承载不了的形态」落未映射条目：带规则号、带文件、带原因，制品继续加载。
+        if (parent.isBlank()) {
+            unmapped.add(new UnmappedClientDeclaration(
+                    ClientRule.MODEL,
+                    ClientRule.MODEL.field(),
+                    entryName + " parent=<缺省>",
+                    "这个模型没有 parent（原版允许：缺省 parent 当 null，只有几何的模型不带父模型）；"
+                            + "我们的简单模型声明要求 parent 非空，所以这条声明我们承载不了",
+                    entryName));
+            return;
+        }
+        try {
+            mapped.add(new ModelDeclaration(identifier, normalizeReference(parent), textures, entryName));
+        } catch (IllegalArgumentException notNormalizable) {
+            // 剩下能抛的只有「标识符/父模型/纹理引用不合规范化前提」这一族（大小写、非法字符、空串）。
+            // 上游对这类模型同样只是加载不了那一个文件；我们记成缺口，不让它升级成整件拒绝。
+            unmapped.add(new UnmappedClientDeclaration(
+                    ClientRule.MODEL,
+                    ClientRule.MODEL.field(),
+                    entryName,
+                    "这个模型的标识符/父模型/纹理引用不合我们的规范化前提（" + notNormalizable.getMessage() + "）；"
+                            + "原版只是加载不了这一个模型，我们也不许因此拒绝整个制品",
+                    entryName));
+        }
     }
 
     /** {@code null} 表示可以规范化；否则是被拒的字段名（进未映射条目的形态里）。 */

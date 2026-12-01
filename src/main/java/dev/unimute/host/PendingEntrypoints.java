@@ -176,7 +176,7 @@ public final class PendingEntrypoints {
                         "CLS-022",
                         item.modId(),
                         "模组 " + item.modId() + " 的入口点 " + item.entrypoint().slot() + " 执行时逃出一条未分类异常："
-                                + unclassified)));
+                                + describeThrowable(unclassified))));
             }
         }
         // 入口点全部跑完（含失败的）：把「跑完」与「跑到一半」在看门狗那一侧分开。跑完就写满格的分母，
@@ -354,6 +354,25 @@ public final class PendingEntrypoints {
      * <p>为什么当场打：只在退出时由 {@code requireEntrypointsRan} 报的话，游戏跑到一半就看不到原因，
      * 而「{@code ran=0} 且没有任何一行解释」与「模组根本没有入口点」在日志里长得一模一样。
      */
+    /**
+     * 一条逃逸异常的可复核描述：类型 + 消息 + {@code cause} + 首两帧。
+     *
+     * <p>此前只写 {@code toString()}，于是每条 {@code ENTRYPOINT_UNEXPECTED_FAILURE} 都只有一句
+     * 「模组 X 抛出 com.example.Something」——首帧与 cause 从未出现过，「模组炸了」与「我们炸了」压成同一句话。
+     */
+    static String describeThrowable(Throwable thrown) {
+        StringBuilder text = new StringBuilder(String.valueOf(thrown));
+        Throwable cause = thrown.getCause();
+        if (cause != null) {
+            text.append(" | cause=").append(cause);
+        }
+        StackTraceElement[] frames = thrown.getStackTrace();
+        for (int i = 0; i < Math.min(2, frames.length); i++) {
+            text.append(" | at ").append(frames[i]);
+        }
+        return text.toString();
+    }
+
     private void recordFailure(int index, Deferred item, Set<String> stopped, LoadRefusal refusal) {
         failures.add(refusal);
         failedIndexes.put(index, refusal.code());

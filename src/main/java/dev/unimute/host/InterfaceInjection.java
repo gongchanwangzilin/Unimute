@@ -283,20 +283,31 @@ final class InterfaceInjection {
                 .orElse(false);
     }
 
-    /** 启动摘要里的自证行：命中几条/表里几条、覆盖几个类、表在不在、来历是什么。 */
-    static String line() {
+    /**
+     * 启动摘要里的自证行：命中几条、**分母是谁**、覆盖几个类、表在不在、来历是什么。
+     *
+     * <p><b>为什么带 {@code phase}</b>：计数器只在 {@code defineClass} 前逐类累加，所以加载器构造期印出来的那一行
+     * 必然全是 0——那不是「一条没注入」，是「还没开始定义」。同一行在 {@code phase=loading}（构造期）与
+     * {@code phase=loaded}（入口点跑完之后）各印一次，读者才分得出「还没走到」与「走了但没命中」。
+     *
+     * <p><b>分母为什么印两个</b>：{@code rows} 是**表里的条数**（{@code table} 里所有行声明的接口数之和），
+     * {@code classes} 是**本次真正被我们改写的类数**。运行时只有被定义到的类会命中，所以
+     * {@code injected/rows} 天然小于 1；只印一个分数时，{@code 0/78} 分不清「一条没注入」与「一个类都没加载到」。
+     */
+    static String line(String phase) {
         Map<String, Row> current = table;
         if (current == null) {
-            return "interface-injection=0/0 classes=0 table=absent"
+            return "interface-injection=0/0 rows=0 classes=0 table=absent phase=" + phase
                     + "（本次启动没有接口注入表：Forge 的 IForge* 家族一个都没补进原版类，"
                     + "引用它们的模组会在链接期响亮失败）";
         }
-        int declared = current.values().stream().mapToInt(row -> row.addedInterfaces().size()).sum();
-        long declaredSupers = current.values().stream().filter(row -> row.superClass() != null).count();
-        return "interface-injection=" + INJECTED.get() + "/" + declared + " classes=" + CLASSES.get()
-                + " super-injection=" + SUPERS.get() + "/" + declaredSupers
+        int rows = current.values().stream().mapToInt(row -> row.addedInterfaces().size()).sum();
+        long superRows = current.values().stream().filter(row -> row.superClass() != null).count();
+        return "interface-injection=" + INJECTED.get() + "/" + rows
+                + " rows=" + rows + " classes=" + CLASSES.get()
+                + " super-injection=" + SUPERS.get() + "/" + superRows
                 + " super-gaps=" + SUPER_GAPS.size()
-                + " table=present provenance=" + provenance;
+                + " table=present provenance=" + provenance + " phase=" + phase;
     }
 
     /**

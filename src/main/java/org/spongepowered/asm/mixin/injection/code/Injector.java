@@ -68,8 +68,13 @@ public abstract class Injector {
     /**
      * 上游 {@code Injector.InjectorData}：注入器从 {@code @Inject} 等注解里读出的两个开关。
      *
-     * <p>语义即两个字段的承载（{@code captureTargetArgs} 是目标形参个数、{@code coerceReturnType}
-     * 是返回值要不要强转），所以这里是真实现，不是壳子。
+     * <p><b>已知边界（审计器把它叫 write-only，判得对）</b>：这两个字段在我们这里**没有任何读者**。
+     * 上游的读者是注入器的字节码生成（{@code RedirectInjector}/{@code ModifyArgInjector}：处理器返回值按
+     * {@code coerceReturnType} 强转、按 {@code captureTargetArgs} 截取实参），那部分在我们仓里归注入引擎
+     * （{@code inject/**}），不在本垫片。所以 {@code coerceReturnType=true} 目前**不会让注入真的强转**，
+     * 失败形态是最恶劣的一种：不报错、不缺功能、静默按错的类型走。
+     * 这条已作为债登记（拟码 {@code INJECT_RETURN_UNCOERCED}），修法在注入引擎一侧接上读点，
+     * 不是在本类里补一个 getter 假装它有用。
      */
     protected static class InjectorData {
 

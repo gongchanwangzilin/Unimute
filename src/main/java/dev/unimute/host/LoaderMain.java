@@ -90,9 +90,30 @@ public final class LoaderMain {
 
     private LoaderMain() {}
 
-    /** 进程入口：判决交给 {@link #execute}，只负责把返回值交给 {@link System#exit(int)}。 */
+    /**
+     * 进程入口：判决交给 {@link #execute}，只负责把返回值交给 {@link System#exit(int)}。
+     *
+     * <p><b>出口必须写死在这里，而且不许被异常绕过</b>：真实事故是一次 `-Xmx800m` 的
+     * {@code OutOfMemoryError} 打出 {@code Exception in thread "main"} 之后，进程又挂了近 15 分钟——
+     * 因为异常越过 {@code main} 之后没有任何一处调 {@link System#exit}，而进程里只要有**一个非守护线程**
+     * 活着，JVM 就不会退出。那一次把机器页面文件吃到边缘，间接让三条线程的编译一起 OOM。
+     *
+     * <p>所以这里用 {@code finally}：正常判决、带码拒绝、抛到 {@code main} 之外，三条路都落到同一个出口，
+     * 退出码只在能算出来的时候改（算不出来就是 {@code EXIT_ERROR}）。这不是「兜住异常」——异常照旧打印、
+     * 退出码照旧是 3，只是不再让进程挂在原地。
+     */
     public static void main(String[] args) {
-        System.exit(execute(args, System.out, System.err));
+        int code = EXIT_ERROR;
+        try {
+            code = execute(args, System.out, System.err);
+        } catch (RuntimeException | Error crash) {
+            // 走到这里说明连 execute 的折算都没接住（OOM 时常见）：原文照打，退出码保持 EXIT_ERROR。
+            crash.printStackTrace();
+        } finally {
+            System.out.flush();
+            System.err.flush();
+            System.exit(code);
+        }
     }
 
     /**
@@ -379,6 +400,13 @@ public final class LoaderMain {
         // 名字表自证：alias 表装没装、回答了多少个名字。它与上面那行 provenance 回答的是同一个问题——
         // 「我们凭什么说某个名字不存在」。没装时打 none 而不是 0：0 是「表在但空」。
         out.println("host-index alias " + index.aliasAudit().orElse("none"));
+        // 索引自己攒的两件事必须由我们印出来，否则「我们选了第一条」与「这一整列视野我们判不了」
+        // 在日志里一个字都没有——玩家少了功能却以为是模组坏了。判据在被索引侧，这里只是照原样印。
+        printIndexSelfReport(index, out);
+        // 宿主命名空间自证：一行写清本次用的宿主是哪个空间、两类条目各多少。
+        // 起因是一次真实启动：Forge 模组引用 mojmap 名 net/minecraft/network/chat/TextColor，
+        // 而宿主是 intermediary 那份（只有 class_5251），链接期只能看到一句 NoClassDefFoundError。
+        printNamespaceFingerprint(hostJar, out);
         // 本批制品的类表：iris 注 sodium、indium 注 sodium 这类目标永远不在宿主 jar 里，
         // 不并进来就一律答成「不知道」——那是把我们的视野缺口记到模组头上。并进来之后 coverage 才敢说 COMPLETE：
         // 它同时要求「客户端 jar + 全部库在索引里」与「制品表在手上」，少一样都退回 INCOMPLETE。
@@ -563,10 +591,19 @@ public final class LoaderMain {
             notApplicable.add("模组 " + gap.modId() + " 的注入目标 " + gap.declaration()
                     + " 不在宿主里，跳过（" + gap.code() + "）");
         }
+        // 这句话的判据是**派发台账**，不是「订阅非空」：订阅登记了、也真的派发过了，就不许说「收不到回调」。
+        // 反过来说，「有回读但无决策」在这里正好是该死的形态——读数必须决定这句话说不说。
         if (!report.subscribed().isEmpty()) {
-            debt.add("本次加载的 " + report.subscribed().size() + " 条事件订阅一条也收不到回调："
-                    + "宿主还没有事件派发点，订阅只是被记下来了（"
-                    + dev.unimute.failure.CapabilityGapCodes.Code.EVENT_UNMAPPED.code() + "）");
+            int delivered = EventDispatch.deliveredCount();
+            if (delivered == 0) {
+                debt.add("本次加载的 " + report.subscribed().size() + " 条事件订阅一条也收不到回调："
+                        + "宿主还没有事件派发点，订阅只是被记下来了（"
+                        + dev.unimute.failure.CapabilityGapCodes.Code.EVENT_UNMAPPED.code() + "）");
+            } else {
+                debt.add("本次加载的 " + report.subscribed().size() + " 条事件订阅里，已真的派发 " + delivered
+                        + " 次；未被派发的那部分才是缺口（"
+                        + dev.unimute.failure.CapabilityGapCodes.Code.EVENT_UNMAPPED.code() + "）");
+            }
         }
         out.println("=== 本次加载我们放弃了什么（共 " + (debt.size() + notApplicable.size()) + " 条）===");
         for (String line : debt) {
@@ -736,7 +773,7 @@ public final class LoaderMain {
                 }
                 for (UmIr.UnmappedDeclaration declaration : mod.unmappedDeclarations()) {
                     rows.add(new String[] {
-                        "UNMAPPED_DECLARATIONS",
+                        dev.unimute.failure.Refusals.UNMAPPED_DECLARATIONS,
                         declaration.declaration(),
                         declaration.pointer(),
                         declaration.reason().replace('\n', ' ')
@@ -1278,6 +1315,71 @@ public final class LoaderMain {
      * 不是模组的问题。宿主↔库冲突不在这里吞：那种情况仍由 {@code HostClassIndex.ofSources} 抛
      * {@code ConflictingClassException}，因为「宿主提供了它」与「库提供了它」不是可以就近取舍的两份副本。
      */
+    /**
+     * 宿主 jar 的命名空间指纹：{@code class_<N>} 条目数与 {@code net/minecraft/**} 里其余条目数，以及由此判出的空间。
+     * **只印不改**——「选错空间要带码拒」与「混合批次怎么处理」另行裁定，这一行先让错误在日志第一眼可见。
+     */
+    /**
+     * 索引的自证面（L5 侧消费的那一半）：{@code choiceLines()} 原样印，{@code unjudgedMemberCount()} 与
+     * {@code hasProjection()} 合成一行「我们判不了多少成员、因为投影在不在」。
+     *
+     * <p>分工（与 L4 约定、不重不漏）：L5 读 {@code choiceLines} 与 {@code unjudgedMemberCount/hasProjection}
+     * ——启动摘要面；L4 读 {@code unresolvedProjectionRefusal(subject)} 与 {@code targetOrigin(...)}
+     * ——注入台账面。两边各读一份子集，谁都不印对方的，避免同一件事在报表里出现两遍还算成两条证据。
+     */
+    private static void printIndexSelfReport(JarInjectionTargetRegistry index, PrintStream out) {
+        List<String> choices = index.choiceLines();
+        out.println("index-selfreport choices=" + choices.size()
+                + " unjudged-members=" + index.unjudgedMemberCount()
+                + " projection=" + (index.hasProjection() ? "present" : "absent"));
+        for (String line : choices) {
+            out.println("index-choice " + line);
+        }
+    }
+
+    private static void printNamespaceFingerprint(Path hostJar, PrintStream out) {
+        long classLike = 0;
+        long mojmapLike = 0;
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(hostJar.toFile())) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                String name = entries.nextElement().getName();
+                if (!name.startsWith("net/minecraft/") || !name.endsWith(".class")) {
+                    continue;
+                }
+                if (name.substring(name.lastIndexOf('/') + 1).startsWith("class_")) {
+                    classLike++;
+                } else {
+                    mojmapLike++;
+                }
+            }
+        } catch (IOException unreadable) {
+            out.println("host-index namespace jar=" + hostJar.getFileName()
+                    + " verdict=unknown reason=jar 读不开（" + unreadable.getMessage() + "）");
+            return;
+        }
+        // 判据修正：非 class_ 条目**不是**「另一个命名空间」——`net/minecraft/client/main/Main`、
+        // `ClientBrandRetriever`、`DontObfuscate` 这些类在 mojmap 与 intermediary 里本来就同名，
+        // 翻成别的才是造假。所以它们记 same_spelling，不参与空间判定。
+        // 三态：能判的判，判不出来的写判不出来。`class_ 条目为 0` 这一格**不许**推导成「官方名空间」——
+        // 官方名 jar 与「无混淆（identity）jar」在这两个计数上一模一样：两者的类名都不是 class_ 形态。
+        // 猜「mojmap」在 26 那种无混淆版本上就是一次假判定，而它会被当成放行依据。
+        boolean intermediary = classLike > 0;
+        String verdict = intermediary ? "intermediary" : mojmapLike > 0 ? "undecided" : "empty";
+        String reason = intermediary
+                ? "有 class_ 条目，这个 jar 按 intermediary 编"
+                : mojmapLike > 0
+                        ? "class_ 条目为 0：官方名空间与无混淆空间在这两个计数上分不开，"
+                                + "要等 provenance 说出命名空间或 aliases 表到齐才能判"
+                        : "net/minecraft/ 下一个类条目都没有";
+        // 「同一身份两个键」才是真正的 mixed 判据，而它必须由生成侧算一次写进 provenance（启动期查表既慢
+        // 又会引入第二份判据）。本行如实说「该字段还没有」——缺字段与「aliases=0」是两件事，不许合并。
+        out.println("host-index namespace jar=" + hostJar.getFileName() + " verdict=" + verdict
+                + " class_entries=" + classLike + " same_spelling=" + mojmapLike
+                + " aliases=absent pending=HOST_NAMESPACE_MIXED reason=" + reason
+                + "；mixed 那一档（同一身份两个键）等 aliases 到齐才可判，现在既不放行也不拒绝");
+    }
+
     private static JarInjectionTargetRegistry mojmapIndex(
             Path hostJar, Path mappings, Path mojmap, List<Path> libraries, PrintStream out,
             dev.unimute.preflight.host.HostMemberProjection projection) throws IOException {

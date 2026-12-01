@@ -96,10 +96,11 @@ public final class InjectionWiring {
     }
 
     /** 制品名解析不到可读源（顶层 jar 不在、或嵌套层读不出来）：我们的债，记缺口不拒启动。 */
-    static final String ARTIFACT_UNRESOLVED = "MOD_ARTIFACT_UNRESOLVED";
+    static final String ARTIFACT_UNRESOLVED =
+            dev.unimute.failure.CapabilityGapCodes.Code.MOD_ARTIFACT_UNRESOLVED.code();
 
     /** 注入源一条计划都没生成：它既没 APPLIED 也没 REFUSED，最容易从日志里消失。 */
-    static final String NO_PLAN = "INJECTION_NO_PLAN";
+    static final String NO_PLAN = dev.unimute.failure.CapabilityGapCodes.Code.INJECTION_NO_PLAN.code();
 
     /** 宿主自有的注入源（{@code source=BUILTIN}）：每次启动都跑，不依赖任何模组声明。 */
     private static final List<String> BUILTIN_HOOK_CLASSES = List.of(

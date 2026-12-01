@@ -40,8 +40,10 @@ public final class ModList {
     /**
      * 运行台账：入口点个数来自 UMIR，其余来自加载报告，注入三态是整次运行的计数。
      *
-     * @param countsMeasured 那三个计数是否量过。{@code false} 时它们是「没量过」，界面印 {@code UNKNOWN}
-     *                       而不是 0——装配点没接线时，0 的来处是「没有输入」，不是「没有落地」
+     * @param registrationsMeasured 注册栏量过没有。{@code false} 时界面印 {@code UNKNOWN} 而不是 0
+     *                              ——装配点没接线时，0 的来处是「没有输入」，不是「没有落地」。
+     *                              <b>三栏各自成立</b>：事件栏端到端量过不等于注册栏量过，折回一个布尔就会
+     *                              让「我们没量」和「我们没有落地」重新混成一个数
      */
     public record RuntimeLedger(
             int entrypoints,
@@ -49,7 +51,16 @@ public final class ModList {
             int subscriptions,
             int clientHooks,
             InjectionTally injection,
-            boolean countsMeasured) {
+            boolean registrationsMeasured,
+            boolean subscriptionsMeasured,
+            boolean clientHooksMeasured) {
+
+        /** 「哪一栏量过没有」的家：三栏各自成立，不许折回一个布尔。 */
+        public enum Column {
+            REGISTRATIONS,
+            SUBSCRIPTIONS,
+            CLIENT_HOOKS
+        }
 
         public RuntimeLedger {
             Objects.requireNonNull(injection, "ledger.injection");
@@ -58,7 +69,16 @@ public final class ModList {
         /** 三个计数确实量过时的调用点。 */
         public RuntimeLedger(
                 int entrypoints, int registrations, int subscriptions, int clientHooks, InjectionTally injection) {
-            this(entrypoints, registrations, subscriptions, clientHooks, injection, true);
+            this(entrypoints, registrations, subscriptions, clientHooks, injection, true, true, true);
+        }
+
+        /** 某一栏量过没有。 */
+        public boolean measured(Column column) {
+            return switch (column) {
+                case REGISTRATIONS -> registrationsMeasured;
+                case SUBSCRIPTIONS -> subscriptionsMeasured;
+                case CLIENT_HOOKS -> clientHooksMeasured;
+            };
         }
 
         /** 一个有量过的数，或者 {@code UNKNOWN}：两者在日志里必须长得不一样。 */
@@ -67,15 +87,15 @@ public final class ModList {
         }
 
         public String registrationsText() {
-            return count(registrations, countsMeasured);
+            return count(registrations, registrationsMeasured);
         }
 
         public String subscriptionsText() {
-            return count(subscriptions, countsMeasured);
+            return count(subscriptions, subscriptionsMeasured);
         }
 
         public String clientHooksText() {
-            return count(clientHooks, countsMeasured);
+            return count(clientHooks, clientHooksMeasured);
         }
     }
 
@@ -204,7 +224,12 @@ public final class ModList {
                 null,
                 List.of(),
                 new RuntimeLedger(0, report.registered().size(), report.subscribed().size(),
-                        report.clientHooks().size(), injection, report.allCountsMeasured())));
+                        report.clientHooks().size(), injection,
+                        // 这一行是加载器自己，三项数是全体模组的汇总，所以三栏都用聚合口径
+                        // （`allCountsMeasured()` 由三栏派生，不是第二份事实）。
+                        report.allCountsMeasured(),
+                        report.allCountsMeasured(),
+                        report.allCountsMeasured())));
 
         Map<String, List<HostRunner.Gap>> gapsByMod = new LinkedHashMap<>();
         for (HostRunner.Gap gap : report.gaps()) {
@@ -239,7 +264,9 @@ public final class ModList {
                             report.subscriptionsOf(id),
                             report.clientHooksOf(id),
                             injection,
-                            report.countsMeasured(id))));
+                            report.measured(RuntimeLedger.Column.REGISTRATIONS, id),
+                            report.measured(RuntimeLedger.Column.SUBSCRIPTIONS, id),
+                            report.measured(RuntimeLedger.Column.CLIENT_HOOKS, id))));
         }
         return List.copyOf(entries);
     }

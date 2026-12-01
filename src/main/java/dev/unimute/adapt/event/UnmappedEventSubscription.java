@@ -19,7 +19,7 @@ public record UnmappedEventSubscription(
         EventRule rule, String field, String shape, String reason, String sourceRef, String code) {
 
     /** 通用码：认不出的订阅形态（适配面还没覆盖到）。 */
-    public static final String DEFAULT_CODE = "EVENT_UNMAPPED";
+    public static final String DEFAULT_CODE = dev.unimute.failure.CapabilityGapCodes.Code.EVENT_UNMAPPED.code();
 
     public UnmappedEventSubscription {
         Objects.requireNonNull(rule, "unmapped.rule");

@@ -198,7 +198,9 @@ public final class HostRunner implements AutoCloseable {
             List<Gap> gaps,
             int ticks,
             RegistryBridge.Summary registry,
-            Set<String> countUnmeasured) {
+            Set<String> unmeasuredRegistrations,
+            Set<String> unmeasuredSubscriptions,
+            Set<String> unmeasuredHooks) {
 
         public Report {
             executed = List.copyOf(executed);
@@ -207,10 +209,31 @@ public final class HostRunner implements AutoCloseable {
             clientHooks = List.copyOf(clientHooks);
             gaps = List.copyOf(gaps);
             Objects.requireNonNull(registry, "registry");
-            countUnmeasured = Set.copyOf(Objects.requireNonNull(countUnmeasured, "countUnmeasured"));
+            unmeasuredRegistrations =
+                    Set.copyOf(Objects.requireNonNull(unmeasuredRegistrations, "unmeasuredRegistrations"));
+            unmeasuredSubscriptions =
+                    Set.copyOf(Objects.requireNonNull(unmeasuredSubscriptions, "unmeasuredSubscriptions"));
+            unmeasuredHooks = Set.copyOf(Objects.requireNonNull(unmeasuredHooks, "unmeasuredHooks"));
             if (ticks < 0) {
                 throw new IllegalArgumentException("ticks 不得为负: " + ticks);
             }
+        }
+
+        /**
+         * 三栏同值的便利构造：语义就是「三栏按同一个集合算」，不是第二个判据。
+         * 调用方若是真的分栏，请用 canonical 构造三参形态。
+         */
+        public Report(
+                List<String> executed,
+                List<String> registered,
+                List<String> subscribed,
+                List<String> clientHooks,
+                List<Gap> gaps,
+                int ticks,
+                RegistryBridge.Summary registry,
+                Set<String> countUnmeasured) {
+            this(executed, registered, subscribed, clientHooks, gaps, ticks, registry,
+                    countUnmeasured, countUnmeasured, countUnmeasured);
         }
 
         /**
@@ -238,12 +261,30 @@ public final class HostRunner implements AutoCloseable {
          * 界面必须把这个区别印出来——空输入永远给出一个合法的 0，而那个 0 会被读成结论。
          */
         public boolean countsMeasured(String modId) {
-            return !countUnmeasured.contains(modId);
+            // 聚合口径：三栏全量过才算量过。**它不是独立判据**，也没有自己的一份事实——
+            // 判据只在 measured(Column, modId) 里，这里只是它的合取。
+            return measured(dev.unimute.host.ModList.RuntimeLedger.Column.REGISTRATIONS, modId)
+                    && measured(dev.unimute.host.ModList.RuntimeLedger.Column.SUBSCRIPTIONS, modId)
+                    && measured(dev.unimute.host.ModList.RuntimeLedger.Column.CLIENT_HOOKS, modId);
         }
 
-        /** 整次运行有没有任何一个模组的计数是「没量过」。 */
+        /**
+         * 某一栏对这一件量过没有。三栏各自回答，折回一个布尔就会让「没量过」与「没落地」重新混成一个数。
+         */
+        public boolean measured(dev.unimute.host.ModList.RuntimeLedger.Column column, String modId) {
+            return switch (column) {
+                case REGISTRATIONS -> !unmeasuredRegistrations.contains(modId);
+                case SUBSCRIPTIONS -> !unmeasuredSubscriptions.contains(modId);
+                case CLIENT_HOOKS -> !unmeasuredHooks.contains(modId);
+            };
+        }
+
+        /**
+         * 整次运行有没有任何一个模组的计数是「没量过」——三栏全过的聚合口径，不是独立判据。
+         * 任何一栏有未量过的模组就为 {@code false}。
+         */
         public boolean allCountsMeasured() {
-            return countUnmeasured.isEmpty();
+            return unmeasuredRegistrations.isEmpty() && unmeasuredSubscriptions.isEmpty() && unmeasuredHooks.isEmpty();
         }
 
         private static int countTagged(List<String> lines, String modId) {
@@ -587,7 +628,8 @@ public final class HostRunner implements AutoCloseable {
         if (!pending.failures().isEmpty()) {
             return new Outcome.Refused(
                     pending.failures(),
-                    new Report(executed, registered, subscribed, clientHookLines, gaps, 0, summary, unmeasured));
+                    new Report(executed, registered, subscribed, clientHookLines, gaps, 0, summary,
+                            unmeasured, unmeasured, unmeasured));
         }
 
         collect(dispatch(EventKind.SERVER_STARTED, "started"), gaps, failures);
@@ -609,7 +651,8 @@ public final class HostRunner implements AutoCloseable {
         collect(dispatch(EventKind.SERVER_STOPPED, "stopped"), gaps, failures);
 
         Report report =
-                new Report(executed, registered, subscribed, clientHookLines, gaps, ticks, summary, unmeasured);
+                new Report(executed, registered, subscribed, clientHookLines, gaps, ticks, summary,
+                        unmeasured, unmeasured, unmeasured);
         if (!failures.isEmpty()) {
             return new Outcome.Refused(List.copyOf(failures), report);
         }
@@ -884,6 +927,14 @@ public final class HostRunner implements AutoCloseable {
                     "@Mod.EventBusSubscriber",
                     SUBSCRIBER_REASON,
                     className));
+        }
+        // 人话行：走上游能加载、我们跳过了的模型要单独说一句。只在台账里躺一行等于没告诉玩家。
+        long skippedNoParent = models.unmapped().stream()
+                .filter(entry -> entry.shape().endsWith("parent=<缺省>"))
+                .count();
+        if (skippedNoParent > 0) {
+            System.out.println("client models mod=" + modId + " skipped-no-parent=" + skippedNoParent
+                    + "（这些模型没有父模型：原版把缺省 parent 当 null，是能加载的；我们还没支持，跳过了，已记缺口）");
         }
         System.out.println("client declarations mod=" + modId + " scanned=" + subscribers.scannedClasses()
                 + " subscriber-classes=" + subscribers.subscriberClasses().size()
@@ -1162,7 +1213,8 @@ public final class HostRunner implements AutoCloseable {
         return new Outcome.Refused(
                 List.copyOf(failures),
                 new Report(
-                        List.of(), registered, subscribed, clientHookLines, gaps, 0, registry, countUnmeasured));
+                        List.of(), registered, subscribed, clientHookLines, gaps, 0, registry,
+                        countUnmeasured, countUnmeasured, countUnmeasured));
     }
 
     /** 这批声明里，哪些模组的三个计数是「没量过」。装配点写 {@code NOT_WIRED} 的都在这里，逐条可查。 */

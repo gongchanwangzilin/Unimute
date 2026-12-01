@@ -51,9 +51,20 @@ final class RegistryReadbackWiring {
     static List<RegistrySnapshotter.View> views(ClassLoader loader) {
         Map<String, Object> registries = RegistryBridge.vanillaRegistries(loader);
         List<RegistrySnapshotter.View> views = new ArrayList<>();
-        for (RegistryKind kind : RegistryKind.values()) {
+        for (RegistryKind kind : RegistryKind.snapshotted()) {
             String registryId = kind.key();
             Object registry = registries.get(registryId);
+            if (registry == null) {
+                // 键写错或这个版本没有这张表：说清「这一格没有」，别让它变成一个读不出内容的空注册表。
+                views.add(new RegistrySnapshotter.View(
+                        kind,
+                        "BuiltInRegistries[" + registryId + "]",
+                        () -> {
+                            throw new IllegalStateException("BuiltInRegistries 里没有键 " + registryId
+                                    + " 对应的注册表（1.20.1 的注册表名清单里没有它）");
+                        }));
+                continue;
+            }
             views.add(new RegistrySnapshotter.View(
                     kind,
                     "BuiltInRegistries[" + registryId + "]",
@@ -69,14 +80,9 @@ final class RegistryReadbackWiring {
      * {@code REGISTRY_SLOT_UNSUPPORTED}，detail 点名是哪张表、因为什么。
      */
     static Optional<RegistryReadback.Snapshot> snapshot(ClassLoader loader, Consumer<HostRunner.Gap> gaps) {
+        List<RegistrySnapshotter.View> views;
         try {
-            return Optional.of(RegistrySnapshotter.take(views(loader)));
-        } catch (RegistrySnapshotter.SnapshotFailed unreadable) {
-            gaps.accept(refuseReadback(
-                    unreadable.kind() == null ? "registry-readback" : unreadable.kind().key(),
-                    unreadable.source(),
-                    unreadable.getMessage()));
-            return Optional.empty();
+            views = views(loader);
         } catch (RuntimeException | LinkageError unreadable) {
             // 连内建注册表都枚举不出来（类不在、静态初始化炸了）：同样是视野缺口，照样不崩游戏。
             gaps.accept(refuseReadback(
@@ -85,6 +91,29 @@ final class RegistryReadbackWiring {
                     unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage()));
             return Optional.empty();
         }
+        // **一张表读不出来只算那一张**：此前一张表失败就抛掉整份快照，于是「两张判定路径一次都没跑过」
+        // 而报表看上去一切正常。现在逐张取，失败的当场落一条缺口（点名哪张表、为什么），其余的照旧进快照。
+        Map<RegistryKind, Map<String, String>> entries = new LinkedHashMap<>();
+        for (RegistrySnapshotter.View view : views) {
+            try {
+                entries.putAll(RegistrySnapshotter.take(List.of(view)).entries());
+            } catch (RegistrySnapshotter.SnapshotFailed unreadable) {
+                gaps.accept(refuseReadback(
+                        unreadable.kind() == null ? view.kind().key() : unreadable.kind().key(),
+                        unreadable.source(),
+                        unreadable.getMessage()));
+            } catch (RuntimeException | LinkageError unreadable) {
+                gaps.accept(refuseReadback(
+                        view.kind().key(),
+                        view.source(),
+                        unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage()));
+            }
+        }
+        if (entries.isEmpty()) {
+            // 一张都没读到：这不叫「空快照」，叫「我们什么都没看见」，交给调用方按缺口处理。
+            return Optional.empty();
+        }
+        return Optional.of(new RegistryReadback.Snapshot(entries));
     }
 
     /**
@@ -111,19 +140,35 @@ final class RegistryReadbackWiring {
      * @param readbackOnly 读回有、台账没有（模组绕过了我们的桥）
      * @param gaps         两类差异折成的带码缺口
      */
-    record Reconciliation(List<String> ledgerOnly, List<String> readbackOnly, List<HostRunner.Gap> gaps) {
+    record Reconciliation(
+            List<String> ledgerOnly,
+            List<String> readbackOnly,
+            List<HostRunner.Gap> gaps,
+            Map<String, Integer> ledgerOnlyKinds) {
 
         Reconciliation {
             ledgerOnly = List.copyOf(ledgerOnly);
             readbackOnly = List.copyOf(readbackOnly);
             gaps = List.copyOf(gaps);
+            ledgerOnlyKinds = Map.copyOf(ledgerOnlyKinds);
         }
 
         /** 两个总数与 diff 同一次印出来：只印 diff 的话，读的人分不出是哪一类差异。 */
         String line(int ledgerCount, int readbackCount) {
-            return "registry-readback registered_ledger=" + ledgerCount
+            String head = "registry-readback registered_ledger=" + ledgerCount
                     + " registered_readback=" + readbackCount
                     + " diff=+" + readbackOnly.size() + "/-" + ledgerOnly.size();
+            if (ledgerOnlyKinds.isEmpty()) {
+                return head;
+            }
+            // 一条一行、每次启动只印一次：这些注册**走了我们枚举不了的机制**，不是差异，也不是逐件缺口。
+            StringBuilder text = new StringBuilder(head);
+            for (Map.Entry<String, Integer> entry : new TreeMap<>(ledgerOnlyKinds).entrySet()) {
+                text.append(" ledger-only-kind=").append(entry.getKey())
+                        .append(" registrations=").append(entry.getValue())
+                        .append("（目标版本没有可枚举的注册表，这些注册只进台账、不参与差集）");
+            }
+            return text.toString();
         }
 
         /** 逐条差异，顺序固定（槽位键、标识符）。 */
@@ -153,11 +198,18 @@ final class RegistryReadbackWiring {
         Set<String> ledgerOnly = new TreeSet<>();
         Set<String> readbackOnly = new TreeSet<>();
         List<HostRunner.Gap> gaps = new ArrayList<>();
+        Map<String, Integer> ledgerOnlyKinds = new TreeMap<>();
         for (Map.Entry<String, RegistryBridge.Landed> entry : new TreeMap<>(byKey).entrySet()) {
             if (observed.containsKey(entry.getKey())) {
                 continue;
             }
             RegistryBridge.Landed landed = entry.getValue();
+            RegistryKind kind = RegistryKind.byKey().get(landed.registryId());
+            if (kind != null && kind.backing() == RegistryKind.Backing.LEDGER_ONLY) {
+                // 没有可枚举的注册表：这条注册「看得见、读不回」是我们模型的属性，不是这一件制品的问题。
+                ledgerOnlyKinds.merge(kind.key(), 1, Integer::sum);
+                continue;
+            }
             ledgerOnly.add(entry.getKey() + " mod=" + landed.modId());
             gaps.add(RegistryBridge.gap(
                     CapabilityGapCodes.Code.REGISTRY_SLOT_UNSUPPORTED.code(),
@@ -179,7 +231,7 @@ final class RegistryReadbackWiring {
                     registration.identifier(),
                     "注册表里多出这条注册，但我们的桥没看见这次调用：覆盖面缺口（我们的债），不是模组写错"));
         }
-        return new Reconciliation(List.copyOf(ledgerOnly), List.copyOf(readbackOnly), gaps);
+        return new Reconciliation(List.copyOf(ledgerOnly), List.copyOf(readbackOnly), gaps, ledgerOnlyKinds);
     }
 
     /** 读一张表：{@code entrySet()} → 「标识符 → 值类简单名」。 */

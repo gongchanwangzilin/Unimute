@@ -228,6 +228,32 @@ class XVersionJudgeTest {
         assertTrue(targets.view().unchecked() > 0, "目标成员没核到");
     }
 
+    /**
+     * 台账不许把「看过一部分」记成肯定结论：这条断言是「半肯定永远不会被通过率读成干净通过」的落地点。
+     *
+     * <p>正反两件一起测：同一个不完整视野，挂 `XV_CALLS_EXISTING_ONLY` 必须抛，挂
+     * `XV_CALLS_NO_ABSENT_UNPROVEN` 必须写得进去——只测抛，分不清「判据在拦」还是「构造器在拦一切」。
+     */
+    @Test
+    void aLedgerCannotRecordAnAffirmativeVerdictOnPartialView() throws IOException {
+        SymbolTable table = VersionTables.load(STUB).table("1.20.1", "intermediary").table();
+        ViewCoverage partial = new ViewCoverage(909, 0, 637, List.of("包前缀不在表的覆盖范围内: it/unimi/dsi/fastutil/"));
+        CompatibilityJudge.Judgement lying = new CompatibilityJudge.Judgement(
+                CompatibilityJudge.JUDGEMENT_CALLS, XVersionCodes.CALLS_EXISTING_ONLY, partial, List.of(), Map.of());
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> new XVersionReport("artifact.jar", "0000000000000000000000000000000000000000000000000000000000000000",
+                        "1.20.1", "intermediary", table.identity(), table.coverage(), Map.of(), List.of(lying)));
+        assertTrue(thrown.getMessage().contains("没核完"), thrown.getMessage());
+
+        CompatibilityJudge.Judgement honest = new CompatibilityJudge.Judgement(
+                CompatibilityJudge.JUDGEMENT_CALLS, XVersionCodes.CALLS_NO_ABSENT_UNPROVEN, partial, List.of(), Map.of());
+        XVersionReport accepted = new XVersionReport(
+                "artifact.jar", "0000000000000000000000000000000000000000000000000000000000000000",
+                "1.20.1", "intermediary", table.identity(), table.coverage(), Map.of(), List.of(honest));
+        assertEquals(XVersionCodes.CALLS_NO_ABSENT_UNPROVEN, accepted.judgements().get(0).verdict());
+        assertFalse(accepted.judgements().get(0).decisive());
+    }
+
     @Test
     void fingerprintMismatchAbortsInsteadOfGuessing() throws IOException {
         Path tables = temp.resolve("tables-corrupt");

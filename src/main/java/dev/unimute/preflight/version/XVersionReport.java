@@ -37,6 +37,26 @@ public record XVersionReport(
         coverage = List.copyOf(coverage);
         tableSource = Map.copyOf(tableSource);
         judgements = List.copyOf(judgements);
+        refuseAffirmativeOnPartialView(judgements);
+    }
+
+    /**
+     * 肯定结论不许落在不完整的视野上——**在这里抛，是因为它在判定侧本来就不可能发生**。
+     *
+     * <p>判定侧（{@code CompatibilityJudge#finish}）已经把「看过一部分」分成半肯定那一档，所以这条断言
+     * 抓的是**将来有人把 {@code finish} 改回去**：只要有人让「核过 909 条、还有 637 条没核」再配上
+     * 「它调用的东西在这个版本里都存在」，台账就写不出来。按码聚合的通过率只认台账，所以这条断言
+     * 就是「半肯定永远不会被读成干净通过」的落地点——比在报表侧加一个布尔可靠，因为布尔可以被忽略。
+     */
+    private static void refuseAffirmativeOnPartialView(List<CompatibilityJudge.Judgement> judgements) {
+        for (CompatibilityJudge.Judgement judgement : judgements) {
+            boolean affirmativeOnPartial = XVersionCodes.isAffirmative(judgement.verdict())
+                    && judgement.view().completeness() == ViewCoverage.Completeness.INCOMPLETE;
+            if (affirmativeOnPartial) {
+                throw new IllegalStateException("肯定结论落在不完整视野上：" + judgement.id() + " " + judgement.verdict()
+                        + " " + judgement.view().describe() + "——没核完的部分不许算通过");
+            }
+        }
     }
 
     /**

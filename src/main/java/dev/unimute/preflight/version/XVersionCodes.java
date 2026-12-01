@@ -148,6 +148,18 @@ public final class XVersionCodes {
                 || TARGETS_NO_ABSENT_UNPROVEN.equals(code);
     }
 
+    /**
+     * 这个码是不是「肯定结论」——「它碰的东西都在」/「它没改宿主」。这三条只有在视野完整时才允许落账。
+     *
+     * <p>单独一处判据的理由与 {@link #isUnproven} 相同：判定侧（{@code finish}）与台账侧（{@link XVersionReport}）
+     * 都要问这个问题，两处各写一份名单就会出现「判定不肯说，台账照样记成通过」。
+     */
+    public static boolean isAffirmative(String code) {
+        return CALLS_EXISTING_ONLY.equals(code)
+                || NO_HOST_MODIFICATION.equals(code)
+                || NO_ABSENT_TARGET.equals(code);
+    }
+
     /** 全部码，按名字排序；报表与用例用它做「登记了就有产出点」的对账。 */
     public static java.util.Set<String> all() {
         return java.util.Collections.unmodifiableSet(new java.util.TreeSet<>(OWNERS.keySet()));

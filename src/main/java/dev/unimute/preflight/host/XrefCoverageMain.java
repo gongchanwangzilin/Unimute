@@ -42,6 +42,25 @@ import org.objectweb.asm.Opcodes;
  *       而缺口是我们的视野缺口，不是制品的。</li>
  * </ul>
  *
+ * <h2>{@link #measure} 里那些检查为什么一个都不能省</h2>
+ *
+ * <p>两个实测形态，都是「测量看起来完整、其实不完整」——覆盖率工具最赔不起的错法，所以写在代码旁边：
+ *
+ * <ol>
+ *   <li><b>截断描述符 {@code (I}</b>。逐字符跳过的扫描要跳到串尾就返回，既不要求配对的 {@code )}，
+ *       也不要求返回类型，于是 {@code unread} 空着、打出 {@code VERDICT COMPLETE}、退出码 0。
+ *       现在按游标解析：字段描述符必须整串消费完，方法描述符必须 {@code (…)返回}，
+ *       {@code V} 只许出现在返回位，{@code [} 后面必须有元素类型；任一条不成立就 {@link #refuse}。</li>
+ *   <li><b>只有四个字节 {@code CAFEBABE} 的条目</b>。魔数检查放它过去，而 {@code ClassReader} 在
+ *       <em>构造期</em>就因为越界抛 {@link ArrayIndexOutOfBoundsException}——不是
+ *       {@link IllegalArgumentException}，旧写法只收后者，异常会穿出 {@code measure}，
+ *       连这件制品的 {@code UNREAD} 记录都留不下。构造与 {@code accept} 两处都要收
+ *       {@link RuntimeException} 并 {@link #refuse}：{@code reason=class-parse:} 与 {@code class-visit:}。</li>
+ * </ol>
+ *
+ * <p>推论：这个类里每一处 {@code catch} 都只许通向 unread，不许就地 return 一个「还行」的结果；
+ * 每一处提前返回都要么带一条 unread，要么是判据本身定义的范围（例如模组自有类不进分母）。</p>
+ *
  * <h2>为什么它自己解析两张表</h2>
  *
  * <p>两份 tiny 的方向不同：{@code mojmap-intermediary} 是 mojmap→intermediary，

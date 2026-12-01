@@ -176,6 +176,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * <p>「拿到了清单，但清单是空的」是这一档里合法的取值（{@code declared=0, resolved=0}）：
      * 版本 json 说这一版没有库，那正是正面证据。与「根本没拿到清单」（{@code Optional<LibraryInventory>}
      * 为 empty）是相反的两句话，不许用 0 冒充后者。
+     *
+     * <p>{@code resolved} 记的是<b>清单里这一条解析成了文件</b>的件数，不是去重之后真正进索引的件数：
+     * 「这一条没取到」（我们少了一件）与「这一条与别人重复」（不是缺口）是两件事，混成一格就都看不出来。
+     * 去重的结果由索引自己的 {@code shadowed} 台账另说。
      */
     public record LibraryInventory(int declared, int resolved) {
 
@@ -825,6 +829,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * <p>为什么不让调用方自己拼：coverage 是个断言，不是个字段。谁建索引谁就该同时说出它完不完整；
      * 分成两步（先建索引、再补一个 coverage）时，第二步忘了就是「完整」被静默声称，而这种错在报表上看不出来。
      *
+     * <p><b>coverage 由这对数推，不由「有没有传清单」推</b>：{@code resolved == declared} 才 COMPLETE；
+     * {@code declared=8, resolved=7}（清单里有一件没取到）是真实可达的状态，那时声称完整就是替
+     * 「本版本没有这个类」伪造证据。两个数都照存，{@link #libraryInventory()} 因此仍印得出那条缺口。
+     *
      * @param sources    索引源：第一个必须是客户端 jar（或它的索引 jar），其余是同一份版本 json 声明里解析出的库
      * @param naming     索引换到哪个命名空间
      * @param projection 成员投影；给 {@code null} 表示这条路不做成员级命名空间换算
@@ -858,6 +866,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                             ProvenanceState.PRESENT,
                             digest));
         }
+        // coverage 由数据推，不由「有没有传 inventory」推：declared=8 / resolved=7 是真实可达的状态
+        // （清单里有一件没取到），那时声称 COMPLETE 就等于替「本版本没有这个类」伪造证据。
+        ClassCoverage claim =
+                inventory.resolved() == inventory.declared() ? ClassCoverage.COMPLETE : ClassCoverage.INCOMPLETE;
         return new JarInjectionTargetRegistry(
                 index,
                 Optional.empty(),
@@ -865,7 +877,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 null,
                 AccessWidenerView.empty(),
                 Optional.of(inventory),
-                ClassCoverage.COMPLETE,
+                claim,
                 new IndexProvenance(
                         // 一条库都没有时，建源就是客户端 jar 本身：`source=client-jar+libraries` 会让人以为
                         // 索引里有库条目，而它一条都没有。

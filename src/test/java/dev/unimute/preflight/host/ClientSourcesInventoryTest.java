@@ -87,6 +87,46 @@ class ClientSourcesInventoryTest {
     }
 
     @Test
+    void coverageComesFromTheDataNotFromHandingOverAnInventory(@TempDir Path directory) throws IOException {
+        List<HostClassIndex.IndexSource> sources =
+                sources(directory, List.of(jar(directory.resolve("netty.jar"),
+                        Map.of("io/netty/B", classBytes("io/netty/B", "java/lang/Object")))));
+        HostClassIndex artifacts = HostClassIndex.ofJar(
+                jar(directory.resolve("mod.jar"), Map.of("m/M", classBytes("m/M", "java/lang/Object"))));
+
+        JarInjectionTargetRegistry complete = JarInjectionTargetRegistry.fromClientSources(
+                        sources,
+                        naming(directory),
+                        null,
+                        new JarInjectionTargetRegistry.LibraryInventory(1, 1))
+                .withArtifactClasses(artifacts);
+        assertEquals(
+                ClassCoverage.COMPLETE,
+                complete.classCoverage(ENTITY),
+                "声明 1 条、解析 1 件：这才有资格说「本版本确实没有这个类」: " + complete.attributionEvidence(ENTITY));
+
+        JarInjectionTargetRegistry partial = JarInjectionTargetRegistry.fromClientSources(
+                        sources,
+                        naming(directory),
+                        null,
+                        new JarInjectionTargetRegistry.LibraryInventory(2, 1))
+                .withArtifactClasses(artifacts);
+        assertEquals(
+                ClassCoverage.INCOMPLETE,
+                partial.classCoverage(ENTITY),
+                "声明 2 条、只解析到 1 件：少的那一件就是「我们没看全」，不许判模组有罪: "
+                        + partial.attributionEvidence(ENTITY));
+        assertEquals(
+                new JarInjectionTargetRegistry.LibraryInventory(2, 1),
+                partial.libraryInventory().orElseThrow(),
+                "两个数都要留着，缺口才印得出来");
+        assertTrue(
+                partial.attributionEvidence(ENTITY).contains("libs=1"),
+                "libs 印解析数（1），声明数（2）由 libraryInventory() 单独给出: "
+                        + partial.attributionEvidence(ENTITY));
+    }
+
+    @Test
     void moreResolvedLibrariesThanDeclaredIsRefusedAsAnInconsistentFact() {
         IllegalArgumentException failure = assertThrows(
                 IllegalArgumentException.class,

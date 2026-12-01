@@ -347,13 +347,12 @@ public final class MixinPreflight {
                         // 「类查不到」这一个码的归因由索引完整度决定：索引完整时它说的是「本版本确实没有这个类」
                         // （模组缺陷），索引不完整时它说的是「我们没看清」（加载器缺陷，举证责任在我们）。
                         // 把它无条件折进能力缺口桶，"分清模组缺陷与加载器缺陷"这条能力就退化成常量。
-                        // 一次判定，两档结局：视野完整 → 我们有权说「本版本确实没这个类」，制品事实归模组；
-                        // 视野不完整 → 我们无权说，同一个制品事实归我方债。只算这一个谓词，不许再拿 coverage
-                        // 另算一个布尔去和它做与运算——那正是「某谓词与其自身的否定相与」这种不可达分支的来源。
-                        boolean canAssertAbsence = unresolved.refusal().view().complete();
-                        // 这一档管的是「目标类在制品眼里没落地」那一族；畸形选择器是另一族，见下。
                         boolean absentClass = CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code()
                                 .equals(innerCode);
+                        // 畸形选择器（{@code "(I)V"}、"tick("、"tick()Vgarbage"）是**模组把字写坏了**，
+                        // 与我们的索引完整度无关：宿主清单再全，那段文本也不构成 name+descriptor。
+                        // 所以这一档不查 coverage——让 coverage 决定它的归因，会把「模组写错」记成「我们没看清」，
+                        // 那正是「把我们的债算成模组的错」的反向版本，代价同样是最贵的那种。
                         boolean modAuthoredSelector = CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code()
                                 .equals(innerCode);
                         InjectionTargetRegistry.ClassCoverage complete =
@@ -374,27 +373,24 @@ public final class MixinPreflight {
                                             "Mixin 声明里的成员选择器必须是 name+descriptor",
                                             List.of(target.origin().path() + " " + target.origin().pointer(),
                                                     target.targetClass() + "#" + target.member())))));
-                        } else if (absentClass && !canAssertAbsence) {
+                        } else if (absentClass && coverage != complete) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                                    // 只带制品事实：这个类在制品眼里没落地。码不携带判决——
-                                    // 「我方未证」是归因，不是另一个名字。此前这里自造了
-                                    // MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT，同一个未落地目标有了两个名字，
-                                    // 报表按码聚合时分不清「真的没有」与「我们没看清」，归因反而由名字代替了。
-                                    CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
+                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT.code(),
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
                                     detail + "；" + evidence.describe()
                                             + "，判不了「本版本没有这个类」，举证责任在我们这边，先记加载器缺陷"
-                                            + "（→ MIXIN_TARGET_CLASS_UNRESOLVED 带 view 证据，"
-                                            + "Attribution.LoaderInternal；required=true 这个事实在 detail 里）",
+                                            + "（→ MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT，"
+                                            + "Attribution.LoaderInternal）",
                                     // reproducibleWithoutAnyMod=true：被破坏的不变量是「索引在该命名空间上的完整度」，
                                     // 它是建源本身的属性，与任何模组的语义无关——同一套建源、不放任何模组，也复现得出
                                     // 「我们说不了完整」这个状态。填 false 会让分类器把它降级成 ATTRIBUTION_UNPROVEN，
-                                    // 这一档就永远分不出类（那就是「判据看起来在工作、其实从没分过类」）。
-                                    missingTargetAttribution(canAssertAbsence, mod.artifact().fileName(),
-                                            List.of(target.origin().path() + " " + target.origin().pointer(),
-                                                    target.targetClass() + "#" + target.member())))));
-                        } else if (absentClass && canAssertAbsence) {
+                                    // 这个码就永远产不出来（那就是「判据看起来在工作、其实从没分过类」）。
+                                    new Attribution.LoaderInternal(
+                                            "mixin-preflight",
+                                            "required=true 的注入目标缺失时，必须能证明我方类表在该命名空间上完整",
+                                            true))));
+                        } else if (absentClass && coverage == complete) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
                                     CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
                                     mod.mod().id(),
@@ -402,7 +398,9 @@ public final class MixinPreflight {
                                     detail + "；" + evidence.describe()
                                             + "，该命名空间的类索引完整，本版本确实没有这个类"
                                             + "（→ MIXIN_REQUIRED_TARGET_UNRESOLVED，Attribution.SingleModArtifact）",
-                                    missingTargetAttribution(canAssertAbsence, mod.artifact().fileName(),
+                                    new Attribution.SingleModArtifact(
+                                            mod.artifact().fileName(),
+                                            "Mixin 配置 required=true 的注入目标必须可从宿主解析",
                                             List.of(target.origin().path() + " " + target.origin().pointer(),
                                                     target.targetClass() + "#" + target.member())))));
                         } else if (CapabilityGapCodes.isCapabilityGap(innerCode)) {
@@ -603,34 +601,5 @@ public final class MixinPreflight {
                 .thenComparing(entry -> entry.origin().path())
                 .thenComparing(entry -> entry.origin().pointer()));
         return new Plan(sorted, sortedOptional, sortedSideSkipped);
-    }
-
-    /**
-     * 「目标类在制品眼里没落地」这一族的归因：<b>唯一变量是证据</b>。
-     *
-     * <p>视野完整时我们有权说「本版本确实没有这个类」，制品事实归模组；视野不完整时我们无权说，
-     * 同一个制品事实归我方债。码与证据两档相同，只有归因不同——所以这里是唯一能判的地方，
-     * 也是唯一需要被用例钉住的地方。
-     *
-     * @param canAssertAbsence {@code refusal.view().complete()}
-     * @param artifactName     制品文件名（归模组时进归因记录）
-     * @param pointers         类与成员的可核对指针
-     */
-    static Attribution missingTargetAttribution(
-            boolean canAssertAbsence, String artifactName, java.util.List<String> pointers) {
-        if (canAssertAbsence) {
-            return new Attribution.SingleModArtifact(
-                    artifactName,
-                    "Mixin 配置 required=true 的注入目标必须可从宿主解析",
-                    pointers);
-        }
-        // reproducibleWithoutAnyMod=true：被破坏的不变量是「索引在该命名空间上的完整度」，
-        // 它是建源本身的属性，与任何模组的语义无关——同一套建源、不放任何模组，也复现得出
-        // 「我们说不了完整」这个状态。填 false 会让分类器降级成 ATTRIBUTION_UNPROVEN，
-        // 这一档就永远分不出类。
-        return new Attribution.LoaderInternal(
-                "mixin-preflight",
-                "required=true 的注入目标缺失时，必须能证明我方类表在该命名空间上完整",
-                true);
     }
 }

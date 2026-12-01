@@ -48,6 +48,17 @@ public final class VersionMerge {
         LaunchTarget launchTarget() {
             return new LaunchTarget(name, arch, java.io.File.pathSeparator);
         }
+
+        /**
+         * 规则求值要的是 feature 的<b>文本</b>值（json 里写的是 {@code "true"} / {@code null}），
+         * 这里把开关折成文本再交出去——两份求值拼在一起的形态就是「类型对不上，编译直接红」，
+         * 那正是这条整合要消掉的东西。
+         */
+        Map<String, String> featureValues() {
+            Map<String, String> values = new LinkedHashMap<>();
+            features.forEach((feature, on) -> values.put(feature, Boolean.TRUE.equals(on) ? "true" : "false"));
+            return Map.copyOf(values);
+        }
     }
 
     /**
@@ -141,7 +152,7 @@ public final class VersionMerge {
         if (rules == null || rules.isMissingNode() || !rules.isArray() || rules.isEmpty()) {
             return true;
         }
-        return VersionManifest.allows(VersionManifest.rulesOf(rules), os.launchTarget(), os.features());
+        return VersionManifest.allows(VersionManifest.rulesOf(rules), os.launchTarget(), os.featureValues());
     }
 
     /**

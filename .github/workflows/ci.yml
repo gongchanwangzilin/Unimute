@@ -299,6 +299,34 @@ jobs:
           --out-dir build/xver-tables
           --versions 1.20.1 1.21.1 26.3-snapshot-2
 
+      # 1.20.1 的 Forge 制品写的是 official 类名 + SRG 成员名，1.21.1 的 NeoForge 制品写的是 mojmap。
+      # 没有这两套表时，那 18 行只能答「我们没这张表」——那是诚实的，但它不是答案。
+      #
+      # 这两套表目前不在 main 上，而在 l3/mojmap-symbol-tables 分支。它们不是代码，是按内容寻址的数据：
+      # 文件名带 sha，自述里带 table.sha256 与源指纹。所以这里按**钉住的 sha** 取一次，并把
+      # `tables-from-branch=` 原样写进日志——这样报告能说清这一次用的是哪一提的数据。
+      # 一旦它们进了 main，第一个分支取反面，这一步就退化成纯拼装，不需要改任何东西。
+      - name: Assemble the mojmap / srg tables
+        run: |
+          set -euo pipefail
+          if ! ls libs/version-tables/*.properties >/dev/null 2>&1; then
+            want=6050b546
+            if ! git fetch -q --depth=1 origin "$want" 2>/dev/null; then
+              git fetch -q --depth=1 origin l3/mojmap-symbol-tables
+            fi
+            got=$(git rev-parse --verify "$want^{commit}")
+            git checkout -q "$got" -- libs/version-tables
+            echo "tables-from-branch=l3/mojmap-symbol-tables@$got"
+          else
+            echo "tables-from-branch=main"
+          fi
+          ls -l libs/version-tables/
+          python3 tools/version-table/manifest-from-properties.py \
+            --tables libs/version-tables \
+            --out-dir build/xver-tables-all \
+            --merge-with build/xver-tables \
+            --lineage 1.20.1 1.21.1 26.3-snapshot-2
+
       - name: Fetch the pinned corpus
         run: |
           set -euo pipefail
@@ -318,7 +346,7 @@ jobs:
             for target in 1.20.1 1.21.1 26.3-snapshot-2; do
               out="build/xver-$label-$target.txt"
               # 判定中止（没有这张表）也是一种答案，口令要记下来而不是让 shell -e 把整轮打断。
-              if java -cp "$CP" dev.unimute.preflight.version.XVersionMain --artifact "build/xver-corpus/$label.jar" --target "$target" --namespace "$namespace" --tables build/xver-tables --out "build/xver-$label-$target.json" > "$out"; then
+              if java -cp "$CP" dev.unimute.preflight.version.XVersionMain --artifact "build/xver-corpus/$label.jar" --target "$target" --namespace "$namespace" --tables build/xver-tables-all --out "build/xver-$label-$target.json" > "$out"; then
                 rc=0
               else
                 rc=$?
@@ -350,6 +378,7 @@ jobs:
             build/xver-*.txt
             build/matrix-summary.txt
             build/xver-tables/manifest.json
+            build/xver-tables-all/manifest.json
           retention-days: 7
           if-no-files-found: warn
 

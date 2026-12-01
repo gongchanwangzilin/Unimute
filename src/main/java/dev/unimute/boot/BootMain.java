@@ -1,12 +1,17 @@
 package dev.unimute.boot;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,7 +37,11 @@ import java.util.concurrent.TimeUnit;
  *   <li>{@value #EXIT_USAGE} <b>命令行用错了</b>（缺选项、值不成形、子命令不认识）。这不是拒绝，也不是崩溃：
  *       一个字都还没读到制品；</li>
  *   <li>{@value #EXIT_REFUSED} <b>我们的引导链</b>拒绝（stderr 一行 {@code 码: 证据}）；</li>
- *   <li>{@value #EXIT_CHILD_FAILED} 子 JVM 非零退出：崩了、或抛了未捕获异常。stderr 记 {@code CHILD_EXIT} 与真实码；</li>
+ *   <li>{@value #EXIT_CHILD_FAILED} 子 JVM 非零退出，<b>且它的 stdout 里有 {@code Exception in thread "main"}</b>：
+ *       它崩了。stderr 记 {@code CHILD_CRASH} 与首帧；</li>
+ *   <li>{@value #EXIT_NO_DECISION} 子 JVM 非零退出，<b>但一条判决行都没有</b>：既没有
+ *       {@code UNIMUTE_LAUNCH_REFUSED}/{@code REFUSED}，也没有异常行。那说明它<b>没跑起来</b>
+ *       （classpath 写错、类找不到、参数被别处吞掉），<b>不许记成「被拒绝」</b>；</li>
  *   <li>{@value #EXIT_TIMEOUT} 到了 {@code --timeout} 还在跑，被强制结束。这是「没有判决」，不是失败。</li>
  * </ul>
  * 五种必须互不相同：把「参数写错」「我们拒绝了」「游戏自己炸了」混成同一个非零码，读日志的人就分不出是谁的问题。
@@ -45,6 +54,15 @@ public final class BootMain {
     public static final int EXIT_REFUSED = 1;
     public static final int EXIT_CHILD_FAILED = 3;
     public static final int EXIT_TIMEOUT = 4;
+    public static final int EXIT_NO_DECISION = 5;
+
+    /**
+     * 判读时保留的子进程 stdout 末尾行数。
+     *
+     * <p>为什么是「末尾」而不是全部：判决行与首帧都出现在收尾处；而一次真实启动的 stdout 是几万行，
+     * 全留会把启动器自己的内存吃光。四条判决行（ENTRYPOINT、REFUSED、CHILD_* 前缀、UNIMUTE_CRASH）都在最后几百行内。
+     */
+    private static final int DECISION_TAIL_LINES = 400;
 
     /** 默认启动原版 profile：我们的入口接管的是原版客户端，不是任何第三方加载器的 bootstrap。 */
     private static final String DEFAULT_VERSION = "1.20.1";
@@ -119,12 +137,12 @@ public final class BootMain {
         return switch (args[0]) {
             case "plan" -> printPlan(out, CommandPlanner.plan(manifest, layout, target));
             case "swap" -> printPlan(out, swapped(manifest, layout, target, options, gameArguments, extraJvmArguments));
-            case "probe" -> probe(manifest, layout, target, options, err);
-            case "entry-check" -> entryCheck(manifest, layout, target, options, err);
+            case "probe" -> probe(manifest, layout, target, options, out, err);
+            case "entry-check" -> entryCheck(manifest, layout, target, options, out, err);
             case "classpath" -> printClasspath(out, CommandPlanner.plan(manifest, layout, target), target);
             case "headless-version" -> headlessVersion(manifest, layout, meta, versionId, target, out);
             case "run" -> execute(swapped(manifest, layout, target, options, gameArguments, extraJvmArguments).argv(),
-                    layout.gameDirectory(), options, err, "RUN_COMMAND");
+                    layout.gameDirectory(), options, out, err, "RUN_COMMAND");
             default -> throw BootRefusal.refuse(BootCode.USAGE, "不认识的子命令 " + args[0] + "\n" + USAGE);
         };
     }
@@ -215,14 +233,14 @@ public final class BootMain {
      */
     private static int probe(
             VersionManifest manifest, LaunchLayout layout, LaunchTarget target,
-            Map<String, String> options, PrintStream err) throws IOException, InterruptedException {
+            Map<String, String> options, PrintStream out, PrintStream err) throws IOException, InterruptedException {
         LaunchPlan plan = CommandPlanner.plan(manifest, layout, target,
                 CommandPlanner.Entrypoint.replaceMainClass(manifest, MainClassProbe.class.getName())
                         .with(memoryArguments(options), List.of(ownClassesEntry())));
         List<String> argv = new ArrayList<>(plan.argv());
         argv.add(MainClassProbe.TARGET_FLAG);
         argv.add(manifest.mainClass());
-        return execute(argv, layout.gameDirectory(), options, err, "PROBE_COMMAND");
+        return execute(argv, layout.gameDirectory(), options, out, err, "PROBE_COMMAND");
     }
 
     /**
@@ -231,7 +249,7 @@ public final class BootMain {
      */
     private static int entryCheck(
             VersionManifest manifest, LaunchLayout layout, LaunchTarget target,
-            Map<String, String> options, PrintStream err) throws IOException, InterruptedException {
+            Map<String, String> options, PrintStream out, PrintStream err) throws IOException, InterruptedException {
         if (!options.containsKey("entry-jar")) {
             throw BootRefusal.refuse(BootCode.USAGE, "entry-check 需要 --entry-jar <入口 jar>：入口类必须真的在 -cp 上");
         }
@@ -241,37 +259,118 @@ public final class BootMain {
                         .with(memoryArguments(options), List.of(pathOption("entry-jar", options.get("entry-jar")))));
         List<String> argv = new ArrayList<>(plan.argv());
         argv.add(UnimuteEntry.SELF_CHECK);
-        return execute(argv, layout.gameDirectory(), options, err, "ENTRY_COMMAND");
+        return execute(argv, layout.gameDirectory(), options, out, err, "ENTRY_COMMAND");
     }
 
     /**
-     * 起子进程，把它的结局翻成四种退出码之一。stdout/stderr 直接接到本进程，输出就是证据。
+     * 起子进程，把它的结局翻成<b>三种互不混淆的非零结局</b>之一：拒绝 / 崩溃 / 没跑起来。
      *
-     * <p>子进程非零退出<b>不是</b>引导链拒绝：那是 JVM 侧的事（未捕获异常、驱动崩溃、Forge 报错），
-     * 所以走 {@value #EXIT_CHILD_FAILED} 并把真实退出码打在 stderr 上。超时同理：还在跑说明没判决，
-     * 用 {@value #EXIT_TIMEOUT} 与「拒绝」区分开。
+     * <p><b>为什么必须看子进程的 stdout</b>：子进程非零退出时，退出码 {@code 1} 至少有两个来源——
+     * 「引导链按条款拒绝」与「JVM 未捕获异常的默认码」，两者数值相同。只看退出码，脚本会把一次崩溃
+     * 记成一次拒绝（或反过来），结论完全相反。判据必须是 stdout 里的<b>判决行</b>：
+     *
+     * <ul>
+     *   <li>有 {@code UNIMUTE_LAUNCH_REFUSED code=…} 或 {@code REFUSED} 开头的行 → 拒绝，带那个码，退出码
+     *       {@value #EXIT_REFUSED}；</li>
+     *   <li>stdout 或 stderr 里有 {@code Exception in thread "main"} → 崩溃，打首帧，退出码 {@value #EXIT_CHILD_FAILED}；</li>
+     *   <li>两者都没有 → <b>它没跑起来</b>（classpath 错、类找不到、参数被别处吞掉），退出码
+     *       {@value #EXIT_NO_DECISION}。这一档绝不记成拒绝——「没判决行」与「被拒绝」在报表上是两件事。</li>
+     * </ul>
+     *
+     * <p><b>两条流都要看</b>：JVM 的未捕获异常打在 stderr，我们自己的崩溃行打在 stdout。只看一条，
+     * 一次真崩溃会被记成「没跑起来」（实测过）。所以 stdout 与 stderr 都接管、都逐行回显（输出仍是证据），
+     * 各留最后若干行供判读。
      */
     private static int execute(
             List<String> argv, Path workingDirectory, Map<String, String> options,
-            PrintStream err, String label) throws IOException, InterruptedException {
+            PrintStream out, PrintStream err, String label) throws IOException, InterruptedException {
         err.println(label + " " + new LaunchPlan(argv, "", List.of(), workingDirectory).render());
+        long timeout = numberOption(options, "timeout", 120L);
         Process process = new ProcessBuilder(argv)
                 .directory(workingDirectory.toFile())
-                .inheritIO()
                 .start();
-        long timeout = numberOption(options, "timeout", 120L);
+        Deque<String> stdoutTail = new ArrayDeque<>();
+        Deque<String> stderrTail = new ArrayDeque<>();
+        Thread outPump = pump(process.getInputStream(), out, stdoutTail, "unimute-child-stdout");
+        Thread errPump = pump(process.getErrorStream(), err, stderrTail, "unimute-child-stderr");
         if (!process.waitFor(timeout, TimeUnit.SECONDS)) {
             process.destroyForcibly();
             err.println("RUN_TIMEOUT: 子进程 " + timeout + " 秒内仍在运行，已强制结束（没有判决，不是失败判据；"
                     + "需要更长时间请调大 --timeout）");
             return EXIT_TIMEOUT;
         }
+        // 子进程退出了，但管道里可能还有没读完的字节；等两条泵排空再判，否则末尾的判决行会被漏掉。
+        long drainMillis = TimeUnit.SECONDS.toMillis(5);
+        outPump.join(drainMillis);
+        errPump.join(drainMillis);
         int childExit = process.exitValue();
-        if (childExit != 0) {
-            err.println("CHILD_EXIT " + childExit + ": " + label + " 的子 JVM 非零退出（引导链没有拒绝，是子进程自己结束了）");
+        if (childExit == 0) {
+            return EXIT_OK;
+        }
+        String refusal = firstLineStartingWith(stdoutTail, "UNIMUTE_LAUNCH_REFUSED code=");
+        if (refusal == null) {
+            refusal = firstLineStartingWith(stdoutTail, "REFUSED");
+        }
+        if (refusal != null) {
+            err.println("CHILD_REFUSED exit=" + childExit + ": " + label + " 的子 JVM 按条款拒绝（" + refusal + "）");
+            return EXIT_REFUSED;
+        }
+        // 未捕获异常由 JVM 打在 **stderr**，我们自己的崩溃行打在 stdout——两条都要看，
+        // 只看一条会把「崩了」记成「没跑起来」（实测过：子进程抛异常，stdout 一行都没有）。
+        String thrown = firstLineContaining(stdoutTail, "Exception in thread \"main\"");
+        if (thrown == null) {
+            thrown = firstLineContaining(stderrTail, "Exception in thread \"main\"");
+        }
+        if (thrown != null) {
+            String frame = firstLineContaining(stderrTail, "	at ");
+            if (frame == null) {
+                frame = firstLineContaining(stdoutTail, "	at ");
+            }
+            err.println("CHILD_CRASH exit=" + childExit + ": " + label + " 的子 JVM 抛了未捕获异常；首行=" + thrown
+                    + " 首帧=" + frame);
             return EXIT_CHILD_FAILED;
         }
-        return EXIT_OK;
+        err.println("CHILD_NO_DECISION exit=" + childExit + ": " + label + " 的子 JVM 非零退出，但 stdout 里既没有"
+                + " UNIMUTE_LAUNCH_REFUSED/REFUSED，stderr 里也没有 Exception in thread \"main\"——按「没跑起来」处理"
+                + "（先查命令行与 classpath，不要记成被拒绝）。stdout 末尾=" + stdoutTail + " stderr 末尾=" + stderrTail);
+        return EXIT_NO_DECISION;
+    }
+
+    /** 起一条泵：逐行回显某一条流，并把最后若干行留在 {@code tail} 里供判读。 */
+    private static Thread pump(java.io.InputStream stream, PrintStream echo, Deque<String> tail, String name) {
+        Thread thread = new Thread(() -> {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    echo.println(line);
+                    synchronized (tail) {
+                        tail.addLast(line);
+                        while (tail.size() > DECISION_TAIL_LINES) {
+                            tail.removeFirst();
+                        }
+                    }
+                }
+            } catch (IOException unreadable) {
+                // 读不动这条流本身就是一条证据，不许静默：判读会看到 tail 里没有判决行，
+                // 于是落进 EXIT_NO_DECISION——那是正确的结论（我们确实没读到判决）。
+                echo.println("CHILD_STREAM_UNREADABLE " + name + ": " + unreadable);
+            }
+        }, name);
+        thread.setDaemon(true);
+        thread.start();
+        return thread;
+    }
+
+    private static String firstLineStartingWith(Deque<String> tail, String prefix) {
+        synchronized (tail) {
+            return tail.stream().filter(line -> line.startsWith(prefix)).findFirst().orElse(null);
+        }
+    }
+
+    private static String firstLineContaining(Deque<String> tail, String marker) {
+        synchronized (tail) {
+            return tail.stream().filter(line -> line.contains(marker)).findFirst().orElse(null);
+        }
     }
 
     /**

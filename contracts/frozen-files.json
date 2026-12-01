@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.213",
+  "frozenVersion" : "1.2.214",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java 与 src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java 是 L3 九笔带入的选择器两侧用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记参数变换缺口码 ARG_TRANSFORM_UNIMPLEMENTED 与其家族",
-    "added" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java", "src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（652ec45a4e31b20c3311aa339b7f021c5c1d11735c81798deaf18e0f3bffa543 → aa7004c17f6bde13381cd75fa9d5452d0218d7f50606bb810943cb0a6f447bbb）" ],
+    "reason" : "CLS-006 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java 钉住「整批拒绝那一行的结论由明细推出」这条不变式",
+    "added" : [ "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java" ],
+    "changed" : [ ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -978,6 +978,11 @@
     "added" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java", "src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（652ec45a4e31b20c3311aa339b7f021c5c1d11735c81798deaf18e0f3bffa543 → aa7004c17f6bde13381cd75fa9d5452d0218d7f50606bb810943cb0a6f447bbb）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-006 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java 钉住「整批拒绝那一行的结论由明细推出」这条不变式",
+    "added" : [ "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1168,6 +1173,7 @@
     "src/test/java/dev/unimute/host/NestedModuleDependencyTest.java" : [ "genuinelyMissingDependencyIsStillRefusedAndNamed", "getCommonSuperClass", "nestedModuleSatisfiesTheOuterModsDependency" ],
     "src/test/java/dev/unimute/host/RealArtifactTraceTest.java" : [ "contractRelevantChangeMovesTheDivergenceIntoEvents", "forgeArtifactIsRefusedInsideTheTraceAtConvert", "goldenTracesMatchAFreshRun", "harmlessMetadataChangeKeepsTheTraceIdentical", "matchesAt", "sameArtifactTwiceIsByteIdentical", "sha256" ],
     "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java" : [ "accessWidenerCountsAsOurCapabilityGapNotALoaderDefect", "brokenMetadataCountsAsModDefectNotGap", "exclusiveSlotFightCountsAsConflictNotGap", "forgeAccessTransformerDeclarationIsRecordedAsOurDebtNotAHardRefusal", "forgeArtifactWithoutAModClassCountsAsModDefect", "healthyModIsPlannedAndProducesNoRefusal", "hostMissingTheTargetForARequiredMixinCountsAsOurDebtAndLoadsWithTheGap" ],
+    "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java" : [ "aRowNobodyNamedStillCarriesRefusalEvidence", "everyRefusedRowCanBeRecomputedFromItsOwnDetails" ],
     "src/test/java/dev/unimute/host/RegistryAccountingTest.java" : [ "executableOnlyFixtureHasNoBlockedSite", "matchedSitesSplitIntoExecutableAndBlocked", "named", "summaryAcceptsAPartitionThatAddsUp", "summaryRefusesAMatchedCountItsPartitionDoesNotAddUpTo" ],
     "src/test/java/dev/unimute/host/RegistryBridgeWiringTest.java" : [ "aLoadThatDoesNotTouchTheBridgeHasNoDeferredLedgerEntry", "absentRegistryObjectIsNotPresent", "absentRegistryObjectThrowsNullPointerExceptionOnGet", "bridgeIsCalledAndTheDeferredItemIsLedgeredAsAGap", "describe", "everyDeferredEntryIsEitherLandedOrNamed", "getCommonSuperClass", "invokeSpecial", "invokeStatic", "invokeVirtual", "naming", "noArgConstructor", "print", "println", "systemOut" ],
     "src/test/java/dev/unimute/host/RegistryCallRedirectTest.java" : [ "argumentsOf", "detectionMatchesRewrite", "matchingCallIsRedirectedToTheWrapper", "opcodeName", "sameNameDifferentDescriptorIsLeftAlone", "sameSignatureDifferentOwnerIsLeftAlone", "visitMethodInsn", "wrapperDescriptorKeepsTheSameStackShape" ],
@@ -2056,6 +2062,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java",
     "sha256" : "e98b0e34257eb5eb2755a98f180f2d81f203ec65e077a5762f9e0fba2d10dfdb"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java",
+    "sha256" : "f8f3d09ceb2d1321c60e1853590ab99e3cd4b8c5d640347a93de0ad9b58505f6"
   }, {
     "path" : "src/test/java/dev/unimute/host/RegistryAccountingTest.java",
     "sha256" : "b6e6d177c75660f9456f77292779560b3a2329960bc984eabfab496931e22cf0"

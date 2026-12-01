@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "110d8ac2e162f0f01f684e7a86892148340423125cfe4687c0e73eab4d444d6d",
+  "sha256" : "6e3282f05e973433b9316046ded9f2b912cb58c4885e42ebc64872ef3bc71f0b",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java 与 src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java 是 L3 九笔带入的选择器两侧用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记参数变换缺口码 ARG_TRANSFORM_UNIMPLEMENTED 与其家族",
-  "chainVersion" : "1.2.213"
+  "lastChangeReason" : "CLS-006 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java 钉住「整批拒绝那一行的结论由明细推出」这条不变式",
+  "chainVersion" : "1.2.214"
 }

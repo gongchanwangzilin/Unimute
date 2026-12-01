@@ -1888,5 +1888,15 @@
     "parentCommit" : "ebb21da194a50396ccfe463a3d584833bc843093",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java", "src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java" ],
     "reason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java 与 src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java 是 L3 九笔带入的选择器两侧用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记参数变换缺口码 ARG_TRANSFORM_UNIMPLEMENTED 与其家族"
+  }, {
+    "seq" : 188,
+    "version" : "1.2.214",
+    "manifestSha256" : "6e3282f05e973433b9316046ded9f2b912cb58c4885e42ebc64872ef3bc71f0b",
+    "anchorSha256" : "c204e4c44a2a3610df6829a327eaad269be54cac6867aa02764594d46564dbf6",
+    "previousEntrySha256" : "123c53f465be33d5461046e6f5c3e00544f1a295e77088541e6ee8efc2925e8f",
+    "commit" : "d97e96a87e27952054aef0519dcc5003a20fe936",
+    "parentCommit" : "4edc705d98967005e3717705c9ca53efa5fa0bc7",
+    "changed" : [ "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java" ],
+    "reason" : "CLS-006 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java 钉住「整批拒绝那一行的结论由明细推出」这条不变式"
   } ]
 }

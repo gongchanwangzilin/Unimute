@@ -37,6 +37,16 @@ jobs:
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           compileJava compileTestJava staticCheck
 
+      # 第二道独立闸门：stdlib Python 的统一静态检查器，与 staticCheck 并列而非替代。
+      # 它检查的是「静默什么都不做」这一族形态（吞异常、丢中断、默认值、静默跳过、
+      # 无判决退出、死判据）。先跑 --self-test 证明每条规则真的会开火，再扫全树；
+      # if: always() 是为了让它即使编译或 staticCheck 先红也照样给出自己的结论。
+      - name: Uniform lint scan
+        if: always()
+        run: |
+          python3 tools/lint/scan.py --self-test
+          python3 tools/lint/scan.py src/main/java
+
       - name: Test
         if: always()
         run: >

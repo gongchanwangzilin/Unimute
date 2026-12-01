@@ -614,6 +614,17 @@
           "ref": "dev.unimute.contract.AnchorDeclarationSchemaTest#registryWindowCarriesOpenCloseAndLateRegister"
         }
       ]
+    },
+    {
+      "id": "CLS-032",
+      "title": "模组声明缺陷不得折成加载器插槽不完备",
+      "statement": "当一个目标类或成员确实存在，而模组自己对它的声明有缺陷（@At 的 target 写坏、点名了一个自己从没声明过的目标成员、require 要求的处数宿主代码根本满足不了）时，失败归 MOD_DEFECT 并以那条有缺陷的声明为证据，不得记到加载器的插槽代数头上。CLS-005 只管相反方向（声明的目标解析不到 → LOADER_DEFECT）；两个方向必须各自有名，否则模组缺陷那一侧只能引用一条说着相反话的条款。",
+      "enforcedBy": [
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.inject.ModDeclarationAttributionTest#aDefectiveModDeclarationIsNotOurSlotAlgebraFault"
+        }
+      ]
     }
   ]
 }

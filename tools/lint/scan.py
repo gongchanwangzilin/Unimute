@@ -761,6 +761,40 @@ class JavaFile:
             return node.children
         return [node]
 
+    def abstain_clause(self, ancestor: Node, before: int) -> str:
+        """The clause cited by an @ExplicitAbstain annotation inside this declaration, if any.
+
+        The repo's own rule is that an abstain must cite a clause and a reason; an annotation
+        without a clause is not evidence and is ignored here too.
+        """
+        tokens = self.tokens
+        limit = min(before, len(tokens))
+        for index in range(ancestor.start, limit):
+            token = tokens[index]
+            if token.kind != "id" or not token.text.endswith("ExplicitAbstain"):
+                continue
+            for probe in range(index, min(index + 40, limit)):
+                if (
+                    tokens[probe].text == "clause"
+                    and self.text_at(probe + 1) == "="
+                    and probe + 2 < len(tokens)
+                    and tokens[probe + 2].kind == "str"
+                ):
+                    return tokens[probe + 2].text
+            return ""
+        return ""
+
+    def abstained_for(self, node: Node) -> str:
+        """Walk the enclosing declarations for an @ExplicitAbstain that covers this site."""
+        probe: Optional[Node] = node
+        while probe is not None:
+            if probe.kind in ("method", "class", "raw"):
+                clause = self.abstain_clause(probe, node.start)
+                if clause:
+                    return clause
+            probe = self.parent_of.get(id(probe))
+        return ""
+
     def line_of(self, node: Node | Token | int) -> int:
         if isinstance(node, Token):
             return node.line
@@ -967,11 +1001,24 @@ class Finding:
     rule_id: str
     severity: str
     message: str
+    # Clause id when the site is covered by an @ExplicitAbstain annotation. Such a finding is
+    # still printed (so the surface stays visible) but is not counted and never fails the gate.
+    abstained: str = ""
 
 
-def finding(java: JavaFile, node: Node, rule_id: str, message: str) -> Finding:
+def finding(
+    java: JavaFile, node: Node | Token, rule_id: str, message: str, abstained: str = ""
+) -> Finding:
     severity = next(rule.severity for rule in RULES if rule.rule_id == rule_id)
-    return Finding(java.path, java.line_of(node), java.column_of(node), rule_id, severity, message)
+    return Finding(
+        java.path,
+        java.line_of(node),
+        java.column_of(node),
+        rule_id,
+        severity,
+        message,
+        abstained,
+    )
 
 
 # --------------------------------------------------------------------------------------
@@ -1307,6 +1354,30 @@ def check_no_decision_exit(java: JavaFile) -> Iterator[Finding]:
             )
 
 
+def _local_holds_decision(
+    java: JavaFile, start: int, stop: int, name: str, pattern: re.Pattern
+) -> bool:
+    """Does `name` get its value from a decision-shaped literal earlier on this path?
+
+    `String message = "REFUSED/USAGE: ..."; ...; System.err.println(message);` prints its
+    decision, so it must not be reported. Only one level is traced, and only assignments inside
+    the same span (method body up to the exit) count; a literal in an unrelated branch is not
+    evidence, which is the boundary of this syntactic rule.
+    """
+    tokens = java.tokens
+    for index in range(start, min(stop, len(tokens) - 1)):
+        if tokens[index].kind != "id" or tokens[index].text != name:
+            continue
+        if java.text_at(index + 1) != "=":
+            continue
+        probe = index + 2
+        while probe < len(tokens) and tokens[probe].text != ";":
+            if tokens[probe].kind == "str" and pattern.search(tokens[probe].text):
+                return True
+            probe += 1
+    return False
+
+
 def _parameter_names(java: JavaFile, method: Node) -> set:
     names = set()
     for index in range(method.start, method.body.start):
@@ -1341,6 +1412,8 @@ def _decision_before(
                 token = java.tokens[index]
                 if token.kind == "str" and pattern.search(token.text):
                     return True
+                if token.kind == "id" and _local_holds_decision(java, start, index, token.text, pattern):
+                    return True
         if is_sink_call(call) or call.receiver in REFUSAL_RECEIVERS or "Refus" in call.receiver:
             return True
     if java.has_word(span, "throw"):
@@ -1369,8 +1442,10 @@ def _decision_before(
         "findings in XrefCoverageMain are that shape."
     ),
     correct_fix=(
-        "Carry the absence out explicitly: return an Optional with a recorded reason, throw, or "
-        "call a refusal/ledger sink. Do not return null/false/0/empty from the guard."
+        "Carry the absence out explicitly: return a typed absence (Optional.empty(), whose caller "
+        "must handle it), throw, or call a refusal/ledger sink. Do not return null/false/0/an empty "
+        "collection from the guard. A recorded reason next to the empty Optional is better, but this "
+        "rule does not demand it: the defect it guards against is an absence nobody can observe."
     ),
 )
 def check_null_guard_default(java: JavaFile) -> Iterator[Finding]:
@@ -1382,9 +1457,15 @@ def check_null_guard_default(java: JavaFile) -> Iterator[Finding]:
     silent exit: ``return;``, a default return, ``continue`` or ``break``.
 
     Legitimate forms: the missing branch throws, refuses, records a ledger row, returns a
-    non-default value derived from the evidence, or does anything more than one silent statement
-    (e.g. a guard that records the reason and then returns is recorded, not silent). Shims are
-    out of scope for the same reason as SWALLOWED-CATCH.
+    non-default value derived from the evidence, returns a typed absence (``Optional.empty()`` is
+    not a silent default: the caller cannot use it without deciding what absence means), or does
+    anything more than one silent statement. Shims are out of scope for the same reason as
+    SWALLOWED-CATCH.
+
+    A site covered by an ``@ExplicitAbstain(clause = "...")`` annotation on its enclosing
+    declaration is still reported, but labelled ``[abstained CLS-xxx]`` and excluded from the
+    counts: the surface stays visible in the advisory output, and the gate is not moved by a
+    comment. This mirrors how the shim surface is handled elsewhere in this repository.
     """
     optional_names = _optional_variable_names(java)
     for node in java.walk():
@@ -1419,12 +1500,15 @@ def check_null_guard_default(java: JavaFile) -> Iterator[Finding]:
         shape = silent_exit_kind(java, branch)
         if shape is None:
             continue
+        clause = java.abstained_for(node)
+        suffix = f" [abstained {clause}]" if clause else ""
         yield finding(
             java,
             node,
             "NULL-GUARD-DEFAULT",
             f"guard '{display}' takes a silent '{shape}' instead of carrying the absence out: "
-            f"the caller cannot tell 'missing' from an empty answer",
+            f"the caller cannot tell 'missing' from an empty answer{suffix}",
+            abstained=clause,
         )
 
 
@@ -1480,12 +1564,13 @@ def check_dead_predicate(java: JavaFile) -> Iterator[Finding]:
 
     1. ``x != null`` (or ``x == null``) where ``x`` was assigned a ``new …`` within the two
        preceding statements of the same block — the check is constant;
-    2. ``map.containsKey(k)`` immediately after ``map.put(k, …)`` in the same block — the key was
-       just inserted, so the membership test is constant.
+    2. ``map.containsKey(k)`` immediately after ``map.put(k, …)`` / ``putIfAbsent`` / ``merge``
+       in the same block — the key was just inserted, so the membership test is constant.
 
-    A ``get`` is deliberately **not** evidence of membership: ``get`` does not insert, so
-    ``value = map.get(k); if (map.containsKey(k))`` is a legitimate "absent versus null value"
-    check and stays quiet (an earlier revision of this rule flagged it, which was wrong).
+    Anything that only *may* insert is not evidence, and this rule is deliberately narrow about it:
+    ``get`` never inserts, so ``value = map.get(k); if (map.containsKey(k))`` is a legitimate
+    "absent versus null value" check; ``computeIfAbsent`` inserts only when the mapping function
+    returns non-null, so it proves nothing either. Both stay quiet.
 
     Anything needing data flow across methods or branches is out of scope on purpose: a hint
     that guesses is noise, and noise is how a gate gets switched off.
@@ -1510,7 +1595,7 @@ def check_dead_predicate(java: JavaFile) -> Iterator[Finding]:
                         f"'{name} {('==' if '==' in condition else '!=')} null' never varies",
                     )
             for map_name, key_name in re.findall(
-                r"\b([A-Za-z_$][\w$]*)\.(?:put|putIfAbsent|computeIfAbsent|merge)\(\s*([A-Za-z_$][\w$]*)",
+                r"\b([A-Za-z_$][\w$]*)\.(?:put|putIfAbsent|merge)\(\s*([A-Za-z_$][\w$]*)",
                 recent_text,
             ):
                 if re.search(
@@ -1599,23 +1684,27 @@ def scan(files: Sequence[Path]) -> Tuple[List[Finding], dict]:
 def summarize(
     files: int, findings: Sequence[Finding], totals: dict, strict_hints: bool, advisory: bool = False
 ) -> Tuple[str, int]:
+    counted = [item for item in findings if not item.abstained]
+    abstained = [item for item in findings if item.abstained]
     counts = {registered.rule_id: 0 for registered in RULES}
-    for item in findings:
+    for item in counted:
         counts[item.rule_id] += 1
-    errors = sum(1 for item in findings if item.severity == "error")
-    hints = len(findings) - errors
+    errors = sum(1 for item in counted if item.severity == "error")
+    hints = len(counted) - errors
     structures = " ".join(f"{kind}={totals.get(kind, 0)}" for kind in JavaFile.STRUCTURES)
     lines: List[str] = []
-    if not findings:
+    if not counted:
         lines.append(
             f"OK: 0 findings -- {len(RULES)} rules over {files} files "
             f"({', '.join(registered.rule_id for registered in RULES)})"
         )
         lines.append(f"structures scanned: {structures}")
+        if abstained:
+            lines.append(abstain_note(abstained))
         return "\n".join(lines), 0
     headline = "ADVISORY" if advisory else "FAIL"
     lines.append(
-        f"{headline}: {len(findings)} findings ({errors} errors, {hints} hints) "
+        f"{headline}: {len(counted)} findings ({errors} errors, {hints} hints) "
         f"-- {len(RULES)} rules over {files} files"
     )
     lines.append(f"structures scanned: {structures}")
@@ -1627,7 +1716,7 @@ def summarize(
         # Staged introduction: keep the count visible on every run, but do not paint the pipeline
         # red for a second reason while the first gate is still clearing. Flip by dropping the flag
         # from the CI step once this reaches zero.
-        lines.append(f"lint findings: {len(findings)} (advisory until zero)")
+        lines.append(f"lint findings: {len(counted)} (advisory until zero)")
         return "\n".join(lines), 0
     exit_code = 1 if errors else (1 if (hints and strict_hints) else 0)
     if hints and not errors:
@@ -1635,11 +1724,20 @@ def summarize(
     return "\n".join(lines), exit_code
 
 
+def abstain_note(abstained: Sequence[Finding]) -> str:
+    """Abstained findings are printed but not counted: the surface stays visible, the gate does not move."""
+    clauses = sorted({item.abstained for item in abstained})
+    return (
+        f"abstained: {len(abstained)} printed but not counted "
+        f"(@ExplicitAbstain cites {', '.join(clauses)})"
+    )
+
+
 # --------------------------------------------------------------------------------------
 # Self-test: proves every rule fires and every documented legitimate form stays quiet
 # --------------------------------------------------------------------------------------
 
-SELF_TEST_CASES: List[Tuple[str, str, str, bool]] = [
+SELF_TEST_CASES: List[Tuple[str, str, str, object]] = [
     (
         "SWALLOWED-CATCH",
         "positive",
@@ -1832,12 +1930,25 @@ class A {
     ),
     (
         "NO-DECISION-EXIT",
+        "legit: decision printed through a variable",
+        """
+class A {
+    public static void main(String[] args) {
+        String message = "REFUSED/USAGE: missing argument";
+        System.err.println(message);
+        System.exit(2);
+    }
+}
+""",
+        False,
+    ),
+    (
+        "NO-DECISION-EXIT",
         "positive: decision text built but never printed",
         """
 class A {
     public static void main(String[] args) {
         String message = "REFUSED/USAGE";
-        System.err.println(message);
         System.exit(2);
     }
 }
@@ -1921,6 +2032,22 @@ class A {
     ),
     (
         "NULL-GUARD-DEFAULT",
+        "abstained: annotated guard is printed but not counted",
+        """
+class A {
+    @dev.unimute.check.ExplicitAbstain(clause = "CLS-003", reason = "both ends absent is the IR absence")
+    String key(String owner) {
+        if (owner == null) {
+            return null;
+        }
+        return owner.trim();
+    }
+}
+""",
+        "abstained",
+    ),
+    (
+        "NULL-GUARD-DEFAULT",
         "legit: guard refuses",
         """
 class A {
@@ -1952,6 +2079,21 @@ class A {
     ),
     (
         "DEAD-PREDICATE-HINT",
+        "legit: containsKey after computeIfAbsent may be absent",
+        """
+class A {
+    void run(java.util.Map<String, String> map, String key) {
+        map.computeIfAbsent(key, name -> null);
+        if (map.containsKey(key)) {
+            System.out.println("present");
+        }
+    }
+}
+""",
+        False,
+    ),
+    (
+        "DEAD-PREDICATE-HINT",
         "legit: containsKey after get is an absent-vs-null check",
         """
 class A {
@@ -1973,6 +2115,12 @@ def self_test() -> int:
     for rule_id, label, source, expect in SELF_TEST_CASES:
         java = JavaFile(f"<self-test:{rule_id}:{label}>", source)
         hits = list(next(rule for rule in RULES if rule.rule_id == rule_id).check(java))
+        if expect == "abstained":
+            if not hits or any(not hit.abstained for hit in hits):
+                failures.append(
+                    f"{rule_id} [{label}]: expected a finding labelled abstained, got {hits}"
+                )
+            continue
         fired = bool(hits)
         if fired != expect:
             failures.append(
@@ -2035,6 +2183,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             counts[item.rule_id] += 1
         payload = {
             "files": len(files),
+            "advisory": args.advisory,
             "structures": totals,
             "rules": [
                 {
@@ -2055,12 +2204,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     "rule": item.rule_id,
                     "severity": item.severity,
                     "message": item.message,
+                    "abstained": item.abstained,
                 }
                 for item in findings
             ],
         }
         print(json.dumps(payload, indent=2))
-        errors = sum(1 for item in findings if item.severity == "error")
+        if args.advisory:
+            return 0
+        errors = sum(1 for item in findings if item.severity == "error" and not item.abstained)
         return 1 if errors or (findings and args.strict_hints) else 0
 
     for item in findings:

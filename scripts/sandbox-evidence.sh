@@ -88,10 +88,19 @@ values = [int(v) for v in sys.argv[1:]]
 print("yes" if all(a <= b for a, b in zip(values, values[1:])) else "no")
 PY
 )
-    if [ "$monotonic" = "yes" ]; then
-        ok "E4 spawn=${spawn_values[*]:0:6}（${#spawn_values[@]} 个采样，单调递增）"
-    else
+    first=${spawn_values[0]}
+    last=${spawn_values[${#spawn_values[@]}-1]}
+    if [ "$monotonic" != "yes" ]; then
         miss "E4 spawn 不单调：${spawn_values[*]:0:10}"
+    elif [ "$last" -le "$first" ]; then
+        # 「单调」不等于「在涨」：两行相等的百分比也满足 a <= b，而客户端停在原地不动时正是这个形态。
+        miss "E4 spawn 没有推进（first=$first% last=$last%）：单调但一格都没涨"
+    elif [ "$last" -lt 99 ]; then
+        # 涨了但没到 99：区块生成没跑完（通常是 llvmpipe 在 2 核上被超时掐掉）。
+        # 这一档单列，不与「完全没生成」混成一个数——两者处置不同：前者调视距/超时，后者查客户端。
+        miss "E4 spawn 未到 99%（first=$first% last=$last%）：生成未完成"
+    else
+        ok "E4 spawn=${spawn_values[*]:0:6}（${#spawn_values[@]} 个采样，$first% → $last%）"
     fi
 else
     miss "E4 spawn 采样只有 ${#spawn_values[@]} 个（客户端没有真的在生成区块）"

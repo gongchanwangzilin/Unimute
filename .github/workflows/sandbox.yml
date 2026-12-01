@@ -78,6 +78,7 @@ jobs:
       - name: Entry jar
         run: |
           set -euo pipefail
+          mkdir -p "$SANDBOX"
           ./gradlew --no-daemon --max-workers=2 \
             -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m" \
             compileJava compileTestJava
@@ -85,6 +86,9 @@ jobs:
           bash scripts/entry-jar.sh
           ls -l dist/
           sha256sum dist/*.jar
+          # 沙箱要在**另一条工作目录**（gameDir）里被拉起，相对路径在那里解不到。
+          # BootMain 现在会就地转绝对路径，这里再显式给一条绝对路径：两边都不指望对方。
+          cp dist/unimute-boot-0.1.0.jar "$SANDBOX/dist-entry.jar"
 
       # 引导链自己要用的工具 jar（jackson / asm / mapping-io / tiny-remapper）。
       # 坐标由 Gradle 的 runtimeClasspath 解析出来，不从本机路径抄；night-config 在这里被脚本拒绝。
@@ -112,6 +116,16 @@ jobs:
           if [ "${{ inputs.include_audio }}" = "true" ]; then extra="--all"; fi
           bash scripts/fetch-asset-objects.sh --meta "$SANDBOX/meta" --version "$MC_VERSION" $extra
 
+      # 宿主按 intermediary（class_* / method_*）认游戏类，原版 jar 里是 official 名。
+      # 没有这张表接缝会按 MAPPINGS_ABSENT 拒绝——run 46710253653 的判决行就是它。
+      # 表来自 Fabric 官方 intermediary 构件，只取其中的 mappings/mappings.tiny：那个 jar
+      # 不进任何 classpath、不当入口，是数据不是加载器。
+      - name: Mappings
+        run: |
+          set -euo pipefail
+          bash scripts/fetch-mappings.sh --meta "$SANDBOX/meta" --version "$MC_VERSION"
+          echo "UNIMUTE_MAPPINGS=$SANDBOX/meta/mappings/mappings.tiny" >> "$GITHUB_ENV"
+
       # 只留 level.dat 的世界骨架：区块全丢，客户端必须自己生成，`Preparing spawn area` 才会单调爬升。
       - name: World skeleton
         run: bash scripts/worldgen.sh --sandbox "$SANDBOX" --world unimute-probe
@@ -123,7 +137,7 @@ jobs:
             bash scripts/sandbox-run.sh --sandbox "$SANDBOX" \
               --timeout "${{ inputs.timeout_seconds }}" \
               --log "$SANDBOX/out/run.log" \
-              --entry-jar dist/unimute-boot-0.1.0.jar \
+              --entry-jar "$SANDBOX/dist-entry.jar" \
               --quickplay unimute-probe
         continue-on-error: true
 

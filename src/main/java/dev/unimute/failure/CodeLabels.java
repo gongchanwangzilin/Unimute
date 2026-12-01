@@ -135,6 +135,12 @@ public final class CodeLabels {
                 "删掉重复的那一处注册声明；同一个制品内同一 id 只允许声明一次。",
                 "CLS-001"));
         register(map, new Label(
+                Refusals.MOD_ID_DECLARED_TWICE, Owner.MOD_DEFECT,
+                "这个模组文件把自己的名字写了两遍，属于模组自身的问题；这件这次没有加载。",
+                "这一条是给作者看的：同一个制品里同一个模组标识只允许声明一次，"
+                        + "外层与内嵌 jar 各写一份也算两遍。",
+                "CLS-001"));
+        register(map, new Label(
                 Refusals.MOD_METADATA_AMBIGUOUS, Owner.MOD_DEFECT,
                 "这个模组同时带了两套加载器描述，我们不确定该按哪一套装，所以没有加载它。",
                 "只保留与目标加载器对应的那一份描述文件，删掉另一份。",

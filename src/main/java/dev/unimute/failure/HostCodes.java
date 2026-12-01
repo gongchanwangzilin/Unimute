@@ -249,6 +249,19 @@ public final class HostCodes {
      */
     public static final String UI_LAUNCH_CHOICE_UNAVAILABLE = "UI_LAUNCH_CHOICE_UNAVAILABLE";
 
+    /**
+     * 我们自己的某个类，字节在两次解析之间从类路径上消失了。
+     *
+     * <p>归**环境**：不归模组，也不归我们的代码缺陷。UNIM-82 把 Steam_Rails 那次 {@code EXIT=3} 查到
+     * {@code NoClassDefFoundError} 时推翻了两个候选（「模组把类写坏」「我们漏了某个类」）——真实形态是
+     * 构建目录在两次解析之间被重建：同一份字节第一次能读到、第二次读不到，内外层 codeSource 逐字相同而
+     * {@code resource=null}。证据行必须带缺失类名、加载器、codeSource 与 {@code resource=null}：
+     * 缺一项就分不清「类不存在」与「我们没取到」，而这两种一个归别人、一个归我们。
+     *
+     * <p>玩家会看到：这次启动停住，日志点名是哪个类不见了，以及它是从哪份字节里找不到的。
+     */
+    public static final String LOADER_SELF_CLASS_UNREACHABLE = "LOADER_SELF_CLASS_UNREACHABLE";
+
     private static final Map<String, String[]> REGISTRY = registry();
 
     private HostCodes() {}
@@ -311,6 +324,8 @@ public final class HostCodes {
                 "能力缺口（我方债）"});
         table.put(UI_LAUNCH_CHOICE_UNAVAILABLE, new String[] {"问不出启动选项，这次装载停在选择这一步",
                 "环境（无窗口）或能力缺口（我方建窗失败），不给默认选择"});
+        table.put(LOADER_SELF_CLASS_UNREACHABLE, new String[] {"我们自己的类在两次解析之间从类路径消失",
+                "环境（构建目录被重建：不归模组，也不归我们的代码缺陷）"});
         return Map.copyOf(table);
     }
 

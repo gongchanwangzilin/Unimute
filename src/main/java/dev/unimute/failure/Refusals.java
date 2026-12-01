@@ -38,6 +38,18 @@ public final class Refusals {
     public static final String REGISTRY_IDENTIFIER_REDECLARED = "REGISTRY_IDENTIFIER_REDECLARED";
 
     /**
+     * 同一个制品把同一个模组标识声明了两遍（外层与内嵌 jar，或同一描述符里两处）：不是撞车，是自己写重了，
+     * 归 {@code MOD_DEFECT}。
+     *
+     * <p>与 {@link #MOD_ID_DUPLICATE} 只差「来源是否同一个制品」，但这个差别决定归因。按冲突报会让报表
+     * 把模组的错算成两个模组打架，而且冲突类的举证要求（≥2 个**互不相同**的成员、各自单独存在时通过）
+     * 在这件事实上永远凑不齐：{@code List.of(a.jar, a.jar)} 去重后只剩一个成员，见证不成立，
+     * {@code FailureClassifier} 于是把它降级成 {@code ATTRIBUTION_UNPROVEN}——把模组写重记成加载器的错。
+     * detail 给出模组 id 与该制品里两处声明的位置。
+     */
+    public static final String MOD_ID_DECLARED_TWICE = "MOD_ID_DECLARED_TWICE";
+
+    /**
      * 我们自己生成的 trace 不自洽（放行前自检未通过）：**加载器缺陷**，不是制品的问题。
      *
      * <p>它此前以裸字符串出现在产出点，于是按码聚合的报表把它算成「未登记码」。
@@ -231,6 +243,7 @@ public final class Refusals {
 
     private static final java.util.Set<String> DECLARED_CODES = java.util.Set.of(
             MOD_ID_DUPLICATE,
+            MOD_ID_DECLARED_TWICE,
             REGISTRY_IDENTIFIER_DUPLICATE,
             REGISTRY_IDENTIFIER_REDECLARED,
             UNMAPPED_DECLARATIONS,

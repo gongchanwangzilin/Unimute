@@ -632,7 +632,11 @@ public final class DependencyGraph {
                 new Attribution.LoaderInternal(
                         "depend/DependencyGraph",
                         "依赖求值必须看全六档：同加载器、制品自带、跨加载器、垫片",
-                        false)));
+                        // 「只看了本次装载集合」是接线缺口，与哪一件模组声明了依赖无关：把模组清空，
+                        // 这次调用仍然只看得到第 1 档。填 false 会让分类器判成「不可复现」，
+                        // 于是这条已经说清楚的我方债被改写成 ATTRIBUTION_UNPROVEN（无证据定责），
+                        // 报表按码聚合时就从「已知的债」变成「我们说不清」——两件事，不许混。
+                        true)));
     }
 
     /** 六档都不行的拒绝：明细要写清缺哪个 id、要求什么范围、我们查过哪些来源。 */

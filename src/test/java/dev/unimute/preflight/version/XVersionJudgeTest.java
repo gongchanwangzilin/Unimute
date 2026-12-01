@@ -307,6 +307,25 @@ class XVersionJudgeTest {
         assertEquals(1, calls.view().checked(), "类数组 {@code [Lnet/minecraft/class_310;} 按元素类型 checked");
     }
 
+    /**
+     * 带对象参数的选择器不许被切坏：{@code method_1550(Lnet/minecraft/class_2561;)V} 是一条，不是两条。
+     *
+     * <p>描述符自己带 {@code ;}，按 {@code ;} 切会把一条选择器切成「只有方法名」与 {@code )V} 两段，
+     * 前者记成未证、后者又造出一条打在目标类上的假目标。真语料上 iris 一行 244 条未证理由全是这个形状。
+     */
+    @Test
+    void aDescriptorWithObjectTypesStaysOneSelector() throws IOException {
+        Path jar = jarOf("object-descriptor.jar", FixtureJars.spec("com/example/ObjMixin")
+                .mixins(HOST)
+                .inject("hook", "method_1550(Lnet/minecraft/class_2561;)V"));
+        Judgement targets = judge(jar, "1.20.1", CompatibilityJudge.JUDGEMENT_TARGETS);
+        assertEquals(List.of(), targets.findings(), "成员不存在是缺席；这里只该是「表里没有这个名字」");
+        assertEquals(1, targets.view().checked() + targets.view().unchecked(),
+                "一条选择器只该产生一个目标：view=" + targets.view().describe());
+        assertTrue(targets.view().reasons().stream().noneMatch(reason -> reason.contains("只有方法名")),
+                "描述符里带 ; 不许被读成「只有方法名」：" + targets.view().reasons());
+    }
+
     @Test
     void fingerprintMismatchAbortsInsteadOfGuessing() throws IOException {
         Path tables = temp.resolve("tables-corrupt");

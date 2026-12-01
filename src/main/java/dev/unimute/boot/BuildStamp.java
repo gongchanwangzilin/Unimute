@@ -35,6 +35,8 @@ public final class BuildStamp {
     private static final String KEY_SHA = "sha";
     private static final String KEY_TIME = "time";
     private static final String KEY_TREE = "tree";
+    /** 依赖来源汇总（{@code meta} / {@code gradle-cache} / 两者相加）：同一 sha 的两次构建可以因此不同。 */
+    private static final String KEY_LIBS = "libs";
 
     private static volatile BuildStamp cached;
 
@@ -43,12 +45,14 @@ public final class BuildStamp {
     private final String tree;
     /** 这次是从哪儿读到的：{@code entry-jar} / {@code property} / {@code absent}，写进日志便于分辨。 */
     private final String source;
+    private final String libs;
 
-    private BuildStamp(String sha, String time, String tree, String source) {
+    private BuildStamp(String sha, String time, String tree, String source, String libs) {
         this.sha = sha;
         this.time = time;
         this.tree = tree;
         this.source = source;
+        this.libs = libs;
     }
 
     /** 当前进程的构建戳（进程内只解析一次：它在启动路径上，不重复读盘）。 */
@@ -80,7 +84,8 @@ public final class BuildStamp {
     public static String line() {
         BuildStamp stamp = current();
         String line = "UNIMUTE_BUILD build=" + stamp.sha + " time=" + stamp.time + " tree=" + stamp.tree
-                + " source=" + stamp.source;
+                + " source=" + stamp.source
+                + " libs=" + stamp.libs;
         // 缺席要给出**原因与去向**：三个 unknown 读不出发行人该补哪一步，而下一次启动的日志
         // 恰恰要靠这一行归因到某个提交。
         return "entry-jar".equals(stamp.source) ? line
@@ -106,7 +111,7 @@ public final class BuildStamp {
         if (packaged.isPresent()) {
             Properties properties = packaged.get();
             return of(properties.getProperty(KEY_SHA), properties.getProperty(KEY_TIME),
-                    properties.getProperty(KEY_TREE), "entry-jar");
+                    properties.getProperty(KEY_TREE), "entry-jar", properties.getProperty(KEY_LIBS));
         }
         String overridden = System.getProperty(STAMP_PROPERTY, "");
         if (!overridden.isBlank()) {
@@ -118,18 +123,19 @@ public final class BuildStamp {
                 }
             }
             return of(parsed.getProperty(KEY_SHA), parsed.getProperty(KEY_TIME), parsed.getProperty(KEY_TREE),
-                    "property");
+                    "property", parsed.getProperty(KEY_LIBS));
         }
-        return new BuildStamp(UNKNOWN, UNKNOWN, UNKNOWN, "absent");
+        return new BuildStamp(UNKNOWN, UNKNOWN, UNKNOWN, "absent", UNKNOWN);
     }
 
     /** 三个字段缺一个就是「不知道」：只写一半的戳比没有更糟——它会让人以为另一半个字段是可选的。 */
-    private static BuildStamp of(String sha, String time, String tree, String source) {
+    private static BuildStamp of(String sha, String time, String tree, String source, String libs) {
         boolean complete = sha != null && !sha.isBlank()
                 && time != null && !time.isBlank()
                 && tree != null && !tree.isBlank();
-        return complete ? new BuildStamp(sha.trim(), time.trim(), tree.trim(), source)
-                : new BuildStamp(UNKNOWN, UNKNOWN, UNKNOWN, source + "（字段不全）");
+        return complete
+                ? new BuildStamp(sha.trim(), time.trim(), tree.trim(), source, libs == null || libs.isBlank() ? "-" : libs.trim())
+                : new BuildStamp(UNKNOWN, UNKNOWN, UNKNOWN, source + "（字段不全）", "-");
     }
 
     /**

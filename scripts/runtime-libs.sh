@@ -112,7 +112,9 @@ if [ ! -f "$FORGE_JSON" ]; then
 ' "$coordinate" "$cached" >> "$WORK/pairs"
         echo "forge-bundled $coordinate $cached（版本取自 Gradle 缓存）" >&2
         found=1
-    done <<< "$(find "${GRADLE_CACHE:-$HOME/.gradle/caches/modules-2/files-2.1}/com/electronwill"         -name 'night-config*.jar' 2>/dev/null | grep -v sources || true)"
+    # 缓存布局是 files-2.1/<group>/<artifact>/<version>/<hash>/<artifact>-<version>.jar——
+    # 文件名里**没有** night-config 这个词（叫 core-3.6.7.jar），按名字找只会永远找不到。
+    done <<< "$(find "${GRADLE_CACHE:-$HOME/.gradle/caches/modules-2/files-2.1}/com.electronwill.night-config"         -name '*.jar' 2>/dev/null | grep -v -e sources -e javadoc || true)"
     [ "$found" -eq 1 ] || {
         echo "找不到 Forge 版本清单 $FORGE_JSON，Gradle 缓存里也没有 night-config。两条路任选一条：" >&2
         echo "  ① 设 UNIMUTE_META 指向一份真实的 meta 树；② 让 build.gradle 以 compileOnly 拉 com.electronwill.night-config。" >&2

@@ -8,8 +8,14 @@ import java.util.Optional;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.IntInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TypeInsnNode;
+import org.objectweb.asm.tree.VarInsnNode;
 import org.objectweb.asm.tree.analysis.Analyzer;
 import org.objectweb.asm.tree.analysis.AnalyzerException;
 import org.objectweb.asm.tree.analysis.SimpleVerifier;
@@ -88,8 +94,13 @@ public final class OutputBytecodeVerifier {
                 new Analyzer<>(interpreter).analyze(node.name, method);
             } catch (AnalyzerException failed) {
                 String message = Failures.messageOf(failed);
-                return Optional.of(refuseOutput(node.name, method.name + method.desc,
-                        instructionOf(message), firstLine(message)));
+                int index = instructionOf(message);
+                // 行上必须带**那一条指令本身**：只说「第 N 条指令出错了」，下一次读这条记录的人还得
+                // 自己把改写后的类读出来数到第 N 条，而那一刻他手里只有台账。指令原文 + 分析器的原文
+                // 一起给，才让「我们改坏了」这件事自己说出来。
+                String instruction = describeInstruction(method, index);
+                return Optional.of(refuseOutput(node.name, method.name + method.desc, index,
+                        firstLine(message) + (instruction.isEmpty() ? "" : "；该处指令=" + instruction)));
             } catch (RuntimeException | LinkageError unresolved) {
                 return Optional.of(refuseOutput(node.name, method.name + method.desc, -1,
                         "校验器在这个方法上判不了（类型取不到）：" + firstLine(unresolved.toString())
@@ -105,6 +116,35 @@ public final class OutputBytecodeVerifier {
                 : className + "#" + member + " 第 " + instruction + " 条指令";
         return new Failure(new TransformRejection(TransformRejectionCode.INJECT_OUTPUT_BYTECODE_INVALID,
                 className, member, "<output>", where + " —— " + reason));
+    }
+
+    /**
+     * 第 {@code index} 条指令的原文：操作码 + 它操作的东西（调用/字段的 owner.name+descriptor、
+     * 类型指令的类型、变量指令的槽位）。
+     *
+     * <p>取不到就给空串，不写「未知指令」——那会让人以为我们查过。
+     */
+    private static String describeInstruction(MethodNode method, int index) {
+        if (index < 0 || index >= method.instructions.size()) {
+            return "";
+        }
+        AbstractInsnNode instruction = method.instructions.get(index);
+        if (instruction instanceof MethodInsnNode call) {
+            return "INVOKE " + call.owner + "." + call.name + call.desc;
+        }
+        if (instruction instanceof FieldInsnNode field) {
+            return "FIELD " + field.owner + "." + field.name + " " + field.desc;
+        }
+        if (instruction instanceof TypeInsnNode type) {
+            return "TYPE " + type.getOpcode() + " " + type.desc;
+        }
+        if (instruction instanceof VarInsnNode variable) {
+            return "VAR " + variable.getOpcode() + " slot=" + variable.var;
+        }
+        if (instruction instanceof IntInsnNode integer) {
+            return "INT " + integer.getOpcode() + " " + integer.operand;
+        }
+        return "OPCODE " + instruction.getOpcode();
     }
 
     /** {@code Analyzer} 的报错形如 {@code Error at instruction 25: …}；取不到序号返回 -1。 */

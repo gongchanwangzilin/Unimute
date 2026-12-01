@@ -18,8 +18,17 @@ import java.util.Set;
  * <ol>
  *   <li><b>不确定就拒绝</b>。本骨架没有声明支持的注解、元素、注入点种类，一律成为带 reason 的
  *       {@link InjectionRejection}，不会出现"看起来支持、实际忽略"的路径。</li>
- *   <li><b>整类要么全成，要么拒绝</b>。类里只要有一条拒绝，{@link InjectionPlanResult.Rejected} 就
- *       不携带任何计划（CLS-006），调用方无法挑着用。</li>
+ *   <li><b>「没实现」与「写坏了」是两种结局，不许并成一个</b>。
+ *       <ul>
+ *         <li><b>能力缺口</b>（我们没实现的注解、元素、注入点种类，例如 {@code @ModifyArg.index}）：
+ *             这一条进 {@link InjectionPlanResult.Accepted#rejections()} 照常记台账，同一类的其余声明
+ *             照常落地，装载继续。玩家少一处功能，但看得到一行「我们放弃了什么」。</li>
+ *         <li><b>写坏了</b>（解析不了的字节码、自相矛盾的声明，例如同一处 {@code @Overwrite} 声明两次）：
+ *             整类 {@link InjectionPlanResult.Rejected}，不携带任何计划（CLS-006）。理由不是「我们不会」，
+ *             而是**这个类其余的声明也是照着我们不理解的形状写的**，挑着用等于把不确定性放进运行期。</li>
+ *       </ul>
+ *       此前这两句各写在两个地方、各说各的话（类注释说「整类拒绝」，{@code Accepted} 的记录注释说
+ *       「rejections 同样进台账」），读的人只能二选一；它们说的其实是上面这两种不同的情形。</li>
  *   <li><b>不抛未捕获异常</b>。字节码不可解析、注解写错、目标不存在都是结果对象的一部分，
  *       调用方不需要用 try/catch 才能处理失败。</li>
  *   <li><b>结果确定</b>。计划按 {@code targetClass → targetMethod → targetDescriptor → kind → handler → at}

@@ -239,7 +239,10 @@ public final class SymbolTable {
                 if (declaredIn == null) {
                     ClassFacts facts = classes.get(current);
                     if (facts == null) {
-                        if (coverageOf(current).isEmpty()) {
+                        // JDK 与兼容垫片不在表里是常态，也不是「我们没看过 MC」：把它们记成 uncovered 会让
+                        // 任何一条走到 java/lang/Object 的成员查询都返回「未证」——那等于把「这个成员不存在」
+                        // 整类结论永久堵死（真语料上 493 条能查到的缺席全被压成未证）。
+                        if (coverageOf(current).isEmpty() && !outOfScope(current)) {
                             uncovered.add(current);
                         }
                     } else if (!facts.membersIndexed()) {

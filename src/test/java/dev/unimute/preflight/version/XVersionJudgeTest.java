@@ -331,6 +331,23 @@ class XVersionJudgeTest {
                 "描述符里带 ; 不许被读成「只有方法名」：" + targets.view().reasons());
     }
 
+    /**
+     * 覆盖到的类里确实没有的成员，必须报缺席——**哪怕它的超类型链走到 {@code java/lang/Object}**。
+     *
+     * <p>这条曾经是「成员缺席永远判不出来」的根因：走链到 JDK 的类时被记成 uncovered，于是
+     * 「类存在、成员不存在」也返回未证。三档要分开：缺席（表覆盖且查过）/ 只收类名（未核）/ 前缀没覆盖（没看）。
+     */
+    @Test
+    void aMemberMissingFromACoveredClassIsAbsentEvenWhenTheChainReachesTheJdk() throws IOException {
+        Path jar = jarOf("jdk-chain.jar", FixtureJars.spec("com/example/Calls")
+                .call("run", new FixtureJars.Call(HOST, "method_7777", "()V")));
+        Judgement calls = judge(jar, "1.20.1", CompatibilityJudge.JUDGEMENT_CALLS);
+        assertEquals(XVersionCodes.CALLS_ABSENT_SYMBOL, calls.verdict(),
+                "表覆盖 net/minecraft/ 且查过这条链，走不到 JDK 就不该翻案：" + calls.view().describe());
+        assertEquals(XVersionCodes.CALL_MEMBER_ABSENT, calls.findings().get(0).code());
+        assertEquals(0, calls.view().uncovered(), "JDK 不在表里不算「我们没看过」");
+    }
+
     @Test
     void fingerprintMismatchAbortsInsteadOfGuessing() throws IOException {
         Path tables = temp.resolve("tables-corrupt");

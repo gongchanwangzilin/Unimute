@@ -1858,5 +1858,15 @@
     "parentCommit" : "1f753251abf76a7d3c8be27219e4eb1d55f4ec6a",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "CLS-005 新增 0 项、变更 1 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 追加上游换超类做不到的能力缺口码 INTERFACE_INJECTION_SUPER_UNSUPPORTED，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加一条"
+  }, {
+    "seq" : 185,
+    "version" : "1.2.211",
+    "manifestSha256" : "89b933488f5af85af3a7167ae098544f70c9d81f4f3a78a17f44a8162c49f351",
+    "anchorSha256" : "f5fe59681c87427d7345ec7c993aadf96da1500e90c3248aa26435c7edd34dbc",
+    "previousEntrySha256" : "b6e43e06c1288f97a69e34e8d6022570331d937c3dfcca15149f3ca32888062f",
+    "commit" : "b0a03bfbfd9456bc2b2e13b7b30a6a1b37b3861c",
+    "parentCommit" : "4bc766b335daa6a433a3cb23d639b4e7c8dffec3",
+    "changed" : [ "src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java", "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java" ],
+    "reason" : "CLS-005 新增 1 项、变更 1 项、移除 0 项：src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java 新增垫片面成员表判据（键为名字+描述符），src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java 同步改用同一套键，两处一起进冻结清单"
   } ]
 }

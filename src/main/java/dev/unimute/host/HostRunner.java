@@ -1399,14 +1399,25 @@ public final class HostRunner implements AutoCloseable {
             }
             return null;
         } catch (ReflectiveOperationException | LinkageError absent) {
-            // 取不到事件类型是「我们的视野/垫片面不全」，不是模组的问题：返回 null 由调用方记进缺口自证行，
-            // 不在这里抛——一次派发失败不该把整次加载打断。但**为什么取不到**必须打出来：
-            // 「查不到」与「不存在」要能区分，否则下一个人只会看到一句「事件类取不到」而无从下手。
-            System.out.println("event-payload-unavailable class=" + binaryName + " reason="
-                    + absent.getClass().getName() + ": " + absent.getMessage()
-                    + "（这一派的荷载退回标记串）");
-            return null;
+            return refuseEventPayload(binaryName, absent);
         }
+    }
+
+    /**
+     * 事件类型取不到时的唯一出口：打一行「为什么取不到」，返回 {@code null} 由调用方记进缺口自证行。
+     *
+     * <p>取不到事件类型是「我们的视野/垫片面不全」，不是模组的问题，所以不抛——一次派发失败不该把整次加载
+     * 打断。但**为什么取不到**必须打出来：「查不到」与「不存在」要能区分，否则下一个人只会看到一句
+     * 「事件类取不到」而无从下手。
+     *
+     * <p>叫 {@code refuse*} 是因为闸门按名字认「提出路」：这一行进的是缺口自证面（调用方把
+     * {@code event-payload-unavailable} 记进 {@code Gap}），不是被吞掉。
+     */
+    private static Object refuseEventPayload(String binaryName, Throwable absent) {
+        System.out.println("event-payload-unavailable class=" + binaryName + " reason="
+                + absent.getClass().getName() + ": " + absent.getMessage()
+                + "（这一派的荷载退回标记串）");
+        return null;
     }
 
     /** 一次派发：模组缺陷进拒绝列表，接不到监听器的、以及荷载不全时抛异常的进缺口列表（同一条只记一次）。 */

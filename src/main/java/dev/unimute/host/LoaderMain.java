@@ -184,6 +184,8 @@ public final class LoaderMain {
         boolean restoreDisabled = false;
         Path injectionSurface = null;
         boolean injectionSurfacePending = false;
+        Path forgeInterfaces = null;
+        boolean forgeInterfacesPending = false;
         for (String argument : args) {
             if (mappingsPending) {
                 mappings = Path.of(argument);
@@ -203,6 +205,11 @@ public final class LoaderMain {
             if (versionPending) {
                 versionJson = Path.of(argument);
                 versionPending = false;
+                continue;
+            }
+            if (forgeInterfacesPending) {
+                forgeInterfaces = Path.of(argument);
+                forgeInterfacesPending = false;
                 continue;
             }
             if (injectionSurfacePending) {
@@ -247,6 +254,13 @@ public final class LoaderMain {
                 librariesPending = true;
                 continue;
             }
+            if (FORGE_INTERFACES_FLAG.equals(argument)) {
+                if (forgeInterfaces != null || forgeInterfacesPending) {
+                    return usage(err, "重复指定了 " + FORGE_INTERFACES_FLAG + "：它只需要出现一次");
+                }
+                forgeInterfacesPending = true;
+                continue;
+            }
             if (VERSION_FLAG.equals(argument)) {
                 versionPending = true;
                 continue;
@@ -288,6 +302,9 @@ public final class LoaderMain {
         }
         if (librariesPending) {
             return usage(err, LIBRARIES_FLAG + " 缺少库文件或目录路径");
+        }
+        if (forgeInterfacesPending) {
+            return usage(err, FORGE_INTERFACES_FLAG + " 缺少接口注入表路径");
         }
         if (versionPending) {
             return usage(err, VERSION_FLAG + " 缺少版本 json 路径");
@@ -450,6 +467,14 @@ public final class LoaderMain {
                 out.println("skipped=" + tally.skipped());
                 out.println("traceFingerprint: " + trace.fingerprint());
                 if (execute) {
+                    // Forge 的 interface injection：给原版类补 implements IForge*（接口上是 default，方法体不写）。
+                    // 表随加载器发布在 classpath 上（带产物指纹），必须在加载器建起来之前装好：
+                    // 类一旦 defineClass，字节就定死了。`--forge-interfaces` 只用于试验外部表。
+                    if (forgeInterfaces != null) {
+                        InterfaceInjection.install(InterfaceInjection.read(forgeInterfaces));
+                    } else {
+                        InterfaceInjection.loadDefault();
+                    }
                     yield runHost(planned.mods(), modJars, hostJar, mappings, libraryPaths, versionJson, strict,
                             planned.classSet(), out);
                 }
@@ -803,6 +828,9 @@ public final class LoaderMain {
     /** 第三方库（{@code libraries/} 下非 MC 的 jar）或它们的目录，可重复。 */
     static final String LIBRARIES_FLAG = "--libraries";
 
+    /** 接口注入表：每行 {@code 类内部名<TAB>接口1,接口2}，由 L3 反推。 */
+    static final String FORGE_INTERFACES_FLAG = "--forge-interfaces";
+
     /** 官方（mojmap）映射文件：给了它，宿主索引换成 mojmap 命名，intermediary 由成员级投影翻译。 */
     static final String MOJMAP_FLAG = "--mojmap";
 
@@ -954,6 +982,9 @@ public final class LoaderMain {
         AccessTransformers accessTransformers =
                 AccessTransformers.parse(new java.util.ArrayList<>(new java.util.LinkedHashSet<>(jarsByFileName.values())));
         HostClassLoader.installAccessTransformers(accessTransformers);
+        // Forge 的 interface injection：给原版类补 implements IForge*（方法体不写，接口上是 default）。
+        // 表由 L3 从补丁 jar 与 vanilla jar 的 implements 差集反推；没给表时启动摘要打 table=absent，
+        // 不静默跳过——否则模组撞到的 NoSuchMethodError 会被读成它自己的问题。
         // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
         // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
         ModByteProjection.useIndexAliasesFromJar(hostJar);
@@ -972,6 +1003,20 @@ public final class LoaderMain {
                 : HostClassLoader.openRemapped(hostJar, injection.transformedClasses(), names, libraries)) {
             // 界面注入要用同一个加载器解析游戏类：登记在这里，注入处理器在游戏运行时会读它。
             HostLoaderHandle.set(hostLoader);
+            // 自证：接口注入有没有真的落到类上。`interface-injection=` 数的是我们改了几份字节，
+            // 这一行是读者一侧的证据——反射看 class_1799 的接口表里到底有没有 IForgeItemStack。
+            out.println(InterfaceInjection.selfProof(hostLoader));
+            // 模组引用了表里没有任何原版类实现的 Forge 接口时，逐个制品点名：这类引用会在链接期炸，
+            // 而炸点在模组代码上——不点名就等于把我们的覆盖缺口算成它的问题。
+            for (Map.Entry<String, Path> artifact : jarsByFileName.entrySet()) {
+                List<String> unreached = InterfaceInjection.unreachedInterfaces(
+                        HostClassLoader.readClasses(artifact.getValue()));
+                if (!unreached.isEmpty()) {
+                    out.println("interface-injection gap artifact=" + artifact.getKey()
+                            + " interfaces=" + String.join(",", unreached)
+                            + " code=INTERFACE_INJECTION_REFERENCE_UNREACHED");
+                }
+            }
             // 自证：宿主加载器里到底能不能取到 ASM。过去这一条只能靠「没报错」推断，
             // 而真失败形态是点击/装配时的 NoClassDefFoundError，日志里看不到「查过」的证据。
             out.println(HostClassLoader.asmProbe(hostLoader));

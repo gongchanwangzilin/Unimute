@@ -231,6 +231,8 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 ? "access-transformers files=0 classes=0 rules=0 sources=none（本次启动没有装配 AT："
                         + "所有 AT 声明都不会生效）"
                 : accessTransformers.summary());
+        // 接口注入的自证行同样无条件打印：`table=absent` 与「表装了但一条没命中」必须能分开。
+        System.out.println(InterfaceInjection.line());
     }
 
     /**
@@ -736,6 +738,9 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             // 模组是直接 {@code invokestatic} 打到原版类上的，类一旦定义字节就定死，这里是最后一次机会。
             // 放在写回校验之前：校验器看到的就是最终会进 JVM 的那份字节。
             bytes = StaticMemberPatch.apply(internal, bytes);
+            // Forge 的 interface injection：{@code implements IForge*} 必须在 defineClass 之前长上去——
+            // 模组字节里是 INVOKEINTERFACE 打到接口上，类不实现那个接口就是链接期失败。
+            bytes = InterfaceInjection.apply(internal, bytes);
             // 写回校验：变换字节与重映射字节都是我们自己写出来的，坏了必须在这里带码拒绝，
             // 而不是等 JVM 在链接期抛一个指不回「谁写坏了」的 VerifyError。
             if (transformed.containsKey(internal) || (game != null && game.covers(internal))) {

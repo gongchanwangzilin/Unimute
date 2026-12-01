@@ -347,8 +347,16 @@ public final class MixinPreflight {
                         // 「类查不到」这一个码的归因由索引完整度决定：索引完整时它说的是「本版本确实没有这个类」
                         // （模组缺陷），索引不完整时它说的是「我们没看清」（加载器缺陷，举证责任在我们）。
                         // 把它无条件折进能力缺口桶，"分清模组缺陷与加载器缺陷"这条能力就退化成常量。
+                        // 「类查不到」有两个拼写：解析器在视野不全时已经把它降级成
+                        // MIXIN_TARGET_COVERAGE_UNPROVEN（{@code Refusals#capabilityGap} 的视野闸在
+                        // {@code refuseClassUnresolved} 里先跑了一遍）。只认原码时，下面「索引完整 → 归模组」
+                        // 那条分支<b>永远走不到</b>：拒绝的码已经被换成缺口码，本层再怎么判都落进能力缺口桶。
+                        // 两层各判一次、且以调用顺序决定谁生效，正是「判据两处实现」的老病。所以这里按同一事实的
+                        // 两种拼写认，而**归因仍只由本层刚读到的 coverage 决定**——缺的那一次判断在下面补回来。
                         boolean absentClass = CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code()
-                                .equals(innerCode);
+                                        .equals(innerCode)
+                                || CapabilityGapCodes.Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code()
+                                        .equals(innerCode);
                         // 畸形选择器（{@code "(I)V"}、"tick("、"tick()Vgarbage"）是**模组把字写坏了**，
                         // 与我们的索引完整度无关：宿主清单再全，那段文本也不构成 name+descriptor。
                         // 所以这一档不查 coverage——让 coverage 决定它的归因，会把「模组写错」记成「我们没看清」，

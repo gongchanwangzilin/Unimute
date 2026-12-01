@@ -43,7 +43,57 @@ import java.time.Instant;
  * <p>本类刻意不 import 注入层、宿主层、转换层的类型：数据形状归 L1 定义，谁的明细由谁装配成
  * {@link Detail}。这样三个出口读的是同一个对象，而依赖方向不倒挂。
  */
-public record LoadReport(List<Artifact> artifacts) {
+public record LoadReport(List<Artifact> artifacts, Optional<NothingAssembled> nothingAssembled) {
+
+    /**
+     * 一次**没有装配出任何制品**的加载：不是「每一件都被拒」，而是「没有一件被交给加载器」。
+     *
+     * <p>为什么要单独一个状态、而不是拿空制品表表示：空制品表在报表里与「这次一件模组都没装」长得一模一样，
+     * 而这两种结局的责任完全不同——前者要玩家看我们的错误码，后者是玩家自己没放模组。真实事故：
+     * 一次死在 {@code HOST_LOADER_UNRESOLVED} 的启动，整批拒绝那一路给每一件都盖了
+     * {@code Verdict.REFUSED}，于是「没跑起来」在报告里读成「每一件都被拒了」——项目明令禁止的那条。
+     *
+     * @param code   触发它的码（{@code HOST_LOADER_UNRESOLVED} 这类），不许为空
+     * @param detail 人话原因：这一刻我们手上确定的事实
+     */
+    public record NothingAssembled(String code, String detail) {
+        public NothingAssembled {
+            if (code == null || code.isBlank()) {
+                throw new IllegalArgumentException("没装配出制品也要写清触发它的码: code");
+            }
+            if (detail == null || detail.isBlank()) {
+                throw new IllegalArgumentException("没装配出制品也要写清原因: detail");
+            }
+        }
+    }
+
+    public LoadReport {
+        Objects.requireNonNull(nothingAssembled, "nothingAssembled");
+        List<Artifact> sorted = new ArrayList<>(List.copyOf(Objects.requireNonNull(artifacts, "report.artifacts")));
+        sorted.sort(Comparator.comparing(Artifact::name));
+        Set<String> names = new LinkedHashSet<>();
+        for (Artifact artifact : sorted) {
+            if (!names.add(artifact.name())) {
+                throw new IllegalArgumentException("同一件制品在一份报表里只能出现一次: " + artifact.name());
+            }
+        }
+        artifacts = List.copyOf(sorted);
+        if (nothingAssembled.isPresent() && !artifacts.isEmpty()) {
+            // 「一件都没装配出来」与「有制品行」不可能同时成立：同时成立说明有调用点又把空集合摊成了每件一行。
+            throw new IllegalArgumentException(
+                    "报表自相矛盾：既说一件都没装配出来，又有 " + artifacts.size() + " 个制品行");
+        }
+    }
+
+    /** 有制品行的报表（绝大多数出口）。 */
+    public LoadReport(List<Artifact> artifacts) {
+        this(artifacts, Optional.empty());
+    }
+
+    /** 本次有没有装配出任何制品：false 时 {@link #nothingAssembled()} 必须有原因，读的人不必猜。 */
+    public boolean assembled() {
+        return nothingAssembled.isEmpty();
+    }
 
     /** 制品级结论：模组到底生效了多少。 */
     public enum Verdict {
@@ -314,18 +364,6 @@ public record LoadReport(List<Artifact> artifacts) {
         }
     }
 
-    public LoadReport {
-        List<Artifact> sorted = new ArrayList<>(List.copyOf(Objects.requireNonNull(artifacts, "report.artifacts")));
-        sorted.sort(Comparator.comparing(Artifact::name));
-        Set<String> names = new LinkedHashSet<>();
-        for (Artifact artifact : sorted) {
-            if (!names.add(artifact.name())) {
-                throw new IllegalArgumentException("同一件制品在一份报表里只能出现一次: " + artifact.name());
-            }
-        }
-        artifacts = List.copyOf(sorted);
-    }
-
     public static LoadReport empty() {
         return new LoadReport(List.of());
     }
@@ -464,6 +502,11 @@ public record LoadReport(List<Artifact> artifacts) {
         ObjectNode root = mapper.createObjectNode();
         root.put("reportVersion", 1);
         putRunIdentity(root);
+        nothingAssembled.ifPresent(state -> {
+            ObjectNode node = root.putObject("nothingAssembled");
+            node.put("code", state.code());
+            node.put("detail", state.detail());
+        });
         ObjectNode counts = root.putObject("verdictCounts");
         verdictCounts().forEach((verdict, count) -> counts.put(verdict.name(), count));
         ObjectNode codes = root.putObject("codeCounts");
@@ -532,7 +575,12 @@ public record LoadReport(List<Artifact> artifacts) {
                                     ? null
                                     : node.path("identityCode").asText())));
         }
-        return new LoadReport(artifacts);
+        var state = root.path("nothingAssembled");
+        java.util.Optional<NothingAssembled> nothing = state.isObject()
+                ? java.util.Optional.of(new NothingAssembled(
+                        state.path("code").asText(), state.path("detail").asText()))
+                : java.util.Optional.empty();
+        return new LoadReport(artifacts, nothing);
     }
 
     /** 一件制品的结论理由，用于 Mods 屏的悬停文本；不猜，只复述明细。 */

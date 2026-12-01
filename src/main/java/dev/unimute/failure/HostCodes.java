@@ -86,6 +86,36 @@ public final class HostCodes {
     /** 模组声明了配置界面（{@code IConfigScreenFactory} 一类），我们这一版不建那扇屏。玩家看到的是：点了没反应。 */
     public static final String UI_MODS_CONFIG_UNAVAILABLE = "UI_MODS_CONFIG_UNAVAILABLE";
 
+    // ───────────────────────── 接口注入（Forge interface injection） ─────────────────────────
+    //
+    // 这一族全部归**内部缺陷通道**：触发条件都是「我们自己的表或构建坏了」，不是模组的问题。
+    // 所以它们不进拒绝码表、不进 gaps 台账、不进通过率分母，而是 [INTERNAL_DEFECT]、exit 3。
+    // 判据：一个码在「模组完全正常」的输入上也会产出，它就不是拒绝码（UNIM-67 2026-12-01 定）。
+
+    /** 接口注入表找不到、或表还没装就被查询。玩家看到的是：加载器自己报错退出。 */
+    public static final String INTERFACE_INJECTION_ABSENT = "INTERFACE_INJECTION_ABSENT";
+
+    /** 表的指纹与仓里登记的不一致：我们读到的是另一版表。 */
+    public static final String INTERFACE_INJECTION_PROVENANCE_MISMATCH = "INTERFACE_INJECTION_PROVENANCE_MISMATCH";
+
+    /** 表要换的超类在宿主加载器里取不到：换上去会在实例化时炸，所以在定义期带码失败。 */
+    public static final String INTERFACE_INJECTION_SUPER_UNRESOLVED = "INTERFACE_INJECTION_SUPER_UNRESOLVED";
+
+    /** 表装了，但自证目标类上没看到被补的接口——定义期那一手没走到。 */
+    public static final String INTERFACE_INJECTION_SELF_PROOF_FAILED = "INTERFACE_INJECTION_SELF_PROOF_FAILED";
+
+    /** 同一个内部名被补了两次接口：第二份实现会让第一次的结论失效。 */
+    public static final String INTERFACE_INJECTION_APPLIED_TWICE = "INTERFACE_INJECTION_APPLIED_TWICE";
+
+    /** 表里有一行没写被补的接口（空行）。 */
+    public static final String INTERFACE_INJECTION_TABLE_EMPTY_ROW = "INTERFACE_INJECTION_TABLE_EMPTY_ROW";
+
+    /** 表有一行列数不对（不足三列），解析不了。 */
+    public static final String INTERFACE_INJECTION_TABLE_MALFORMED = "INTERFACE_INJECTION_TABLE_MALFORMED";
+
+    /** 本次启动已经装过一次表，又装第二次。 */
+    public static final String INTERFACE_INJECTION_TABLE_TWICE = "INTERFACE_INJECTION_TABLE_TWICE";
+
     // ───────────────────────── D7 锚点判据（跨版本） ─────────────────────────
     //
     // 这几枚不是「这一步没做成」的运行期事件，是**跨版本判据**的结论：我们把某个行为锚在原版某个方法的某个
@@ -219,6 +249,30 @@ public final class HostCodes {
      */
     public static final String UI_LAUNCH_CHOICE_UNAVAILABLE = "UI_LAUNCH_CHOICE_UNAVAILABLE";
 
+    /**
+     * 我们自己的某个类，字节在两次解析之间从类路径上消失了。
+     *
+     * <p>归**环境**：不归模组，也不归我们的代码缺陷。UNIM-82 把 Steam_Rails 那次 {@code EXIT=3} 查到
+     * {@code NoClassDefFoundError} 时推翻了两个候选（「模组把类写坏」「我们漏了某个类」）——真实形态是
+     * 构建目录在两次解析之间被重建：同一份字节第一次能读到、第二次读不到，内外层 codeSource 逐字相同而
+     * {@code resource=null}。证据行必须带缺失类名、加载器、codeSource 与 {@code resource=null}：
+     * 缺一项就分不清「类不存在」与「我们没取到」，而这两种一个归别人、一个归我们。
+     *
+     * <p>玩家会看到：这次启动停住，日志点名是哪个类不见了，以及它是从哪份字节里找不到的。
+     */
+    public static final String LOADER_SELF_CLASS_UNREACHABLE = "LOADER_SELF_CLASS_UNREACHABLE";
+
+    /**
+     * 装载报告在装配完成前就被取走了：本次一件制品都没有装配出来。
+     *
+     * <p>为什么需要一个码，而不是写一行空数组：空制品表在报表里与「这次一件模组都没装」长得一样，
+     * 而两种结局的责任完全不同。这一条只说明「报告取早了」这个事实，真正的原因在触发它的那个码
+     * （同一轮日志里的退出码与错误码），我们不在这里猜。
+     *
+     * <p>玩家会看到：模组屏里没有制品行，而是一句「本次没有装配出模组，原因见日志」。
+     */
+    public static final String LOAD_REPORT_NOTHING_ASSEMBLED = "LOAD_REPORT_NOTHING_ASSEMBLED";
+
     private static final Map<String, String[]> REGISTRY = registry();
 
     private HostCodes() {}
@@ -245,6 +299,14 @@ public final class HostCodes {
                 "我方缺陷（写方没写）"});
         table.put(UI_MODS_OPEN_FOLDER_UNAVAILABLE, new String[] {"打不开模组所在的文件夹", "环境或我方债（按证据分）"});
         table.put(UI_MODS_CONFIG_UNAVAILABLE, new String[] {"这个模组的配置界面我们还没建", "能力缺口（我方债）"});
+        table.put(INTERFACE_INJECTION_ABSENT, new String[] {"接口注入表不在或还没装好", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
+        table.put(INTERFACE_INJECTION_SUPER_UNRESOLVED, new String[] {"要换的超类在宿主加载器里取不到，只能不换", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
+        table.put(INTERFACE_INJECTION_PROVENANCE_MISMATCH, new String[] {"接口注入表的指纹对不上，读到的是另一版", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
+        table.put(INTERFACE_INJECTION_SELF_PROOF_FAILED, new String[] {"接口注入没生效：自证目标类上没有补的接口", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
+        table.put(INTERFACE_INJECTION_APPLIED_TWICE, new String[] {"同一个类被补了两次接口", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
+        table.put(INTERFACE_INJECTION_TABLE_EMPTY_ROW, new String[] {"接口注入表里有空行", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
+        table.put(INTERFACE_INJECTION_TABLE_MALFORMED, new String[] {"接口注入表有一行列数不够", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
+        table.put(INTERFACE_INJECTION_TABLE_TWICE, new String[] {"本次启动装了两遍接口注入表", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
         table.put(ANCHOR_ABSENT, new String[] {"这个钩子对应的游戏入口在新版没有了，相关功能不会生效",
                 "归属看 source：DECLARED_BY_US=我方债；DECLARED_BY_UPSTREAM=只报警"});
         table.put(ANCHOR_RESHAPED, new String[] {"这个钩子的游戏入口签名变了，常用它做注入的模组会失效",
@@ -273,6 +335,10 @@ public final class HostCodes {
                 "能力缺口（我方债）"});
         table.put(UI_LAUNCH_CHOICE_UNAVAILABLE, new String[] {"问不出启动选项，这次装载停在选择这一步",
                 "环境（无窗口）或能力缺口（我方建窗失败），不给默认选择"});
+        table.put(LOADER_SELF_CLASS_UNREACHABLE, new String[] {"我们自己的类在两次解析之间从类路径消失",
+                "环境（构建目录被重建：不归模组，也不归我们的代码缺陷）"});
+        table.put(LOAD_REPORT_NOTHING_ASSEMBLED, new String[] {"报告在装配完成前被取走，本次一件制品都没装配出来",
+                "我方记账（真实原因由触发它的那个码说明）"});
         return Map.copyOf(table);
     }
 

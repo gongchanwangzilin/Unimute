@@ -142,7 +142,14 @@ public final class SelectorResolver {
             /** {@code Lnet/minecraft/class_437;method_25426()V} */
             SEMICOLON,
             /** {@code net/minecraft/class_437/method_25426()V} */
-            SLASH
+            SLASH,
+            /**
+             * {@code WorldChunk$WrappedBlockEntityTickInvoker.field_27228:Lnet/minecraft/class_5562;}。
+             *
+             * <p>上游 {@code MemberInfo.parse} 先按**最后一个** {@code .} 拆出 owner，再按 {@code :} 拆描述符；
+             * 拒绝这个形态就是误杀——它和另外两种前缀写法语义相同，只是来源不同。
+             */
+            DOT
         }
 
         /**
@@ -236,6 +243,9 @@ public final class SelectorResolver {
 
     /** 声明者前缀里的类路径：内部名，可带前导 L。不是类路径的前缀（例如构造器描述符）不算。 */
     private static final Pattern CLASS_PATH = Pattern.compile("L?[A-Za-z0-9_$/]+");
+
+    /** 点号 owner 的类路径：内部名或点号类名，可带前导 L。 */
+    private static final Pattern DOTTED_PATH = Pattern.compile("L?[A-Za-z0-9_$./]+");
     private static final String ROOT_CLASS = "java.lang.Object";
 
     private SelectorResolver() {}
@@ -275,6 +285,17 @@ public final class SelectorResolver {
                     || EXPLICIT.matcher(member).matches()
                     || EXPLICIT_FIELD.matcher(member).matches()) {
                 return new Parsed.Qualified(text.substring(0, slash), member, Parsed.QualifierForm.SLASH);
+            }
+        }
+        // 点号形态：`owner.member`。只有成员那一支**带描述符**才认：否则 `com.example.Foo` 这种裸类名
+        // 会被拆成 owner+member，把「目标根本没写成员」说成另一个结论。
+        int dot = text.lastIndexOf('.');
+        if (dot > 0) {
+            String owner = text.substring(0, dot);
+            String member = text.substring(dot + 1);
+            if (DOTTED_PATH.matcher(owner).matches()
+                    && (EXPLICIT.matcher(member).matches() || EXPLICIT_FIELD.matcher(member).matches())) {
+                return new Parsed.Qualified(owner, member, Parsed.QualifierForm.DOT);
             }
         }
         if (text.length() > 1 && text.startsWith("/") && text.endsWith("/")) {

@@ -276,6 +276,16 @@ public final class EventCodes {
      */
     public static final String MANIFEST_PATH_UNSAFE = "MANIFEST_PATH_UNSAFE";
 
+    /**
+     * 同一个制品里（外层与内嵌 jar）两处声明了同一个模组标识，我们把它们压成一行。
+     *
+     * <p>为什么是事件不是拒绝：这一行的用途是让「这件制品自己写重了、重在哪两处」在报表里可查。
+     * 判决不在这里——同一制品内的重名按 {@link Refusals#MOD_ID_DECLARED_TWICE} 归模组缺陷（不是冲突：
+     * 冲突的举证要求「两个互不相同的成员」在「一个制品内部撞车」上永远凑不齐，硬走那条路会被
+     * {@code FailureClassifier} 降级成加载器缺陷）。
+     */
+    public static final String NESTED_MOD_ID_COLLIDES = "NESTED_MOD_ID_COLLIDES";
+
     /** 全部事件码，供摘要与审计遍历；顺序固定。 */
     private static final List<String> ALL = List.of(
             METADATA_STUB_IGNORED,
@@ -305,7 +315,8 @@ public final class EventCodes {
             MANIFEST_FILE_LIST_ABSENT,
             MANIFEST_FILE_UNIDENTIFIED,
             MANIFEST_HASH_ABSENT,
-            MANIFEST_PATH_UNSAFE);
+            MANIFEST_PATH_UNSAFE,
+            NESTED_MOD_ID_COLLIDES);
 
     private EventCodes() {}
 

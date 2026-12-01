@@ -1,5 +1,7 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.HostCodes;
+
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -241,7 +243,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 + "表现为静默少功能、不崩"
                 + " trigger=任何一次存档重载——世界保存再载入后挂在物品/方块实体上的能力全部消失"
                 + "（不是上游格式兼容问题，是我们没有写出点）；载入已有 Forge 存档读不回是同一件事的附带后果"
-                + " code=CAPABILITY_DATA_NOT_PERSISTED mod=host");
+                + " code=" + HostLauncher.CAPABILITY_PERSISTENCE_GAP + " mod=host");
     }
 
     /**
@@ -728,7 +730,10 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             Class.forName(internal.replace('/', '.'), false, this);
             return true;
         } catch (ClassNotFoundException absent) {
-            return false;
+            // 「取不到」不是默认值，是一条带码的判决：返回 false 会让调用方那句 throw 看起来是
+            // 唯一出口，实际吞掉的是这个异常自己的类型与消息（它是延迟解析失败的唯一现场）。
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_SUPER_UNRESOLVED
+                    + ": 宿主加载器里取不到 " + internal + "（换上去只会在第一次实例化时炸）", absent);
         }
     }
 

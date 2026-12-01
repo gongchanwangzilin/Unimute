@@ -417,6 +417,26 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         return HostClassBoundary.originOf(index, artifactIndex, className);
     }
 
+    /**
+     * 判归因前先取一次视野证据：**闸要的是 coverage，不是 provenance**。
+     *
+     * <p>{@code coverage} 是「这个命名空间的索引完整」——只有它能为「宿主里没有某物」背书；
+     * {@code provenance} 只是索引能自证来源，与看没看全正交。实测那一格是：provenance 自证得很好，
+     * 而索引里 {@code net/minecraftforge/**} 0 条、{@code libs=0}——挂在 provenance 上就会把它放行。
+     */
+    private dev.unimute.failure.ViewEvidence viewFor(String targetClass) {
+        InjectionTargetRegistry.ClassCoverage coverage = classCoverage(targetClass);
+        dev.unimute.failure.ViewEvidence.Completeness completeness = switch (coverage) {
+            case COMPLETE -> dev.unimute.failure.ViewEvidence.Completeness.COMPLETE;
+            case INCOMPLETE -> dev.unimute.failure.ViewEvidence.Completeness.INCOMPLETE;
+            case UNKNOWN -> dev.unimute.failure.ViewEvidence.Completeness.UNKNOWN;
+        };
+        return new dev.unimute.failure.ViewEvidence(
+                completeness,
+                knownLibraryJarCount.isPresent() ? knownLibraryJarCount.getAsInt() : -1,
+                indexSource().kind());
+    }
+
     /** 建源自述（建源类型 + provenance 三态）。 */
     public IndexProvenance indexProvenance() {
         return indexProvenance;
@@ -710,6 +730,44 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 HostSrgMappings.fromTsrg(srgMappings),
                 AccessWidenerView.empty(),
                 OptionalInt.of(libraries.size()),
+                ClassCoverage.COMPLETE,
+                new IndexProvenance(
+                        BuildSource.CLIENT_JAR_WITH_LIBRARIES,
+                        ProvenanceState.PRESENT,
+                        Optional.of(sourceDigest(sources))));
+    }
+
+    /**
+     * 生产入口（装配层用它建「客户端 jar + 版本 json 声明的全部库」这份索引）：
+     * 这一档才允许声称 {@link ClassCoverage#COMPLETE}。
+     *
+     * <p>凭什么声称完整：源清单是调用方<b>实际读过</b>的那些文件，provenance 走 PRESENT 并把源的摘要记进去——
+     * 「我们看过这些文件」与「本版本确实没有这个类」是同一句话的两半，缺了后半句就只是「我们没看到」。
+     *
+     * <p>为什么不让调用方自己拼：coverage 是个断言，不是个字段。谁建索引谁就该同时说出它完不完整；
+     * 分成两步（先建索引、再补一个 coverage）时，第二步忘了就是「完整」被静默声称，而这种错在报表上看不出来。
+     *
+     * @param sources    索引源：第一个必须是客户端 jar（或它的索引 jar），其余是同一份版本 json 声明的库
+     * @param naming     索引换到哪个命名空间
+     * @param projection 成员投影；给 {@code null} 表示这条路不做成员级命名空间换算
+     */
+    public static JarInjectionTargetRegistry fromClientSources(
+            List<HostClassIndex.IndexSource> sources,
+            HostNameMappings naming,
+            HostMemberProjection projection)
+            throws IOException {
+        Objects.requireNonNull(sources, "索引源不得为空");
+        if (sources.isEmpty()) {
+            throw new IllegalArgumentException("索引源不得为空");
+        }
+        HostClassIndex index = HostClassIndex.ofSources(sources).inNamespace(naming);
+        return new JarInjectionTargetRegistry(
+                index,
+                Optional.empty(),
+                projection,
+                null,
+                AccessWidenerView.empty(),
+                OptionalInt.of(sources.size() - 1),
                 ClassCoverage.COMPLETE,
                 new IndexProvenance(
                         BuildSource.CLIENT_JAR_WITH_LIBRARIES,
@@ -1283,7 +1341,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className + "#" + member,
                 "宿主字节码索引里没有类 " + className + "（索引共 " + index.classCount() + " 个类），"
                         + "注入目标 " + member + " 无法解析"
-                        + classAbsenceReason(className));
+                        + classAbsenceReason(className),
+                viewFor(className));
     }
 
 
@@ -1855,7 +1914,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
                 className + "#" + member,
                 "宿主类 " + className + " 声明了 " + describe(candidates) + "，与目标 " + member
-                        + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标");
+                        + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标",
+                viewFor(className));
     }
 
     /**

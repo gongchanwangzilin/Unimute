@@ -1828,5 +1828,115 @@
     "parentCommit" : "8dc6c809969e027819793e8322c1ca10cb3d0b0f",
     "changed" : [ "src/test/java/dev/unimute/inject/InjectionSurfaceWriterTest.java", "src/test/java/dev/unimute/inject/SrgMemberProjectionMojmapTest.java", "src/test/java/dev/unimute/inject/arg/ModifyVariableStoreLoadDispatchTest.java", "src/test/java/dev/unimute/inject/injectAt/MergeArgHandlerTest.java", "src/test/java/dev/unimute/inject/patch/ForgeVanillaPatchTableTest.java", "src/test/java/dev/unimute/inject/patch/PatchedMemberReaderSideTest.java" ],
     "reason" : "CLS-016 合并 L4 语义那一批后重算冻结清单：六份注入面用例随批进入清单，含 src/test/java/dev/unimute/inject/SrgMemberProjectionMojmapTest.java、src/test/java/dev/unimute/inject/InjectionSurfaceWriterTest.java、src/test/java/dev/unimute/inject/arg/ModifyVariableStoreLoadDispatchTest.java、src/test/java/dev/unimute/inject/injectAt/MergeArgHandlerTest.java、src/test/java/dev/unimute/inject/patch/ForgeVanillaPatchTableTest.java、src/test/java/dev/unimute/inject/patch/PatchedMemberReaderSideTest.java；新增 6 项、变更 0 项、移除 0 项。"
+  }, {
+    "seq" : 182,
+    "version" : "1.2.208",
+    "manifestSha256" : "06267f0d5f69cf5227137a88e593402bb5632f1665383d10acce5b4f8c5dea25",
+    "anchorSha256" : "a0a2b8c0d46c755b10d72aafd3d4c9fd14fa2c07b79276e68a191f8eda3300e6",
+    "previousEntrySha256" : "cd16c56cbea1eefcb1f9861e38c11219c1b92024b9611ccf9f068d4124c5050c",
+    "commit" : "18c4136447879d2c4739188134d37a5cd1f91c20",
+    "parentCommit" : "8cc3b0fedbd74b70626c62fbc02f3aad62daaa48",
+    "changed" : [ "build.gradle", "src/test/java/com/example/mixin/AntMixin.java", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java", "src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java", "src/test/java/dev/unimute/convert/MixinSideDeclarationTest.java", "src/test/java/dev/unimute/convert/MixinVersionGatesTest.java", "src/test/java/dev/unimute/convert/ModAuthorsTest.java", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java", "src/test/java/dev/unimute/convert/ReaderAnnotationFamilyTest.java", "src/test/java/dev/unimute/convert/RealArtifactTest.java", "src/test/java/dev/unimute/convert/RefMapKeyFormsTest.java", "src/test/java/dev/unimute/convert/ReflectiveSymbolsTest.java", "src/test/java/dev/unimute/convert/TargetVersionGateTest.java", "src/test/java/dev/unimute/convert/TinyNamespaceGuardTest.java", "src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java", "src/test/java/dev/unimute/convert/forge/AccessTransformerBlockTest.java" ],
+    "reason" : "合并 L4 与 L2 两批带入的用例更新，加上本次新增的类初始化探针闸门：新增 6 项、变更 11 项、移除 0 项。新增全是夹具与用例：src/test/java/com/example/mixin/AntMixin.java、src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java、src/test/java/dev/unimute/convert/RefMapKeyFormsTest.java、src/test/java/dev/unimute/convert/ReflectiveSymbolsTest.java、src/test/java/dev/unimute/convert/ModpackManifestTest.java、src/test/java/dev/unimute/convert/forge/AccessTransformerBlockTest.java。变更里有 build.gradle（新增 classInitProbe 任务并挂进 check）与三份收紧的 convert 用例（NeoForgeConverterTest、FabricDeclarationParsingTest、Corpus1201ProductionPathTest，由 anyMatch 收紧成恰好一条加码加原文加位置），其余七份是随 L4 与 L2 的判据落地一并更新的期望与夹具（Mixin 侧声明、Mixin 版本闸门、作者名、读取器族、真实制品、目标版本闸门、命名空间守卫）。依据 CLS-002（不许静默少记、缺口必须可被报表按码聚合）与 CLS-006。"
+  }, {
+    "seq" : 183,
+    "version" : "1.2.209",
+    "manifestSha256" : "08aab4a511704c3831be5882bde60365d6fd60517acc76bbd0bb86ff68e116d9",
+    "anchorSha256" : "3cf6f60098ca591b135b66efd8ea11878cf6c3e8cda912a15dcc50fa32745032",
+    "previousEntrySha256" : "baed4e4c65abce7ad9f5a8b237d71dfc17971cfddbf352b4765a7792d683932e",
+    "commit" : "1f753251abf76a7d3c8be27219e4eb1d55f4ec6a",
+    "parentCommit" : "2594092384656a62662c0ef657e30e14fbed807e",
+    "changed" : [ "build.gradle", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/net/minecraftforge/common/ForgeCommonBasicsTest.java", "src/test/java/net/minecraftforge/fml/ForgeFmlLifecycleShimsTest.java", "src/test/java/net/minecraftforge/fml/loading/ForgeFmlLoadingShimsTest.java", "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java" ],
+    "reason" : "CLS-005 新增 4 项、变更 2 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 登记 INTERFACE_INJECTION_REFERENCE_UNREACHED 与 BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED 两条能力缺口码，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加两条并新增垫片面缺口家族"
+  }, {
+    "seq" : 184,
+    "version" : "1.2.210",
+    "manifestSha256" : "663b5caa4af00849dcea2d65ef8c42a9a4029cf7f0fe1594ddd0412b49833c5b",
+    "anchorSha256" : "98566e9940fa26b70ddcb0211c0c19b52646750f147441344f7add27b7ddd686",
+    "previousEntrySha256" : "003c1183b5c4be5437838e83c2bdd3ad134491b5a0485568c7e8d0d2d0088d04",
+    "commit" : "4bc766b335daa6a433a3cb23d639b4e7c8dffec3",
+    "parentCommit" : "1f753251abf76a7d3c8be27219e4eb1d55f4ec6a",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-005 新增 0 项、变更 1 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 追加上游换超类做不到的能力缺口码 INTERFACE_INJECTION_SUPER_UNSUPPORTED，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加一条"
+  }, {
+    "seq" : 185,
+    "version" : "1.2.211",
+    "manifestSha256" : "89b933488f5af85af3a7167ae098544f70c9d81f4f3a78a17f44a8162c49f351",
+    "anchorSha256" : "f5fe59681c87427d7345ec7c993aadf96da1500e90c3248aa26435c7edd34dbc",
+    "previousEntrySha256" : "b6e43e06c1288f97a69e34e8d6022570331d937c3dfcca15149f3ca32888062f",
+    "commit" : "b0a03bfbfd9456bc2b2e13b7b30a6a1b37b3861c",
+    "parentCommit" : "4bc766b335daa6a433a3cb23d639b4e7c8dffec3",
+    "changed" : [ "src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java", "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java" ],
+    "reason" : "CLS-005 新增 1 项、变更 1 项、移除 0 项：src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java 新增垫片面成员表判据（键为名字+描述符），src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java 同步改用同一套键，两处一起进冻结清单"
+  }, {
+    "seq" : 186,
+    "version" : "1.2.212",
+    "manifestSha256" : "82839dc43e08be0b87e0c0a5df789b0e143ed0fae9028350bfcf375323aa9247",
+    "anchorSha256" : "3a4661366cc759f9dc4c5e8e9c3a1e94ca00a59ef86f7cc873bd5d00102204f3",
+    "previousEntrySha256" : "9aff2f6d4e1577fc0e0af67df934a441c557b340ebe8de3eddabc6fa761a1afa",
+    "commit" : "f3cf9a628e8d9730ee8181a437ed3ef035951bc3",
+    "parentCommit" : "8b9e8d52e6b91259699e8114135d98b453c9a840",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-005 新增 0 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记宿主级缺口码 CAPABILITY_DATA_NOT_PERSISTED 与 scope 两向用例，码表条目的归属级分量随之进本文件"
+  }, {
+    "seq" : 187,
+    "version" : "1.2.213",
+    "manifestSha256" : "110d8ac2e162f0f01f684e7a86892148340423125cfe4687c0e73eab4d444d6d",
+    "anchorSha256" : "eeedc5056430ad5a5868680c90b38fc9db4546b606a4594766bef8c7f03293a8",
+    "previousEntrySha256" : "b84f780b0c3f41e2ae31d61e90d7630ae78a843a63818bac588051029df03be1",
+    "commit" : "9f944558400ebf8699714f0464d293c4cbb9b535",
+    "parentCommit" : "ebb21da194a50396ccfe463a3d584833bc843093",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java", "src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java" ],
+    "reason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java 与 src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java 是 L3 九笔带入的选择器两侧用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记参数变换缺口码 ARG_TRANSFORM_UNIMPLEMENTED 与其家族"
+  }, {
+    "seq" : 188,
+    "version" : "1.2.214",
+    "manifestSha256" : "6e3282f05e973433b9316046ded9f2b912cb58c4885e42ebc64872ef3bc71f0b",
+    "anchorSha256" : "c204e4c44a2a3610df6829a327eaad269be54cac6867aa02764594d46564dbf6",
+    "previousEntrySha256" : "123c53f465be33d5461046e6f5c3e00544f1a295e77088541e6ee8efc2925e8f",
+    "commit" : "d97e96a87e27952054aef0519dcc5003a20fe936",
+    "parentCommit" : "4edc705d98967005e3717705c9ca53efa5fa0bc7",
+    "changed" : [ "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java" ],
+    "reason" : "CLS-006 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java 钉住「整批拒绝那一行的结论由明细推出」这条不变式"
+  }, {
+    "seq" : 189,
+    "version" : "1.2.215",
+    "manifestSha256" : "1ac827b9d1bf2a9850ea2c598d98291dbcd33687a2f486a7d546d76fbae9d280",
+    "anchorSha256" : "6f2ab3f6bcf907b5ae0a23b6c6a9f39a4ddf06fbefaecefa44904c29c053c280",
+    "previousEntrySha256" : "cf7b59d09d184435e0854f8b56791065e70c99729bcf4ad14b1818845a8f2056",
+    "commit" : "3aa128dd7ca65a36c5fc8a7df5ec2963cebb0c7a",
+    "parentCommit" : "40a05793737e49930454a5a837c630cfed9b0721",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java", "src/test/java/dev/unimute/ir/NullComponentOmittedTest.java" ],
+    "reason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java 与 src/test/java/dev/unimute/ir/NullComponentOmittedTest.java 是 L4 与 L3 这批带进来的用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记处理器强转缺口码 HANDLER_COERCION_UNSUPPORTED"
+  }, {
+    "seq" : 190,
+    "version" : "1.2.216",
+    "manifestSha256" : "e799fe5467e644cb823efcac74c753d05a7815735d051a57da0f42fd0badb570",
+    "anchorSha256" : "780a5e0c9eb5dd6cbd5a4ca56ccdbbcf7ea8965d9e03e31cc8ba0dd6629fe00a",
+    "previousEntrySha256" : "55bd046b79ce3b65c1ec4e2cb658997d8eec4c3c52835400f433679a8021866a",
+    "commit" : "3a9a56a50f29e5ca7248d04aab70f2729ba107b1",
+    "parentCommit" : "53273061c66e0dfb8301f5f30310813a3727ea09",
+    "changed" : [ "records/round19/removal-1908.json", "src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java", "src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java", "src/test/java/dev/unimute/convert/LoaderClaimsPlaceholderTest.java", "src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java", "src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java", "src/test/java/dev/unimute/failure/HostCodesTest.java", "src/test/java/dev/unimute/host/LoaderMainTest.java", "src/test/java/dev/unimute/host/T1TailsProductionTest.java" ],
+    "reason" : "CLS-005 新增 4 项、变更 4 项、移除 1 项：新增 records/round19/removal-1908.json 与 src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java、src/test/java/dev/unimute/convert/LoaderClaimsPlaceholderTest.java、src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java；变更 src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java、src/test/java/dev/unimute/failure/HostCodesTest.java、src/test/java/dev/unimute/host/LoaderMainTest.java 与 src/test/java/dev/unimute/host/T1TailsProductionTest.java；移除 src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java（由 removal-1908.json 声明）"
+  }, {
+    "seq" : 191,
+    "version" : "1.2.217",
+    "manifestSha256" : "720bd300c9395b19c435f5f6fcda50c3ba43ea51ee02ff0d189ba81be9b682c3",
+    "anchorSha256" : "145768244edc37715cad48ea3cf1ea94e548c486f01a00b58d1c5f0125adcc73",
+    "previousEntrySha256" : "efc2ba5ee15541e0eb18b03ea9b0b36b43b6006c23bcba869967e06bd3b4029b",
+    "commit" : "1855b58bdabb0b393dc895f015db9605ad62b1f5",
+    "parentCommit" : "f36a40e0e99f5a8f7d65f7c2edf54cb20b81b13a",
+    "changed" : [ "src/test/java/dev/unimute/host/NothingAssembledReportTest.java" ],
+    "reason" : "CLS-005 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/NothingAssembledReportTest.java 钉住「一件都没装配出来时不许给每件制品盖 REFUSED」这条不变式（既验空拒绝集合走不通旧路，也验整体状态过 JSON 往返不丢码与原因）"
+  }, {
+    "seq" : 192,
+    "version" : "1.2.218",
+    "manifestSha256" : "f9d86ec2babc37283329f56c836001e09a166996a7397aa10ea856369eec0e7d",
+    "anchorSha256" : "40857b8370b9ae1dc0f69ca5cccf7f464e1edcba2d7376c979ee0137e946d60c",
+    "previousEntrySha256" : "297ca73c0eda97bf419a72039c4ac55d084286388208404657a0096b5ad31c00",
+    "commit" : "e9823d14c0d8a1b674fff31b02ffacec55938271",
+    "parentCommit" : "33eb877b7d542c416b672c4967057131a691b75d",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-005 变更 1 项、新增 0 项、移除 0 项：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的 EXPECTED 独立清单同批登记 MIXIN_TARGET_SIGNATURE_NOT_PROVEN 与 MIXIN_TARGET_MEMBER_NOT_PROVEN 两个视野不全时使用的对方码"
   } ]
 }

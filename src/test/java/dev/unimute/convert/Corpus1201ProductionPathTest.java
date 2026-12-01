@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.failure.CapabilityGap;
+import dev.unimute.failure.CapabilityGapCodes;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -131,7 +132,17 @@ class Corpus1201ProductionPathTest {
             return;
         }
         if (!mappingAvailable) {
-            // 表不在时 SRG 选择器只能逐条记缺口：条数本就会高于基线，这里只保证「能转换」。
+            // 表不在时 SRG 选择器只能逐条记缺口：条数本就会高于基线，所以这里不比对条数——
+            // 但「能转换」不足以证明台账还在：每一行缺口必须带已登记的码、带制品原文的声明名、
+            // 带描述符里的位置，否则报表按码聚合时那一行会落进「其它」，等于没记。
+            for (CapabilityGap gap : converted.gaps()) {
+                if (!CapabilityGapCodes.isCapabilityGap(gap.code())) {
+                    problems.add(name + "：缺口行的码没有登记，报表按码聚合时会被算成「其它」：" + gap);
+                }
+                if (gap.declaration().isBlank() || gap.location().isBlank()) {
+                    problems.add(name + "：缺口行缺声明名或位置，读者无法复核我们丢的是哪一条：" + gap);
+                }
+            }
             return;
         }
         if (actual > baseline) {

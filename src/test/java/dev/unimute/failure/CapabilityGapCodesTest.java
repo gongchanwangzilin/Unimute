@@ -33,11 +33,6 @@ class CapabilityGapCodesTest {
             "MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED",
             "MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED",
             "MIXIN_TARGET_MEMBER_AMBIGUOUS",
-            "MIXIN_TARGET_ID_CHANGED",
-            "OVERWRITE_ON_CHANGED_BODY",
-            "MIXIN_TARGET_UNPROVEN",
-            "TARGET_MEMBER_ABSENT_SINCE_UPGRADE",
-            "MIXIN_TARGET_AMBIGUOUS_SAME_NAME",
             "MIXIN_TARGET_NOT_ACCESSIBLE",
             "MIXIN_TARGET_WILDCARD_UNSUPPORTED",
             "MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED",
@@ -79,6 +74,8 @@ class CapabilityGapCodesTest {
             "DEPENDENCY_RANGE_UNPARSEABLE",
             "MIXIN_CONFIG_PARENT_UNSUPPORTED",
             "MIXIN_TARGET_COVERAGE_UNPROVEN",
+            "MIXIN_TARGET_SIGNATURE_NOT_PROVEN",
+            "MIXIN_TARGET_MEMBER_NOT_PROVEN",
             "MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN",
             "LAUNCH_PLUGIN_UNSUPPORTED",
             "HOST_INDEX_PROVENANCE_MISMATCH",
@@ -96,7 +93,14 @@ class CapabilityGapCodesTest {
             "MIXIN_TARGET_NAME_NOT_PROJECTED",
             "UNIQUE_CLASS_LEVEL_UNSUPPORTED",
             "NESTED_LIBRARY_SKIPPED",
-            "NESTED_LIBRARY_UNISOLATED");
+            "NESTED_LIBRARY_UNISOLATED",
+            "INTERFACE_INJECTION_REFERENCE_UNREACHED",
+            "INTERFACE_INJECTION_SUPER_UNSUPPORTED",
+            "BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED",
+            "CLIENT_GUI_CUSTOMIZE_UNDISPATCHED",
+            "CAPABILITY_DATA_NOT_PERSISTED",
+            "ARG_TRANSFORM_UNIMPLEMENTED",
+            "HANDLER_COERCION_UNSUPPORTED");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
@@ -163,6 +167,45 @@ class CapabilityGapCodesTest {
             "UI_BRAND_TITLE_FAILED",
             "UI_BRAND_TITLE_THREAD_UNPROVEN");
 
+    /**
+     * 垫片面缺口码族：模组引用了我们没铺到的 Forge 接口，或上游事件语义我们做不到的 ALLOW。
+     *
+     * <p>与 {@link #DIAGNOSTIC_SIDE_GAPS} 分开：那几条讲我们自己的诊断面（条款表、身份、品牌），
+     * 这两条讲垫片面铺得够不够——补救动作不同，一个是补表，一个是补语义。
+     */
+    private static final Set<String> INJECTION_SURFACE_GAPS = Set.of(
+            "INTERFACE_INJECTION_REFERENCE_UNREACHED",
+            "INTERFACE_INJECTION_SUPER_UNSUPPORTED",
+            "BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED",
+            "CLIENT_GUI_CUSTOMIZE_UNDISPATCHED");
+
+    /**
+     * 宿主级缺口码族：点不出受影响者、只能记 {@code mod=host} 的那几条。
+     *
+     * <p>与其它族分开的理由不是「另一个形状」，而是<b>归属级不同</b>：这一族默认
+     * {@link CapabilityGapCodes.Scope#HOST}，报表里单列一栏、不动任何制品的判决；
+     * 其余各族的码默认制品级。合成一栏会让「点得名的制品债」与「点不出的宿主债」进同一个计数，
+     * 而前者的补救是补该模组的承载、后者是补我们自己的容器。
+     */
+    private static final Set<String> HOST_LEVEL_GAPS = Set.of("CAPABILITY_DATA_NOT_PERSISTED");
+
+    /**
+     * 参数变换缺口码族：{@code @ModifyArg}/{@code @ModifyArgs} 这类「落点找到了、改写没有」。
+     *
+     * <p>单独成一家族而不是塞进 {@link #INJECT_LAYER_GAPS}：那一栏的码由 {@code inject/arg/ArgRefusalCode}
+     * 在**解析期**产出（我们认不出这条声明），这一个由注入引擎在**改造期**产出（认得出、写不出），
+     * 而且它先落台账、再由装配层转成缺口。两者的修法不同：一个补解析，一个补改写器。
+     */
+    private static final Set<String> ARG_TRANSFORM_GAPS = Set.of("ARG_TRANSFORM_UNIMPLEMENTED");
+
+    /**
+     * 处理器强转缺口码族：模组标了 {@code @Coerce}，但那个宽度要类层级表才判得了，我们没有那张表。
+     *
+     * <p>与「模组没标 {@code @Coerce} 却改了返回类型」分属两栏（那是模组缺陷）：合成一个数就等于把我们的债
+     * 记到模组头上。这也是它单独成族而不是塞进 {@link #ARG_TRANSFORM_GAPS} 的理由——那一栏讲的是参数位。
+     */
+    private static final Set<String> HANDLER_COERCION_GAPS = Set.of("HANDLER_COERCION_UNSUPPORTED");
+
     @Test
     void registeredSetMatchesDeclaredCodesExactly() {
         assertEquals(EXPECTED, CapabilityGapCodes.all(), "能力缺口码登记表与独立清单不一致：新增码必须同时登记");
@@ -207,6 +250,10 @@ class CapabilityGapCodesTest {
                             || LAUNCH_SIDE_GAPS.contains(code)
                             || INDEX_SIDE_GAPS.contains(code)
                             || DIAGNOSTIC_SIDE_GAPS.contains(code)
+                            || INJECTION_SURFACE_GAPS.contains(code)
+                            || HOST_LEVEL_GAPS.contains(code)
+                            || ARG_TRANSFORM_GAPS.contains(code)
+                            || HANDLER_COERCION_GAPS.contains(code)
                             || code.equals("SOURCE_LOADER_UNSUPPORTED")
                             || code.equals("ENTRYPOINT_ARGUMENT_UNSUPPORTED")
                             || code.equals("MIXIN_INJECTOR_UNSUPPORTED")
@@ -236,9 +283,6 @@ class CapabilityGapCodesTest {
                         "MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED",
                         "MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED",
                         "MIXIN_TARGET_MEMBER_AMBIGUOUS",
-                        "MIXIN_TARGET_ID_CHANGED",
-                        "MIXIN_TARGET_UNPROVEN",
-                        "MIXIN_TARGET_AMBIGUOUS_SAME_NAME",
                         "MIXIN_TARGET_NOT_ACCESSIBLE",
                         "MIXIN_TARGET_WILDCARD_UNSUPPORTED",
                         "MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED",
@@ -268,5 +312,31 @@ class CapabilityGapCodesTest {
         assertFalse(CapabilityGapCodes.isCapabilityGap(FailureClassifier.CODE_ATTRIBUTION_UNPROVEN));
         assertFalse(CapabilityGapCodes.isCapabilityGap("MIXIN_SLOT_EXCLUSIVE_CONFLICT"));
         assertFalse(CapabilityGapCodes.isCapabilityGap(null));
+    }
+
+    /**
+     * 归属级（{@code scope}）的两个方向：宿主级那一族默认 {@code HOST}，其余默认 {@code ARTIFACT}。
+     *
+     * <p>两个方向都要断，是因为这条判据只有一种答案时它是常量：只断「宿主级那条是 HOST」，
+     * 把默认值改成 HOST 也照样过；只断「别的码是 ARTIFACT」，把 {@link CapabilityGapCodes.Scope}
+     * 表整个删掉也照样过。两向同断才说明这张表真的在区分。
+     */
+    @Test
+    void scopeIsHostOnlyForTheHostLevelFamily() {
+        for (String code : HOST_LEVEL_GAPS) {
+            assertEquals(
+                    CapabilityGapCodes.Scope.HOST,
+                    CapabilityGapCodes.scopeOf(code),
+                    "宿主级缺口码的默认归属级必须是 HOST：" + code);
+        }
+        for (String code : CapabilityGapCodes.all()) {
+            if (HOST_LEVEL_GAPS.contains(code)) {
+                continue;
+            }
+            assertEquals(
+                    CapabilityGapCodes.Scope.ARTIFACT,
+                    CapabilityGapCodes.scopeOf(code),
+                    "点得名的缺口默认是制品级，别让它偷偷变成宿主级：" + code);
+        }
     }
 }

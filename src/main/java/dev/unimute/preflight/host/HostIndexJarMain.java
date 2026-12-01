@@ -90,6 +90,18 @@ public final class HostIndexJarMain {
                 ? null
                 : HostNameMappings.fromTinyV2("intermediary", srgToIntermediaryTable);
         Path output = Path.of(args[3]);
+        // 启动自证：把这次产出绑到它的输入上。少了这一行，两份用不同客户端 jar / 不同映射表跑出来的日志
+        // 长得一模一样，「我验的是哪一份」就说不清——索引这种产物只有内容，没有版本。
+        PrintStream attest = new PrintStream(System.out, true, StandardCharsets.UTF_8);
+        attest.println("host-index: source.jar=" + Path.of(args[0]).getFileName()
+                + " source.jar.sha256=" + HostIndexJarBuilder.sha256(Path.of(args[0]))
+                + " mapping=" + args[1]
+                + " mapping.file=" + Path.of(args[2]).getFileName()
+                + " mapping.sha256=" + HostIndexJarBuilder.sha256(Path.of(args[2]))
+                + " extras=" + extras.size()
+                + " alias.table=" + (aliasTable == null ? "none" : "present")
+                + " srg.table=" + (srgTable == null ? "none" : "present")
+                + " yarn.alias=" + (yarnAlias == null ? "none" : "present"));
         HostIndexJarBuilder.Projection projection = java.nio.file.Files.isDirectory(output)
                 ? HostIndexJarBuilder.projectAddressed(
                         Path.of(args[0]), output, naming, extras, officialNames, mojmapToIntermediary,

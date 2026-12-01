@@ -326,7 +326,7 @@ public final class MixinMerge {
             // 一个仍写着混响类的形参，校验器判 Argument 1: expected Lmixin; but found Lhost;。
             handlers.put(mixin.name().replace('/', '.') + "#" + key, new HandlerMethod(
                     hostInternal, methodNames.get(key), remap.descriptor(member.descriptor()),
-                    member.access(), false, member.coerced()));
+                    member.access(), false, member.coerced(), member.returnCoerced()));
         }
         return new Applied(writer.toByteArray(), handlers);
     }
@@ -745,7 +745,8 @@ public final class MixinMerge {
                 @Override
                 public void visitEnd() {
                     members.put(key, Member.method(access, methodName, descriptor, signature,
-                            annotations.contains(SHADOW), annotations.contains(UNIQUE), coerced));
+                            annotations.contains(SHADOW), annotations.contains(UNIQUE), coerced,
+                            annotations.contains(COERCE)));
                 }
             };
         }
@@ -776,18 +777,19 @@ public final class MixinMerge {
 
     /** 一条成员声明。{@code coerced} 是标了 {@code @Coerce} 的形参下标，只有方法用得上。 */
     private record Member(Kind kind, int access, String name, String descriptor, String signature,
-            boolean shadow, boolean unique, Set<Integer> coerced) {
+            boolean shadow, boolean unique, Set<Integer> coerced, boolean returnCoerced) {
 
         private enum Kind { METHOD, FIELD }
 
         private static Member method(int access, String name, String descriptor, String signature,
-                boolean shadow, boolean unique, Set<Integer> coerced) {
-            return new Member(Kind.METHOD, access, name, descriptor, signature, shadow, unique, coerced);
+                boolean shadow, boolean unique, Set<Integer> coerced, boolean returnCoerced) {
+            return new Member(Kind.METHOD, access, name, descriptor, signature, shadow, unique, coerced,
+                    returnCoerced);
         }
 
         private static Member field(int access, String name, String descriptor, String signature,
                 boolean shadow, boolean unique) {
-            return new Member(Kind.FIELD, access, name, descriptor, signature, shadow, unique, Set.of());
+            return new Member(Kind.FIELD, access, name, descriptor, signature, shadow, unique, Set.of(), false);
         }
     }
 

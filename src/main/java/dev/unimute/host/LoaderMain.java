@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.failure.Attribution;
@@ -378,6 +379,35 @@ public final class LoaderMain {
         // 名字表自证：alias 表装没装、回答了多少个名字。它与上面那行 provenance 回答的是同一个问题——
         // 「我们凭什么说某个名字不存在」。没装时打 none 而不是 0：0 是「表在但空」。
         out.println("host-index alias " + index.aliasAudit().orElse("none"));
+        // 本批制品的类表：iris 注 sodium、indium 注 sodium 这类目标永远不在宿主 jar 里，
+        // 不并进来就一律答成「不知道」——那是把我们的视野缺口记到模组头上。并进来之后 coverage 才敢说 COMPLETE：
+        // 它同时要求「客户端 jar + 全部库在索引里」与「制品表在手上」，少一样都退回 INCOMPLETE。
+        if (!modJars.isEmpty()) {
+            dev.unimute.preflight.host.HostClassIndex.ArtifactIndex artifacts = artifactIndex(modJars);
+            // 一件读不动的制品是**那一件**的事（MOD_ARCHIVE_UNREADABLE 那族），不许把整次启动打死；
+            // 但它必须响亮：没有这一行，「这件没进表」与「这件没这个类」在报表上分不出来。
+            // 一行一件，带制品名与码——跳过必须能对回具体是哪一个 jar，不然「少了一份类表」无从查起。
+            for (dev.unimute.preflight.host.HostClassIndex.FailedSource unreadable : artifacts.failed()) {
+                out.println("host-index artifact-unreadable " + unreadable.source().path().getFileName()
+                        + " code=" + unreadable.refusal().code()
+                        + " reason=" + unreadable.refusal().detail()
+                        + "；本份整份不进索引，它会在制品读取那一步按该码显式拒绝");
+            }
+            if (artifacts.complete()) {
+                index = index.withArtifactClasses(artifacts.index());
+                out.println("host-index " + index.attributionEvidence("net.minecraft.client.main.Main")
+                        + " indexed=" + index.size());
+            } else if (artifacts.failed().size() == modJars.size()) {
+                // 一个制品类表都没有时不许冒充「并进来了」：这行要说清退回到了哪一档，
+                // 否则读者会把「索引里没有制品类」读成「这批制品的类都在宿主里」。
+                out.println("host-index artifact-classes=none reason=本批制品一个都打不开，索引不含制品类表；"
+                        + "依赖制品自有类的目标一律答 UNKNOWN（我方未证），不归模组");
+            } else {
+                // 半张制品表不许拿去声称 COMPLETE：少看一件就等于少看一批，而 COMPLETE 是「归因给模组」的举证门槛。
+                out.println("host-index coverage=INCOMPLETE reasons:artifact-unreadable="
+                        + artifacts.failed().size() + " skipped-artifact-table=yes（未读的制品一个类都没进表）");
+            }
+        }
         LoaderPipeline pipeline = new LoaderPipeline();
         // 转换器的目标类名归位表来自同一次宿主投影：Jade 这类制品的 refmap 只有成员键、没有类级映射，
         // renameClass 无从下手，只能由装配层把这张表递进去（{@code TargetProjection.shared()} 在没有属性时恒空）。
@@ -1014,7 +1044,7 @@ public final class LoaderMain {
                 if (!unreached.isEmpty()) {
                     out.println("interface-injection gap artifact=" + artifact.getKey()
                             + " interfaces=" + String.join(",", unreached)
-                            + " code=INTERFACE_INJECTION_REFERENCE_UNREACHED");
+                            + " code=" + CapabilityGapCodes.Code.INTERFACE_INJECTION_REFERENCE_UNREACHED.code());
                 }
             }
             // 自证：宿主加载器里到底能不能取到 ASM。过去这一条只能靠「没报错」推断，
@@ -1259,11 +1289,11 @@ public final class LoaderMain {
         }
         dev.unimute.preflight.host.HostNameMappings mojmapSide =
                 dev.unimute.preflight.host.HostNameMappings.fromProguardText("mojmap", mojmap);
-        dev.unimute.preflight.host.HostClassIndex index =
-                dev.unimute.preflight.host.HostClassIndex.ofSources(sources).inNamespace(mojmapSide);
-        out.println("host-index mojmap classes=" + index.classCount() + " sources=" + sources.size());
-        reportIndexProvenance(kept, index.classCount(), out::println);
-        return JarInjectionTargetRegistry.withIndex(index, projection);
+        JarInjectionTargetRegistry registry =
+                JarInjectionTargetRegistry.fromClientSources(sources, mojmapSide, projection);
+        out.println("host-index mojmap classes=" + registry.size() + " sources=" + sources.size());
+        reportIndexProvenance(kept, registry.size(), out::println);
+        return registry;
     }
 
     /**
@@ -1330,10 +1360,34 @@ public final class LoaderMain {
         }
         dev.unimute.preflight.host.HostNameMappings naming =
                 dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings);
-        dev.unimute.preflight.host.HostClassIndex index =
-                dev.unimute.preflight.host.HostClassIndex.ofSources(sources).inNamespace(naming);
-        reportIndexProvenance(kept, index.classCount(), log);
-        return new JarInjectionTargetRegistry(index);
+        // 索引与「这份索引完不完整」必须由同一个出口给出：两者分两处写时，coverage 那一半迟早没人填，
+        // 而它一旦没人填，「这个类本版本确实没有」就只能永远记成我们的债。
+        JarInjectionTargetRegistry registry =
+                JarInjectionTargetRegistry.fromClientSources(sources, naming, null);
+        reportIndexProvenance(kept, registry.size(), log);
+        return registry;
+    }
+
+    /**
+     * 本批制品的类表（先到者胜，被丢的那份记在索引的 shadowed 里）。
+     *
+     * <p><b>读不开的 jar 整份丢弃、一个条目都不进表</b>：{@code HostClassIndex.ofArtifacts} 逐源独立读，
+     * 读到一半挂掉的源一个条目都不留——一件坏制品不许把整次启动带成 {@code exit 3}（那是把制品级问题记成
+     * 加载器崩溃），也不许留下幽灵索引：某类的父类链来自一份我们其实拒绝了的制品时，症状是「注入打到了
+     * 不该打的地方」，而且会以别人的名义出现。
+     *
+     * <p>失败源由调用方逐条打印并据此**不声称** coverage=COMPLETE；一个都读不开时退回「索引不含制品类表」那一档，
+     * 不拿空索引冒充。它不代替制品级拒绝：读不开的制品会在制品读取那一步按
+     * {@link dev.unimute.failure.Refusals#MOD_ARCHIVE_UNREADABLE} 被显式拒绝。
+     */
+    private static dev.unimute.preflight.host.HostClassIndex.ArtifactIndex artifactIndex(List<Path> modJars)
+            throws IOException {
+        List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
+        for (Path jar : modJars) {
+            sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.artifact(
+                    jar.getFileName().toString(), jar));
+        }
+        return dev.unimute.preflight.host.HostClassIndex.ofArtifacts(sources);
     }
 
     /**

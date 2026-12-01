@@ -22,7 +22,21 @@ public record LaunchTarget(String osName, String arch, String pathSeparator) {
         } else {
             os = "linux";
         }
-        return new LaunchTarget(os, System.getProperty("os.arch", ""), File.pathSeparator);
+        return new LaunchTarget(os, normalizeArch(System.getProperty("os.arch", "")), File.pathSeparator);
+    }
+
+    /**
+     * json 规则的 {@code os.arch} 词表是 {@code x86} / {@code x86_64} / {@code arm64}，JVM 报的却是
+     * {@code amd64} / {@code aarch64}：不归一就永远等不上，带 arch 的规则一条也不会命中——
+     * 那意味着 Linux ARM 与 Apple Silicon 拿到的是 x86 的库，而日志里看不出任何异常。
+     */
+    private static String normalizeArch(String raw) {
+        String lower = raw.toLowerCase(Locale.ROOT);
+        return switch (lower) {
+            case "amd64", "x86_64", "x64", "x86-64" -> "x86_64";
+            case "aarch64", "arm64", "arm-v8", "armv8" -> "arm64";
+            default -> lower;
+        };
     }
 
     /** 运行时可执行文件名：Windows 是 {@code java.exe}，其余是 {@code java}。 */

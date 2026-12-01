@@ -78,6 +78,18 @@ entry_jar_stage_resources "$STAGE" "$REPO" || exit $?
 
 [ -n "${ASM_CORE:-}" ] || { echo "解析不到 asm 核心（org.ow2.asm:asm），入口 jar 的 asm 版本会写成 unknown" >&2; ASM_CORE=unknown; }
 
+# 打包集合的身份：**坐标集合的指纹**，而不是一句「来自构建解析」的空话——后者只有一个取值，
+# 读起来像出处却不携带信息。同一个 sha 的两次构建若坐标集合不同，这个指纹就不同。
+LIBS_COUNT=$(cut -f1 "$LIBS_FILE" | sort -u | wc -l | tr -d ' ')
+HASHER=
+for candidate in sha256sum shasum; do
+    if command -v "$candidate" >/dev/null 2>&1; then HASHER=$candidate; break; fi
+done
+[ -n "${HASHER:-}" ] || { echo "找不到 sha256sum 也找不到 shasum：坐标集合指纹算不出来，而戳里那一行不能空着" >&2; exit 1; }
+if [ "$HASHER" = "shasum" ]; then HASHER_ARGS="-a 256"; else HASHER_ARGS=""; fi
+LIBS_ID=$(cut -f1 "$LIBS_FILE" | sort -u | "$HASHER" $HASHER_ARGS | cut -c1-12)
+[ -n "${LIBS_ID:-}" ] || { echo "$HASHER 没有输出指纹：戳里那一行不能空着" >&2; exit 1; }
+
 {
     printf 'asm.core=%s\n' "$ASM_CORE"
     while IFS=$'\t' read -r coordinate jar; do
@@ -120,6 +132,9 @@ BUILD_TREE=$(git_field symbolic-ref --short -q HEAD || true)
     printf 'sha=%s\n' "$BUILD_SHA"
     printf 'time=%s\n' "$BUILD_TIME"
     printf 'tree=%s\n' "$BUILD_TREE"
+    # 打包集合的身份跟着戳一起走：同一个 sha 的两次构建，坐标集合不同就说明内容不同，
+    # 这一行让「发行件里的库和清单对不上」有东西可查，而不是一句「来自构建解析」的空话。
+    printf 'libs=%s id=%s\n' "$LIBS_COUNT" "$LIBS_ID"
 } > "$STAGE/unimute-build.properties"
 echo "入口 jar 构建戳：build=$BUILD_SHA time=$BUILD_TIME tree=$BUILD_TREE"
 if [ "$BUILD_SHA" = "unknown" ]; then
@@ -133,10 +148,45 @@ OUT_UNIX="$OUT"
 # 调用方偶尔会给一个 Windows 路径（`C:\…`）：sha256sum 认不出它，回读 sha 就空，
 # 于是产物明明打好了却按「落盘与打包字节不一致」退出 4。这里统一折成 Git Bash 路径。
 case "$OUT" in
-    [A-Za-z]:*) OUT_UNIX=$(cygpath -u "$OUT") ;;
+    [A-Za-z]:*) OUT_UNIX=$(cygpath -u "$OUT" 2>/dev/null || printf '%s' "$OUT") ;;
 esac
 # 打包交给 entry-jar-pack.py：它会让落盘失败抛出去，并打印落盘产物的 sha256。
-PACK_LOG=$(python "$(cygpath -w "$HERE/entry-jar-pack.py")" --stage "$(cygpath -w "$STAGE")" --out "$(cygpath -w "$OUT")" 2>&1) || {
+# Windows 上 python 是原生进程，读不了 Git Bash 的 /c/… 路径；POSIX 上根本没有 cygpath，路径本来就是对的。
+# 之前这里无条件调 cygpath，Linux runner 上把它折成空串，于是 python 收到一个空脚本名——
+# 首次在 runner 上打包就死在这一行（ENTRY_JAR_PACK 之前的一切都已经通过了）。
+to_native() {
+    if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi
+}
+# 空串才是真正的危险：少一个工具只挡住这一条路，而**静默变成空**的路径会被 python 解释成别的东西，
+# 报出来的错与真因隔着两行（今天那一发就是 `can't find '__main__' module in <cwd>`）。
+# 所以转换结果逐个核对，空就停在这里并点名是哪一个。
+require_path() {
+    [ -n "$2" ] || {
+        echo "路径转换后是空串（$1）：空路径交给打包器只会得到一个误导性的报错，停在这里。" >&2
+        exit 1
+    }
+}
+pick_python() {
+    local candidate
+    for candidate in python3 python; do
+        # 只 `command -v` 不够：Windows 上 python3 常是 Microsoft Store 的 App Execution Alias 桩，
+        # 名字在、跑起来什么都不做。探一次 `-c pass` 才算数。
+        if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'pass' >/dev/null 2>&1; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+PYTHON=${PYTHON:-$(pick_python || true)}
+[ -n "${PYTHON:-}" ] || { echo "找不到能跑的 python（python3 与 python 都各探了一次 -c pass）" >&2; exit 1; }
+PACK_SCRIPT=$(to_native "$HERE/entry-jar-pack.py")
+require_path script "$PACK_SCRIPT"
+PACK_STAGE=$(to_native "$STAGE")
+require_path stage "$PACK_STAGE"
+PACK_OUT=$(to_native "$OUT")
+require_path out "$PACK_OUT"
+PACK_LOG=$("$PYTHON" "$PACK_SCRIPT" --stage "$PACK_STAGE" --out "$PACK_OUT" 2>&1) || {
     printf '%s\n' "$PACK_LOG" >&2
     echo "入口 jar 打包失败：$OUT_UNIX 没有更新（盘上可能还是上一次的旧产物）" >&2
     exit 3

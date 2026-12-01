@@ -36,14 +36,32 @@ GEN="$SANDBOX/worldgen"
 [ -x "$JAVA" ] || { echo "WORLDGEN_ERROR: 没有 java: $JAVA" >&2; exit 2; }
 [ -d "$WORKTREE/build/classes/java/main" ] || { echo "WORLDGEN_ERROR: 先构建: bash ~/.capy/work/unimute-build.sh $WORKTREE" >&2; exit 2; }
 
-TOOL_JARS=""
-for jar in "$SANDBOX"/tools/*.jar; do
-    [ -f "$jar" ] && TOOL_JARS="$TOOL_JARS$(cygpath -w "$jar");"
-done
-TOOLCP="$(cygpath -w "$WORKTREE")\\build\\classes\\java\\main;$TOOL_JARS"
+# classpath 的分隔符与路径形态跟着**主机**走（同 scripts/sandbox-run.sh 的同一段）：
+# Windows 用 ';' 且 java.exe 只认 cygpath -w 的形态；Linux/macOS 用 ':'，cygpath 是恒等垫片。
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) CLASSPATH_SEP=';' ;;
+    *) CLASSPATH_SEP=':' ;;
+esac
 
-CP=$("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain classpath \
-    --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$SANDBOX/run")") || {
+classpath() {
+    local joined="" entry
+    for entry in "$@"; do
+        joined="$joined${joined:+$CLASSPATH_SEP}$(cygpath -w "$entry")"
+    done
+    printf '%s' "$joined"
+}
+
+TOOL_JAR_LIST=()
+for jar in "$SANDBOX"/tools/*.jar; do
+    [ -f "$jar" ] && TOOL_JAR_LIST+=("$jar")
+done
+# 没有 tool jar 时不能"照跑"：BootMain 读版本 json 要 jackson，缺了它报的是
+# 「classpath 取不到」，而真因是沙箱没装工具 jar——两种结论的处置完全不同。
+[ "${#TOOL_JAR_LIST[@]}" -gt 0 ] || { echo "WORLDGEN_ERROR: 沙箱 tools/ 下缺 tool jar（jackson/asm）：$SANDBOX/tools" >&2; exit 2; }
+
+TOOLCP="$(classpath "$WORKTREE/build/classes/java/main" ${TOOL_JAR_LIST[@]+"${TOOL_JAR_LIST[@]}"})"
+
+CP=$("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain classpath --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$SANDBOX/run")") || {
         echo "WORLDGEN_ERROR: 取 classpath 失败" >&2; exit 3; }
 
 rm -rf "$GEN"

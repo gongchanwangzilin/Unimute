@@ -11,6 +11,7 @@ import dev.unimute.boot.BootRefusal;
 import dev.unimute.boot.UnimuteEntry;
 import dev.unimute.schema.JsonSchemaLite;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -187,7 +188,8 @@ public final class Pcl2VersionJson {
         requireSafeId(id);
         Files.createDirectories(versionDirectory);
         Path file = versionDirectory.resolve(id + ".json");
-        Files.writeString(file, MAPPER.writer(PRINTER).writeValueAsString(json) + "\n");
+        Files.writeString(file, MAPPER.writer(PRINTER).writeValueAsString(json) + "\n",
+                StandardCharsets.UTF_8);
         return file;
     }
 

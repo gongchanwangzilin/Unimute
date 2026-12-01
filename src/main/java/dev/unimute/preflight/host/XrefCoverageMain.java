@@ -20,7 +20,6 @@ import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.FieldVisitor;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.Type;
 
 /**
  * 跨命名空间引用（xref）覆盖率：一件制品里有多少条「按另一套命名空间引用原版类/成员」的引用，
@@ -37,6 +36,10 @@ import org.objectweb.asm.Type;
  *   <li>{@code xref.member.*}：成员引用（SRG 形状的 {@code m_…}/{@code f_…}，按 owner+name+描述符查表）；</li>
  *   <li>每一类都分三档：可翻 / 表里没有（{@code unmapped}）/ 翻了但宿主索引里没有（{@code absent}）。
  *       三档互斥且相加等于总数——不许把「没翻」折进「翻了」里。</li>
+ *   <li>读不出来的那一格（不是 class 文件、ASM 拒收、畸形描述符）不进上面任何一档，单列
+ *       {@code UNREAD <artifact>!/<entry> reason=…}，并让整次测量以 {@code exit 1} 收尾。
+ *       「没读到」与「读到了、表里没有」是两种事实：把它们并成一个数，分母会变小、结论会变好看，
+ *       而缺口是我们的视野缺口，不是制品的。</li>
  * </ul>
  *
  * <h2>为什么它自己解析两张表</h2>
@@ -87,7 +90,9 @@ public final class XrefCoverageMain {
                     + " member.refs=" + per.memberRefs
                     + " member.translated=" + per.memberTranslated
                     + " member.unmapped=" + per.memberUnmapped.size()
-                    + " member.absent=" + per.memberAbsent.size());
+                    + " member.absent=" + per.memberAbsent.size()
+                    + " class.no-super=" + per.classWithoutSuper
+                    + " unread=" + per.unread.size());
             for (String name : per.sample(per.classUnmapped)) {
                 out.println("  CLASS-UNMAPPED " + name);
             }
@@ -99,6 +104,9 @@ public final class XrefCoverageMain {
             }
             for (String name : per.sample(per.memberAbsent)) {
                 out.println("  MEMBER-ABSENT " + name);
+            }
+            for (String unread : sortedList(per.unread)) {
+                out.println("  UNREAD " + unread);
             }
         }
         out.println("total class.refs=" + total.classRefs
@@ -115,6 +123,17 @@ public final class XrefCoverageMain {
         if (!total.classAbsent.isEmpty()) {
             out.println("total.class.absent.names=" + String.join(",", sorted(total.classAbsent)));
         }
+        out.println("total unread=" + total.unread.size());
+        for (String unread : sortedList(total.unread)) {
+            out.println("  UNREAD " + unread);
+        }
+        if (total.unread.isEmpty()) {
+            out.println("VERDICT COMPLETE unread=0");
+        } else {
+            out.println("VERDICT INCOMPLETE unread=" + total.unread.size()
+                    + "——上面每一格都没读到，三档的数字不含它们，这份覆盖率不能当结论用");
+            System.exit(1);
+        }
     }
 
     private static List<String> sorted(Set<String> names) {
@@ -123,16 +142,27 @@ public final class XrefCoverageMain {
         return copy;
     }
 
-    /** 一件制品的计数。三档互斥：每条引用只进一个集合。 */
+    private static List<String> sortedList(List<String> names) {
+        List<String> copy = new ArrayList<>(names);
+        copy.sort(null);
+        return copy;
+    }
+
+    /** 一件制品的计数。三档互斥：每条引用只进一个集合；{@code unread} 与三档并列，不参与它们的和。 */
     private static final class Counts {
         int classRefs;
         int classTranslated;
         final Set<String> classUnmapped = new LinkedHashSet<>();
         final Set<String> classAbsent = new LinkedHashSet<>();
+        /** 类头没有父类的那些（JVM 里只有 {@code java/lang/Object} 是这个形态），单列以便与「漏读 super」分辨。 */
+        int classWithoutSuper;
+
         int memberRefs;
         int memberTranslated;
         final Set<String> memberUnmapped = new LinkedHashSet<>();
         final Set<String> memberAbsent = new LinkedHashSet<>();
+        /** 读不出来的格子，形态 {@code <artifact>!/<entry> reason=…}。非空即整次测量不完整。 */
+        final List<String> unread = new ArrayList<>();
 
         List<String> sample(Set<String> names) {
             List<String> head = new ArrayList<>();
@@ -153,6 +183,9 @@ public final class XrefCoverageMain {
             sum.classUnmapped.addAll(other.classUnmapped);
             sum.classAbsent.addAll(classAbsent);
             sum.classAbsent.addAll(other.classAbsent);
+            sum.classWithoutSuper = classWithoutSuper + other.classWithoutSuper;
+            sum.unread.addAll(unread);
+            sum.unread.addAll(other.unread);
             sum.memberRefs = memberRefs + other.memberRefs;
             sum.memberTranslated = memberTranslated + other.memberTranslated;
             sum.memberUnmapped.addAll(memberUnmapped);
@@ -179,7 +212,8 @@ public final class XrefCoverageMain {
                 try (InputStream input = zip.getInputStream(entry)) {
                     bytes = input.readAllBytes();
                 }
-                visit(bytes, mojmapToIntermediary, srgToMojmap, hostClasses, counts);
+                visit(bytes, artifact.getFileName() + "!/" + entry.getName(),
+                        mojmapToIntermediary, srgToMojmap, hostClasses, counts);
             }
         }
         return counts;
@@ -187,16 +221,20 @@ public final class XrefCoverageMain {
 
     private static void visit(
             byte[] bytes,
+            String subject,
             Map<String, String> mojmapToIntermediary,
             MemberTable srgToMojmap,
             Set<String> hostClasses,
             Counts counts) {
+        if (!hasClassMagic(bytes)) {
+            refuse(counts, subject, "not-a-class-file");
+            return;
+        }
         ClassReader reader;
         try {
             reader = new ClassReader(bytes);
-        } catch (RuntimeException malformed) {
-            // 畸形类字节不是本次测量的问题，但那一条要自己说出来：静默少算会让分母变小、结论变好看。
-            counts.classUnmapped.add("<malformed>:" + malformed.getClass().getSimpleName());
+        } catch (IllegalArgumentException malformed) {
+            refuse(counts, subject, "class-parse:" + malformed.getClass().getSimpleName());
             return;
         }
         reader.accept(new ClassVisitor(Opcodes.ASM9) {
@@ -258,51 +296,98 @@ public final class XrefCoverageMain {
     /** 类引用：只数「另一套命名空间的原版类」——intermediary 名与模组自己的类不进分母。 */
     private static void classRef(
             Counts counts, String internalName, Map<String, String> mojmapToIntermediary, Set<String> hostClasses) {
-        if (internalName == null || internalName.startsWith("[")) {
-            if (internalName != null && internalName.startsWith("[")) {
-                descriptorRefs(counts, internalName, mojmapToIntermediary, hostClasses);
+        if (internalName == null) {
+            // JVM 只在 java/lang/Object 自己的类头上省掉父类。单列一格，才分得清「本来没有」与「我们漏读」。
+            counts.classWithoutSuper++;
+            return;
+        }
+        if (internalName.startsWith("[")) {
+            descriptorRefs(counts, internalName, mojmapToIntermediary, hostClasses);
+            return;
+        }
+        if (internalName.startsWith(VANILLA_PACKAGE) && !internalName.contains(OBFUSCATED_CLASS)) {
+            countVanillaClassRef(counts, internalName, mojmapToIntermediary, hostClasses);
+        }
+    }
+
+    /** 一条原版类引用的三种结局：翻到了且在索引里 / 翻到了但索引里没有 / 表里没有这一行。 */
+    private static void countVanillaClassRef(
+            Counts counts, String internalName, Map<String, String> mojmapToIntermediary, Set<String> hostClasses) {
+        counts.classRefs++;
+        String target = mojmapToIntermediary.get(internalName);
+        if (target != null) {
+            counts.classTranslated++;
+            if (!hostClasses.contains(target)) {
+                counts.classAbsent.add(target);
             }
             return;
         }
-        if (!internalName.startsWith(VANILLA_PACKAGE) || internalName.contains(OBFUSCATED_CLASS)) {
-            return;
-        }
-        counts.classRefs++;
-        String target = mojmapToIntermediary.get(internalName);
-        if (target == null) {
-            counts.classUnmapped.add(internalName);
-            return;
-        }
-        counts.classTranslated++;
-        if (!hostClasses.contains(target)) {
-            counts.classAbsent.add(target);
-        }
+        counts.classUnmapped.add(internalName);
     }
 
     private static void descriptorRefs(
             Counts counts, String descriptor, Map<String, String> mojmapToIntermediary, Set<String> hostClasses) {
-        if (descriptor == null || descriptor.isEmpty()) {
-            return;
-        }
-        try {
-            Type type = Type.getType(descriptor);
-            for (Type argument : type.getArgumentTypes()) {
-                classRef(counts, argument.getInternalName(), mojmapToIntermediary, hostClasses);
+        if (descriptor != null && !descriptor.isEmpty()) {
+            for (String objectName : objectNamesOf(counts, descriptor)) {
+                classRef(counts, objectName, mojmapToIntermediary, hostClasses);
             }
-            if (type.getSort() == Type.OBJECT) {
-                classRef(counts, type.getInternalName(), mojmapToIntermediary, hostClasses);
-            } else if (type.getSort() == Type.ARRAY) {
-                Type element = type;
-                while (element.getSort() == Type.ARRAY) {
-                    element = element.getElementType();
-                }
-                if (element.getSort() == Type.OBJECT) {
-                    classRef(counts, element.getInternalName(), mojmapToIntermediary, hostClasses);
-                }
-            }
-        } catch (RuntimeException malformed) {
-            counts.classUnmapped.add("<descriptor>:" + descriptor);
         }
+    }
+
+    /**
+     * 描述符里的对象类型名（字段描述符与 {@code (…)返回} 方法描述符共用一份扫描）。
+     *
+     * <p>手写扫描而不用 {@code Type.getType}：后者对畸形描述符抛 {@link IllegalArgumentException}，
+     * 而这个工具对「读不出来」只有一条出口——unread 桶。用 catch 兜住再往下走，等于把
+     * 「这一格没读到」悄悄换成「这一格读到了、没问题」，正是这一栏要拦的形态。
+     */
+    private static List<String> objectNamesOf(Counts counts, String descriptor) {
+        List<String> names = new ArrayList<>();
+        int index = descriptor.startsWith("(") ? 1 : 0;
+        while (index < descriptor.length()) {
+            char cell = descriptor.charAt(index);
+            if (cell == 'L') {
+                int end = descriptor.indexOf(';', index);
+                if (end < 0) {
+                    refuse(counts, "<descriptor>", "unterminated-object:" + descriptor);
+                    return names;
+                }
+                names.add(descriptor.substring(index + 1, end));
+                index = end + 1;
+            } else if (cell == '[' || cell == ')') {
+                index++;
+            } else if (isPrimitiveOrVoid(cell)) {
+                index++;
+            } else {
+                refuse(counts, "<descriptor>", "unexpected-char:" + cell + ":" + descriptor);
+                return names;
+            }
+        }
+        return names;
+    }
+
+    private static boolean isPrimitiveOrVoid(char cell) {
+        return cell == 'B' || cell == 'C' || cell == 'D' || cell == 'F' || cell == 'I'
+                || cell == 'J' || cell == 'S' || cell == 'Z' || cell == 'V';
+    }
+
+    /** class 文件头四字节 {@code 0xCAFEBABE}；不是它就根本不该交给 ClassReader。 */
+    private static boolean hasClassMagic(byte[] bytes) {
+        return bytes.length >= 4
+                && bytes[0] == (byte) 0xCA
+                && bytes[1] == (byte) 0xFE
+                && bytes[2] == (byte) 0xBA
+                && bytes[3] == (byte) 0xBE;
+    }
+
+    /**
+     * 「这一格读不出来」的唯一出口：进 unread 桶，{@code main} 结束时印出来并以非零退出码收尾。
+     *
+     * <p>它不许把读不出来的东西写进 {@code unmapped}/{@code translated}——那两个桶说的是
+     * 「读到了、判成什么」，混进去会让分母变小、结论变好看，而缺口是我们自己的视野问题。
+     */
+    private static void refuse(Counts counts, String subject, String reason) {
+        counts.unread.add(subject + " reason=" + reason);
     }
 
     /**
@@ -318,18 +403,16 @@ public final class XrefCoverageMain {
             Map<String, String> mojmapToIntermediary,
             MemberTable srgToMojmap,
             Set<String> hostClasses) {
-        if (owner == null || !owner.startsWith(VANILLA_PACKAGE) || owner.contains(OBFUSCATED_CLASS)) {
-            return;
-        }
+        boolean countedOwner = owner != null && owner.startsWith(VANILLA_PACKAGE) && !owner.contains(OBFUSCATED_CLASS);
         boolean srgShaped = method ? name.startsWith(SRG_METHOD_PREFIX) : name.startsWith(SRG_FIELD_PREFIX);
-        if (!srgShaped) {
+        if (!countedOwner || !srgShaped) {
             return;
         }
         counts.memberRefs++;
         String key = owner + "#" + name + (method ? descriptor : ":" + descriptor);
         String mojmapOwner = srgToMojmap.ownerOf(owner, name, descriptor, method);
         if (mojmapOwner == null) {
-            counts.memberUnmapped.add(key);
+            counts.memberUnmapped.add(key + " reason=no-srg-row");
             return;
         }
         String intermediaryOwner = mojmapToIntermediary.get(mojmapOwner);
@@ -404,12 +487,9 @@ public final class XrefCoverageMain {
 
         String ownerOf(String srgOwner, String srgName, String descriptor, boolean method) {
             String mojmapOwner = mojmapOwnerOfSrgOwner.get(srgOwner);
-            if (mojmapOwner == null) {
-                return null;
-            }
-            return mojmapMemberOfSrgKey.containsKey(memberKey(mojmapOwner, srgName, descriptor, method))
-                    ? mojmapOwner
-                    : null;
+            boolean rowKnown = mojmapOwner != null
+                    && mojmapMemberOfSrgKey.containsKey(memberKey(mojmapOwner, srgName, descriptor, method));
+            return rowKnown ? mojmapOwner : null;
         }
     }
 

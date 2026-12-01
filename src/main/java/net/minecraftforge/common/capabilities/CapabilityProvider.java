@@ -44,8 +44,18 @@ import net.minecraftforge.event.AttachCapabilitiesEvent;
  *       在那之前沙箱一律新世界，不做兼容层。</li>
  * </ol>
  *
- * <p>没 {@code gather} 过就查能力一律给空（上游在没有 dispatcher 时也这样）：
+ * <h2>为什么是「首次使用时收集」，不是「构造器里收集」——后来者不要照搬上游</h2>
+ *
+ * <p>上游把 {@code gatherCapabilities()} 写在补丁后的构造器里，那是**补丁环境**下成立的写法。
+ * 我们换的是超类，一样的写法会把**每一次 {@code new ItemStack}** 变成一次
+ * {@code AttachCapabilitiesEvent} 的总线派发——世界加载期每秒上万次，而且挂载监听者里再 new 一个
+ * 就是无限递归。所以这一版是：{@link #getCapability} / 序列化 / 失效这些入口先走
+ * {@code attached()}，**第一次用到时才收集**，并带一个递归闸（收集进行中再进来返回空）。
+ * 上游对 {@code ItemStack} 用的也是延迟形态，这里把这个延迟用在四个换过超类的原版类上。
+ *
+ * <p>没收集过就查能力一律给空（上游在没有 dispatcher 时也这样）：
  * 返回空是「这个对象还没装能力」，不是「加载器坏了」；两者不能混成同一个结果。
+ * 代价写清：构造完立刻 {@code invalidateCaps()} 的对象会先触发一次收集，语义不变。
  */
 public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements ICapabilityProviderImpl<B> {
 

@@ -309,9 +309,14 @@ public record MappingProfile(
                 }
             }
             if (!mapsOurs) {
+                Set<String> landsOn = new TreeSet<>();
+                for (VersionLine known : line.knownLines()) {
+                    landsOn.add(known.minecraftVersion());
+                }
                 throw new IllegalArgumentException(
                         where + "＜loaderVersionLines[" + line.loader() + "] 的编号表里没有一条落在本档案的 Minecraft "
-                                + minecraftVersion + "：这张表要么换错了档案，要么漏了这一行");
+                                + minecraftVersion + "：这张表落在 " + landsOn
+                                + "，要么换错了档案，要么漏了这一行");
             }
         }
         Set<String> keys = new TreeSet<>();
@@ -661,6 +666,15 @@ public record MappingProfile(
      * @throws IllegalArgumentException 档案声明 {@code disabled}
      */
     public void assertProjectionAllowed() {
+        if (runtimeRemap == RuntimeRemap.IDENTITY) {
+            // 去混淆版本：制品名就是运行期名。建投影只会得到一个恒等投影，「没换」会被读成「换完了」，
+            // 所以这一档要在建之前就拒，并把「哪一档 disabled、还缺哪些槽位」一起说出来——
+            // 只说「不允许」的拒绝，读的人无从判断是档案没填完还是这一步压根不该跑。
+            throw new IllegalArgumentException(
+                    "档案 " + id + " 声明 runtimeRemap=disabled（" + RuntimeRemap.IDENTITY
+                            + "，运行期 " + runtimeNamespace + "），却要建投影：这个版本不需要重映射，"
+                            + "建出来的恒等投影会把「没换」当成「换完了」；空槽位=" + emptySlots());
+        }
         if (clientMappings == ClientMappings.ABSENT) {
             throw new IllegalArgumentException(
                     "档案 " + id + " 声明 clientMappings=absent（运行期 " + runtimeNamespace

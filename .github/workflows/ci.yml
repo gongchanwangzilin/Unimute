@@ -296,12 +296,24 @@ jobs:
           (cd mixed/host && unzip -o -q intermediary.tiny && ls mappings/)
           echo "HOST_CLIENT sha256=$(sha256sum mixed/host/client-1.20.1.jar | cut -d' ' -f1)"
 
+      # 库 jar 不是可选项：没有它们，建源只能说「视野残缺」，而我们昨天立的规矩是
+      # 残缺视野上不许判「目标不存在」，于是它会抛（run 46709349383 就是这么停的）。
+      # 那次抛是对的——它把「job 少给了库」和「混排失败」区分开了。
+      - name: Fetch every 1.20.1 library jar from the version manifest
+        run: |
+          set -euo pipefail
+          mkdir -p mixed/libs
+          ver_url=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | python3 -c "import sys,json;m=json.load(sys.stdin);print(next(v['url'] for v in m['versions'] if v['id']=='1.20.1'))")
+          curl -fsSL "$ver_url" -o mixed/host/1.20.1.json
+          python3 -c "import json,os,urllib.request;d=json.load(open('mixed/host/1.20.1.json'));arts=[l['downloads']['artifact'] for l in d['libraries'] if 'artifact' in l.get('downloads',{})];[urllib.request.urlretrieve(a['url'],os.path.join('mixed/libs',a['path'].split('/')[-1])) for a in arts];print('LIBS_TOTAL',len(os.listdir('mixed/libs')))"
+          ls mixed/libs | wc -l | sed 's/^/LIBS_ON_DISK /'
+
       - name: Plan three formats together
         run: |
           set -euo pipefail
           cp=$(./gradlew -q printRuntimeClasspath)
           set +e
-          java -cp "build/classes/java/main:$(echo "$cp" | tr ';' ':')"             dev.unimute.host.LoaderMain             --mappings mixed/host/mappings/mappings.tiny             mixed/host/client-1.20.1.jar mixed/mods/*.jar | tee mixed/plan.log
+          java -cp "build/classes/java/main:$(echo "$cp" | tr ';' ':')"             dev.unimute.host.LoaderMain             --mappings mixed/host/mappings/mappings.tiny             --version-json mixed/host/1.20.1.json             --libraries mixed/libs             mixed/host/client-1.20.1.jar mixed/mods/*.jar | tee mixed/plan.log
           code=${PIPESTATUS[0]}
           set -e
           echo "PLAN_EXIT $code"

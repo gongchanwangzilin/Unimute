@@ -1027,7 +1027,8 @@ public final class InjectionEngine {
             }
             List<String> renames = new ArrayList<>();
             MixinMerge.Result merged = MixinMerge.mergeHandlers(
-                    current, hostInternal, mixin, MixinMerge.handlerNames(mergeable), mixinBytes, keptOut, classTable,
+                    current, hostInternal, mixin, MixinMerge.handlerNames(mergeable),
+                    MixinMerge.intrinsicMembers(mergeable), mixinBytes, keptOut, classTable,
                     key -> translation.translateMember(entry.getKey().replace('.', '/'), hostInternal, key)
                             .orElse(key),
                     renames::add);

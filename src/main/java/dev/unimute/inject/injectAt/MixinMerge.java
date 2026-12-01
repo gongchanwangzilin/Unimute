@@ -95,7 +95,8 @@ public final class MixinMerge {
             byte[] mixinBytes,
             List<InjectionPlan> plans,
             Map<String, byte[]> relatives) {
-        return mergeHandlers(hostBytes, hostInternal, mixinBytes, handlerNames(plans), relatives, Set.of(), Map.of(),
+        return mergeHandlers(hostBytes, hostInternal, mixinBytes, handlerNames(plans), intrinsicMembers(plans),
+                relatives, Set.of(), Map.of(),
                 java.util.function.UnaryOperator.identity(), unused -> { });
     }
 
@@ -106,7 +107,8 @@ public final class MixinMerge {
             List<InjectionPlan> plans,
             Map<String, byte[]> relatives,
             Set<String> keptOut) {
-        return mergeHandlers(hostBytes, hostInternal, mixinBytes, handlerNames(plans), relatives, keptOut, Map.of(),
+        return mergeHandlers(hostBytes, hostInternal, mixinBytes, handlerNames(plans), intrinsicMembers(plans),
+                relatives, keptOut, Map.of(),
                 java.util.function.UnaryOperator.identity(), unused -> { });
     }
 
@@ -129,7 +131,8 @@ public final class MixinMerge {
             Map<String, byte[]> relatives,
             Set<String> keptOut,
             Map<String, byte[]> classTable) {
-        return mergeHandlers(hostBytes, hostInternal, mixinBytes, handlerNames(plans), relatives, keptOut, classTable,
+        return mergeHandlers(hostBytes, hostInternal, mixinBytes, handlerNames(plans), intrinsicMembers(plans),
+                relatives, keptOut, classTable,
                 java.util.function.UnaryOperator.identity(), unused -> { });
     }
 
@@ -149,7 +152,8 @@ public final class MixinMerge {
             Set<String> keptOut,
             Map<String, byte[]> classTable,
             java.util.function.Consumer<String> renameSink) {
-        return mergeHandlers(hostBytes, hostInternal, mixinBytes, handlerNames(plans), relatives, keptOut, classTable,
+        return mergeHandlers(hostBytes, hostInternal, mixinBytes, handlerNames(plans), intrinsicMembers(plans),
+                relatives, keptOut, classTable,
                 java.util.function.UnaryOperator.identity(), renameSink);
     }
 
@@ -172,11 +176,56 @@ public final class MixinMerge {
         return plans.stream().map(InjectionPlan::handler).toList();
     }
 
+    /**
+     * 计划里「落点是本混入类 {@code @Intrinsic} 自合并成员」的那些成员键。
+     *
+     * <p>这份判据在解析期由 {@link dev.unimute.inject.IntrinsicMembers} 算过一次（{@code @Intrinsic}
+     * 且 {@code displace=false} 且目标类当前没有），计划上的标记就是那次判定的结果。合入这一步只**消费**
+     * 它，不重算：两份判据迟早会分叉，而分叉之后正是「解析期放行、改写期找不到方法」这个形状。
+     */
+    public static java.util.List<String> intrinsicMembers(List<InjectionPlan> plans) {
+        return plans.stream()
+                .filter(InjectionPlan::selfMergedMember)
+                .map(InjectionPlan::targetSelector)
+                .distinct()
+                .toList();
+    }
+
+    /** 不带自合并成员的合入：行为与引入 {@code @Intrinsic} 支持之前逐字相同。 */
     public static Result mergeHandlers(
             byte[] hostBytes,
             String hostInternal,
             byte[] mixinBytes,
             java.util.Collection<String> handlerMembers,
+            Map<String, byte[]> relatives,
+            Set<String> keptOut,
+            Map<String, byte[]> classTable,
+            java.util.function.UnaryOperator<String> memberProjection,
+            java.util.function.Consumer<String> renameSink) {
+        return mergeHandlers(hostBytes, hostInternal, mixinBytes, handlerMembers, List.of(), relatives, keptOut,
+                classTable, memberProjection, renameSink);
+    }
+
+    /**
+     * 合入处理器，并把 {@code intrinsicMembers} 一起写进宿主。
+     *
+     * <p>{@code @Intrinsic} 成员在上游是 MAIN 阶段合并的（{@code MixinApplicatorStandard.java:96} 的
+     * {@code ApplicatorPass}、{@code :291} {@code applyMixin} 的 switch，{@code :509}
+     * {@code mergeMethod} 的 {@code targetClass.methods.add(method)}），注入点扫描在它之后。我们的注入计划
+     * 已经把这类成员当成落点（目标类原本没有它），所以这里必须真的把它搬进宿主字节——否则改写期在
+     * {@code HostScan.method(...)} 处报 {@code TARGET_METHOD_ABSENT_IN_CLASS}，拒绝只是从解析期挪到了改写期，
+     * {@code APPLIED} 一行都不会涨。
+     *
+     * @param intrinsicMembers 解析期判定为「会真的合并进这个目标类」的成员键（{@code name+descriptor}）；
+     *                         宿主此刻已有同签名成员时跳过（上游 {@code mergeIntrinsic} 在 {@code displace=false}
+     *                         时就是保留宿主那一份）
+     */
+    public static Result mergeHandlers(
+            byte[] hostBytes,
+            String hostInternal,
+            byte[] mixinBytes,
+            java.util.Collection<String> handlerMembers,
+            java.util.Collection<String> intrinsicMembers,
             Map<String, byte[]> relatives,
             Set<String> keptOut,
             Map<String, byte[]> classTable,
@@ -207,6 +256,23 @@ public final class MixinMerge {
         }
 
         Set<String> needed = new LinkedHashSet<>(handlerMembers);
+        // @Intrinsic 自合并成员：解析期已判定「目标类当前没有它、会被 MAIN 阶段合并」，注入计划就落在它上面。
+        // 这里把它连同它引用的成员一起搬进宿主，改写期才找得到那个方法体。判据不在这里重算
+        // （见 intrinsicMembers(plans)），此处只按"宿主此刻有没有"做出与上游 mergeIntrinsic 一致的取舍。
+        Set<String> intrinsic = new TreeSet<>();
+        for (String intrinsicMember : intrinsicMembers) {
+            if (host.members().containsKey(intrinsicMember)) {
+                // 宿主已经有了同签名成员（另一个 Mixin 先合过，或者本来就是目标的）：保留宿主那一份。
+                continue;
+            }
+            if (tree.member(intrinsicMember) == null) {
+                return new Refused(TransformRejectionCode.MERGE_MEMBER_ABSENT,
+                        "@Intrinsic 自合并成员 " + intrinsicMember + " 不在 Mixin 类 " + mixin.name()
+                                + " 及其父类型的成员表里：解析期判定它是本混入类送出的成员，字节里却找不到");
+            }
+            intrinsic.add(intrinsicMember);
+            needed.add(intrinsicMember);
+        }
         Closure closure = closure(tree, needed);
         if (closure.problem().isPresent()) {
             return new Refused(closure.problemCode().orElse(TransformRejectionCode.MERGE_MEMBER_ABSENT),
@@ -231,7 +297,10 @@ public final class MixinMerge {
         };
         for (String key : emittedMethods) {
             String projectedKey = projectKey.apply(key);
-            String emitted = host.members().containsKey(projectedKey) ? projectedKey : emittedName(host, tree, key);
+            // 自合并成员必须<b>原名</b>写进宿主：注入计划的选择器就是这个名字+描述符，改名等于换了一格。
+            String emitted = intrinsic.contains(key)
+                    ? tree.member(key).name()
+                    : host.members().containsKey(projectedKey) ? projectedKey : emittedName(host, tree, key);
             if (!emitted.equals(tree.member(key).name())) {
                 renameSink.accept("merged member renamed " + key + " -> " + emitted + " (declaredBy="
                         + tree.declarerOf(key) + ")");

@@ -44,7 +44,7 @@ class LoaderClaimsPlaceholderTest {
                 .write(directory);
         LoaderClaims.Selection selection = LoaderClaims.select(SourceJar.open(jar));
 
-        List<String> lines = LoaderClaims.describe(selection);
+        List<String> lines = selection.notes();
         assertTrue(
                 lines.stream().anyMatch(line -> line.startsWith(EventCodes.METADATA_STUB_IGNORED)
                         && line.contains("connector:placeholder")),
@@ -59,7 +59,7 @@ class LoaderClaimsPlaceholderTest {
         LoaderClaims.Selection selection = select(directory, ModJarBuilder.NEOFORGE_METADATA);
 
         assertInstanceOf(LoaderClaims.Chosen.class, selection, selection.toString());
-        List<String> lines = LoaderClaims.describe(selection);
+        List<String> lines = selection.notes();
         assertFalse(
                 lines.stream().anyMatch(line -> line.startsWith(EventCodes.METADATA_STUB_IGNORED)),
                 "普通描述符不许凭空多出一条「我们没取」的决策行，否则真缺口会被噪声淹掉：" + lines);

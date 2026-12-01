@@ -344,7 +344,7 @@ public final class LoaderClaims {
         List<Claim> claims = claims(jar);
         java.util.Optional<NotAMod.Basis> notAMod = notAModBasis(jar, claims);
         if (notAMod.isPresent()) {
-            return new NotAMod(claims, notAMod.get(), List.of());
+            return new NotAMod(claims, notAMod.get(), List.of(notAModLine(notAMod.get())));
         }
         if (claims.isEmpty()) {
             return new Unsubstantiated(
@@ -408,20 +408,14 @@ public final class LoaderClaims {
         return Optional.empty();
     }
 
-    /** 逐条结论的一行人话，供启动摘要与拒绝理由复用。 */
-    public static List<String> describe(Selection selection) {
-        List<String> lines = new ArrayList<>();
-        if (selection instanceof NotAMod notAMod) {
-            // 「跳过」也是一种结论，必须有它自己的那一行：没有这行，跳过就退化成静默少算。
-            lines.add("NOT_A_MOD basis=" + notAMod.basis() + " " + notAMod.basisText());
-        }
-        for (Claim claim : selection.claims()) {
-            lines.add((claim.substantiated() ? "SUBSTANTIATED " : "NOT_SUBSTANTIATED ")
-                    + claim.format().label() + " descriptor=" + claim.descriptor() + " id=" + claim.declaredId()
-                    + " level=" + claim.level() + " evidence=" + claim.evidence());
-        }
-        lines.addAll(selection.notes());
-        return List.copyOf(lines);
+    /**
+     * 「跳过」也要留一行，否则跳过就退化成静默少算。
+     *
+     * <p>这一行必须由 {@link NotAMod#notes()} 承载：以前它只由 {@code describe()} 现拼，
+     * 于是产品从不打印它，只有用例看得见——那等于跳过了却不留痕。
+     */
+    private static String notAModLine(NotAMod.Basis basis) {
+        return "NOT_A_MOD basis=" + basis + " " + basis.basisText();
     }
 
     /**

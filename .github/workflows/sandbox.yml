@@ -85,6 +85,9 @@ jobs:
           bash scripts/entry-jar.sh
           ls -l dist/
           sha256sum dist/*.jar
+          # 沙箱要在**另一条工作目录**（gameDir）里被拉起，相对路径在那里解不到。
+          # BootMain 现在会就地转绝对路径，这里再显式给一条绝对路径：两边都不指望对方。
+          cp dist/unimute-boot-0.1.0.jar "$SANDBOX/dist-entry.jar"
 
       # 引导链自己要用的工具 jar（jackson / asm / mapping-io / tiny-remapper）。
       # 坐标由 Gradle 的 runtimeClasspath 解析出来，不从本机路径抄；night-config 在这里被脚本拒绝。
@@ -123,7 +126,7 @@ jobs:
             bash scripts/sandbox-run.sh --sandbox "$SANDBOX" \
               --timeout "${{ inputs.timeout_seconds }}" \
               --log "$SANDBOX/out/run.log" \
-              --entry-jar dist/unimute-boot-0.1.0.jar \
+              --entry-jar "$SANDBOX/dist-entry.jar" \
               --quickplay unimute-probe
         continue-on-error: true
 

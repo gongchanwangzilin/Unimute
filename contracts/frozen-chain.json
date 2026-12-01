@@ -1918,5 +1918,15 @@
     "parentCommit" : "53273061c66e0dfb8301f5f30310813a3727ea09",
     "changed" : [ "records/round19/removal-1908.json", "src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java", "src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java", "src/test/java/dev/unimute/convert/LoaderClaimsPlaceholderTest.java", "src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java", "src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java", "src/test/java/dev/unimute/failure/HostCodesTest.java", "src/test/java/dev/unimute/host/LoaderMainTest.java", "src/test/java/dev/unimute/host/T1TailsProductionTest.java" ],
     "reason" : "CLS-005 新增 4 项、变更 4 项、移除 1 项：新增 records/round19/removal-1908.json 与 src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java、src/test/java/dev/unimute/convert/LoaderClaimsPlaceholderTest.java、src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java；变更 src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java、src/test/java/dev/unimute/failure/HostCodesTest.java、src/test/java/dev/unimute/host/LoaderMainTest.java 与 src/test/java/dev/unimute/host/T1TailsProductionTest.java；移除 src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java（由 removal-1908.json 声明）"
+  }, {
+    "seq" : 191,
+    "version" : "1.2.217",
+    "manifestSha256" : "720bd300c9395b19c435f5f6fcda50c3ba43ea51ee02ff0d189ba81be9b682c3",
+    "anchorSha256" : "145768244edc37715cad48ea3cf1ea94e548c486f01a00b58d1c5f0125adcc73",
+    "previousEntrySha256" : "efc2ba5ee15541e0eb18b03ea9b0b36b43b6006c23bcba869967e06bd3b4029b",
+    "commit" : "1855b58bdabb0b393dc895f015db9605ad62b1f5",
+    "parentCommit" : "f36a40e0e99f5a8f7d65f7c2edf54cb20b81b13a",
+    "changed" : [ "src/test/java/dev/unimute/host/NothingAssembledReportTest.java" ],
+    "reason" : "CLS-005 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/NothingAssembledReportTest.java 钉住「一件都没装配出来时不许给每件制品盖 REFUSED」这条不变式（既验空拒绝集合走不通旧路，也验整体状态过 JSON 往返不丢码与原因）"
   } ]
 }

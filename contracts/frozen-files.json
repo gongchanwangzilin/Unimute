@@ -1,12 +1,12 @@
 {
-  "frozenVersion" : "1.2.216",
+  "frozenVersion" : "1.2.217",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-005 新增 4 项、变更 4 项、移除 1 项：新增 records/round19/removal-1908.json 与 src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java、src/test/java/dev/unimute/convert/LoaderClaimsPlaceholderTest.java、src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java；变更 src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java、src/test/java/dev/unimute/failure/HostCodesTest.java、src/test/java/dev/unimute/host/LoaderMainTest.java 与 src/test/java/dev/unimute/host/T1TailsProductionTest.java；移除 src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java（由 removal-1908.json 声明）",
-    "added" : [ "records/round19/removal-1908.json", "src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java", "src/test/java/dev/unimute/convert/LoaderClaimsPlaceholderTest.java", "src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java（53ad070a21b6a78faa8244b833cc9052d6a7443739356a03cf24f2f29592c7e6 → 99eda5f84b75d3f5e984555476acd35e70a3ebcac1a06b7112f4f48417e3bf81）", "src/test/java/dev/unimute/failure/HostCodesTest.java（484b6bc0be8de9b9ecd5102b87f12245e501426da72beb6540da6f0c6c76bc11 → d7487edfd1cc4c9ca87ce002d00e7a54d9ebe47e2a539fddb31b58418ac1b6e3）", "src/test/java/dev/unimute/host/LoaderMainTest.java（69da9c0029cbedec050301ac2334d6b74dee85fa2eca9fd10e4e059a23ca11a7 → 20c280a65dacda033615c115fa2321bea6cd093ff454e6bec276f7d7d781d96d）", "src/test/java/dev/unimute/host/T1TailsProductionTest.java（5318c41b29530856a2a56c4070fbce97594ffd72f117c0bc99523b62605398b5 → 945b90ae4a7408bce9567437f0f09c51bcac66b15bb216b90a336873aa93a097）" ],
-    "removed" : [ "src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java" ]
+    "reason" : "CLS-005 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/NothingAssembledReportTest.java 钉住「一件都没装配出来时不许给每件制品盖 REFUSED」这条不变式（既验空拒绝集合走不通旧路，也验整体状态过 JSON 往返不丢码与原因）",
+    "added" : [ "src/test/java/dev/unimute/host/NothingAssembledReportTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   },
   "changes" : [ {
     "reason" : "CLS-016 归档：新增 9 项、变更 9 项、移除 0 项——新增 records/round6/monitoring-6001.json（第六轮监测记录）与 5 个静态检查样本、3 个测试类（LoaderMainTest / CommandCatalogTest 等），变更 ContractIntegrityTest.java（重算链校验、理由-vs-diff、方法级删除检测）、SealedFailureBranchTest.java、NeoForgeConverterTest.java、EntrypointArgumentPreflightTest.java、RealArtifactTest.java、StaticCheckRulesTest.java、ProductionPathCodesTest.java 与对应样本，全部是本轮门禁硬化与静态规则修复的实测。",
@@ -993,6 +993,11 @@
     "added" : [ "records/round19/removal-1908.json", "src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java", "src/test/java/dev/unimute/convert/LoaderClaimsPlaceholderTest.java", "src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java（53ad070a21b6a78faa8244b833cc9052d6a7443739356a03cf24f2f29592c7e6 → 99eda5f84b75d3f5e984555476acd35e70a3ebcac1a06b7112f4f48417e3bf81）", "src/test/java/dev/unimute/failure/HostCodesTest.java（484b6bc0be8de9b9ecd5102b87f12245e501426da72beb6540da6f0c6c76bc11 → d7487edfd1cc4c9ca87ce002d00e7a54d9ebe47e2a539fddb31b58418ac1b6e3）", "src/test/java/dev/unimute/host/LoaderMainTest.java（69da9c0029cbedec050301ac2334d6b74dee85fa2eca9fd10e4e059a23ca11a7 → 20c280a65dacda033615c115fa2321bea6cd093ff454e6bec276f7d7d781d96d）", "src/test/java/dev/unimute/host/T1TailsProductionTest.java（5318c41b29530856a2a56c4070fbce97594ffd72f117c0bc99523b62605398b5 → 945b90ae4a7408bce9567437f0f09c51bcac66b15bb216b90a336873aa93a097）" ],
     "removed" : [ "src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java" ]
+  }, {
+    "reason" : "CLS-005 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/NothingAssembledReportTest.java 钉住「一件都没装配出来时不许给每件制品盖 REFUSED」这条不变式（既验空拒绝集合走不通旧路，也验整体状态过 JSON 往返不丢码与原因）",
+    "added" : [ "src/test/java/dev/unimute/host/NothingAssembledReportTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1183,6 +1188,7 @@
     "src/test/java/dev/unimute/host/ModClassLoaderExposureTest.java" : [ "loadedClassNamesIsTheWholeSetAndBytesComeFromTheSameJar", "unreadableArtifactFailsLoudlyInsteadOfReturningAnEmptySet" ],
     "src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java" : [ "heightStaysTwentyOnEveryScreenSizeSoItCanNeverBecomeAVerticalBar", "matchesForgeTitleScreenRowSlot", "refusesNonPositiveScreenSizeInsteadOfProducingGeometryOffscreen", "sitsInTheLeftSlotOfTheRowVanillaRealmsOccupies" ],
     "src/test/java/dev/unimute/host/NestedModuleDependencyTest.java" : [ "genuinelyMissingDependencyIsStillRefusedAndNamed", "getCommonSuperClass", "nestedModuleSatisfiesTheOuterModsDependency" ],
+    "src/test/java/dev/unimute/host/NothingAssembledReportTest.java" : [ "aReportCannotClaimBothNothingAssembledAndArtifactRows", "emptyRefusalSetIsNotABatchRefusal", "nothingAssembledCarriesCodeAndReasonAndNoArtifactRows", "nothingAssembledSurvivesTheJsonRoundTrip" ],
     "src/test/java/dev/unimute/host/RealArtifactTraceTest.java" : [ "contractRelevantChangeMovesTheDivergenceIntoEvents", "forgeArtifactIsRefusedInsideTheTraceAtConvert", "goldenTracesMatchAFreshRun", "harmlessMetadataChangeKeepsTheTraceIdentical", "matchesAt", "sameArtifactTwiceIsByteIdentical", "sha256" ],
     "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java" : [ "accessWidenerCountsAsOurCapabilityGapNotALoaderDefect", "brokenMetadataCountsAsModDefectNotGap", "exclusiveSlotFightCountsAsConflictNotGap", "forgeAccessTransformerDeclarationIsRecordedAsOurDebtNotAHardRefusal", "forgeArtifactWithoutAModClassCountsAsModDefect", "healthyModIsPlannedAndProducesNoRefusal", "hostMissingTheTargetForARequiredMixinCountsAsOurDebtAndLoadsWithTheGap" ],
     "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java" : [ "aRowNobodyNamedStillCarriesRefusalEvidence", "everyRefusedRowCanBeRecomputedFromItsOwnDetails" ],
@@ -2079,6 +2085,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/NestedModuleDependencyTest.java",
     "sha256" : "22be3cd23b5639d414ec4277b8eee724f9e37ae157c9779819b843033abf6cb8"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/NothingAssembledReportTest.java",
+    "sha256" : "fa9c6ae09209ba33b9cd1374995c389e38ceb0ebda0c9459d6ac8ebd056941c7"
   }, {
     "path" : "src/test/java/dev/unimute/host/RealArtifactTraceTest.java",
     "sha256" : "ea17a841f488784e0b12063e088994096c68642f7f568e887f3cbdc7f693ba55"

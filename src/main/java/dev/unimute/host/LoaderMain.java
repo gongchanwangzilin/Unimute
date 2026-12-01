@@ -378,6 +378,10 @@ public final class LoaderMain {
         // 名字表自证：alias 表装没装、回答了多少个名字。它与上面那行 provenance 回答的是同一个问题——
         // 「我们凭什么说某个名字不存在」。没装时打 none 而不是 0：0 是「表在但空」。
         out.println("host-index alias " + index.aliasAudit().orElse("none"));
+        // 宿主命名空间自证：一行写清本次用的宿主是哪个空间、两类条目各多少。
+        // 起因是一次真实启动：Forge 模组引用 mojmap 名 net/minecraft/network/chat/TextColor，
+        // 而宿主是 intermediary 那份（只有 class_5251），链接期只能看到一句 NoClassDefFoundError。
+        printNamespaceFingerprint(hostJar, out);
         LoaderPipeline pipeline = new LoaderPipeline();
         // 转换器的目标类名归位表来自同一次宿主投影：Jade 这类制品的 refmap 只有成员键、没有类级映射，
         // renameClass 无从下手，只能由装配层把这张表递进去（{@code TargetProjection.shared()} 在没有属性时恒空）。
@@ -1257,6 +1261,38 @@ public final class LoaderMain {
      * 不是模组的问题。宿主↔库冲突不在这里吞：那种情况仍由 {@code HostClassIndex.ofSources} 抛
      * {@code ConflictingClassException}，因为「宿主提供了它」与「库提供了它」不是可以就近取舍的两份副本。
      */
+    /**
+     * 宿主 jar 的命名空间指纹：{@code class_<N>} 条目数与 {@code net/minecraft/**} 里其余条目数，以及由此判出的空间。
+     * **只印不改**——「选错空间要带码拒」与「混合批次怎么处理」另行裁定，这一行先让错误在日志第一眼可见。
+     */
+    private static void printNamespaceFingerprint(Path hostJar, PrintStream out) {
+        long classLike = 0;
+        long mojmapLike = 0;
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(hostJar.toFile())) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                String name = entries.nextElement().getName();
+                if (!name.startsWith("net/minecraft/") || !name.endsWith(".class")) {
+                    continue;
+                }
+                if (name.substring(name.lastIndexOf('/') + 1).startsWith("class_")) {
+                    classLike++;
+                } else {
+                    mojmapLike++;
+                }
+            }
+        } catch (IOException unreadable) {
+            out.println("host-index namespace jar=" + hostJar.getFileName()
+                    + " verdict=unknown reason=jar 读不开（" + unreadable.getMessage() + "）");
+            return;
+        }
+        String verdict = classLike == 0 && mojmapLike > 0 ? "mojmap"
+                : mojmapLike == 0 && classLike > 0 ? "intermediary"
+                : classLike > 0 && mojmapLike > 0 ? "mixed" : "empty";
+        out.println("host-index namespace jar=" + hostJar.getFileName() + " verdict=" + verdict
+                + " class_entries=" + classLike + " mojmap_entries=" + mojmapLike);
+    }
+
     private static JarInjectionTargetRegistry mojmapIndex(
             Path hostJar, Path mappings, Path mojmap, List<Path> libraries, PrintStream out,
             dev.unimute.preflight.host.HostMemberProjection projection) throws IOException {

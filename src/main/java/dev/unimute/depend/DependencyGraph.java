@@ -43,12 +43,13 @@ import java.util.TreeSet;
 public final class DependencyGraph {
 
     public static final String CODE_DEPENDENCY_MISSING = "DEPENDENCY_MISSING";
-    public static final String CODE_DEPENDENCY_RANGE_UNPARSEABLE = "DEPENDENCY_RANGE_UNPARSEABLE";
+    public static final String CODE_DEPENDENCY_RANGE_UNPARSEABLE =
+            dev.unimute.failure.CapabilityGapCodes.Code.DEPENDENCY_RANGE_UNPARSEABLE.code();
     public static final String CODE_DEPENDENCY_CONFLICT = "DEPENDENCY_CONFLICT";
     /** 自依赖与环依赖共用一个码：自依赖是长度为 1 的环，判据与证据形态相同。 */
-    public static final String CODE_DEPENDENCY_CYCLE = "DEPENDENCY_CYCLE";
+    public static final String CODE_DEPENDENCY_CYCLE = Refusals.DEPENDENCY_CYCLE;
     /** {@code provides} 声明的 id 同时是组里另一件制品的真实 modId：那是冒充，不是兼容。 */
-    public static final String CODE_PROVIDES_IMPERSONATES = "PROVIDES_IMPERSONATES";
+    public static final String CODE_PROVIDES_IMPERSONATES = Refusals.PROVIDES_IMPERSONATES;
 
     /** 一条求值后的边：谁声明、指向谁、什么类型、写了什么范围。 */
     public record Edge(String fromModId, String toModId, UmIr.DependencyKind kind, String versionRange, UmIr.Origin origin) {}

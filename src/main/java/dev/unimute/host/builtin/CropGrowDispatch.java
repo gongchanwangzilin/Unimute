@@ -45,6 +45,9 @@ public final class CropGrowDispatch {
     /** 「ALLOW 做不到」只提示一次：每刻一行会把日志冲垮，而这条事实一次就够。 */
     private static final Set<String> REPORTED = ConcurrentHashMap.newKeySet();
 
+    /** 「没有起点状态」也每个位置只提示一次：它是观测不是拒绝，刷屏会把真拒绝淹掉。 */
+    private static final Set<String> SKIPPED = ConcurrentHashMap.newKeySet();
+
     private CropGrowDispatch() {
     }
 
@@ -78,8 +81,15 @@ public final class CropGrowDispatch {
         class_2338 position = narrow(pos, class_2338.class, "pos");
         class_2680 original = PENDING.get().remove(position);
         if (original == null) {
-            throw new IllegalStateException("BLOCK_EVENT_GROW_STATE_LOST: " + position
-                    + " 的随机刻没有记到起始状态——HEAD 与 RETURN 落在了不同的派发路径上");
+            // 这不许抛：别的模组在同一个方法的 HEAD 上取消随机刻是**正常输入**（它的 mixin 优先级更高时，
+            // 我们的 HEAD 处理器不会跑，而 RETURN 仍会到达）。抛出去会让一个完全正常的制品每刻崩一次，
+            // 而症状指向它自己。所以按「这一拍没有起点状态、不出 Post」处理，并留一行，只留一次。
+            if (SKIPPED.add(position.toString())) {
+                System.out.println("crop-grow post-skipped pos=" + position
+                        + " reason=no-head-state note=别的注入在 HEAD 上取消了这次随机刻"
+                        + " (BLOCK_EVENT_GROW_STATE_LOST)");
+            }
+            return;
         }
         class_2680 grown = world.method_8320(position);
         if (!grown.equals(original)) {

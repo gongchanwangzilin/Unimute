@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -323,20 +324,34 @@ public final class SymbolTable {
             if (!isJdk(candidate)) {
                 continue;
             }
-            try {
-                Class<?> current = Class.forName(candidate.replace('/', '.'), false,
-                        ClassLoader.getSystemClassLoader());
-                while (current != null) {
-                    if (field ? declaresField(current, name, descriptor) : declaresMethod(current, name, descriptor)) {
-                        return candidate;
-                    }
-                    current = current.getSuperclass();
+            Optional<Class<?>> loaded = loadJdkClass(candidate);
+            Class<?> current = loaded.orElse(null);
+            while (current != null) {
+                if (field ? declaresField(current, name, descriptor) : declaresMethod(current, name, descriptor)) {
+                    return candidate;
                 }
-            } catch (ClassNotFoundException | LinkageError unavailable) {
-                // JDK 里没有这个类就换下一个候选；全部加载不到时返回 null，调用方按未核处理。
+                current = current.getSuperclass();
             }
         }
         return null;
+    }
+
+    /**
+     * 加载一个 JDK 类；加载不到就返回空。
+     *
+     * <p>「加载不到」在这里**是有意义的答案**，不是被吞掉的错误：它说明这个前缀不在 JVM 里
+     * （打包名写错、或根本是我们自己的垫片），调用方据此按「未核」处理。所以这条分支返回
+     * {@code Optional.empty()} 而不是空 catch——空 catch 是「假装没发生」，这里是「记下结论」。
+     */
+    private static Optional<Class<?>> loadJdkClass(String internalName) {
+        try {
+            return Optional.of(Class.forName(internalName.replace('/', '.'), false,
+                    ClassLoader.getSystemClassLoader()));
+        } catch (ClassNotFoundException notInThisJvm) {
+            return Optional.empty();
+        } catch (LinkageError brokenClass) {
+            return Optional.empty();
+        }
     }
 
     private static boolean declaresMethod(Class<?> type, String name, String descriptor) {

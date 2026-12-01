@@ -1,46 +1,93 @@
 package net.minecraftforge.fml;
 
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
+import net.minecraftforge.eventbus.api.Event;
+import net.minecraftforge.fml.event.IModBusEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+
 /**
- * Forge 的加载器句柄（对标 Forge 1.20.1 / 47.4.x 的 {@code net.minecraftforge.fml.ModLoader}）。
+ * 加载器总控（对标 Forge 47.4.28 {@code net.minecraftforge.fml.ModLoader}）。
  *
- * <p><b>为什么由我们提供</b>：上游的 {@code AddReloadListenerEvent} 内部要问「现在还在加载期吗」，
- * 而模组侧也会直接写 {@code ModLoader.isLoadingStateValid()} / {@code ModLoader.get()}。
- * 上游 FML 的 jar 不进运行期（唯一主导原则），所以这个类型由宿主实现。
+ * <p>上游 javap 里有 {@code get()}、{@code isLoadingStateValid()}、{@code isDataGenRunning()}、
+ * {@code postEvent(T)}、{@code postEventWithWrapInModOrder(T, BiConsumer, BiConsumer)}、
+ * {@code addWarning(ModLoadingWarning)}，以及 {@code gatherAndInitializeMods/loadMods/finishMods}
+ * 这三个「驱动整条加载链」的方法。**这条垫片只做模组会调的那几项**：驱动三件套是加载器自己的职责，
+ * 我们有自己的阶段机，声明它们等于给模组一个假的入口。
  *
- * <p><b>已实现</b>：
+ * <p><b>语义依据（javap 逐条）</b>：
  * <ul>
- *   <li>{@link #get()}: 进程内唯一实例。上游它返回一个真的加载器对象；我们返回自己的这一份，
- *       它同样能回答本类声明的那几个问题。</li>
- *   <li>{@link #isLoadingStateValid()}: 恒为真，理由写在方法上——这是**策略答案**（我们只在验证通过之后
- *       才把控制权交给模组），不是「读不到就给个默认值」。</li>
+ *   <li>{@code get()} 与 {@code isLoadingStateValid()} 是 {@code static}——上游也是 static，
+ *       写成实例方法会让 {@code INVOKESTATIC} 直接链接失败。</li>
+ *   <li>{@code postEvent} 是<b>实例方法</b>且泛型带上界 {@code T extends Event & IModBusEvent}。
+ *       上界不是装饰：它说明这些事件走的是<b>模组总线</b>，不是 {@code MinecraftForge.EVENT_BUS}。
+ *       我们照此路由到 {@link FMLJavaModLoadingContext#getModEventBus()}。</li>
+ *   <li>{@code isDataGenRunning()} 在我们这儿恒为 {@code false}：我们不做数据生成。
+ *       返回 {@code true} 会让模组走进「只生成 JSON」的分支，那才是真错。</li>
  * </ul>
  *
- * <p><b>未实现、因此也不声明</b>：{@code getLoadingModList()}、{@code dispatchAndHandleError(...)}、
- * {@code addModToCrashReport} 一族——它们要的是上游的加载计划对象与错误派发器，我们没有对应实体。
- * 调用者在链接期拿到 {@code NoSuchMethodError}，而不是拿到一个编出来的列表。
+ * <p><b>未实现（响亮失败，不静默）</b>：{@code postEventWithWrapInModOrder} 的语义是
+ * 「按模组顺序，每个模组的监听者执行前后各调一次 pre/post 消费者」。要实现它，总线必须知道
+ * <b>哪个监听者属于哪个模组</b>；我们的 {@code ForgeEventBus} 只按事件类型派发，没有归属信息。
+ * 静默退化成「直接 post」会让 Placebo 那类模组以为自己拿到了逐模组包装（它用这个按需跳过别人的监听者），
+ * 所以这里抛 {@link UnsupportedOperationException}——缺功能要响，不要装作有。
+ * 接缝需求已登记在 {@code handoffs/UNIM-80-forgehooks-seam-requests.md}。
  */
 public final class ModLoader {
 
     private static final ModLoader INSTANCE = new ModLoader();
 
+    /** 加载期警告。上游把它们收进崩溃报告；我们收在这里，供启动摘要「本次放弃了什么」消费。 */
+    private final List<ModLoadingWarning> warnings = new CopyOnWriteArrayList<>();
+
     private ModLoader() {
     }
 
-    /** 进程内唯一实例（上游同样只有一份）。 */
+    /** 上游 {@code public static ModLoader get()}。 */
     public static ModLoader get() {
         return INSTANCE;
     }
 
     /**
-     * 加载状态是否有效（上游用它决定「这次资源重载要不要真的执行」）。
-     *
-     * <p>我们恒答真，理由是策略而不是兜底：本加载器**只在**转换、预检、注入计划全部通过之后才把控制权
-     * 交给模组代码，不存在「加载到一半、状态无效」的窗口——这段窗口在上游对应「某个模组构造失败」，
-     * 而那种情形在我们这里表现为带码拒绝（根本没进运行期），不会走到这里来问。
-     *
-     * <p>如果将来我们把加载阶段机接进启动路径，这个答案要改成读阶段机，而不是继续返回常量。
+     * 上游语义：加载状态是否有效（有没有 {@code ModLoadingException}）。
+     * 我们只在制品被拒时才会走到加载，所以进了这段就是有效。
      */
     public static boolean isLoadingStateValid() {
         return true;
+    }
+
+    /** 上游 {@code public static boolean isDataGenRunning()}；我们不做数据生成，恒 {@code false}。 */
+    public static boolean isDataGenRunning() {
+        return false;
+    }
+
+    /** 把模组总线事件派发出去。上界 {@code IModBusEvent} 保证只走模组总线。 */
+    public <T extends Event & IModBusEvent> void postEvent(T event) {
+        FMLJavaModLoadingContext.get().getModEventBus().post(event);
+    }
+
+    /** 记一条加载期警告；消费方是启动摘要（见 {@link #getWarnings()}）。 */
+    public void addWarning(ModLoadingWarning warning) {
+        warnings.add(warning);
+    }
+
+    /**
+     * 本次加载记下的全部警告。<b>本成员是我们的补充</b>（上游没有 getter，它直接写进崩溃报告）；
+     * 加它是因为没有读方的警告等于没记——启动摘要要能把它们念出来。
+     */
+    public List<ModLoadingWarning> getWarnings() {
+        return List.copyOf(warnings);
+    }
+
+    /**
+     * 上游语义见类注释。<b>这里必定抛</b>：我们的总线没有「监听者属于哪个模组」的归属信息，
+     * 无法在逐模组粒度上包 pre/post。
+     */
+    public <T extends Event & IModBusEvent> void postEventWithWrapInModOrder(
+            T event, BiConsumer<ModContainer, T> pre, BiConsumer<ModContainer, T> post) {
+        throw new UnsupportedOperationException(
+                "ModLoader.postEventWithWrapInModOrder: 我们的总线不记录监听者的模组归属，无法在逐模组粒度包装 pre/post；"
+                        + "事件类型 " + event.getClass().getName());
     }
 }

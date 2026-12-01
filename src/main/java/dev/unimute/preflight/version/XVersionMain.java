@@ -102,7 +102,7 @@ public final class XVersionMain {
      * 而这条路径的产物就是那行判决。名字与形态一致，才不用到处加弃权。
      */
     private static int failWith(String code, String detail) {
-        System.out.println("XV_ABORT " + code + " " + XVersionCodes.label(code) + " detail=" + detail);
+        System.out.println("xver-abort " + code + " " + XVersionCodes.label(code) + " detail=" + detail);
         return EXIT_ABORTED;
     }
 
@@ -111,7 +111,7 @@ public final class XVersionMain {
      * 区别只在「有没有码」——参数错没有制品可言，给码反而会让它混进按码聚合的报表。
      */
     private static int failWith(String detail) {
-        System.out.println("XV_USAGE " + detail);
+        System.out.println("xver-usage " + detail);
         System.out.println(usage());
         return EXIT_USAGE;
     }

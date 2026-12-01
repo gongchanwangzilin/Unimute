@@ -39,11 +39,15 @@ public record XVersionReport(
         judgements = List.copyOf(judgements);
     }
 
-    /** 结论行的共同前缀：与仓库既有的判决行同一形态（首词大写、`key=value` 平铺）。 */
-    private static final String RESULT = "XV_RESULT";
+    /**
+     * 行标记，**刻意长得不像码**：码是 {@code XV_…} 全大写，而按 {@code XV_[A-Z0-9_]+} 抓码的脚本
+     * 会把行标记也算成码。第一版就踩了这一下——码表对账的用例把 {@code XV_RESULT} 当成了未登记码。
+     * 行标记不是判决，进不了按码聚合。
+     */
+    private static final String RESULT = "xver-result";
 
     /** 一行 = 一条证据；码在前，符号与位置在后。 */
-    private static final String FINDING = "XV_FINDING";
+    private static final String FINDING = "xver-finding";
 
     /** stdout 的判决块：第一行是总览，随后每个判定一行，再随后逐条证据。 */
     public List<String> lines() {
@@ -54,7 +58,7 @@ public record XVersionReport(
                 + " classes=" + table.classes() + " members=" + table.members()
                 + " coverage=" + coverageText());
         for (CompatibilityJudge.Judgement judgement : judgements) {
-            lines.add("XV_JUDGEMENT id=" + judgement.id() + " verdict=" + judgement.verdict()
+            lines.add("xver-judgement id=" + judgement.id() + " verdict=" + judgement.verdict()
                     + " label=" + XVersionCodes.label(judgement.verdict())
                     + " " + judgement.view().describe()
                     + " skipped=" + skippedText(judgement.skipped())
@@ -84,7 +88,7 @@ public record XVersionReport(
     /** 一行总账：按码聚合（报表侧只认码，不认散文）。 */
     public String summaryLine() {
         Map<String, Integer> counts = codeCounts();
-        StringBuilder text = new StringBuilder("XV_SUMMARY artifact=" + artifact
+        StringBuilder text = new StringBuilder("xver-summary artifact=" + artifact
                 + " target=" + targetVersion + " namespace=" + namespace);
         for (Map.Entry<String, Integer> entry : counts.entrySet()) {
             text.append(' ').append(entry.getKey()).append('=').append(entry.getValue());

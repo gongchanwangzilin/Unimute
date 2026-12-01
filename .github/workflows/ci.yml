@@ -220,7 +220,7 @@ jobs:
           for artifact in build/xver-artifacts/*.jar; do
             name=$(basename "$artifact" .jar)
             java -cp "$CP" dev.unimute.preflight.version.XVersionMain               --artifact "$artifact" --target 1.20.1 --namespace intermediary               --tables build/xver-tables --out "build/xver-$name.json"
-            echo "XV_EXIT artifact=$name exit=$?"
+            echo "exit=$? artifact=$name"
           done
 
       - name: Upload the ledgers

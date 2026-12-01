@@ -99,7 +99,12 @@ final class FixtureJars {
                 mixin.visitEnd();
             }
             for (Field field : fields) {
-                writer.visitField(Opcodes.ACC_PUBLIC, field.name(), field.descriptor(), null, null).visitEnd();
+                org.objectweb.asm.FieldVisitor visitor =
+                        writer.visitField(Opcodes.ACC_PUBLIC, field.name(), field.descriptor(), null, null);
+                if (field.shadow()) {
+                    visitor.visitAnnotation("Lorg/spongepowered/asm/mixin/Shadow;", true).visitEnd();
+                }
+                visitor.visitEnd();
             }
             for (Method method : methods) {
                 MethodVisitor visitor = writer.visitMethod(

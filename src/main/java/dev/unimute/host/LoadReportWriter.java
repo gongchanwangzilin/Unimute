@@ -369,7 +369,16 @@ public final class LoadReportWriter {
                         "本次加载整体拒绝（CLS-006：转换要么完整要么拒绝，不部分加载），这一件没有单独的责任记录；"
                                 + firstRefusalLine(refusals)));
             }
-            artifacts.add(new LoadReport.Artifact(row.getKey(), row.getValue(), LoadReport.Verdict.REFUSED, details));
+            // 结论由明细推出，不是在这里填一个字面量：填值的人可以填错，推导不会。
+            // 这一路每一件都没进运行期，所以推出 REFUSED 是唯一合法的结果；推出别的值说明
+            // 明细里混进了「生效」的记录，那份报表自相矛盾——自相矛盾的报表比没有报表更糟。
+            LoadReport.Verdict verdict = LoadReport.Artifact.deriveVerdict(details);
+            if (verdict != LoadReport.Verdict.REFUSED) {
+                throw new IllegalStateException("整批拒绝时报到 " + row.getKey() + " 的结论是 " + verdict
+                        + "：这一路每一件都没进运行期，明细只能推出 REFUSED；"
+                        + "推出别的值说明明细里混进了「生效」的记录（L1 的不变式：REFUSED 严格等于没进运行期）");
+            }
+            artifacts.add(new LoadReport.Artifact(row.getKey(), row.getValue(), verdict, details));
         }
         return new LoadReport(artifacts);
     }

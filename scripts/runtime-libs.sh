@@ -16,10 +16,9 @@
 #   …/caches/modules-2/files-2.1/<group>/<artifact>/<version>/<hash>/<artifact>-<version>.jar
 # 从路径里直接读出 group/artifact/version，**不靠文件名拆**（`jackson-core-2.23.0` 这类名字一拆就错）。
 #
-# 另外补一条**Forge 随包的第三方库**：`com.electronwill.night-config`。按唯一主导原则 Forge 的 jar 不进运行期，
-# 但 Forge 模组的 API 面（`ModLoadingContext#registerConfig`）签名里就带着 `com.electronwill.nightconfig.*`，
-# 运行期没有它就是一个 `NoClassDefFoundError`。版本**从 Forge 版本 json 的 libraries 清单里抄**，不自己挑：
-# 抄出来的坐标与 jar 路径都打印出来，可复算。
+# 打包集合**只**来自这条构建解析链：没有任何一条坐标是从本机路径（meta 树、固定版本文件）抄来的——
+# 那种写法在干净 runner 上根本不存在，却会让「打包」这一步红得与依赖无关。night-config 属于运行期
+# 由 MC 侧提供的那一类，见文件尾部的拒绝判据。
 #
 # 用法：bash scripts/runtime-libs.sh [worktree 目录]
 # 输出：每行 `group:artifact:version<TAB>jar 绝对路径`
@@ -43,13 +42,12 @@ fi
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-# 分隔符跟着**串里实际出现的那个**走：Gradle 在 Windows 上写 ';'、在 POSIX 上写 ':'。
-# 硬编码 ';' 的后果是 Linux runner 上整条 classpath 被当成一条不存在的 jar（CI 实跑就停在这一条）。
-case "$resolved" in
-    *";"*) CP_SEPARATOR=';' ;;
-    *) CP_SEPARATOR=':' ;;
-esac
-printf '%s\n' "$resolved" | tr "$CP_SEPARATOR" '\n' > "$WORK/entries"
+# 分隔符按形态判，不按平台判：Windows 的 classpath 用 ';'（而盘符里带 ':'），Linux/macOS 用 ':'。
+# 写死 ';' 的后果在 2026-12-01 的 runner 上出现过一次——整条 classpath 被当成一个路径，
+# 报「classpath 里的 jar 不存在」，而真因是入口 jar 在 Linux 上从来没被打出来过。
+CP_SEP=':'
+case "$resolved" in *';'*) CP_SEP=';' ;; esac
+printf '%s\n' "$resolved" | tr "$CP_SEP" '\n' > "$WORK/entries"
 
 # 路径 → 坐标。缓存布局里的三段之后就是 group/artifact/version；不在缓存布局里的（我们自己产出的目录、
 # 别人塞进来的 jar）一律报错，不猜——猜出来的坐标会写进 bundled=，那正是缺 tiny-remapper 的成因。
@@ -93,9 +91,7 @@ while IFS= read -r entry; do
     printf '%s\t%s\n' "$coordinate" "$entry" >> "$WORK/pairs"
 done < "$WORK/entries"
 
-# night-config（Forge 模组 API 面要用的那一个）不许从本机的 meta 树上抄版本：那条路径在 CI 上根本不存在，等于把开发机的盘符
-# 写进了打包步骤。它和其它依赖一样由**构建解析**（build.gradle 里声明坐标，Gradle 定版本），
-# 这里只核对它是否真的在解析结果里——不在就带坐标拒绝，绝不静默少打一个库。
+# night-config 不进打包集合（判据在文件尾部）：它由 MC 侧运行期提供，build.gradle 里只给 compileOnly。
 
 sort -u -t$'\t' -k1,1 "$WORK/pairs" > "$WORK/sorted"
 count=$(wc -l < "$WORK/sorted" | tr -d ' ')

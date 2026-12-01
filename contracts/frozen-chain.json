@@ -1948,5 +1948,25 @@
     "parentCommit" : "fd5219ec0d1ebf10a6b51007f90b671ce754244a",
     "changed" : [ "contracts/clauses.json", "records/round19/removal-1909.json", "src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java", "src/test/java/dev/unimute/convert/ConversionCacheTest.java", "src/test/java/dev/unimute/convert/MemberNamespaceClassifyTest.java", "src/test/java/dev/unimute/convert/MixinRequireOverrideEvidenceTest.java", "src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java", "src/test/java/dev/unimute/convert/NestedModIdDeclaredTwiceTest.java", "src/test/java/dev/unimute/convert/NestedModulesBundledTest.java", "src/test/java/dev/unimute/convert/RefMapBareNameKeyTest.java", "src/test/java/dev/unimute/convert/RefMapMemberValueFormsTest.java", "src/test/java/dev/unimute/convert/member/MemberHostClaimTest.java", "src/test/java/dev/unimute/depend/DependencyConflictWitnessTest.java", "src/test/java/dev/unimute/depend/DependencyRangeAbsentTest.java", "src/test/java/dev/unimute/depend/DependencyTierVisibilityTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/EventDispatchCoverageTest.java", "src/test/java/dev/unimute/host/EventWiringTest.java", "src/test/java/dev/unimute/host/HostClassAbsenceTest.java", "src/test/java/dev/unimute/host/ProcessExitWithinSecondsTest.java", "src/test/java/dev/unimute/inject/InjectionEngineHostKeyTest.java", "src/test/java/dev/unimute/inject/LedgerDetailFormatTest.java", "src/test/java/dev/unimute/inject/ModDeclarationAttributionTest.java", "src/test/java/dev/unimute/inject/arg/ArgTargetTranslationTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgsLedgerRowTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java" ],
     "reason" : "CLS-032 重算：新增 20 项、变更 4 项、移除 2 项。新增 CLS-032 模组声明缺陷不得折成加载器插槽不完备，其执行器为 src/test/java/dev/unimute/inject/ModDeclarationAttributionTest.java，契约 contracts/clauses.json 由 31 条到 32 条。移除 src/test/java/dev/unimute/convert/ConversionCacheTest.java 与 src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java，删除声明记录为 records/round19/removal-1909.json，理由是被测类型 ConversionCache 在产品里没有第二个消费方。CLS-032 的 enforcedBy 只有一条测试且只断言标签归因那一半（MIXIN_TARGETS_UNDECLARED 只许挂 CLS-032，TARGET_CLASS_ABSENT 仍挂 CLS-005），覆盖依赖那一整条链在 inject 内够不着，不得读成已全覆盖"
+  }, {
+    "seq" : 194,
+    "version" : "1.2.220",
+    "manifestSha256" : "4578b4797d7d48949f302bda0269ab8ec21a554b87744c3586c2dbbdb3e0802d",
+    "anchorSha256" : "df69c19f004ab32af3e84a193e9ec8e1731c1b2e1faba41d09eb0d0a2eec77c5",
+    "previousEntrySha256" : "5b3ac47a6d293c4fea72ef926227861075ac4af36d2087132160285707bdec7d",
+    "commit" : "035b111280f5a2f07a48382dfa30515a824fa606",
+    "parentCommit" : "",
+    "changed" : [ "src/test/java/dev/unimute/host/RealArtifactTraceTest.java" ],
+    "reason" : "冻结测试文件 src/test/java/dev/unimute/host/RealArtifactTraceTest.java 被修改： 让 UNIMUTE_REAL_MODS_STRICT 在语料缺席时失败而不是 abort（与 convert/RealArtifactTest 对齐）， 改为经 requireCorpus 一个出口。变更 1 项，新增 0，移除 0。受影响条款 CLS-016（冻结清单）： src/test/java/dev/unimute/host/RealArtifactTraceTest.java 内容变化但未申报，契约完整性如实报出。"
+  }, {
+    "seq" : 195,
+    "version" : "1.2.221",
+    "manifestSha256" : "6e339b5eee094add290dbebfb1441d68d4ecc6819cf1ede3151f19692341607b",
+    "anchorSha256" : "c13f174e2183234e7e5487c8095f6c1189c018515148488f01c52f5fa70e89d2",
+    "previousEntrySha256" : "ee936d54bbe31b71bf1cafb0ed91fca8379fcbc3cbe643159ab9ab1728db5109",
+    "commit" : "25c7e0f26aec030923dd02e6046d2461b9fd238f",
+    "parentCommit" : "",
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezerMain.java" ],
+    "reason" : "判决行补齐（ClauseCoverage 执法入口）：变更 1 项 src/main/java/dev/unimute/contract/ContractFreezerMain.java，新增 0，移除 0。该文件是 CLS-016（冻结清单）的执法入口，空理由拒绝路径在 exit=2 之前补一行 REFUSED/USAGE 判决行，退出码与判据不变，只多一行可归因的输出（理由来源 run 46696350517 / main @ c280b974b 的 NO-DECISION-EXIT）。注：ClassInitProbe 不在冻结清单内，故不计入变更数——上一版的 2 是错的，已被重算器的 diff 核对拦下。"
   } ]
 }

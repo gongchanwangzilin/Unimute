@@ -191,3 +191,28 @@ at dev.unimute.preflight.MixinPreflight.collectUnresolvedTargets(MixinPreflight.
 放开的是整件拒绝，不是放开可见性：每条未承载声明都要有码（`CapabilityGapCodes` 登记）、声明原文、来源位置，
 按码聚合计数，并在 stdout 的加载报告里单列 `DEGRADED` 行写明「N 条未承载，运行时可能缺 X 功能」。
 只出现在 `verbose` 里视为未报告。
+
+## 4. 2026-12-01 修订：`LOADER_SELF_DEFECT` 单列（覆盖第 1 节的优先级表述）
+
+第 1 节写的「优先级 `CAPABILITY_GAP` → 其它按 `kind()`」在实现上读的是归因表 `OUR_DEBT`，
+而 `OUR_DEBT` 同时装着两类不同的事：
+
+- **我们还没做**（能力缺口，待偿清单）；
+- **我们做了但做错了**（`TRACE_INVALID`、`ENTRYPOINT_NOT_REACHED`、`STAGE_OUTCOME_UNKNOWN`…）。
+
+把后者印进 `CAPABILITY_GAP`，玩家与修的人读到的都是「这个功能还没实现」，于是去排期补功能，
+而真正该做的是改一个 bug。所以桶改成五个：
+
+| 桶 | 判据 | 对玩家说的话 |
+| --- | --- | --- |
+| `CAPABILITY_GAP` | **只**认 `CapabilityGapCodes.isCapabilityGap(code)` 为真 | 这个功能我们还没做，记在待偿清单上 |
+| `LOADER_SELF_DEFECT` | 归因表 `OUR_DEBT`，而上面那条为假 | 这个功能我们做了，但做错了——是 bug |
+| `LOADER_DEFECT` | 其余 `kind()==LOADER_DEFECT` | 加载器自身出了无法归因到任何模组的状态 |
+| `MOD_DEFECT` | `MOD_DEFECT` | 模组自己的声明/字节有问题 |
+| `MOD_CONFLICT` | `MOD_CONFLICT` | 两件制品撞车 |
+
+实现只此一处：`RefusalTally.bucketOf`。判定顺序固定为「先问缺口表，再问归因表，最后看 `kind()`」，
+**不许**再用「归因表说 OUR_DEBT ⇒ 缺口」这条捷径——那正是本次修订要拆掉的那条。
+
+前文第 1 节的四条不变式依旧成立：一条记录只进一个桶、桶计数之和等于 `total()`、`byCode()` 之和等于
+`total()`、输出与输入顺序无关。新增的只有「缺口与自缺陷不许合桶」这一条。

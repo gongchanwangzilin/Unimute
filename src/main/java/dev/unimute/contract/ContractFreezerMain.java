@@ -21,7 +21,7 @@ public final class ContractFreezerMain {
         String reason = System.getProperty("contract.change.reason", "");
         if (reason.isBlank()) {
             PrintStream err = new PrintStream(System.err, true, StandardCharsets.UTF_8);
-            err.println("拒绝重算冻结清单：没有给出理由。");
+            err.println("REFUSED/USAGE: 拒绝重算冻结清单：没有给出理由（空理由不允许，见下）。");
             err.println("用法: ./gradlew freezeContract -PcontractChangeReason=\"本次为什么必须重算\"");
             err.println("理由会被写进 contracts/frozen-files.json 的 lastChange，供人工复核；空理由不允许。");
             System.exit(2);

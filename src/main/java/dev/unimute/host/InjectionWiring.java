@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import dev.unimute.inject.InjectionEngine;
+import dev.unimute.inject.TypeAssignability;
 import dev.unimute.ir.UmIr;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -192,7 +193,22 @@ public final class InjectionWiring {
      */
     public static Applied apply(List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, Map<String, byte[]> hostClasses)
             throws IOException {
+        return apply(mods, jarsByFileName, hostClasses, TypeAssignability.NONE);
+    }
+
+    /**
+     * 同一段装配，带上类型层级查询端口。
+     *
+     * <p>为什么必须由装配层递进来：{@code @Coerce} 的宽返回要判「目标类型能不能赋给处理器声明的类型」，
+     * 而层级数据只有宿主索引有。不接线时端口是 {@link TypeAssignability#NONE}——每个宽判断都落
+     * {@code UNKNOWN}（我方债），不会静默放宽，但也永远做不出 {@code YES} 的那一次补 {@code CHECKCAST}。
+     *
+     * @param types 类型层级端口；没有索引时传 {@link TypeAssignability#NONE}，含义是「我们不知道」而不是「不可能」
+     */
+    public static Applied apply(List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, Map<String, byte[]> hostClasses,
+            TypeAssignability types) throws IOException {
         Objects.requireNonNull(mods, "mods");
+        Objects.requireNonNull(types, "types");
         Objects.requireNonNull(jarsByFileName, "jarsByFileName");
         Objects.requireNonNull(hostClasses, "hostClasses");
         // 先自证「处理器要调的成员都是 public」，再动手注入：不合格时带码拒绝启动，
@@ -245,7 +261,7 @@ public final class InjectionWiring {
             }
         }
         // 同一段装配：并表、翻译、引擎调用、台账行全在 applyForBatch 里，这里只把制品读取阶段的缺口并回去。
-        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps);
+        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps, types);
         List<HostRunner.Gap> allGaps = new ArrayList<>(batch.gaps());
         allGaps.addAll(gaps);
         return new Applied(batch.transformedClasses(), batch.ledgerLines(), batch.ledger(), batch.applied(),
@@ -334,10 +350,18 @@ public final class InjectionWiring {
      */
     public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps) throws IOException {
+        return applyForBatch(mixins, hostClasses, artifacts, refMaps, TypeAssignability.NONE);
+    }
+
+    /** 同一段装配，多带类型层级查询端口（{@code @Coerce} 的宽判断靠它）。 */
+    public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
+            List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps,
+            TypeAssignability types) throws IOException {
         Objects.requireNonNull(mixins, "mixins");
         Objects.requireNonNull(hostClasses, "hostClasses");
         Objects.requireNonNull(artifacts, "artifacts");
         Objects.requireNonNull(refMaps, "refMaps");
+        Objects.requireNonNull(types, "types");
         Map<String, byte[]> modClasses = new TreeMap<>();
         List<String> classTableNotes = new ArrayList<>();
         for (ArtifactClasses artifact : artifacts) {
@@ -355,7 +379,7 @@ public final class InjectionWiring {
             all.add(new InjectionEngine.MixinSource(builtin, builtinHookBytes(builtin)));
         }
         all.addAll(mixins);
-        return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>(), refMaps);
+        return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>(), refMaps, types);
     }
 
     /**
@@ -364,14 +388,15 @@ public final class InjectionWiring {
      */
     private static Applied run(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             Map<String, byte[]> modClasses, List<String> classTableNotes, int artifactsRead,
-            List<HostRunner.Gap> gaps, Map<String, dev.unimute.convert.RefMap> refMaps) {
+            List<HostRunner.Gap> gaps, Map<String, dev.unimute.convert.RefMap> refMaps, TypeAssignability types) {
         // 注入目标名一律过同一套翻译：我们自己的内置钩子写的是 intermediary 名，而 Forge 族的宿主索引是
         // mojmap 名（UNIM-70：5 个钩子在 mojmap 路径上 TARGET_CLASS_ABSENT 25 条）。翻译只在「宿主类表里
         // 有没有这个名字」上判，不改变任何包对模组的可见性。
         // 宿主表 + 制品表一起进 Targets：引擎按 owner=HOST|MOD 记账，缺哪一半都是我们的视野缺口。
         InjectionEngine.Outcome outcome = InjectionEngine.apply(mixins,
                 new InjectionEngine.Targets(hostClasses, modClasses, null)
-                        .withTranslation(HostNamespaceTranslation.forHost(hostClasses, refMaps)));
+                        .withTranslation(HostNamespaceTranslation.forHost(hostClasses, refMaps))
+                        .withTypeAssignability(types));
         List<String> lines = new ArrayList<>();
         // 自证行：两张表各多少类、读了几件制品。0 也照打——「表没装配上」与「装配了但没类」必须区分得开。
         lines.add("injection-class-table host=" + hostClasses.size() + " mod=" + modClasses.size()

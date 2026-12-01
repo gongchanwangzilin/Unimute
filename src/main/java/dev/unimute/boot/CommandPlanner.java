@@ -135,6 +135,12 @@ public final class CommandPlanner {
         // 接缝的定义是「游戏类只由宿主加载器从文件里打开」，`-cp` 上还留着它等于接缝有两半：
         // 启动路径上任何一次解析都可能顺手把 MC 的静态初始化拉起来（实测代价见 WindowTitle#run 的 javadoc）。
         jvmArguments.add("-D" + LaunchRequest.HOST_JAR_PROPERTY + "=" + versionJar);
+        // 子进程的输出编码显式定成 UTF-8：父进程按 UTF-8 读流，子进程若按平台默认（Windows 上是 GBK）
+        // 写，日志里每一个中文字都变成问号——读不了的诊断不算诊断，而且它会让「同一份日志里两句话
+        // 互相否认」这种事故更难查。放在 json 参数之后：同一个键后写的赢。
+        jvmArguments.add("-Dfile.encoding=UTF-8");
+        jvmArguments.add("-Dstdout.encoding=UTF-8");
+        jvmArguments.add("-Dstderr.encoding=UTF-8");
         jvmArguments.addAll(entrypoint.extraJvmArguments());
         List<String> gameArguments = substitute(
                 VersionManifest.valuesOf(manifest.gameArguments(), target, Map.of()), placeholders);

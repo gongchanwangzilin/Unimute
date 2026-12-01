@@ -1,12 +1,12 @@
 {
-  "frozenVersion" : "1.2.219",
+  "frozenVersion" : "1.2.222",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-032 重算：新增 20 项、变更 4 项、移除 2 项。新增 CLS-032 模组声明缺陷不得折成加载器插槽不完备，其执行器为 src/test/java/dev/unimute/inject/ModDeclarationAttributionTest.java，契约 contracts/clauses.json 由 31 条到 32 条。移除 src/test/java/dev/unimute/convert/ConversionCacheTest.java 与 src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java，删除声明记录为 records/round19/removal-1909.json，理由是被测类型 ConversionCache 在产品里没有第二个消费方。CLS-032 的 enforcedBy 只有一条测试且只断言标签归因那一半（MIXIN_TARGETS_UNDECLARED 只许挂 CLS-032，TARGET_CLASS_ABSENT 仍挂 CLS-005），覆盖依赖那一整条链在 inject 内够不着，不得读成已全覆盖",
-    "added" : [ "records/round19/removal-1909.json", "src/test/java/dev/unimute/convert/MemberNamespaceClassifyTest.java", "src/test/java/dev/unimute/convert/MixinRequireOverrideEvidenceTest.java", "src/test/java/dev/unimute/convert/NestedModIdDeclaredTwiceTest.java", "src/test/java/dev/unimute/convert/NestedModulesBundledTest.java", "src/test/java/dev/unimute/convert/RefMapBareNameKeyTest.java", "src/test/java/dev/unimute/convert/RefMapMemberValueFormsTest.java", "src/test/java/dev/unimute/convert/member/MemberHostClaimTest.java", "src/test/java/dev/unimute/depend/DependencyConflictWitnessTest.java", "src/test/java/dev/unimute/depend/DependencyRangeAbsentTest.java", "src/test/java/dev/unimute/depend/DependencyTierVisibilityTest.java", "src/test/java/dev/unimute/host/EventDispatchCoverageTest.java", "src/test/java/dev/unimute/host/EventWiringTest.java", "src/test/java/dev/unimute/host/HostClassAbsenceTest.java", "src/test/java/dev/unimute/host/ProcessExitWithinSecondsTest.java", "src/test/java/dev/unimute/inject/InjectionEngineHostKeyTest.java", "src/test/java/dev/unimute/inject/LedgerDetailFormatTest.java", "src/test/java/dev/unimute/inject/ModDeclarationAttributionTest.java", "src/test/java/dev/unimute/inject/arg/ArgTargetTranslationTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgsLedgerRowTest.java" ],
-    "changed" : [ "contracts/clauses.json（0d1c0f7fa4c71dcb20fece73583fe658c446d234da99747efde092e3bb46630a → ad4cf39470532ec94bdc815bf8721e4fa4559738e1bd9bc0eeea469af5631182）", "src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java（85f0ae5fe8bf562f7f4334b71b62076a4c7e90e9528ed3cca27bac053a0b7937 → 314d119e8b60854efcd8f8ef644420c2cefc591f0f7f6f9d1785d35772d1a75b）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（b0c3ec6b741d39d2c2460c934e38e61a47b7caa7541ce1c25eef40df81ffeb62 → 6a3408e7252a00c077957fc8d5c449cdcb12d363d0c3597b4c35a411ca704a4d）", "src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java（e722f8c1d8a33f92293f1ac3c2dc41d2c9c8075ade07661a1c363f3ade07504b → f44004c33a31fae3489bdb6d8aff3937da98217756b0b431664b4c3f19cbb9f1）" ],
-    "removed" : [ "src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java", "src/test/java/dev/unimute/convert/ConversionCacheTest.java" ]
+    "reason" : "CLS-016 冻结清单重算：新增 1 项 src/test/java/dev/unimute/boot/BootEncodingAndBrandTest.java（PR #5 带进来的三条引导链用例：品牌串 ASCII、父进程 UTF-8 输出、watchdog 在判决点停），变更 3 项 src/test/java/dev/unimute/boot/CommandPlannerTest.java、src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java、src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java，移除 0。三处期望各自对齐 CI 断言打出的真实值：run 46705596419 的真实 argv 与 run 46704108776 的 expected 1 / actual 2 及 13 个矩形原文。既有断言一条未削弱。",
+    "added" : [ "src/test/java/dev/unimute/boot/BootEncodingAndBrandTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java（98b4e2fe4c9c04e06bf4cb1b7ac83be1960ce6030258ebdbc5334ad0312c1799 → ddbba54c01148603a135f2cd82535ddb0c909b36d70f85c50392ce470bf95980）", "src/test/java/dev/unimute/boot/CommandPlannerTest.java（9e5ef708c6db6c443735438d129a488c1efc0e7d26f059f3c6370e9e24f65c96 → 217417afc981f226395eea6cd64a0b7d4a147c41b48c96a03f7bd5c8f56d1f8e）", "src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java（e69ed1ca1911d8c9f46d90fbf60b4a0fa51635893c227b5d945b8eef893b7d42 → 646ba74493791c1864cc4bc95b29d7f109efd1478067ac4e265e21e066af1bec）" ],
+    "removed" : [ ]
   },
   "changes" : [ {
     "reason" : "CLS-016 归档：新增 9 项、变更 9 项、移除 0 项——新增 records/round6/monitoring-6001.json（第六轮监测记录）与 5 个静态检查样本、3 个测试类（LoaderMainTest / CommandCatalogTest 等），变更 ContractIntegrityTest.java（重算链校验、理由-vs-diff、方法级删除检测）、SealedFailureBranchTest.java、NeoForgeConverterTest.java、EntrypointArgumentPreflightTest.java、RealArtifactTest.java、StaticCheckRulesTest.java、ProductionPathCodesTest.java 与对应样本，全部是本轮门禁硬化与静态规则修复的实测。",
@@ -1008,6 +1008,21 @@
     "added" : [ "records/round19/removal-1909.json", "src/test/java/dev/unimute/convert/MemberNamespaceClassifyTest.java", "src/test/java/dev/unimute/convert/MixinRequireOverrideEvidenceTest.java", "src/test/java/dev/unimute/convert/NestedModIdDeclaredTwiceTest.java", "src/test/java/dev/unimute/convert/NestedModulesBundledTest.java", "src/test/java/dev/unimute/convert/RefMapBareNameKeyTest.java", "src/test/java/dev/unimute/convert/RefMapMemberValueFormsTest.java", "src/test/java/dev/unimute/convert/member/MemberHostClaimTest.java", "src/test/java/dev/unimute/depend/DependencyConflictWitnessTest.java", "src/test/java/dev/unimute/depend/DependencyRangeAbsentTest.java", "src/test/java/dev/unimute/depend/DependencyTierVisibilityTest.java", "src/test/java/dev/unimute/host/EventDispatchCoverageTest.java", "src/test/java/dev/unimute/host/EventWiringTest.java", "src/test/java/dev/unimute/host/HostClassAbsenceTest.java", "src/test/java/dev/unimute/host/ProcessExitWithinSecondsTest.java", "src/test/java/dev/unimute/inject/InjectionEngineHostKeyTest.java", "src/test/java/dev/unimute/inject/LedgerDetailFormatTest.java", "src/test/java/dev/unimute/inject/ModDeclarationAttributionTest.java", "src/test/java/dev/unimute/inject/arg/ArgTargetTranslationTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgsLedgerRowTest.java" ],
     "changed" : [ "contracts/clauses.json（0d1c0f7fa4c71dcb20fece73583fe658c446d234da99747efde092e3bb46630a → ad4cf39470532ec94bdc815bf8721e4fa4559738e1bd9bc0eeea469af5631182）", "src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java（85f0ae5fe8bf562f7f4334b71b62076a4c7e90e9528ed3cca27bac053a0b7937 → 314d119e8b60854efcd8f8ef644420c2cefc591f0f7f6f9d1785d35772d1a75b）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（b0c3ec6b741d39d2c2460c934e38e61a47b7caa7541ce1c25eef40df81ffeb62 → 6a3408e7252a00c077957fc8d5c449cdcb12d363d0c3597b4c35a411ca704a4d）", "src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java（e722f8c1d8a33f92293f1ac3c2dc41d2c9c8075ade07661a1c363f3ade07504b → f44004c33a31fae3489bdb6d8aff3937da98217756b0b431664b4c3f19cbb9f1）" ],
     "removed" : [ "src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java", "src/test/java/dev/unimute/convert/ConversionCacheTest.java" ]
+  }, {
+    "reason" : "冻结测试文件 src/test/java/dev/unimute/host/RealArtifactTraceTest.java 被修改： 让 UNIMUTE_REAL_MODS_STRICT 在语料缺席时失败而不是 abort（与 convert/RealArtifactTest 对齐）， 改为经 requireCorpus 一个出口。变更 1 项，新增 0，移除 0。受影响条款 CLS-016（冻结清单）： src/test/java/dev/unimute/host/RealArtifactTraceTest.java 内容变化但未申报，契约完整性如实报出。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/host/RealArtifactTraceTest.java（ea17a841f488784e0b12063e088994096c68642f7f568e887f3cbdc7f693ba55 → bd48b74ae5cadbdc0a7222f51b050bb1714b12bc05b26c091d1d499276013593）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "判决行补齐（ClauseCoverage 执法入口）：变更 1 项 src/main/java/dev/unimute/contract/ContractFreezerMain.java，新增 0，移除 0。该文件是 CLS-016（冻结清单）的执法入口，空理由拒绝路径在 exit=2 之前补一行 REFUSED/USAGE 判决行，退出码与判据不变，只多一行可归因的输出（理由来源 run 46696350517 / main @ c280b974b 的 NO-DECISION-EXIT）。注：ClassInitProbe 不在冻结清单内，故不计入变更数——上一版的 2 是错的，已被重算器的 diff 核对拦下。",
+    "added" : [ ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezerMain.java（c201a22dd3aca490b7ebdad8a15d29d608083740d3a92648b654b49c640e7cec → 61bbce3b228a5ae3253ddcb6ae19cc61d45c09b3c5d27c0fadf0a0792780bd6c）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-016 冻结清单重算：新增 1 项 src/test/java/dev/unimute/boot/BootEncodingAndBrandTest.java（PR #5 带进来的三条引导链用例：品牌串 ASCII、父进程 UTF-8 输出、watchdog 在判决点停），变更 3 项 src/test/java/dev/unimute/boot/CommandPlannerTest.java、src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java、src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java，移除 0。三处期望各自对齐 CI 断言打出的真实值：run 46705596419 的真实 argv 与 run 46704108776 的 expected 1 / actual 2 及 13 个矩形原文。既有断言一条未削弱。",
+    "added" : [ "src/test/java/dev/unimute/boot/BootEncodingAndBrandTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java（98b4e2fe4c9c04e06bf4cb1b7ac83be1960ce6030258ebdbc5334ad0312c1799 → ddbba54c01148603a135f2cd82535ddb0c909b36d70f85c50392ce470bf95980）", "src/test/java/dev/unimute/boot/CommandPlannerTest.java（9e5ef708c6db6c443735438d129a488c1efc0e7d26f059f3c6370e9e24f65c96 → 217417afc981f226395eea6cd64a0b7d4a147c41b48c96a03f7bd5c8f56d1f8e）", "src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java（e69ed1ca1911d8c9f46d90fbf60b4a0fa51635893c227b5d945b8eef893b7d42 → 646ba74493791c1864cc4bc95b29d7f109efd1478067ac4e265e21e066af1bec）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1022,6 +1037,7 @@
     "src/test/java/com/example/mod/ExampleMod.java" : [ "onInitialize" ],
     "src/test/java/com/example/other/OtherMod.java" : [ "onInitialize" ],
     "src/test/java/com/example/other/mixin/OtherMixin.java" : [ "tick" ],
+    "src/test/java/dev/unimute/boot/BootEncodingAndBrandTest.java" : [ "brandSuffixIsPlainAscii", "childNonUtf8LineFallsBackToTheGivenCharset", "childUtf8LineIsDecodedAsUtf8EvenWhenTheFallbackIsSqueezed", "fallbackCharsetComesFromTheNativeEncodingValue", "refusalDecisionLineSurvivesEitherDecoding", "unknownNativeEncodingFallsBackToUtf8InsteadOfThrowing" ],
     "src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java" : [ "classpathSubcommandPrintsTheSameEntriesAsThePlan", "duplicatedOptionIsRefusedInsteadOfSilentlyOverwritten", "extraGameArgumentsLandAfterTheJsonOnes", "extraJvmArgumentsStayBeforeTheMainClass" ],
     "src/test/java/dev/unimute/boot/BootLoaderProfileTest.java" : [ "fabricKnotProfileIsRefused", "forgeBootstrapProfileIsRefused", "loaderLibraryOnTheClasspathIsRefused", "plan", "swappedEntryCarriesTheVanillaMainClassAsAProperty", "vanillaProfileIsPlanned" ],
     "src/test/java/dev/unimute/boot/BootRefusalTest.java" : [ "missingJavaRuntimeAndMissingLibraryJarAreRefusedWithCodeAndPath" ],
@@ -1211,7 +1227,7 @@
     "src/test/java/dev/unimute/host/NestedModuleDependencyTest.java" : [ "genuinelyMissingDependencyIsStillRefusedAndNamed", "getCommonSuperClass", "nestedModuleSatisfiesTheOuterModsDependency" ],
     "src/test/java/dev/unimute/host/NothingAssembledReportTest.java" : [ "aReportCannotClaimBothNothingAssembledAndArtifactRows", "emptyRefusalSetIsNotABatchRefusal", "nothingAssembledCarriesCodeAndReasonAndNoArtifactRows", "nothingAssembledSurvivesTheJsonRoundTrip" ],
     "src/test/java/dev/unimute/host/ProcessExitWithinSecondsTest.java" : [ "main", "theLoaderProcessExitsEvenWithANonDaemonThreadAlive" ],
-    "src/test/java/dev/unimute/host/RealArtifactTraceTest.java" : [ "contractRelevantChangeMovesTheDivergenceIntoEvents", "forgeArtifactIsRefusedInsideTheTraceAtConvert", "goldenTracesMatchAFreshRun", "harmlessMetadataChangeKeepsTheTraceIdentical", "matchesAt", "sameArtifactTwiceIsByteIdentical", "sha256" ],
+    "src/test/java/dev/unimute/host/RealArtifactTraceTest.java" : [ "contractRelevantChangeMovesTheDivergenceIntoEvents", "forgeArtifactIsRefusedInsideTheTraceAtConvert", "goldenTracesMatchAFreshRun", "harmlessMetadataChangeKeepsTheTraceIdentical", "matchesAt", "requireCorpus", "sameArtifactTwiceIsByteIdentical", "sha256" ],
     "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java" : [ "accessWidenerCountsAsOurCapabilityGapNotALoaderDefect", "brokenMetadataCountsAsModDefectNotGap", "exclusiveSlotFightCountsAsConflictNotGap", "forgeAccessTransformerDeclarationIsRecordedAsOurDebtNotAHardRefusal", "forgeArtifactWithoutAModClassCountsAsModDefect", "healthyModIsPlannedAndProducesNoRefusal", "hostMissingTheTargetForARequiredMixinCountsAsOurDebtAndLoadsWithTheGap" ],
     "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java" : [ "aRowNobodyNamedStillCarriesRefusalEvidence", "everyRefusedRowCanBeRecomputedFromItsOwnDetails" ],
     "src/test/java/dev/unimute/host/RegistryAccountingTest.java" : [ "executableOnlyFixtureHasNoBlockedSite", "matchedSitesSplitIntoExecutableAndBlocked", "named", "summaryAcceptsAPartitionThatAddsUp", "summaryRefusesAMatchedCountItsPartitionDoesNotAddUpTo" ],
@@ -1544,7 +1560,7 @@
     "sha256" : "78d94594d173d1b7d14c6720e1e1b280998eba50c42a8a8cae3edafbd08e1d74"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
-    "sha256" : "c201a22dd3aca490b7ebdad8a15d29d608083740d3a92648b654b49c640e7cec"
+    "sha256" : "61bbce3b228a5ae3253ddcb6ae19cc61d45c09b3c5d27c0fadf0a0792780bd6c"
   }, {
     "path" : "src/main/java/dev/unimute/decision/AmendmentChecks.java",
     "sha256" : "1be2925dcc0d05b47604ae3b16c93ddcb723334c2a07a670d8959c68aa01aa7a"
@@ -1588,8 +1604,11 @@
     "path" : "src/test/java/com/example/other/mixin/OtherMixin.java",
     "sha256" : "0ee26a67719e5cd25f331dfbf59f533e020d093b5556de28f02c9d6a59495978"
   }, {
+    "path" : "src/test/java/dev/unimute/boot/BootEncodingAndBrandTest.java",
+    "sha256" : "a203e54675a6b84458fcaa5bd1446cd876b9e69f52110ef04ff18147c82584e4"
+  }, {
     "path" : "src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java",
-    "sha256" : "98b4e2fe4c9c04e06bf4cb1b7ac83be1960ce6030258ebdbc5334ad0312c1799"
+    "sha256" : "ddbba54c01148603a135f2cd82535ddb0c909b36d70f85c50392ce470bf95980"
   }, {
     "path" : "src/test/java/dev/unimute/boot/BootLoaderProfileTest.java",
     "sha256" : "b5581662244768a5bc81300a2f82abbd7811273a56a589554306059167a27068"
@@ -1601,7 +1620,7 @@
     "sha256" : "9745fa66f5fd0dce728130b4ca2e517b5cd57ed4760fdaf832bcc8002ef0864a"
   }, {
     "path" : "src/test/java/dev/unimute/boot/CommandPlannerTest.java",
-    "sha256" : "9e5ef708c6db6c443735438d129a488c1efc0e7d26f059f3c6370e9e24f65c96"
+    "sha256" : "217417afc981f226395eea6cd64a0b7d4a147c41b48c96a03f7bd5c8f56d1f8e"
   }, {
     "path" : "src/test/java/dev/unimute/boot/JvmMemoryTest.java",
     "sha256" : "6b75eaeb32aec3e2a643fac27173cd87c2b109696374557a285d0a8295a03e5a"
@@ -1640,7 +1659,7 @@
     "sha256" : "446489ba18c84fd39e7178b5d84006cad54eaf0eda0b9cf6012a5be849eeebb3"
   }, {
     "path" : "src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java",
-    "sha256" : "e69ed1ca1911d8c9f46d90fbf60b4a0fa51635893c227b5d945b8eef893b7d42"
+    "sha256" : "646ba74493791c1864cc4bc95b29d7f109efd1478067ac4e265e21e066af1bec"
   }, {
     "path" : "src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java",
     "sha256" : "3c197bba4bedb79c64377538f596e3f159ca8b002df4bce9ccf7a592c0960c8c"
@@ -2156,7 +2175,7 @@
     "sha256" : "b05fa37769f12e51d32384c9efd15c24169285c4bfe74b2bab478e591233875a"
   }, {
     "path" : "src/test/java/dev/unimute/host/RealArtifactTraceTest.java",
-    "sha256" : "ea17a841f488784e0b12063e088994096c68642f7f568e887f3cbdc7f693ba55"
+    "sha256" : "bd48b74ae5cadbdc0a7222f51b050bb1714b12bc05b26c091d1d499276013593"
   }, {
     "path" : "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java",
     "sha256" : "e98b0e34257eb5eb2755a98f180f2d81f203ec65e077a5762f9e0fba2d10dfdb"

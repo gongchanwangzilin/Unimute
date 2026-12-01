@@ -172,13 +172,33 @@ public final class UnimuteEntry {
                 // 恢复中断位，然后**照常往下走 halt**。这条线程的职责是「到点必退」：被中断就 return，
                 // 等于把「退出码已定却挂在关闭钩子上」重新变回无上限——那正是它存在的原因。
                 // 也不给任何默认值：这里没有「默认继续」这种结局，只有「退」这一种。
+                // 但中断是一次外部动作，只恢复中断位等于把它吞掉，所以照例记一条带码的证据再退。
                 Thread.currentThread().interrupt();
+                refuseExitGuardInterrupted(code, interrupted);
             }
             Runtime.getRuntime().halt(code);
         }, "unimute-exit-guard");
         guard.setDaemon(true);
         guard.start();
         System.exit(code);
+    }
+
+    /**
+     * 退出兜底线被打断：记一条带码的证据，退出码一个字节都不改。
+     *
+     * <p>为什么不按中断退出：这条线程存在的前提是「退出码已定就必须退」，谁打断它都不改变那个事实；
+     * 但「谁打断的」是一次可数的事件，只在心里恢复一下中断位，等于让「退出被谁提前了」在日志里不存在。
+     *
+     * <p>证据走**另一条守护线程**，不在这条线程上直接打印：兜底线存在的理由是「进程被挂住时也要退」，
+     * 而挂住的地方往往正是 stdout（管道没人读、管道满）。在这里同步 {@code println} 等于让证据去堵它
+     * 本来要救的那条路。写不出来就随 {@code halt} 一起消失——宁可少一条证据，不可少一次退出。
+     */
+    private static void refuseExitGuardInterrupted(int code, InterruptedException interrupted) {
+        String line = "UNIMUTE_EXIT_GUARD_INTERRUPTED code=" + BootCode.EXIT_GUARD_INTERRUPTED.text()
+                + " exit=" + code + " reason=" + interrupted;
+        Thread evidence = new Thread(() -> System.out.println(line), "unimute-exit-guard-evidence");
+        evidence.setDaemon(true);
+        evidence.start();
     }
 
     /**
@@ -446,6 +466,10 @@ public final class UnimuteEntry {
     private static int refuse(Path gameDirectory, BootFailure.Kind kind, String code, String detail,
                             Throwable original, Optional<BootProgress> progress) {
         System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + code + " detail=" + detail);
+        // 结论已定：先把看门狗收了，再去做「等人读完」这件事。
+        // 收了之后剩下的等待是给人看的（失败页上屏、玩家点关闭），不是启动卡住——两者在日志里长得一样，
+        // 所以必须在这里把那条线划出来，而不是让它自己 20 秒后再落一行 stage-timeout。
+        Watchdog.decided(kind.name() + " code=" + code);
         BootFailure.Page page = BootFailure.page(kind, code, detail, original, gameDirectory);
         if (kind == BootFailure.Kind.CRASHED) {
             original.printStackTrace(System.out);

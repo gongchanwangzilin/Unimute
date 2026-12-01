@@ -73,7 +73,14 @@ entry_jar_anchor_of() {
         | grep -v '\$')
     rm -f "$names"
     [ -n "$entries" ] || { printf ''; return 0; }
-    printf '%s\n' "$entries" | awk '{ print length($0) "\t" $0 }' | sort -k1,1n -k2,2 | head -1 | cut -f2
+    # 取「最短、其次字典序最小」的一条，**一次 awk 算完**：`sort | head -1` 里 head 读到第一条就关管道，
+    # sort 于是拿到 EPIPE（`sort: write failed: standard output: Broken pipe`），在 pipefail 下整条流水线判失败。
+    # 实测在 CI 上偶发（同一条命令上一次绿、下一次红），而它判的是身份锚点：偶发失败会让人以为「打包坏了」。
+    printf '%s' "$entries" | awk '
+        { size = length($0) }
+        size == 0 { next }
+        (best == "" || size < best_size || (size == best_size && $0 < best)) { best = $0; best_size = size }
+        END { if (best != "") print best }'
 }
 
 # 统计 jar 里以给定前缀开头的条目数。
@@ -111,7 +118,7 @@ entry_jar_verify_bundled() {
     [ -f "$properties" ] || { echo "没有 $properties：拿不到「宣称打包了哪些库」" >&2; return 1; }
 
     local declared
-    declared=$(grep -a '^bundled=' "$properties" | head -1 | cut -d= -f2-)
+    declared=$(grep -a '^bundled=' "$properties" | sed -n '1p' | cut -d= -f2-)
     [ -n "${declared// /}" ] || { echo "$properties 里没有 bundled=：无法核对宣称与实际" >&2; return 1; }
 
     local missing=0 total=0 coordinate anchor required declared_anchor under
@@ -123,7 +130,7 @@ entry_jar_verify_bundled() {
         # 关键坐标以登记表为准：清单自己挑的锚点只作参考，作不了证据。
         required=""
         required=$(entry_jar_required_anchor "$coordinate" || true)
-        declared_anchor=$(grep -a "^anchor\.${coordinate}=" "$properties" | head -1 | cut -d= -f2-)
+        declared_anchor=$(grep -a "^anchor\.${coordinate}=" "$properties" | sed -n '1p' | cut -d= -f2-)
         if [ -n "${required// /}" ]; then
             anchor=$required
         else

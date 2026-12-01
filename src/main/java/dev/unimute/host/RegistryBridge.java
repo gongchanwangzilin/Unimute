@@ -112,6 +112,56 @@ public final class RegistryBridge {
     /** 识不出目标注册表、或规则本身落地不了的缺口码：属于「调用可识别，但我们没有执行路径」。 */
     static final String UNMAPPED_GAP_CODE = CapabilityGapCodes.Code.REGISTRY_UNMAPPED.code();
 
+    /** 原版标签键（mojmap {@code net.minecraft.tags.TagKey}）。 */
+    static final String VANILLA_TAG_KEY = "net.minecraft.class_6862";
+
+    /** 原版持有者集合（mojmap {@code net.minecraft.core.HolderSet}）。 */
+    static final String VANILLA_HOLDER_SET = "net.minecraft.class_6885";
+
+    /** 原版持有者（mojmap {@code net.minecraft.core.Holder}）。 */
+    static final String VANILLA_HOLDER = "net.minecraft.class_6880";
+
+    /**
+     * {@code Registry#getTagNames()} 的 intermediary 名：{@code public abstract java.util.stream.Stream method_40273()}。
+     *
+     * <p>三处 Stream 零形参成员 {@code holders}/{@code getTags}/{@code getTagNames} 描述符完全相同，
+     * 只能按「成员表里的位次」区分（同一份 jar 重映射，位次不变）：mojmap 第 39/40 行分别是
+     * {@code getTags}/{@code getTagNames}，对应 intermediary 的 {@code method_40272}/{@code method_40273}。
+     */
+    static final String TAG_NAMES_METHOD = "method_40273";
+
+    /**
+     * {@code Registry#getTag(TagKey)} 的 intermediary 名：
+     * {@code method_40266(net.minecraft.class_6862)Ljava/util/Optional;}——有这条标签就给 {@code HolderSet.Named}。
+     */
+    static final String TAG_METHOD = "method_40266";
+
+    /**
+     * {@code HolderSet#getRandomElement(RandomSource)} 的 intermediary 名：
+     * {@code method_40243(net.minecraft.class_5819)Ljava/util/Optional;}。
+     */
+    static final String HOLDER_SET_RANDOM_METHOD = "method_40243";
+
+    /** {@code HolderSet#stream()} 的 intermediary 名：{@code method_40239()Ljava/util/stream/Stream;}。 */
+    static final String HOLDER_SET_STREAM_METHOD = "method_40239";
+
+    /**
+     * {@code Holder#value()} 的 intermediary 名：record 访问器 {@code comp_349()}。
+     *
+     * <p>为什么不按名字找：{@code class_6880} 里没有 {@code value} 这个名字，只有 {@code comp_349}——
+     * 照 mojmap 名去反射会永远找不到，而那种「永远找不到」的判据会被当成「值不存在」。
+     */
+    static final String HOLDER_VALUE_METHOD = "comp_349";
+
+    /** {@code TagKey.create(ResourceKey, ResourceLocation)} 的 intermediary 名：{@code method_40092}。 */
+    static final String TAG_KEY_CREATE_METHOD = "method_40092";
+
+    /** {@code TagKey#location()} 的 intermediary 名：record 访问器 {@code comp_327()}。 */
+    static final String TAG_KEY_LOCATION_METHOD = "comp_327";
+
+    /** 缺口台账里「我方」的归属名：查询失败是我们自己的视野缺口，不许写成任何一个模组的 id。 */
+    static final String HOST_SELF = "unimute";
+
     /** 声明分量没接线时 {@code registered=} 的取值：这是「没量过」，不是数字 0。 */
     static final String UNKNOWN = "UNKNOWN";
 
@@ -120,6 +170,8 @@ public final class RegistryBridge {
     private static boolean installed;
     private static List<Pending> pendings = new ArrayList<>();
     private static List<HostRunner.Gap> recordedGaps = new ArrayList<>();
+    /** 已记过的查询失败（表|查什么|原因）：查询可能每帧发生，缺口台账不许跟着涨。 */
+    private static Set<String> recordedQueryGaps = new java.util.TreeSet<>();
     /** 最近一次算出的摘要行：崩溃页与界面读它，不另算。 */
     private static Summary lastSummary;
     private static Map<Long, Object> landedValues = new HashMap<>();
@@ -423,6 +475,7 @@ public final class RegistryBridge {
             installed = true;
             pendings = new ArrayList<>();
             recordedGaps = new ArrayList<>();
+            recordedQueryGaps = new java.util.TreeSet<>();
             landedValues = new HashMap<>();
             lastSummary = null;
             afterEntrypoints = null;
@@ -436,6 +489,7 @@ public final class RegistryBridge {
             installed = false;
             pendings = new ArrayList<>();
             recordedGaps = new ArrayList<>();
+            recordedQueryGaps = new java.util.TreeSet<>();
             landedValues = new HashMap<>();
             lastSummary = null;
             afterEntrypoints = null;
@@ -549,8 +603,8 @@ public final class RegistryBridge {
      *         「没有」是真实答案，不是我们的缺口）
      */
     public static Optional<Object> valueOf(String registryName, String namespace, String path) {
-        Object registry = registryByName(registryName).orElseThrow(() -> new Absent(
-                LANDING_GAP_CODE, "本版本没有注册表 " + registryName + "，取不了值"));
+        Object registry = registryByName(registryName).orElseThrow(() -> absentQuery(
+                registryName, namespace + ":" + path, "本版本没有这张原版注册表"));
         ClassLoader loader = requireLoader();
         Object identifier = vanillaIdentifier(loader, namespace, path);
         Method get = method(load(loader, VANILLA_REGISTRY), REGISTRY_GET_METHOD,
@@ -565,8 +619,8 @@ public final class RegistryBridge {
      */
     public static Optional<Object> keyOf(String registryName, Object value) {
         Objects.requireNonNull(value, "value");
-        Object registry = registryByName(registryName).orElseThrow(() -> new Absent(
-                LANDING_GAP_CODE, "本版本没有注册表 " + registryName + "，取不了键"));
+        Object registry = registryByName(registryName).orElseThrow(() -> absentQuery(
+                registryName, "值 " + valueName(value), "本版本没有这张原版注册表"));
         ClassLoader loader = requireLoader();
         Method key = method(load(loader, VANILLA_REGISTRY), REGISTRY_GET_KEY_METHOD, Object.class);
         return Optional.ofNullable(invoke(key, registry, value));
@@ -584,8 +638,8 @@ public final class RegistryBridge {
      */
     public static Set<?> entriesOf(String registryName) {
         Objects.requireNonNull(registryName, "registryName");
-        Object registry = registryByName(registryName).orElseThrow(() -> new Absent(
-                LANDING_GAP_CODE, "本版本没有注册表 " + registryName + "，取不了条目"));
+        Object registry = registryByName(registryName).orElseThrow(() -> absentQuery(
+                registryName, "全部条目", "本版本没有这张原版注册表"));
         ClassLoader loader = requireLoader();
         Method entries = method(load(loader, VANILLA_REGISTRY), REGISTRY_ENTRIES_METHOD);
         Object raw = invoke(entries, registry);
@@ -600,8 +654,8 @@ public final class RegistryBridge {
     /** 这张表自身的注册表键（{@code ResourceKey}）；表不存在或读不到时带码抛。 */
     public static Object registryKeyOf(String registryName) {
         Objects.requireNonNull(registryName, "registryName");
-        Object registry = registryByName(registryName).orElseThrow(() -> new Absent(
-                LANDING_GAP_CODE, "本版本没有注册表 " + registryName + "，取不了它的注册表键"));
+        Object registry = registryByName(registryName).orElseThrow(() -> absentQuery(
+                registryName, "这张表自身的注册表键", "本版本没有这张原版注册表"));
         ClassLoader loader = requireLoader();
         return invoke(method(load(loader, VANILLA_REGISTRY), REGISTRY_KEY_METHOD), registry);
     }
@@ -631,6 +685,153 @@ public final class RegistryBridge {
         throw new Absent(LANDING_GAP_CODE, "宿主加载器里的 " + VANILLA_RESOURCE_KEY
                 + " 没有静态入口 " + RESOURCE_KEY_CREATE_METHOD
                 + "(ResourceKey, ResourceLocation)，包不出 ResourceKey");
+    }
+
+    /**
+     * 一张表里**已绑定**的标签名（{@code TagKey} 实例，例如 {@code #minecraft:planks} 那个键）。
+     *
+     * <p>为什么空集合是**真值**而不是缺口：标签由数据包绑定，绑定之前原版这一层本来就没有名字，
+     * 上游 {@code Registry#getTagNames()} 这时也返回空流。这里照抄上游，不把「还没绑定」说成「我们没取到」；
+     * 只有「这张表不存在」或「宿主没挂上」才带码抛——那两种情形下的空集合会被模组读成「这个标签没有人用」。
+     */
+    public static Set<Object> tagNamesOf(String registryName) {
+        Objects.requireNonNull(registryName, "registryName");
+        Object registry = requireRegistry(registryName, "标签名");
+        ClassLoader loader = requireLoader();
+        Object raw = invoke(method(load(loader, VANILLA_REGISTRY), TAG_NAMES_METHOD), registry);
+        java.util.LinkedHashSet<Object> names = new java.util.LinkedHashSet<>();
+        if (raw instanceof java.util.stream.Stream<?> stream) {
+            stream.forEach(names::add);
+            return Set.copyOf(names);
+        }
+        throw absentQuery(registryName, "标签名", "Registry." + TAG_NAMES_METHOD
+                + "() 返回的不是 Stream（拿到 " + (raw == null ? "null" : raw.getClass().getName())
+                + "）：我们的 intermediary 名与这一份客户端 jar 对不上");
+    }
+
+    /**
+     * 一张表里某个标签的持有者集合。
+     *
+     * @return 标签已绑定时的 {@code HolderSet.Named}；标签存在但还没绑定（没有数据包）时为空——
+     *         这是上游 {@code Registry#getTag} 的同一个答案，模组据此走 {@code isBound()==false} 那一支
+     */
+    public static Optional<Object> tagOf(String registryName, Object tagKey) {
+        Objects.requireNonNull(tagKey, "tagKey");
+        Object registry = requireRegistry(registryName, "标签 " + tagKeyText(tagKey));
+        ClassLoader loader = requireLoader();
+        Object raw = invoke(
+                method(load(loader, VANILLA_REGISTRY), TAG_METHOD, load(loader, VANILLA_TAG_KEY)),
+                registry, tagKey);
+        if (raw instanceof Optional<?> optional) {
+            return optional.map(value -> (Object) value);
+        }
+        throw absentQuery(registryName, "标签 " + tagKeyText(tagKey), "Registry." + TAG_METHOD
+                + "(TagKey) 返回的不是 Optional（拿到 " + (raw == null ? "null" : raw.getClass().getName())
+                + "）：我们的 intermediary 名与这一份客户端 jar 对不上");
+    }
+
+    /**
+     * 一个持有者集合里的值（按集合自己的顺序，逐个 {@code Holder#value()} 取出来）。
+     *
+     * <p>用 {@code stream()} 而不是 {@code iterator()}：{@code class_6885} 的 {@code iterator()} 来自
+     * {@code Iterable} 的默认实现，而 {@code stream()} 在它自己的成员表里（{@code method_40239}），
+     * 名字是按位次核对过的。
+     */
+    public static List<Object> tagValues(Object holderSet) {
+        Objects.requireNonNull(holderSet, "holderSet");
+        ClassLoader loader = requireLoader();
+        Object raw = invoke(
+                method(load(loader, VANILLA_HOLDER_SET), HOLDER_SET_STREAM_METHOD), holderSet);
+        if (!(raw instanceof java.util.stream.Stream<?> holders)) {
+            throw new Absent(LANDING_GAP_CODE, "HolderSet." + HOLDER_SET_STREAM_METHOD
+                    + "() 返回的不是 Stream（拿到 " + (raw == null ? "null" : raw.getClass().getName()) + "）");
+        }
+        java.lang.reflect.Method value = method(load(loader, VANILLA_HOLDER), HOLDER_VALUE_METHOD);
+        List<Object> values = new java.util.ArrayList<>();
+        holders.forEach(holder -> values.add(invoke(value, holder)));
+        return List.copyOf(values);
+    }
+
+    /**
+     * 标签里的一个随机值：走原版 {@code HolderSet#getRandomElement(RandomSource)} 那一条，
+     * 不在我们这边另写一份抽样（那样同一个随机源会给出与上游不同的序列）。
+     *
+     * @return 标签已绑定且非空时的一个值；未绑定或空标签时为空
+     */
+    public static Optional<Object> tagRandomValue(String registryName, Object tagKey, Object randomSource) {
+        Objects.requireNonNull(tagKey, "tagKey");
+        Objects.requireNonNull(randomSource, "randomSource");
+        Optional<Object> holderSet = tagOf(registryName, tagKey);
+        ClassLoader loader = requireLoader();
+        java.lang.reflect.Method pick = method(
+                load(loader, VANILLA_HOLDER_SET), HOLDER_SET_RANDOM_METHOD, load(loader, "net.minecraft.class_5819"));
+        java.lang.reflect.Method value = method(load(loader, VANILLA_HOLDER), HOLDER_VALUE_METHOD);
+        return holderSet
+                .map(set -> invoke(pick, set, randomSource))
+                .filter(Optional.class::isInstance)
+                .map(picked -> ((Optional<?>) picked).orElse(null))
+                .filter(Objects::nonNull)
+                .map(holder -> invoke(value, holder));
+    }
+
+    /**
+     * 把 {@code namespace:path} 包成这张表的标签键（{@code TagKey.create(registryKey, id)}）。
+     *
+     * <p>按「名字 + 形参个数 + static」找：{@code TagKey} 里还有一个同名的实例方法
+     * {@code isFor(ResourceKey)}，按形参类型查会命中错的成员。
+     */
+    public static Object tagKeyOf(String registryName, Object identifier) {
+        Objects.requireNonNull(identifier, "identifier");
+        Object registryKey = registryKeyOf(registryName);
+        ClassLoader loader = requireLoader();
+        for (java.lang.reflect.Method candidate : load(loader, VANILLA_TAG_KEY).getMethods()) {
+            if (candidate.getName().equals(TAG_KEY_CREATE_METHOD)
+                    && java.lang.reflect.Modifier.isStatic(candidate.getModifiers())
+                    && candidate.getParameterCount() == 2) {
+                return invoke(candidate, null, registryKey, identifier);
+            }
+        }
+        throw absentQuery(registryName, String.valueOf(identifier),
+                "TagKey 里没有静态入口 " + TAG_KEY_CREATE_METHOD + "(ResourceKey, ResourceLocation)");
+    }
+
+    /** 标签键的人话形态（{@code #namespace:path}）：台账与异常里都用它，别让人去猜一个 {@code TagKey} 是什么。 */
+    public static String tagKeyText(Object tagKey) {
+        ClassLoader loader = requireLoader();
+        Object location = invoke(method(load(loader, VANILLA_TAG_KEY), TAG_KEY_LOCATION_METHOD), tagKey);
+        return "#" + location;
+    }
+
+    /** 一张表本身；不存在时带码抛，并且台账里留一条指名「哪张表、查什么、为什么没有」。 */
+    private static Object requireRegistry(String registryName, String what) {
+        return registryByName(registryName).orElseThrow(() -> absentQuery(
+                registryName, what, "本版本没有这张原版注册表"));
+    }
+
+    /**
+     * 一次**查询**答不出时的异常：消息里带码、带表名、带被查的键、带原因。
+     *
+     * <p>为什么查询失败也要进缺口台账：这些查询发生在模组代码里，异常会顺着模组自己的栈抛出去，
+     * 玩家只看到一段模组的栈；台账里那一条才是我们能负责的形态——「哪个表、哪个键、为什么没有」。
+     * 同一次运行里同一组三元组只记一条（查询可能每帧发生），台账不跟着涨。
+     */
+    private static Absent absentQuery(String registryName, String what, String reason) {
+        recordQueryGap(registryName, what, reason);
+        return new Absent(LANDING_GAP_CODE, "注册表 " + registryName + " 查 " + what + " 答不出：" + reason);
+    }
+
+    private static void recordQueryGap(String registryName, String what, String reason) {
+        synchronized (LOCK) {
+            if (!recordedQueryGaps.add(registryName + "|" + what + "|" + reason)) {
+                return;
+            }
+            recordedGaps.add(gap(LANDING_GAP_CODE, HOST_SELF, what, registryName, reason));
+        }
+    }
+
+    /** 值的人话形态：用类名，不用 {@code Object#toString}（模组可以把它写成任何东西，甚至抛）。 */
+    private static String valueName(Object value) {
+        return value.getClass().getName();
     }
 
     /**
@@ -1051,7 +1252,12 @@ public final class RegistryBridge {
         }
     }
 
-    /** 一条落地路径上的失败：带码 + 具体细节，由调用点的 catch 折成缺口台账。 */
+    /**
+     * 一条失败：**带码** + 具体细节，由调用点的 catch 折成缺口台账。
+     *
+     * <p>消息里带码是刻意的：这个异常会顺着模组自己的栈抛出去，日志里那一行如果不写码，
+     * 报表就把它算成「未登记码」，一条真实失败从此消失在「其它」里。
+     */
     private static final class Absent extends RuntimeException {
 
         private static final long serialVersionUID = 1L;
@@ -1060,7 +1266,7 @@ public final class RegistryBridge {
         private final String detail;
 
         private Absent(String code, String detail) {
-            super(detail);
+            super(code + ": " + detail);
             this.code = code;
             this.detail = detail;
         }

@@ -80,8 +80,14 @@ public final class LedgerCodes {
      */
     public static final String INJECTION_ZERO_MATCH_TOLERATED = "INJECTION_ZERO_MATCH_TOLERATED";
 
-    /** {@code @ModifyArg} 一类参数变换在 v1 没实现：落点找到了，改写没有。 */
-    public static final String ARG_TRANSFORM_UNIMPLEMENTED = "ARG_TRANSFORM_UNIMPLEMENTED";
+    /**
+     * {@code @ModifyArg} 一类参数变换在 v1 没实现：落点找到了，改写没有。
+     *
+     * <p>值从 {@link CapabilityGapCodes} 取，不在这里再写一份字面量：同一个码既要按台账打印、
+     * 又要按缺口统计，两处各持一份字符串迟早分成两个值，那时报表会把它算成「未登记码」。
+     */
+    public static final String ARG_TRANSFORM_UNIMPLEMENTED =
+            CapabilityGapCodes.Code.ARG_TRANSFORM_UNIMPLEMENTED.code();
 
     /** {@code @Shadow} 声明的成员在宿主里不存在。 */
     public static final String SHADOW_MEMBER_ABSENT = "SHADOW_MEMBER_ABSENT";

@@ -6,6 +6,7 @@ import dev.unimute.adapt.client.ClientRule;
 import dev.unimute.adapt.client.UnmappedClientDeclaration;
 import dev.unimute.adapt.client.ClientRegistration;
 import dev.unimute.adapt.client.ClientScanResult;
+import dev.unimute.adapt.client.ModelDeclaration;
 import dev.unimute.adapt.event.EventBinder;
 import dev.unimute.adapt.event.EventKind;
 import dev.unimute.adapt.event.EventRule;
@@ -96,6 +97,7 @@ public final class HostRunner implements AutoCloseable {
             List<RegistryScanResult> registry,
             List<EventScanResult> events,
             List<ClientScanResult<ClientRegistration>> client,
+            List<ModelDeclaration> models,
             RegistrySiteScanner.Scan sites,
             Source source) {
 
@@ -120,8 +122,19 @@ public final class HostRunner implements AutoCloseable {
             registry = List.copyOf(Objects.requireNonNull(registry, "registry"));
             events = List.copyOf(Objects.requireNonNull(events, "events"));
             client = List.copyOf(Objects.requireNonNull(client, "client"));
+            models = List.copyOf(Objects.requireNonNull(models, "models"));
             Objects.requireNonNull(sites, "sites");
             Objects.requireNonNull(source, "source");
+        }
+
+        /** 没有资源级模型扫描面的声明（源码级声明、或用不到模型的那几条路径）。 */
+        public ModDeclarations(
+                List<RegistryScanResult> registry,
+                List<EventScanResult> events,
+                List<ClientScanResult<ClientRegistration>> client,
+                RegistrySiteScanner.Scan sites,
+                Source source) {
+            this(registry, events, client, List.of(), sites, source);
         }
 
         /** 只有源码级声明、没有制品字节可扫时的声明：扫描面是空表，不假装扫过。 */
@@ -129,7 +142,7 @@ public final class HostRunner implements AutoCloseable {
                 List<RegistryScanResult> registry,
                 List<EventScanResult> events,
                 List<ClientScanResult<ClientRegistration>> client) {
-            this(registry, events, client, RegistrySiteScanner.Scan.notScanned(), Source.MOD_DECLARED);
+            this(registry, events, client, List.of(), RegistrySiteScanner.Scan.notScanned(), Source.MOD_DECLARED);
         }
 
         /** 真实声明带扫描面：来处是 {@link Source#MOD_DECLARED}。 */
@@ -138,7 +151,7 @@ public final class HostRunner implements AutoCloseable {
                 List<EventScanResult> events,
                 List<ClientScanResult<ClientRegistration>> client,
                 RegistrySiteScanner.Scan sites) {
-            this(registry, events, client, sites, Source.MOD_DECLARED);
+            this(registry, events, client, List.of(), sites, Source.MOD_DECLARED);
         }
 
         /** 三个列表真的量过没有。 */
@@ -813,12 +826,22 @@ public final class HostRunner implements AutoCloseable {
         List<String> coveredClasses = new ArrayList<>();
         for (EventSubscriberScanner.Callback callback : subscribers.callbacks()) {
             coveredClasses.add(callback.className());
+            // 回调的第一个形参就是订阅的事件类型。这三条客户端外观定制事件我们按裁定永不派发，
+            // 与「派发路径还没接上」不是一件事（一个是我们选择不做，一个是我们漏了），所以带自己的码。
+            String eventType = UndispatchedClientEvents.firstObjectParam(callback.descriptor());
+            Optional<String> undispatched = UndispatchedClientEvents.reason(eventType);
             unmapped.add(new UnmappedEventSubscription(
                     EventRule.CALLBACK_METHOD,
                     EventRule.CALLBACK_METHOD.field(),
                     callback.method() + callback.descriptor(),
-                    SUBSCRIBER_REASON + "（回调已点名到方法，但派发路径没接上）",
-                    callback.className()));
+                    undispatched
+                            .map(reason -> SUBSCRIBER_REASON + "（回调目标是" + reason
+                                    + " " + eventType + "，我们按裁定不接管原版渲染，永不派发）")
+                            .orElse(SUBSCRIBER_REASON + "（回调已点名到方法，但派发路径没接上）"),
+                    callback.className(),
+                    undispatched.isPresent()
+                            ? UndispatchedClientEvents.CODE
+                            : UnmappedEventSubscription.DEFAULT_CODE));
         }
         for (String className : subscribers.subscriberClasses()) {
             if (coveredClasses.contains(className)) {
@@ -843,13 +866,17 @@ public final class HostRunner implements AutoCloseable {
      * <p>与 {@link #eventScansOf} 共用一份扫描结果：两栏各扫一遍就是两份判据，将来必然对不上。
      */
     private static List<ClientScanResult<ClientRegistration>> clientScansOf(
-            String modId, EventSubscriberScanner.Scan subscribers, ClientHookScanner.Scan hooks) {
-        if (!subscribers.scanned() && !hooks.scanned()) {
+            String modId,
+            EventSubscriberScanner.Scan subscribers,
+            ClientHookScanner.Scan hooks,
+            ClientModelScanner.Scan models) {
+        if (!subscribers.scanned() && !hooks.scanned() && !models.scanned() && models.unmapped().isEmpty()) {
             return List.of();
         }
         List<UnmappedClientDeclaration> unmapped = new ArrayList<>();
         List<ClientRegistration> registrations = new ArrayList<>(hooks.mapped());
         unmapped.addAll(hooks.unmapped());
+        unmapped.addAll(models.unmapped());
         for (String className : subscribers.subscriberClasses()) {
             unmapped.add(new UnmappedClientDeclaration(
                     ClientRule.HOOK,
@@ -861,6 +888,7 @@ public final class HostRunner implements AutoCloseable {
         System.out.println("client declarations mod=" + modId + " scanned=" + subscribers.scannedClasses()
                 + " subscriber-classes=" + subscribers.subscriberClasses().size()
                 + " hook-classes=" + hooks.scannedClasses() + " registrations=" + registrations.size()
+                + " model-files=" + models.scannedFiles() + " simple-models=" + models.mapped().size()
                 + " unmapped=" + unmapped.size());
         return List.of(new ClientScanResult<ClientRegistration>(registrations, unmapped, true));
     }
@@ -938,10 +966,13 @@ public final class HostRunner implements AutoCloseable {
             RegistrySiteScanner.Scan sites = RegistrySiteScanner.scan(classBytes);
             EventSubscriberScanner.Scan subscribers = EventSubscriberScanner.scan(classBytes);
             ClientHookScanner.Scan hooks = ClientHookScanner.scan(classBytes);
+            ClientModelScanner.Scan models =
+                    ClientModelScanner.scan(jarsByFileName.get(mod.artifact().fileName()));
             declarations.put(mod.mod().id(), new ModDeclarations(
                     registryScansOf(mod.mod().id(), sites),
                     eventScansOf(mod.mod().id(), subscribers),
-                    clientScansOf(mod.mod().id(), subscribers, hooks),
+                    clientScansOf(mod.mod().id(), subscribers, hooks, models),
+                    models.mapped(),
                     sites,
                     ModDeclarations.Source.SCANNED_PARTIAL));
         }

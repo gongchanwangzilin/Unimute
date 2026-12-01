@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.failure.Attribution;
@@ -76,6 +77,9 @@ public final class LoaderMain {
               <hostJar>  宿主 jar：注入目标类结构的来源
               --libraries <dir>|<jar> 库来源（目录含子目录，逐层取 .jar）。给了 --version-json 时，
                          它只当「备用查找根」，库清单以版本 json 为准
+              --injection-surface <dir> 注入面目录：给了就由注入规划写到这里，冲突仲裁读它判 GLOBAL_IMPACT；
+                         不给则按默认路径查找并打一行 reason（「没给」与「没有这一层」在日志里必须分开）
+              --restore-disabled 从启停清单把上次被移到 .disabled 的模组恢复回 mods，打印恢复条数后退出
               --version-json <path> 1.20.1 版本 json：库清单从它的 libraries 解析，完全不去读共享清单文件
                          libraries-1.20.1.txt（那份文件被多方并发重写过，读它等于拿过期索引当基准）
               <modJar>   零个或多个待加载的模组 jar（按文件名排序后依次转换）。只给宿主 jar 是合法调用：
@@ -178,6 +182,11 @@ public final class LoaderMain {
         boolean mojmapPending = false;
         boolean librariesPending = false;
         boolean versionPending = false;
+        boolean restoreDisabled = false;
+        Path injectionSurface = null;
+        boolean injectionSurfacePending = false;
+        Path forgeInterfaces = null;
+        boolean forgeInterfacesPending = false;
         for (String argument : args) {
             if (mappingsPending) {
                 mappings = Path.of(argument);
@@ -199,7 +208,34 @@ public final class LoaderMain {
                 versionPending = false;
                 continue;
             }
-            if (dumpPending) {
+            if (forgeInterfacesPending) {
+                forgeInterfaces = Path.of(argument);
+                forgeInterfacesPending = false;
+                continue;
+            }
+            if (injectionSurfacePending) {
+                injectionSurface = Path.of(argument);
+                injectionSurfacePending = false;
+                continue;
+            }
+            if (RESTORE_DISABLED_FLAG.equals(argument)) {
+                if (restoreDisabled) {
+                    return usage(err, "重复指定了 " + RESTORE_DISABLED_FLAG + "：它只需要出现一次");
+                }
+                restoreDisabled = true;
+                continue;
+            }
+            if (INJECTION_SURFACE_FLAG.equals(argument)) {
+                if (injectionSurface != null || injectionSurfacePending) {
+                    return usage(err, "重复指定了 " + INJECTION_SURFACE_FLAG + "：它只需要出现一次");
+                }
+                injectionSurfacePending = true;
+                continue;
+            }
+            if (injectionSurfacePending) {
+            return usage(err, INJECTION_SURFACE_FLAG + " 缺少目录路径");
+        }
+        if (dumpPending) {
                 dumpUnmapped = Path.of(argument);
                 dumpPending = false;
                 continue;
@@ -217,6 +253,13 @@ public final class LoaderMain {
             }
             if (LIBRARIES_FLAG.equals(argument)) {
                 librariesPending = true;
+                continue;
+            }
+            if (FORGE_INTERFACES_FLAG.equals(argument)) {
+                if (forgeInterfaces != null || forgeInterfacesPending) {
+                    return usage(err, "重复指定了 " + FORGE_INTERFACES_FLAG + "：它只需要出现一次");
+                }
+                forgeInterfacesPending = true;
                 continue;
             }
             if (VERSION_FLAG.equals(argument)) {
@@ -261,6 +304,9 @@ public final class LoaderMain {
         if (librariesPending) {
             return usage(err, LIBRARIES_FLAG + " 缺少库文件或目录路径");
         }
+        if (forgeInterfacesPending) {
+            return usage(err, FORGE_INTERFACES_FLAG + " 缺少接口注入表路径");
+        }
         if (versionPending) {
             return usage(err, VERSION_FLAG + " 缺少版本 json 路径");
         }
@@ -302,6 +348,16 @@ public final class LoaderMain {
         // 索引必须按「注入层真正收到的宿主类」建：给了 --mappings 时那是改写后的 intermediary 字节，
         // 没给时才是原版原名。两边命名空间错位会让选择器查不到类，而报出来的却是「这个类不存在」——
         // 那是一条会把结论说反的假缺口。
+        if (restoreDisabled) {
+            Path modsRoot = modJars.isEmpty()
+                    ? Path.of("mods").toAbsolutePath()
+                    : modJars.get(0).toAbsolutePath().getParent();
+            int restored = dev.unimute.host.arbitration.LaunchArbitration.restore(modsRoot);
+            out.println("restore-disabled restored=" + restored
+                    + (restored == 0 ? " reason=清单里没有待恢复的模组（或清单不存在）" : "")
+                    + " root=" + modsRoot);
+            return EXIT_PLANNED;
+        }
         JarInjectionTargetRegistry index;
         // 宿主投影表只建一次：注入索引与转换器用的是同一份（两处各建一份就会出现
         // 「索引说这个类叫 A、转换器说它叫 B」这种谁都想不到的错配）。
@@ -323,6 +379,35 @@ public final class LoaderMain {
         // 名字表自证：alias 表装没装、回答了多少个名字。它与上面那行 provenance 回答的是同一个问题——
         // 「我们凭什么说某个名字不存在」。没装时打 none 而不是 0：0 是「表在但空」。
         out.println("host-index alias " + index.aliasAudit().orElse("none"));
+        // 本批制品的类表：iris 注 sodium、indium 注 sodium 这类目标永远不在宿主 jar 里，
+        // 不并进来就一律答成「不知道」——那是把我们的视野缺口记到模组头上。并进来之后 coverage 才敢说 COMPLETE：
+        // 它同时要求「客户端 jar + 全部库在索引里」与「制品表在手上」，少一样都退回 INCOMPLETE。
+        if (!modJars.isEmpty()) {
+            dev.unimute.preflight.host.HostClassIndex.ArtifactIndex artifacts = artifactIndex(modJars);
+            // 一件读不动的制品是**那一件**的事（MOD_ARCHIVE_UNREADABLE 那族），不许把整次启动打死；
+            // 但它必须响亮：没有这一行，「这件没进表」与「这件没这个类」在报表上分不出来。
+            // 一行一件，带制品名与码——跳过必须能对回具体是哪一个 jar，不然「少了一份类表」无从查起。
+            for (dev.unimute.preflight.host.HostClassIndex.FailedSource unreadable : artifacts.failed()) {
+                out.println("host-index artifact-unreadable " + unreadable.source().path().getFileName()
+                        + " code=" + unreadable.refusal().code()
+                        + " reason=" + unreadable.refusal().detail()
+                        + "；本份整份不进索引，它会在制品读取那一步按该码显式拒绝");
+            }
+            if (artifacts.complete()) {
+                index = index.withArtifactClasses(artifacts.index());
+                out.println("host-index " + index.attributionEvidence("net.minecraft.client.main.Main")
+                        + " indexed=" + index.size());
+            } else if (artifacts.failed().size() == modJars.size()) {
+                // 一个制品类表都没有时不许冒充「并进来了」：这行要说清退回到了哪一档，
+                // 否则读者会把「索引里没有制品类」读成「这批制品的类都在宿主里」。
+                out.println("host-index artifact-classes=none reason=本批制品一个都打不开，索引不含制品类表；"
+                        + "依赖制品自有类的目标一律答 UNKNOWN（我方未证），不归模组");
+            } else {
+                // 半张制品表不许拿去声称 COMPLETE：少看一件就等于少看一批，而 COMPLETE 是「归因给模组」的举证门槛。
+                out.println("host-index coverage=INCOMPLETE reasons:artifact-unreadable="
+                        + artifacts.failed().size() + " skipped-artifact-table=yes（未读的制品一个类都没进表）");
+            }
+        }
         LoaderPipeline pipeline = new LoaderPipeline();
         // 转换器的目标类名归位表来自同一次宿主投影：Jade 这类制品的 refmap 只有成员键、没有类级映射，
         // renameClass 无从下手，只能由装配层把这张表递进去（{@code TargetProjection.shared()} 在没有属性时恒空）。
@@ -372,7 +457,7 @@ public final class LoaderMain {
             case LoaderPipeline.Verdict.Planned planned -> {
                 // 冲突仲裁的位置是钉死的：转换与依赖求值之后（verdict 已经算出来）、装载之前
                 // （RuntimeKernel 还没起）。拦下就到此为止，绝不「先跑起来再说」。
-                Integer arbitrationExit = arbitrate(planned, modJars, out);
+                Integer arbitrationExit = arbitrate(planned, modJars, injectionSurface, out);
                 if (arbitrationExit != null) {
                     yield arbitrationExit;
                 }
@@ -412,6 +497,14 @@ public final class LoaderMain {
                 out.println("skipped=" + tally.skipped());
                 out.println("traceFingerprint: " + trace.fingerprint());
                 if (execute) {
+                    // Forge 的 interface injection：给原版类补 implements IForge*（接口上是 default，方法体不写）。
+                    // 表随加载器发布在 classpath 上（带产物指纹），必须在加载器建起来之前装好：
+                    // 类一旦 defineClass，字节就定死了。`--forge-interfaces` 只用于试验外部表。
+                    if (forgeInterfaces != null) {
+                        InterfaceInjection.install(InterfaceInjection.read(forgeInterfaces));
+                    } else {
+                        InterfaceInjection.loadDefault();
+                    }
                     yield runHost(planned.mods(), modJars, hostJar, mappings, libraryPaths, versionJson, strict,
                             planned.classSet(), out);
                 }
@@ -515,7 +608,8 @@ public final class LoaderMain {
      *
      * @return 需要中止时的退出码；放行时为空
      */
-    private static Integer arbitrate(LoaderPipeline.Verdict.Planned planned, List<Path> modJars, PrintStream out)
+    private static Integer arbitrate(
+            LoaderPipeline.Verdict.Planned planned, List<Path> modJars, Path injectionSurface, PrintStream out)
             throws IOException {
         Map<String, Path> byFileName = new TreeMap<>();
         for (Path jar : modJars) {
@@ -529,12 +623,18 @@ public final class LoaderMain {
                         modsRoot,
                         Path.of("rules/compat-families.json"),
                         Path.of("rules/overlap-scope.json"),
-                        Path.of("preflight/injection-surface"),
+                        injectionSurface == null ? Path.of("preflight/injection-surface") : injectionSurface,
                         Path.of("contracts/domain-ledgers.json"),
                         modsRoot.resolve("..").normalize().resolve("config/unimute")
                                 .resolve(dev.unimute.host.arbitration.LaunchArbitration.CHOICES_FILE));
         List<dev.unimute.host.arbitration.ArbitrationArtifact> artifacts =
                 dev.unimute.host.arbitration.ArbitrationArtifact.fromIr(planned.mods(), byFileName);
+        if (injectionSurface == null) {
+            // 「没给这个开关」必须自己说一句：默认路径没人生产时，GLOBAL_IMPACT 恒 unchecked 这条事实
+            // 才会在日志里有一个出处，而不是被读成「没有全局影响」。
+            out.println("arbitration note injection-surface: 未提供 " + INJECTION_SURFACE_FLAG
+                    + "，按默认路径 " + inputs.injectionSurface() + " 查找");
+        }
         java.time.Instant now = java.time.Instant.now();
         dev.unimute.host.arbitration.LaunchArbitration.Prepared prepared =
                 dev.unimute.host.arbitration.LaunchArbitration.prepare(inputs, artifacts, List.of(), now);
@@ -561,6 +661,14 @@ public final class LoaderMain {
                 dev.unimute.host.arbitration.CompatFamilies.load(inputs.rules());
         rules.problems().forEach(problem -> out.println("arbitration note rules: " + problem));
         String rulesFingerprint = rules.fingerprint();
+        // 先落盘再问人：无发现时也写（内容是 clean 行），这样「没写」与「没发现」在文件层面就分得开。
+        Path gameDir = modsRoot.resolve("..").normalize();
+        Path arbitrationFile = gameDir.resolve("unimute-arbitration.txt");
+        String arbitrationBody = String.join(System.lineSeparator(),
+                dev.unimute.host.arbitration.ArbitrationSummary.playerLines(
+                        prepared.result(), dev.unimute.host.arbitration.ArbitrationSummary.Text.EN));
+        Files.writeString(arbitrationFile, arbitrationBody);
+        out.println("arbitration file=" + arbitrationFile + " findings=" + prepared.result().findings().size());
         for (dev.unimute.host.arbitration.ArbitrationFinding finding : prepared.toAsk()) {
             java.util.Optional<LaunchChoice> ui = LaunchChoice.installed();
             if (ui.isEmpty()) {
@@ -750,6 +858,9 @@ public final class LoaderMain {
     /** 第三方库（{@code libraries/} 下非 MC 的 jar）或它们的目录，可重复。 */
     static final String LIBRARIES_FLAG = "--libraries";
 
+    /** 接口注入表：每行 {@code 类内部名<TAB>接口1,接口2}，由 L3 反推。 */
+    static final String FORGE_INTERFACES_FLAG = "--forge-interfaces";
+
     /** 官方（mojmap）映射文件：给了它，宿主索引换成 mojmap 命名，intermediary 由成员级投影翻译。 */
     static final String MOJMAP_FLAG = "--mojmap";
 
@@ -779,6 +890,12 @@ public final class LoaderMain {
      * {@code NoSuchMethodError}——那不是我们的映射错了，是依赖版本选错了。
      */
     static final String VERSION_FLAG = "--version-json";
+
+    /** 注入面目录：L4 在给了路径时把注入面写进去，冲突仲裁读它判 GLOBAL_IMPACT。不复用硬编码路径。 */
+    static final String INJECTION_SURFACE_FLAG = "--injection-surface";
+
+    /** 从启停清单恢复被移到 .disabled 的模组，恢复完就退出（界面文案承诺过「可从清单恢复」）。 */
+    static final String RESTORE_DISABLED_FLAG = "--restore-disabled";
 
     /** 加载器自身的库一律不进运行期父层：它们是输入格式的参考数据，不是运行时主导。 */
     private static final List<String> REFUSED_LIBRARY_PREFIXES =
@@ -895,6 +1012,9 @@ public final class LoaderMain {
         AccessTransformers accessTransformers =
                 AccessTransformers.parse(new java.util.ArrayList<>(new java.util.LinkedHashSet<>(jarsByFileName.values())));
         HostClassLoader.installAccessTransformers(accessTransformers);
+        // Forge 的 interface injection：给原版类补 implements IForge*（方法体不写，接口上是 default）。
+        // 表由 L3 从补丁 jar 与 vanilla jar 的 implements 差集反推；没给表时启动摘要打 table=absent，
+        // 不静默跳过——否则模组撞到的 NoSuchMethodError 会被读成它自己的问题。
         // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
         // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
         ModByteProjection.useIndexAliasesFromJar(hostJar);
@@ -913,6 +1033,20 @@ public final class LoaderMain {
                 : HostClassLoader.openRemapped(hostJar, injection.transformedClasses(), names, libraries)) {
             // 界面注入要用同一个加载器解析游戏类：登记在这里，注入处理器在游戏运行时会读它。
             HostLoaderHandle.set(hostLoader);
+            // 自证：接口注入有没有真的落到类上。`interface-injection=` 数的是我们改了几份字节，
+            // 这一行是读者一侧的证据——反射看 class_1799 的接口表里到底有没有 IForgeItemStack。
+            out.println(InterfaceInjection.selfProof(hostLoader));
+            // 模组引用了表里没有任何原版类实现的 Forge 接口时，逐个制品点名：这类引用会在链接期炸，
+            // 而炸点在模组代码上——不点名就等于把我们的覆盖缺口算成它的问题。
+            for (Map.Entry<String, Path> artifact : jarsByFileName.entrySet()) {
+                List<String> unreached = InterfaceInjection.unreachedInterfaces(
+                        HostClassLoader.readClasses(artifact.getValue()));
+                if (!unreached.isEmpty()) {
+                    out.println("interface-injection gap artifact=" + artifact.getKey()
+                            + " interfaces=" + String.join(",", unreached)
+                            + " code=" + CapabilityGapCodes.Code.INTERFACE_INJECTION_REFERENCE_UNREACHED.code());
+                }
+            }
             // 自证：宿主加载器里到底能不能取到 ASM。过去这一条只能靠「没报错」推断，
             // 而真失败形态是点击/装配时的 NoClassDefFoundError，日志里看不到「查过」的证据。
             out.println(HostClassLoader.asmProbe(hostLoader));
@@ -1155,11 +1289,11 @@ public final class LoaderMain {
         }
         dev.unimute.preflight.host.HostNameMappings mojmapSide =
                 dev.unimute.preflight.host.HostNameMappings.fromProguardText("mojmap", mojmap);
-        dev.unimute.preflight.host.HostClassIndex index =
-                dev.unimute.preflight.host.HostClassIndex.ofSources(sources).inNamespace(mojmapSide);
-        out.println("host-index mojmap classes=" + index.classCount() + " sources=" + sources.size());
-        reportIndexProvenance(kept, index.classCount(), out::println);
-        return JarInjectionTargetRegistry.withIndex(index, projection);
+        JarInjectionTargetRegistry registry =
+                JarInjectionTargetRegistry.fromClientSources(sources, mojmapSide, projection);
+        out.println("host-index mojmap classes=" + registry.size() + " sources=" + sources.size());
+        reportIndexProvenance(kept, registry.size(), out::println);
+        return registry;
     }
 
     /**
@@ -1226,10 +1360,34 @@ public final class LoaderMain {
         }
         dev.unimute.preflight.host.HostNameMappings naming =
                 dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings);
-        dev.unimute.preflight.host.HostClassIndex index =
-                dev.unimute.preflight.host.HostClassIndex.ofSources(sources).inNamespace(naming);
-        reportIndexProvenance(kept, index.classCount(), log);
-        return new JarInjectionTargetRegistry(index);
+        // 索引与「这份索引完不完整」必须由同一个出口给出：两者分两处写时，coverage 那一半迟早没人填，
+        // 而它一旦没人填，「这个类本版本确实没有」就只能永远记成我们的债。
+        JarInjectionTargetRegistry registry =
+                JarInjectionTargetRegistry.fromClientSources(sources, naming, null);
+        reportIndexProvenance(kept, registry.size(), log);
+        return registry;
+    }
+
+    /**
+     * 本批制品的类表（先到者胜，被丢的那份记在索引的 shadowed 里）。
+     *
+     * <p><b>读不开的 jar 整份丢弃、一个条目都不进表</b>：{@code HostClassIndex.ofArtifacts} 逐源独立读，
+     * 读到一半挂掉的源一个条目都不留——一件坏制品不许把整次启动带成 {@code exit 3}（那是把制品级问题记成
+     * 加载器崩溃），也不许留下幽灵索引：某类的父类链来自一份我们其实拒绝了的制品时，症状是「注入打到了
+     * 不该打的地方」，而且会以别人的名义出现。
+     *
+     * <p>失败源由调用方逐条打印并据此**不声称** coverage=COMPLETE；一个都读不开时退回「索引不含制品类表」那一档，
+     * 不拿空索引冒充。它不代替制品级拒绝：读不开的制品会在制品读取那一步按
+     * {@link dev.unimute.failure.Refusals#MOD_ARCHIVE_UNREADABLE} 被显式拒绝。
+     */
+    private static dev.unimute.preflight.host.HostClassIndex.ArtifactIndex artifactIndex(List<Path> modJars)
+            throws IOException {
+        List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
+        for (Path jar : modJars) {
+            sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.artifact(
+                    jar.getFileName().toString(), jar));
+        }
+        return dev.unimute.preflight.host.HostClassIndex.ofArtifacts(sources);
     }
 
     /**

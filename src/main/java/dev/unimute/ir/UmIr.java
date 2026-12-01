@@ -1,5 +1,6 @@
 package dev.unimute.ir;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 import java.util.Objects;
 import java.util.OptionalInt;
@@ -337,7 +338,7 @@ public final class UmIr {
             Origin origin,
             Slice slice,
             MemberNamespace memberNamespace,
-            Integer requiredCount) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer requiredCount) {
         public InjectionTarget {
             requireText(targetClass, "injectionTarget.targetClass");
             requireText(member, "injectionTarget.member");
@@ -407,7 +408,7 @@ public final class UmIr {
             boolean optional,
             List<String> shadowMembers,
             List<String> finalMembers,
-            Integer priority) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer priority) {
 
         /**
          * {@code @Final} 在优先级上的等效值：上游用「比任何声明值都大」表达「这个成员由我定」。

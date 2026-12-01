@@ -155,8 +155,9 @@ public final class ModList {
 
         /** 一行可读登记：{@code modlist <序号> <id> <名称> <版本> <原加载器> <状态>}。 */
         public String line(int index) {
+            // 加载器自己那一行要能一眼认出（UNIM-56 的 Mods 屏按这一栏把「我们是加载器」与模组分开）。
             return "modlist " + index + " " + id + " " + name + " " + version + " " + sourceFormat + " "
-                    + statusLabel();
+                    + (isLoader() ? "loader " : "") + statusLabel();
         }
 
         /** 详情页的运行台账一行：{@code ledger entrypoints=E registrations=R subscriptions=S clientHooks=C injection ...}。 */
@@ -266,7 +267,9 @@ public final class ModList {
                 refused++;
             }
         }
-        return "modlist total=" + entries.size() + " degraded=" + degraded + " refused=" + refused;
+        long loaders = entries.stream().filter(Entry::isLoader).count();
+        return "modlist total=" + entries.size() + " degraded=" + degraded + " refused=" + refused
+                + " loader-rows=" + loaders;
     }
 
     private static void requireText(String value, String field) {

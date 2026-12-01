@@ -8,11 +8,17 @@
 | `1.20.1-mojmap-*.tsv` | 38260（net/minecraft + com/mojang + 30824 个库类名） | 96612 | 类名是 mojmap 的制品；成员名是 mojmap 的引用 |
 | `1.20.1-srg-*.tsv` | 同上 | 96612 | **Forge 1.20.1 制品**：类名 mojmap，成员名 SRG（`m_/f_`） |
 | `1.21.1-mojmap-*.tsv` | 36522 | 111338 | Forge / NeoForge 1.21.1 制品（类与成员都是 mojmap） |
+| `26.3-snapshot-2-mojmap-*.tsv` | 41999 | 145697 | 26.3 起的制品：客户端已去混淆，本表是 identity（名字原样取自 jar） |
 
 为什么 1.20.1 有两份：Forge 1.20.1 的生产制品**类名是官方名、成员名是 SRG**。实测 `create-1.20.1-6.0.8`
 里有 26090 处 `m_/f_` 成员引用、类引用全是 `net/minecraft/...` 官方名。拿 mojmap 表查这类制品的成员，
 每条 SRG 名字都会「查不到」——那是把命名空间差异说成模组引用不存在。所以成员级判定要用 `srg` 这一份；
 类级判定两份都行。
+
+为什么 26.3 是 identity：那个版本的客户端 jar 本身就发布官方名（10445 个 `net/minecraft/` 类，无混淆名），
+不需要映射表。**没有映射表是明确的一档**（`source.mappings.format=identity`），不是漏传参数；
+它也让「加一个版本 = 一条命令」在去混淆版本上照样成立。注意 `26.3-66.1.9.jar` 是另一个构建
+（11383 类），要与 snapshot 那份分开处理。
 
 ## 格式
 
@@ -35,8 +41,8 @@ FIELD    <owner>  <名> <描述符>      -        -               <access>  <cov
 ## 自述（每个产物旁边一份 `.properties`，manifest 里再写一遍）
 
 条数（rows / classes / members）、内容指纹（`table.sha256` = 文件字节的 sha256，文件名前 8 位同源）、
-来源（客户端 jar 名与 sha256、映射表名与 sha256、映射格式与映射到的类/成员数）、生成者与生成日期。
-自述里不写绝对路径。
+来源（客户端 jar 名与 sha256、映射表名与 sha256、映射格式与映射到的类/成员数、identity 说明）、
+生成者与生成日期。自述里不写绝对路径。
 
 ## 重新生成（官方来源，任何人可复算）
 
@@ -54,7 +60,13 @@ python tools/version-table/compose-mapping.py \
   --member-names libs/maps/mojmap-srg-780bea7c.tiny \
   --version 1.20.1 --out-dir libs/maps
 
-# 核对：抽 100 个符号，用真实客户端 jar 的字节逐个验存在性与描述符
+# 26.3-snapshot-2：客户端已去混淆，不给 --tiny（identity）
+python tools/version-table/gen.py --version 26.3-snapshot-2 --namespace mojmap \
+  --jar D:/Minecraft/meta/versions/26.3-snapshot-2/26.3-snapshot-2.jar \
+  --version-json D:/Minecraft/meta/versions/26.3-snapshot-2/26.3-snapshot-2.json \
+  --libraries-root D:/Minecraft/meta/libraries --out-dir libs/version-tables
+
+# 核对：抽 100 个符号，用真实客户端 jar 的字节逐个验存在性与描述符（identity 表省略 --mapping）
 python tools/version-table/verify-symbols.py --table libs/version-tables/<表>.tsv \
   --jar <客户端 jar> --mapping <映射表> --sample 100
 ```

@@ -467,7 +467,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     classmap, methodmap, fieldmap = ({}, {}, {})
-    mapping_format = "-"
+    # 没有映射表是合法形态（26.x 起客户端就发布官方名）：identity 是明确的一档，不是「忘了传参数」。
+    mapping_format = "identity"
     if args.tiny:
         classmap, methodmap, fieldmap = read_mapping(args.tiny)
         mapping_format = "proguard" if not open(args.tiny, "rb").readline().startswith(b"tiny\t") else "tiny"
@@ -538,6 +539,8 @@ def main(argv=None):
             "mappings.sha256": (hashlib.sha256(open(args.tiny, "rb").read()).hexdigest()
                                 if args.tiny else "-"),
             "mappings.format": mapping_format,
+            "mappings.note": ("names taken from the jar as-is; this version ships official names"
+                              if mapping_format == "identity" else "names from the mapping table"),
             "classes.mapped": str(member_stats.get("classes.mapped", -1)),
             "classes.identity": str(member_stats.get("classes.identity", -1)),
             "members.mapped": str(member_stats.get("members.mapped", -1)),
@@ -568,6 +571,7 @@ def main(argv=None):
         "source.mappings": entry["source"]["mappings"],
         "source.mappings.sha256": entry["source"]["mappings.sha256"],
         "source.mappings.format": mapping_format,
+        "source.mappings.note": entry["source"]["mappings.note"],
         "source.classes.mapped": entry["source"]["classes.mapped"],
         "source.classes.identity": entry["source"]["classes.identity"],
         "source.members.mapped": entry["source"]["members.mapped"],

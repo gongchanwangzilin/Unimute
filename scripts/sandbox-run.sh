@@ -64,10 +64,14 @@ SELF_BUILD_ENTRY_JAR=0
 # 实测脚枪：脚本原来只留最后一个 --mod-mappings，于是产品只拿到一张表，Create 的四件制品全体入口点
 # NoClassDefFoundError: net/minecraft/...（官方名）——错的是我们的命令行，报错却指向模组。
 MOD_MAPPINGS_LIST=()
+# classpath 的分隔符跟着**主机**走，不跟着「脚本是在哪个平台上写的」走：
+# Windows 的 java.exe 用 ';'，Linux/macOS 用 ':'。写死 ';' 的后果是 Linux 上整条 classpath
+# 被当成一个路径，报出来是「classpath 里的 jar 不存在」——而真因是脚本只认一个平台。
 case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) MOD_MAPPINGS_SEP=';' ;;
-    *) MOD_MAPPINGS_SEP=':' ;;
+    MINGW*|MSYS*|CYGWIN*) CLASSPATH_SEP=';' ;;
+    *) CLASSPATH_SEP=':' ;;
 esac
+MOD_MAPPINGS_SEP=$CLASSPATH_SEP
 if [ -n "${UNIMUTE_MOD_MAPPINGS:-}" ]; then
     IFS="$MOD_MAPPINGS_SEP" read -r -a _mm_from_env <<< "${UNIMUTE_MOD_MAPPINGS}"
     MOD_MAPPINGS_LIST+=("${_mm_from_env[@]}")
@@ -135,11 +139,21 @@ case "$REAL_RUN" in
     *) fail "gameDir 不在沙箱内: $REAL_RUN（沙箱 $REAL_SANDBOX）" ;;
 esac
 
-TOOL_JARS=""
+# 若干路径 → 一条 classpath。每个条目都过 `cygpath -w`：Windows 上换成 java.exe 认的形态，
+# 其它平台上 scripts/linux/cygpath-shim.sh 恒等返回，于是同一份脚本两个平台都能跑。
+classpath() {
+    local joined="" entry
+    for entry in "$@"; do
+        joined="$joined${joined:+$CLASSPATH_SEP}$(cygpath -w "$entry")"
+    done
+    printf '%s' "$joined"
+}
+
+TOOL_JAR_LIST=()
 for jar in "$SANDBOX"/tools/*.jar; do
-    [ -f "$jar" ] && TOOL_JARS="$TOOL_JARS$(cygpath -w "$jar");"
+    [ -f "$jar" ] && TOOL_JAR_LIST+=("$jar")
 done
-[ -n "$TOOL_JARS" ] || fail "沙箱 tools/ 下缺 tool jar（jackson）：$SANDBOX/tools"
+[ "${#TOOL_JAR_LIST[@]}" -gt 0 ] || fail "沙箱 tools/ 下缺 tool jar（jackson）：$SANDBOX/tools"
 
 # 入口 jar 必须**显式**指明来源，脚本不再替调用方猜：
 #   1. UNIMUTE_ENTRY_JAR / --entry-jar 指定一份打过并核对过的产物 —— 这就是要验的发布物。
@@ -186,8 +200,10 @@ fi
 if [ -z "$LOG" ]; then
     LOG="$SANDBOX/out/run-$(date +%Y%m%d-%H%M%S).log"
 fi
+# 目录自己建：干净 runner 上 `<sandbox>/out` 不一定存在，而重定向失败会让一次启动变成"没跑起来"。
+mkdir -p "$(dirname "$LOG")"
 
-TOOLCP="$(cygpath -w "$WORKTREE")\\build\\classes\\java\\main;$TOOL_JARS"
+TOOLCP="$(classpath "$WORKTREE/build/classes/java/main" ${TOOL_JAR_LIST[@]+"${TOOL_JAR_LIST[@]}"})"
 BOOT_CMD=("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain run
     --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$RUN_DIR")"
     --entry dev.unimute.boot.UnimuteEntry --entry-jar "$(cygpath -w "$ENTRY_JAR")"

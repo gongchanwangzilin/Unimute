@@ -892,12 +892,18 @@ public final class ModsScreen {
     private static void openWithPlatformLauncher(java.nio.file.Path directory) {
         String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
         List<String> command;
+        // explorer.exe 成功时也常返回 1：它把请求交给正在跑的 shell 就退出了。拿它的退出码判「目录没打开」，
+        // 等于给每一次成功的点击记一条失败。只有 /usr/bin/open 与 xdg-open 的退出码承载「打开成功与否」。
+        boolean exitCodeMeaningful;
         if (os.startsWith("windows")) {
             command = List.of("explorer.exe", directory.toString());
+            exitCodeMeaningful = false;
         } else if (os.startsWith("mac")) {
             command = List.of("/usr/bin/open", directory.toString());
+            exitCodeMeaningful = true;
         } else {
             command = List.of("xdg-open", directory.toString());
+            exitCodeMeaningful = true;
         }
         try {
             // 输出与错误都丢掉、只保留退出状态：不丢会被管道缓冲区卡住子进程，而阻塞的不是我们想要的信息。
@@ -910,7 +916,7 @@ public final class ModsScreen {
             System.out.println("unimute ui mods open-folder requested path=" + directory
                     + " launcher=" + command.get(0) + " os=" + os);
             started.onExit().thenAccept(finished -> {
-                if (finished.exitValue() != 0) {
+                if (exitCodeMeaningful && finished.exitValue() != 0) {
                     refuseFolder("目录启动器 " + command.get(0) + " 以退出码 " + finished.exitValue()
                             + " 结束（os=" + os + "，目录没打开）");
                 }

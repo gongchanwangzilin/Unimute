@@ -1700,7 +1700,7 @@ def summarize(
         )
         lines.append(f"structures scanned: {structures}")
         if abstained:
-            lines.append(abstain_note(abstained))
+            lines.append(abstain_note(abstained, len(counted)))
         return "\n".join(lines), 0
     headline = "ADVISORY" if advisory else "FAIL"
     lines.append(
@@ -1712,6 +1712,8 @@ def summarize(
     for registered in RULES:
         tag = " (hint, non-blocking)" if registered.severity == "hint" else ""
         lines.append(f"  {registered.rule_id.ljust(width)}  {counts[registered.rule_id]}{tag}")
+    if abstained:
+        lines.append(abstain_note(abstained, len(counted)))
     if advisory:
         # Staged introduction: keep the count visible on every run, but do not paint the pipeline
         # red for a second reason while the first gate is still clearing. Flip by dropping the flag
@@ -1724,12 +1726,16 @@ def summarize(
     return "\n".join(lines), exit_code
 
 
-def abstain_note(abstained: Sequence[Finding]) -> str:
-    """Abstained findings are printed but not counted: the surface stays visible, the gate does not move."""
+def abstain_note(abstained: Sequence[Finding], counted: int) -> str:
+    """Abstained findings print with their clause and are stated as their own number.
+
+    Both numbers always appear in the summary: a growing abstain list has to be visible as a count,
+    never as an absence, or the gate slowly becomes decoration.
+    """
     clauses = sorted({item.abstained for item in abstained})
     return (
-        f"abstained: {len(abstained)} printed but not counted "
-        f"(@ExplicitAbstain cites {', '.join(clauses)})"
+        f"abstained: {len(abstained)} printed but not counted (counted: {counted}; "
+        f"@ExplicitAbstain cites {', '.join(clauses)})"
     )
 
 

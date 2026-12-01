@@ -452,7 +452,6 @@ public final class HostLauncher {
         return survey;
     }
 
-    /** 两份缺口合成一份，按模组与码排序：报告里同一件事只出现一次。 */
     /** 宿主级缺口的归属标识：把它记成某个模组的名字，就是拿模组的名字替我们背债。 */
     private static final String HOST_SCOPE = "host";
 
@@ -490,6 +489,7 @@ public final class HostLauncher {
         return List.copyOf(gaps);
     }
 
+    /** 两份缺口合成一份，按模组与码排序：报告里同一件事只出现一次。 */
     private static List<HostRunner.Gap> combine(
             List<HostRunner.Gap> injected, List<HostRunner.Gap> adapter, List<HostRunner.Gap> capability,
             List<HostRunner.Gap> conversion) {

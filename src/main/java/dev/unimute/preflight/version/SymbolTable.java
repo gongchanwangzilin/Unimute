@@ -115,6 +115,8 @@ public final class SymbolTable {
     private final Map<String, ClassFacts> classes;
     private final Map<String, List<MemberFacts>> members;
     private final List<Prefix> coverage;
+    /** 简单名 → 表里第一个同名不同包的类：「改包了」与「没了」要能分开说。 */
+    private final Map<String, String> bySimpleName;
 
     private SymbolTable(Identity identity, Map<String, ClassFacts> classes,
             Map<String, List<MemberFacts>> members, List<Prefix> coverage) {
@@ -122,6 +124,16 @@ public final class SymbolTable {
         this.classes = classes;
         this.members = members;
         this.coverage = coverage;
+        Map<String, String> simple = new TreeMap<>();
+        for (String internalName : classes.keySet()) {
+            simple.putIfAbsent(simpleName(internalName), internalName);
+        }
+        this.bySimpleName = Map.copyOf(simple);
+    }
+
+    private static String simpleName(String internalName) {
+        int slash = internalName.lastIndexOf('/');
+        return slash < 0 ? internalName : internalName.substring(slash + 1);
     }
 
     public Identity identity() {
@@ -210,6 +222,44 @@ public final class SymbolTable {
             cut = candidate.lastIndexOf('/', cut - 1);
         }
         return internalName;
+    }
+
+    /**
+     * 表里有没有「简单名一样、包不一样」的类。
+     *
+     * <p>这是「换了个位置」与「没了」之间唯一不靠猜的分界线。
+     */
+    public java.util.Optional<String> classWithSameSimpleName(String internalName) {
+        String hit = bySimpleName.get(simpleName(internalName));
+        return hit == null || hit.equals(internalName) ? java.util.Optional.empty() : java.util.Optional.of(hit);
+    }
+
+    /**
+     * 沿 owner 链找一个**同 kind、同描述符、名字不同**的成员。
+     *
+     * <p>用途只有一个：一次「成员查不到」到底是改名还是消失。真语料上 srg 表把
+     * {@code Entity#getServer()} 记成 {@code cI}，而制品调的是 {@code m_20194_}——按名字查当然查不到，
+     * 按描述符却能找到同一格，那就是改名（或我们没映射出规范名），不是这一版没有这个方法。
+     */
+    public java.util.Optional<String> memberNameWithDescriptor(String kind, String owner, String descriptor) {
+        Deque<String> queue = new ArrayDeque<>();
+        Set<String> visited = new HashSet<>();
+        queue.add(owner);
+        while (!queue.isEmpty()) {
+            String current = queue.removeFirst();
+            if (visited.add(current)) {
+                for (MemberFacts candidate : members.getOrDefault(current, List.of())) {
+                    if (candidate.kind().equals(kind) && candidate.descriptor().equals(descriptor)) {
+                        return java.util.Optional.of(candidate.name());
+                    }
+                }
+                ClassFacts facts = classes.get(current);
+                if (facts != null && facts.membersIndexed()) {
+                    queue.addAll(facts.supertypes());
+                }
+            }
+        }
+        return java.util.Optional.empty();
     }
 
     /** 这个类名落在哪一档覆盖；没有任何前缀匹配时返回空（= 我方没看过这个包）。 */

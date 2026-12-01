@@ -533,10 +533,19 @@ public final class LoaderMain {
             notApplicable.add("模组 " + gap.modId() + " 的注入目标 " + gap.declaration()
                     + " 不在宿主里，跳过（" + gap.code() + "）");
         }
+        // 这句话的判据是**派发台账**，不是「订阅非空」：订阅登记了、也真的派发过了，就不许说「收不到回调」。
+        // 反过来说，「有回读但无决策」在这里正好是该死的形态——读数必须决定这句话说不说。
         if (!report.subscribed().isEmpty()) {
-            debt.add("本次加载的 " + report.subscribed().size() + " 条事件订阅一条也收不到回调："
-                    + "宿主还没有事件派发点，订阅只是被记下来了（"
-                    + dev.unimute.failure.CapabilityGapCodes.Code.EVENT_UNMAPPED.code() + "）");
+            int delivered = EventDispatch.deliveredCount();
+            if (delivered == 0) {
+                debt.add("本次加载的 " + report.subscribed().size() + " 条事件订阅一条也收不到回调："
+                        + "宿主还没有事件派发点，订阅只是被记下来了（"
+                        + dev.unimute.failure.CapabilityGapCodes.Code.EVENT_UNMAPPED.code() + "）");
+            } else {
+                debt.add("本次加载的 " + report.subscribed().size() + " 条事件订阅里，已真的派发 " + delivered
+                        + " 次；未被派发的那部分才是缺口（"
+                        + dev.unimute.failure.CapabilityGapCodes.Code.EVENT_UNMAPPED.code() + "）");
+            }
         }
         out.println("=== 本次加载我们放弃了什么（共 " + (debt.size() + notApplicable.size()) + " 条）===");
         for (String line : debt) {

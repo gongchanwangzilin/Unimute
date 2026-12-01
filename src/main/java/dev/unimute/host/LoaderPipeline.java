@@ -1013,9 +1013,15 @@ public final class LoaderPipeline {
                 blameArtifact(blamed.get(), refusal);
             }
         }
-        if (survivors.isEmpty()) {
+        if (survivors.isEmpty() && !preflightRefusals.isEmpty()) {
+            // 全部制品都被摘掉了：那是「每件都各有它自己的一行」的拒绝，不是「这次没有模组」。
             return new Verdict.Refused(preflightRefusals, convertedMods.mods());
         }
+        // 一个模组都没剩下、但也没有任何拒绝记录 = 本次加载的制品全都不是模组（库 jar、内嵌包装）。
+        // 这不是拒绝：`convert()` 的契约写着空集合是合法输入，零模组启动也是放行（内核那一段的注释同理）。
+        // 旧写法在这里返回 `Verdict.Refused(空)`，于是「全是库」的一次启动以 EXIT=1 + 一条 refusal 都没有
+        // 收场——判决行缺席与「我们崩了」在脚本眼里是同一个数，正是「没有判决行不许记被拒绝」那条要防的形态。
+        // 照常过预检：`preflight(List.of(), host)` 给出空计划，`Verdict.Planned` 如实说出「零个模组」。
         Stage planned = preflight(survivors, host);
         // 能力缺口（构造器级注入、通配、正则、不可访问……）不是「这个制品不能加载」，是「我们这一代数不完备」。
         // 处置：把涉及模组的注入声明摘掉（其入口点与注册仍然照跑），每条缺口单独记一行「放弃：…」，

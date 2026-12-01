@@ -230,6 +230,7 @@ public final class SymbolTable {
         Set<String> visited = new HashSet<>();
         List<String> unchecked = new ArrayList<>();
         List<String> uncovered = new ArrayList<>();
+        List<String> outOfScopeSeen = new ArrayList<>();
         String declaredIn = null;
         int declaredAccess = 0;
         queue.add(owner);
@@ -242,7 +243,10 @@ public final class SymbolTable {
                         // JDK 与兼容垫片不在表里是常态，也不是「我们没看过 MC」：把它们记成 uncovered 会让
                         // 任何一条走到 java/lang/Object 的成员查询都返回「未证」——那等于把「这个成员不存在」
                         // 整类结论永久堵死（真语料上 493 条能查到的缺席全被压成未证）。
-                        if (coverageOf(current).isEmpty() && !outOfScope(current)) {
+                        if (outOfScope(current)) {
+                            // 链走过了 JDK / 兼容垫片：成员可能就继承自那里（枚举的 ordinal()、Object 的 toString()）。
+                            outOfScopeSeen.add(current);
+                        } else if (coverageOf(current).isEmpty()) {
                             uncovered.add(current);
                         }
                     } else if (!facts.membersIndexed()) {
@@ -271,11 +275,87 @@ public final class SymbolTable {
         if (outOfScope(owner)) {
             return new MemberStatus.Unchecked(owner, "JDK 或兼容垫片，不在版本判定范围内");
         }
+        if (!outOfScopeSeen.isEmpty()) {
+            String jdkOwner = jdkDeclares(outOfScopeSeen, kind, name, descriptor);
+            if (jdkOwner != null) {
+                return new MemberStatus.Present(jdkOwner, java.lang.reflect.Modifier.PUBLIC);
+            }
+            if (!onlyJdk(outOfScopeSeen)) {
+                return new MemberStatus.Unchecked(owner,
+                        "继承链上有兼容垫片（" + outOfScopeSeen.get(0) + "），那里有哪些成员我们答不上来");
+            }
+        }
         if (!identity.hierarchy()) {
             return new MemberStatus.Unchecked(owner,
                     "这张表没有记父子关系，继承来的成员查不出来：只能是「没查到」，不是「不存在」");
         }
         return new MemberStatus.Absent(owner);
+    }
+
+    /** JDK 前缀：这一族我们能就地枚举，不是「不知道」。 */
+    private static boolean isJdk(String internalName) {
+        return internalName.startsWith("java/") || internalName.startsWith("javax/")
+                || internalName.startsWith("jdk/") || internalName.startsWith("sun/")
+                || internalName.startsWith("com/sun/");
+    }
+
+    private static boolean onlyJdk(List<String> internalNames) {
+        for (String internalName : internalNames) {
+            if (!isJdk(internalName)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 这一族继承链上的 JDK 类里，有没有这个成员。**问的是运行这次判定的 JVM**：JDK 不在版本表里，但它在这儿。
+     *
+     * <p>为什么需要这一步：枚举的 {@code ordinal()}、{@code Object#toString()} 这类成员由 JDK 提供，
+     * 一个覆盖完整的 net/minecraft 链上查不到它们。既不查又不记「链上出现过 JDK」，就会把它们报成
+     * 「模组引用了不存在的成员」——true 语料上 sodium 打自己那张 1.20.1 表报出的 6 条正是 {@code ordinal()I}。
+     *
+     * <p>只回答「在不在」；回答不了（类加载不到）就返回 null，让调用方按未核处理。
+     */
+    private static String jdkDeclares(List<String> candidates, String kind, String name, String descriptor) {
+        boolean field = "FIELD".equals(kind);
+        for (String candidate : candidates) {
+            if (!isJdk(candidate)) {
+                continue;
+            }
+            try {
+                Class<?> current = Class.forName(candidate.replace('/', '.'), false,
+                        ClassLoader.getSystemClassLoader());
+                while (current != null) {
+                    if (field ? declaresField(current, name, descriptor) : declaresMethod(current, name, descriptor)) {
+                        return candidate;
+                    }
+                    current = current.getSuperclass();
+                }
+            } catch (ClassNotFoundException | LinkageError unavailable) {
+                // JDK 里没有这个类就换下一个候选；全部加载不到时返回 null，调用方按未核处理。
+            }
+        }
+        return null;
+    }
+
+    private static boolean declaresMethod(Class<?> type, String name, String descriptor) {
+        for (java.lang.reflect.Method method : type.getDeclaredMethods()) {
+            if (method.getName().equals(name)
+                    && org.objectweb.asm.Type.getMethodDescriptor(method).equals(descriptor)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean declaresField(Class<?> type, String name, String descriptor) {
+        for (java.lang.reflect.Field field : type.getDeclaredFields()) {
+            if (field.getName().equals(name) && org.objectweb.asm.Type.getDescriptor(field.getType()).equals(descriptor)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static MemberFacts find(List<MemberFacts> candidates, String kind, String name, String descriptor) {

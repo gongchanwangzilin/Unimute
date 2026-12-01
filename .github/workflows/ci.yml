@@ -109,7 +109,8 @@ jobs:
           CONTRACT_CHANGE_REASON: >-
             冻结测试文件 src/test/java/dev/unimute/host/RealArtifactTraceTest.java 被修改：
             让 UNIMUTE_REAL_MODS_STRICT 在语料缺席时失败而不是 abort（与 convert/RealArtifactTest 对齐），
-            改为经 requireCorpus 一个出口。变更 1 项，新增 0，移除 0。
+            改为经 requireCorpus 一个出口。变更 1 项，新增 0，移除 0。受影响条款 CLS-016（冻结清单）：
+            src/test/java/dev/unimute/host/RealArtifactTraceTest.java 内容变化但未申报，契约完整性如实报出。
 
       - name: Upload frozen manifests
         uses: actions/upload-artifact@v4

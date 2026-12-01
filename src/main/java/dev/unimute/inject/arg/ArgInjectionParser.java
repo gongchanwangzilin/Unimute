@@ -130,7 +130,8 @@ public final class ArgInjectionParser {
                 for (AnnotationScan.Annotated annotation : method.annotations()) {
                     Optional<ArgKind> kind = kindOf(annotation.descriptor());
                     if (kind.isPresent()) {
-                        plans.addAll(parseAnnotation(scan, method, annotation, kind.get(), inventory, refusals, gaps));
+                        plans.addAll(parseAnnotation(
+                                scan, method, annotation, kind.get(), inventory, refusals, gaps, translation));
                     }
                 }
             }
@@ -182,7 +183,8 @@ public final class ArgInjectionParser {
             ArgKind kind,
             TargetMethodInventory inventory,
             List<ArgRefusal> refusals,
-            List<ArgGap> gaps) {
+            List<ArgGap> gaps,
+            TargetNameTranslation translation) {
         String subject = scan.className();
         String declaration = method.member();
         String name = annotationName(annotation.descriptor());
@@ -322,7 +324,7 @@ public final class ArgInjectionParser {
                         queryAt, querySlice, method, selectors, bareNames, gaps, scan, kind, inventory,
                         plannedArgumentIndex,
                         plannedVariableIndex, plannedVariableOrdinal, plannedVariableNames, plannedArgsOnly,
-                        subject, name, sliceWritten, require, expect, allow)))
+                        subject, name, sliceWritten, require, expect, allow, translation)))
                 .orElseGet(List::of);
     }
 
@@ -347,15 +349,23 @@ public final class ArgInjectionParser {
             boolean sliceWritten,
             OptionalInt require,
             OptionalInt expect,
-            OptionalInt allow) {
+            OptionalInt allow,
+            TargetNameTranslation translation) {
         HandlerRef handler = new HandlerRef(method.name(), method.descriptor());
         List<ArgPlan> plans = new ArrayList<>();
+        String mixinInternal = scan.className().replace('.', '/');
         for (MemberRef selector : selectors) {
             for (String targetClass : scan.targets()) {
+                String selectedName = selector.name().orElseThrow();
+                // 成员名先换到宿主命名空间：类名翻过、成员名还留在制品命名空间，字节查找一定落空，
+                // 而失败会以「成员不存在」的样子出现——那正是假缺口最常见的形状。
+                String translatedName = translation
+                        .translateMemberName(mixinInternal, targetClass, selectedName, selector.descriptor())
+                        .orElse(selectedName);
                 plans.add(new ArgPlan(
                         kind,
                         targetClass,
-                        selector.name().orElseThrow(),
+                        translatedName,
                         selector.descriptor(),
                         queryAt,
                         querySlice,
@@ -374,7 +384,7 @@ public final class ArgInjectionParser {
             }
         }
         for (String targetClass : scan.targets()) {
-            for (String bare : bareNames) {
+            for (String bare : bareNamesFor(translation, mixinInternal, targetClass, bareNames)) {
                 switch (BareNameExpansion.expand(inventory, targetClass, bare)) {
                     case BareNameExpansion.Result.Expanded expanded -> {
                         for (String member : expanded.methods()) {
@@ -723,6 +733,29 @@ public final class ArgInjectionParser {
     }
 
     /** 唯一目标类；多目标或没有目标时为空。 */
+    /**
+     * 裸名翻译：一处裸名可能对应宿主命名空间里的<b>多个</b>重载（同一个 mojmap 名下的不同重载在 intermediary 里
+     * 叫不同的名字），所以展开要按翻出来的每一个名字各做一次。
+     *
+     * <p>翻译空集表示「这一处我不翻」——不是失败，继续用原文展开（与没有翻译入口时逐字相同）。
+     */
+    private static List<String> bareNamesFor(
+            TargetNameTranslation translation,
+            String mixinInternal,
+            String targetClass,
+            List<String> requested) {
+        List<String> expanded = new ArrayList<>();
+        for (String bare : requested) {
+            java.util.Set<String> mapped = translation.translateBareName(mixinInternal, targetClass, bare);
+            if (mapped.isEmpty()) {
+                expanded.add(bare);
+            } else {
+                expanded.addAll(new java.util.TreeSet<>(mapped));
+            }
+        }
+        return expanded;
+    }
+
     private static String soleTarget(AnnotationScan.Scan scan) {
         return scan.targets().size() == 1 ? scan.targets().get(0) : "";
     }

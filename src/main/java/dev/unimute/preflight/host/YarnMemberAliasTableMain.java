@@ -36,7 +36,8 @@ public final class YarnMemberAliasTableMain {
 
     public static void main(String[] args) throws IOException {
         if (args.length != 3) {
-            System.err.println("用法: YarnMemberAliasTableMain <yarn-v2.jar|mappings.tiny> <源 jar 名> <输出目录>");
+            System.err.println("REFUSED/USAGE: 需要 3 个参数 —— 用法: YarnMemberAliasTableMain"
+                    + " <yarn-v2.jar|mappings.tiny> <源 jar 名> <输出目录>");
             System.exit(2);
             return;
         }

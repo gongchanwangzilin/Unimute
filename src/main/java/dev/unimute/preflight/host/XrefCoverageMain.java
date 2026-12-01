@@ -90,8 +90,8 @@ public final class XrefCoverageMain {
     public static void main(String[] args) throws IOException {
         if (args.length < 4) {
             PrintStream err = new PrintStream(System.err, true, StandardCharsets.UTF_8);
-            err.println("用法: XrefCoverageMain <mojmap-intermediary.tiny> <mojmap-srg.tiny>"
-                    + " <host-index.jar> <artifact.jar>…");
+            err.println("REFUSED/USAGE: 至少需要 4 个参数 —— 用法: XrefCoverageMain"
+                    + " <mojmap-intermediary.tiny> <mojmap-srg.tiny> <host-index.jar> <artifact.jar>…");
             System.exit(2);
             return;
         }

@@ -159,7 +159,8 @@ public final class CompatibilityJudge {
             view.checked();
             findings.putIfAbsent(XVersionCodes.CALL_CLASS_ABSENT + ref.symbol(), new Finding(
                     XVersionCodes.CALL_CLASS_ABSENT, ref.symbol(), ref.where(),
-                    "成员所属的类 " + absent.owner() + " 在 " + tableName() + " 里查不到"));
+                    "成员所属的类 " + absent.owner() + " 在 " + tableName() + " 里查不到"
+                            + sameSimpleNameNote(absent.owner())));
         } else if (ownerStatus instanceof SymbolTable.ClassStatus.Uncovered uncovered) {
             view.uncovered("包前缀不在表的覆盖范围内: " + uncovered.owner());
         } else {

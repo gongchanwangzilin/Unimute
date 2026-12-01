@@ -142,10 +142,18 @@ OUT_UNIX="$OUT"
 # 调用方偶尔会给一个 Windows 路径（`C:\…`）：sha256sum 认不出它，回读 sha 就空，
 # 于是产物明明打好了却按「落盘与打包字节不一致」退出 4。这里统一折成 Git Bash 路径。
 case "$OUT" in
-    [A-Za-z]:*) OUT_UNIX=$(cygpath -u "$OUT") ;;
+    [A-Za-z]:*) OUT_UNIX=$(cygpath -u "$OUT" 2>/dev/null || printf '%s' "$OUT") ;;
 esac
 # 打包交给 entry-jar-pack.py：它会让落盘失败抛出去，并打印落盘产物的 sha256。
-PACK_LOG=$(python "$(cygpath -w "$HERE/entry-jar-pack.py")" --stage "$(cygpath -w "$STAGE")" --out "$(cygpath -w "$OUT")" 2>&1) || {
+# Windows 上 python 是原生进程，读不了 Git Bash 的 /c/… 路径；POSIX 上根本没有 cygpath，路径本来就是对的。
+# 之前这里无条件调 cygpath，Linux runner 上把它折成空串，于是 python 收到一个空脚本名——
+# 首次在 runner 上打包就死在这一行（ENTRY_JAR_PACK 之前的一切都已经通过了）。
+to_native() {
+    if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi
+}
+PYTHON=${PYTHON:-$(command -v python3 || command -v python || true)}
+[ -n "${PYTHON:-}" ] || { echo "找不到 python（打包器要运行它）" >&2; exit 1; }
+PACK_LOG=$("$PYTHON" "$(to_native "$HERE/entry-jar-pack.py")" --stage "$(to_native "$STAGE")" --out "$(to_native "$OUT")" 2>&1) || {
     printf '%s\n' "$PACK_LOG" >&2
     echo "入口 jar 打包失败：$OUT_UNIX 没有更新（盘上可能还是上一次的旧产物）" >&2
     exit 3

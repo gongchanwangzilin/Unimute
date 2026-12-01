@@ -414,11 +414,6 @@ public final class LoaderPipeline {
         if (duplicates.isEmpty()) {
             return Optional.empty();
         }
-        ModIdScopes.Collision.Duplicate first = duplicates.get(0);
-        List<String> sources = new ArrayList<>();
-        for (ModIdScopes.Claim claim : first.claims()) {
-            sources.add(claim.describe());
-        }
         // 每一个都打一行：只报第一条会让「本批撞了几个」变成一句话里的数字，查不出其余是哪些 id。
         for (ModIdScopes.Collision.Duplicate duplicate : duplicates) {
             List<String> each = new ArrayList<>();
@@ -428,15 +423,53 @@ public final class LoaderPipeline {
             System.out.println("mod-id-scope-duplicate id=" + duplicate.modId()
                     + " sources=" + String.join(",", each));
         }
-        return Optional.of(new Stage.Refused(List.of(HostFailure.refuseConflict(
-                Refusals.MOD_ID_DUPLICATE,
-                "CLS-022",
-                "模组 id " + first.modId() + " 被 " + first.claims().size() + " 个来源同时声明："
-                        + String.join("、", sources)
-                        + "；同场加载无法决定谁生效，按冲突类停止加载（不做先到者胜）"
-                        + (duplicates.size() > 1 ? "；本批共有 " + duplicates.size() + " 个 id 这样撞了" : ""),
-                first.claims().stream().map(ModIdScopes.Claim::artifact).toList())
-                .asRefusal())));
+        List<LoadRefusal> refusals = new ArrayList<>();
+        for (ModIdScopes.Collision.Duplicate duplicate : duplicates) {
+            refusals.add(refuseDuplicateId(duplicate, duplicates.size()));
+        }
+        return Optional.of(new Stage.Refused(List.copyOf(refusals)));
+    }
+
+    /**
+     * 一个同 id 碰撞的拒绝，逐条产出。
+     *
+     * <p><b>「同一制品内的两处声明」这个事实在这里算出来，并写进 detail</b>：外层与它自己的内嵌层同 id、
+     * 或同一件内嵌两次同 id，是**该制品自己的元数据把同一个名字写了两遍**，性质与「两件制品撞车」不同。
+     * 归因桶今天仍会落到 {@code MOD_CONFLICT}：{@link RefusalTally#bucketOf} 对已登记的码只读
+     * {@code AttributionTable}（按码定桶，不看这一条的归因），而 {@code MOD_ID_DUPLICATE} 在表里就是
+     * {@code MOD_CONFLICT}。**一种码表达不了两种归属**，所以这条要由 L1 另立一个
+     * {@code MOD_ID_DECLARED_TWICE}（表里记 {@code MOD_DEFECT}）；码一到位，这里只换码，判据不动。
+     */
+    private static LoadRefusal refuseDuplicateId(ModIdScopes.Collision.Duplicate duplicate, int total) {
+        List<String> sources = new ArrayList<>();
+        for (ModIdScopes.Claim claim : duplicate.claims()) {
+            sources.add(claim.describe());
+        }
+        String detail = "模组 id " + duplicate.modId() + " 被 " + duplicate.claims().size() + " 个来源同时声明："
+                + String.join("、", sources)
+                + "；同场加载无法决定谁生效，按冲突类停止加载（不做先到者胜）"
+                + (total > 1 ? "；本批共有 " + total + " 个 id 这样撞了" : "");
+        List<String> artifacts = duplicate.claims().stream().map(ModIdScopes.Claim::artifact).toList();
+        String singleArtifact = singleArtifactScope(duplicate);
+        if (!singleArtifact.isEmpty()) {
+            detail = detail + "；两处声明都在 " + singleArtifact
+                    + " 里，是该制品自己的元数据问题（同一个名字写了两遍），不是两件制品撞车";
+        }
+        return HostFailure.refuseConflict(Refusals.MOD_ID_DUPLICATE, "CLS-022", detail, artifacts).asRefusal();
+    }
+
+    /**
+     * 这两处声明是否同属一件制品：是则返回那个制品文件名，不是则返回空串。
+     *
+     * <p>判据用 {@link ModIdScopes.Claim#scope()}（外层制品文件名），不用「冲突集里有没有两个不同成员」——
+     * 后者是识别「两个制品撞车」的条件，拿来判「一个制品内部撞车」会把责任判反。
+     */
+    private static String singleArtifactScope(ModIdScopes.Collision.Duplicate duplicate) {
+        java.util.Set<String> scopes = new java.util.LinkedHashSet<>();
+        for (ModIdScopes.Claim claim : duplicate.claims()) {
+            scopes.add(claim.scope());
+        }
+        return scopes.size() == 1 ? scopes.iterator().next() : "";
     }
 
     /**

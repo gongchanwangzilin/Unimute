@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.inject.AtKind;
+import dev.unimute.inject.TypeAssignability;
 import dev.unimute.inject.injectAt.TransformFixtures;
 import dev.unimute.inject.injectAt.TransformResult;
 import java.util.ArrayList;
@@ -24,14 +25,15 @@ import org.objectweb.asm.Opcodes;
  * {@code RedirectInjector:407} 按它决定是否发 {@code CHECKCAST}。语料里真有这一形态——modernfix 的
  * {@code FlagManagerMixin#getFlag(Object,String)} 声明返回 {@code Object} 去重定向 {@code getOrCreateFlag}。
  *
- * <p>两条用例缺一不可：一条证明「标了 {@code @Coerce} 的宽返回放行且真的发了 CHECKCAST」（该放的放了），
- * 一条证明「没标的不匹配仍然拒绝」（该拒的拒了）。只留一条的话，把实现删掉、改成无脑放行或改成无脑拒绝，
- * 另一条都还是绿的。
+ * <p>宽度能不能放行由类型层级查询回答，三档各一条用例，且**唯一变量就是那一档答案**：
+ * {@code YES} 放行并补强转、{@code NO} 归模组缺陷、{@code UNKNOWN} 归我方债。
+ * 少了 {@code UNKNOWN} 这条，我们就分不出「模组写错」与「我们没数据」——而后者正是所有假缺口的上游。
  */
 class RedirectCoercedReturnTest {
 
     private static final String CLOCK = "bench/Clock";
     private static final String TICKER = "bench/Ticker";
+    private static final String BASE = "bench/Base";
     private static final String FIELD = "TICKER";
     private static final String FIELD_KEY = "L" + CLOCK + ";" + FIELD + ":L" + TICKER + ";";
     private static final String COERCE = "Lorg/spongepowered/asm/mixin/injection/Coerce;";
@@ -73,12 +75,7 @@ class RedirectCoercedReturnTest {
         return List.copyOf(steps);
     }
 
-    /** 一个返回 {@code Object} 的静态处理器；{@code coerce} 为真时在方法上写 {@code @Coerce}。 */
-    private static byte[] handlerClass(boolean coerce) {
-        return handlerClass(coerce, "Ljava/lang/Object;");
-    }
-
-    /** 同上，返回类型可指定：用来构造「标了 @Coerce 但我们判不了这个宽度」那一档。 */
+    /** 一个静态处理器；{@code coerce} 为真时在方法上写 {@code @Coerce}。 */
     private static byte[] handlerClass(boolean coerce, String returnType) {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
         writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "bench/Handler", null, "java/lang/Object", null);
@@ -99,11 +96,7 @@ class RedirectCoercedReturnTest {
         return writer.toByteArray();
     }
 
-    private static TransformResult transform(boolean coerce) {
-        return transform(coerce, "Ljava/lang/Object;");
-    }
-
-    private static TransformResult transform(boolean coerce, String returnType) {
+    private static TransformResult transform(boolean coerce, String returnType, TypeAssignability types) {
         byte[] host = TransformFixtures.host("run", "()V", visitor -> {
             visitor.visitFieldInsn(Opcodes.GETSTATIC, CLOCK, FIELD, "L" + TICKER + ";");
             visitor.visitInsn(Opcodes.POP);
@@ -113,44 +106,68 @@ class RedirectCoercedReturnTest {
                 host,
                 List.of(TransformFixtures.redirectPlan(
                         "run", "()V", "onField()" + returnType, AtKind.FIELD, FIELD_KEY, null)),
-                TransformFixtures.handlers(TransformFixtures.HANDLER, handlerClass(coerce, returnType)));
+                TransformFixtures.handlers(TransformFixtures.HANDLER, handlerClass(coerce, returnType)),
+                java.util.Map.of(),
+                types);
+    }
+
+    private static List<String> codesOf(TransformResult result) {
+        return assertInstanceOf(TransformResult.Rejected.class, result).rejections().stream()
+                .map(rejection -> rejection.code().name())
+                .toList();
     }
 
     @Test
-    void coercedObjectReturnIsAcceptedAndCastBackToTheTargetType() {
-        TransformResult.Transformed transformed = assertInstanceOf(TransformResult.Transformed.class, transform(true));
+    void assignableWidthIsAcceptedAndCastBackToTheTargetType() {
+        TransformResult.Transformed transformed = assertInstanceOf(
+                TransformResult.Transformed.class,
+                transform(true, "L" + BASE + ";", (from, to) -> TypeAssignability.Answer.YES));
 
         assertEquals(
-                List.of("call bench/Handler onField ()Ljava/lang/Object;",
+                List.of("call bench/Handler onField ()Lbench/Base;",
                         "type " + Opcodes.CHECKCAST + " bench/Ticker",
                         "insn " + Opcodes.POP,
                         "insn " + Opcodes.RETURN),
                 instructions(transformed.bytes()),
-                "标了 @Coerce 的宽返回要放行，并在调用后按目标类型补 CHECKCAST——少了这一步，"
-                        + "类加载时校验器会判「找到 Object、要 Ticker」");
+                "层级查询说能赋值，就要真放行并按目标类型补 CHECKCAST——少了这一步，类加载时校验器会判"
+                        + "「找到 Base、要 Ticker」");
     }
 
     @Test
-    void coercedWidthWeCannotJudgeIsRecordedAsOurOwnDebt() {
-        // Number 不是 Ticker 的父类型吗？不是——Ticker 不继承 Number。这样一个宽度上游靠类层级表判得出来，
-        // 我们判不了，于是必须落「我方债」那一档，而不是模组签名错误那一档。
-        TransformResult result = transform(true, "Ljava/lang/Number;");
+    void objectReturnNeedsNoHierarchyDataAtAll() {
+        // Object 这一档不查表：凡引用类型都能赋给 Object，是 JVM 层面的事实。
+        TransformResult.Transformed transformed = assertInstanceOf(
+                TransformResult.Transformed.class,
+                transform(true, "Ljava/lang/Object;", TypeAssignability.NONE));
 
-        List<String> codes = assertInstanceOf(TransformResult.Rejected.class, result).rejections().stream()
-                .map(rejection -> rejection.code().name())
-                .toList();
+        assertTrue(instructions(transformed.bytes()).contains("type " + Opcodes.CHECKCAST + " bench/Ticker"),
+                "声明返回 Object 的宽返回必须补强转，且不需要等层级表就成立");
+    }
+
+    @Test
+    void knownUnassignableWidthIsAModDefect() {
+        List<String> codes = codesOf(transform(true, "L" + BASE + ";", (from, to) -> TypeAssignability.Answer.NO));
+
+        assertTrue(codes.contains("REDIRECT_HANDLER_DESCRIPTOR_MISMATCH"),
+                "确知不能赋值就是模组写错了，上游在同一个位置也会拒：" + codes);
+        assertTrue(!codes.contains("HANDLER_COERCION_UNSUPPORTED"),
+                "不能把「确知不能赋值」记成我方债——那会把模组的错算成我们的账：" + codes);
+    }
+
+    @Test
+    void unknownWidthIsOurOwnDebt() {
+        List<String> codes = codesOf(
+                transform(true, "L" + BASE + ";", (from, to) -> TypeAssignability.Answer.UNKNOWN));
+
         assertTrue(codes.contains("HANDLER_COERCION_UNSUPPORTED"),
-                "标了 @Coerce 而宽度判不了，是我们缺类层级表，不记模组缺陷：" + codes);
+                "查不到层级就是我们的账，既不许当 YES 放行、也不许当 NO 记到模组头上：" + codes);
     }
 
     @Test
     void widerReturnWithoutCoerceIsStillRefusedWithTheDescriptorCode() {
-        TransformResult result = transform(false);
+        List<String> codes = codesOf(transform(false, "L" + BASE + ";", (from, to) -> TypeAssignability.Answer.YES));
 
-        List<String> codes = assertInstanceOf(TransformResult.Rejected.class, result).rejections().stream()
-                .map(rejection -> rejection.code().name())
-                .toList();
         assertTrue(codes.contains("REDIRECT_HANDLER_DESCRIPTOR_MISMATCH"),
-                "没标 @Coerce 的宽返回必须拒绝，不能靠一次 CHECKCAST 悄悄放过去：" + codes);
+                "没标 @Coerce 的宽返回必须拒绝，即使层级查询说能赋值——放行它是改上游语义：" + codes);
     }
 }

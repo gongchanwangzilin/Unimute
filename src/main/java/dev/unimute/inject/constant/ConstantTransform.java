@@ -4,6 +4,7 @@ import dev.unimute.inject.AtKind;
 import dev.unimute.inject.ConstantMatch;
 import dev.unimute.inject.InjectionKind;
 import dev.unimute.inject.InjectionPlan;
+import dev.unimute.inject.TypeAssignability;
 import dev.unimute.inject.injectAt.HandlerLookup;
 import dev.unimute.inject.injectAt.HandlerMethod;
 import dev.unimute.inject.injectAt.TransformRejection;
@@ -79,6 +80,12 @@ public final class ConstantTransform {
      * @param handlers  处理器表，用来核对处理器存在、static 性、是否可当接收者
      */
     public static TransformResult apply(byte[] hostBytes, InjectionPlan plan, HandlerLookup handlers) {
+        return apply(hostBytes, plan, handlers, TypeAssignability.NONE);
+    }
+
+    /** 带类型层级查询的写法：{@code @Coerce} 的宽度靠它判（上游 {@code ModifyConstantInjector:152} 同样校验返回值）。 */
+    public static TransformResult apply(
+            byte[] hostBytes, InjectionPlan plan, HandlerLookup handlers, TypeAssignability types) {
         Objects.requireNonNull(hostBytes, "hostBytes");
         Objects.requireNonNull(plan, "plan");
         Objects.requireNonNull(handlers, "handlers");
@@ -140,7 +147,7 @@ public final class ConstantTransform {
         List<TransformSite> sites = new ArrayList<>();
         for (int index : selected) {
             AbstractInsnNode constant = matched.get(index);
-            Failure failure = rewrite(method, plan, handler, match, constant, targetArgs, targetStatic);
+            Failure failure = rewrite(method, plan, handler, match, constant, targetArgs, targetStatic, types);
             if (failure != null) {
                 return reject(plan, failure.code(), failure.reason());
             }
@@ -261,7 +268,8 @@ public final class ConstantTransform {
             ConstantMatch match,
             AbstractInsnNode constant,
             Type[] targetArgs,
-            boolean targetStatic) {
+            boolean targetStatic,
+            TypeAssignability types) {
         if (constant instanceof TypeInsnNode type) {
             if (constant.getOpcode() != Opcodes.INSTANCEOF) {
                 return new Failure(TransformRejectionCode.CONSTANT_POINT_UNSUPPORTED,
@@ -278,18 +286,11 @@ public final class ConstantTransform {
                             + "（被判别的常量类型），实际是 "
                             + (params.length == 0 ? "无参数" : params[0].getDescriptor()));
         }
-        Type returned = Type.getReturnType(handler.descriptor());
-        if (!handler.returnCoercible(constantType)) {
-            // 与 @Redirect 同一分法：标了 @Coerce 而宽度判不了，归我方债（缺类层级表）；没标是签名错误，归模组。
-            return new Failure(
-                    handler.returnCoerced()
-                            ? TransformRejectionCode.HANDLER_COERCION_UNSUPPORTED
-                            : TransformRejectionCode.CONSTANT_HANDLER_SHAPE_UNSUPPORTED,
-                    "处理器 " + plan.handler() + " 的返回类型应为 " + constantType.getDescriptor()
-                            + "，实际是 " + returned.getDescriptor()
-                            + (handler.returnCoerced()
-                                    ? "：方法上标了 @Coerce，但这个宽度要类层级表才判得了，我们没有那张表"
-                                    : "：上游这里要求方法上标 @Coerce，否则算签名错误"));
+        // 与 @Redirect 同一分法、同一份判据：标了 @Coerce 而层级查不到，归我方债；确知不可赋值才归模组。
+        HandlerMethod.ReturnCoercion coercion = handler.returnCoercion(
+                constantType, types, TransformRejectionCode.CONSTANT_HANDLER_SHAPE_UNSUPPORTED);
+        if (!coercion.accepted()) {
+            return new Failure(coercion.code(), coercion.refusal());
         }
         String captureFailure = captureFailure(params, 1, targetArgs);
         if (captureFailure != null) {
@@ -302,7 +303,7 @@ public final class ConstantTransform {
         replacement.add(copy(constant));
         appendCaptured(replacement, params, 1, targetArgs, targetStatic);
         replacement.add(invocation(handler));
-        handler.returnCast(constantType).ifPresent(descriptor ->
+        coercion.castDescriptor().ifPresent(descriptor ->
                 replacement.add(new TypeInsnNode(Opcodes.CHECKCAST, Type.getType(descriptor).getInternalName())));
         method.instructions.insert(constant, replacement);
         method.instructions.remove(constant);

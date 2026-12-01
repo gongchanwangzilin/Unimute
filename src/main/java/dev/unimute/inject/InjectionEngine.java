@@ -338,22 +338,34 @@ public final class InjectionEngine {
      * 分成两个 map 是为了让台账写出 {@code owner=HOST|MOD}，装配方据此决定用哪个类加载器定义改写后的字节。
      */
     public record Targets(Map<String, byte[]> hostClasses, Map<String, byte[]> modClasses, ClassLoader hostLoader,
-            TargetNameTranslation translation) {
+            TargetNameTranslation translation, TypeAssignability types) {
 
         public Targets {
             Objects.requireNonNull(hostClasses, "targets.hostClasses");
             Objects.requireNonNull(modClasses, "targets.modClasses");
             Objects.requireNonNull(translation, "targets.translation");
+            Objects.requireNonNull(types, "targets.types");
         }
 
         /** 不接翻译入口的构造：目标名原样使用，行为与没有这个入口时逐字相同。 */
         public Targets(Map<String, byte[]> hostClasses, Map<String, byte[]> modClasses, ClassLoader hostLoader) {
-            this(hostClasses, modClasses, hostLoader, TargetNameTranslation.IDENTITY);
+            this(hostClasses, modClasses, hostLoader, TargetNameTranslation.IDENTITY, TypeAssignability.NONE);
+        }
+
+        /** 不接类型层级查询的构造：{@code @Coerce} 的宽度一律落 UNKNOWN（我方债），不会静默放宽。 */
+        public Targets(Map<String, byte[]> hostClasses, Map<String, byte[]> modClasses, ClassLoader hostLoader,
+                TargetNameTranslation translation) {
+            this(hostClasses, modClasses, hostLoader, translation, TypeAssignability.NONE);
         }
 
         /** 换掉目标名翻译器，两张字节表与 loader 照旧。 */
         public Targets withTranslation(TargetNameTranslation translator) {
-            return new Targets(hostClasses, modClasses, hostLoader, translator);
+            return new Targets(hostClasses, modClasses, hostLoader, translator, types);
+        }
+
+        /** 接上类型层级查询：{@code @Coerce} 的宽返回靠它判「真能赋值 / 确知不能 / 查不到」。 */
+        public Targets withTypeAssignability(TypeAssignability assignability) {
+            return new Targets(hostClasses, modClasses, hostLoader, translation, assignability);
         }
 
         /**
@@ -518,8 +530,8 @@ public final class InjectionEngine {
             ClassTransform outcome = transformClass(
                     entry.getKey(), entry.getValue(),
                     carried.getOrDefault(entry.getKey(), hosts.get(entry.getKey())),
-                    handlers, mixinBytes, optionalMixins, hosts, targets.translation(), requiredCount,
-                    mergedPairs, mergedByArgs);
+                    handlers, mixinBytes, optionalMixins, hosts, targets.translation(), targets.types(),
+                    requiredCount, mergedPairs, mergedByArgs);
             ledger.addAll(outcome.ledger());
             if (outcome.bytes() != null) {
                 transformed.put(entry.getKey(), outcome.bytes());
@@ -659,7 +671,7 @@ public final class InjectionEngine {
                 }
                 for (ArgPlan plan : accepted.plans()) {
                     argPlansByClass
-                            .computeIfAbsent(plan.targetClass().replace('.', '/'), unused -> new ArrayList<>())
+                            .computeIfAbsent(hostKey(plan.targetClass()), unused -> new ArrayList<>())
                             .add(new PlannedArg(plan, mixinClass));
                 }
             }
@@ -685,7 +697,7 @@ public final class InjectionEngine {
         }
         for (InjectionPlan plan : ((InjectionPlanResult.Accepted) parsed).plans()) {
             injectPlansByClass
-                    .computeIfAbsent(plan.targetClass().replace('.', '/'), unused -> new ArrayList<>())
+                    .computeIfAbsent(hostKey(plan.targetClass()), unused -> new ArrayList<>())
                     .add(plan);
         }
     }
@@ -910,6 +922,7 @@ public final class InjectionEngine {
             Set<String> optionalMixins,
             Map<String, byte[]> classTable,
             TargetNameTranslation translation,
+            TypeAssignability types,
             int requiredCount,
             Set<String> preMergedPairs,
             Map<String, HandlerMethod> preMergedHandlers) {
@@ -1000,7 +1013,7 @@ public final class InjectionEngine {
             List<String> renames = new ArrayList<>();
             MixinMerge.Result merged = MixinMerge.mergeHandlers(
                     current, hostInternal, mixin, MixinMerge.handlerNames(mergeable), mixinBytes, keptOut, classTable,
-                    key -> translation.translateMember(entry.getKey().replace('.', '/'), hostInternal, key)
+                    key -> translation.translateMember(hostKey(entry.getKey()), hostInternal, key)
                             .orElse(key),
                     renames::add);
             mergeRenames.computeIfAbsent(entry.getKey(), unused -> new ArrayList<>()).addAll(renames);
@@ -1086,8 +1099,8 @@ public final class InjectionEngine {
                 }
             }
             TransformResult result = switch (plan.kind()) {
-                case REDIRECT -> RedirectTransform.apply(current, List.of(plan), lookup, classTable);
-                case MODIFY_CONSTANT -> ConstantTransform.apply(current, plan, lookup);
+                case REDIRECT -> RedirectTransform.apply(current, List.of(plan), lookup, classTable, types);
+                case MODIFY_CONSTANT -> ConstantTransform.apply(current, plan, lookup, types);
                 default -> InjectTransform.apply(current, List.of(plan), lookup, classTable);
             };
             if (zeroMatchTolerated(plan, requiredCount, result)) {
@@ -1445,7 +1458,7 @@ public final class InjectionEngine {
                 MixinMerge.Result merged = MixinMerge.mergeHandlers(host, hostInternal, mixin, mixinEntry.getValue(),
                         mixinBytes, Set.of(), hosts,
                         key -> translation
-                                .translateMember(mixinEntry.getKey().replace('.', '/'), hostInternal, key)
+                                .translateMember(hostKey(mixinEntry.getKey()), hostInternal, key)
                                 .orElse(key),
                         unused -> { });
                 if (merged instanceof MixinMerge.Applied applied) {
@@ -1664,7 +1677,7 @@ public final class InjectionEngine {
     private List<InjectionPlan> projectMember(
             TargetNameTranslation translation, String hostInternal, InjectionPlan plan, List<LedgerEntry> ledger) {
         Optional<String> projected = translation.translateMember(
-                plan.sourceRef().mixinClass().replace('.', '/'), hostInternal, plan.targetSelector());
+                hostKey(plan.sourceRef().mixinClass()), hostInternal, plan.targetSelector());
         if (projected.isPresent()) {
             return List.of(projected.get().equals(plan.targetSelector())
                     ? plan
@@ -1682,7 +1695,7 @@ public final class InjectionEngine {
 
     private LedgerEntry parseRefusal(
             String mixinClass, String targetClass, String declaration, String code, String reason) {
-        if (isPlatformClass(targetClass.replace('.', '/'))) {
+        if (isPlatformClass(hostKey(targetClass))) {
             return new LedgerEntry(mixinClass, annotationOf(reason), "", targetClass, "", "", "",
                     Status.SKIPPED, LedgerCodes.TARGET_PROVIDED_BY_PLATFORM, "",
                     "目标 " + targetClass + " 由平台（JDK）提供，本加载器不改写 JDK 类，"
@@ -1715,7 +1728,7 @@ public final class InjectionEngine {
         if (entry.status() != Status.REFUSED || !LedgerCodes.TARGET_CLASS_ABSENT.equals(entry.code())) {
             return entry;
         }
-        if (isPlatformClass(entry.targetClass().replace('.', '/'))) {
+        if (isPlatformClass(hostKey(entry.targetClass()))) {
             return entry.withStatus(Status.SKIPPED, LedgerCodes.TARGET_PROVIDED_BY_PLATFORM,
                     "目标 " + entry.targetClass() + " 由平台（JDK）提供，不由宿主或任何参评集制品提供");
         }
@@ -1793,7 +1806,7 @@ public final class InjectionEngine {
     }
 
     private static ClassOwner ownerOf(String targetClass, Map<String, ClassOwner> ownerByClass) {
-        String internal = targetClass.replace('.', '/');
+        String internal = hostKey(targetClass);
         ClassOwner known = ownerByClass.get(internal);
         if (known != null) {
             return known;
@@ -1852,14 +1865,22 @@ public final class InjectionEngine {
         return targetMissing ? "[CLS-005]" : "[CLS-004]";
     }
 
+    /**
+     * 类名的规范键：去掉 {@code .class} 后缀、点换成斜杠，{@code $} 原样保留。
+     *
+     * <p><b>这是唯一一处建键</b>：宿主字节表、模组字节表与计划分组的键都从这里出。分开各写一份
+     * {@code replace('.', '/')} 的后果不是「少一条结论」，而是同一个类在一边命中、另一边落空——
+     * 表现成「预检说这个类在，注入说这个类不在」，而两边用的字面名字一模一样。
+     */
+    static String hostKey(String className) {
+        String key = className.endsWith(".class") ? className.substring(0, className.length() - 6) : className;
+        return key.replace('.', '/');
+    }
+
     private static Map<String, byte[]> normalizeHosts(Map<String, byte[]> hostClasses) {
         Map<String, byte[]> normalized = new TreeMap<>();
         for (Map.Entry<String, byte[]> entry : hostClasses.entrySet()) {
-            String key = entry.getKey();
-            if (key.endsWith(".class")) {
-                key = key.substring(0, key.length() - 6);
-            }
-            normalized.put(key.replace('.', '/'), entry.getValue());
+            normalized.put(hostKey(entry.getKey()), entry.getValue());
         }
         return normalized;
     }

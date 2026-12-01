@@ -32,13 +32,12 @@ import java.util.stream.Stream;
  * 一条失败必须能一眼看出<b>哪个类</b>、<b>因为什么</b>起不来。这条是 2026-12-01 的经验：
  * 报错只 dump 全集合时，同一条红能挂半个月没人定位。
  *
- * <p>第三种结局是 {@code SKIP}，只给一种形态：类的静态初始化要用的类型<b>不在探针 classpath 上、也不属于我们</b>
- * （例如 {@code contract/**} 里的冻结器要 jackson）。这一栏照旧逐条打印，只是不进失败计数——
- * 探针只带 {@code build/classes/java/main}，没有第三方 jar 是探针自己的限制，不是被探类的缺陷。
- * <b>缺的是我们自己的类（{@code dev.unimute.*}）一律算失败</b>：那说明有人把判定类接到了没编进来的东西上。
+ * <p>探针必须带着<b>产品的运行期 classpath</b>跑（`./gradlew classInitProbe` 已经这么跑了）：在这个前提下，
+ * 一个类初始化时要用的类型取不到，本身就是缺陷。所以没有「跳过」这一档——少一档，就少一处
+ * 「这算不算问题」的自由裁量。
  *
- * <p>用法：{@code java -cp <本类产物>;<build/classes/java/main> ClassInitProbe <build/classes/java/main>}
- * 判定：全部 OK/SKIP 退出 0；有任何 FAIL 退出 1；参数或目录不对退出 2（与「有缺陷」区分开）。
+ * <p>用法：{@code java -cp <本类产物>;<产品的运行期 classpath> dev.unimute.check.ClassInitProbe <classes 根>}
+ * 判定：全部 OK 退出 0；有任何 FAIL 退出 1；参数或目录不对退出 2（与「有缺陷」区分开）。
  */
 public final class ClassInitProbe {
 
@@ -62,6 +61,9 @@ public final class ClassInitProbe {
             "dev.unimute.failure.RefusalTally",
             "dev.unimute.failure.LedgerCodes");
 
+    /** 本轮的缺陷清单。{@link #reportDefect} 是唯一写入方。 */
+    private static final List<String> DEFECTS = new ArrayList<>();
+
     public static void main(String[] args) throws IOException {
         if (args.length != 1) {
             System.err.println("用法: ClassInitProbe <classes 根目录，例如 build/classes/java/main>");
@@ -81,31 +83,21 @@ public final class ClassInitProbe {
         }
         targets.sort(String::compareTo);
 
-        List<String> failures = new ArrayList<>();
-        List<String> skipped = new ArrayList<>();
         for (String name : targets) {
             Outcome outcome = initialize(name);
             System.out.println(outcome.tag() + " " + name
                     + (outcome.detail().isEmpty() ? "" : " -> " + outcome.detail()));
-            if (outcome.tag().equals("FAIL")) {
-                failures.add(name + " -> " + outcome.detail());
-            } else if (outcome.tag().equals("SKIP")) {
-                skipped.add(name + " -> " + outcome.detail());
-            }
         }
 
         System.out.println();
         System.out.println("探针范围 " + targets.size() + " 类（带 <clinit> 的判定与记账类 + 必探码表类）");
-        if (!skipped.isEmpty()) {
-            System.out.println("SKIP: " + skipped.size() + " 类（探针 classpath 上没有的第三方依赖，逐条列在上面）");
-        }
-        if (failures.isEmpty()) {
+        if (DEFECTS.isEmpty()) {
             System.out.println("OK: 0 类初始化失败");
             return;
         }
-        System.out.println("FAIL: " + failures.size() + " 类初始化失败");
-        for (String failure : failures) {
-            System.out.println("  " + failure);
+        System.out.println("FAIL: " + DEFECTS.size() + " 类初始化失败");
+        for (String defect : DEFECTS) {
+            System.out.println("  " + defect);
         }
         System.exit(1);
     }
@@ -137,8 +129,21 @@ public final class ClassInitProbe {
         return names;
     }
 
-    /** 一次探测的结局：OK / SKIP（缺第三方依赖）/ FAIL（我们自己的缺陷）。 */
+    /**
+     * 一次探测的结局。只有两态：起来了，或者没起来。
+     *
+     * <p>曾经有过第三态 {@code SKIP}（类的初始化要用的类型不在探针 classpath 上），已经删掉：
+     * 探针的正确跑法就是带着产品的运行期 classpath（`./gradlew classInitProbe` 就是这么跑的），
+     * 在这个前提下一个类初始化要用的类型取不到，本身就是缺陷，不是探针的限制。
+     * 少一态，也就少一处「这算不算问题」的自由裁量。
+     */
     private record Outcome(String tag, String detail) {
+    }
+
+    /** 失败的唯一出口：记一条，再把同一句话交给调用方去打印。别处不许另起名字（SC008 的教训）。 */
+    private static Outcome reportDefect(String name, String detail) {
+        DEFECTS.add(name + " -> " + detail);
+        return new Outcome("FAIL", detail);
     }
 
     /**
@@ -147,26 +152,23 @@ public final class ClassInitProbe {
      * <p>用 {@code initialize = true}：这正是编译、静态检查、审计器都做不到的那一步。
      * 首帧取异常链的第一环并带上它的消息——{@code ExceptionInInitializerError} 自己只说「初始化失败」，
      * 真正的原因在 {@code getCause()} 里，不把 cause 打出来等于又回到「只 dump 全集合」。
+     *
+     * <p>三个 catch 都走 {@link #reportDefect}：探针的产物就是缺陷清单，往里面落一条就是这个类的拒绝记录。
      */
     private static Outcome initialize(String name) {
         try {
             Class.forName(name, true, ClassLoader.getSystemClassLoader());
             return new Outcome("OK", "");
         } catch (ClassNotFoundException notBuilt) {
-            return new Outcome("FAIL", "类不存在: " + firstLine(notBuilt.getMessage()));
+            return reportDefect(name, "类不存在: " + firstLine(String.valueOf(notBuilt.getMessage())));
         } catch (NoClassDefFoundError missing) {
-            // 缺一个我们自己没编进来的类 = 判定类接到了没进构建的东西上，是缺陷；
-            // 缺第三方/游戏类 = 探针 classpath 的限制，逐条记 SKIP，不混进失败。
             String missingType = firstLine(String.valueOf(missing.getMessage())).replace('/', '.');
             // 「此前已失败」不是缺依赖：它的首次失败点在同一批的其它 FAIL 行里（本次就是 AttributionTable
-            // 触发了 CapabilityGapCodes 的 <clinit>）。把它记成 SKIP 会让真正起不来的那个类从报表里消失。
+            // 触发了 CapabilityGapCodes 的 <clinit>）。不点出来，真正起不来的那个类会从报表里消失。
             if (missingType.startsWith("Could not initialize class ")) {
-                return new Outcome("FAIL", "该类此前已初始化失败（首个失败点见同批其它 FAIL 行）");
+                return reportDefect(name, "该类此前已初始化失败（首个失败点见同批其它 FAIL 行）");
             }
-            if (missingType.startsWith("dev.unimute.")) {
-                return new Outcome("FAIL", "缺我们自己没编进来的类 " + missingType);
-            }
-            return new Outcome("SKIP", "初始化要用的类型不在探针 classpath 上: " + missingType);
+            return reportDefect(name, "初始化要用的类型取不到: " + missingType);
         } catch (LinkageError | RuntimeException failed) {
             Throwable cause = failed.getCause() == null ? failed : failed.getCause();
             Map<String, String> detail = new LinkedHashMap<>();
@@ -183,7 +185,7 @@ public final class ClassInitProbe {
                 }
                 line.append(entry.getKey()).append('=').append(entry.getValue());
             }
-            return new Outcome("FAIL", line.toString());
+            return reportDefect(name, line.toString());
         }
     }
 

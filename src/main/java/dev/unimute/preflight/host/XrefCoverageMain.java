@@ -233,11 +233,14 @@ public final class XrefCoverageMain {
         ClassReader reader;
         try {
             reader = new ClassReader(bytes);
-        } catch (IllegalArgumentException malformed) {
+        } catch (RuntimeException malformed) {
+            // 只有四个字节 CAFEBABE 的条目过得了魔数这一关，ClassReader 仍在构造期越界（不是
+            // IllegalArgumentException）。它和其它「读不出来」一格一样进 unread：整次测量因此不完整。
             refuse(counts, subject, "class-parse:" + malformed.getClass().getSimpleName());
             return;
         }
-        reader.accept(new ClassVisitor(Opcodes.ASM9) {
+        try {
+            reader.accept(new ClassVisitor(Opcodes.ASM9) {
             @Override
             public void visit(
                     int version, int access, String name, String signature, String superName, String[] interfaces) {
@@ -290,7 +293,12 @@ public final class XrefCoverageMain {
                     }
                 };
             }
-        }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+            }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        } catch (RuntimeException malformed) {
+            // 头四字节对得上、正文被截断的类会在这里越界。前面已数进去的引用留在桶里，但整次测量
+            // 带 exit 1 与非空 unread 收尾——「读了一半」不许冒充「读全了」。
+            refuse(counts, subject, "class-visit:" + malformed.getClass().getSimpleName());
+        }
     }
 
     /** 类引用：只数「另一套命名空间的原版类」——intermediary 名与模组自己的类不进分母。 */
@@ -343,27 +351,56 @@ public final class XrefCoverageMain {
      */
     private static List<String> objectNamesOf(Counts counts, String descriptor) {
         List<String> names = new ArrayList<>();
-        int index = descriptor.startsWith("(") ? 1 : 0;
-        while (index < descriptor.length()) {
-            char cell = descriptor.charAt(index);
-            if (cell == 'L') {
-                int end = descriptor.indexOf(';', index);
-                if (end < 0) {
-                    refuse(counts, "<descriptor>", "unterminated-object:" + descriptor);
-                    return names;
-                }
-                names.add(descriptor.substring(index + 1, end));
-                index = end + 1;
-            } else if (cell == '[' || cell == ')') {
-                index++;
-            } else if (isPrimitiveOrVoid(cell)) {
-                index++;
-            } else {
-                refuse(counts, "<descriptor>", "unexpected-char:" + cell + ":" + descriptor);
+        int cursor = 0;
+        if (descriptor.startsWith("(")) {
+            cursor = 1;
+            while (cursor < descriptor.length() && descriptor.charAt(cursor) != ')') {
+                cursor = consumeType(counts, descriptor, cursor, false, names);
+            }
+            if (cursor >= descriptor.length()) {
+                refuse(counts, "<descriptor>", "missing-parameter-close:" + descriptor);
                 return names;
             }
+            cursor++;
+        }
+        int end = consumeType(counts, descriptor, cursor, descriptor.startsWith("("), names);
+        if (end != descriptor.length()) {
+            refuse(counts, "<descriptor>", "trailing-bytes:" + descriptor);
         }
         return names;
+    }
+
+    /**
+     * 读掉一个类型（可带若干 {@code [}），返回下一个位置；读不出来时记 unread 并返回串尾。
+     *
+     * <p>{@code allowVoid} 只在返回类型那一格为真：{@code V} 出现在形参或字段描述符里是畸形，
+     * 而「整串必须被消费完」「{@code (} 必须有配对的 {@code )}」两条由调用方核对——
+     * 少这两条，{@code (I} 这种截断描述符会被当成读全了，一份 INCOMPLETE 的测量就此冒充 COMPLETE。
+     */
+    private static int consumeType(Counts counts, String descriptor, int start, boolean allowVoid, List<String> names) {
+        int cursor = start;
+        while (cursor < descriptor.length() && descriptor.charAt(cursor) == '[') {
+            cursor++;
+        }
+        if (cursor >= descriptor.length()) {
+            refuse(counts, "<descriptor>", "truncated-type:" + descriptor);
+            return descriptor.length();
+        }
+        char cell = descriptor.charAt(cursor);
+        if (cell == 'L') {
+            int end = descriptor.indexOf(';', cursor);
+            if (end < 0) {
+                refuse(counts, "<descriptor>", "unterminated-object:" + descriptor);
+                return descriptor.length();
+            }
+            names.add(descriptor.substring(cursor + 1, end));
+            return end + 1;
+        }
+        if (isPrimitiveOrVoid(cell) && (allowVoid || cell != 'V')) {
+            return cursor + 1;
+        }
+        refuse(counts, "<descriptor>", "unexpected-char:" + cell + ":" + descriptor);
+        return descriptor.length();
     }
 
     private static boolean isPrimitiveOrVoid(char cell) {

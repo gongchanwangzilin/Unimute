@@ -51,6 +51,9 @@ final class HostNamespaceTranslation implements TargetNameTranslation {
             new java.util.concurrent.atomic.AtomicLong();
     private static final java.util.concurrent.atomic.AtomicLong MEMBER_TRANSLATED =
             new java.util.concurrent.atomic.AtomicLong();
+    /** refmap 命中数：与 translated 分开计，否则「表里没翻出」与「refmap 根本没读到」分不清。 */
+    private static final java.util.concurrent.atomic.AtomicLong MEMBER_FROM_REFMAP =
+            new java.util.concurrent.atomic.AtomicLong();
 
     private HostNamespaceTranslation(
             Map<String, byte[]> hostClasses, List<HostNameMappings> tables, Map<String, RefMap> refMaps) {
@@ -62,6 +65,7 @@ final class HostNamespaceTranslation implements TargetNameTranslation {
     /** 本次运行成员翻译的自证行：请求 N 次、翻出 M 条。0 也照打，否则「没接上」与「接了但没命中」分不清。 */
     static String memberProjectionLine() {
         return "member-projection requested=" + MEMBER_REQUESTED.get() + " translated=" + MEMBER_TRANSLATED.get()
+                + " via-refmap=" + MEMBER_FROM_REFMAP.get()
                 + " tables=" + ModByteProjection.srgBridge().map(bridge -> bridge.tables().size()).orElse(0)
                 + (MEMBER_REQUESTED.get() == 0 ? "（本次一条成员选择器都没走到翻译：接线没生效）" : "");
     }
@@ -86,6 +90,7 @@ final class HostNamespaceTranslation implements TargetNameTranslation {
         Objects.requireNonNull(refMaps, "hostNamespaceTranslation.refMaps");
         MEMBER_REQUESTED.set(0);
         MEMBER_TRANSLATED.set(0);
+        MEMBER_FROM_REFMAP.set(0);
         List<HostNameMappings> tables = ModByteProjection.srgBridge()
                 .map(ModByteProjection.SrgBridge::tables)
                 .orElse(List.of());
@@ -115,6 +120,7 @@ final class HostNamespaceTranslation implements TargetNameTranslation {
         String shape = descriptor == null ? "" : descriptor;
         MEMBER_REQUESTED.incrementAndGet();
         Optional<String> fromRefMap = refMapName(mixinClassInternal, name, shape);
+        fromRefMap.ifPresent(ignored -> MEMBER_FROM_REFMAP.incrementAndGet());
         String candidate = fromRefMap.orElse(name);
         Optional<String> projected = srgName(candidate, shape).or(() -> tableName(translatedClassInternal, candidate, shape));
         if (projected.isPresent()) {

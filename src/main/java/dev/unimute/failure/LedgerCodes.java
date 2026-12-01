@@ -137,7 +137,6 @@ public final class LedgerCodes {
     public static final String AT_TARGET_MALFORMED = "AT_TARGET_MALFORMED";
     public static final String AT_TARGET_UNEXPECTED = "AT_TARGET_UNEXPECTED";
     public static final String AT_ELEMENT_UNSUPPORTED = "AT_ELEMENT_UNSUPPORTED";
-    public static final String AT_SLICE_ID_UNKNOWN = "AT_SLICE_ID_UNKNOWN";
     public static final String ELEMENT_UNSUPPORTED = "ELEMENT_UNSUPPORTED";
     public static final String ACCESSOR_FIELD_MISSING = "ACCESSOR_FIELD_MISSING";
     public static final String ACCESSOR_SHAPE_UNSUPPORTED = "ACCESSOR_SHAPE_UNSUPPORTED";
@@ -147,7 +146,6 @@ public final class LedgerCodes {
     public static final String INVOKER_TARGET_NAME_MISSING = "INVOKER_TARGET_NAME_MISSING";
     public static final String GROUP_CONSTRAINT_INVALID = "GROUP_CONSTRAINT_INVALID";
     public static final String SLICE_ELEMENT_UNSUPPORTED = "SLICE_ELEMENT_UNSUPPORTED";
-    public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
     public static final String TARGET_CLASS_NOT_IN_VERSION = "TARGET_CLASS_NOT_IN_VERSION";
     public static final String TARGET_CLASS_NOT_INDEXED = "TARGET_CLASS_NOT_INDEXED";
     public static final String TARGET_METHOD_ABSENT = "TARGET_METHOD_ABSENT";
@@ -274,7 +272,6 @@ public final class LedgerCodes {
         map.put(AT_TARGET_MALFORMED, "@At 的 target 不是 L<owner>;<name><descriptor> 形态，读不出要匹配哪条指令");
         map.put(AT_TARGET_UNEXPECTED, "@At 的种类不需要 target，却给了：两条来源互相矛盾，拒绝而不是替模组挑一条");
         map.put(AT_ELEMENT_UNSUPPORTED, "@At 上出现我们没解释的元素（shift / by / args / slice），这个注入点不按原样执行");
-        map.put(AT_SLICE_ID_UNKNOWN, "@At(id=…) 指名的 slice 在目标方法上不存在；上游会静默放大到整个方法，我们拒绝——范围放大比失败更贵");
         map.put(ELEMENT_UNSUPPORTED, "注解上出现我们没解释的元素（例如 require 之外的某个写法、ModifyVariable 的 index），这条声明放弃");
         map.put(ACCESSOR_FIELD_MISSING, "@Accessor 既没写字段名，方法名也推不出目标字段");
         map.put(ACCESSOR_SHAPE_UNSUPPORTED, "@Accessor 的方法形状既不是 getter 也不是 setter");
@@ -284,7 +281,6 @@ public final class LedgerCodes {
         map.put(INVOKER_TARGET_NAME_MISSING, "@Invoker 既没写目标名，方法名也推不出目标名");
         map.put(GROUP_CONSTRAINT_INVALID, "@Group 的 min/max 写了 0 或其它负值：上游只把 -1 当没声明、其余直接抛，我们在解析期就拒绝");
         map.put(SLICE_ELEMENT_UNSUPPORTED, "@Slice 上出现我们没解释的元素，这段范围按原样给不出来");
-        map.put(MIXIN_SLICE_UNSUPPORTED, "@Slice 的端点是 STORE、端点带 shift，或形态我们没解释：给不出范围就不注入，不把范围放大到整个方法");
         map.put(TARGET_CLASS_NOT_IN_VERSION, "类名翻译之后确认：索引完整，而这个类在 1.20.1 里确实不存在——归模组写错，不是我们没看见");
         map.put(TARGET_CLASS_NOT_INDEXED, "目标类的命名空间我方索引没覆盖，判不了它到底存不存在：记我们没看清，不记到模组头上");
         map.put(TARGET_METHOD_ABSENT, "宿主类存在，但没有这个成员：名字与描述符逐字段核对都不命中");

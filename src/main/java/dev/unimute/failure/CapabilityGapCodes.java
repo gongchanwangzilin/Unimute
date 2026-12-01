@@ -104,6 +104,16 @@ public final class CapabilityGapCodes {
          * 同一个失败两种记法会被审计读成两类问题。
          */
         MIXIN_SLICE_UNSUPPORTED,
+        /**
+         * {@code @Slice} 的写法合法、我们读得懂，**只是那一种形态我们没实现**。
+         *
+         * <p>与 {@link #MIXIN_SLICE_UNSUPPORTED} 分家的理由（主导者 2026-12-01 裁定：按**我们怎么处置**
+         * 切，不按谁产出）：那一条是模组自己的声明不自洽（端点点名的不是一条指令、{@code from} 落在
+         * {@code to} 之后）——谁都读不懂，整件拒绝；这一条是形态存在而我们没做——我们的债，照常加载、
+         * 吵一行。两个名字必须不同：拒绝计数说的是「我们不肯装的制品」，缺口计数说的是「装了但少了东西」，
+         * 共用一个名字就得靠读文字才分得清。
+         */
+        MIXIN_SLICE_FORM_UNIMPLEMENTED,
         /** 方法不存在，且继承链已完整探查后仍不存在。 */
         MIXIN_TARGET_MEMBER_UNRESOLVED,
         /** 无法推断：父类不在索引内，或更上层仍存在未探查的层级（继承推断只做一层）。 */
@@ -568,6 +578,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED.code(),
             Code.MIXIN_SLICE_UNSUPPORTED.code(),
+            Code.MIXIN_SLICE_FORM_UNIMPLEMENTED.code(),
             Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
             Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
             Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT.code(),

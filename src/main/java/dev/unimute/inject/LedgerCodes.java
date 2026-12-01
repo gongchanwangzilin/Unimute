@@ -241,6 +241,12 @@ public final class LedgerCodes {
      * 会落进「其它」，一条真实的放弃就这么消失；所以读端宁可当场失败，也不把它当成一条普通记录。
      */
     public static boolean isRegistered(String code) {
-        return dev.unimute.failure.LedgerCodes.isLedgerCode(code);
+        // 判据是「这个串在码表里有没有声明处」，不是「它是不是台账码」：一条被拒的注入行**合法地**可以带
+        // 模组缺陷类的拒绝码（例如 @At(id=…) 点了不存在的 slice），那正是我们要把它记下来的原因。
+        // 只查台账表的话，每新增一个模组缺陷类拒绝码都会把这条 P0 重新打开——整件制品的注入明细被折成
+        // 一行「报表缺陷」。所以这里查并集，同时保留它原本的用途：抓那些谁都没登记过的自造串。
+        return code != null
+                && (dev.unimute.failure.LedgerCodes.isLedgerCode(code)
+                        || dev.unimute.failure.Refusals.declaredCodes().contains(code));
     }
 }

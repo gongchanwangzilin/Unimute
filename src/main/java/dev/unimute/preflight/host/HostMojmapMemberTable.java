@@ -216,6 +216,27 @@ public final class HostMojmapMemberTable {
         return unknown;
     }
 
+    /**
+     * 归因行里属于这张表的**整段**，一次取完：{@code mojmap-member-table=sha256:… provenance=absent classes=…}。
+     *
+     * <p>为什么是一段而不是三个取值器：这条信息唯一的用途是「当我们把责任推给模组时，同时说明我们的视野是从哪儿来的」，
+     * 它必须与 {@code coverage}/{@code libs}/{@code source} 出现在<b>同一行</b>。分成几个调用，迟早有人只印其中两个，
+     * 于是那行看起来像证据、实际自相矛盾。provenance 缺席就写 {@code provenance=absent}，不许省略这一段——
+     * 「没有指纹」与「指纹对上了」在归因行上必须是两个值。
+     */
+    public String attribution() {
+        StringBuilder line = new StringBuilder("mojmap-member-table=sha256:").append(sha256);
+        line.append(" provenance=").append(provenancePresent() ? "present" : "absent");
+        if (provenancePresent()) {
+            generatorFingerprint().ifPresent(fingerprint -> line.append(" generator=").append(fingerprint));
+        }
+        return line.append(" classes=").append(classes.size())
+                .append(" members=").append(members.size())
+                .append(" identity.members=").append(identityMembers)
+                .append(" desc.classes.unknown=").append(descriptorClassesUnknown)
+                .toString();
+    }
+
     /** 这份表的内容 sha256。消费方拿它跟自己记的不一致就当换了一份基准。 */
     public String sha256() {
         return sha256;

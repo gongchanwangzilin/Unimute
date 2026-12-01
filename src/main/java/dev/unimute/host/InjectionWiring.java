@@ -428,7 +428,10 @@ public final class InjectionWiring {
                         .withTranslation(HostNamespaceTranslation.forHost(hostClasses, refMaps)));
         List<String> lines = new ArrayList<>();
         // 自证行：两张表各多少类、读了几件制品。0 也照打——「表没装配上」与「装配了但没类」必须区分得开。
-        lines.add("injection-class-table host=" + hostClasses.size() + " mod=" + modClasses.size()
+        // 行首不能叫 injection-class-table：HostLauncher.reportInjection 在同一份报告里已经用那个前缀
+        // 打「整张表的规模」（`injection-class-table 7436 (host=7436 libraries=0)`），两行前缀相同、语义不同，
+        // 按前缀解析的读者会拿到两个互相矛盾的数（7436 与 host=7436/mod=224 并存）。
+        lines.add("injection-source-tables host=" + hostClasses.size() + " mod=" + modClasses.size()
                 + " artifacts=" + artifactsRead + " duplicates=" + classTableNotes.size());
         lines.addAll(classTableNotes);
         // 成员翻译的自证行：请求多少次、翻出多少条。没有这一行时，「接线没生效」与「接了但一条也没命中」
@@ -437,7 +440,9 @@ public final class InjectionWiring {
         for (InjectionEngine.LedgerEntry entry : outcome.ledger()) {
             String described = entry.describe();
             // 归属由引擎按目标类算（owner=HOST|MOD），来源只有我们知道：宿主的自建注入标 BUILTIN。
-            lines.add("injection " + described + (builtinSource(entry) ? " source=BUILTIN" : ""));
+            // 两栏各有名字：只给 BUILTIN 打标时，「没有这个标记」既可能是模组 mixin、也可能是标记没生效，
+            // 报表按行聚合就分不出这两种。加了 source=MOD 之后，每一行都能自证归属。
+            lines.add("injection " + described + (builtinSource(entry) ? " source=BUILTIN" : " source=MOD"));
             if (LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED.equals(entry.code())) {
                 // 「定位到了却没落」是债，不是通过：这条注入点真的存在，只是我们没有对应的字节码改写。
                 // 引擎只报台账（它不认识制品），「算不算债、债归谁」由装配层判——这一行就是那个判断点。

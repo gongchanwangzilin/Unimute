@@ -35,7 +35,8 @@ import java.util.Optional;
  *
  * <p>这一层只做编排：来源加载器按**制品内容**分派（含 {@code fabric.mod.json} 走 {@link FabricConverter}，
  * 含 {@code META-INF/neoforge.mods.toml} 走 {@link NeoForgeConverter}，
- * 含 {@code META-INF/mods.toml} 走 {@link ForgeConverter}，两者的加载器元数据都有即拒绝），
+ * 含 {@code META-INF/mods.toml} 走 {@link ForgeConverter}；多份描述符并存是跨平台制品的正常形态，
+ * 由编号信号选主描述符，只有两份都自洽、编号信号也区分不了才判 {@code MOD_METADATA_AMBIGUOUS}），
  * 插槽解析由宿主注册表负责（{@link JarInjectionTargetRegistry} 读宿主 jar 的类结构），
  * 冲突判定由 {@link MixinPreflight} 负责。判决只看条目内容，不看文件名或后缀。
  *
@@ -44,7 +45,9 @@ import java.util.Optional;
  * 入口点参数这一步不允许「不知道怎么办」：要么每个参数类型都在宿主清单内，要么按
  * {@code ENTRYPOINT_ARGUMENT_UNSUPPORTED} 明确拒绝。
  *
- * <p>确定性：制品按文件名排序后依次处理，任一步拒绝即整体拒绝——不加载半套模组。
+ * <p>确定性：制品按文件名排序后依次处理。**「拒绝」的粒度是制品，不是整批**：单件被拒只拒它自己
+ * （{@link ArtifactOutcome} 逐件一行，其余继续），能力缺口则摘掉那个模组的注入声明继续加载、
+ * 逐条进「本次放弃了什么」，产物是 {@link Verdict.PartiallyRefused}；只有冲突类才整批停。
  */
 public final class LoaderPipeline {
 
@@ -108,7 +111,12 @@ public final class LoaderPipeline {
     /** 归不到具体模组的能力缺口：留着给入口打印，不因此拒绝整组。 */
     private final List<LoadRefusal> misplacedGaps = new ArrayList<>();
 
-    /** 能力缺口逐轮摘注入的上限：每一轮至少摘掉一个模组，轮数超过模组数就是我们的账算错了。 */
+    /**
+     * 能力缺口逐轮摘注入的上限（兜底，不是证明）。
+     *
+     * <p>每一轮要么摘掉全部归得到模组的注入声明、要么（归不到模组时）摘掉全部模组的注入声明，
+     * 所以正常情况下两三轮就收敛；16 只是防止「摘了还在、还在还摘」的循环把启动拖住，
+     * 它**不**断言「轮数 ≤ 模组数」——那个不变量代码里没有检查，别把它当判据读。 */
     private static final int MAX_GAP_ROUNDS = 16;
 
     /**
@@ -139,7 +147,12 @@ public final class LoaderPipeline {
         return List.copyOf(artifactOutcomes);
     }
 
-    /** 本次转换带的所有能力缺口行：启动摘要「我们放弃了什么」那一节逐条打印。 */
+    /**
+     * 本次加载放弃的全部行：启动摘要「我们放弃了什么」那一节逐条打印。
+     *
+     * <p>两个来源进同一份清单：转换期未承载的声明（{@code UNMAPPED_DECLARATIONS} 一族）与预检期
+     * 摘掉注入声明的那几轮（「放弃：<code> …」）。分两份清单就会出现「摘要说 13 条、台账 11 条」。
+     */
     public List<String> unmappedDebts() {
         return List.copyOf(unmappedDebts);
     }

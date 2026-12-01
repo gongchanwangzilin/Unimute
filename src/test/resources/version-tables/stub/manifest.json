@@ -1,0 +1,69 @@
+{
+  "formatVersion": 1,
+  "lineage": [
+    "1.20.1",
+    "1.21.1"
+  ],
+  "tables": [
+    {
+      "version": "1.20.1",
+      "namespace": "intermediary",
+      "path": "1.20.1-intermediary-ecc68e64.tsv",
+      "sha256": "ecc68e64b484a8a8a4d7f649bfbc09282b89af2bcbb4558ecdc8b52ac951fba5",
+      "rows": 8,
+      "classes": 5,
+      "members": 3,
+      "coverage": [
+        {
+          "prefix": "net/minecraft/",
+          "members": true
+        },
+        {
+          "prefix": "com/example/lib/",
+          "members": false
+        },
+        {
+          "prefix": "",
+          "members": false
+        }
+      ],
+      "source": {
+        "client.jar": "stub-1.20.1",
+        "client.jar.sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "client.classes": "5"
+      },
+      "generator": "dev.unimute.preflight.version.StubTableFixture",
+      "generator.version": "1"
+    },
+    {
+      "version": "1.21.1",
+      "namespace": "intermediary",
+      "path": "1.21.1-intermediary-f7207711.tsv",
+      "sha256": "f720771159b9667033e9af06019fbfa0e596b1e007b17944173221943647e978",
+      "rows": 9,
+      "classes": 6,
+      "members": 3,
+      "coverage": [
+        {
+          "prefix": "net/minecraft/",
+          "members": true
+        },
+        {
+          "prefix": "com/example/lib/",
+          "members": false
+        },
+        {
+          "prefix": "",
+          "members": false
+        }
+      ],
+      "source": {
+        "client.jar": "stub-1.21.1",
+        "client.jar.sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "client.classes": "6"
+      },
+      "generator": "dev.unimute.preflight.version.StubTableFixture",
+      "generator.version": "1"
+    }
+  ]
+}

@@ -105,7 +105,12 @@ class ClassCoverageTest {
                 ClassCoverage.INCOMPLETE,
                 registry.classCoverage("net/minecraft/world/entity/Entity"),
                 "这条入口没有收库的步骤，查不到库类型不构成「目标不存在」");
-        assertEquals(0, registry.libraryJarCount().getAsInt(), "取到了、就是零个：与「没取到」是两个值");
+        // 这条入口的参数表里没有「库清单」这一类东西：它从不在能知道库数量的位置上，
+        // 所以诚实的答案是**未知**，不是 0。0 在这里会是一句我们没资格说的话——
+        // 同一个整数，「清单里没有库」与「我们没拿到清单」是相反的两句话。
+        // 反例对照见下面调用 fromClientSources 的用例：那个入口拿到的是清单，
+        // 只给客户端 jar 等于递了一张不含库的清单，那里 0 是真值。
+        assertTrue(registry.libraryJarCount().isEmpty(), "这条入口没拿到清单，只能报未知: " + registry.libraryJarCount());
     }
 
     @Test

@@ -42,6 +42,18 @@ on:
         description: 'mixed-format：本次实际覆盖了哪几种格式，例如 fabric+forge（无 neoforge 样本时明写）'
         required: false
         default: ''
+      # 只给 xver 用：跨版本相容性判定在**真实制品**上跑一遍（不是夹具）。
+      # 两个带 sha256 的固定 URL 写在这个 job 里：钉住的就是这两件，换了就是换了证据。
+      xver:
+        description: '跨版本判定：real = 下载两件固定真实制品并对 1.20.1 表判定'
+        required: false
+        default: ''
+      # 只给 xver-matrix 用：true = 把随包发布的两张符号表翻译成本判定的输入格式，
+      # 再对一批按 sha256 钉住的真实制品逐件判定，按三种答案分组打出来。
+      matrix:
+        description: '跨版本矩阵：true = 真实制品 × 1.20.1/1.21.1 两张表，按三种答案分组'
+        required: false
+        default: ''
 
 jobs:
   build:
@@ -136,7 +148,7 @@ jobs:
 
   # 手动触发：本机不能跑 gradle，契约重新冻结只能在 runner 上做，产物交回由人提交。
   freeze:
-    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests == '' && inputs.mixed_artifacts == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests == '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -177,6 +189,170 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  xver:
+    if: github.event_name == 'workflow_dispatch' && inputs.xver == 'real'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Compile
+        run: >
+          ./gradlew --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          compileJava
+
+      - name: Build the 1.20.1 symbol table from the committed index jar
+        run: >
+          python3 tools/version-table/gen.py
+          --version 1.20.1 --namespace intermediary
+          --jar libs/minecraft-1.20.1-intermediary.jar
+          --out-dir build/xver-tables
+
+      - name: Fetch the pinned real artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p build/xver-artifacts
+          fetch() {
+            curl -fsSL -o "build/xver-artifacts/$2" "$1"
+            echo "$3  build/xver-artifacts/$2" | sha256sum -c -
+          }
+          fetch 'https://cdn.modrinth.com/data/AANobbMI/versions/OihdIimA/sodium-fabric-0.5.13%2Bmc1.20.1.jar'             'sodium-0.5.13-mc1.20.1.jar'             '688c26029ce69f0b1f7cf936866656ca6723228ac46c4aef5b5f793b1e6abd22'
+          fetch 'https://cdn.modrinth.com/data/AANobbMI/versions/S7r4WOXY/sodium-fabric-0.8.14-beta.2%2Bmc1.21.1.jar'             'sodium-0.8.14-mc1.21.1.jar'             '16f150585f324b59b7e97cd61fa7d4f82c1d678eb8f9ae3986d1606f0952f49d'
+
+      - name: Judge both artifacts against the 1.20.1 table
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          for artifact in build/xver-artifacts/*.jar; do
+            name=$(basename "$artifact" .jar)
+            java -cp "$CP" dev.unimute.preflight.version.XVersionMain               --artifact "$artifact" --target 1.20.1 --namespace intermediary               --tables build/xver-tables --out "build/xver-$name.json"
+            echo "exit=$? artifact=$name"
+          done
+
+      - name: Upload the ledgers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xver-${{ github.sha }}
+          path: build/xver-*.json
+          retention-days: 7
+          if-no-files-found: warn
+
+  # 跨版本矩阵：真实制品 × 多张表 → 三种答案。
+  #
+  # 它回答的是**会被真正问到**的那个问题：这批模组放到新版本上，哪些只碰了存在的符号、
+  # 哪些要碰的东西在新版本里不存在、哪些我们说不上来。第三类必须存在——把「没核到」记成
+  # 「都存在」是这张表唯一不可接受的形态。
+  #
+  # 两张表不是手写的：从随包发布的 `unimute-symtab/1`（symtab 线程的产物）翻译过来，
+  # 翻译器 `tools/version-table/from-symtab.py` 会核对三样自述（表头条数、文件名指纹、
+  # provenance 计数），对不上就失败。制品的 URL 与 sha256 钉在 `matrix-corpus.tsv` 里，
+  # 下载后逐个 `sha256sum -c`，对不上就停。
+  xver-matrix:
+    if: github.event_name == 'workflow_dispatch' && inputs.matrix == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Compile
+        run: >
+          ./gradlew --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          compileJava
+
+      - name: Translate the published symbol tables
+        run: >
+          python3 tools/version-table/from-symtab.py
+          --symtab src/main/resources/symtab
+          --out-dir build/xver-tables
+          --versions 1.20.1 1.21.1 26.3-snapshot-2
+
+      - name: Fetch the pinned corpus
+        run: |
+          set -euo pipefail
+          mkdir -p build/xver-corpus
+          grep -v '^#' tools/version-table/matrix-corpus.tsv | while IFS=$'	' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            curl -fsSL -o "build/xver-corpus/$label.jar" "$url"
+            echo "$sha  build/xver-corpus/$label.jar" | sha256sum -c -
+          done
+
+      - name: Judge every artifact against both tables
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          while IFS=$'	' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            for target in 1.20.1 1.21.1 26.3-snapshot-2; do
+              out="build/xver-$label-$target.txt"
+              # 判定中止（没有这张表）也是一种答案，口令要记下来而不是让 shell -e 把整轮打断。
+              if java -cp "$CP" dev.unimute.preflight.version.XVersionMain --artifact "build/xver-corpus/$label.jar" --target "$target" --namespace "$namespace" --tables build/xver-tables --out "build/xver-$label-$target.json" > "$out"; then
+                rc=0
+              else
+                rc=$?
+              fi
+              echo "run-exit=$rc label=$label artifact=$version target=$target out=$out"
+            done
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+
+      - name: Group the answers
+        run: |
+          set -euo pipefail
+          specs=()
+          while IFS=$'	' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            for target in 1.20.1 1.21.1 26.3-snapshot-2; do
+              specs+=("$label:$version:$loader:$target:build/xver-$label-$target.txt")
+            done
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+          echo "group-matrix: ${#specs[@]} 份输出"
+          python3 tools/version-table/group-matrix.py "${specs[@]}" | tee build/matrix-summary.txt
+
+      - name: Upload the ledgers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xver-matrix-${{ github.sha }}
+          path: |
+            build/xver-*.json
+            build/xver-*.txt
+            build/matrix-summary.txt
+            build/xver-tables/manifest.json
+          retention-days: 7
+          if-no-files-found: warn
+
   # 手动触发：只跑点名的那一条（或几条）测试，把结论原样带回来。
   #
   # 存在理由只有一个：有一类结论**读代码分不开**——例如夹具 jar 里的类到底 extends Object，
@@ -184,7 +360,7 @@ jobs:
   # 在很长一段时间里没有合规做法，只能靠猜。它不是闸门：不改 main、不挡任何合并、
   # 只有人点名时才跑；tests 留空时本 job 直接跳过（那时跑的是 freeze）。
   probe:
-    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests != '' && inputs.mixed_artifacts == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests != '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -207,8 +383,10 @@ jobs:
 
       # --info：断言消息与夹具路径都在这个级别；没有它，一条「期望 A 实际 B」看不出
       # 是夹具写错了还是投影丢了东西。失败不提前退出，报告要完整。
+      # 不许加 continue-on-error：它让 conclusion 永远是 success，
+      # 于是「probe 绿」既可能是真通过、也可能是真失败——两条路读出来一样。
+      # 派这个 job 的人要的是判定，不是不挡路；不挡路的形态另有一个 job。
       - name: Run the named tests
-        continue-on-error: true
         run: >
           ./gradlew --no-daemon --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"

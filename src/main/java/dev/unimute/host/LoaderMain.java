@@ -384,17 +384,24 @@ public final class LoaderMain {
         // 它同时要求「客户端 jar + 全部库在索引里」与「制品表在手上」，少一样都退回 INCOMPLETE。
         if (!modJars.isEmpty()) {
             dev.unimute.preflight.host.HostClassIndex.ArtifactIndex artifacts = artifactIndex(modJars);
+            // 一件读不动的制品是**那一件**的事（MOD_ARCHIVE_UNREADABLE 那族），不许把整次启动打死；
+            // 但它必须响亮：没有这一行，「这件没进表」与「这件没这个类」在报表上分不出来。
+            // 一行一件，带制品名与码——跳过必须能对回具体是哪一个 jar，不然「少了一份类表」无从查起。
             for (dev.unimute.preflight.host.HostClassIndex.FailedSource unreadable : artifacts.failed()) {
-                // 一件读不动的制品是**那一件**的事（MOD_ARCHIVE_UNREADABLE 那族），不许把整次启动打死；
-                // 但它必须响亮：没有这一行，「这件没进表」与「这件没这个类」在报表上分不出来。
                 out.println("host-index artifact-unreadable " + unreadable.source().path().getFileName()
                         + " code=" + unreadable.refusal().code()
-                        + " reason=" + unreadable.refusal().detail());
+                        + " reason=" + unreadable.refusal().detail()
+                        + "；本份整份不进索引，它会在制品读取那一步按该码显式拒绝");
             }
             if (artifacts.complete()) {
                 index = index.withArtifactClasses(artifacts.index());
                 out.println("host-index " + index.attributionEvidence("net.minecraft.client.main.Main")
                         + " indexed=" + index.size());
+            } else if (artifacts.failed().size() == modJars.size()) {
+                // 一个制品类表都没有时不许冒充「并进来了」：这行要说清退回到了哪一档，
+                // 否则读者会把「索引里没有制品类」读成「这批制品的类都在宿主里」。
+                out.println("host-index artifact-classes=none reason=本批制品一个都打不开，索引不含制品类表；"
+                        + "依赖制品自有类的目标一律答 UNKNOWN（我方未证），不归模组");
             } else {
                 // 半张制品表不许拿去声称 COMPLETE：少看一件就等于少看一批，而 COMPLETE 是「归因给模组」的举证门槛。
                 out.println("host-index coverage=INCOMPLETE reasons:artifact-unreadable="
@@ -1361,7 +1368,18 @@ public final class LoaderMain {
         return registry;
     }
 
-    /** 本批制品的类表（先到者胜，被丢的那份记在索引的 shadowed 里）。 */
+    /**
+     * 本批制品的类表（先到者胜，被丢的那份记在索引的 shadowed 里）。
+     *
+     * <p><b>读不开的 jar 整份丢弃、一个条目都不进表</b>：{@code HostClassIndex.ofArtifacts} 逐源独立读，
+     * 读到一半挂掉的源一个条目都不留——一件坏制品不许把整次启动带成 {@code exit 3}（那是把制品级问题记成
+     * 加载器崩溃），也不许留下幽灵索引：某类的父类链来自一份我们其实拒绝了的制品时，症状是「注入打到了
+     * 不该打的地方」，而且会以别人的名义出现。
+     *
+     * <p>失败源由调用方逐条打印并据此**不声称** coverage=COMPLETE；一个都读不开时退回「索引不含制品类表」那一档，
+     * 不拿空索引冒充。它不代替制品级拒绝：读不开的制品会在制品读取那一步按
+     * {@link dev.unimute.failure.Refusals#MOD_ARCHIVE_UNREADABLE} 被显式拒绝。
+     */
     private static dev.unimute.preflight.host.HostClassIndex.ArtifactIndex artifactIndex(List<Path> modJars)
             throws IOException {
         List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();

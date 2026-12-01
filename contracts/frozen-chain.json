@@ -1818,5 +1818,15 @@
     "parentCommit" : "4aba7c68ce86e9649c4ccfa61dc4b9e4949c8d5e",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "CLS-030 登记新缺口码 NESTED_LIBRARY_UNISOLATED（跨父内嵌同名库装了两份、运行期隔离不了，归我方债），码表与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的独立清单同步；新增 0 项、变更 1 项、移除 0 项。"
+  }, {
+    "seq" : 181,
+    "version" : "1.2.207",
+    "manifestSha256" : "864e5817cb7c3e56f005df58ed51b99082c6111422326314ce5578790cb0eab3",
+    "anchorSha256" : "8bdb1816393e46d763f13144191af0729fbfa04e24ae3fe4f1a848f486d82049",
+    "previousEntrySha256" : "9c22dc2f1c13a5a2aab3d8a5aa0002e4136aa4bba0e6fbc0a8e1caaef3bb0f75",
+    "commit" : "e628496a58cebdadb6453354f5ad91963702eb7b",
+    "parentCommit" : "8dc6c809969e027819793e8322c1ca10cb3d0b0f",
+    "changed" : [ "src/test/java/dev/unimute/inject/InjectionSurfaceWriterTest.java", "src/test/java/dev/unimute/inject/SrgMemberProjectionMojmapTest.java", "src/test/java/dev/unimute/inject/arg/ModifyVariableStoreLoadDispatchTest.java", "src/test/java/dev/unimute/inject/injectAt/MergeArgHandlerTest.java", "src/test/java/dev/unimute/inject/patch/ForgeVanillaPatchTableTest.java", "src/test/java/dev/unimute/inject/patch/PatchedMemberReaderSideTest.java" ],
+    "reason" : "CLS-016 合并 L4 语义那一批后重算冻结清单：六份注入面用例随批进入清单，含 src/test/java/dev/unimute/inject/SrgMemberProjectionMojmapTest.java、src/test/java/dev/unimute/inject/InjectionSurfaceWriterTest.java、src/test/java/dev/unimute/inject/arg/ModifyVariableStoreLoadDispatchTest.java、src/test/java/dev/unimute/inject/injectAt/MergeArgHandlerTest.java、src/test/java/dev/unimute/inject/patch/ForgeVanillaPatchTableTest.java、src/test/java/dev/unimute/inject/patch/PatchedMemberReaderSideTest.java；新增 6 项、变更 0 项、移除 0 项。"
   } ]
 }

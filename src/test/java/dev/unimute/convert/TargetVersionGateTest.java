@@ -78,10 +78,15 @@ class TargetVersionGateTest {
     }
 
     /**
-     * 没声明 {@code minecraft} 的制品不许被拒，也不许被当成匹配：记一条缺口，留下「为哪个版本写的」的痕迹。
+     * 没声明 {@code minecraft} 的制品不许被拒，也不许被当成匹配：留一条观察，留下「为哪个版本写的」的痕迹。
      *
-     * <p>判据是「我们无法证明它不匹配」，按约定不猜。缺口必须带可复核的位置指针，否则审计时无法回到
+     * <p>判据是「我们无法证明它不匹配」，按约定不猜。观察必须带可复核的位置指针，否则审计时无法回到
      * 制品里的那一处声明。
+     *
+     * <p><b>为什么要挪到 {@code observations()} 而不是 {@code gaps()}</b>：{@code 62d45b22d} 把未映射声明
+     * 分成三栏，{@code mc-version-undeclared} 的身份是「制品没声明」而不是「我们没承载」——
+     * 没有一条声明因为我们的能力不足被丢下。留在缺口栏会让一件一切正常的模组凭空背上我们的债，
+     * 那正是「假缺口比真缺口更贵」。所以这条用例断言两件事：观察栏里有它且带指针，缺口栏里没有它。
      */
     @Test
     void acceptsUndeclaredArtifactAndRecordsAVersionGap(@TempDir Path directory) throws IOException {
@@ -92,17 +97,22 @@ class TargetVersionGateTest {
         FabricConverter.Outcome.Converted converted =
                 assertInstanceOf(FabricConverter.Outcome.Converted.class, new FabricConverter().convert(jar));
 
-        List<dev.unimute.failure.CapabilityGap> undeclared = converted.gaps().stream()
-                .filter(gap -> gap.code().equals("MC_VERSION_UNDECLARED"))
+        List<UmIr.UnmappedDeclaration> undeclared = converted.observations().stream()
+                .filter(note -> note.declaration().equals("mc-version-undeclared"))
                 .toList();
-        assertEquals(1, undeclared.size(), "没声明 MC 版本必须留一条缺口，实际: " + converted.gaps());
+        assertEquals(1, undeclared.size(), "没声明 MC 版本必须留一条观察，实际: " + converted.observations());
         assertEquals(
                 "fabric.mod.json#/depends/minecraft",
-                undeclared.get(0).location(),
-                "缺口必须带可复核的位置指针，否则审计时回不到制品里的那一处声明");
+                undeclared.get(0).pointer(),
+                "观察必须带可复核的位置指针，否则审计时回不到制品里的那一处声明");
         assertTrue(
-                undeclared.get(0).reason().contains("声明"),
-                "缺口理由要说明「没声明版本」，而不是一句无法复核的『未知』，实际: " + undeclared.get(0).reason());
+                undeclared.get(0).reason().contains("版本"),
+                "观察理由要说明这一条是关于什么版本的，而不是一句无法复核的『未知』，实际: "
+                        + undeclared.get(0).reason());
+        assertTrue(
+                converted.gaps().stream().noneMatch(gap -> gap.code().equals("MC_VERSION_UNDECLARED")),
+                "「制品没声明」不许进缺口栏：进了就等于让一件正常模组背上我们的债，实际: "
+                        + converted.gaps());
         GapLedger.Reconciliation reconciliation = converted.reconciliation();
         assertEquals(
                 reconciliation.declarations(),

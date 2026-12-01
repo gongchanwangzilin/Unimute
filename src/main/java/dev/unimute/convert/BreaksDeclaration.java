@@ -40,8 +40,13 @@ public record BreaksDeclaration(String modId, String versionRange, String source
 
     /** 一份制品的全部「不许共存」声明，按（modId，范围，来源）排序保证与入参顺序无关。 */
     public static List<BreaksDeclaration> of(UmIr.Mod mod) {
+        return ofDependencies(mod.dependencies());
+    }
+
+    /** 同 {@link #of(UmIr.Mod)}，但入参是已经算好的依赖表——制品还没构造出来时用它（见 IR 的 {@code Artifact}）。 */
+    public static List<BreaksDeclaration> ofDependencies(List<UmIr.Dependency> dependencies) {
         List<BreaksDeclaration> found = new ArrayList<>();
-        for (UmIr.Dependency dependency : mod.dependencies()) {
+        for (UmIr.Dependency dependency : dependencies) {
             if (dependency.kind() != UmIr.DependencyKind.BREAKS) {
                 continue;
             }
@@ -51,6 +56,20 @@ public record BreaksDeclaration(String modId, String versionRange, String source
         found.sort(java.util.Comparator.comparing(BreaksDeclaration::modId)
                 .thenComparing(BreaksDeclaration::versionRange)
                 .thenComparing(BreaksDeclaration::source));
+        return List.copyOf(found);
+    }
+
+    /**
+     * 直接给 {@link UmIr.Artifact#breaks()} 的那一栏：同一份声明，落进 IR 的只读字段。
+     *
+     * <p>为什么两个类型都在：{@link BreaksDeclaration} 是报表/仲裁方读的形状，{@code UmIr.Break} 是 IR 的形状；
+     * 两者都由 {@link #ofDependencies(List)} 一份判据产出，不存在「第二条解析路径」。
+     */
+    public static List<UmIr.Break> irBreaks(List<UmIr.Dependency> dependencies) {
+        List<UmIr.Break> found = new ArrayList<>();
+        for (BreaksDeclaration declaration : ofDependencies(dependencies)) {
+            found.add(new UmIr.Break(declaration.modId(), declaration.versionRange(), declaration.source()));
+        }
         return List.copyOf(found);
     }
 

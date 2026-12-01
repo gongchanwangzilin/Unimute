@@ -225,7 +225,10 @@ final class ModByteProjection {
                         "模组 " + modId + " 的类 " + binaryName + " 引用按官方名拼的 " + official.get()
                                 + "，而本次启动没有可用的 mod 映射表（" + current.detail()
                                 + "）：按官方名硬加载，运行期走到那处引用必然 NoClassDefFoundError，"
-                                + "所以在这里拒绝并终止，而不是把它留成一条指向模组的运行期崩溃"));
+                                + "所以在这里拒绝并终止，而不是把它留成一条指向模组的运行期崩溃；"
+                                + "缺表是我们这一侧的产出缺失，不是模组的错：用 -D" + SETTING_PROPERTY
+                                + " 或环境变量 " + SETTING_ENVIRONMENT + " 给一张 " + INTERMEDIARY
+                                + " 投影表后重试"));
             }
             return classBytes;
         }
@@ -407,12 +410,15 @@ final class ModByteProjection {
                     MOD_MAPPINGS_ABSENT,
                     CLAUSE,
                     "host",
-                    spelling.isEmpty()
+                    (spelling.isEmpty()
                             ? "mod 映射表位置是 " + setting + "，但按 "
                                     + java.io.File.pathSeparator + " 切开后没有任何一项（两个分隔符之间是空的）"
                             : "mod 映射表位置是 " + setting + "，但里面一张投影表都没有（目标是 "
                                     + INTERMEDIARY + " 的那种）；只有拼写表时无法把模组类名投到 "
-                                    + INTERMEDIARY + "，硬加载会让每一处引用都解析不到"));
+                                    + INTERMEDIARY + "，硬加载会让每一处引用都解析不到")
+                            + "；缺表是我们这一侧的产出缺失，不是模组的错：补一张 " + INTERMEDIARY
+                            + " 投影表到 -D" + SETTING_PROPERTY + " 或环境变量 " + SETTING_ENVIRONMENT
+                            + " 后重试"));
         }
         Map<String, String> srgMethods = new HashMap<>();
         Map<String, String> srgFields = new HashMap<>();
@@ -441,7 +447,8 @@ final class ModByteProjection {
                     CLAUSE,
                     "host",
                     "第四跳表（" + SRG + " -> " + OBF + "）给了 " + memberObf.size()
-                            + " 张，无法确定用哪一张；请只留一张（按内容寻址的那张）"));
+                            + " 张，无法确定用哪一张；请只留一张（按内容寻址的那张）；"
+                            + "这两张都是我们这一侧产出的，不是模组的错"));
         }
         ModByteProjection projection = new ModByteProjection(tables, srgMethods, srgFields, srgTable,
                 spelling.isEmpty() ? null : spelling.get(0),

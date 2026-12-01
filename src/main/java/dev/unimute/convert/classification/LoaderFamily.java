@@ -18,9 +18,4 @@ public enum LoaderFamily {
     public String label() {
         return name().toLowerCase(java.util.Locale.ROOT);
     }
-
-    /** Forge 与 NeoForge 共用 Forge 家族的描述符（{@code mods.toml} 那一套）。 */
-    public boolean isForgeFamily() {
-        return this == FORGE || this == NEOFORGE;
-    }
 }

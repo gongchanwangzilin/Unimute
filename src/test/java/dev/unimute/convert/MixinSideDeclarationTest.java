@@ -225,14 +225,19 @@ class MixinSideDeclarationTest {
                 """,
                 COMMON_ONLY);
 
-        FabricConverter.Outcome.Refused refused =
-                assertInstanceOf(FabricConverter.Outcome.Refused.class, new FabricConverter().convert(jar));
+        // 用例名说的事与断言此前不一致：名字写「是加载器的缺口」，断言却钉「整件拒绝」。
+        // 按既定口径（缺口是债、不硬拒）走后者，制品继续转换、键落进缺口台账并点名。
+        FabricConverter.Outcome.Converted converted = assertInstanceOf(
+                FabricConverter.Outcome.Converted.class,
+                new FabricConverter().convert(jar),
+                "没有映射的对象键是能力缺口，不是制品缺陷：不许整件拒绝");
 
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
-        assertEquals(FailureKind.LOADER_DEFECT, refused.refusal().kind());
         assertTrue(
-                refused.refusal().detail().contains("weave"),
-                "拒绝理由必须点名那个没有映射的键: " + refused.refusal().detail());
+                converted.gaps().stream()
+                        .anyMatch(gap -> gap.declaration().equals("mixins[0].weave")
+                                && gap.code().equals("METADATA_KEY_UNSUPPORTED")),
+                "缺口要挂在那个没有映射的键上：「" + "weave" + "」没有被点名：" + converted.gaps());
+        assertEquals(1, converted.ir().mixins().size(), "配置本身照旧被承载");
     }
 
     @Test

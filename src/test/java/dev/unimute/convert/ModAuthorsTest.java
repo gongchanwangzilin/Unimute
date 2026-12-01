@@ -84,6 +84,11 @@ class ModAuthorsTest {
                         dev.unimute.convert.forge.ForgeTomlFixtures.MINIMAL_TOML.replace(
                                 "displayName=\"Forge Example Mod\"",
                                 "displayName=\"Forge Example Mod\"\nauthors=\"Smith, John\""))
+                // MINIMAL_TOML 声明了 [[mixins]] config="examplemod.forge.mixins.json"：夹具必须真的把那份配置
+                // 放进制品，否则转换器正确拒 MIXIN_CONFIG_ABSENT，这条用例测的就不是作者名而是「缺文件」。
+                .entry(
+                        dev.unimute.convert.forge.ForgeTomlFixtures.MIXIN_CONFIG_PATH,
+                        dev.unimute.convert.forge.ForgeTomlFixtures.MIXIN_CONFIG)
                 .classEntry("com.example.mixin.ExampleMixin")
                 .modClass(dev.unimute.convert.forge.ForgeTomlFixtures.MOD_CLASS, "exampleforge",
                         List.of(new dev.unimute.convert.forge.ForgeTomlFixtures.ConstructorSpec(true, "()V")))

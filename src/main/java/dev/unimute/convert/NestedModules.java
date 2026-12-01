@@ -130,6 +130,31 @@ public final class NestedModules {
     }
 
     /**
+     * 反射样字符串的观测行（D7-9）：外层加一层内嵌一起扫，只在认出符号或读不出来时才印。
+     *
+     * <p>为什么印在转换这一层：这些符号只活在常量池的一条字符串里，过了这次读取就再也拿不到；
+     * 而「哪些符号跨版本会变」由符号表那一侧判，本层只交事实。
+     *
+     * <p><b>只在「有类读不出来」时印</b>（{@code unreadable>0}）。这个通道的每一行都会被
+     * {@code HostLauncher#nestedGaps} 变成缺口台账里的一行，而 {@code gaps>0} 就是「我方债」——
+     * 把「这个制品有 N 条反射字符串」印进去，等于给每一件用了 {@code Class.forName} 的正常模组记一笔债：
+     * 45 件里 xaerominimap 47 条、lithium 8 条，全都会被算成部分生效。符号本身不是债
+     * （要等符号表那一侧判出「这条会变」才是），所以在这里只记真正的「我们没读到」。
+     */
+    private static void reportReflectiveSymbols(SourceJar jar, List<String> notes) {
+        List<ReflectiveSymbols.Scan> scans = new ArrayList<>();
+        scans.add(ReflectiveSymbols.scan(jar));
+        for (String nestedPath : jar.nestedJars()) {
+            jar.sub(nestedPath).ifPresent(view -> scans.add(ReflectiveSymbols.scan(view)));
+        }
+        ReflectiveSymbols.Scan combined = ReflectiveSymbols.merge(scans);
+        if (combined.unresolvedClasses() == 0) {
+            return;
+        }
+        notes.add(combined.reportLine(jar.fileName()));
+    }
+
+    /**
      * 本地分类缓存：没有这个文件是常态，安静跳过；文件在但读不了时记一行降级并退回无缓存。
      *
      * <p>为什么「缺失安静、损坏留痕」：缓存是我们自己的产物，没有它只是少一次加速；
@@ -233,6 +258,7 @@ public final class NestedModules {
             List<String> notes)
             throws IOException {
         SourceJar jar = SourceJar.open(jarPath);
+        reportReflectiveSymbols(jar, notes);
         List<Entry> entries = new ArrayList<>();
         if (descriptorOf(jar).isPresent()) {
             Step outer = convertOne(jar, jar.fileName(), "", notes, profile, targetProjection, instance, cache);
@@ -268,6 +294,20 @@ public final class NestedModules {
                 continue;
             }
             entries.addAll(((Step.One) nested).entries());
+        }
+        if (entries.isEmpty()) {
+            // 「零条目 + 零说明」是静默少算：调用方拿到空清单时无法区分「这件不是模组」和
+            // 「我们把它丢了」。外层与内嵌都没有描述符时必须有这一行，且在条数上自证扫过哪几层。
+            //
+            // 注意这一行的**判决含义**：「什么都没找到」不等于「不是模组」。按 2026-11-30 收窄的口径，
+            // 「不是模组」只在有正面证据时成立（MANIFEST 的 FMLModType ∈ LIBRARY/GAMELIBRARY/LANGPROVIDER，
+            // 或外层无描述符但装着内嵌 jar），纯缺席仍是 `MOD_METADATA_MISSING` 拒绝——把「我们不认识它」
+            // 写成「它不存在」是更坏的错。所以这里只留观测，不改判决。
+            notes.add("NO_DESCRIPTOR_FOUND artifact=" + jar.fileName()
+                    + " nestedJars=" + jar.nestedJars().size()
+                    + " reason=外层没有模组描述符，内嵌的 " + jar.nestedJars().size()
+                    + " 层里也没有带描述符的模组：这是「我们没找到」，不是「它不存在」，"
+                    + "判决仍按制品级元数据缺失拒绝");
         }
         return new Result.Collected(entries, notes);
     }
@@ -329,6 +369,12 @@ public final class NestedModules {
         java.util.Optional<LoadRefusal> refusal = LoaderClaims.refusalFor(jar, selection);
         if (refusal.isPresent()) {
             return new Step.Stop(refusal.get());
+        }
+        if (selection instanceof LoaderClaims.NotAMod notAMod) {
+            // 这一层是随包库，不是模组：这一层不产出条目，说清依据后继续处理其余层。
+            notes.add(CapabilityGapCodes.Code.NESTED_LIBRARY_SKIPPED.code() + " " + origin(outerArtifact, innerPath)
+                    + " reason=" + notAMod.basisText());
+            return new Step.One(List.of());
         }
         LoaderClaims.Chosen chosen = (LoaderClaims.Chosen) selection;
         notes.addAll(chosen.notes());

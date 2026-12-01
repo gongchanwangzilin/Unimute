@@ -42,8 +42,6 @@ public final class ModpackManifest {
     public enum Kind {
         /** 两个候选文件都不在。 */
         ABSENT,
-        /** 文件在，但 JSON 读不了。 */
-        UNREADABLE,
         /** 文件在、能读，但类型键说明它不是整合包清单。 */
         FOREIGN,
         /** mrpack 的 {@code formatVersion} 不是 1：未来格式不解释、不猜。 */
@@ -107,7 +105,7 @@ public final class ModpackManifest {
     private ModpackManifest() {}
 
     /** 在实例根下按固定顺序探测两份清单：先 CF，再 mrpack。 */
-    public static Result read(Path instanceRoot) {
+    public static Result read(Path instanceRoot) throws IOException {
         List<String> notes = new ArrayList<>();
         Path curseForge = instanceRoot.resolve(MANIFEST_JSON);
         Path mrpack = instanceRoot.resolve(MRPACK_INDEX);
@@ -123,22 +121,37 @@ public final class ModpackManifest {
         return new Result(Kind.ABSENT, Optional.empty(), List.of(), List.of(), notes);
     }
 
-    private static Result readFile(Kind candidate, Path file, List<String> notes) {
+    private static Result readFile(Kind candidate, Path file, List<String> notes) throws IOException {
         JsonNode root;
         try {
             root = new ObjectMapper().readTree(Files.readAllBytes(file));
         } catch (IOException broken) {
             // 「读坏了」是加载器侧的读取缺陷，与「文件不在」必须分开：前者要出现在诊断里。
-            notes.add("MANIFEST_UNREADABLE path=" + file.getFileName()
-                    + " reason=清单在但读不了，本次按无清单判：" + broken.getClass().getSimpleName()
-                    + ": " + broken.getMessage());
-            return new Result(Kind.UNREADABLE, Optional.empty(), List.of(), List.of(), notes);
+            throw refuseUnreadableManifest(candidate, file, broken);
         }
         if (root == null || !root.isObject()) {
             notes.add("MANIFEST_FOREIGN path=" + file.getFileName() + " reason=根不是 JSON 对象");
             return new Result(Kind.FOREIGN, Optional.empty(), List.of(), List.of(), notes);
         }
         return candidate == Kind.CURSEFORGE ? readCurseForge(file, root, notes) : readMrpack(file, root, notes);
+    }
+
+    /**
+     * 「清单在、读不出来」的唯一出口：产出一条带文件与原文的受检异常，交给调用方决定怎么处置。
+     *
+     * <h2>为什么是抛出，而不是折成一个 {@code Kind}</h2>
+     *
+     * <p>「文件不在」是我们查得到的事实（{@link Kind#ABSENT}），「文件在但读不了」是<b>我们自己的读取失败</b>，
+     * 两者折进同一个返回值，就等于把「我们没读到」写成「没有这份清单」——那正是这条链路最贵的错法
+     * （与 {@code convert/LoaderClaims} 的 MANIFEST 读取同一条判据）。所以这里抛出，
+     * 由调用方（目前还没有产品调用点）显式决定是拒绝实例还是记缺口；不许在这层替它决定。
+     *
+     * <p>名字取 {@code refuse…}：静态检查（SC002）只认「抛出」或交给以 {@code refuse}/{@code reportDefect}
+     * 命名的失败汇，一个只往 notes 里拼字符串的 catch 与「吞掉」在语法上分不开。
+     */
+    private static IOException refuseUnreadableManifest(Kind candidate, Path file, IOException broken) {
+        return new IOException("整合包清单在但读不了（kind=" + candidate + "）：" + file
+                + "，本次不产生任何结论：" + broken.getClass().getSimpleName() + ": " + broken.getMessage(), broken);
     }
 
     // ------------------------------------------------------------------ CurseForge

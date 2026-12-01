@@ -2,6 +2,7 @@ package dev.unimute.convert.classification;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -28,7 +29,7 @@ class ModpackManifestTest {
     }
 
     @Test
-    void absentManifestIsNotAFailureButStillLeavesALine(@TempDir Path directory) {
+    void absentManifestIsNotAFailureButStillLeavesALine(@TempDir Path directory) throws IOException {
         ModpackManifest.Result result = ModpackManifest.read(directory);
 
         assertEquals(ModpackManifest.Kind.ABSENT, result.kind());
@@ -242,11 +243,13 @@ class ModpackManifestTest {
     void brokenJsonIsUnreadableNotAbsent(@TempDir Path directory) throws IOException {
         write(directory, ModpackManifest.MANIFEST_JSON, "{ this is not json");
 
-        ModpackManifest.Result result = ModpackManifest.read(directory);
+        // 「文件不在」是 Kind.ABSENT（查得到的事实），「文件在但读不了」是我们自己的读取失败——
+        // 后者抛出，由调用方决定拒绝还是记缺口，不许在这一层折成「没有这份清单」。
+        IOException unreadable = assertThrows(IOException.class, () -> ModpackManifest.read(directory));
 
-        assertEquals(ModpackManifest.Kind.UNREADABLE, result.kind(), "「读坏了」与「文件不在」是两件事");
-        assertTrue(
-                result.notes().stream().anyMatch(note -> note.startsWith("MANIFEST_UNREADABLE")),
-                result.notes().toString());
+        assertTrue(unreadable.getMessage().contains("manifest.json"), unreadable.getMessage());
+        assertTrue(unreadable.getMessage().contains("CURSEFORGE"), "抛出的异常必须说清读的是哪一种清单："
+                + unreadable.getMessage());
+        assertTrue(unreadable.getCause() != null, "原始读取异常必须作为 cause 带上，不许只剩一句人话");
     }
 }

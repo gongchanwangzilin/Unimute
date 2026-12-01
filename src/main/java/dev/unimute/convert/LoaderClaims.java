@@ -746,6 +746,8 @@ public final class LoaderClaims {
             // 决策行也要带上：单候选时「按证据级选了哪个」是噪声，但「我们主动不取某条证据」（占位描述符、
             // 编号冲突）不是噪声——那是玩家要知道的「这次放弃了什么」。丢掉它，那条决策就只活在一次计算里。
             singleNotes.addAll(notes.decisions);
+            // 单候选也要出这一行：最常见的形态以前一条都不出，于是「凭什么算实质化」在摘要上看不到。
+            singleNotes.add(evidenceLine(chosen, claims));
             for (Claim other : claims) {
                 if (!other.equals(chosen)) {
                     singleNotes.add("METADATA_STUB_IGNORED stub=" + other.format().label() + " id=" + other.declaredId()
@@ -761,9 +763,38 @@ public final class LoaderClaims {
                 .toList();
         hybridNotes.add("HYBRID_FORMAT_CHOSEN format=" + chosen.format().label() + " id=" + chosen.declaredId()
                 + " notLoaded=" + notLoaded + " entrypoints=" + chosen.entrypoints());
+        hybridNotes.add(evidenceLine(chosen, claims));
         hybridNotes.addAll(notes.decisions);
         hybridNotes.addAll(notes.contradictions);
         return new Chosen(chosen.format(), claims, true, hybridNotes, decision.by(), decision.basis());
+    }
+
+    /**
+     * 「凭什么算实质化」这一行：等级是<b>字段</b>，不是散文。
+     *
+     * <h2>为什么必须是一行独立的结构化记录</h2>
+     *
+     * <p>证据等级（E0–E3）回答的是「这条声明被 jar 里的什么代码实质化」：E3 是入口点类能落地、
+     * E2 是 jar 里引用了对应 API、E1 只有 mixin/适配器/放宽文件落在地上、E0 是纯声明。
+     * 它此前只寄生在某条决策行的 {@code evidence=} 自由文本里，散文里的字段既查不到也断言不了，
+     * 于是「为什么这件被当成桩」只能靠人回头读代码。这一行把它变回字段。
+     *
+     * <p>{@code losers=} 必须带名字：只说「winner 是谁」的摘要答不出「谁输了、输在哪一级」，
+     * 而那正是两份描述符并存时唯一的可复核信息。
+     */
+    private static String evidenceLine(Claim decisive, List<Claim> claims) {
+        List<String> losers = new ArrayList<>();
+        for (Claim other : claims) {
+            if (other.equals(decisive)) {
+                continue;
+            }
+            losers.add(other.format().label() + "@" + other.descriptor()
+                    + (other.substantiated() ? "(" + other.level().name() + ")" : "(NOT_SUBSTANTIATED)"));
+        }
+        return "CLASSIFY_EVIDENCE Level=" + decisive.level().name()
+                + " format=" + decisive.format().label()
+                + " decisive=" + (decisive.substantiated() ? "SUBSTANTIATED" : "NOT_SUBSTANTIATED")
+                + " losers=" + (losers.isEmpty() ? "<none>" : String.join(",", losers));
     }
 
     private static String levelOf(List<Claim> candidates, Format format) {

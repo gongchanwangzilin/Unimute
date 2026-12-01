@@ -35,13 +35,17 @@ public final class JavaRuntime {
         for (Path candidate : candidates) {
             Path executable = candidate.resolve("bin").resolve(target.javaExecutableName());
             int major = majorVersion(candidate.resolve("release"));
-            examined.add(candidate.getFileName() + "(java " + (major < 0 ? "未知" : major) + ")");
+            // 两个条件都要报出来：只写「没有主版本 >= N 的运行时」会把「版本够但缺 bin/java.exe」的目录
+            // 说成版本不够，读者照着那句话去升版本，永远修不好。
+            examined.add(candidate.getFileName() + "(java " + (major < 0 ? "未知" : major)
+                    + (Files.isRegularFile(executable) ? "" : ", 缺 bin/" + target.javaExecutableName()) + ")");
             if (major >= requiredMajor && Files.isRegularFile(executable)) {
                 return executable;
             }
         }
         throw BootRefusal.refuse(BootCode.JAVA_RUNTIME_MISSING,
-                "在 " + javaVersionsDirectory + " 下没有主版本 >= " + requiredMajor + " 的运行时；检查过: " + examined);
+                "在 " + javaVersionsDirectory + " 下挑不出运行时（要求主版本 >= " + requiredMajor
+                        + " 且存在 bin/" + target.javaExecutableName() + "）；检查过: " + examined);
     }
 
     /** 显式指定的 java 可执行文件：存在性与可执行性在这里核对，不留给子进程去报「找不到」。 */

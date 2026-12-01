@@ -76,6 +76,7 @@ public record XVersionReport(
                 + " target=" + targetVersion + " namespace=" + namespace
                 + " table=" + table.version() + "/" + table.namespace() + "@" + table.sha256().substring(0, 8)
                 + " classes=" + table.classes() + " members=" + table.members()
+                + " hierarchy=" + (table.hierarchy() ? "present" : "absent")
                 + " coverage=" + coverageText());
         for (CompatibilityJudge.Judgement judgement : judgements) {
             lines.add("xver-judgement id=" + judgement.id() + " verdict=" + judgement.verdict()
@@ -166,6 +167,7 @@ public record XVersionReport(
         tableJson.put("sha256", table.sha256());
         tableJson.put("classes", table.classes());
         tableJson.put("members", table.members());
+        tableJson.put("hierarchy", table.hierarchy() ? "present" : "absent");
         List<Object> coverageJson = new ArrayList<>();
         for (SymbolTable.Prefix prefix : coverage) {
             Map<String, Object> entry = new LinkedHashMap<>();

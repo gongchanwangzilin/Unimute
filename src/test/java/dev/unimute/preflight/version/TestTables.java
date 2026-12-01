@@ -56,6 +56,23 @@ final class TestTables {
         return directory;
     }
 
+    /**
+     * 写一个「只记每个类自己声明的成员、没有父子链」的集合（manifest 里 {@code hierarchy: false}）。
+     *
+     * <p>真实来源是随包发布的 {@code unimute-symtab/1} 表：它记「某版本有哪些符号」，没有 super 链。
+     * 这种表下「查不到」不等于「不存在」，用例要能把它与真的缺席分开。
+     */
+    static Path singleWithoutHierarchy(Path directory, String version, List<Row> rows, String... coveredPrefixes)
+            throws IOException {
+        ObjectNode manifest = manifest();
+        lineage(manifest, version);
+        ObjectNode entry = tableEntry(directory, version, rows, coveredPrefixes);
+        entry.put("hierarchy", false);
+        manifest.putArray("tables").add(entry);
+        writeManifest(directory, manifest);
+        return directory;
+    }
+
     /** manifest 的骨架：lineage 由 {@link #lineage(ObjectNode, String...)} 补。 */
     static ObjectNode manifest() {
         ObjectNode manifest = new ObjectMapper().createObjectNode();

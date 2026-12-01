@@ -48,6 +48,12 @@ on:
         description: '跨版本判定：real = 下载两件固定真实制品并对 1.20.1 表判定'
         required: false
         default: ''
+      # 只给 xver-matrix 用：true = 把随包发布的两张符号表翻译成本判定的输入格式，
+      # 再对一批按 sha256 钉住的真实制品逐件判定，按三种答案分组打出来。
+      matrix:
+        description: '跨版本矩阵：true = 真实制品 × 1.20.1/1.21.1 两张表，按三种答案分组'
+        required: false
+        default: ''
 
 jobs:
   build:
@@ -142,7 +148,7 @@ jobs:
 
   # 手动触发：本机不能跑 gradle，契约重新冻结只能在 runner 上做，产物交回由人提交。
   freeze:
-    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests == '' && inputs.mixed_artifacts == '' && inputs.xver == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests == '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -248,6 +254,100 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  # 跨版本矩阵：真实制品 × 多张表 → 三种答案。
+  #
+  # 它回答的是**会被真正问到**的那个问题：这批模组放到新版本上，哪些只碰了存在的符号、
+  # 哪些要碰的东西在新版本里不存在、哪些我们说不上来。第三类必须存在——把「没核到」记成
+  # 「都存在」是这张表唯一不可接受的形态。
+  #
+  # 两张表不是手写的：从随包发布的 `unimute-symtab/1`（symtab 线程的产物）翻译过来，
+  # 翻译器 `tools/version-table/from-symtab.py` 会核对三样自述（表头条数、文件名指纹、
+  # provenance 计数），对不上就失败。制品的 URL 与 sha256 钉在 `matrix-corpus.tsv` 里，
+  # 下载后逐个 `sha256sum -c`，对不上就停。
+  xver-matrix:
+    if: github.event_name == 'workflow_dispatch' && inputs.matrix == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Compile
+        run: >
+          ./gradlew --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          compileJava
+
+      - name: Translate the published symbol tables
+        run: >
+          python3 tools/version-table/from-symtab.py
+          --symtab src/main/resources/symtab
+          --out-dir build/xver-tables
+          --versions 1.20.1 1.21.1 26.3-snapshot-2
+
+      - name: Fetch the pinned corpus
+        run: |
+          set -euo pipefail
+          mkdir -p build/xver-corpus
+          grep -v '^#' tools/version-table/matrix-corpus.tsv | while IFS=$'	' read -r label version loader url sha; do
+            [ -z "${label:-}" ] && continue
+            curl -fsSL -o "build/xver-corpus/$label.jar" "$url"
+            echo "$sha  build/xver-corpus/$label.jar" | sha256sum -c -
+          done
+
+      - name: Judge every artifact against both tables
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          while IFS=$'	' read -r label version loader url sha; do
+            [ -z "${label:-}" ] && continue
+            for target in 1.20.1 1.21.1 26.3-snapshot-2; do
+              out="build/xver-$label-$target.txt"
+              java -cp "$CP" dev.unimute.preflight.version.XVersionMain --artifact "build/xver-corpus/$label.jar" --target "$target" --namespace intermediary --tables build/xver-tables --out "build/xver-$label-$target.json" > "$out"
+              echo "run-exit=$? label=$label artifact=$version target=$target out=$out"
+            done
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+
+      - name: Group the answers
+        run: |
+          set -euo pipefail
+          specs=()
+          while IFS=$'	' read -r label version loader url sha; do
+            [ -z "${label:-}" ] && continue
+            for target in 1.20.1 1.21.1 26.3-snapshot-2; do
+              specs+=("$label:$version:$loader:$target:build/xver-$label-$target.txt")
+            done
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+          echo "group-matrix: ${#specs[@]} 份输出"
+          python3 tools/version-table/group-matrix.py "${specs[@]}" | tee build/matrix-summary.txt
+
+      - name: Upload the ledgers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xver-matrix-${{ github.sha }}
+          path: |
+            build/xver-*.json
+            build/xver-*.txt
+            build/matrix-summary.txt
+            build/xver-tables/manifest.json
+          retention-days: 7
+          if-no-files-found: warn
+
   # 手动触发：只跑点名的那一条（或几条）测试，把结论原样带回来。
   #
   # 存在理由只有一个：有一类结论**读代码分不开**——例如夹具 jar 里的类到底 extends Object，
@@ -255,7 +355,7 @@ jobs:
   # 在很长一段时间里没有合规做法，只能靠猜。它不是闸门：不改 main、不挡任何合并、
   # 只有人点名时才跑；tests 留空时本 job 直接跳过（那时跑的是 freeze）。
   probe:
-    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests != '' && inputs.mixed_artifacts == '' && inputs.xver == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests != '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

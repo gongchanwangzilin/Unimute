@@ -42,7 +42,7 @@ public final class VersionTables {
     private static final Set<String> ROOT_KEYS = Set.of("formatVersion", "lineage", "tables");
     private static final Set<String> TABLE_KEYS = Set.of(
             "version", "namespace", "path", "sha256", "rows", "classes", "members",
-            "coverage", "source", "generator", "generator.version");
+            "coverage", "hierarchy", "source", "generator", "generator.version");
 
     /** 一张表与它 manifest 里那段 source 自述：报表与证据行原样带走。 */
     public record Loaded(SymbolTable table, Map<String, Object> source) {
@@ -228,7 +228,17 @@ public final class VersionTables {
             String name = sourceNames.next();
             sourceText.put(name, source.get(name).asText());
         }
-        SymbolTable.Identity identity = new SymbolTable.Identity(version, namespace, actual, classes, members);
+        JsonNode hierarchyNode = node.get("hierarchy");
+        boolean hierarchy = true;
+        if (hierarchyNode != null) {
+            if (!hierarchyNode.isBoolean()) {
+                throw new TableRejected(XVersionCodes.TABLE_REJECTED,
+                        where + ": 表 " + version + "/" + namespace + " 的 hierarchy 必须是布尔值");
+            }
+            hierarchy = hierarchyNode.asBoolean();
+        }
+        SymbolTable.Identity identity =
+                new SymbolTable.Identity(version, namespace, actual, classes, members, hierarchy);
         SymbolTable table = SymbolTable.read(file, identity, List.copyOf(coverage));
         if (table.classCount() != classes) {
             throw new TableRejected(XVersionCodes.TABLE_REJECTED,

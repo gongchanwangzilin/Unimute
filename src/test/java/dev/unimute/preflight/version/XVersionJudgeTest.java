@@ -254,6 +254,42 @@ class XVersionJudgeTest {
         assertFalse(accepted.judgements().get(0).decisive());
     }
 
+    /**
+     * 没有父子链的表：继承来的成员查不到，只能记「未核」，不许记「模组引用了一个不存在的成员」。
+     *
+     * <p>正反两件一起测，唯一变量是表的 {@code hierarchy}：同一件制品（调用 {@code class_310} 上
+     * 由父类继承的 {@code method_1551}）、同一份行集合，有链时必须报缺席（证明判据真的会查），
+     * 没链时必须记未证（证明它不会把「我们看不见」算到模组头上）。
+     */
+    @Test
+    void aTableWithoutHierarchyCannotAccuseTheArtifactOfAMissingInheritedMember() throws IOException {
+        Path artifact = jarOf("inherited-call.jar", FixtureJars.spec("com/example/Calls")
+                .call("run", new FixtureJars.Call(HOST, "method_1551", "()Lnet/minecraft/class_310;")));
+
+        Path withHierarchy = temp.resolve("tables-hierarchy");
+        TestTables.single(withHierarchy, "1.20.1",
+                List.of(TestTables.Row.classWith(HOST, "net/minecraft/class_4370", "-"),
+                        TestTables.Row.method("net/minecraft/class_4370", "method_1551",
+                                "()Lnet/minecraft/class_310;", 1)),
+                "net/minecraft/");
+        SymbolTable chained = VersionTables.load(withHierarchy).table("1.20.1", "intermediary").table();
+        Judgement accused = new CompatibilityJudge(chained).judge(ArtifactScan.scan(artifact)).get(0);
+        assertEquals(XVersionCodes.CALLS_ABSENT_SYMBOL, accused.verdict(),
+                "有父子链时沿 super 找不到就该报缺席——不然这条用例证明不了判据走的是同一条路");
+        assertEquals(XVersionCodes.CALL_MEMBER_ABSENT, accused.findings().get(0).code());
+
+        Path noHierarchy = temp.resolve("tables-no-hierarchy");
+        TestTables.singleWithoutHierarchy(noHierarchy, "1.20.1",
+                List.of(TestTables.Row.classWith(HOST, "net/minecraft/class_4370", "-")),
+                "net/minecraft/");
+        SymbolTable flat = VersionTables.load(noHierarchy).table("1.20.1", "intermediary").table();
+        Judgement quiet = new CompatibilityJudge(flat).judge(ArtifactScan.scan(artifact)).get(0);
+        assertEquals(List.of(), quiet.findings(), "没有父子链就不许有「成员不存在」这条结论");
+        assertEquals(XVersionCodes.UNPROVEN, quiet.verdict());
+        assertTrue(quiet.view().reasons().stream().anyMatch(reason -> reason.contains("父子关系")),
+                "原因要写明为什么未核：" + quiet.view().reasons());
+    }
+
     @Test
     void fingerprintMismatchAbortsInsteadOfGuessing() throws IOException {
         Path tables = temp.resolve("tables-corrupt");

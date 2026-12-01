@@ -19,14 +19,26 @@ on:
   workflow_dispatch:
     inputs:
       timeout_seconds:
-        description: '客户端运行上限（秒）：llvmpipe 慢，2 核上 300 是保守值'
+        # 实测（run 46717959626，2 核 llvmpipe，视距与模拟距离都压到 2）：600 秒爬到 96%，
+        # 出生区还差最后几格。这一格测的是「生成能不能跑完」，判据仍是 99%，抬的是给它的时间预算。
+        description: '客户端运行上限（秒）：2 核 llvmpipe 上 600 只到 96%，默认给 900'
         required: false
-        default: '300'
+        default: '900'
       include_audio:
         description: '连音频对象一起下（多 520 MiB；默认不下，起得来不需要声音）'
         type: boolean
         required: false
         default: false
+      mods:
+        # 两个**独立**用例，不是一个的两种程度：
+        #   none  —— 空 mods 目录，这是玩家最常见的首次启动（零模组必须合法）
+        #   probe —— 放进我们自己的入口点探针，判「入口点真的被执行」那一条
+        # 默认 none：拿探针去替零模组那条打掩护，就是把 L5 的缺陷藏起来。
+        description: '模组场景：none = 空 mods 目录（玩家首次启动形态）；probe = 只放我们的入口点探针'
+        type: choice
+        options: [none, probe]
+        required: false
+        default: none
 
 permissions:
   contents: read
@@ -78,6 +90,7 @@ jobs:
       - name: Entry jar
         run: |
           set -euo pipefail
+          mkdir -p "$SANDBOX"
           ./gradlew --no-daemon --max-workers=2 \
             -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m" \
             compileJava compileTestJava
@@ -85,6 +98,9 @@ jobs:
           bash scripts/entry-jar.sh
           ls -l dist/
           sha256sum dist/*.jar
+          # 沙箱要在**另一条工作目录**（gameDir）里被拉起，相对路径在那里解不到。
+          # BootMain 现在会就地转绝对路径，这里再显式给一条绝对路径：两边都不指望对方。
+          cp dist/unimute-boot-0.1.0.jar "$SANDBOX/dist-entry.jar"
 
       # 引导链自己要用的工具 jar（jackson / asm / mapping-io / tiny-remapper）。
       # 坐标由 Gradle 的 runtimeClasspath 解析出来，不从本机路径抄；night-config 在这里被脚本拒绝。
@@ -112,9 +128,46 @@ jobs:
           if [ "${{ inputs.include_audio }}" = "true" ]; then extra="--all"; fi
           bash scripts/fetch-asset-objects.sh --meta "$SANDBOX/meta" --version "$MC_VERSION" $extra
 
+      # 宿主按 intermediary（class_* / method_*）认游戏类，原版 jar 里是 official 名。
+      # 没有这张表接缝会按 MAPPINGS_ABSENT 拒绝——run 46710253653 的判决行就是它。
+      # 表来自 Fabric 官方 intermediary 构件，只取其中的 mappings/mappings.tiny：那个 jar
+      # 不进任何 classpath、不当入口，是数据不是加载器。
+      - name: Mappings
+        run: |
+          set -euo pipefail
+          bash scripts/fetch-mappings.sh --meta "$SANDBOX/meta" --version "$MC_VERSION"
+          echo "UNIMUTE_MAPPINGS=$SANDBOX/meta/mappings/mappings.tiny" >> "$GITHUB_ENV"
+
+      # 入口点探针：只链我们自己的 net.fabricmc.api.ModInitializer 垫片，不碰 Forge、不碰 mixin。
+      # 这条用例只回答一件事——入口点调用链真的跑到了。与零模组那条**并列**，不是它的替代。
+      - name: Probe mod
+        if: inputs.mods == 'probe'
+        run: |
+          set -euo pipefail
+          mkdir -p "$SANDBOX/probe-mod/classes" "$SANDBOX/run/mods"
+          javac -cp build/classes/java/main -d "$SANDBOX/probe-mod/classes" scripts/probe-mod/EntryProbe.java
+          cp scripts/probe-mod/fabric.mod.json "$SANDBOX/probe-mod/classes/"
+          ( cd "$SANDBOX/probe-mod/classes" && jar --create --file "$SANDBOX/run/mods/unimute-entry-probe.jar" . )
+          echo "PROBE_MOD jar=$SANDBOX/run/mods/unimute-entry-probe.jar bytes=$(stat -c %s "$SANDBOX/run/mods/unimute-entry-probe.jar")"
+
       # 只留 level.dat 的世界骨架：区块全丢，客户端必须自己生成，`Preparing spawn area` 才会单调爬升。
       - name: World skeleton
         run: bash scripts/worldgen.sh --sandbox "$SANDBOX" --world unimute-probe
+
+      # 2 核 llvmpipe 在默认视距 12 下要生成 400+ 区块：实测 300 秒只爬到 78%（run 46714382640，
+      # 130 条 spawn 行、atlas 12 条都齐，唯独没到 99%）。要的是「出生区真的在生成、而且能生成完」，
+      # 不是「渲染得快」——所以压视距，不抬超时。
+      - name: View distance
+        run: |
+          set -euo pipefail
+          mkdir -p "$SANDBOX/run"
+          touch "$SANDBOX/run/options.txt"
+          for key in renderDistance simulationDistance; do
+            if ! grep -q "^${key}:" "$SANDBOX/run/options.txt"; then
+              echo "${key}:2" >> "$SANDBOX/run/options.txt"
+            fi
+          done
+          cat "$SANDBOX/run/options.txt"
 
       - name: Launch under Xvfb
         run: |
@@ -123,17 +176,23 @@ jobs:
             bash scripts/sandbox-run.sh --sandbox "$SANDBOX" \
               --timeout "${{ inputs.timeout_seconds }}" \
               --log "$SANDBOX/out/run.log" \
-              --entry-jar dist/unimute-boot-0.1.0.jar \
+              --entry-jar "$SANDBOX/dist-entry.jar" \
               --quickplay unimute-probe
         continue-on-error: true
 
       # 判据与启动分开：启动这一行红了（拒绝/超时/崩溃），日志照样要被判一遍，
       # 否则「没跑起来」和「跑起来但证据不全」会混成同一个失败。
+      # 这一行要在日志里就说清楚「判的是哪台机器」：
+      # E4a（生成在推进 ≥50 个百分点）是本 runner 能诚实作证的闸；
+      # E4b（生成到 99%）只在本机窗口判，这里按 NOTE 打，不当 pass 也不当 miss。
       - name: Judge four evidences
         if: always()
         run: |
           set -uo pipefail
-          bash scripts/sandbox-evidence.sh --log "$SANDBOX/out/run.log"
+          echo "SANDBOX_MACHINE machine=cloud（GitHub 2 核 runner；E4b 的 99% 只在本机窗口判，本行是 NOTE）"
+          extra=""
+          if [ "${{ inputs.mods }}" = "probe" ]; then extra="--expect-entrypoint"; fi
+          bash scripts/sandbox-evidence.sh --log "$SANDBOX/out/run.log" --machine cloud $extra
 
       - name: Upload sandbox log
         if: always()

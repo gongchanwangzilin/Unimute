@@ -1968,5 +1968,25 @@
     "parentCommit" : "",
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezerMain.java" ],
     "reason" : "判决行补齐（ClauseCoverage 执法入口）：变更 1 项 src/main/java/dev/unimute/contract/ContractFreezerMain.java，新增 0，移除 0。该文件是 CLS-016（冻结清单）的执法入口，空理由拒绝路径在 exit=2 之前补一行 REFUSED/USAGE 判决行，退出码与判据不变，只多一行可归因的输出（理由来源 run 46696350517 / main @ c280b974b 的 NO-DECISION-EXIT）。注：ClassInitProbe 不在冻结清单内，故不计入变更数——上一版的 2 是错的，已被重算器的 diff 核对拦下。"
+  }, {
+    "seq" : 196,
+    "version" : "1.2.222",
+    "manifestSha256" : "c2ae86285fd1dc4241ba4df85e998dcf2aa700991e809754094c99c28a74aa40",
+    "anchorSha256" : "936bedfcd7c05f1642408611c05cdd2b23002b42eccfa4705e073431a92d076f",
+    "previousEntrySha256" : "c483e0f12593cda8199b9f733c1c438febb0e0450189d07172784e3d47f46a74",
+    "commit" : "487fd0185f1a52eae5821bd12d25cf2a1d30b8b1",
+    "parentCommit" : "",
+    "changed" : [ "src/test/java/dev/unimute/boot/BootEncodingAndBrandTest.java", "src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java", "src/test/java/dev/unimute/boot/CommandPlannerTest.java", "src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java" ],
+    "reason" : "CLS-016 冻结清单重算：新增 1 项 src/test/java/dev/unimute/boot/BootEncodingAndBrandTest.java（PR #5 带进来的三条引导链用例：品牌串 ASCII、父进程 UTF-8 输出、watchdog 在判决点停），变更 3 项 src/test/java/dev/unimute/boot/CommandPlannerTest.java、src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java、src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java，移除 0。三处期望各自对齐 CI 断言打出的真实值：run 46705596419 的真实 argv 与 run 46704108776 的 expected 1 / actual 2 及 13 个矩形原文。既有断言一条未削弱。"
+  }, {
+    "seq" : 197,
+    "version" : "1.2.223",
+    "manifestSha256" : "7d139c8212db73d43c436ae90f828d332993e86523af2cc858b38a98b288f7ed",
+    "anchorSha256" : "1310b9e8b08159ef8e8b78a504ad879e3045c1475de54a7912247ee2d8a0f105",
+    "previousEntrySha256" : "410804bb56eeaf5113ce9a598a6b7a8a0339001d644e4291b476f5babc4aa078",
+    "commit" : "34f5327108ab5b6365721626fcc4f35646499fc1",
+    "parentCommit" : "",
+    "changed" : [ "src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java", "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java", "src/test/java/dev/unimute/symtab/SymtabLookupTest.java" ],
+    "reason" : "CLS-016 冻结清单重算：新增 2 项 src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java（零模组路径的两向用例，随 PR #7 带入）与 src/test/java/dev/unimute/symtab/SymtabLookupTest.java（符号表查找八条，随 PR #11 带入），变更 1 项 src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java，移除 0。ClassCoverageTest 那条原本断言 fromClientJar 之后 libraryJarCount 为 0，而这条入口的参数表里没有库清单，产品按新规则报未知；断言已改为 isEmpty()。本条把自上次冻结以来的增量一次性对齐，不含其它改动。"
   } ]
 }

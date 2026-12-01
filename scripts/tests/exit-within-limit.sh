@@ -147,7 +147,7 @@ run_case() {
 # A：拒绝（空的 gameDir 没有版本 json）+ 一个睡 10 分钟的非守护线程
 run_case "A-拒绝" "A" "$(cygpath -w "$WORK/game")" 1 "UNIMUTE_LAUNCH_REFUSED"
 # B：崩溃（探针把 --gameDir 造成非法路径，连路径都解析不了）+ 非守护线程
-run_case "B-崩溃" "B" "-" 3 "UNIMUTE_CRASH"
+run_case "B-崩溃" "B" "-" 3 "UNIMUTE_CRASH source=boot code=INTERNAL_DEFECT"
 # C：拒绝 + 永远不返回的关闭钩子——这一条只能靠 5 秒兜底退出
 run_case "C-钩子挂住" "C" "$(cygpath -w "$WORK/game")" 1 "UNIMUTE_LAUNCH_REFUSED"
 

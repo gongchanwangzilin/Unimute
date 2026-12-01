@@ -461,13 +461,24 @@ public final class UnimuteEntry {
     }
 
     /**
-     * {@code UNIMUTE_CRASH} 那行的来源标签：发生在游戏主类的第一帧里，还是宿主类加载器根本没建起来。
+     * {@code UNIMUTE_CRASH} 那行的来源标签：崩在谁的代码里。
      *
-     * <p>两个来源的排查入口完全不同（前者看模组/注入，后者看引导链与 jar 清单），
-     * 所以行里必须写清是哪一个，不许只写「崩了」。
+     * <p>三档的排查入口完全不同：{@code game-main} 看模组/注入；{@code host-loader} 看宿主的装配
+     * （类加载器、垫片安装、绑定）；{@code boot} 看我们自己的引导链（入口、参数、退出路径）。
+     * 所以行里必须写清是哪一档，不许只写「崩了」。
+     *
+     * <p>此前只有两档，{@code INTERNAL_DEFECT} 被记成 {@code host-loader}——实测过一次误标：
+     * 首帧落在 {@code UnimuteEntry.gameDirectoryOf}，那是引导链里的代码，标签却说宿主装配。
+     * 归因错一格，看的人就会去翻错的那一层。
      */
     private static String crashSource(String code) {
-        return code.equals(HostLauncher.GAME_MAIN_THREW) ? "game-main" : "host-loader";
+        if (code.equals(HostLauncher.GAME_MAIN_THREW)) {
+            return "game-main";
+        }
+        if (code.equals(dev.unimute.failure.CrashDiagnostic.CODE)) {
+            return "boot";
+        }
+        return "host-loader";
     }
 
     /** 无头模式下的等价动作：启动窗口上停一行「码 + 理由」，与失败页说的是同一句话。 */

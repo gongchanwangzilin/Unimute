@@ -354,6 +354,7 @@ public final class ArgInjectionParser {
         HandlerRef handler = new HandlerRef(method.name(), method.descriptor());
         List<ArgPlan> plans = new ArrayList<>();
         String mixinInternal = scan.className().replace('.', '/');
+        ArgAt plannedAt = translateAtTarget(queryAt, translation, mixinInternal);
         for (MemberRef selector : selectors) {
             for (String targetClass : scan.targets()) {
                 String selectedName = selector.name().orElseThrow();
@@ -367,7 +368,7 @@ public final class ArgInjectionParser {
                         targetClass,
                         translatedName,
                         selector.descriptor(),
-                        queryAt,
+                        plannedAt,
                         querySlice,
                         optionalInt(argumentIndex),
                         optionalInt(variableIndex),
@@ -398,7 +399,7 @@ public final class ArgInjectionParser {
                             }
                             plans.add(new ArgPlan(
                                     kind, targetClass, ref.get().name().orElseThrow(), ref.get().descriptor(),
-                                    queryAt, querySlice,
+                                    plannedAt, querySlice,
                                     optionalInt(argumentIndex), optionalInt(variableIndex),
                                     optionalInt(variableOrdinal), variableNames, argsOnly, handler,
                                     subject, name, sliceWritten, require, expect, allow));
@@ -754,6 +755,37 @@ public final class ArgInjectionParser {
             }
         }
         return expanded;
+    }
+
+    /**
+     * {@code @At(target=...)} 里的成员名同样要换到宿主命名空间：它指名的是<b>被调用</b>的那个成员，
+     * 不翻就永远只匹配制品命名空间里的那串字面量，注入点一处都定位不到。
+     *
+     * <p>类名两种失败（不存在 / 我们没覆盖）在这里保持原文——它们的账已经在目标类那一段记过，
+     * 这一处再记一次就是同一件事两条账。名字返回空同样表示「这一处我不翻」，继续用原文。
+     */
+    private static ArgAt translateAtTarget(
+            ArgAt at, TargetNameTranslation translation, String mixinInternal) {
+        Optional<MemberRef> target = at.target();
+        if (target.isEmpty()) {
+            return at;
+        }
+        MemberRef ref = target.get();
+        Optional<String> owner = ref.owner().map(name -> switch (translation.translate(name)) {
+            case TargetNameTranslation.Outcome.Translated mapped -> mapped.internalName();
+            case TargetNameTranslation.Outcome.ModOwnClass own -> own.internalName();
+            case TargetNameTranslation.Outcome.NotInVersion absent -> name;
+            case TargetNameTranslation.Outcome.NotIndexed notIndexed -> name;
+        });
+        Optional<String> member = ref.name();
+        if (owner.isPresent() && member.isPresent()) {
+            member = Optional.of(translation
+                    .translateMemberName(mixinInternal, owner.get(), member.get(), ref.descriptor())
+                    .orElse(member.get()));
+        }
+        return new ArgAt(at.kind(),
+                Optional.of(new MemberRef(owner, member, ref.descriptor())),
+                at.ordinal(), at.shift(), at.specifier(), at.constant());
     }
 
     private static String soleTarget(AnnotationScan.Scan scan) {

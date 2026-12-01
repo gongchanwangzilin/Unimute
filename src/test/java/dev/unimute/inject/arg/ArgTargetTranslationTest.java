@@ -44,6 +44,34 @@ class ArgTargetTranslationTest {
     }
 
     @Test
+    void atTargetMemberIsAlsoTranslated() {
+        // @At(target=...) 指名的是被调用的那个成员：类名与成员名都得翻，否则注入点一处都定位不到。
+        TargetNameTranslation translation = new TargetNameTranslation() {
+            @Override
+            public TargetNameTranslation.Outcome translate(String requestedInternalName) {
+                return new TargetNameTranslation.Outcome.Translated(requestedInternalName.equals("com/example/host/Sink")
+                        ? "com/example/host/TranslatedSink"
+                        : requestedInternalName);
+            }
+
+            @Override
+            public java.util.Optional<String> translateMemberName(
+                    String mixinClassInternal, String translatedClassInternal, String name, String descriptor) {
+                return "mix".equals(name) ? java.util.Optional.of("mixRenamed") : java.util.Optional.empty();
+            }
+        };
+
+        ArgParseResult result = new ArgInjectionParser().parse(mixin(), null, translation);
+        ArgPlan plan = assertInstanceOf(ArgParseResult.Accepted.class, result).plans().get(0);
+        MemberRef target = plan.at().target().orElseThrow();
+
+        assertEquals("com/example/host/TranslatedSink", target.owner().orElseThrow(),
+                "被调用类的类名要翻到宿主命名空间");
+        assertEquals("mixRenamed", target.name().orElseThrow(),
+                "被调用成员的名字同样要翻——只翻类名等于让它永远匹配制品命名空间里的那串字面量");
+    }
+
+    @Test
     void nameThatDoesNotExistInACompleteNamespaceIsAModDefect() {
         ArgParseResult result = new ArgInjectionParser().parse(
                 mixin(),

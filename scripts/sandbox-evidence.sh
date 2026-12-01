@@ -9,16 +9,20 @@
 #                  —— 缺失类出现在启动之前是"我们自己没跑起来"，之后是"装配漏了库"。
 #   E3 atlas       一轮 **12** 条 `Created: <w>x<h>x<mip> minecraft:textures/atlas/…`
 #                  —— 依据是 vanilla 四份日志实测单轮都是 12 条。
-#   E4 spawn       `Preparing spawn area: N%` 单调递增且至少两个采样
-#                  —— 客户端真的在主循环里生成区块（不是空转退出）。
+#   E4a 生成在推进（云端闸）  `Preparing spawn area: N%` 单调不减，且至少涨 50 个百分点，末值原样打出来。
+#                  这是 2 核共享 runner 能诚实作证的那一格：客户端活着、世界在生成、而且是被我们拉起来的。
+#   E4b 生成完成（本机窗口闸） 到 99%。**云端只打 NOTE 不打 MISS**：
+#                  实测同一份代码 600 秒到 96%、900 秒到 78%——云端那一格测的是邻居负载，不是我们的加载器；
+#                  一条在我们自己的硬件上永远满足不了的判据，只会教所有人学会无视 MISS。
 #
 # 另外把 `SANDBOX_VERDICT` 整行原样打出来并**要求它是 RAN**：四件证据齐而判决不是 RAN 的组合
 # 不该存在，这条不是为了多一条判据，是为了读的人不用自己去推。
 #
 # 为什么不用 `Time: N` 当 tick 证据：1.20.1 里含 `Time: ` 的只有崩溃报告模板那个类，那是时间戳。
 #
-# 用法： bash scripts/sandbox-evidence.sh --log <日志文件>
-# 输出：`OK E1…` / `MISS E1 …` 逐条，末尾 `SANDBOX_EVIDENCE verdict=pass|fail ok=N/4`；
+# 用法： bash scripts/sandbox-evidence.sh --log <日志文件> [--machine cloud|local] [--expect-entrypoint]
+# 输出：`OK E1…` / `MISS E1 …` 逐条（E4b 在云端是 `NOTE`），末尾
+#       `SANDBOX_EVIDENCE verdict=pass|fail machine=… ok=N/4|5`；任何一条闸不成立即以 1 退出。
 #       任何一条不成立即以 1 退出（0 = 四件齐）。
 set -uo pipefail
 
@@ -27,15 +31,25 @@ LOG=""
 # 四件证据回答「引导链起来了」，它回答「入口点真的被执行」。两个问题分开判，
 # 免得有人把「探针没打出 token」读成「atlas 失败」，或者反过来。
 EXPECT_ENTRYPOINT=0
+# 这台机器是什么：cloud（GitHub runner）还是 local（本机窗口）。E4b 只在本机窗口判——
+# 判据里写明它测的是谁，读日志的人不用问「这一行是哪台机器上判的」。
+MACHINE=cloud
 while [ $# -gt 0 ]; do
     case "$1" in
         --log) LOG=$2; shift 2 ;;
+        --machine) MACHINE=$2; shift 2 ;;
         --expect-entrypoint) EXPECT_ENTRYPOINT=1; shift ;;
         -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
 done
-[ -n "$LOG" ] || { echo "用法: sandbox-evidence.sh --log <日志文件>" >&2; exit 2; }
+[ -n "$LOG" ] || { echo "用法: sandbox-evidence.sh --log <日志文件> [--machine cloud|local] [--expect-entrypoint]" >&2; exit 2; }
+case "$MACHINE" in
+    cloud|local) ;;
+    *) echo "--machine 只认 cloud 或 local，收到: $MACHINE" >&2; exit 2 ;;
+esac
+# 云端 4 条闸（E1 / E2 / E3 / E4a），本机窗口 5 条（多一条 E4b）。分母跟着判据走，不写死。
+if [ "$MACHINE" = "local" ]; then GATES=5; else GATES=4; fi
 
 # 解析 `Preparing spawn area` 要用 python：`python` 与 `python3` 在两个平台上不一定叫同一个名字
 # （runner 上通常只有 python3，本机通常只有 python），一次探测、后面一处不落。
@@ -76,7 +90,12 @@ else
     miss "E3 atlas=$atlas（期望一轮 12 条：多了说明跑了两轮或日志被拼接，少了说明 atlas 没建全）"
 fi
 
-# E4 出生区进度单调递增（中文 locale 是全角冒号，必须一起认）。
+# E4 出生区：**两件事，两条判据**——云端与本机窗口测的不是同一个东西。
+#   E4a 生成在推进（云端闸）：单调不减 + 至少涨 50 个百分点，末值原样打出来。
+#       2 核共享 runner 能诚实作证的就是这一格：客户端活着、世界在生成、而且是被我们拉起来的。
+#   E4b 生成完成（只在**本机窗口**判）：到 99%。云端打 NOTE 不打 MISS——
+#       一条在我们自己的硬件上永远满足不了的判据，教学效果是让所有人学会无视 MISS。
+# 中文 locale 是全角的「准备生成区域中：N%」，两种写法都要认。
 spawn=$("$PY" - "$LOG" <<'PY'
 import re, sys
 text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
@@ -86,7 +105,9 @@ print(" ".join(values))
 PY
 )
 read -r -a spawn_values <<< "$spawn"
-if [ "${#spawn_values[@]}" -ge 2 ]; then
+if [ "${#spawn_values[@]}" -lt 2 ]; then
+    miss "E4a spawn 采样只有 ${#spawn_values[@]} 个（客户端没有真的在生成区块）"
+else
     monotonic=$("$PY" - "${spawn_values[@]}" <<'PY'
 import sys
 values = [int(v) for v in sys.argv[1:]]
@@ -95,20 +116,24 @@ PY
 )
     first=${spawn_values[0]}
     last=${spawn_values[${#spawn_values[@]}-1]}
+    gained=$(( last - first ))
     if [ "$monotonic" != "yes" ]; then
-        miss "E4 spawn 不单调：${spawn_values[*]:0:10}"
-    elif [ "$last" -le "$first" ]; then
-        # 「单调」不等于「在涨」：两行相等的百分比也满足 a <= b，而客户端停在原地不动时正是这个形态。
-        miss "E4 spawn 没有推进（first=$first% last=$last%）：单调但一格都没涨"
-    elif [ "$last" -lt 99 ]; then
-        # 涨了但没到 99：区块生成没跑完（通常是 llvmpipe 在 2 核上被超时掐掉）。
-        # 这一档单列，不与「完全没生成」混成一个数——两者处置不同：前者调视距/超时，后者查客户端。
-        miss "E4 spawn 未到 99%（first=$first% last=$last%）：生成未完成"
+        miss "E4a spawn 不单调：${spawn_values[*]:0:10}"
+    elif [ "$gained" -lt 50 ]; then
+        # 「单调」不等于「在推进」：两行相等的百分比也满足 a <= b，而客户端停在原地不动时正是这个形态。
+        miss "E4a spawn 推进不足（first=$first% last=$last%，涨了 $gained 个百分点，要求 ≥50）"
     else
-        ok "E4 spawn=${spawn_values[*]:0:6}（${#spawn_values[@]} 个采样，$first% → $last%）"
+        ok "E4a spawn=${first}%→${last}%（${#spawn_values[@]} 个采样，涨 $gained 个百分点）"
     fi
-else
-    miss "E4 spawn 采样只有 ${#spawn_values[@]} 个（客户端没有真的在生成区块）"
+    if [ "$MACHINE" = "local" ]; then
+        if [ "$last" -ge 99 ]; then
+            ok "E4b spawn 到 99%（本机窗口闸）"
+        else
+            miss "E4b spawn 未到 99%（本机窗口闸，first=$first% last=$last%）：生成未完成"
+        fi
+    else
+        echo "NOTE E4b spawn 末值 ${last}%：99% 只在本机窗口判，云端不打 pass/miss（2 核 runner 的速率取决于邻居负载）"
+    fi
 fi
 
 verdict_line=$(grep -a 'SANDBOX_VERDICT' "$LOG" | tail -1)
@@ -129,7 +154,7 @@ if [ "$EXPECT_ENTRYPOINT" = "1" ]; then
 fi
 
 if [ "$MISS" -gt 0 ] || [ "${ENTRYPOINT_MISS:-0}" = "1" ]; then
-    echo "SANDBOX_EVIDENCE verdict=fail ok=$OK/4 missing=$MISS log=$LOG"
+    echo "SANDBOX_EVIDENCE verdict=fail machine=$MACHINE ok=$OK/$GATES missing=$MISS log=$LOG"
     exit 1
 fi
-echo "SANDBOX_EVIDENCE verdict=pass ok=$OK/4 log=$LOG"
+echo "SANDBOX_EVIDENCE verdict=pass machine=$MACHINE ok=$OK/$GATES log=$LOG"

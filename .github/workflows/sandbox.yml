@@ -182,13 +182,17 @@ jobs:
 
       # 判据与启动分开：启动这一行红了（拒绝/超时/崩溃），日志照样要被判一遍，
       # 否则「没跑起来」和「跑起来但证据不全」会混成同一个失败。
+      # 这一行要在日志里就说清楚「判的是哪台机器」：
+      # E4a（生成在推进 ≥50 个百分点）是本 runner 能诚实作证的闸；
+      # E4b（生成到 99%）只在本机窗口判，这里按 NOTE 打，不当 pass 也不当 miss。
       - name: Judge four evidences
         if: always()
         run: |
           set -uo pipefail
+          echo "SANDBOX_MACHINE machine=cloud（GitHub 2 核 runner；E4b 的 99% 只在本机窗口判，本行是 NOTE）"
           extra=""
           if [ "${{ inputs.mods }}" = "probe" ]; then extra="--expect-entrypoint"; fi
-          bash scripts/sandbox-evidence.sh --log "$SANDBOX/out/run.log" $extra
+          bash scripts/sandbox-evidence.sh --log "$SANDBOX/out/run.log" --machine cloud $extra
 
       - name: Upload sandbox log
         if: always()

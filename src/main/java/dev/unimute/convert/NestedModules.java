@@ -370,6 +370,12 @@ public final class NestedModules {
         if (refusal.isPresent()) {
             return new Step.Stop(refusal.get());
         }
+        if (selection instanceof LoaderClaims.NotAMod notAMod) {
+            // 这一层是随包库，不是模组：这一层不产出条目，说清依据后继续处理其余层。
+            notes.add(CapabilityGapCodes.Code.NESTED_LIBRARY_SKIPPED.code() + " " + origin(outerArtifact, innerPath)
+                    + " reason=" + notAMod.basisText());
+            return new Step.One(List.of());
+        }
         LoaderClaims.Chosen chosen = (LoaderClaims.Chosen) selection;
         notes.addAll(chosen.notes());
         LayerOutcome outcome =

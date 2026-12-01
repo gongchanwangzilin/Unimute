@@ -267,6 +267,43 @@ public final class LoaderClaims {
     }
 
     /**
+     * 有<b>正面证据</b>说明这个制品不是模组：随包库、语言提供者、或只是分发用的包装。
+     *
+     * <p>为什么它不是拒绝：把一件库记成 {@code MOD_METADATA_MISSING} 是给玩家造一个不存在的错——
+     * 玩家会去换一个本来没问题的 jar。所以这条走「跳过 + 打印一行说明」，不进拒绝、不进缺口台账。
+     *
+     * <p>为什么它必须区分于「没有描述符」：{@link Unsubstantiated} 是「我们什么都没找到」，
+     * 这条是「我们有证据说它本来就不是模组」。只有下面两种正面证据成立；纯粹缺席仍是拒绝。
+     *
+     * @param basis 依据（见 {@link Basis}）；报告里要写出来，否则「跳过」会变成静默少算
+     */
+    public record NotAMod(List<Claim> claims, Basis basis, List<String> notes) implements Selection {
+
+        public NotAMod {
+            claims = List.copyOf(claims);
+            notes = List.copyOf(notes);
+        }
+
+        /** 「不是模组」的两种正面证据。 */
+        public enum Basis {
+            /** Forge 侧的显式声明：{@code META-INF/MANIFEST.MF} 的 {@code FMLModType} 是库里那几类。 */
+            MANIFEST_LIBRARY,
+            /** 外层一份模组描述符都没有，却装着内嵌 jar：这是分发用的包装，不是模组本身。 */
+            NESTED_LIBRARY_WRAPPER
+        }
+
+        /** 一行说明用的依据原话（写进日志，玩家和开发者都不用猜）。 */
+        public String basisText() {
+            return switch (basis) {
+                case MANIFEST_LIBRARY ->
+                        "MANIFEST.MF 的 FMLModType 声明本制品是 LIBRARY / GAMELIBRARY / LANGPROVIDER（随包库，不是模组）";
+                case NESTED_LIBRARY_WRAPPER ->
+                        "外层没有任何模组描述符，但装着内嵌 jar：这是分发用的包装（随包库），不是模组";
+            };
+        }
+    }
+
+    /**
      * 有描述符、但没有任何一份被代码实质化：既无法按某一种格式加载，也不该当成「读不到描述符」。
      *
      * @param detail 人话：哪几份描述符在、各自缺哪一条判据
@@ -313,6 +350,10 @@ public final class LoaderClaims {
             SourceJar jar, InstanceEvidence instance, ClassificationCache cache, Prompt.LoaderAsker asker)
             throws IOException {
         List<Claim> claims = claims(jar);
+        java.util.Optional<NotAMod.Basis> notAMod = notAModBasis(jar, claims);
+        if (notAMod.isPresent()) {
+            return new NotAMod(claims, notAMod.get(), List.of());
+        }
         if (claims.isEmpty()) {
             return new Unsubstantiated(
                     List.of(),
@@ -378,6 +419,10 @@ public final class LoaderClaims {
     /** 逐条结论的一行人话，供启动摘要与拒绝理由复用。 */
     public static List<String> describe(Selection selection) {
         List<String> lines = new ArrayList<>();
+        if (selection instanceof NotAMod notAMod) {
+            // 「跳过」也是一种结论，必须有它自己的那一行：没有这行，跳过就退化成静默少算。
+            lines.add("NOT_A_MOD basis=" + notAMod.basis() + " " + notAMod.basisText());
+        }
         for (Claim claim : selection.claims()) {
             lines.add((claim.substantiated() ? "SUBSTANTIATED " : "NOT_SUBSTANTIATED ")
                     + claim.format().label() + " descriptor=" + claim.descriptor() + " id=" + claim.declaredId()
@@ -385,6 +430,56 @@ public final class LoaderClaims {
         }
         lines.addAll(selection.notes());
         return List.copyOf(lines);
+    }
+
+    /**
+     * 「不是模组」的正面证据：只有两条，都要求制品自己给出，不接受「查不到」当证据。
+     *
+     * <p>顺序是先看 MANIFEST 再看缺口：{@code FMLModType} 是作者显式写的类型，比「没有描述符」强；
+     * 而 MANIFEST 里写了别的类型（{@code MOD}）时不许往下判——那件制品自称是模组，缺描述符就是缺陷。
+     */
+    private static java.util.Optional<NotAMod.Basis> notAModBasis(SourceJar jar, List<Claim> claims) {
+        java.util.Optional<String> declared = manifestModType(jar);
+        if (declared.isPresent()) {
+            String type = declared.get().strip().toUpperCase(java.util.Locale.ROOT);
+            if (type.equals("LIBRARY") || type.equals("GAMELIBRARY") || type.equals("LANGPROVIDER")) {
+                return java.util.Optional.of(NotAMod.Basis.MANIFEST_LIBRARY);
+            }
+            return java.util.Optional.empty();
+        }
+        if (claims.isEmpty() && !jar.nestedJars().isEmpty()) {
+            return java.util.Optional.of(NotAMod.Basis.NESTED_LIBRARY_WRAPPER);
+        }
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * {@code META-INF/MANIFEST.MF} 主节里的 {@code FMLModType}。
+     *
+     * <p>读不出来就返回空——「读不了清单」不构成「不是模组」的证据，那件制品照旧按描述符判。
+     * 头名大小写不敏感（RFC 822 的头名规范上不区分大小写），值只取到行尾。
+     */
+    private static java.util.Optional<String> manifestModType(SourceJar jar) {
+        String entry = "META-INF/MANIFEST.MF";
+        if (!jar.has(entry)) {
+            return java.util.Optional.empty();
+        }
+        String text;
+        try {
+            text = new String(jar.requireEntry(entry), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (RuntimeException unreadable) {
+            return java.util.Optional.empty();
+        }
+        for (String line : text.lines().toList()) {
+            int colon = line.indexOf(':');
+            if (colon <= 0) {
+                continue;
+            }
+            if (line.substring(0, colon).strip().equalsIgnoreCase("FMLModType")) {
+                return java.util.Optional.of(line.substring(colon + 1));
+            }
+        }
+        return java.util.Optional.empty();
     }
 
     private static List<Claim> claims(SourceJar jar) throws IOException {

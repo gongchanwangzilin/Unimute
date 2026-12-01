@@ -3,8 +3,10 @@ package dev.unimute.inject;
 import dev.unimute.preflight.host.HostNameMappings;
 import dev.unimute.preflight.host.HostSrgMappings;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -44,6 +46,15 @@ public final class SrgMemberProjection implements TargetNameTranslation {
     /** 制品命名空间 → 宿主命名空间的成员表（{@code mojmap → intermediary} 这一族），顺序即查找顺序。 */
     private final List<HostNameMappings> memberTables;
 
+    /**
+     * 每张表的「名字+描述符 → 宿主名」全表索引，用来接<b>声明在父类</b>的成员。
+     *
+     * <p>映射行挂在**真实声明者**上（举例：{@code Minecraft#resizeDisplay} 的行在 {@code WindowEventHandler}），
+     * 只在请求类自己那一行里找，会把「声明在父类」判成「成员不存在」——正是切片端点那条误杀的形状。
+     * 与 {@link #memberTables} 等长、同序。
+     */
+    private final List<Map<String, Set<String>>> signatureIndex;
+
     public SrgMemberProjection(HostSrgMappings mappings) {
         this(Optional.of(mappings), List.of());
     }
@@ -57,6 +68,21 @@ public final class SrgMemberProjection implements TargetNameTranslation {
     public SrgMemberProjection(Optional<HostSrgMappings> mappings, List<HostNameMappings> memberTables) {
         this.mappings = Objects.requireNonNull(mappings, "srgMemberProjection.mappings");
         this.memberTables = List.copyOf(Objects.requireNonNull(memberTables, "srgMemberProjection.memberTables"));
+        List<Map<String, Set<String>>> indexes = new java.util.ArrayList<>(this.memberTables.size());
+        for (HostNameMappings table : this.memberTables) {
+            indexes.add(indexOf(table));
+        }
+        this.signatureIndex = List.copyOf(indexes);
+    }
+
+    /** 一张表按「名字+描述符」建的索引：描述符是表的源命名空间写法，宿主名可能不止一个（同名不同来源）。 */
+    private static Map<String, Set<String>> indexOf(HostNameMappings table) {
+        Map<String, Set<String>> index = new java.util.HashMap<>();
+        for (HostNameMappings.MemberEntry entry : table.memberEntries()) {
+            index.computeIfAbsent(entry.name() + entry.descriptor(), unused -> new java.util.TreeSet<>())
+                    .add(entry.mappedName());
+        }
+        return Map.copyOf(index);
     }
 
     /** 只有成员表、没有 SRG 表的一版。 */
@@ -172,8 +198,15 @@ public final class SrgMemberProjection implements TargetNameTranslation {
         Matcher srg = SRG_NAME.matcher(requestedMemberWithSuffix);
         String name = srg.find() ? srg.group() : requestedMemberWithSuffix;
         String suffix = requestedMemberWithSuffix.substring(name.length());
-        return mappings.flatMap(table -> table.officialMember(translatedClassInternal, name))
+        Optional<String> local = mappings.flatMap(table -> table.officialMember(translatedClassInternal, name))
                 .map(projected -> projected + suffix);
+        if (local.isPresent()) {
+            return local;
+        }
+        // 声明在父类上：tsrg 的行挂在**真实声明者**那一行，请求给的是子类。全表只有一个候选才采用。
+        return mappings.map(table -> table.officialCandidates(translatedClassInternal, name + suffix))
+                .filter(candidates -> candidates.size() == 1)
+                .map(candidates -> candidates.get(0) + suffix);
     }
 
     /**
@@ -206,12 +239,31 @@ public final class SrgMemberProjection implements TargetNameTranslation {
             if (!table.sourceMemberNames(artifactOwner, name, kind).isEmpty()) {
                 return Optional.of(new Projected(name, hostDescriptor));
             }
+            // 声明在父类/接口上的成员：映射行挂在真实声明者那一行，请求给的是子类。
+            // 只在请求类自己那行里找就会把「声明在父类」判成「不存在」。全表按名字+描述符找，
+            // **只有一个宿主名时才采用**；同名同描述符在不同类上指向不同名字时不猜。
+            Optional<String> inherited = inheritedName(table, name, descriptor);
+            if (inherited.isPresent()) {
+                return Optional.of(new Projected(inherited.get(), hostDescriptor));
+            }
             // 这个类的成员行在表里一条都没有：上游没改过它们（`com/mojang/blaze3d/**` 这一类），
             // 同名即 identity，是成功而不是缺席。
             return table.memberRowCount(artifactOwner) == 0
                     ? Optional.of(new Projected(name, hostDescriptor))
                     : Optional.empty();
         });
+    }
+
+    /** 全表按「名字 + 描述符」找宿主名；只有一个候选才算数（多候选是不同类上的同名成员，不猜）。 */
+    private Optional<String> inheritedName(HostNameMappings table, String name, String descriptor) {
+        if (descriptor.isBlank()) {
+            return Optional.empty();
+        }
+        int index = memberTables.indexOf(table);
+        Set<String> candidates = signatureIndex.get(index).get(name + table.unmapDescriptor(descriptor));
+        return candidates != null && candidates.size() == 1
+                ? Optional.of(candidates.iterator().next())
+                : Optional.empty();
     }
 
     /** 描述符两套写法各试一次：先按表的源命名空间翻译过的，再按原样。 */

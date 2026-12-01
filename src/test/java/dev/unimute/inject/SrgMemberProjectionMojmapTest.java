@@ -103,6 +103,33 @@ class SrgMemberProjectionMojmapTest {
                 "另一条重载翻到另一个宿主名，不许按名字命中同一个");
     }
 
+    /**
+     * 声明在父类上的成员：映射行挂在**真实声明者**那一行（{@code Minecraft#resizeDisplay} 的行在
+     * {@code WindowEventHandler}），而选择器给的是子类。只在请求类自己那行里找，「声明在父类」就会被判成
+     * 「成员不存在」——切片端点那条误杀就是这个形状。
+     */
+    @Test
+    void aMemberDeclaredOnAParentClassStillProjects(@TempDir Path dir) throws IOException {
+        TargetNameTranslation translation = projection(dir);
+
+        assertEquals(
+                Optional.of("field_999"),
+                translation.translateMemberName("example.mixin.Child", "net/minecraft/class_100",
+                        "resizeDisplay", "Lnet/minecraft/class_200;"),
+                "子类自己那行里没有这个字段，但全表按名字+描述符只有一个对照，那就是它");
+    }
+
+    /** 同一名字同一描述符在不同类上指向不同宿主名时不猜：多候选一律交回「没这一条」。 */
+    @Test
+    void anAmbiguousNameAcrossClassesIsNotGuessed(@TempDir Path dir) throws IOException {
+        TargetNameTranslation translation = projection(dir);
+
+        assertTrue(
+                translation.translateMemberName("example.mixin.Child", "net/minecraft/class_100", "counter", "I")
+                        .isEmpty(),
+                "两处 counter:I 各翻成不同名字：挑一个就是把注入挪到别人的成员上");
+    }
+
     /** 一张最小表：mojmap → intermediary，类行 + 成员行（含同名类与零成员行的类）。 */
     static TargetNameTranslation projection(Path dir) throws IOException {
         Path tiny = dir.resolve("mojmap-intermediary.tiny");
@@ -116,6 +143,14 @@ class SrgMemberProjectionMojmapTest {
                 "\tm\t(J)V\trenderFoo\tb",
                 "c\tcom/example/Font\tnet/minecraft/class_327",
                 "c\tcom/mojang/blaze3d/Bare\tnet/minecraft/class_999",
+                "c\tcom/example/Child\tnet/minecraft/class_100",
+                "\tf\tI\town\tfield_1",
+                "c\tcom/example/Widget\tnet/minecraft/class_200",
+                "\tf\tLcom/example/Widget;\tresizeDisplay\tfield_999",
+                "c\tcom/example/WidgetB\tnet/minecraft/class_201",
+                "\tf\tI\tcounter\tfield_111",
+                "c\tcom/example/WidgetC\tnet/minecraft/class_202",
+                "\tf\tI\tcounter\tfield_222",
                 ""), StandardCharsets.UTF_8);
         return SrgMemberProjection.ofMemberTables(
                 List.of(HostNameMappings.fromTinyV2("intermediary", tiny)));

@@ -1690,17 +1690,6 @@ public final class ForgeConverter {
             throw new ForgeRefusalSignal(refusal, Optional.empty());
         }
 
-        private void refuseCapabilityGap(String code, String detail, List<String> locations) {
-            LoadRefusal refusal = Refusals.capabilityGap(
-                    "forge-converter",
-                    "同族制品形态之间不得因为我们的表达能力不足被判成缺陷",
-                    "CLS-006",
-                    code,
-                    jar.fileName(),
-                    detail + "（证据位置：" + locations + "）");
-            throw new ForgeRefusalSignal(refusal, Optional.empty());
-        }
-
         private Map<String, JsonNode> asMap(JsonNode node) {
             Map<String, JsonNode> map = new TreeMap<>();
             node.properties().forEach(entry -> map.put(entry.getKey(), entry.getValue()));

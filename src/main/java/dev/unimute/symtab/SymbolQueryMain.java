@@ -70,9 +70,15 @@ public final class SymbolQueryMain {
 
     private static int run(List<String> arguments) throws IOException {
         String directory = value(arguments, "--dir");
-        SymbolLookup lookup = directory == null
-                ? SymbolLookup.fromClasspath()
-                : SymbolLookup.fromDirectory(Path.of(directory));
+        SymbolLookup lookup;
+        try {
+            lookup = directory == null
+                    ? SymbolLookup.fromClasspath()
+                    : SymbolLookup.fromDirectory(Path.of(directory));
+        } catch (IOException error) {
+            System.exit(failWith(UNREADABLE, error.getMessage(), 3));
+            return 3;
+        }
 
         if (arguments.contains("--versions")) {
             for (String version : lookup.versions()) {

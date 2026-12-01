@@ -623,7 +623,7 @@ def gzip_deterministic(raw: bytes) -> bytes:
     return buffer.getvalue()
 
 
-def write_table(table: Table, out_dir: Path, mapping_path: str | None) -> dict:
+def write_table(table: Table, out_dir: Path, mapping_path: str | None, spec_path: Path) -> dict:
     payload = canonical_payload(table)
     content_sha = sha256_bytes(payload)
     parse_payload(payload)  # 写出去的东西必须读得回来，读不回来就不许落盘
@@ -645,6 +645,15 @@ def write_table(table: Table, out_dir: Path, mapping_path: str | None) -> dict:
         "generator": {
             "name": GENERATOR,
             "sha256": sha256_file(Path(__file__)),
+            "sha256Means": "生成器在**生成这一刻**的内容指纹。与仓库里后来改过的版本不一致是正常的，"
+                           "它说明这张表不是从当前那份生成器产出的——这正是要记它的理由。",
+        },
+        "spec": {
+            "path": str(spec_path),
+            "sha256": sha256_file(spec_path),
+            "content": json.loads(spec_path.read_text(encoding="utf-8")),
+            "means": "这份表用的参数集（源 jar、映射表、命名空间、谱系标识）原样抄下来，"
+                     "这样只凭 provenance + 仓库里的生成器就能重跑，不用去猜当时用了哪份 spec。",
         },
         "sources": {
             "jar": table.source["path"],
@@ -760,7 +769,8 @@ def main(argv: list) -> int:
         parser.error("需要 --spec 与 --out")
     spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
     table = build_table(spec)
-    written = write_table(table, Path(args.out), spec.get("remap", {}).get("table", {}).get("path"))
+    written = write_table(table, Path(args.out), spec.get("remap", {}).get("table", {}).get("path"),
+                          Path(args.spec))
     print(f"wrote {written['table']} sha256={written['sha256']}")
     print(f"  classes={len(table.classes)} scanned={table.scanned_classes} "
           f"excluded={table.excluded_out_of_scope} namespace={table.namespace}")

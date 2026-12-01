@@ -4,10 +4,31 @@
   "namespace": "intermediary",
   "contentSha256": "31a1386b84daee7e6bd7d1bb643ebc2ea934ac407bc63a52b615527a0520de59",
   "file": "1.20.1--31a1386b84da.symtab.gz",
-  "generatedAt": "2026-12-01T17:44:28Z",
+  "generatedAt": "2026-12-01T17:49:05Z",
   "generator": {
     "name": "tools/symtab/gen_symtab.py",
-    "sha256": "bb47541626f32cfd183a42d22c2a8f523ac6fdfa4c48202e5c842ac859928966"
+    "sha256": "31df792c9463e8ffd7e55a22791f989df45299292c3016aac128645b5d9b6314",
+    "sha256Means": "生成器在**生成这一刻**的内容指纹。与仓库里后来改过的版本不一致是正常的，它说明这张表不是从当前那份生成器产出的——这正是要记它的理由。"
+  },
+  "spec": {
+    "path": "tools\\symtab\\specs\\1.20.1.json",
+    "sha256": "ee54b634f4a3cb2cfd174a324d9823c57289027138f5bc6c2e6deb73f4c79bba",
+    "content": {
+      "version": "1.20.1",
+      "namespace": "intermediary",
+      "source": {
+        "path": "D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.jar",
+        "note": "本机语料里的 1.20.1 客户端 jar（混淆名）。只读引用，不写回。"
+      },
+      "remap": {
+        "kind": "tiny",
+        "table": {
+          "path": "C:/Users/Administrator/.capy/work/host-jar/maps/intermediary-1.20.1-v2.jar",
+          "note": "Fabric 官方发布的 1.20.1 official→intermediary 映射表（tiny v2）。与 1.21.1 那张同一来源、同一用法，两份表因此是同一套命名口径，跨版本比对才有意义。"
+        }
+      }
+    },
+    "means": "这份表用的参数集（源 jar、映射表、命名空间、谱系标识）原样抄下来，这样只凭 provenance + 仓库里的生成器就能重跑，不用去猜当时用了哪份 spec。"
   },
   "sources": {
     "jar": "D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.jar",

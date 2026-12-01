@@ -93,6 +93,17 @@ jobs:
           git config --global user.email "unimute-ci@example.invalid"
           git config --global init.defaultBranch main
 
+      # 第二道独立闸门：stdlib Python 的统一静态检查器，与 staticCheck 并列而非替代。
+      # 它检查的是「静默什么都不做」这一族形态（吞异常、丢中断、默认值、静默跳过、
+      # 无判决退出、死判据）。--self-test 是硬失败（检查器自己坏了要红），扫描本身
+      # 自 2026-12-01 起也是硬失败：合并树上计 0 条（2 条 @ExplicitAbstain 照打印、不计入），
+      # 分阶段引入到此结束——再有新命中就是新缺陷，流水线该红。
+      - name: Uniform lint scan
+        if: always()
+        run: |
+          python3 tools/lint/scan.py --self-test
+          python3 tools/lint/scan.py src/main/java
+
       - name: Test
         if: always()
         run: >

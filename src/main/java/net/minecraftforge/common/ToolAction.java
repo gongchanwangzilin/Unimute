@@ -39,15 +39,10 @@ public final class ToolAction {
         return List.copyOf(REGISTRY.values());
     }
 
-    /** 按名字取；未登记时告警并给 {@code null}（上游同）。 */
+    /** 按名字取；**第一次见到的名字会自动登记**（上游是 {@code actions.computeIfAbsent(name, ToolAction::new)}）。 */
     public static ToolAction get(String name) {
         Objects.requireNonNull(name, "name");
-        ToolAction action = REGISTRY.get(name);
-        if (action == null) {
-            System.out.println("tool-action unknown name=" + name + " known=" + REGISTRY.keySet()
-                    + "（上游行为：告警并返回 null，调用方自己判空）");
-        }
-        return action;
+        return REGISTRY.computeIfAbsent(name, ToolAction::new);
     }
 
     /** 登记一个新名字（模组自己定义工具动作时用）；同一个名字永远是同一份实例。 */

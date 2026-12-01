@@ -352,6 +352,8 @@ public final class HostLauncher {
             // 而模组的 setup 回调里常常就在用刚落地的东西，反过来会让它们读到空表。
             // 回调自己抛异常不吞：上游同样让模组的初始化异常冒到启动失败，吞掉才是把「模组坏了」写成「一切正常」。
             System.out.println(RegistryBridge.postCommonSetup(armedModIds));
+            // 自证行在**定义完成之后**再印一次：构造期那一行只能证明表装上了，计数器必然还是 0。
+            System.out.println(InterfaceInjection.line("loaded"));
             // 落盘这一步跑在注入钩子里：这里抛受检异常等于把玩家的初始化打断，所以报告取不到时
             // 只带码留一行、游戏继续（报告缺席是债，不是停机的理由）。
             optionalReport(out).ifPresent(armedReport -> {

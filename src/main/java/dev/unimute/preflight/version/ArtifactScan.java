@@ -510,6 +510,19 @@ public final class ArtifactScan {
              * 于是真语料上每一条带对象参数或对象返回值的注入都记成「未证」——iris 一行里 244 条理由全是这个形状。
              * 未证不是错，但它让一整类声明永远查不了，也就永远拿不到答案。
              */
+            /** 跳过返回值类型：数组维度若干、{@code L…;} 或单字母基本类型。 */
+            private int skipReturnType(String text, int start) {
+                int position = start;
+                while (position < text.length() && text.charAt(position) == '[') {
+                    position++;
+                }
+                if (position < text.length() && text.charAt(position) == 'L') {
+                    int semicolon = text.indexOf(';', position);
+                    return semicolon < 0 ? text.length() : semicolon + 1;
+                }
+                return Math.min(position + 1, text.length());
+            }
+
             private List<String> splitSelectors(String text) {
                 List<String> selectors = new ArrayList<>();
                 int index = 0;
@@ -540,8 +553,10 @@ public final class ArtifactScan {
                         selectors.add(text.substring(index).trim());
                         return selectors;
                     }
-                    selectors.add(text.substring(index, end + 1).trim());
-                    index = end + 1;
+                    // 返回值类型也属于这条选择器：()V / ()Lnet/minecraft/class_310; / ()[B
+                    int after = skipReturnType(text, end + 1);
+                    selectors.add(text.substring(index, after).trim());
+                    index = after;
                     while (index < text.length() && (text.charAt(index) == ';' || Character.isWhitespace(text.charAt(index)))) {
                         index++;
                     }

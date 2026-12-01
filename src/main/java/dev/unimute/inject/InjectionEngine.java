@@ -925,8 +925,12 @@ public final class InjectionEngine {
                             "Mixin 用 @Pseudo 声明目标可以不存在，而目标 " + hostInternal.replace('/', '.')
                                     + " 在宿主与参评集制品里都没有；按可选目标跳过"));
                 } else {
+                    // 这一行必须带上**它查的那个键原文**（内部名，斜杠写法）：这个码今天已经连骗我们四次
+                    // （每次都把「两个键串不是同一个」读成「类不存在」），而它只说「不存在」不说「按什么查的」。
+                    // 带键之后，点分/斜杠、`$` 与 `.` 的差别在台账上一眼可辨，不必再开临时探针。
                     ledger.add(refused(plan, LedgerCodes.TARGET_CLASS_ABSENT,
-                            "宿主与参评集制品的字节码里都没有 " + hostInternal.replace('/', '.')));
+                            "宿主与参评集制品的字节码里都没有 " + hostInternal.replace('/', '.')
+                                    + "；查的键=\"" + hostInternal + "\"，计划写的目标类=\"" + plan.targetClass() + "\""));
                 }
             }
             return new ClassTransform(null, ledger);

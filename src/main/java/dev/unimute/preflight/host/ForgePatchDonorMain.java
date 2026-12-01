@@ -1,0 +1,396 @@
+package dev.unimute.preflight.host;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.commons.ClassRemapper;
+import org.objectweb.asm.commons.Remapper;
+
+/**
+ * 离线派生「补丁 donor」制品：把 Forge 补丁客户端 jar 里我们需要的几个成员，机械重映射成 intermediary 命名，装进一个我们自己的 jar。
+ *
+ * <p>为什么要有这份产物：几个注入了真实语义的成员（{@code Brain#copyFromBuilder} 要灌五个私有字段、
+ * {@code IForgeBlock#getExpDrop} 要转发 {@code getBlock()}）**手写方法体一定偏**，而运行期又不许读 Forge jar
+ * （上游不进运行期）。折中只能是构建期派生一次、产物是我们自己的、按内容寻址。
+ *
+ * <p>输入 jar 的形态（实测，不是约定）：类名是 **mojmap**（{@code net/minecraft/world/entity/ai/Brain}），
+ * 原版成员是 **SRG**（{@code m_21923_}），**Forge 新增成员保持 mojmap 名**（{@code copyFromBuilder}、
+ * {@code getPlayerDataFolder}）。所以三套查表各管一段：
+ * <ul>
+ *   <li>类名与描述符 → {@code mojmap → intermediary}；</li>
+ *   <li>{@code m_/f_} 形态的成员名 → {@code srg → intermediary}；</li>
+ *   <li>其余成员名 → identity（上游就是这个名字，我们没有别的名字可给）。</li>
+ * </ul>
+ * 三档的结果都计数并写进 provenance：identity 是成功的一档，不许与「查不到」折在一起。
+ *
+ * <p>产物里每个类**只留被点名的成员**：donor 的用途是「把这些成员追加到运行期同名类上」，
+ * 多带的成员会与宿主自己的实现撞车（重复成员不是 {@code ClassFormatError} 就是 {@code NoSuchMethodError}，
+ * 而且症状都出现在别人身上）。
+ */
+public final class ForgePatchDonorMain {
+
+    /** provenance 的入口名：消费方与产出方共用这一个常量，不各写一份。 */
+    public static final String PROVENANCE_ENTRY = "META-INF/unimute-patch-donors.properties";
+
+    /** 四项必需 provenance：缺一项就无法分辨「上游没有这个成员」与「我们没生成」。 */
+    public static final List<String> PROVENANCE_KEYS =
+            List.of("source.forge.jar.sha256", "source.srg-intermediary.sha256", "generator.class.sha256", "format");
+
+    public static final String FORMAT = "unimute-patch-donors/1";
+
+    /** 需要的四个成员，按 **mojmap 类名 + 源侧成员名** 点名（输入 jar 里的写法，不是 intermediary）。 */
+    private static final List<Target> TARGETS = List.of(
+            new Target("net/minecraft/world/entity/ai/Brain", "copyFromBuilder"),
+            new Target("net/minecraft/world/level/storage/PlayerDataStorage", "getPlayerDataFolder"),
+            new Target("net/minecraftforge/common/extensions/IForgeItem", "getEntityLifespan"),
+            new Target("net/minecraftforge/common/extensions/IForgeBlock", "getExpDrop"));
+
+    private record Target(String sourceClass, String sourceMember) {}
+
+    private ForgePatchDonorMain() {}
+
+    public static void main(String[] args) throws IOException {
+        if (args.length < 3) {
+            System.err.println("用法: ForgePatchDonorMain <mojmap-intermediary.tiny> <srg-intermediary.tiny> "
+                    + "<out目录|out.jar> --source <forge jar>… [--alias <固定名文件>]");
+            System.err.println("  --source 可重复：补丁客户端 jar 提供 MC 类的补丁成员，"
+                    + "universal jar 提供 net/minecraftforge/** 的 default 方法");
+            System.exit(2);
+            return;
+        }
+        Path mojmapToIntermediary = Path.of(args[0]);
+        Path srgToIntermediary = Path.of(args[1]);
+        Path output = Path.of(args[2]);
+        List<Path> sources = new ArrayList<>();
+        Path alias = null;
+        for (int index = 3; index + 1 < args.length; index += 2) {
+            switch (args[index]) {
+                case "--source" -> sources.add(Path.of(args[index + 1]));
+                case "--alias" -> alias = Path.of(args[index + 1]);
+                default -> throw new IllegalArgumentException("不认识的参数: " + args[index]);
+            }
+        }
+        if (sources.isEmpty()) {
+            throw new IllegalArgumentException("至少要给一个 --source：donor 不是凭空造的");
+        }
+        HostNameMappings classes = HostNameMappings.fromTinyV2("intermediary", mojmapToIntermediary);
+        HostNameMappings members = HostNameMappings.fromTinyV2("intermediary", srgToIntermediary);
+        Projection projection = project(sources, srgToIntermediary, classes, members);
+        Path jar = Files.isDirectory(output)
+                ? writeAddressed(projection, output)
+                : write(projection, output);
+        String sha = sha256(jar);
+        System.out.println("jar=" + jar);
+        System.out.println("sha256=" + sha);
+        System.out.println("classes=" + projection.classes().size());
+        for (Map.Entry<String, List<String>> kept : projection.members().entrySet()) {
+            System.out.println("members." + kept.getKey() + "=" + String.join(",", kept.getValue()));
+        }
+        System.out.println("member.names.mapped=" + projection.mappedNames());
+        System.out.println("member.names.identity=" + projection.identityNames());
+        if (alias != null) {
+            Files.copy(jar, alias, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            if (!sha256(alias).equals(sha)) {
+                throw new IllegalStateException("固定名的字节与按内容寻址的产物不一致: " + alias);
+            }
+            System.out.println("alias=" + alias);
+        }
+    }
+
+    /** 一个类的产物字节 + 它保留下来的成员名（intermediary 写法），供入口打印可核对的清单。 */
+    private record Kept(String internalName, byte[] bytes, List<String> members) {}
+
+    private record Projection(
+            Map<String, Kept> classes,
+            String sha256,
+            int mappedNames,
+            int identityNames,
+            String sourceJarSha256,
+            String srgTableSha256) {
+        Map<String, List<String>> members() {
+            Map<String, List<String>> out = new LinkedHashMap<>();
+            classes.forEach((name, kept) -> out.put(name, kept.members()));
+            return out;
+        }
+    }
+
+    private static Projection project(
+            List<Path> sources, Path srgToIntermediary, HostNameMappings classes, HostNameMappings members)
+            throws IOException {
+        Map<String, Kept> kept = new LinkedHashMap<>();
+        int mapped = 0;
+        int identity = 0;
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        for (Path source : sources) {
+            readEntries(source).forEach(entries::putIfAbsent);
+        }
+        Remapper remapper = new DonorRemapper(classes, members);
+        for (Target target : TARGETS) {
+            byte[] source = entries.get(target.sourceClass() + ".class");
+            if (source == null) {
+                throw new IllegalStateException("输入 jar 里没有 " + target.sourceClass() + "，donor 无法生成");
+            }
+            String mappedName = classes.classNameOrSame(target.sourceClass());
+            List<String> names = new ArrayList<>();
+            ClassWriter writer = new ClassWriter(0);
+            ClassReader reader = new ClassReader(source);
+            boolean[] sawTarget = {false};
+            reader.accept(
+                    new ClassRemapper(writer, remapper) {
+                        @Override
+                        public org.objectweb.asm.MethodVisitor visitMethod(
+                                int access, String name, String descriptor, String signature, String[] exceptions) {
+                            if (!target.sourceMember().equals(name)) {
+                                return null;
+                            }
+                            sawTarget[0] = true;
+                            names.add(remapper.mapMethodName(reader.getClassName(), name, descriptor) + descriptor);
+                            return super.visitMethod(access, name, descriptor, signature, exceptions);
+                        }
+
+                        @Override
+                        public org.objectweb.asm.FieldVisitor visitField(
+                                int access, String name, String descriptor, String signature, Object value) {
+                            // donor 只承载方法：字段随宿主自己的类走，重复字段是崩溃而不是覆盖。
+                            return null;
+                        }
+                    },
+                    ClassReader.EXPAND_FRAMES);
+            if (!sawTarget[0]) {
+                throw new IllegalStateException("输入 jar 的 " + target.sourceClass() + " 里没有成员 "
+                        + target.sourceMember() + "，donor 不能凭空造一个");
+            }
+            for (String name : names) {
+                if (name.startsWith("m_") || name.startsWith("f_")) {
+                    mapped++;
+                } else {
+                    identity++;
+                }
+            }
+            kept.put(mappedName, new Kept(mappedName, writer.toByteArray(), List.copyOf(names)));
+        }
+        return new Projection(
+                kept,
+                digest(kept),
+                mapped,
+                identity,
+                sha256(sources.get(0)),
+                sha256(srgToIntermediary));
+    }
+
+    /** 产物 sha：对「条目名 + 字节」按固定顺序求哈希，保证同一输入逐字节相同。 */
+    private static String digest(Map<String, Kept> classes) {
+        MessageDigest sha = sha256();
+        classes.values().stream().sorted((a, b) -> a.internalName().compareTo(b.internalName())).forEach(entry -> {
+            sha.update(entry.internalName().getBytes(StandardCharsets.UTF_8));
+            sha.update((byte) 0);
+            sha.update(entry.bytes());
+            sha.update((byte) 0);
+        });
+        return HexFormat.of().formatHex(sha.digest());
+    }
+
+    private static Path write(Projection projection, Path out) throws IOException {
+        Path parent = out.toAbsolutePath().getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(out))) {
+            for (Kept kept : projection.classes().values()) {
+                jar.putNextEntry(new JarEntry(kept.internalName() + ".class"));
+                jar.write(kept.bytes());
+                jar.closeEntry();
+            }
+            jar.putNextEntry(new ZipEntry(PROVENANCE_ENTRY));
+            jar.write(provenanceText(projection).getBytes(StandardCharsets.UTF_8));
+            jar.closeEntry();
+        }
+        return out;
+    }
+
+    /** 按内容寻址：先写临时文件，算出**这个 jar 文件本身**的 sha，再改名。 */
+    private static Path writeAddressed(Projection projection, Path directory) throws IOException {
+        Path temporary = Files.createTempFile(directory, "forge-patch-donors-", ".tmp.jar");
+        try {
+            write(projection, temporary);
+            String sha = sha256(temporary);
+            Path addressed = directory.resolve("forge-patch-donors-1.20.1-" + sha.substring(0, 8) + ".jar");
+            Files.move(temporary, addressed, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return addressed;
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private static String provenanceText(Projection projection) {
+        StringBuilder text = new StringBuilder();
+        text.append("format=").append(FORMAT).append('\n');
+        text.append("source.forge.jar.sha256=").append(projection.sourceJarSha256()).append('\n');
+        text.append("source.srg-intermediary.sha256=").append(projection.srgTableSha256()).append('\n');
+        text.append("generator=").append(ForgePatchDonorMain.class.getName()).append('\n');
+        text.append("generator.class.sha256=").append(generatorFingerprint()).append('\n');
+        text.append("classes=").append(projection.classes().size()).append('\n');
+        text.append("member.names.mapped=").append(projection.mappedNames()).append('\n');
+        text.append("member.names.identity=").append(projection.identityNames()).append('\n');
+        return text.toString();
+    }
+
+    /** 生成器自身指纹：只取语义面（丢调试属性），与索引产物同一口径。 */
+    public static String generatorFingerprint() {
+        try (java.io.InputStream raw =
+                ForgePatchDonorMain.class.getResourceAsStream("ForgePatchDonorMain.class")) {
+            if (raw == null) {
+                throw new IllegalStateException("读不到生成器自己的 class 字节，产物无法自证由哪一版产出");
+            }
+            byte[] normalized = normalize(raw.readAllBytes());
+            return HexFormat.of().formatHex(sha256().digest(normalized));
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("读生成器 class 字节失败", unreadable);
+        }
+    }
+
+    /** 去掉 SourceFile 与行号表之后重新写一遍 class：编译参数变了，指纹不变。 */
+    private static byte[] normalize(byte[] original) {
+        ClassReader reader = new ClassReader(original);
+        ClassWriter writer = new ClassWriter(0);
+        reader.accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) {
+            @Override
+            public void visitSource(String source, String debug) {
+                // 调试面不进指纹。
+            }
+
+            @Override
+            public org.objectweb.asm.MethodVisitor visitMethod(
+                    int access, String name, String descriptor, String signature, String[] exceptions) {
+                org.objectweb.asm.MethodVisitor delegate = super.visitMethod(access, name, descriptor, signature, exceptions);
+                return new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9, delegate) {
+                    @Override
+                    public void visitLineNumber(int line, org.objectweb.asm.Label start) {
+                        // 行号不进指纹。
+                    }
+                };
+            }
+        }, 0);
+        return writer.toByteArray();
+    }
+
+    private static Map<String, byte[]> readEntries(Path jar) throws IOException {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        try (ZipInputStream in = new ZipInputStream(Files.newInputStream(jar))) {
+            ZipEntry entry;
+            while ((entry = in.getNextEntry()) != null) {
+                if (!entry.getName().endsWith(".class")) {
+                    continue;
+                }
+                entries.put(entry.getName(), in.readAllBytes());
+            }
+        }
+        return entries;
+    }
+
+    /** 三套查表各管一段：类名/描述符走 mojmap→intermediary，{@code m_/f_} 成员名走 srg→intermediary。 */
+    private static final class DonorRemapper extends Remapper {
+        private final HostNameMappings classes;
+        private final HostNameMappings members;
+
+        DonorRemapper(HostNameMappings classes, HostNameMappings members) {
+            this.classes = classes;
+            this.members = members;
+        }
+
+        @Override
+        public String map(String internalName) {
+            return classes.classNameOrSame(internalName);
+        }
+
+        @Override
+        public String mapMethodName(String owner, String name, String descriptor) {
+            if (!isSrgName(name)) {
+                return name;
+            }
+            String mapped = members.methodName(owner, name, descriptor);
+            return mapped.isEmpty() ? name : mapped;
+        }
+
+        @Override
+        public String mapFieldName(String owner, String name, String descriptor) {
+            if (!isSrgName(name)) {
+                return name;
+            }
+            String mapped = members.fieldName(owner, name, descriptor);
+            return mapped.isEmpty() ? name : mapped;
+        }
+
+        @Override
+        public String mapRecordComponentName(String owner, String name, String descriptor) {
+            return name;
+        }
+
+        private static boolean isSrgName(String name) {
+            if (name.length() < 4 || name.charAt(1) != '_' || !name.endsWith("_")) {
+                return false;
+            }
+            return (name.charAt(0) == 'm' || name.charAt(0) == 'f') && name.substring(2, name.length() - 1).chars()
+                    .allMatch(Character::isDigit);
+        }
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException unsupported) {
+            throw new IllegalStateException("JVM 必须提供 SHA-256", unsupported);
+        }
+    }
+
+    static String sha256(Path file) throws IOException {
+        return HexFormat.of().formatHex(sha256().digest(Files.readAllBytes(file)));
+    }
+
+    /** 读一份 donor jar 的 provenance；缺项直接抛，不返回半份。 */
+    public static Map<String, String> provenance(Path jar) throws IOException {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
+            ZipEntry entry = zip.getEntry(PROVENANCE_ENTRY);
+            if (entry == null) {
+                throw new IllegalStateException("donor jar 里没有 " + PROVENANCE_ENTRY + "，无法自证来源: " + jar);
+            }
+            Map<String, String> properties = new LinkedHashMap<>();
+            try (var reader = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(zip.getInputStream(entry), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    int split = line.indexOf('=');
+                    if (split > 0) {
+                        properties.put(line.substring(0, split), line.substring(split + 1));
+                    }
+                }
+            }
+            for (String key : PROVENANCE_KEYS) {
+                if (!properties.containsKey(key)) {
+                    throw new IllegalStateException("donor provenance 缺 " + key + ": " + jar);
+                }
+            }
+            return Map.copyOf(properties);
+        }
+    }
+
+    /** 入口只用来给「这部分有没有被消费」留一个可调用点；产品侧读 provenance 走 {@link #provenance}。 */
+    public static Optional<String> generatorOf(Path jar) throws IOException {
+        return Optional.ofNullable(provenance(jar).get("generator.class.sha256"));
+    }
+}

@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.LedgerCodes;
 import dev.unimute.inject.InjectionEngine;
 import dev.unimute.ir.UmIr;
 import java.io.ByteArrayOutputStream;
@@ -238,6 +239,9 @@ public final class InjectionWiring {
         // 注解字符串的对照：每个混合类所在配置声明的 refmap。读的是制品**自己**的那份文件，
         // 不是我们另算的一张表——refmap 是制品构建期写下的，它说的才是「这个名字指哪一格」。
         Map<String, dev.unimute.convert.RefMap> refMaps = new LinkedHashMap<>();
+        // mixin 类 → 模组 id：台账只说「哪条声明落在哪个类上」，模组身份只有这一层知道。
+        // 缺口要归到具体模组就得在这里建一次对照——注入引擎不认识制品，回溯归属只能靠这张表。
+        Map<String, String> modByMixin = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
             java.util.Optional<ArtifactSources.Source> artifact =
                     ArtifactSources.resolve(jarsByFileName, mod.artifact().fileName());
@@ -270,11 +274,12 @@ public final class InjectionWiring {
                         continue;
                     }
                     mixins.add(new InjectionEngine.MixinSource(mixin.className(), bytes));
+                    modByMixin.put(mixin.className(), mod.mod().id());
                 }
             }
         }
         // 同一段装配：并表、翻译、引擎调用、台账行全在 applyForBatch 里，这里只把制品读取阶段的缺口并回去。
-        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps);
+        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin);
         List<HostRunner.Gap> allGaps = new ArrayList<>(batch.gaps());
         allGaps.addAll(gaps);
         return new Applied(batch.transformedClasses(), batch.ledgerLines(), batch.ledger(), batch.applied(),
@@ -364,10 +369,27 @@ public final class InjectionWiring {
      */
     public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps) throws IOException {
+        return applyForBatch(mixins, hostClasses, artifacts, refMaps, Map.of());
+    }
+
+    /**
+     * 同一段装配，再带一张「混合类 → 模组 id」的对照。
+     *
+     * <p>为什么这条对照要在装配这一层：台账行只带混合类名与目标类，模组身份只有调用方（{@link #apply}）
+     * 知道。缺口写成 {@code mod=<id>} 才算「债归谁」，归不出来时也不许就近归给第一个模组——那会把我们的
+     * 缺口记到某个模组头上，玩家会去找模组作者，作者会说不是他的问题。
+     *
+     * @param modByMixin 混合类（与 {@link InjectionEngine.MixinSource#className()} 同形）→ 模组 id；
+     *        没有对照时传空表，缺口行会显式写 {@code owner=unresolved}
+     */
+    public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
+            List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps,
+            Map<String, String> modByMixin) throws IOException {
         Objects.requireNonNull(mixins, "mixins");
         Objects.requireNonNull(hostClasses, "hostClasses");
         Objects.requireNonNull(artifacts, "artifacts");
         Objects.requireNonNull(refMaps, "refMaps");
+        Objects.requireNonNull(modByMixin, "modByMixin");
         Map<String, byte[]> modClasses = new TreeMap<>();
         List<String> classTableNotes = new ArrayList<>();
         for (ArtifactClasses artifact : artifacts) {
@@ -385,7 +407,8 @@ public final class InjectionWiring {
             all.add(new InjectionEngine.MixinSource(builtin, builtinHookBytes(builtin)));
         }
         all.addAll(mixins);
-        return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>(), refMaps);
+        return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>(), refMaps,
+                modByMixin);
     }
 
     /**
@@ -394,7 +417,8 @@ public final class InjectionWiring {
      */
     private static Applied run(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             Map<String, byte[]> modClasses, List<String> classTableNotes, int artifactsRead,
-            List<HostRunner.Gap> gaps, Map<String, dev.unimute.convert.RefMap> refMaps) {
+            List<HostRunner.Gap> gaps, Map<String, dev.unimute.convert.RefMap> refMaps,
+            Map<String, String> modByMixin) {
         // 注入目标名一律过同一套翻译：我们自己的内置钩子写的是 intermediary 名，而 Forge 族的宿主索引是
         // mojmap 名（UNIM-70：5 个钩子在 mojmap 路径上 TARGET_CLASS_ABSENT 25 条）。翻译只在「宿主类表里
         // 有没有这个名字」上判，不改变任何包对模组的可见性。
@@ -414,6 +438,11 @@ public final class InjectionWiring {
             String described = entry.describe();
             // 归属由引擎按目标类算（owner=HOST|MOD），来源只有我们知道：宿主的自建注入标 BUILTIN。
             lines.add("injection " + described + (builtinSource(entry) ? " source=BUILTIN" : ""));
+            if (LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED.equals(entry.code())) {
+                // 「定位到了却没落」是债，不是通过：这条注入点真的存在，只是我们没有对应的字节码改写。
+                // 引擎只报台账（它不认识制品），「算不算债、债归谁」由装配层判——这一行就是那个判断点。
+                gaps.add(argumentTransformGap(entry, modByMixin));
+            }
         }
         int appliedBuiltin = countApplied(outcome.ledger(), true);
         int appliedMod = countApplied(outcome.ledger(), false);
@@ -457,6 +486,37 @@ public final class InjectionWiring {
             }
         }
         return count;
+    }
+
+    /**
+     * 「注入点定位到了、字节码没落」的一条债：{@code scope=artifact}，一对一条台账行。
+     *
+     * <p>不产这条缺口的后果很具体：带 {@code @ModifyArgs} 一类声明的制品，台账上明明有一行
+     * 「定位到了却没落」，却仍被算成 clean 通过——缺口是债，不是通过。
+     */
+    private static HostRunner.Gap argumentTransformGap(InjectionEngine.LedgerEntry entry,
+            Map<String, String> modByMixin) {
+        String owner = modByMixin.get(entry.mixinClass());
+        StringBuilder declaration = new StringBuilder("scope=artifact ")
+                .append(entry.mixinClass())
+                .append(" -> ")
+                .append(entry.targetClass());
+        if (!entry.targetMember().isEmpty()) {
+            declaration.append('#').append(entry.targetMember());
+        }
+        if (!entry.at().isEmpty()) {
+            declaration.append(" at=").append(entry.at());
+        }
+        declaration.append(" —— 注入点已定位，但没有对应的字节码改写（")
+                .append(LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED)
+                .append("）：这是我们的债，不是通过");
+        if (owner == null || owner.isBlank()) {
+            // 评测 harness 走 applyForBatch 时不带对照：显式写「归不出来」，不就近归给任何模组。
+            declaration.append("；owner=unresolved（本段装配没拿到 mixin→模组 对照）");
+            return new HostRunner.Gap(LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED, entry.mixinClass(),
+                    declaration.toString());
+        }
+        return new HostRunner.Gap(LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED, owner, declaration.toString());
     }
 
     /** 这条台账行是不是宿主自有注入源写的。 */

@@ -204,8 +204,13 @@ fi
 mkdir -p "$(dirname "$LOG")"
 
 TOOLCP="$(classpath "$WORKTREE/build/classes/java/main" ${TOOL_JAR_LIST[@]+"${TOOL_JAR_LIST[@]}"})"
+# `--java` 是**显式**的：不给的话 BootMain 会去 `<meta>/java_versions` 找版本 json 声明的那套运行时，
+# 而干净 runner 上那份目录根本不存在（`JAVA_RUNTIME_MISSING`）。这里钉住的是本脚本自己用的那个 java，
+# 并且打一行说清楚钉的是谁——两种来源不许在日志里长得一样。
+echo "SANDBOX_JAVA java=$JAVA source=JAVA_HOME"
 BOOT_CMD=("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain run
     --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$RUN_DIR")"
+    --java "$(cygpath -w "$JAVA")"
     --entry dev.unimute.boot.UnimuteEntry --entry-jar "$(cygpath -w "$ENTRY_JAR")"
     --timeout "$TIMEOUT" --max-heap "$MAX_HEAP" --metaspace "$METASPACE" --version "$VERSION")
 

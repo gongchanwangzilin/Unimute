@@ -61,7 +61,8 @@ done
 
 TOOLCP="$(classpath "$WORKTREE/build/classes/java/main" ${TOOL_JAR_LIST[@]+"${TOOL_JAR_LIST[@]}"})"
 
-CP=$("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain classpath --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$SANDBOX/run")") || {
+# `--java` 同理（见 scripts/sandbox-run.sh 的同一段理由）：干净 runner 上没有 `<meta>/java_versions`。
+CP=$("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain classpath --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$SANDBOX/run")" --java "$(cygpath -w "$JAVA")") || {
         echo "WORLDGEN_ERROR: 取 classpath 失败" >&2; exit 3; }
 
 rm -rf "$GEN"

@@ -349,14 +349,14 @@ class XVersionJudgeTest {
     }
 
     /**
-     * 继承自 JDK 的成员是**存在**，不是缺席：枚举的 {@code ordinal()} 由 {@code java/lang/Enum} 提供。
+     * 继承自 JDK 的成员不许判成缺席：枚举的 {@code ordinal()} 由 {@code java/lang/Enum} 提供。
      *
      * <p>真语料上 sodium 打自己那张 1.20.1 表报出的 6 条「成员不存在」，全是 {@code class_2350#ordinal()I}
      * 这类继承自 JDK 的成员。它们在表里永远查不到（JDK 不在表里），所以要么问运行这次判定的 JVM，
      * 要么记未核——绝不能报成缺席，那是拿我们的视野缺口指控模组。
      */
     @Test
-    void aMemberInheritedFromTheJdkIsPresentNotAbsent() throws IOException {
+    void aMemberInheritedFromTheJdkIsUnprovenNotAbsent() throws IOException {
         Path tables = temp.resolve("tables-enum");
         TestTables.single(tables, "1.20.1", List.of(
                 TestTables.Row.classWith("net/minecraft/class_2350", "java/lang/Enum", "-"),
@@ -368,9 +368,10 @@ class XVersionJudgeTest {
         SymbolTable table = VersionTables.load(tables).table("1.20.1", "intermediary").table();
         Judgement calls = new CompatibilityJudge(table).judge(ArtifactScan.scan(jar)).get(0);
         assertEquals(List.of(), calls.findings(), "JDK 提供的成员不许被报成「不存在」");
-        assertEquals(XVersionCodes.CALLS_EXISTING_ONLY, calls.verdict(),
-                "查到了就该记存在：" + calls.view().describe());
-        assertTrue(calls.view().checked() > 0);
+        assertEquals(XVersionCodes.UNPROVEN, calls.verdict(),
+                "Enum 那一格我们不枚举，只能记未核：" + calls.view().describe());
+        assertTrue(calls.view().reasons().stream().anyMatch(reason -> reason.contains("JDK")),
+                "原因要写明是 JDK 那一格：" + calls.view().reasons());
     }
 
     @Test

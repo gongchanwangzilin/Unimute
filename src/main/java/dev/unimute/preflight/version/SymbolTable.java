@@ -12,7 +12,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -276,15 +275,9 @@ public final class SymbolTable {
         if (outOfScope(owner)) {
             return new MemberStatus.Unchecked(owner, "JDK 或兼容垫片，不在版本判定范围内");
         }
-        if (!outOfScopeSeen.isEmpty()) {
-            String jdkOwner = jdkDeclares(outOfScopeSeen, kind, name, descriptor);
-            if (jdkOwner != null) {
-                return new MemberStatus.Present(jdkOwner, java.lang.reflect.Modifier.PUBLIC);
-            }
-            if (!onlyJdk(outOfScopeSeen)) {
-                return new MemberStatus.Unchecked(owner,
-                        "继承链上有兼容垫片（" + outOfScopeSeen.get(0) + "），那里有哪些成员我们答不上来");
-            }
+        if (!outOfScopeSeen.isEmpty() && !resolvableThroughObjectOnly(outOfScopeSeen, name, descriptor)) {
+            return new MemberStatus.Unchecked(owner,
+                    "继承链上有 JDK 或兼容垫片（" + outOfScopeSeen.get(0) + "），那里的成员我们答不上来");
         }
         if (!identity.hierarchy()) {
             return new MemberStatus.Unchecked(owner,
@@ -293,84 +286,28 @@ public final class SymbolTable {
         return new MemberStatus.Absent(owner);
     }
 
-    /** JDK 前缀：这一族我们能就地枚举，不是「不知道」。 */
-    private static boolean isJdk(String internalName) {
-        return internalName.startsWith("java/") || internalName.startsWith("javax/")
-                || internalName.startsWith("jdk/") || internalName.startsWith("sun/")
-                || internalName.startsWith("com/sun/");
-    }
-
-    private static boolean onlyJdk(List<String> internalNames) {
-        for (String internalName : internalNames) {
-            if (!isJdk(internalName)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     /**
-     * 这一族继承链上的 JDK 类里，有没有这个成员。**问的是运行这次判定的 JVM**：JDK 不在版本表里，但它在这儿。
+     * {@code java/lang/Object} 的成员——这一族我们**认得完**，不用去问 JVM，也不用 catch 任何异常。
      *
-     * <p>为什么需要这一步：枚举的 {@code ordinal()}、{@code Object#toString()} 这类成员由 JDK 提供，
-     * 一个覆盖完整的 net/minecraft 链上查不到它们。既不查又不记「链上出现过 JDK」，就会把它们报成
-     * 「模组引用了不存在的成员」——true 语料上 sodium 打自己那张 1.20.1 表报出的 6 条正是 {@code ordinal()I}。
-     *
-     * <p>只回答「在不在」；回答不了（类加载不到）就返回 null，让调用方按未核处理。
+     * <p>其余 JDK 类型（{@code java/lang/Enum} 的 {@code ordinal()}、{@code java/lang/Record} 的访问器…）
+     * 一律不枚举：链上出现过它们，就只能记「未核」。真语料上 sodium 打自己那张表报过 6 条「成员不存在」，
+     * 全是 {@code class_2350#ordinal()I} 这类继承自 Enum 的成员——把它们记成缺席就是拿我们的视野缺口指控模组。
      */
-    private static String jdkDeclares(List<String> candidates, String kind, String name, String descriptor) {
-        boolean field = "FIELD".equals(kind);
-        for (String candidate : candidates) {
-            if (!isJdk(candidate)) {
-                continue;
-            }
-            Optional<Class<?>> loaded = loadJdkClass(candidate);
-            Class<?> current = loaded.orElse(null);
-            while (current != null) {
-                if (field ? declaresField(current, name, descriptor) : declaresMethod(current, name, descriptor)) {
-                    return candidate;
-                }
-                current = current.getSuperclass();
-            }
-        }
-        return null;
-    }
+    private static final Set<String> OBJECT_MEMBERS = Set.of(
+            "equals(Ljava/lang/Object;)Z", "hashCode()I", "toString()Ljava/lang/String;",
+            "getClass()Ljava/lang/Class;", "clone()Ljava/lang/Object;", "notify()V", "notifyAll()V",
+            "wait()V", "wait(J)V", "wait(JI)V", "finalize()V");
 
-    /**
-     * 加载一个 JDK 类；加载不到就返回空。
-     *
-     * <p>「加载不到」在这里**是有意义的答案**，不是被吞掉的错误：它说明这个前缀不在 JVM 里
-     * （打包名写错、或根本是我们自己的垫片），调用方据此按「未核」处理。所以这条分支返回
-     * {@code Optional.empty()} 而不是空 catch——空 catch 是「假装没发生」，这里是「记下结论」。
-     */
-    private static Optional<Class<?>> loadJdkClass(String internalName) {
-        try {
-            return Optional.of(Class.forName(internalName.replace('/', '.'), false,
-                    ClassLoader.getSystemClassLoader()));
-        } catch (ClassNotFoundException notInThisJvm) {
-            return Optional.empty();
-        } catch (LinkageError brokenClass) {
-            return Optional.empty();
-        }
-    }
-
-    private static boolean declaresMethod(Class<?> type, String name, String descriptor) {
-        for (java.lang.reflect.Method method : type.getDeclaredMethods()) {
-            if (method.getName().equals(name)
-                    && org.objectweb.asm.Type.getMethodDescriptor(method).equals(descriptor)) {
-                return true;
+    /** 链上出现过的 out-of-scope 类是否只有 {@code java/lang/Object}，且成员不是 Object 自带的那几个。 */
+    private static boolean resolvableThroughObjectOnly(List<String> seen, String name, String descriptor) {
+        boolean onlyObject = true;
+        for (String internalName : seen) {
+            if (!"java/lang/Object".equals(internalName)) {
+                onlyObject = false;
+                break;
             }
         }
-        return false;
-    }
-
-    private static boolean declaresField(Class<?> type, String name, String descriptor) {
-        for (java.lang.reflect.Field field : type.getDeclaredFields()) {
-            if (field.getName().equals(name) && org.objectweb.asm.Type.getDescriptor(field.getType()).equals(descriptor)) {
-                return true;
-            }
-        }
-        return false;
+        return onlyObject && !OBJECT_MEMBERS.contains(name + descriptor);
     }
 
     private static MemberFacts find(List<MemberFacts> candidates, String kind, String name, String descriptor) {

@@ -82,10 +82,6 @@ public final class HostEvents {
                 List<Subscription> delivered, List<Subscription> unresolved, List<HostFailure> failures) {
             this(delivered, unresolved, failures, List.of());
         }
-
-        public boolean clean() {
-            return failures.isEmpty();
-        }
     }
 
     /**

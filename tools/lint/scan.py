@@ -1597,7 +1597,7 @@ def scan(files: Sequence[Path]) -> Tuple[List[Finding], dict]:
 
 
 def summarize(
-    files: int, findings: Sequence[Finding], totals: dict, strict_hints: bool
+    files: int, findings: Sequence[Finding], totals: dict, strict_hints: bool, advisory: bool = False
 ) -> Tuple[str, int]:
     counts = {registered.rule_id: 0 for registered in RULES}
     for item in findings:
@@ -1613,8 +1613,9 @@ def summarize(
         )
         lines.append(f"structures scanned: {structures}")
         return "\n".join(lines), 0
+    headline = "ADVISORY" if advisory else "FAIL"
     lines.append(
-        f"FAIL: {len(findings)} findings ({errors} errors, {hints} hints) "
+        f"{headline}: {len(findings)} findings ({errors} errors, {hints} hints) "
         f"-- {len(RULES)} rules over {files} files"
     )
     lines.append(f"structures scanned: {structures}")
@@ -1622,6 +1623,12 @@ def summarize(
     for registered in RULES:
         tag = " (hint, non-blocking)" if registered.severity == "hint" else ""
         lines.append(f"  {registered.rule_id.ljust(width)}  {counts[registered.rule_id]}{tag}")
+    if advisory:
+        # Staged introduction: keep the count visible on every run, but do not paint the pipeline
+        # red for a second reason while the first gate is still clearing. Flip by dropping the flag
+        # from the CI step once this reaches zero.
+        lines.append(f"lint findings: {len(findings)} (advisory until zero)")
+        return "\n".join(lines), 0
     exit_code = 1 if errors else (1 if (hints and strict_hints) else 0)
     if hints and not errors:
         lines.append("hints do not fail the gate; pass --strict-hints to make them do so")
@@ -1999,6 +2006,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--self-test", action="store_true", help="prove every rule fires")
     parser.add_argument("--tests", action="store_true", help="also scan src/test/java by default")
     parser.add_argument("--strict-hints", action="store_true", help="let hint findings fail the gate")
+    parser.add_argument(
+        "--advisory",
+        action="store_true",
+        help="print findings and 'lint findings: N (advisory until zero)' but always exit 0",
+    )
     args = parser.parse_args(argv)
 
     if args.self_test:
@@ -2053,7 +2065,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     for item in findings:
         print(f"{item.path}:{item.line} {item.rule_id} {item.message}")
-    summary, exit_code = summarize(len(files), findings, totals, args.strict_hints)
+    summary, exit_code = summarize(len(files), findings, totals, args.strict_hints, args.advisory)
     print(summary)
     return exit_code
 

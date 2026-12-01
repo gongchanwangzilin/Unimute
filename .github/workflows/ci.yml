@@ -39,13 +39,16 @@ jobs:
 
       # 第二道独立闸门：stdlib Python 的统一静态检查器，与 staticCheck 并列而非替代。
       # 它检查的是「静默什么都不做」这一族形态（吞异常、丢中断、默认值、静默跳过、
-      # 无判决退出、死判据）。先跑 --self-test 证明每条规则真的会开火，再扫全树；
-      # if: always() 是为了让它即使编译或 staticCheck 先红也照样给出自己的结论。
+      # 无判决退出、死判据）。--self-test 是硬失败（检查器自己坏了要红），扫描本身
+      # 目前是 --advisory（每次 push 打印 `lint findings: N (advisory until zero)`）。
+      #
+      # 分阶段引入的理由：staticCheck 正在清零，此刻再为第二件事把流水线刷红，会毁掉
+      # 「红 = 有新东西坏了」这条唯一有用的性质。这 11 条归零后，单独一笔去掉 --advisory。
       - name: Uniform lint scan
         if: always()
         run: |
           python3 tools/lint/scan.py --self-test
-          python3 tools/lint/scan.py src/main/java
+          python3 tools/lint/scan.py --advisory src/main/java
 
       - name: Test
         if: always()

@@ -111,7 +111,8 @@ public final class DisabledMods {
                     ? "none"
                     : String.join(",", skipped.stream().map(Entry::disposition).distinct().sorted().toList());
             return "disabled=" + movedCount() + " skipped=" + skipped.size() + " reasons:" + reasons
-                    + (directory.isPresent() ? " dir=" + directory.get().getFileName() : " dir=-");
+                    + (directory.isPresent() ? " dir=" + directory.get().getFileName() : " dir=-")
+                    + " " + forbiddenRootsAttestation();
         }
     }
 
@@ -273,22 +274,62 @@ public final class DisabledMods {
                 .format(now);
     }
 
+    /** 系统属性名：不许可写的根目录列表。沙盒测试靠它把护栏换成临时目录，判据才有真对照。 */
+    public static final String FORBIDDEN_ROOTS_PROPERTY = "unimute.forbiddenRoots";
+
     /**
      * 不许可写的根目录。
      *
-     * <p>默认值就是威胁模型里那一条（{@code D:/Minecraft/profiles}）；用系统属性
-     * {@code unimute.forbiddenRoots}（分号分隔）可以在沙盒测试里把它换成临时目录，
-     * 这样「越界被拒」这条判据也有真对照，而不是只靠读代码相信它。
+     * <p>列表按**平台**路径分隔符（{@link java.io.File#pathSeparator}）分隔，同时接受 {@code ;}——
+     * 文档与旧配置里都写过它。写死一个分隔符的后果是平台相关的：Linux 上 {@code ;} 分隔的配置会被当成
+     * 一条含分号的路径，于是**一个根都匹配不上，而配置看起来完全正常**。
+     *
+     * <p>每一项都经 {@link Path#of} 解析再 {@code toAbsolutePath().normalize()}，因为比较发生在
+     * {@code Path#startsWith} 上：字符串前缀比较会让 {@code D:/Minecraft/profiles} 与
+     * {@code d:\minecraft\profiles\…} 对不上。
+     *
+     * <p>没有配置时按平台给默认值：Windows 上是威胁模型点名的那一个；**其它平台没有默认值，返回空表**。
+     * 在 Linux 上保留一个 {@code D:/Minecraft/profiles} 字面量，会让这道护栏「看起来已配置、实际保护着一个
+     * 不存在的目录」——比没有护栏更糟，因为没人会去复查一个自称已配置的默认值。{@code mode=unconfigured}
+     * 由 {@link #forbiddenRootsAttestation()} 印在摘要行里。
      */
     public static List<Path> forbiddenRoots() {
-        String configured = System.getProperty("unimute.forbiddenRoots", "D:/Minecraft/profiles");
+        return Optional.ofNullable(System.getProperty(FORBIDDEN_ROOTS_PROPERTY))
+                .map(DisabledMods::splitRoots)
+                .orElseGet(DisabledMods::defaultForbiddenRoots);
+    }
+
+    /** 把配置串拆成根目录：按平台的路径分隔符，另外也接受 {@code ;}（文档与旧配置写过它）。 */
+    private static List<Path> splitRoots(String configured) {
         List<Path> roots = new ArrayList<>();
-        for (String part : configured.split(";")) {
+        String separators = java.util.regex.Pattern.quote(java.io.File.pathSeparator) + "|;";
+        for (String part : configured.split(separators)) {
             if (!part.isBlank()) {
                 roots.add(Path.of(part).toAbsolutePath().normalize());
             }
         }
         return List.copyOf(roots);
+    }
+
+    /** 默认护栏根：只在 Windows 上成立；别的平台没有「那个目录」，返回空表而不是编一个。 */
+    private static List<Path> defaultForbiddenRoots() {
+        if (java.io.File.separatorChar != '\\') {
+            return List.of();
+        }
+        return List.of(Path.of("D:", "Minecraft", "profiles").toAbsolutePath().normalize());
+    }
+
+    /**
+     * 护栏的自证：用的是哪种模式、几条、具体哪几个根。
+     *
+     * <p>{@code mode=unconfigured} 与 {@code mode=configured count=0} 是两个不同的值，不许折起来：
+     * 前者是「这个平台没有默认护栏」，后者是「有人配了但配成空的」，要做的下一件事不一样。
+     */
+    public static String forbiddenRootsAttestation() {
+        List<Path> roots = forbiddenRoots();
+        boolean configured = Optional.ofNullable(System.getProperty(FORBIDDEN_ROOTS_PROPERTY)).isPresent();
+        String mode = configured ? "configured" : roots.isEmpty() ? "unconfigured" : "default";
+        return "forbidden-roots mode=" + mode + " count=" + roots.size() + " roots=" + roots;
     }
 
     /** 文件的 sha256（小写十六进制），与 UMIR 里那一栏同一种写法。 */

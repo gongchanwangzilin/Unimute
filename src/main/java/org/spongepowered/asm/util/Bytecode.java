@@ -43,6 +43,10 @@ import org.objectweb.asm.tree.VarInsnNode;
  * {@code writeClass}/{@code textify}/{@code dumpClass} 等十余个成员，它们依赖 {@code CheckClassAdapter}、
  * {@code TraceClassVisitor}（asm-util，我们不带）与 {@code SyntheticBridgeException}。没声明意味着模组
  * 在链接期拿到 {@code NoSuchMethodError}，不是假值——这条差异写在 javadoc 里而不是靠读者猜。
+ * upstream: Mixin 0.8.5（1.20.1 世代）{@code org.spongepowered.asm.util.Bytecode}。
+ * 本类成员<b>不是我们的设计</b>：{@code null} 表示「这个注解不在」「这个值不是常量」这类上游语义，
+ * 模组字节码按它分支。所以这些返回 {@code null} 的写法<b>不得</b>改成 {@code Optional}——
+ * 那会让模组看见与上游不同的语义，而闸门对这类形态的豁免正是以这条为准。
  */
 public final class Bytecode {
 

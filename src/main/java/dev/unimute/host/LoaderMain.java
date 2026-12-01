@@ -76,6 +76,9 @@ public final class LoaderMain {
               <hostJar>  宿主 jar：注入目标类结构的来源
               --libraries <dir>|<jar> 库来源（目录含子目录，逐层取 .jar）。给了 --version-json 时，
                          它只当「备用查找根」，库清单以版本 json 为准
+              --injection-surface <dir> 注入面目录：给了就由注入规划写到这里，冲突仲裁读它判 GLOBAL_IMPACT；
+                         不给则按默认路径查找并打一行 reason（「没给」与「没有这一层」在日志里必须分开）
+              --restore-disabled 从启停清单把上次被移到 .disabled 的模组恢复回 mods，打印恢复条数后退出
               --version-json <path> 1.20.1 版本 json：库清单从它的 libraries 解析，完全不去读共享清单文件
                          libraries-1.20.1.txt（那份文件被多方并发重写过，读它等于拿过期索引当基准）
               <modJar>   零个或多个待加载的模组 jar（按文件名排序后依次转换）。只给宿主 jar 是合法调用：
@@ -178,6 +181,9 @@ public final class LoaderMain {
         boolean mojmapPending = false;
         boolean librariesPending = false;
         boolean versionPending = false;
+        boolean restoreDisabled = false;
+        Path injectionSurface = null;
+        boolean injectionSurfacePending = false;
         for (String argument : args) {
             if (mappingsPending) {
                 mappings = Path.of(argument);
@@ -199,7 +205,29 @@ public final class LoaderMain {
                 versionPending = false;
                 continue;
             }
-            if (dumpPending) {
+            if (injectionSurfacePending) {
+                injectionSurface = Path.of(argument);
+                injectionSurfacePending = false;
+                continue;
+            }
+            if (RESTORE_DISABLED_FLAG.equals(argument)) {
+                if (restoreDisabled) {
+                    return usage(err, "重复指定了 " + RESTORE_DISABLED_FLAG + "：它只需要出现一次");
+                }
+                restoreDisabled = true;
+                continue;
+            }
+            if (INJECTION_SURFACE_FLAG.equals(argument)) {
+                if (injectionSurface != null || injectionSurfacePending) {
+                    return usage(err, "重复指定了 " + INJECTION_SURFACE_FLAG + "：它只需要出现一次");
+                }
+                injectionSurfacePending = true;
+                continue;
+            }
+            if (injectionSurfacePending) {
+            return usage(err, INJECTION_SURFACE_FLAG + " 缺少目录路径");
+        }
+        if (dumpPending) {
                 dumpUnmapped = Path.of(argument);
                 dumpPending = false;
                 continue;
@@ -302,6 +330,16 @@ public final class LoaderMain {
         // 索引必须按「注入层真正收到的宿主类」建：给了 --mappings 时那是改写后的 intermediary 字节，
         // 没给时才是原版原名。两边命名空间错位会让选择器查不到类，而报出来的却是「这个类不存在」——
         // 那是一条会把结论说反的假缺口。
+        if (restoreDisabled) {
+            Path modsRoot = modJars.isEmpty()
+                    ? Path.of("mods").toAbsolutePath()
+                    : modJars.get(0).toAbsolutePath().getParent();
+            int restored = dev.unimute.host.arbitration.LaunchArbitration.restore(modsRoot);
+            out.println("restore-disabled restored=" + restored
+                    + (restored == 0 ? " reason=清单里没有待恢复的模组（或清单不存在）" : "")
+                    + " root=" + modsRoot);
+            return EXIT_PLANNED;
+        }
         JarInjectionTargetRegistry index;
         // 宿主投影表只建一次：注入索引与转换器用的是同一份（两处各建一份就会出现
         // 「索引说这个类叫 A、转换器说它叫 B」这种谁都想不到的错配）。
@@ -372,7 +410,7 @@ public final class LoaderMain {
             case LoaderPipeline.Verdict.Planned planned -> {
                 // 冲突仲裁的位置是钉死的：转换与依赖求值之后（verdict 已经算出来）、装载之前
                 // （RuntimeKernel 还没起）。拦下就到此为止，绝不「先跑起来再说」。
-                Integer arbitrationExit = arbitrate(planned, modJars, out);
+                Integer arbitrationExit = arbitrate(planned, modJars, injectionSurface, out);
                 if (arbitrationExit != null) {
                     yield arbitrationExit;
                 }
@@ -515,7 +553,8 @@ public final class LoaderMain {
      *
      * @return 需要中止时的退出码；放行时为空
      */
-    private static Integer arbitrate(LoaderPipeline.Verdict.Planned planned, List<Path> modJars, PrintStream out)
+    private static Integer arbitrate(
+            LoaderPipeline.Verdict.Planned planned, List<Path> modJars, Path injectionSurface, PrintStream out)
             throws IOException {
         Map<String, Path> byFileName = new TreeMap<>();
         for (Path jar : modJars) {
@@ -529,12 +568,18 @@ public final class LoaderMain {
                         modsRoot,
                         Path.of("rules/compat-families.json"),
                         Path.of("rules/overlap-scope.json"),
-                        Path.of("preflight/injection-surface"),
+                        injectionSurface == null ? Path.of("preflight/injection-surface") : injectionSurface,
                         Path.of("contracts/domain-ledgers.json"),
                         modsRoot.resolve("..").normalize().resolve("config/unimute")
                                 .resolve(dev.unimute.host.arbitration.LaunchArbitration.CHOICES_FILE));
         List<dev.unimute.host.arbitration.ArbitrationArtifact> artifacts =
                 dev.unimute.host.arbitration.ArbitrationArtifact.fromIr(planned.mods(), byFileName);
+        if (injectionSurface == null) {
+            // 「没给这个开关」必须自己说一句：默认路径没人生产时，GLOBAL_IMPACT 恒 unchecked 这条事实
+            // 才会在日志里有一个出处，而不是被读成「没有全局影响」。
+            out.println("arbitration note injection-surface: 未提供 " + INJECTION_SURFACE_FLAG
+                    + "，按默认路径 " + inputs.injectionSurface() + " 查找");
+        }
         java.time.Instant now = java.time.Instant.now();
         dev.unimute.host.arbitration.LaunchArbitration.Prepared prepared =
                 dev.unimute.host.arbitration.LaunchArbitration.prepare(inputs, artifacts, List.of(), now);
@@ -561,6 +606,14 @@ public final class LoaderMain {
                 dev.unimute.host.arbitration.CompatFamilies.load(inputs.rules());
         rules.problems().forEach(problem -> out.println("arbitration note rules: " + problem));
         String rulesFingerprint = rules.fingerprint();
+        // 先落盘再问人：无发现时也写（内容是 clean 行），这样「没写」与「没发现」在文件层面就分得开。
+        Path gameDir = modsRoot.resolve("..").normalize();
+        Path arbitrationFile = gameDir.resolve("unimute-arbitration.txt");
+        String arbitrationBody = String.join(System.lineSeparator(),
+                dev.unimute.host.arbitration.ArbitrationSummary.playerLines(
+                        prepared.result(), dev.unimute.host.arbitration.ArbitrationSummary.Text.EN));
+        Files.writeString(arbitrationFile, arbitrationBody);
+        out.println("arbitration file=" + arbitrationFile + " findings=" + prepared.result().findings().size());
         for (dev.unimute.host.arbitration.ArbitrationFinding finding : prepared.toAsk()) {
             java.util.Optional<LaunchChoice> ui = LaunchChoice.installed();
             if (ui.isEmpty()) {
@@ -779,6 +832,12 @@ public final class LoaderMain {
      * {@code NoSuchMethodError}——那不是我们的映射错了，是依赖版本选错了。
      */
     static final String VERSION_FLAG = "--version-json";
+
+    /** 注入面目录：L4 在给了路径时把注入面写进去，冲突仲裁读它判 GLOBAL_IMPACT。不复用硬编码路径。 */
+    static final String INJECTION_SURFACE_FLAG = "--injection-surface";
+
+    /** 从启停清单恢复被移到 .disabled 的模组，恢复完就退出（界面文案承诺过「可从清单恢复」）。 */
+    static final String RESTORE_DISABLED_FLAG = "--restore-disabled";
 
     /** 加载器自身的库一律不进运行期父层：它们是输入格式的参考数据，不是运行时主导。 */
     private static final List<String> REFUSED_LIBRARY_PREFIXES =

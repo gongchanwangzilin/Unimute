@@ -4,6 +4,7 @@ import dev.unimute.depend.DependencyGraph;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.AttributionTable;
 import dev.unimute.failure.LoadRefusal;
+import dev.unimute.host.ModIdScopes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -11,7 +12,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -130,22 +130,60 @@ public final class Arbitrator {
 
     // ---------------------------------------------------------------- 同一 modId 两份文件
 
+    /**
+     * 同名判定**不在这里定义**：判据只有 {@link ModIdScopes} 一份，这里只把结论翻译成仲裁结论。
+     *
+     * <p>此前这里按 id 归组、任何 ≥2 就出 {@code MOD_ID_DUPLICATE}，于是两个父制品各自打进来的
+     * 同一个库（{@code mixinextras}、{@code fabric-api-base}…）会把整批算成冲突。同一事实的第二份判据
+     * 不只是重复，它还会与装载期那份漂移——一边放、一边拦，玩家看到的是「同一批文件有时能开有时不能」。
+     * 所以装载期拒什么，这里就只报什么。
+     */
     private static List<ArbitrationFinding> duplicateModIds(Case input, List<String> observations) {
-        Map<String, List<ArbitrationArtifact>> byModId = new TreeMap<>();
+        List<ModIdScopes.Claim> claims = new ArrayList<>();
         for (ArbitrationArtifact artifact : input.artifacts()) {
-            for (String modId : artifact.modIds()) {
-                byModId.computeIfAbsent(modId.toLowerCase(Locale.ROOT), key -> new ArrayList<>()).add(artifact);
+            if (artifact.nested() != artifact.fileName().contains(ModIdScopes.NESTED_SEPARATOR)) {
+                throw new IllegalStateException("制品 " + artifact.fileName() + " 的 nested 标记与来源写法不一致"
+                        + "（nested=" + artifact.nested() + "）：作用域靠这两个值算，必须同时是对的");
+            }
+            for (ArbitrationArtifact.Member member : artifact.members()) {
+                claims.add(new ModIdScopes.Claim(artifact.fileName(), member.modId(), member.version()));
             }
         }
         List<ArbitrationFinding> findings = new ArrayList<>();
-        for (Map.Entry<String, List<ArbitrationArtifact>> entry : byModId.entrySet()) {
-            if (entry.getValue().size() < 2) {
-                continue;
+        for (ModIdScopes.Collision collision : ModIdScopes.classify(claims)) {
+            if (collision instanceof ModIdScopes.Collision.Duplicate duplicate) {
+                List<ArbitrationArtifact> holders = holdersOf(duplicate, input.artifacts());
+                findings.add(duplicateFinding(duplicate.modId(), holders, input));
+                observations.add("mod-id-duplicate id=" + duplicate.modId() + " artifacts=" + holders.size());
+            } else if (collision instanceof ModIdScopes.Collision.Isolateless isolateless) {
+                List<String> sources = new ArrayList<>();
+                for (ModIdScopes.Claim claim : isolateless.claims()) {
+                    sources.add(claim.describe());
+                }
+                observations.add("mod-id-scope-isolateless id=" + isolateless.modId()
+                        + " parents=" + String.join(",", isolateless.parents())
+                        + " sources=" + String.join(",", sources)
+                        + "：两个父制品各带一份同名库，运行期未隔离；不是制品的问题，不产生冲突结论");
+            } else {
+                throw new IllegalStateException("未登记的作用域碰撞结论 " + collision.getClass().getName()
+                        + "（id=" + collision.modId() + "）");
             }
-            findings.add(duplicateFinding(entry.getKey(), entry.getValue(), input));
-            observations.add("mod-id-duplicate id=" + entry.getKey() + " artifacts=" + entry.getValue().size());
         }
         return findings;
+    }
+
+    /** 结论里的来源制品，按声明顺序——仲裁结论要能指着文件名让人把哪一个移出去。 */
+    private static List<ArbitrationArtifact> holdersOf(
+            ModIdScopes.Collision.Duplicate duplicate, List<ArbitrationArtifact> artifacts) {
+        List<ArbitrationArtifact> holders = new ArrayList<>();
+        for (ModIdScopes.Claim claim : duplicate.claims()) {
+            for (ArbitrationArtifact artifact : artifacts) {
+                if (artifact.fileName().equals(claim.artifact()) && !holders.contains(artifact)) {
+                    holders.add(artifact);
+                }
+            }
+        }
+        return List.copyOf(holders);
     }
 
     private static ArbitrationFinding duplicateFinding(

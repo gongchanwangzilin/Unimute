@@ -63,7 +63,16 @@ public final class ForgeRegistries {
 
     private ForgeRegistries() {}
 
+    /**
+     * 建一张表，**并把它登记进 {@code RegistryManager.ACTIVE}**。
+     *
+     * <p>这一步就是「宿主注册路径建表之后放进去」：模组走到
+     * {@code RegistryManager.ACTIVE.getRegistry(...)} 时必须拿到<b>这一张</b>实例，而不是查不到就抛。
+     * 登记的是同一个对象（{@code ForgeRegistryHandle.of} 保证同名同实例），所以身份比较与当 Map 键都成立。
+     */
     private static IForgeRegistry<Object> handle(String registryName) {
-        return ForgeRegistryHandle.of(registryName);
+        ForgeRegistryHandle registry = ForgeRegistryHandle.of(registryName);
+        RegistryManager.ACTIVE.putRegistry(registryName, registry);
+        return registry;
     }
 }

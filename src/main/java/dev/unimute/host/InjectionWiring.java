@@ -107,6 +107,7 @@ public final class InjectionWiring {
             "dev.unimute.host.builtin.WindowTitleHook",
             "dev.unimute.host.builtin.LoadingOverlayHook",
             "dev.unimute.host.builtin.LoadingPhaseHook",
+            "dev.unimute.host.builtin.InGameHudHook",
             "dev.unimute.host.builtin.BootstrapHook");
 
     /** 入口点触发点的注入源：它的落地状态决定走 ② 钩子还是 ① 兜底。 */
@@ -126,6 +127,7 @@ public final class InjectionWiring {
             new HandlerCall("dev.unimute.host.builtin.SplashStatus", "overlayReplaced", Object.class),
             new HandlerCall("dev.unimute.host.builtin.WindowBrand", "enforce"),
             new HandlerCall("dev.unimute.host.builtin.ModsButton", "install"),
+            new HandlerCall("dev.unimute.host.builtin.HudDispatch", "render", Object.class, float.class),
             new HandlerCall("dev.unimute.host.PendingEntrypoints", "triggerFromBootstrap"));
 
     /** 一条“处理器 → 被调成员”。{@code parameters} 只用于精确解析，不参与判定。 */
@@ -188,6 +190,9 @@ public final class InjectionWiring {
         List<HostRunner.Gap> gaps = new ArrayList<>();
         // 制品自有类按「一件制品一个包」交出去，并表规则在 {@link #applyForBatch} 里，不在这里再写一遍。
         List<ArtifactClasses> artifacts = new ArrayList<>();
+        // 注解字符串的对照：每个混合类所在配置声明的 refmap。读的是制品**自己**的那份文件，
+        // 不是我们另算的一张表——refmap 是制品构建期写下的，它说的才是「这个名字指哪一格」。
+        Map<String, dev.unimute.convert.RefMap> refMaps = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
             java.util.Optional<ArtifactSources.Source> artifact =
                     ArtifactSources.resolve(jarsByFileName, mod.artifact().fileName());
@@ -205,6 +210,11 @@ public final class InjectionWiring {
                 artifacts.add(own);
             }
             for (UmIr.MixinConfig config : mod.mixins()) {
+                readRefMap(artifact.get(), config).ifPresent(refMap -> {
+                    for (UmIr.MixinClass mixin : config.mixins()) {
+                        refMaps.putIfAbsent(mixin.className().replace('.', '/'), refMap);
+                    }
+                });
                 for (UmIr.MixinClass mixin : config.mixins()) {
                     byte[] bytes = artifact.get().bytesOf(mixin.classEntry()).orElse(null);
                     if (bytes == null) {
@@ -219,11 +229,51 @@ public final class InjectionWiring {
             }
         }
         // 同一段装配：并表、翻译、引擎调用、台账行全在 applyForBatch 里，这里只把制品读取阶段的缺口并回去。
-        Applied batch = applyForBatch(mixins, hostClasses, artifacts);
+        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps);
         List<HostRunner.Gap> allGaps = new ArrayList<>(batch.gaps());
         allGaps.addAll(gaps);
         return new Applied(batch.transformedClasses(), batch.ledgerLines(), batch.ledger(), batch.applied(),
                 batch.located(), batch.refused(), allGaps, batch.bootstrapHook());
+    }
+
+    /**
+     * 制品为一份 mixin 配置声明的 refmap：先按配置名推约定文件名（{@code create.mixins.json} 旁边就是
+     * {@code create.refmap.json}，配置里一个字都不提），再读那份 JSON。
+     *
+     * <p>读不出来时只留一行、不换码：refmap 的形态问题由转换层按它自己的条款判（那里有制品的上下文），
+     * 这里多立一枚码等于同一件事两个出口。
+     */
+    private static java.util.Optional<dev.unimute.convert.RefMap> readRefMap(
+            ArtifactSources.Source artifact, UmIr.MixinConfig config) {
+        // 「这条约定文件名不在制品里」是正常缺席，用 Optional 链表达；读到了才解析，解析失败走 refuse*。
+        return dev.unimute.convert.RefMap.conventionalCandidates(config.configEntry()).stream()
+                .map(artifact::bytesOf)
+                .flatMap(java.util.Optional::stream)
+                .findFirst()
+                .flatMap(bytes -> parseRefMap(bytes, config));
+    }
+
+    /** 解析一份 refmap：读不出来时走 {@link #refuseRefMap} 留痕，不静默当成「没有对照」。 */
+    private static java.util.Optional<dev.unimute.convert.RefMap> parseRefMap(
+            byte[] bytes, UmIr.MixinConfig config) {
+        try {
+            return java.util.Optional.of(dev.unimute.convert.RefMap.parse(bytes));
+        } catch (IOException unreadable) {
+            return refuseRefMap(config, unreadable);
+        }
+    }
+
+    /**
+     * refmap 读不出来时的唯一出口：留一行带配置名与原因的记录，并让这一份不参与翻译。
+     *
+     * <p>为什么这条不能静默：refmap 是成员名的唯一对照。它读不出来时那份制品的成员级翻译会整片落空，
+     * 而落空在报表上与「模组没写这条对照」长得一模一样。先让「我们没读到」被看见一次，再谈是谁的问题。
+     */
+    private static java.util.Optional<dev.unimute.convert.RefMap> refuseRefMap(
+            UmIr.MixinConfig config, IOException unreadable) {
+        System.out.println("refmap-unreadable config=" + config.configEntry()
+                + " reason=" + unreadable.getMessage() + "（这一份的成员级对照本次不参与翻译）");
+        return java.util.Optional.empty();
     }
 
     /**
@@ -254,9 +304,24 @@ public final class InjectionWiring {
      */
     public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             List<ArtifactClasses> artifacts) throws IOException {
+        return applyForBatch(mixins, hostClasses, artifacts, Map.of());
+    }
+
+    /**
+     * 同一段装配，多带一张「混合类 → 制品 refmap」的表。
+     *
+     * <p>为什么必须在装配这一层：注解里的字符串（{@code @Inject(method="getTooltipLines")}）由 refmap 在加载期
+     * 翻译，而注入引擎读的是制品<b>原始</b>字节——不把 refmap 交给翻译层，成员名就永远差一跳，
+     * 真实存在的目标会被记成不存在（语料实测 245 条里 199 条属于这一类）。
+     *
+     * @param refMaps 混合类（内部名或点分名）→ 该混合类所在配置声明的 refmap；没有就传空表
+     */
+    public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
+            List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps) throws IOException {
         Objects.requireNonNull(mixins, "mixins");
         Objects.requireNonNull(hostClasses, "hostClasses");
         Objects.requireNonNull(artifacts, "artifacts");
+        Objects.requireNonNull(refMaps, "refMaps");
         Map<String, byte[]> modClasses = new TreeMap<>();
         List<String> classTableNotes = new ArrayList<>();
         for (ArtifactClasses artifact : artifacts) {
@@ -274,7 +339,7 @@ public final class InjectionWiring {
             all.add(new InjectionEngine.MixinSource(builtin, builtinHookBytes(builtin)));
         }
         all.addAll(mixins);
-        return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>());
+        return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>(), refMaps);
     }
 
     /**
@@ -283,19 +348,22 @@ public final class InjectionWiring {
      */
     private static Applied run(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             Map<String, byte[]> modClasses, List<String> classTableNotes, int artifactsRead,
-            List<HostRunner.Gap> gaps) {
+            List<HostRunner.Gap> gaps, Map<String, dev.unimute.convert.RefMap> refMaps) {
         // 注入目标名一律过同一套翻译：我们自己的内置钩子写的是 intermediary 名，而 Forge 族的宿主索引是
         // mojmap 名（UNIM-70：5 个钩子在 mojmap 路径上 TARGET_CLASS_ABSENT 25 条）。翻译只在「宿主类表里
         // 有没有这个名字」上判，不改变任何包对模组的可见性。
         // 宿主表 + 制品表一起进 Targets：引擎按 owner=HOST|MOD 记账，缺哪一半都是我们的视野缺口。
         InjectionEngine.Outcome outcome = InjectionEngine.apply(mixins,
                 new InjectionEngine.Targets(hostClasses, modClasses, null)
-                        .withTranslation(HostNamespaceTranslation.forHost(hostClasses)));
+                        .withTranslation(HostNamespaceTranslation.forHost(hostClasses, refMaps)));
         List<String> lines = new ArrayList<>();
         // 自证行：两张表各多少类、读了几件制品。0 也照打——「表没装配上」与「装配了但没类」必须区分得开。
         lines.add("injection-class-table host=" + hostClasses.size() + " mod=" + modClasses.size()
                 + " artifacts=" + artifactsRead + " duplicates=" + classTableNotes.size());
         lines.addAll(classTableNotes);
+        // 成员翻译的自证行：请求多少次、翻出多少条。没有这一行时，「接线没生效」与「接了但一条也没命中」
+        // 在日志里长得一样——两者要做的下一件事完全不同。
+        lines.add(HostNamespaceTranslation.memberProjectionLine());
         for (InjectionEngine.LedgerEntry entry : outcome.ledger()) {
             String described = entry.describe();
             // 归属由引擎按目标类算（owner=HOST|MOD），来源只有我们知道：宿主的自建注入标 BUILTIN。

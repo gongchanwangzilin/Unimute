@@ -1511,6 +1511,16 @@ public final class FabricConverter {
                                     + "（映射表按 -Dunimute.srgMapping / UNIMUTE_SRG_MAPPING / libs/ / Forge 缓存取，"
                                     + "拿不到时这几条就是全部条目）");
                 }
+                java.util.List<String> unreadable = activeRefMap.unreadableValues();
+                if (!unreadable.isEmpty()) {
+                    unsupportedMetadataKey(
+                            "mixinConfig.refmap-unreadable (" + configEntry + ")",
+                            configEntry + "#/refmap",
+                            "refmap \"" + entry + "\" 有 " + unreadable.size()
+                                    + " 条条目的值形态我们读不懂：" + unreadable
+                                    + "（这些键下的选择器会停在源码名上，是能力缺口不是制品缺陷；"
+                                    + "读不懂的条目一条都不许静默丢，否则它们的症状会在下游长成「成员不存在」）");
+                }
             } catch (java.io.IOException | RuntimeException unreadable) {
                 refuseModDefect(
                         "Mixin 配置 " + configEntry + " 的 refmap \"" + entry + "\" 无法解析（"
@@ -1644,6 +1654,7 @@ public final class FabricConverter {
             targets.sort(Comparator.comparing(UmIr.InjectionTarget::targetClass)
                     .thenComparing(UmIr.InjectionTarget::member)
                     .thenComparing(target -> target.strategy().name()));
+            String mixinInternal = classEntry.substring(0, classEntry.length() - ".class".length());
             return Optional.of(new UmIr.MixinClass(
                     className,
                     classEntry,
@@ -1653,10 +1664,10 @@ public final class FabricConverter {
                     declared.optional(),
                     // @Shadow 声明的成员名同样写在源码命名空间里：不贴映射，合入阶段会拿原名去宿主索引里找，
                     // 找不到就报 MERGE_SHADOW_MEMBER_ABSENT——看起来像「成员不存在」，其实是我们没换名。
-                    activeRefMap.renameMembersExact(
-                            classEntry.substring(0, classEntry.length() - ".class".length()),
-                            enrichment.shadowMembers()),
-                    enrichment.finalMembers(),
+                    activeRefMap.renameMembersExact(mixinInternal, enrichment.shadowMembers()),
+                    // @Final 与 @Shadow 写在同一个成员名上：影子清单换过名、优先级查询那一栏不换，
+                    // effectivePriority(config, member) 就永远拿不到这条事实（它按成员键逐字比）。
+                    activeRefMap.renameMembersExact(mixinInternal, enrichment.finalMembers()),
                     declared.priority()));
         }
 

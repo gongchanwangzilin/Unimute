@@ -1,6 +1,7 @@
 package dev.unimute.convert;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.testsupport.ModJarBuilder;
@@ -24,31 +25,35 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class NestedModIdCollisionTest {
 
+    /**
+     * 两处来源同 id：按主导者 2026-12-01 的口径改为<b>整件拒绝</b>（此前只留观测行），
+     * 观测与判决分两条出口——拒绝时理由里必须同时点名 id 与两处来源。
+     */
     @Test
-    void nestedPayloadDeclaringTheOuterIdLeavesALineNamingBothSources(@TempDir Path directory) throws IOException {
-        NestedModules.Result.Collected collected = collect(directory, "probe", "probe");
+    void nestedPayloadDeclaringTheOuterIdRefusesTheArtifact(@TempDir Path directory) throws IOException {
+        NestedModules.Result result = collect(directory, "probe", "probe");
 
-        String line = collected.notes().stream()
-                .filter(note -> note.startsWith("NESTED_MOD_ID_COLLIDES"))
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("两处同 id 必须留一行，否则丢一份是静默的：" + collected.notes()));
-        assertTrue(line.contains("id=probe"), "要写清撞的是哪个 id：" + line);
+        NestedModules.Result.Refused refused = assertInstanceOf(
+                NestedModules.Result.Refused.class, result, () -> "两处来源同 id 必须整件拒：" + result);
+        assertTrue(refused.refusal().code().equals("MOD_ID_DECLARED_TWICE"), () -> refused.refusal().code());
+        assertTrue(refused.refusal().detail().contains("id \"probe\""), () -> refused.refusal().detail());
         assertTrue(
-                line.contains("sources=") && line.contains("!/META-INF/jars/inner.jar"),
-                "两处来源都要点到（外层制品 + 内层路径），只说「有冲突」查不出是哪两份：" + line);
-        assertTrue(line.contains("冲突"), "要说出它是冲突而不是我们的能力缺口：" + line);
+                refused.refusal().detail().contains("META-INF/jars/inner.jar"),
+                () -> "两处来源都要点到（外层制品 + 内层路径），只说「有冲突」查不出是哪两份："
+                        + refused.refusal().detail());
     }
 
     @Test
     void distinctIdsProduceNoCollisionLine(@TempDir Path directory) throws IOException {
-        NestedModules.Result.Collected collected = collect(directory, "probe", "inner-mod");
+        NestedModules.Result.Collected collected = assertInstanceOf(
+                NestedModules.Result.Collected.class, collect(directory, "probe", "inner-mod"));
 
         assertFalse(
                 collected.notes().stream().anyMatch(note -> note.startsWith("NESTED_MOD_ID_COLLIDES")),
                 () -> "没有同 id 就不许多一行，否则真冲突会被噪声淹掉：" + collected.notes());
     }
 
-    private static NestedModules.Result.Collected collect(Path directory, String outerId, String innerId)
+    private static NestedModules.Result collect(Path directory, String outerId, String innerId)
             throws IOException {
         Path inner = ModJarBuilder.write(
                 Files.createDirectories(directory.resolve("inner")),
@@ -63,9 +68,7 @@ class NestedModIdCollisionTest {
                         "fabric.mod.json", descriptor(outerId, "com.example.Outer"),
                         "com/example/Outer.class", plain("com/example/Outer"),
                         "META-INF/jars/inner.jar", Files.readAllBytes(inner))));
-        NestedModules.Result result = NestedModules.collect(outer);
-        assertTrue(result instanceof NestedModules.Result.Collected, result::toString);
-        return (NestedModules.Result.Collected) result;
+        return NestedModules.collect(outer);
     }
 
     private static byte[] descriptor(String id, String entrypointClass) {

@@ -6,8 +6,10 @@ import dev.unimute.convert.classification.InstanceLocator;
 import dev.unimute.convert.forge.ForgeConverter;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.CapabilityGapCodes;
+import dev.unimute.failure.EventCodes;
 import dev.unimute.failure.FailureClassifier;
 import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.Refusals;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.MappingProfile;
 import java.io.IOException;
@@ -297,7 +299,12 @@ public final class NestedModules {
             }
             entries.addAll(((Step.One) nested).entries());
         }
-        notes.addAll(collisionNotes(entries));
+        Map<String, List<Entry>> grouped = byModId(entries);
+        notes.addAll(collisionNotes(grouped));
+        Optional<LoadRefusal> declaredTwice = collisionRefusal(grouped, jar);
+        if (declaredTwice.isPresent()) {
+            return new Result.Refused(declaredTwice.get());
+        }
         if (entries.isEmpty()) {
             // 「零条目 + 零说明」是静默少算：调用方拿到空清单时无法区分「这件不是模组」和
             // 「我们把它丢了」。外层与内嵌都没有描述符时必须有这一行，且在条数上自证扫过哪几层。
@@ -322,16 +329,14 @@ public final class NestedModules {
      * 于是第二条会被丢掉——而丢掉这件事此前一行都不留。玩家看到的是一份被装上了、另一份不见了，
      * 报表上看不出我们做过选择。上游遇到同一作用域的同名 id 也是硬失败，不是先到者胜。
      *
-     * <p>判决归仲裁（跨制品同 id 由 {@code Arbitrator} 判冲突），这里只负责让事实可见：
-     * 哪一层、哪两处、各自什么来源。码待 L1 登记（当前是观测前缀，不进拒绝码表、不进缺口台账的 GAP 桶）。
+     * <p>观测与判决分两条出口：本方法只写 {@link EventCodes#NESTED_MOD_ID_COLLIDES} 观测行（哪一层、
+     * 哪两处、各自什么来源）；<b>判决</b>由 {@link #collisionRefusal} 产出——来源不同才是
+     * {@code MOD_ID_DECLARED_TWICE}（归模组缺陷），同一来源读两遍只留观测。跨制品的同 id 仍归
+     * {@code Arbitrator} 判 {@code MOD_ID_DUPLICATE}，两件事不并成一个码。
      */
-    private static List<String> collisionNotes(List<Entry> entries) {
-        Map<String, List<Entry>> byId = new LinkedHashMap<>();
-        for (Entry entry : entries) {
-            byId.computeIfAbsent(entry.modId(), unused -> new ArrayList<>()).add(entry);
-        }
+    private static List<String> collisionNotes(Map<String, List<Entry>> byModId) {
         List<String> lines = new ArrayList<>();
-        for (Map.Entry<String, List<Entry>> group : byId.entrySet()) {
+        for (Map.Entry<String, List<Entry>> group : byModId.entrySet()) {
             List<Entry> same = group.getValue();
             if (same.size() < 2) {
                 continue;
@@ -340,12 +345,63 @@ public final class NestedModules {
             for (Entry entry : same) {
                 origins.add(origin(entry.outerArtifact(), entry.innerPath()));
             }
-            lines.add("NESTED_MOD_ID_COLLIDES artifact=" + same.get(0).outerArtifact() + " id=" + group.getKey()
+            lines.add(EventCodes.NESTED_MOD_ID_COLLIDES + " artifact=" + same.get(0).outerArtifact()
+                    + " id=" + group.getKey()
                     + " sources=" + String.join(",", origins)
                     + " reason=同一个制品里两处声明了同一个 mod id，运行期只能装一份；"
                     + "这是冲突不是能力缺口，判决按冲突规则显式拒绝而不是先到者胜");
         }
         return lines;
+    }
+
+    /**
+     * 同一制品里同一个 id 来自<b>两处不同来源</b>：整件拒绝（{@code MOD_ID_DECLARED_TWICE}）。
+     *
+     * <p>判据只有一条，而且必须与观测行分开数：<b>来源</b>（外层/内层路径）不同才是「声明了两遍」。
+     * 同一来源读两遍（同一个描述符里写了两段、或同一份内嵌 jar 被枚举两次）不构成这个判决——
+     * 那种形态的产物是同一份声明，拒掉它等于把读法的重复放大成制品缺陷，只留观测行。
+     *
+     * <p>归因是 {@code MOD_DEFECT} 而不是冲突：冲突的举证要求「两个互不相同的成员各自单独存在时都通过」，
+     * 而 {@code List.of(a.jar, a.jar)} 去重后只剩一个成员，见证永远凑不齐，{@code FailureClassifier}
+     * 会把这条降级成「加载器未证」——把模组写重记成我们的错。模组作者看到的是「你把这个 id 写了两遍」。
+     */
+    private static Optional<LoadRefusal> collisionRefusal(Map<String, List<Entry>> byModId, SourceJar jar) {
+        for (Map.Entry<String, List<Entry>> group : byModId.entrySet()) {
+            List<Entry> same = group.getValue();
+            if (same.size() < 2) {
+                continue;
+            }
+            List<String> origins = new ArrayList<>();
+            for (Entry entry : same) {
+                String origin = origin(entry.outerArtifact(), entry.innerPath());
+                if (!origins.contains(origin)) {
+                    origins.add(origin);
+                }
+            }
+            if (origins.size() < 2) {
+                continue;
+            }
+            String detail = "制品 " + jar.fileName() + " 把模组 id \"" + group.getKey() + "\" 声明了 "
+                    + same.size() + " 次：" + String.join(" 与 ", origins)
+                    + "。同一个制品里同一个 id 只能装一份，这是制品自己写重了——不是两个模组撞车，"
+                    + "也不是我们没有承载；按既定口径显式拒绝，不做先到者胜，也不静默丢掉其中一份";
+            return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
+                    Refusals.MOD_ID_DECLARED_TWICE,
+                    jar.fileName(),
+                    "CLS-004",
+                    detail,
+                    new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, origins))));
+        }
+        return Optional.empty();
+    }
+
+    /** 按 mod id 归组，插入序即条目序（外层在前、内嵌按路径字典序），判决因此与排序无关。 */
+    private static Map<String, List<Entry>> byModId(List<Entry> entries) {
+        Map<String, List<Entry>> byId = new LinkedHashMap<>();
+        for (Entry entry : entries) {
+            byId.computeIfAbsent(entry.modId(), unused -> new ArrayList<>()).add(entry);
+        }
+        return byId;
     }
 
     /**

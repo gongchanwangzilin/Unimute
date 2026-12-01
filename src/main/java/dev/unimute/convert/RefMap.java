@@ -149,6 +149,14 @@ public final class RefMap {
                             .put(dotted(item.getKey()), renamed.get());
                     continue;
                 }
+                Optional<String> constructor = constructorAlias(item.getKey(), value.asText());
+                if (constructor.isPresent()) {
+                    // 构造器别名：键与值都是描述符本身（`"(Ljava/util/Map;)L…;"`），意思是「这个构造器存在」。
+                    // 它是 identity，不是「读不懂」——记成缺口会让 modernfix / Steam_Rails 这类正常制品
+                    // 无端背一条永远清不掉的债，也会让 `<init>(…)` 选择器查不到自己。
+                    entries.put(constructor.get(), new Entry(null, constructor.get()));
+                    continue;
+                }
                 Entry entry = split(value.asText());
                 if (entry != null) {
                     // 命名空间按**原文**统计：{@link #mapsToSrgOnly()} 说的是「这张表本身写的是 SRG」，
@@ -258,6 +266,22 @@ public final class RefMap {
     }
 
     /**
+     * 构造器别名条目：键是只有描述符的形态 {@code (Ljava/util/Map;)L…;}，值是同一个串。
+     *
+     * <p>MixinGradle 给「按描述符选构造器」写成这样（键里没有 {@code <init>}）。它携带的事实是
+     * 「这个构造器存在、不改名」，因此按 {@code <init>+描述符} 收进成员表：选择器 {@code <init>(…)…}
+     * 查得到自己，而不是被当成一句读不懂的原文。
+     *
+     * <p>键是描述符、值却不是同一个串时返回空——那种形态我们在真语料里没见过，不猜。
+     */
+    private static Optional<String> constructorAlias(String key, String value) {
+        if (!key.startsWith("(") || !key.equals(value) || !looksLikeMethodDescriptor(key)) {
+            return Optional.empty();
+        }
+        return Optional.of("<init>" + key);
+    }
+
+    /**
      * 按 refmap 的类映射改一个目标类名。
      *
      * <p>没有命中就<b>原样返回</b>：没命中映射是「这张表没管这个类」，不是「这个类不存在」，
@@ -278,17 +302,41 @@ public final class RefMap {
     }
 
     /**
-     * 按 refmap 精确改名一个成员键（{@code name+descriptor}）。
+     * 改名一个成员键：先逐字命中，再按「裸名键 + 描述符相容」唯一命中。
      *
-     * <p>只认<b>键的逐字命中</b>：同名不同描述符是两个成员，按名字兜底会把引用悄悄指向另一格。
-     * 没命中就返回空，调用方保留原文——查不到就是查不到，不许猜。
+     * <p>为什么需要第二步：refmap 的字段键常常只写名字（{@code "x": "f_40220_:I"}、{@code "wrapped": …}），
+     * 而调用方给的是 {@code name+descriptor}（{@code "x:I"}）。逐字匹配在这种情况下永远不中——balm 的
+     * {@code setX/setY}、modernfix 的 {@code waterHeight} 等 127 条 @Shadow 因此停在源码名上，
+     * 合入阶段再看宿主就是「成员不存在」（{@code MERGE_SHADOW_MEMBER_ABSENT}），把我们的换名缺口算到模组头上。
+     *
+     * <p>兜底的边界与 {@link #resolve} 一致，且更严：只认「键就是裸名字」的条目（键自己带描述符时描述符不同
+     * 就是另一个成员，逐字匹配已经做过），并且当值与请求都带描述符时两者必须相等；同名多条一律不猜。
      *
      * @param mixinClassInternalName 混合类的内部名（refmap 的键就是它）
-     * @param member                 {@code name+descriptor}，与 refmap 的键同形
+     * @param member                 {@code name+descriptor}（字段 {@code name:descriptor}），与 refmap 的键同形
      */
     public java.util.Optional<String> renameMemberExact(String mixinClassInternalName, String member) {
-        Entry entry = byMixinClass.getOrDefault(mixinClassInternalName, Map.of()).get(member);
-        return entry == null ? java.util.Optional.empty() : java.util.Optional.of(entry.member());
+        Map<String, Entry> entries = byMixinClass.getOrDefault(mixinClassInternalName, Map.of());
+        Entry entry = entries.get(member);
+        if (entry != null) {
+            return java.util.Optional.of(entry.member());
+        }
+        String name = methodName(member);
+        String descriptor = descriptorOf(member);
+        Entry unique = null;
+        for (Map.Entry<String, Entry> item : entries.entrySet()) {
+            if (!item.getKey().equals(name)) {
+                continue;
+            }
+            if (!descriptorCompatible(descriptor, descriptorOf(item.getValue().member()))) {
+                return java.util.Optional.empty();
+            }
+            if (unique != null) {
+                return java.util.Optional.empty();
+            }
+            unique = item.getValue();
+        }
+        return unique == null ? java.util.Optional.empty() : java.util.Optional.of(unique.member());
     }
 
     /**
@@ -341,6 +389,12 @@ public final class RefMap {
      */
     private Entry projectSrg(Entry entry) {
         if (MemberNamespace.classify(entry.member(), List.of()) != MemberNamespace.SRG) {
+            return entry;
+        }
+        if (entry.targetClass() == null) {
+            // 值里没写声明类（@Accessor/@Invoker 表就是这种形态，82 条真语料）：SRG→官方名按「声明类 + 成员」查，
+            // 没有声明类就查不了。这不是投影失败，是**这一步缺输入**——owner 在转换器手里（@Mixin 的目标类），
+            // 那里已有 `mixinSelector.srg` 那条带 owner 的投影。在这里记一笔债等于给正常制品记一条永不清零的账。
             return entry;
         }
         java.util.Optional<String> official =
@@ -423,11 +477,23 @@ public final class RefMap {
             }
         }
         String wanted = methodName(selector);
+        String descriptor = descriptorOf(selector);
         List<Entry> candidates = new ArrayList<>();
         for (Map.Entry<String, Entry> item : entries.entrySet()) {
             if (methodName(item.getKey()).equals(wanted)) {
                 candidates.add(item.getValue());
             }
+        }
+        if (candidates.size() > 1 && !descriptor.isEmpty()) {
+            // 同名多条时，选择器自己带的描述符是我们唯一的区分依据；相容的恰好一条才用它，
+            // 一条都不相容或多于一条都返回空——猜错了会把注入挪到另一个重载上。
+            List<Entry> compatible = new ArrayList<>();
+            for (Entry candidate : candidates) {
+                if (descriptorCompatible(descriptor, descriptorOf(candidate.member()))) {
+                    compatible.add(candidate);
+                }
+            }
+            candidates = compatible;
         }
         if (candidates.size() == 1) {
             return new Resolved(candidates.get(0).member(), candidates.get(0).targetClass());
@@ -468,7 +534,41 @@ public final class RefMap {
         if (colon > 0 && colon + 1 < mapped.length() && isDescriptor(mapped.substring(colon + 1))) {
             return new Entry(null, mapped);
         }
+        // 无声明类的成员形态：`method_31727(Lnet/minecraft/class_5562;)V`。
+        // Forge/NeoForge 的 @Accessor/@Invoker 表（MixinGradle 生成）就是这么写的：真语料 18 件、82 条
+        // （lithium 的 `setWrapped`/`set`、create 的 13 条、journeymap 的 11 条…）。此前它落进「读不懂」，
+        // 于是 @Invoker 的选择器停在源码名上，预检报成员不存在——看起来像模组写错，其实是我们把表读丢了一半。
+        // owner 留 null：这张表没说它属于谁，拿 @Mixin 的目标类当 owner 的投影在转换器里做。
+        int paren = mapped.indexOf('(');
+        if (paren > 0
+                && looksLikeMemberName(mapped.substring(0, paren))
+                && looksLikeMethodDescriptor(mapped.substring(paren))) {
+            return new Entry(null, mapped);
+        }
         return null;
+    }
+
+    /** 成员名前半段：标识符，或构造器名字面量 {@code <init>}/{@code <clinit>}。 */
+    private static boolean looksLikeMemberName(String name) {
+        if (name.equals("<init>") || name.equals("<clinit>")) {
+            return true;
+        }
+        if (name.isEmpty() || !Character.isJavaIdentifierStart(name.charAt(0))) {
+            return false;
+        }
+        return name.chars().allMatch(Character::isJavaIdentifierPart);
+    }
+
+    /** 方法描述符形态：{@code (...)} 加一个返回类型（基本类型首字符、{@code L…;}、{@code […}、{@code V}）。 */
+    private static boolean looksLikeMethodDescriptor(String descriptor) {
+        int close = descriptor.indexOf(')');
+        if (!descriptor.startsWith("(") || close < 0 || close + 1 >= descriptor.length()) {
+            return false;
+        }
+        String returned = descriptor.substring(close + 1);
+        return returned.length() == 1 && "VZBCSIJFD".indexOf(returned.charAt(0)) >= 0
+                || returned.startsWith("L") && returned.endsWith(";")
+                || returned.startsWith("[");
     }
 
     /** 字段描述符形态：{@code L…;}、{@code […}，或单字符基本类型（{@code I}/{@code J}/{@code Z} 等）。 */
@@ -489,20 +589,54 @@ public final class RefMap {
      * 变成「查不到」而模组是对的。
      */
     private static String methodName(String selector) {
-        int cut = selector.length();
-        int paren = selector.indexOf('(');
+        String text = selector;
+        if (text.startsWith("L")) {
+            int semicolon = text.indexOf(';');
+            if (semicolon > 0 && semicolon + 1 < text.length()) {
+                text = text.substring(semicolon + 1);
+            }
+        }
+        int cut = text.length();
+        int paren = text.indexOf('(');
         if (paren >= 0) {
             cut = paren;
         }
-        int colon = selector.indexOf(':');
+        int colon = text.indexOf(':');
         if (colon > 0 && colon < cut) {
-            String after = selector.substring(colon + 1);
+            String after = text.substring(colon + 1);
             // 方法描述符以 '(' 开头（`initWidgets:()V`），字段描述符走 isDescriptor（`level:I`）。
             if (after.startsWith("(") || isDescriptor(after)) {
                 cut = colon;
             }
         }
-        return selector.substring(0, cut);
+        return text.substring(0, cut);
+    }
+
+    /**
+     * 成员键里的描述符部分；没有就是空串。
+     *
+     * <p>三种写法都是真语料里有的：{@code name(desc)ret}、{@code name:desc}、{@code Lowner;name(desc)ret}。
+     * 空串表示「这份数据没带描述符」，与「描述符不匹配」是两件事——前者不能拿来当否决依据。
+     */
+    private static String descriptorOf(String member) {
+        String text = member;
+        if (text.startsWith("L")) {
+            int semicolon = text.indexOf(';');
+            if (semicolon > 0 && semicolon + 1 < text.length()) {
+                text = text.substring(semicolon + 1);
+            }
+        }
+        int paren = text.indexOf('(');
+        if (paren >= 0) {
+            return text.substring(paren);
+        }
+        int colon = text.indexOf(':');
+        return colon >= 0 ? text.substring(colon + 1) : "";
+    }
+
+    /** 描述符相容：任一侧没写描述符就无法否决，两侧都写了就必须相等。 */
+    private static boolean descriptorCompatible(String left, String right) {
+        return left.isEmpty() || right.isEmpty() || left.equals(right);
     }
 
     private static List<Map.Entry<String, JsonNode>> sorted(JsonNode node) {

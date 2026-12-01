@@ -67,7 +67,7 @@ public final class MemberAnnotations {
             return descriptor;
         }
 
-        /** 是否是「影子成员」注解：描述成员相对宿主的身份，填 {@code MixinClass.shadowMembers}。 */
+        /** 是否是「影子成员」注解：描述成员相对宿主的身份，转换期承载而不是记缺口。 */
         public boolean isShadowing() {
             return this == SHADOW || this == UNIQUE || this == FINAL || this == MUTABLE;
         }
@@ -242,20 +242,53 @@ public final class MemberAnnotations {
          * 未映射清单原样保留，只给已记载成员的条目补上四要素溯源；注入目标与留痕清单都原样带过——
          * 本层不增删条目，条目数在这里是恒等式。
          */
-        /** 影子成员 = 带 @Shadow/@Unique/@Final/@Mutable 的成员，身份写成 {@code name+descriptor}。 */
+        /**
+         * 影子成员 = 「宿主里已经有这个成员」的声明，写法与 IR 的成员键一致（见 {@link #identity}）。
+         *
+         * <p>判定按成员归并后看它身上有哪几个注解，而不是逐条注解各自算一次：
+         * {@code @Shadow} 是直接证据；{@code @Final}/{@code @Mutable} 只有在**不是**生成器桥
+         * （{@code @Accessor}/{@code @Invoker}）时才算——balm 的 {@code @Accessor("x") @Mutable setX(int)}
+         * 那句 {@code @Mutable} 修饰的是生成桥，宿主里对应的是字段 {@code x}，不是方法 {@code setX(I)V}；
+         * 把它算成影子成员，下游就会拿 {@code setX(I)V} 去宿主里找并报 {@code MERGE_SHADOW_MEMBER_ABSENT}。
+         */
         private List<String> shadowMembersOf(List<MemberAnnotation> sorted) {
             java.util.TreeSet<String> identities = new java.util.TreeSet<>();
-            for (MemberAnnotation member : sorted) {
-                if (member.kind().isShadowing()) {
-                    identities.add(member.member() + member.descriptor());
+            for (Map.Entry<String, java.util.Set<Kind>> member : kindsByMember(sorted).entrySet()) {
+                if (!claimsHostMember(member.getValue())) {
+                    continue;
                 }
+                identities.add(member.getKey());
             }
             return List.copyOf(identities);
         }
 
         /**
-         * {@code finalMembers} = 带 {@code @Final} 的成员，身份写法与 {@code shadowMembers} 相同
-         * （{@code name+descriptor}）。
+         * 成员身份 → 它身上的成员级注解集合。
+         *
+         * <p>同一个成员可以同时带 {@code @Shadow}、{@code @Final}、{@code @Mutable}（真实语料里极常见），
+         * 逐条注解各算一次会把同一个成员写三遍，也会让「这是生成桥」这条判断丢失上下文。
+         */
+        private static Map<String, java.util.Set<Kind>> kindsByMember(List<MemberAnnotation> sorted) {
+            Map<String, java.util.Set<Kind>> byMember = new java.util.LinkedHashMap<>();
+            for (MemberAnnotation member : sorted) {
+                byMember.computeIfAbsent(identity(member.member(), member.descriptor()),
+                                key -> java.util.EnumSet.noneOf(Kind.class))
+                        .add(member.kind());
+            }
+            return byMember;
+        }
+
+        /** 「宿主里已经有这个成员」：{@code @Shadow} 直接证据；{@code @Final}/{@code @Mutable} 且不是生成桥。 */
+        private static boolean claimsHostMember(java.util.Set<Kind> kinds) {
+            if (kinds.contains(Kind.SHADOW)) {
+                return true;
+            }
+            boolean generator = kinds.contains(Kind.ACCESSOR) || kinds.contains(Kind.INVOKER);
+            return !generator && (kinds.contains(Kind.FINAL) || kinds.contains(Kind.MUTABLE));
+        }
+
+        /**
+         * {@code finalMembers} = 带 {@code @Final} 的成员，写法与 {@code shadowMembers} 相同。
          *
          * <p>为什么必须单列一槽而不是并进 {@code shadowMembers}：{@code @Final} 是<b>方法级</b>事实——
          * 它说的是「这个成员在宿主里是 final，同落点上由我定」，注入层拿它算生效优先级
@@ -265,12 +298,27 @@ public final class MemberAnnotations {
          */
         private List<String> finalMembersOf(List<MemberAnnotation> sorted) {
             java.util.TreeSet<String> identities = new java.util.TreeSet<>();
-            for (MemberAnnotation member : sorted) {
-                if (member.kind() == Kind.FINAL) {
-                    identities.add(member.member() + member.descriptor());
+            for (Map.Entry<String, java.util.Set<Kind>> member : kindsByMember(sorted).entrySet()) {
+                // 生成桥上的 @Final 说的是「访问器方法本身不可覆写」，与宿主成员的 final 语义无关。
+                boolean generator = member.getValue().contains(Kind.ACCESSOR) || member.getValue().contains(Kind.INVOKER);
+                if (member.getValue().contains(Kind.FINAL) && !generator) {
+                    identities.add(member.getKey());
                 }
             }
             return List.copyOf(identities);
+        }
+
+        /**
+         * 成员身份写法：字段 {@code name:descriptor}、方法 {@code name(descriptor)prefix}，与 IR 成员键、
+         * 宿主索引与预检解析器**同一种**。
+         *
+         * <p>此前这里是 {@code name + descriptor} 直接拼接（{@code field_5178Lorg/slf4j/Logger;}、
+         * {@code hasCustomFoliageColorZ}）。那个写法谁也解析不了：预检把它报成
+         * {@code MIXIN_TARGET_MEMBER_MALFORMED}，refmap 的裸名键（{@code "x"}）按名字也匹配不上，
+         * 于是 @Shadow 的换名这一步对全部 Forge 制品都是空转——「产物看起来成功了，读它的那一方一个字节都没变」。
+         */
+        private static String identity(String member, String descriptor) {
+            return descriptor.startsWith("(") ? member + descriptor : member + ":" + descriptor;
         }
 
         /** 声明名是不是四类影子成员注解之一（它们有 IR 槽位，因此承载而不是记缺口）。 */

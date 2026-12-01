@@ -35,7 +35,7 @@ public final class BuildStamp {
     private static final String KEY_SHA = "sha";
     private static final String KEY_TIME = "time";
     private static final String KEY_TREE = "tree";
-    /** 依赖来源汇总（{@code meta} / {@code gradle-cache} / 两者相加）：同一 sha 的两次构建可以因此不同。 */
+    /** 打包集合的身份：{@code <库数> id=<坐标集合指纹>}；同一个 sha 的两次构建靠它分辨内容是否相同。 */
     private static final String KEY_LIBS = "libs";
 
     private static volatile BuildStamp cached;

@@ -78,16 +78,11 @@ entry_jar_stage_resources "$STAGE" "$REPO" || exit $?
 
 [ -n "${ASM_CORE:-}" ] || { echo "解析不到 asm 核心（org.ow2.asm:asm），入口 jar 的 asm 版本会写成 unknown" >&2; ASM_CORE=unknown; }
 
-# 每个坐标的来源：meta（从版本清单抄的，例如 night-config）还是 gradle-cache（构建解析出来的）。
-# 不记这一列，就说不清「发行件里的库为什么和 meta 清单不是同一份东西」——而这正是要交代的那件事。
-source_of() {
-    case "$1" in
-        */caches/modules-2/*) printf 'gradle-cache' ;;
-        *) printf 'meta' ;;
-    esac
-}
-PROVENANCE=$(while IFS=$'\t' read -r coordinate jar; do source_of "$jar"; done < "$LIBS_FILE" | sort -u | paste -sd+ -)
-[ -n "${PROVENANCE:-}" ] || PROVENANCE=unknown
+# 打包集合的身份：**坐标集合的指纹**，而不是一句「来自构建解析」的空话——后者只有一个取值，
+# 读起来像出处却不携带信息。同一个 sha 的两次构建若坐标集合不同，这个指纹就不同。
+LIBS_COUNT=$(cut -f1 "$LIBS_FILE" | sort -u | wc -l | tr -d ' ')
+LIBS_ID=$(cut -f1 "$LIBS_FILE" | sort -u | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12)
+[ -n "${LIBS_ID:-}" ] || LIBS_ID=unhashable
 
 {
     printf 'asm.core=%s\n' "$ASM_CORE"
@@ -108,11 +103,6 @@ PROVENANCE=$(while IFS=$'\t' read -r coordinate jar; do source_of "$jar"; done <
     # 这一行是别名 json 的排除依据：入口 jar 已经带着的库，别名里一律不再列同坐标。
     # 少了它，`Pcl2VersionJson` 只能按 asm 三个键还原，别的库就会在 classpath 上出现两份。
     printf 'bundled=%s\n' "$(cut -f1 "$LIBS_FILE" | paste -sd, -)"
-    # 逐坐标的来源，加一句汇总（provenance=meta+gradle-cache 这种形态）。
-    while IFS=$'\t' read -r coordinate jar; do
-        printf 'lib.%s.source=%s\n' "$coordinate" "$(source_of "$jar")"
-    done < "$LIBS_FILE"
-    printf 'provenance=%s\n' "$PROVENANCE"
     # 每个坐标的锚点类：核对器按它判「这个坐标真的在」，不按 group 前缀。
     cat "$ANCHORS_FILE"
 } > "$STAGE/unimute-boot-libs.properties"
@@ -136,9 +126,9 @@ BUILD_TREE=$(git_field symbolic-ref --short -q HEAD || true)
     printf 'sha=%s\n' "$BUILD_SHA"
     printf 'time=%s\n' "$BUILD_TIME"
     printf 'tree=%s\n' "$BUILD_TREE"
-    # 依赖来源也是「这是哪一版」的一部分：同一个 sha 的两次构建，库从 meta 取还是从 Gradle 缓存取，
-    # 内容可以不同。不写这一行，将来没人解释得清发行件与 meta 清单为什么对不上。
-    printf 'libs=%s\n' "$PROVENANCE"
+    # 打包集合的身份跟着戳一起走：同一个 sha 的两次构建，坐标集合不同就说明内容不同，
+    # 这一行让「发行件里的库和清单对不上」有东西可查，而不是一句「来自构建解析」的空话。
+    printf 'libs=%s id=%s\n' "$LIBS_COUNT" "$LIBS_ID"
 } > "$STAGE/unimute-build.properties"
 echo "入口 jar 构建戳：build=$BUILD_SHA time=$BUILD_TIME tree=$BUILD_TREE"
 if [ "$BUILD_SHA" = "unknown" ]; then

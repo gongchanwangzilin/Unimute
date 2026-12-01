@@ -105,13 +105,19 @@ if [ "${count:-0}" -eq 0 ]; then
 fi
 
 # 这几件是发行件的硬要求，缺一件就在游戏里变成 NoClassDefFoundError。缺了明说，别等到玩家那里。
-# night-config 也在其中：它只由 Forge 模组的 API 面引用，构建里必须**声明**成依赖（runtimeOnly/compileOnly
-# 都行，版本由 Gradle 的依赖图定），否则这里就带着坐标拒绝——不从任何本机路径抄版本。
-for required in net.fabricmc:tiny-remapper net.fabricmc:mapping-io org.ow2.asm:asm com.electronwill.night-config; do
+for required in net.fabricmc:tiny-remapper net.fabricmc:mapping-io org.ow2.asm:asm; do
     if ! cut -f1 "$WORK/sorted" | grep -q "^${required}:"; then
         echo "运行时 classpath 里没有 $required（发行件会在启动时 NoClassDefFoundError）；在 build.gradle 里声明这个坐标，版本由依赖图决定，别从本机路径抄。" >&2
         exit 1
     fi
 done
+
+# night-config **不许**出现在打包集合里：我们的垫片 IConfigSpec 编译期继承真库的 UnmodifiableConfig，
+# 而真库由 MC 侧运行期提供（版本 json 的 libraries 里就有）。打进来的后果是同一个 FQN 两份定义——
+# 与 IEventBus 那次父子加载器各一份是同一种错。build.gradle:93-97 为此特意写成 compileOnly。
+if cut -f1 "$WORK/sorted" | grep -q "^com.electronwill.night-config:"; then
+    echo "运行时 classpath 里出现了 com.electronwill.night-config：它必须由 MC 侧运行期提供，不许打进入口 jar（同一个 FQN 两份定义）。" >&2
+    exit 1
+fi
 
 cat "$WORK/sorted"

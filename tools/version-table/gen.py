@@ -339,7 +339,9 @@ def main(argv=None):
     ap.add_argument("--full-prefix", action="append", default=["net/minecraft/", "com/mojang/"],
                     help="成员表也完整的包前缀；其余只收类名（names-only）")
     ap.add_argument("--coverage", action="append", default=None,
-                    help="逐条声明覆盖前缀（默认 = --full-prefix 的那些）：不在前缀下的类归 UNCOVERED，不是 ABSENT")
+                    help="逐条声明「类名完整」的前缀（默认只声明 net/minecraft/）：不在前缀下的类归 UNCOVERED，不是 ABSENT。"
+                         "**声明比实物大就是假缺口**：客户端 jar 里 com/mojang/ 只有 blaze3d 那 23 个类，"
+                         "把 com/mojang/ 声明成完整会把 datafixerupper 的引用全判成「类不存在」。")
     ap.add_argument("--out-dir", default="libs/version-tables")
     ap.add_argument("--generator", default="tools/version-table/gen.py")
     args = ap.parse_args(argv)
@@ -390,7 +392,7 @@ def main(argv=None):
     with open(tsv_path, "wb") as fh:
         fh.write(data)
 
-    coverage_prefixes = args.coverage if args.coverage else list(full)
+    coverage_prefixes = args.coverage if args.coverage else ["net/minecraft/"]
     manifest_path = os.path.join(args.out_dir, "manifest.json")
     entry = {
         "version": args.version,

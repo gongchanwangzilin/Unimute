@@ -117,7 +117,8 @@ jobs:
 
   # 手动触发：本机不能跑 gradle，契约重新冻结只能在 runner 上做，产物交回由人提交。
   freeze:
-    if: github.event_name == 'workflow_dispatch' && inputs.tests == ''
+    # tests 与 xver 都为空才跑：xver 派发时不该顺带重算契约（那次实测把 freeze 也拉起来了）。
+    if: github.event_name == 'workflow_dispatch' && inputs.tests == '' && inputs.xver == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

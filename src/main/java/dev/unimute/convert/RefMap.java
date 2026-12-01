@@ -480,10 +480,29 @@ public final class RefMap {
         return first == 'L' ? descriptor.endsWith(";") : first == '[' || "ZBCSIJFD".indexOf(first) >= 0;
     }
 
-    /** 取选择器里的方法名：{@code add(Ljava/lang/Object;)V} → {@code add}。 */
+    /**
+     * 取选择器里的方法名：{@code add(Ljava/lang/Object;)V} → {@code add}，{@code add:()V} → {@code add}。
+     *
+     * <p>refmap 的键有三种真实写法，键与调用方给的选择器未必同形，所以两边都先归一到方法名再比：
+     * 裸名（{@code initWidgets}）、名字带描述符（{@code initWidgets()V}）、冒号分隔（{@code initWidgets:()V}）。
+     * 冒号只在右边<b>确实是描述符</b>时才切——否则 {@code foo:bar} 这种名字会被我们腰斩，
+     * 变成「查不到」而模组是对的。
+     */
     private static String methodName(String selector) {
+        int cut = selector.length();
         int paren = selector.indexOf('(');
-        return paren < 0 ? selector : selector.substring(0, paren);
+        if (paren >= 0) {
+            cut = paren;
+        }
+        int colon = selector.indexOf(':');
+        if (colon > 0 && colon < cut) {
+            String after = selector.substring(colon + 1);
+            // 方法描述符以 '(' 开头（`initWidgets:()V`），字段描述符走 isDescriptor（`level:I`）。
+            if (after.startsWith("(") || isDescriptor(after)) {
+                cut = colon;
+            }
+        }
+        return selector.substring(0, cut);
     }
 
     private static List<Map.Entry<String, JsonNode>> sorted(JsonNode node) {

@@ -112,6 +112,28 @@ public final class ForgePatchDonorMain {
         }
     }
 
+    /**
+     * 成员名的三档，互斥且相加等于成员总数：换过名（{@link #MAPPED}）、本来就是这个名（{@link #IDENTITY}）、
+     * 该换却没换（{@link #UNMAPPED_SRG}）。
+     *
+     * <p>按「结果以不像 SRG」去数会把两件相反的事记成一个数：映射成功的名字以 {@code method_}/
+     * {@code field_} 开头，根本没映射的 SRG 名以 {@code m_}/{@code f_} 开头——上一版拿后者当「映射过」，
+     * 于是 {@code mapped=0} 既可能是「四个名字都不需要映射」，也可能是「一个都没映射上」。
+     * 现在第三档直接抛：带着 SRG 名的 donor 在我们宿主里不存在那个成员，生成出来也只会是运行期找不到。
+     */
+    enum MemberTier {
+        MAPPED,
+        IDENTITY,
+        UNMAPPED_SRG;
+
+        static MemberTier tierOf(String sourceName, String projectedName) {
+            if (!sourceName.equals(projectedName)) {
+                return MAPPED;
+            }
+            return DonorRemapper.isSrgName(sourceName) ? UNMAPPED_SRG : IDENTITY;
+        }
+    }
+
     /** 一个类的产物字节 + 它保留下来的成员名（intermediary 写法），供入口打印可核对的清单。 */
     private record Kept(String internalName, byte[] bytes, List<String> members) {}
 
@@ -176,10 +198,13 @@ public final class ForgePatchDonorMain {
                         + target.sourceMember() + "，donor 不能凭空造一个");
             }
             for (String name : names) {
-                if (name.startsWith("m_") || name.startsWith("f_")) {
-                    mapped++;
-                } else {
-                    identity++;
+                switch (MemberTier.tierOf(target.sourceMember(), name.substring(0, name.indexOf('(')))) {
+                    case MAPPED -> mapped++;
+                    case IDENTITY -> identity++;
+                    case UNMAPPED_SRG -> throw new IllegalStateException(
+                            "成员名仍是 SRG 形态，说明 srg→intermediary 表里没有它：" + target.sourceClass() + "#"
+                                    + target.sourceMember() + " → " + name
+                                    + "（带 SRG 名的 donor 在我们宿主里查不到这个成员）");
                 }
             }
             kept.put(mappedName, new Kept(mappedName, writer.toByteArray(), List.copyOf(names)));
@@ -304,7 +329,7 @@ public final class ForgePatchDonorMain {
     }
 
     /** 三套查表各管一段：类名/描述符走 mojmap→intermediary，{@code m_/f_} 成员名走 srg→intermediary。 */
-    private static final class DonorRemapper extends Remapper {
+    static final class DonorRemapper extends Remapper {
         private final HostNameMappings classes;
         private final HostNameMappings members;
 
@@ -341,7 +366,7 @@ public final class ForgePatchDonorMain {
             return name;
         }
 
-        private static boolean isSrgName(String name) {
+        static boolean isSrgName(String name) {
             if (name.length() < 4 || name.charAt(1) != '_' || !name.endsWith("_")) {
                 return false;
             }

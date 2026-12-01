@@ -957,7 +957,7 @@ public final class FabricConverter {
             String packageName = packageNode.asText();
             loadRefMap(config, configEntry);
             boolean required = resolveRequired(config, configEntry);
-            int requiredCount = resolveRequiredCount(config, configEntry);
+            RequiredCount requiredCount = resolveRequiredCount(config, configEntry);
             List<UmIr.MixinClass> mixinClasses = new ArrayList<>();
             Map<String, String> declaredIn = new TreeMap<>();
             for (String listKey : MIXIN_CLASS_LISTS) {
@@ -972,7 +972,7 @@ public final class FabricConverter {
                     configEntry,
                     packageName,
                     required,
-                    requiredCount,
+                    requiredCount.value(),
                     ignoredKeys(config),
                     List.copyOf(mixinClasses),
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(configEntry), originPointer),
@@ -1032,13 +1032,42 @@ public final class FabricConverter {
          * <p>任何非负值都**原样承载**（上游语义就是「至少匹配 N 处」）：{@code >1} 曾由
          * {@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 拒绝，那是 IR 还没有 {@code requiredCount} 槽位时的过渡码；
          * 槽位与 {@code InjectionEngine.apply(..., requiredCount)} 都已就位，按主导者 2026-11-29 的决定退役。
+         *
+         * <p>返回值带上「这个数是制品写的还是我们填的」：写在证据行里的一句话不能把我们的缺省冒充成制品的声明。
+         * 见 {@link RequiredCount}。
          */
-        private int resolveRequiredCount(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
-            return java.util.Optional.ofNullable(config.get("injectors"))
-                    .filter(com.fasterxml.jackson.databind.JsonNode::isObject)
-                    .map(injectors -> injectors.get("defaultRequire"))
-                    .map(declared -> requireCountOf(declared, configEntry))
-                    .orElse(0);
+        private RequiredCount resolveRequiredCount(
+                com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
+            java.util.Optional<com.fasterxml.jackson.databind.JsonNode> injectors =
+                    java.util.Optional.ofNullable(config.get("injectors"))
+                            .filter(com.fasterxml.jackson.databind.JsonNode::isObject);
+            if (injectors.isEmpty()) {
+                return new RequiredCount(0, false);
+            }
+            com.fasterxml.jackson.databind.JsonNode declared = injectors.get().get("defaultRequire");
+            if (declared == null) {
+                return new RequiredCount(0, false);
+            }
+            return new RequiredCount(requireCountOf(declared, configEntry), true);
+        }
+
+        /**
+         * 计数要求的值与来源。两条来源在证据行里必须分开说：制品写了 {@code injectors.defaultRequire} 就引它的原文，
+         * 没写就明说这个数是我们按上游缺省填的——合成一句「配置的 defaultRequire = 0」等于替制品署名一条它没写过的声明，
+         * 模组作者照着复核会找不到那一行。
+         *
+         * @param value 落到 {@link UmIr.MixinConfig#requiredCount()} 的实际计数要求
+         * @param declaredByArtifact 制品的 Mixin 配置里写了 {@code injectors.defaultRequire} 这个键
+         */
+        private record RequiredCount(int value, boolean declaredByArtifact) {
+
+            /** 证据行里那半句：谁给出的这个数。 */
+            String evidence(String configEntry) {
+                return declaredByArtifact
+                        ? "制品在 " + configEntry + " 里写了 injectors.defaultRequire = " + value
+                        : "制品没有写 injectors.defaultRequire，计数要求 0 是我们按上游缺省填的"
+                                + "（MixinConfig.java 的 defaultRequireValue 缺省 0），制品没有声明过";
+            }
         }
 
         /** 读出来的计数要求：非整数是配置写坏（拒绝并点名键），负数按上游「用默认值」折成 0。 */
@@ -1149,7 +1178,7 @@ public final class FabricConverter {
                 Map<String, String> declaredIn,
                 List<UmIr.MixinClass> sink,
                 UmIr.Side entryEnvironment,
-                int requiredCount) {
+                RequiredCount requiredCount) {
             com.fasterxml.jackson.databind.JsonNode list = config.path(listKey);
             if (!list.isArray()) {
                 if (!list.isMissingNode()) {
@@ -1536,7 +1565,7 @@ public final class FabricConverter {
                 String simpleName,
                 String pointer,
                 UmIr.Side classSide,
-                int requiredCount) {
+                RequiredCount requiredCount) {
             String className = packageName + "." + simpleName;
             String classEntry = className.replace('.', '/') + ".class";
             if (!jar.has(classEntry)) {
@@ -1571,7 +1600,7 @@ public final class FabricConverter {
                         .orElse(targetClass);
                 for (MixinClassReader.Injection injection : declared.injections()) {
                     Integer declaredRequire = injection.requireCount();
-                    if (declaredRequire != null && declaredRequire != requiredCount) {
+                    if (declaredRequire != null && declaredRequire != requiredCount.value()) {
                         // 上游 @Inject(require = N) 是逐注解的计数要求，而 IR v1 每条注入没有独立槽位，
                         // 只有配置级 requiredCount：两者不一致时我们做不到「这条按 N、那条按 M」，
                         // 只能按配置值执行——差一处就是通过/失败之别，所以记我方债并点名，不静默少做。
@@ -1579,8 +1608,9 @@ public final class FabricConverter {
                                 "mixinRequire.override (" + configEntry + ")",
                                 classEntry,
                                 "注入 " + injection.targetMember() + " 声明了 require = " + declaredRequire
-                                        + "，配置的 injectors.defaultRequire = " + requiredCount
-                                        + "：IR v1 没有逐注入的计数槽位，这条按配置值执行（能力缺口）"));
+                                        + "，" + requiredCount.evidence(configEntry)
+                                        + "：IR v1 没有逐注入的计数槽位，这条按配置值 "
+                                        + requiredCount.value() + " 执行（能力缺口）"));
                     }
                     if (injection.slice() != null && injection.slice().hasUnrecognized()) {
                         refuseModSlice(className, classEntry, injection, configEntry);

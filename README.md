@@ -40,7 +40,7 @@ Unimute 是我们自己写的 Minecraft 模组加载器。它不去启动 Fabric
 能做的：
 
 - 读取并转换真实 1.20.1 制品。按 [`docs/known-gaps.md`](docs/known-gaps.md)：45 件真实语料里 **44 件转换零缺口**，剩 1 件（`touhoulittlemaid-1.5.3-forge`）有 10 条缺口，其中 9 条是 SRG 成员名没投影到选择器上。按本项目口径，缺口件记 `REFUSED（我方债）`，不算通过。
-- **编译**：CI 的 `compileJava compileTestJava` 在 2026-12-01 的 main 推送上是通过的。
+- **编译**：CI 的 `compileJava compileTestJava` 在 main 的 `3ed8d802d` 那次推送上通过（按 sha 记，不代表今天）。
 
 不能做的、或没有证据的：
 
@@ -48,7 +48,7 @@ Unimute 是我们自己写的 Minecraft 模组加载器。它不去启动 Fabric
 - **模组入口点执行未证明。** 当前发行件日志里只有 `entrypoints deferred pending=1`，没有 `entrypoint reached`。
 - **注入生效性没有运行证据。** 五类原版注解（`@Inject` / `@Redirect` / `@ModifyArg` / `@ModifyVariable` / `@Overwrite`）的解析与落点生成在 `inject/**`，但「字节码真的被改写并在游戏里生效」还没有实测结论；MixinExtras 注入族与参数/常量改写按能力缺口记账（码见 `docs/known-gaps.md`）。
 - **渲染组（Sodium / Iris / Embeddium / Oculus）、机械动力（Create）、车万女仆都还没有单独跑过。**
-- **静态检查当前是红的。** 2026-12-01 的 main 推送上是 `FAIL: 18 findings`（规则 SC001–SC009）；数量随合并变化，准数看最近一次 CI 运行。测试也不全绿：[`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) 记着发行基线 `e77400e1` 上 1108 tests / 91 failed、整合树头 `2b1ad550` 上 1212 / 101。
+- **静态检查与测试的现状不在本文件记数，去 CI 看。** 这个仓库当前状态的权威是 [Actions](https://github.com/gongchanwangzilin/unimute/actions) 上最近一次运行，本文件只写怎么读它。红的运行这样读：`compileJava compileTestJava staticCheck` 失败即挡路——静态检查有 finding 就是红，没有排除名单；`test` 步骤带 `if: always()`，静态检查红了也照样跑，所以测试结果要单独看，缺语料时整步可能跳过，那种「没跑」不等于「跑绿」。按 sha 标注的历史测试数记在 [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md)：发行基线 `e77400e1` 上 1108 tests / 91 failed、整合树头 `2b1ad550` 上 1212 / 101。
 
 ## 构建与检查
 

@@ -317,6 +317,14 @@ public final class LoadReportWriter {
      */
     public static LoadReport refused(List<LoadRefusal> refusals, List<UmIr.Mod> converted, List<Path> modJars) {
         Objects.requireNonNull(refusals, "refusals");
+        if (refusals.isEmpty()) {
+            // 空集合不是一次拒绝。走这一路会把每一件都盖上 REFUSED + 「本次加载整体拒绝」，
+            // 而事实是「一件都没被交给加载器」——那是两件不同的事，混起来就是项目明令禁止的
+            // 「没跑起来记成被拒绝」。那种结局走 {@link #nothingAssembled}。
+            throw new IllegalArgumentException(
+                    "空拒绝集合不是一次拒绝：一件都没装配出来时走 nothingAssembled(code, detail)，"
+                            + "不许把空集合摊成「每件都拒」");
+        }
         Objects.requireNonNull(converted, "converted");
         Objects.requireNonNull(modJars, "modJars");
         Map<String, UmIr.Mod> convertedByFile = new LinkedHashMap<>();
@@ -381,6 +389,18 @@ public final class LoadReportWriter {
             artifacts.add(new LoadReport.Artifact(row.getKey(), row.getValue(), verdict, details));
         }
         return new LoadReport(artifacts);
+    }
+
+    /**
+     * 本次**没有装配出任何制品**：没有制品行，一条整体状态（触发它的码 + 原因）。
+     *
+     * <p>与 {@link #refused} 的分界：那个方法管「装配被拒、且我们知道拒绝记录」；这一条管
+     * 「装配根本没走到产物那一步」——启动死在自己的前提上（例如 `HOST_LOADER_UNRESOLVED`）、
+     * 或者报告在装配完成前就被取走。这两种情形下，任何一件制品都**没有被交给加载器**，
+     * 所以它们不占 REFUSED 那一栏：那会把我们的错误记到每一件模组头上。
+     */
+    public static LoadReport nothingAssembled(String code, String detail) {
+        return new LoadReport(List.of(), java.util.Optional.of(new LoadReport.NothingAssembled(code, detail)));
     }
 
     /**

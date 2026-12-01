@@ -262,6 +262,17 @@ public final class HostCodes {
      */
     public static final String LOADER_SELF_CLASS_UNREACHABLE = "LOADER_SELF_CLASS_UNREACHABLE";
 
+    /**
+     * 装载报告在装配完成前就被取走了：本次一件制品都没有装配出来。
+     *
+     * <p>为什么需要一个码，而不是写一行空数组：空制品表在报表里与「这次一件模组都没装」长得一样，
+     * 而两种结局的责任完全不同。这一条只说明「报告取早了」这个事实，真正的原因在触发它的那个码
+     * （同一轮日志里的退出码与错误码），我们不在这里猜。
+     *
+     * <p>玩家会看到：模组屏里没有制品行，而是一句「本次没有装配出模组，原因见日志」。
+     */
+    public static final String LOAD_REPORT_NOTHING_ASSEMBLED = "LOAD_REPORT_NOTHING_ASSEMBLED";
+
     private static final Map<String, String[]> REGISTRY = registry();
 
     private HostCodes() {}
@@ -326,6 +337,8 @@ public final class HostCodes {
                 "环境（无窗口）或能力缺口（我方建窗失败），不给默认选择"});
         table.put(LOADER_SELF_CLASS_UNREACHABLE, new String[] {"我们自己的类在两次解析之间从类路径消失",
                 "环境（构建目录被重建：不归模组，也不归我们的代码缺陷）"});
+        table.put(LOAD_REPORT_NOTHING_ASSEMBLED, new String[] {"报告在装配完成前被取走，本次一件制品都没装配出来",
+                "我方记账（真实原因由触发它的那个码说明）"});
         return Map.copyOf(table);
     }
 

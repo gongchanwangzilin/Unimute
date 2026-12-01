@@ -43,6 +43,25 @@ public final class UnimuteEntry {
     /** 拒绝时的退出码：与 {@code BootMain} 的 {@code EXIT_REFUSED} 同一个数。 */
     private static final int EXIT_REFUSED = 1;
 
+    /**
+     * 加载器自身崩溃时的退出码：仓库那张表里 {@code 3} 就是「加载器崩溃」，与拒绝的 {@code 1} 分开。
+     *
+     * <p>分开是有代价的：JVM 未捕获异常的默认码也是 {@code 1}，所以「拒绝」与「我们崩了」曾经只能是同一个数，
+     * 读密码的人必须再看 stdout 有没有判决行。崩溃走 {@code 3} 之后这两件事在退出码上就分得开，
+     * 但**不因此免掉「三项同看」**——{@code 3} 也可能是别的进程给的，判决行与 {@code Exception in thread} 照样要查。
+     */
+    private static final int EXIT_CRASHED = 3;
+
+    /**
+     * 决定好退出码之后再给关闭钩子这么多毫秒。到点还没退就 {@code halt}。
+     *
+     * <p>实测过不设上限的后果：{@code LoaderMain} 在 {@code OutOfMemoryError} 之后打了异常首行，
+     * 进程又挂了近 15 分钟才消失——{@code System.exit} 会跑关闭钩子，而钩子里等在 AWT / 游戏线程上就再也
+     * 回不来。加载屏自己还注册了一个关闭钩子（{@code BootProgress}），它也要在这里被兜住。
+     * 验收判据是「异常首行到进程退出 ≤ 10 秒」，所以这个窗口必须是常数、不许按环境伸缩。
+     */
+    static final long EXIT_GRACE_MILLIS = 5_000L;
+
     /** 自检开关：只报告接管事实与收到的参数，然后正常退出。 */
     public static final String SELF_CHECK = "--unimute-selfcheck";
 
@@ -66,19 +85,38 @@ public final class UnimuteEntry {
     private UnimuteEntry() {}
 
     /**
-     * 进程入口：解析参数 → 交给接缝 {@code HostLauncher.launch(...)} → 返回它的退出码。
-     *
-     * <p><b>这里不再委派原版 {@code Main}</b>。以前那样做的后果是实测过的：游戏起来了，但注入管线
-     * 一次都没执行（{@code injection applied} 0 条、零个 {@code UI_BUTTON_*} 码），起游戏的其实是原版类加载器。
-     * 接缝把客户端主类放进<b>我们自己的类加载器</b>里解析与定义，TCCL 覆盖整条游戏生命周期。
+     * 进程唯一出口：先按真实结局拿到退出码，再交给 {@link #leave}。
      *
      * <p>三条边界：参数原样透传（不筛不改不补）；不给接缝套 try-with-resources（加载器要活到游戏结束）；
      * 接缝的三个码原样打到 stdout 并给非零退出码，不裹成「加载器自身崩溃」。
+     *
+     * <p><b>退出码在这里定，不许交给 JVM 的默认处理器</b>：默认处理器给的码是 {@code 1}，
+     * 与「按条款拒绝」同一个数；而 {@code main} 正常返回、进程里还剩非守护线程时更是根本不退。
+     * 两条都在 {@code boot/**} 这一侧收口——与宿主那一侧（{@code host/**} 保证不留下拖着进程的
+     * 非守护线程）分工明确：那边管线程，这边管退出码与「一定退得掉」。
+     *
+     * <p><b>正文不再委派原版 {@code Main}</b>（见 {@link #run}）：以前那样做的后果是实测过的——
+     * 游戏起来了，但注入管线一次都没执行（{@code injection applied} 0 条、零个 {@code UI_BUTTON_*} 码），
+     * 起游戏的其实是原版类加载器。接缝把客户端主类放进<b>我们自己的类加载器</b>里解析与定义，
+     * TCCL 覆盖整条游戏生命周期。
      */
-    public static void main(String[] args) throws IOException {
+    public static void main(String[] args) {
+        int code;
+        try {
+            code = run(args);
+        } catch (Throwable broken) {
+            // 走到这里说明连 run 自己的三层 catch 都没留住（例如参数解析一半、BootProgress 都还没建起来）。
+            // 仍然按崩溃处置：给出码、给首帧，然后照常走唯一出口。
+            code = refuseBeforeRun(broken, args);
+        }
+        leave(code);
+    }
+
+    /** {@code main} 的正文：每个结局都<b>返回</b>退出码，不在这里调 {@code System.exit}——出口只有一个。 */
+    private static int run(String[] args) throws IOException {
         if (Arrays.asList(args).contains(SELF_CHECK)) {
             report(args);
-            return;
+            return 0;
         }
         Path gameDirectory = Path.of(valueAfter(args, "--gameDir"));
         // 看门狗第一件事就起来：卡死发生在任何一步，而这一行之前我们已经没有别的线程能留证据了。
@@ -89,18 +127,15 @@ public final class UnimuteEntry {
             assertVanillaTargetDeclared();
             request = LaunchRequest.resolve(gameDirectory);
         } catch (BootRefusal refusal) {
-            System.exit(refuse(gameDirectory, kindOf(refusal.code().text()), refusal.code().text(),
-                    refusal.detail(), refusal, Optional.empty()));
-            return;
+            return refuse(gameDirectory, kindOf(refusal.code().text()), refusal.code().text(),
+                    refusal.detail(), refusal, Optional.empty());
         } catch (IOException unreadable) {
-            System.exit(refuse(gameDirectory, BootFailure.Kind.REFUSED,
+            return refuse(gameDirectory, BootFailure.Kind.REFUSED,
                     BootCode.MODS_DIRECTORY_UNREADABLE.text(), String.valueOf(unreadable), unreadable,
-                    Optional.empty()));
-            return;
+                    Optional.empty());
         } catch (Throwable broken) {
-            System.exit(refuse(gameDirectory, BootFailure.Kind.CRASHED, BootFailure.codeOf(broken),
-                    BootFailure.detailOf(broken, "gameDir=" + gameDirectory), broken, Optional.empty()));
-            return;
+            return refuse(gameDirectory, BootFailure.Kind.CRASHED, BootFailure.codeOf(broken),
+                    BootFailure.detailOf(broken, "gameDir=" + gameDirectory), broken, Optional.empty());
         }
         // 首屏第一行就答「这是哪一版」：标题里的构建戳与这一行同源，二者对不上就是有人改了其一。
         System.out.println(BuildStamp.line());
@@ -117,7 +152,97 @@ public final class UnimuteEntry {
             brandTheClient(versionString(args), gameDirectory);
             exit = launch(request, args, progress, gameDirectory);
         }
-        System.exit(exit);
+        return exit;
+    }
+
+    /**
+     * 决定好退出码之后的唯一动作：给关闭钩子一个有上限的窗口，然后退出。
+     *
+     * <p>那条守护线程是**保险**而不是主路：正常情形下 {@code System.exit} 立刻收工；它只在关闭钩子
+     * 或某个非守护线程把进程拖住时兜底，用同一个退出码 {@code halt}。同一时刻只有一条退出路径，
+     * 不出现「两个出口各说一个码」。
+     */
+    private static void leave(int code) {
+        System.out.flush();
+        System.err.flush();
+        Thread guard = new Thread(() -> {
+            try {
+                Thread.sleep(EXIT_GRACE_MILLIS);
+            } catch (InterruptedException interrupted) {
+                return;
+            }
+            Runtime.getRuntime().halt(code);
+        }, "unimute-exit-guard");
+        guard.setDaemon(true);
+        guard.start();
+        System.exit(code);
+    }
+
+    /**
+     * {@code run} 之外的兜底：连 gameDir 都可能还没解析出来。
+     *
+     * <p><b>这条兜底自己一条异常都不许再抛</b>：它之所以被调用，就是因为有东西已经抛出过一次；
+     * 它再抛同一类异常就会从 {@code main} 里漏出去，JVM 的默认处理器接管后进程会被非守护线程拖住。
+     * 实测过：兜底里拿 {@code Path.of} 去解析那个坏掉的 {@code --gameDir}，同一个
+     * {@code InvalidPathException} 又抛了一次，进程 40 秒没退——这正是本类要消灭的形态。
+     *
+     * <p>所以顺序是死的：**先把退出码定下来**，证据能落就落，落不下去也只打印、不改码。
+     */
+    private static int refuseBeforeRun(Throwable broken, String[] args) {
+        int code = EXIT_CRASHED;
+        try {
+            Optional<Path> fromArgs = gameDirectoryOf(args);
+            Path gameDirectory = fromArgs.orElseGet(() -> Path.of("").toAbsolutePath());
+            if (fromArgs.isEmpty()) {
+                System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + BootFailure.codeOf(broken)
+                        + " detail=连 --gameDir 都没解析出来；证据落在当前目录 " + gameDirectory);
+            }
+            return refuse(gameDirectory, BootFailure.Kind.CRASHED, BootFailure.codeOf(broken),
+                    BootFailure.detailOf(broken, "在确定 gameDir 之前抛出；args=" + Arrays.toString(args)),
+                    broken, Optional.empty());
+        } catch (Throwable meanwhile) {
+            return refuseEmergency(broken, meanwhile);
+        }
+    }
+
+    /**
+     * 兜底路径自己也失败时的最后一站：码已经定了（崩溃），能打几条证据就打几条。
+     *
+     * <p>这里**不再尝试任何可能失败的动作**——不建目录、不写文件、不解析路径：只剩 {@code println}。
+     * 打不出来也不影响退出码，因为退出码在进来之前就定了。
+     */
+    private static int refuseEmergency(Throwable broken, Throwable meanwhile) {
+        System.out.println("UNIMUTE_CRASH source=emergency code=" + BootFailure.codeOf(broken)
+                + " first-frame=" + BootFailure.deepestLine(broken, "")
+                + " fallback-failed=" + meanwhile);
+        System.out.flush();
+        return EXIT_CRASHED;
+    }
+
+    /**
+     * 命令行里的 {@code --gameDir}；没给、给空、或者根本不是一条合法路径，都是缺席。
+     *
+     * <p>「不合法」和「没给」在这里是同一个结局（都不给调用方一个可用的目录），但两者都**不许静默**：
+     * 前者打一行带原文的拒绝，后者由调用方明说「连 gameDir 都没解析出来」。
+     */
+    private static Optional<Path> gameDirectoryOf(String[] args) {
+        String value = valueAfter(args, "--gameDir");
+        if (value.isBlank() || value.equals("<absent>")) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(Path.of(value));
+        } catch (java.nio.file.InvalidPathException unparsable) {
+            return refuseUnparsableGameDirectory(value, unparsable);
+        }
+    }
+
+    /** {@code --gameDir} 解析不出来时的那一行：原文照抄，不让调用方以为「没给」。 */
+    private static Optional<Path> refuseUnparsableGameDirectory(String value, Throwable unparsable) {
+        System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + BootCode.USAGE.text()
+                + " detail=--gameDir 不是一条合法路径: 原文=<" + value + "> · " + unparsable);
+        System.out.flush();
+        return Optional.empty();
     }
 
     /**
@@ -331,7 +456,8 @@ public final class UnimuteEntry {
         } else {
             progress.ifPresent(screen -> holdOnSplash(screen, kind, code, detail));
         }
-        return EXIT_REFUSED;
+        // 退出码按「崩了」与「按条款拒绝」分开（3 / 1）：两者曾经共用 1，读密码的人只能再去翻 stdout。
+        return kind == BootFailure.Kind.CRASHED ? EXIT_CRASHED : EXIT_REFUSED;
     }
 
     /**

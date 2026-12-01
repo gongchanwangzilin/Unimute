@@ -70,17 +70,16 @@ public final class EventBinder {
         List<HostEvents.Subscription> subscribed = new ArrayList<>();
         List<HostFailure> failures = new ArrayList<>();
         List<HostRunner.Gap> gaps = new ArrayList<>();
+        java.util.Set<String> claimedGaps = new java.util.LinkedHashSet<>();
         for (String modId : mods) {
             for (EventScanResult scan : scansByMod.get(modId)) {
                 // 没扫过的结果不许当成「扫了、里面没有订阅」：空输入永远给得出一个合法结论。
                 if (!scan.scanned()) {
                     throw new IllegalStateException("把没扫过的事件扫描结果交给了绑定: modId=" + modId);
                 }
-                for (UnmappedEventSubscription unmapped : scan.unmapped()) {
-                    // 每一条的理由由产出点写全（是哪条规则、哪个事件类型、为什么不承载），这里不再加一句概括：
-                    // 加过的「事件订阅形态认不出」在「形态认得、只是我们没承载这个事件类型」的情形下是错的。
-                    gaps.add(new HostRunner.Gap(unmapped.code(), modId, unmapped.message()));
-                }
+                // 同一份扫描结果被绑第二次时，它的缺口在第一次就已经记过账：第二次只该留下「重复登记」这条拒绝。
+                // 否则同一处声明在台账上记两遍——缺口数虚增，而报表按码聚合时看不出来。
+                boolean repeatedScan = false;
                 for (EventSubscription subscription : scan.subscriptions()) {
                     EventKind kind = EventKind.byKey().get(subscription.eventType());
                     HostEvents.Result result = events.subscribe(
@@ -90,6 +89,7 @@ public final class EventBinder {
                         continue;
                     }
                     if (result instanceof HostEvents.Result.Duplicate duplicate) {
+                        repeatedScan = true;
                         failures.add(HostFailure.refuseModDefect(
                                 modId,
                                 "EVENT_DUPLICATE_SUBSCRIPTION",
@@ -102,6 +102,18 @@ public final class EventBinder {
                     }
                     HostEvents.Result.Rejected rejected = (HostEvents.Result.Rejected) result;
                     failures.add(rejected.failure());
+                }
+                if (repeatedScan) {
+                    continue;
+                }
+                for (UnmappedEventSubscription unmapped : scan.unmapped()) {
+                    // 每一条的理由由产出点写全（是哪条规则、哪个事件类型、为什么不承载），这里不再加一句概括：
+                    // 加过的「事件订阅形态认不出」在「形态认得、只是我们没承载这个事件类型」的情形下是错的。
+                    // 同一处声明在一次绑定里出现两次（两份交叠的扫描结果）也只记一条，不许虚增台账。
+                    String key = unmapped.code() + "|" + modId + "|" + unmapped.message();
+                    if (claimedGaps.add(key)) {
+                        gaps.add(new HostRunner.Gap(unmapped.code(), modId, unmapped.message()));
+                    }
                 }
             }
         }

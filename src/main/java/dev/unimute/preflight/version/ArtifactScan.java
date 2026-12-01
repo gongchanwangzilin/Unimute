@@ -474,29 +474,39 @@ public final class ArtifactScan {
                 };
             }
 
+            /**
+             * 一条注解值可能带跨类前缀（{@code Lowner/path;name(desc)}），也可能并列多个目标（{@code a()V;b()V}）。
+             *
+             * <p><b>先取前缀，再按 {@code ;} 切开</b>，不能反过来：{@code L…;} 里的那个分号是「类名与成员名」的分界，
+             * 不是目标之间的分界。反过来做会把 {@code Lnet/minecraft/class_310;method_1550()V} 拆成
+             * 「只有类名的一段」（记成未证）与「{@code method_1550()V}」（打在 mixin 自己的目标类上）——
+             * 后者一旦查不到就产出 {@code XV_TARGET_MEMBER_ABSENT}，等于**把一条合法的跨类注入判成模组写错**。
+             * 这个错误归因方向最危险：模组是对的，玩家会拿着我们的报表去找模组作者。
+             */
             @Override
             public void visitEnd() {
                 for (String spec : specs) {
-                    for (String part : spec.split(";")) {
-                        resolve(part.trim());
+                    String rest = spec.trim();
+                    String declaredOwner = null;
+                    int semicolon = rest.indexOf(';');
+                    int paren = rest.indexOf('(');
+                    if (rest.startsWith("L") && semicolon > 0 && (paren < 0 || semicolon < paren)) {
+                        declaredOwner = rest.substring(1, semicolon);
+                        rest = rest.substring(semicolon + 1);
+                    }
+                    for (String part : rest.split(";")) {
+                        resolve(declaredOwner, part.trim());
                     }
                 }
             }
 
-            private void resolve(String spec) {
+            private void resolve(String declaredOwner, String spec) {
                 if (spec.isEmpty()) {
                     return;
                 }
-                String declaredOwner = null;
-                String rest = spec;
-                if (rest.startsWith("L") && rest.contains(";")) {
-                    int split = rest.indexOf(';');
-                    declaredOwner = rest.substring(1, split);
-                    rest = rest.substring(split + 1);
-                }
-                int paren = rest.indexOf('(');
-                String name = paren < 0 ? rest : rest.substring(0, paren);
-                String descriptor = paren < 0 ? null : rest.substring(paren);
+                int paren = spec.indexOf('(');
+                String name = paren < 0 ? spec : spec.substring(0, paren);
+                String descriptor = paren < 0 ? null : spec.substring(paren);
                 List<String> owners = declaredOwner == null ? mixinTargetsOrSelf() : List.of(declaredOwner);
                 if (descriptor == null) {
                     unresolved.add(new Unresolved(owner, annotation,

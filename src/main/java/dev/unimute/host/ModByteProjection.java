@@ -206,13 +206,18 @@ final class ModByteProjection {
         if (ready.isEmpty()) {
             Optional<String> official = firstOfficialName(classBytes);
             if (official.isPresent()) {
-                // 没有表不是模组的错：表是我们产出的，缺表就是我们的债。按缺口继续加载并留一行，
-                // 让「原样带着官方名进了运行期」这件事在启动摘要里可见；--strict 下这条债会中止加载。
-                recordUnprojected(MOD_BYTES_NOT_PROJECTED, modId, binaryName, official.get(),
+                // 缺表不是模组的错（表是我们产出的），但结局是**必然**的：这份字节按官方名硬加载，
+                // 运行期走到那处引用一定 NoClassDefFoundError。既然必然炸，就不许「先加载、等它后面炸」——
+                // 那样报错落在模组身上，玩家只会以为模组坏了。所以在第一次看见这份字节时就带码拒。
+                throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                        COMPONENT,
+                        MOD_MAPPINGS_ABSENT,
+                        CLAUSE,
+                        "host",
                         "模组 " + modId + " 的类 " + binaryName + " 引用按官方名拼的 " + official.get()
-                                + "，本次没有可用的 mod 映射表（" + current.detail()
-                                + "，码 " + MOD_MAPPINGS_ABSENT + "）：该类按原样加载，"
-                                + "运行期走到那处引用时会以 NoClassDefFoundError 暴露，归因是我们缺表");
+                                + "，而本次启动没有可用的 mod 映射表（" + current.detail()
+                                + "）：按官方名硬加载，运行期走到那处引用必然 NoClassDefFoundError，"
+                                + "所以在这里拒绝并终止，而不是把它留成一条指向模组的运行期崩溃"));
             }
             return classBytes;
         }
@@ -276,14 +281,6 @@ final class ModByteProjection {
 
     /** 已经报过的「制品 + 官方名」：同一件事只占用一行，不按类刷屏。 */
     private final java.util.Set<String> reportedLeftovers = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    /**
-     * 「没投影成」的缺口码：本次运行里模组字节引用了官方名，而映射表缺失或表里没有这一类。
-     *
-     * <p>码还没进 {@link dev.unimute.failure.CapabilityGapCodes}——那张表归 主（L1）。登记后
-     * 这一行要换成常量引用，报告口径不变。
-     */
-    static final String MOD_BYTES_NOT_PROJECTED = "MOD_BYTES_NOT_PROJECTED";
 
     /** 本次运行尚未进报告的未投影缺口。按「制品 + 官方名」去重，一条声明只占一行。 */
     private static volatile List<HostRunner.Gap> unprojectedGaps = List.of();

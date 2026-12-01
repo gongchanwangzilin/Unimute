@@ -885,9 +885,12 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         // 这条的存在理由很具体：一次真实启动里 Forge 模组引用 mojmap 名而宿主是 intermediary 空间，
         // 报出来的只有一句 NoClassDefFoundError——分不清「投影没跑」与「投影跑了但没换掉」。
         // 判据是「请求方由哪个加载器定义」：ModClassLoader ⇒ 投影该跑而过；HostClassLoader/父层 ⇒ 投影根本没跑。
-        System.out.println("class-absent name=" + internal + " requester=" + requesterOf());
-        throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 取不到字节；逐条查过："
-                + absenceReport(internal)
+        String requester = requesterOf();
+        System.out.println("class-absent name=" + internal + " requester=" + requester);
+        // 请求方必须同时进异常消息，不能只打在 stdout：判决行与拒绝记录是从异常消息里取的，
+        // 玩家/开发者拿到的那一行如果只有类名，就只能靠猜是谁在要它。
+        throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 取不到字节，requester=" + requester
+                + "；逐条查过：" + absenceReport(internal)
                 + (startsWith(internal, EXCLUSIVE_PREFIXES)
                         ? "；该包由本加载器独占定义，不回落父加载器——同一 package 两种来源会让 JVM 以"
                                 + " signer information does not match 拒绝整个加载"

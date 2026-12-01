@@ -1386,6 +1386,16 @@ public final class ForgeConverter {
                                     + "（映射表按 -Dunimute.srgMapping / UNIMUTE_SRG_MAPPING / libs/ / Forge 缓存取，"
                                     + "拿不到时这几条就是全部条目）");
                 }
+                java.util.List<String> unreadable = activeRefMap.unreadableValues();
+                if (!unreadable.isEmpty()) {
+                    unsupportedMetadataKey(
+                            "mixinConfig.refmap-unreadable (" + configEntry + ")",
+                            configEntry + "#/refmap",
+                            "refmap \"" + entry + "\" 有 " + unreadable.size()
+                                    + " 条条目的值形态我们读不懂：" + unreadable
+                                    + "（这些键下的选择器会停在源码名上，是能力缺口不是制品缺陷；"
+                                    + "读不懂的条目一条都不许静默丢，否则它们的症状会在下游长成「成员不存在」）");
+                }
             } catch (java.io.IOException | RuntimeException unreadable) {
                 refuseModDefect(
                         "MIXIN_CONFIG_INVALID",
@@ -1557,7 +1567,13 @@ public final class ForgeConverter {
                             classEntry,
                             packageName,
                             declared.targetClasses().isEmpty() ? "" : declared.targetClasses().get(0)),
-                    enrichment.finalMembers(),
+                    // @Final 与 @Shadow 是同一个成员上的两件事：影子清单换过名、优先级那一栏不换，
+                    // effectivePriority(config, member) 就永远拿不到这条事实（它按成员键逐字比）。
+                    projectShadowMembers(
+                            enrichment.finalMembers(),
+                            classEntry,
+                            packageName,
+                            declared.targetClasses().isEmpty() ? "" : declared.targetClasses().get(0)),
                     enrichment.declared().priority()));
         }
 

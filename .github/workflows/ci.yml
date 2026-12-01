@@ -305,8 +305,11 @@ jobs:
           mkdir -p mixed/libs
           ver_url=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | python3 -c "import sys,json;m=json.load(sys.stdin);print(next(v['url'] for v in m['versions'] if v['id']=='1.20.1'))")
           curl -fsSL "$ver_url" -o mixed/host/1.20.1.json
-          python3 -c "import json,os,urllib.request;d=json.load(open('mixed/host/1.20.1.json'));arts=[l['downloads']['artifact'] for l in d['libraries'] if 'artifact' in l.get('downloads',{})];[urllib.request.urlretrieve(a['url'],os.path.join('mixed/libs',a['path'].split('/')[-1])) for a in arts];print('LIBS_TOTAL',len(os.listdir('mixed/libs')))"
-          ls mixed/libs | wc -l | sed 's/^/LIBS_ON_DISK /'
+                    # --libraries 指向的是**maven 布局的根**（version-json 模式按 group/artifact/version 相对路径解析），
+          # 不是一堆平铺的 jar。第一次实测把 88 个 jar 平铺进 mixed/libs，解析出 0 条，
+          # 于是建源仍是「没有任何库 jar」——同一个拒绝又来一次，而原因已经换了。
+          python3 -c "import json,os,urllib.request;d=json.load(open('mixed/host/1.20.1.json'));arts=[l['downloads']['artifact'] for l in d['libraries'] if 'artifact' in l.get('downloads',{})];[ (os.makedirs(os.path.dirname(os.path.join('mixed/libs',a['path'])) or 'mixed/libs',exist_ok=True), urllib.request.urlretrieve(a['url'],os.path.join('mixed/libs',a['path']))) for a in arts];print('LIBS_TOTAL',sum(1 for r,_,fs in os.walk('mixed/libs') for f in fs if f.endswith('.jar')))"
+          echo "LIBS_LAYOUT mixed/libs/<group path>/<artifact>/<version>/<file>.jar"
 
       - name: Plan three formats together
         run: |

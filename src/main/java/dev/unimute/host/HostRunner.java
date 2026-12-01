@@ -1374,14 +1374,11 @@ public final class HostRunner implements AutoCloseable {
      *
      * @param modParent 模组加载器的父层：{@code net/minecraftforge/**} 由它定义，监听器形参解析到的就是那一份
      */
-    static HostEvents.Dispatch fire(HostEvents events, ClassLoader modParent, EventKind kind, String marker) {
-        return fire(events, modParent, null, kind, marker);
-    }
-
     /**
-     * 带类视图的那一次派发：事件对象的宿主类按**三种结局**取，取法只有 HostClassBridge 一条。
+     * 一次派发的唯一入口：事件对象的宿主类按**三种结局**取，取法只有 HostClassBridge 一条。
      *
-     * <p>{@code view} 为空表示调用方没有视图：那时结论只能是「我们答不了」，不是「宿主里没有」。
+     * <p>{@code view} 是必填的：没有视图的派发等于「我们答不了这个名字」，而一个不传视图的重载
+     * 只会让别的调用方（测试）走到产品永远不走的那条路上——那种重载本身就是缺陷。
      */
     static HostEvents.Dispatch fire(
             HostEvents events, ClassLoader modParent, HostClassView view, EventKind kind, String marker) {

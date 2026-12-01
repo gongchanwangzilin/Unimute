@@ -877,7 +877,9 @@ public final class ModsScreen {
             java.io.File mods = new java.io.File(gameDir, "mods");
             java.io.File target = mods.isDirectory() ? mods : gameDir;
             openWithPlatformLauncher(target.toPath());
-        } catch (java.io.IOException | RuntimeException failed) {
+        } catch (RuntimeException failed) {
+            // 这里只接运行期异常：`openWithPlatformLauncher` 自己把 IOException 收成了带码降级，
+            // 再在 catch 里写 IOException 就是「try 体里永远不会抛」的编译错（Java 直接拒绝）。
             refuseFolder(String.valueOf(failed));
         }
     }
@@ -898,9 +900,21 @@ public final class ModsScreen {
             command = List.of("xdg-open", directory.toString());
         }
         try {
-            new ProcessBuilder(command).start();
-            System.out.println("unimute ui mods open-folder path=" + directory
+            // 输出与错误都丢掉、只保留退出状态：不丢会被管道缓冲区卡住子进程，而阻塞的不是我们想要的信息。
+            // 退出码非零意味着「启动器在，但没打开」（xdg-open 有装但没有文件管理器就是这么失败的），
+            // 这条以前被整条丢掉——按钮什么都没发生，日志里却写着正常打开。异步观察，不在客户端主线程上等。
+            Process started = new ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            System.out.println("unimute ui mods open-folder requested path=" + directory
                     + " launcher=" + command.get(0) + " os=" + os);
+            started.onExit().thenAccept(finished -> {
+                if (finished.exitValue() != 0) {
+                    refuseFolder("目录启动器 " + command.get(0) + " 以退出码 " + finished.exitValue()
+                            + " 结束（os=" + os + "，目录没打开）");
+                }
+            });
         } catch (java.io.IOException absent) {
             refuseFolder("本机找不到目录启动器 " + command.get(0) + "（os=" + os + "，" + absent.getMessage() + "）");
         }

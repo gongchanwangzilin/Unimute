@@ -313,19 +313,27 @@ public final class DisabledMods {
     }
 
     /**
-     * 默认护栏根：按平台给各自的标准位置。
+     * 默认护栏根：按平台给各自的标准位置——三个平台都有，因为 Java 版三个平台都跑。
      *
-     * <p>Windows 上是威胁模型点名的那一个；其余平台是官方启动器的默认目录（{@code ~/.minecraft}）。
-     * 两个都要给：Java 版在 Linux/macOS 上一样跑，「这条保护只在 Windows 存在」就是一个平台门槛，
-     * 而用户明令过不许有平台门槛的功能缺失。
+     * <p>Windows {@code D:\Minecraft\profiles}（威胁模型点名的那一个）、macOS
+     * {@code ~/Library/Application Support/minecraft}（官方启动器的实际位置）、其余 {@code ~/.minecraft}。
+     * macOS 那一格不是细节：把 {@code ~/.minecraft} 当 macOS 的默认值，护栏会保护一个官方启动器根本不用的目录，
+     * 而摘要行照样自称已生效——这正是「看起来配好了、实际一格没保护」的形态。
      *
      * <p>列出来不检查目录当前在不在：摘要行同时印 {@code mode} 与具体路径，读者能自己核对；
      * 静默把不存在的目录当成「已配置」是问题，静默把整条护栏关掉同样是问题。
      */
     private static List<Path> defaultForbiddenRoots() {
-        Path root = java.io.File.separatorChar == '\\'
-                ? Path.of("D:", "Minecraft", "profiles")
-                : Path.of(System.getProperty("user.home"), ".minecraft");
+        String home = System.getProperty("user.home");
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        Path root;
+        if (java.io.File.separatorChar == '\\') {
+            root = Path.of("D:", "Minecraft", "profiles");
+        } else if (os.startsWith("mac")) {
+            root = Path.of(home, "Library", "Application Support", "minecraft");
+        } else {
+            root = Path.of(home, ".minecraft");
+        }
         return List.of(root.toAbsolutePath().normalize());
     }
 

@@ -93,82 +93,9 @@ while IFS= read -r entry; do
     printf '%s\t%s\n' "$coordinate" "$entry" >> "$WORK/pairs"
 done < "$WORK/entries"
 
-# Forge 随包的第三方库：坐标与版本抄自 Forge 版本 json（默认 47.4.28，可用 UNIMUTE_FORGE_VERSION 覆盖）。
-FORGE_VERSION=${UNIMUTE_FORGE_VERSION:-47.4.28}
-META=${UNIMUTE_META:-/d/Minecraft/meta}
-FORGE_JSON="$META/versions/1.20.1-$FORGE_VERSION/1.20.1-$FORGE_VERSION.json"
-if [ ! -f "$FORGE_JSON" ]; then
-    # 没有 meta 清单时，night-config 唯一允许的来源是 Gradle 缓存里那几个同名 jar
-    # （build.gradle 以 compileOnly 拉下来的那份）。两个来源都没有就**拒绝**：
-    # 少打这个库在玩家机器上就是 NoClassDefFoundError，静默少打不算打包成功。
-    found=0
-    while IFS= read -r cached; do
-        [ -n "$cached" ] || continue
-        coordinate=$(coordinate_of "$cached") || {
-            echo "缓存里的 night-config 路径读不出坐标：$cached" >&2
-            exit 1
-        }
-        printf '%s	%s
-' "$coordinate" "$cached" >> "$WORK/pairs"
-        echo "forge-bundled $coordinate $cached（版本取自 Gradle 缓存）" >&2
-        found=1
-    # 缓存布局是 files-2.1/<group>/<artifact>/<version>/<hash>/<artifact>-<version>.jar——
-    # 文件名里**没有** night-config 这个词（叫 core-3.6.7.jar），按名字找只会永远找不到。
-    done <<< "$(find "${GRADLE_CACHE:-$HOME/.gradle/caches/modules-2/files-2.1}/com.electronwill.night-config"         -name '*.jar' 2>/dev/null | grep -v -e sources -e javadoc || true)"
-    [ "$found" -eq 1 ] || {
-        echo "找不到 Forge 版本清单 $FORGE_JSON，Gradle 缓存里也没有 night-config。两条路任选一条：" >&2
-        echo "  ① 设 UNIMUTE_META 指向一份真实的 meta 树；② 让 build.gradle 以 compileOnly 拉 com.electronwill.night-config。" >&2
-        exit 1
-    }
-    SKIP_FORGE_MANIFEST=1
-fi
-if [ -z "${SKIP_FORGE_MANIFEST:-}" ]; then
-# python 是 Windows 进程，读不了 /d/... 这种 Git Bash 路径——传 Windows 形式进去。
-FORGE_JSON_W=$(cygpath -w "$FORGE_JSON" 2>/dev/null || printf '%s' "$FORGE_JSON")
-PYTHON=${PYTHON:-$(command -v python3 || command -v python || true)}
-[ -n "$PYTHON" ] || { echo "找不到 python（读 Forge 清单要用），两个名字都试过了" >&2; exit 1; }
-FORGE_EXTRA=$(JSON="$FORGE_JSON_W" META="$META" "$PYTHON" - <<'PY'
-import json, os
-meta = os.environ["META"]
-data = json.load(open(os.environ["JSON"], encoding="utf-8"))
-needed = ("com.electronwill.night-config",)
-for lib in data.get("libraries", []):
-    name = lib.get("name", "")
-    if not name.startswith(needed):
-        continue
-    group, artifact, version = name.split(":")
-    path = lib.get("downloads", {}).get("artifact", {}).get("path", "")
-    if not path:
-        raise SystemExit("Forge 清单里的 %s 没有 artifact 路径：%s" % (name, lib))
-    # 只打印坐标与清单里的相对路径（posix 形式）：拼绝对路径由 bash 做，
-    # 免得 Windows python 的 os.sep 把 /d/Minecraft/meta 与 \libraries\… 拼成一条不存在的路。
-    print("%s:%s:%s\t%s" % (group, artifact, version, path))
-PY
-) || {
-    echo "从 Forge 清单读不出 night-config 的坐标：$FORGE_JSON" >&2
-    exit 1
-}
-while IFS=$'\t' read -r coordinate relative; do
-    # Windows python 的 stdout 行尾带 \r：不去掉，拼出来的路径永远不存在（实测报「jar 不在盘上」）。
-    coordinate=$(printf '%s' "${coordinate:-}" | tr -d '\r')
-    relative=$(printf '%s' "${relative:-}" | tr -d '\r')
-    [ -n "${coordinate:-}" ] || continue
-    jar="$META/libraries/$relative"
-    if [ ! -f "${jar:-}" ]; then
-        # Gradle 缓存里可能已有同版本（主那边加了 compileOnly 就会拉下来），先找缓存再判失败。
-        cached=$(find "${GRADLE_CACHE:-$HOME/.gradle/caches/modules-2/files-2.1}/$(printf '%s' "${coordinate%%:*}" | tr '.' '/')" \
-            -path "*/${coordinate##*:}*" -name "*.jar" 2>/dev/null | grep -v sources | head -1)
-        if [ -n "$cached" ]; then
-            jar=$cached
-        else
-            echo "Forge 随包库 ${coordinate} 的 jar 不在盘上：${jar:-<空>}（发行件会在启动时 NoClassDefFoundError）" >&2
-            exit 1
-        fi
-    fi
-    printf '%s\t%s\n' "$coordinate" "$jar" >> "$WORK/pairs"
-    echo "forge-bundled ${coordinate} ${jar}" >&2
-done <<< "$FORGE_EXTRA"
-fi
+# night-config（Forge 模组 API 面要用的那一个）不许从本机的 meta 树上抄版本：那条路径在 CI 上根本不存在，等于把开发机的盘符
+# 写进了打包步骤。它和其它依赖一样由**构建解析**（build.gradle 里声明坐标，Gradle 定版本），
+# 这里只核对它是否真的在解析结果里——不在就带坐标拒绝，绝不静默少打一个库。
 
 sort -u -t$'\t' -k1,1 "$WORK/pairs" > "$WORK/sorted"
 count=$(wc -l < "$WORK/sorted" | tr -d ' ')
@@ -178,9 +105,11 @@ if [ "${count:-0}" -eq 0 ]; then
 fi
 
 # 这几件是发行件的硬要求，缺一件就在游戏里变成 NoClassDefFoundError。缺了明说，别等到玩家那里。
-for required in net.fabricmc:tiny-remapper net.fabricmc:mapping-io org.ow2.asm:asm; do
+# night-config 也在其中：它只由 Forge 模组的 API 面引用，构建里必须**声明**成依赖（runtimeOnly/compileOnly
+# 都行，版本由 Gradle 的依赖图定），否则这里就带着坐标拒绝——不从任何本机路径抄版本。
+for required in net.fabricmc:tiny-remapper net.fabricmc:mapping-io org.ow2.asm:asm com.electronwill.night-config; do
     if ! cut -f1 "$WORK/sorted" | grep -q "^${required}:"; then
-        echo "运行时 classpath 里没有 $required（发行件会在启动时 NoClassDefFoundError）" >&2
+        echo "运行时 classpath 里没有 $required（发行件会在启动时 NoClassDefFoundError）；在 build.gradle 里声明这个坐标，版本由依赖图决定，别从本机路径抄。" >&2
         exit 1
     fi
 done

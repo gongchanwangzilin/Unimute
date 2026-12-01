@@ -541,7 +541,7 @@ public final class LoaderMain {
                         InterfaceInjection.loadDefault();
                     }
                     yield runHost(planned.mods(), modJars, hostJar, mappings, libraryPaths, versionJson, strict,
-                            planned.classSet(), out);
+                            planned.classSet(), index, out);
                 }
                 yield EXIT_PLANNED;
             }
@@ -983,6 +983,7 @@ public final class LoaderMain {
             Path versionJson,
             boolean strict,
             dev.unimute.host.LoadClassSet classes,
+            JarInjectionTargetRegistry index,
             PrintStream out)
             throws IOException {
         Map<String, Path> jarsByFileName = new LinkedHashMap<>();
@@ -1062,7 +1063,10 @@ public final class LoaderMain {
         // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
         // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
         ModByteProjection.useIndexAliasesFromJar(hostJar);
-        InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, classTable);
+        // 类型层级端口接的是本次加载真正在用的那份索引（{@code index()} 而不是另建一份）：
+        // {@code @Coerce} 的宽返回靠它判「真能赋值 / 确知不能 / 查不到」，三态一一对应、不许折。
+        InjectionWiring.Applied injection = InjectionWiring.apply(
+                mods, jarsByFileName, classTable, HostTypeAssignability.of(index));
         out.println(injection.summary());
         for (String line : injection.ledgerLines()) {
             out.println(line);

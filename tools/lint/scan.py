@@ -19,10 +19,15 @@ Exit codes: 0 no error findings, 1 at least one error finding, 2 the scan itself
 ``--strict-hints`` is given. "No files scanned" is never a pass: the summary always prints the
 file count, the rule count and every rule's finding count, including zeros.
 
-There is deliberately **no** "ignore this site" mechanism. A construct that is legitimately
-fine is recognised by the rule that would otherwise flag it, and the reason is written in that
-rule's docstring. Adding a comment to silence a finding is not possible here, which is the point:
-the previous round found twenty ``@ExplicitAbstain`` annotations used to turn real defects green.
+There is deliberately **no** comment-based "ignore this site" mechanism. A construct that is
+legitimately fine is recognised by the rule that would otherwise flag it, and the reason is written
+in that rule's docstring. The one exemption route is the repository's own ``@ExplicitAbstain``, and
+it is deliberately expensive to use: the site is still printed (labelled ``[abstained CLS-xxx]``),
+its number is reported separately from the counted findings, its clause id must exist in
+``contracts/clauses.json``, and its reason must state what stops the fix rather than when it will
+happen — a placeholder reason or an unregistered clause keeps the site counted and raises
+``ABSTAIN-CREDENTIAL`` at the annotation. The previous round found twenty ``@ExplicitAbstain``
+annotations used to turn real defects green, which is why the credential is checked and not trusted.
 """
 
 from __future__ import annotations
@@ -33,7 +38,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable, Iterator, List, Optional, Sequence, Tuple
+from typing import Callable, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
 # --------------------------------------------------------------------------------------
 # Lexer
@@ -230,9 +235,12 @@ class Node:
 class JavaFile:
     """One parsed Java source file: tokens, brace/paren matching, statement tree, helpers."""
 
-    def __init__(self, path: str, source: str) -> None:
+    def __init__(self, path: str, source: str, clause_ids: Optional[Set[str]] = None) -> None:
         self.path = path
         self.source = source
+        # Clause ids registered in contracts/clauses.json, or None when that registry is not
+        # reachable from the scanned path (in which case the id is not verified against it).
+        self.clause_ids = clause_ids
         self.tokens: List[Token] = tokenize(source, path)
         self.match: dict[int, int] = {}
         self._build_matches()
@@ -426,6 +434,19 @@ class JavaFile:
             labelled.start = index
             return labelled, cursor
 
+        if text == "@" and self.text_at(index + 1) != "interface":
+            # An annotation prefix belongs to the declaration after it: parse that declaration and
+            # then widen the node so the prefix stays inside its range. Without this, a declaration
+            # that starts with `@` is unrecognised, falls through to `_raw`, and the raw span runs
+            # on into the following members — which is how one annotated method's annotation used
+            # to cover an unannotated method below it.
+            prefix_end = self._annotation_end(index, hi)
+            if prefix_end is not None and index < prefix_end < hi:
+                declared, cursor = self._statement(prefix_end, hi)
+                if declared.start == prefix_end:
+                    declared.start = index
+                    return declared, cursor
+
         is_case_label = text == "case" or (
             text == "default" and (self.text_at(index + 1) == ":" or self._arrow_at(index + 1))
         )
@@ -598,6 +619,22 @@ class JavaFile:
 
         return self._raw(index, hi)
 
+    def _annotation_end(self, index: int, hi: int) -> Optional[int]:
+        """Index just past one annotation (`@Name`, `@a.b.C(...)`) that starts at `index`."""
+        cursor = index + 1
+        if cursor >= hi or self.tokens[cursor].kind != "id":
+            return None
+        cursor += 1
+        while (
+            cursor + 1 < hi
+            and self.tokens[cursor].text == "."
+            and self.tokens[cursor + 1].kind == "id"
+        ):
+            cursor += 2
+        if cursor < hi and self.tokens[cursor].kind == "op" and self.tokens[cursor].text == "(":
+            cursor = self.match[cursor] + 1
+        return cursor
+
     def _class_keyword(self, index: int, hi: int) -> Optional[int]:
         cursor = index
         while cursor < hi:
@@ -763,44 +800,150 @@ class JavaFile:
 
     MIN_ABSTAIN_REASON = 12
 
-    def abstain_clause(self, ancestor: Node, before: int) -> str:
-        """The clause cited by an @ExplicitAbstain inside this declaration, if it is a real one.
+    # Reasons that state no reason. An abstain is never a place to park a defect, and a floor of
+    # twelve characters is satisfied by every one of these.
+    PLACEHOLDER_REASONS = {
+        "later",
+        "todo",
+        "to do",
+        "to-do",
+        "tbd",
+        "fixme",
+        "temporary",
+        "temp",
+        "for now",
+        "not now",
+        "skip",
+        "skip for now",
+        "ignore",
+        "n/a",
+        "na",
+        "none",
+        "hack",
+        "workaround",
+        "known",
+        "accepted",
+        "deferred",
+        "postponed",
+        "will fix",
+        "will fix later",
+        "to be done",
+        "to be done later",
+        "placeholder",
+        "see above",
+        "see below",
+        "as is",
+        "as-is",
+        "临时",
+        "待办",
+        "以后",
+        "稍后",
+        "先这样",
+        "暂不处理",
+    }
 
-        A credential needs **both** a clause id and a reason long enough to say what stops the code
-        from doing better. An annotation without a clause is not evidence, and an annotation whose
-        reason is a placeholder ("later", "temporary") stays counted: an abstain is never a place to
-        park a defect. That is the crew rule, made mechanical.
+    def _annotation_range(self, index: int) -> Tuple[int, int]:
+        """The token range inside one annotation's parentheses, empty when it has none."""
+        cursor = index + 1
+        while cursor < len(self.tokens) and self.tokens[cursor].text != "(":
+            if self.tokens[cursor].kind == "op" and self.tokens[cursor].text in (";", "{", "}"):
+                return cursor, cursor
+            cursor += 1
+        if cursor >= len(self.tokens):
+            return cursor, cursor
+        return cursor + 1, self.match[cursor]
+
+    def abstain_values(self, index: int) -> Tuple[str, str]:
+        """(clause, reason) written on the annotation whose name token is at `index`."""
+        clause = ""
+        reason = ""
+        lo, hi = self._annotation_range(index)
+        cursor = lo
+        while cursor < hi:
+            token = self.tokens[cursor]
+            if token.kind == "id" and self.text_at(cursor + 1) == "=" and cursor + 2 < hi:
+                value = self.tokens[cursor + 2]
+                if value.kind == "str":
+                    if token.text == "clause":
+                        clause = value.text
+                    elif token.text == "reason":
+                        reason = value.text
+                cursor += 3
+                continue
+            cursor += 1
+        return clause, reason
+
+    def credential_rejection(self, clause: str, reason: str) -> str:
+        """Why this (clause, reason) pair does not license an abstain; "" when it does.
+
+        A credential needs a clause id, a registered clause id, and a reason that says what stops
+        the code from doing better. The checks are mechanical so that "haven't got round to it"
+        stays counted: a placeholder reason and an unregistered clause both fail here.
         """
-        tokens = self.tokens
-        limit = min(before, len(tokens))
-        for index in range(ancestor.start, limit):
-            token = tokens[index]
+        if not clause:
+            return "no clause id: an abstain must cite the clause it is an exception to"
+        if self.clause_ids is not None and clause not in self.clause_ids:
+            return f"clause {clause} is not registered in contracts/clauses.json"
+        text = " ".join(reason.lower().split()).strip(" .,:;!?。，、！")
+        if len(reason.strip()) < self.MIN_ABSTAIN_REASON:
+            return "the reason is too short to say what stops the code from doing better"
+        if text in self.PLACEHOLDER_REASONS or text == clause.lower():
+            return f"the reason '{reason.strip()}' states no reason"
+        return ""
+
+    def _declaration_prefix(self, declaration: Node) -> Tuple[int, int]:
+        """Where this declaration's own annotations live: before its body, not inside it."""
+        if declaration.kind == "method" and declaration.body is not None:
+            return declaration.start, declaration.body.start
+        if declaration.kind == "class" and declaration.children:
+            return declaration.start, declaration.children[0].start
+        return declaration.start, declaration.end + 1
+
+    def abstain_clause(self, declaration: Node) -> str:
+        """The clause cited by an @ExplicitAbstain on this declaration itself.
+
+        Only the declaration's annotation prefix is read, so an annotation on the method above
+        cannot exempt the method below, and one inside the body cannot exempt the whole method.
+        An annotation whose credential does not hold is skipped rather than treated as the answer,
+        so a broken annotation cannot shadow a valid one beside it; the site then stays counted and
+        the ABSTAIN-CREDENTIAL rule reports the annotation itself.
+        """
+        lo, hi = self._declaration_prefix(declaration)
+        for index in range(lo, min(hi, len(self.tokens))):
+            token = self.tokens[index]
             if token.kind != "id" or not token.text.endswith("ExplicitAbstain"):
                 continue
-            clause = ""
-            reason = ""
-            for probe in range(index, min(index + 60, limit)):
-                if tokens[probe].text == "clause" and self.text_at(probe + 1) == "=":
-                    if probe + 2 < len(tokens) and tokens[probe + 2].kind == "str":
-                        clause = tokens[probe + 2].text
-                if tokens[probe].text == "reason" and self.text_at(probe + 1) == "=":
-                    if probe + 2 < len(tokens) and tokens[probe + 2].kind == "str":
-                        reason = tokens[probe + 2].text
-            if clause and len(reason.strip()) >= self.MIN_ABSTAIN_REASON:
-                return clause
-            return ""
+            clause, reason = self.abstain_values(index)
+            if self.credential_rejection(clause, reason):
+                continue
+            return clause
         return ""
 
     def abstained_for(self, node: Node) -> str:
         """Walk the enclosing declarations for an @ExplicitAbstain that covers this site."""
         probe: Optional[Node] = node
         while probe is not None:
-            if probe.kind in ("method", "class", "raw"):
-                clause = self.abstain_clause(probe, node.start)
+            if probe.kind in ("method", "class"):
+                clause = self.abstain_clause(probe)
                 if clause:
                     return clause
             probe = self.parent_of.get(id(probe))
         return ""
+
+    def abstract_annotations(self) -> Iterator[Tuple[Token, str, str]]:
+        """Every @ExplicitAbstain in this file: (name token, clause, rejection reason)."""
+        for token in self.tokens:
+            if token.kind != "id" or not token.text.endswith("ExplicitAbstain"):
+                continue
+            # The name may be qualified (`@dev.unimute.check.ExplicitAbstain`); the `@` sits before
+            # the whole chain. Without walking back over it, the import line would look like a use.
+            back = token.index - 1
+            while back > 0 and self.text_at(back) == ".":
+                back -= 2
+            if self.text_at(back) != "@":
+                continue
+            clause, reason = self.abstain_values(token.index)
+            yield token, clause, self.credential_rejection(clause, reason)
 
     def line_of(self, node: Node | Token | int) -> int:
         if isinstance(node, Token):
@@ -1364,37 +1507,60 @@ def check_no_decision_exit(java: JavaFile) -> Iterator[Finding]:
 def _local_holds_decision(
     java: JavaFile, start: int, stop: int, name: str, pattern: re.Pattern
 ) -> bool:
-    """Does `name` get its value from a decision-shaped literal earlier on this path?
+    """Does `name` still hold a decision-shaped literal where it is used?
 
     `String message = "REFUSED/USAGE: ..."; ...; System.err.println(message);` prints its
-    decision, so it must not be reported. Only one level is traced, and only assignments inside
-    the same span (method body up to the exit) count; a literal in an unrelated branch is not
-    evidence, which is the boundary of this syntactic rule.
+    decision, so it must not be reported. Only the assignment that *reaches* the use counts, so the
+    last one before it decides, and only a plain assignment counts: `==` is a comparison, not a
+    write, and `mode == "ERROR"` upstream must not turn `println(mode)` into a decision line. This
+    is a one-level syntactic trace — it does not follow branches, so an assignment in a branch is
+    accepted on the same footing as one before the branch, which is the boundary of the rule.
     """
     tokens = java.tokens
+    last = None
     for index in range(start, min(stop, len(tokens) - 1)):
         if tokens[index].kind != "id" or tokens[index].text != name:
             continue
-        if java.text_at(index + 1) != "=":
+        if java.text_at(index + 1) != "=" or java.text_at(index + 2) == "=":
             continue
-        probe = index + 2
-        while probe < len(tokens) and tokens[probe].text != ";":
-            if tokens[probe].kind == "str" and pattern.search(tokens[probe].text):
-                return True
-            probe += 1
+        if java.text_at(index - 1) == ".":
+            continue
+        last = index
+    if last is None:
+        return False
+    probe = last + 2
+    while probe < len(tokens) and tokens[probe].text != ";":
+        if tokens[probe].kind == "str" and pattern.search(tokens[probe].text):
+            return True
+        probe += 1
     return False
 
 
 def _parameter_names(java: JavaFile, method: Node) -> set:
+    """Formal parameter names of this method, read from its own parameter list only.
+
+    The declaration may start with annotations, and an annotation's parentheses look exactly like a
+    parameter list to a token scan (`@Named(value = x)`), so the list is the one whose group ends
+    right before the body (or before a `throws` clause).
+    """
     names = set()
+    header = None
     for index in range(method.start, method.body.start):
         if java.tokens[index].text != "(":
             continue
         close = java.match[index]
-        for position in range(index + 1, close):
-            token = java.tokens[position]
-            if token.kind == "id" and java.text_at(position + 1) in (",", ")") and java.text_at(position - 1) != ".":
-                names.add(token.text)
+        if close >= method.body.start:
+            continue
+        rest = java.text((close + 1, method.body.start - 1)).strip()
+        if rest and not rest.startswith("throws"):
+            continue
+        header = index
+    if header is None:
+        return names
+    for position in range(header + 1, java.match[header]):
+        token = java.tokens[position]
+        if token.kind == "id" and java.text_at(position + 1) in (",", ")") and java.text_at(position - 1) != ".":
+            names.add(token.text)
     return names
 
 
@@ -1469,10 +1635,12 @@ def check_null_guard_default(java: JavaFile) -> Iterator[Finding]:
     anything more than one silent statement. Shims are out of scope for the same reason as
     SWALLOWED-CATCH.
 
-    A site covered by an ``@ExplicitAbstain(clause = "...")`` annotation on its enclosing
-    declaration is still reported, but labelled ``[abstained CLS-xxx]`` and excluded from the
-    counts: the surface stays visible in the advisory output, and the gate is not moved by a
-    comment. This mirrors how the shim surface is handled elsewhere in this repository.
+    A site covered by an ``@ExplicitAbstain(clause = "...")`` annotation on **its own** declaration
+    (the annotation prefix of the nearest enclosing method or class, never a sibling's) is still
+    reported, but labelled ``[abstained CLS-xxx]`` and excluded from the counts: the surface stays
+    visible in the advisory output, and the gate is not moved by a comment. An annotation whose
+    credential does not hold — no clause, an unregistered clause, a placeholder reason — exempts
+    nothing, so the site is counted and ``ABSTAIN-CREDENTIAL`` reports the annotation itself.
     """
     optional_names = _optional_variable_names(java)
     for node in java.walk():
@@ -1516,6 +1684,46 @@ def check_null_guard_default(java: JavaFile) -> Iterator[Finding]:
             f"guard '{display}' takes a silent '{shape}' instead of carrying the absence out: "
             f"the caller cannot tell 'missing' from an empty answer{suffix}",
             abstained=clause,
+        )
+
+
+@rule(
+    "ABSTAIN-CREDENTIAL",
+    "error",
+    "An @ExplicitAbstain that cites no registered clause or states a placeholder reason.",
+    prevents=(
+        "The abstain annotation is the one exemption route in this repository, so a broken "
+        "credential is where it gets abused: `clause = \"CLS-999\"` cites a clause that does not "
+        "exist, and `reason = \"to be done later\"` is sixteen characters that say nothing. Both "
+        "used to remove a site from the count silently."
+    ),
+    correct_fix=(
+        "Fix the code so the annotation is unnecessary, which is the answer almost every time. When "
+        "the form genuinely cannot be removed, cite a clause id that exists in "
+        "contracts/clauses.json and write the reason that stops the fix, not when you intend to do it."
+    ),
+)
+def check_abstain_credential(java: JavaFile) -> Iterator[Finding]:
+    """ABSTAIN-CREDENTIAL.
+
+    Reports every ``@ExplicitAbstain`` whose credential does not hold: no ``clause``, a clause id
+    absent from ``contracts/clauses.json``, a reason shorter than twelve characters, a reason from
+    the placeholder list (``later``, ``todo``, ``temporary``, ``for now`` …), or a reason that just
+    repeats the clause id. The site it was meant to exempt stays counted, and this finding says why
+    in the same output, so a broken abstain is never a silent failure.
+
+    An annotation whose clause cannot be checked — the registry is unreachable from the scanned
+    path, so ``clause_ids`` is ``None`` — is reported by shapes only (id present, reason present):
+    the scanner says so on the summary line instead of pretending the id was verified.
+    """
+    for token, clause, rejection in java.abstract_annotations():
+        if not rejection:
+            continue
+        yield finding(
+            java,
+            token,
+            "ABSTAIN-CREDENTIAL",
+            f"@ExplicitAbstain does not license an exemption here: {rejection}",
         )
 
 
@@ -1571,13 +1779,14 @@ def check_dead_predicate(java: JavaFile) -> Iterator[Finding]:
 
     1. ``x != null`` (or ``x == null``) where ``x`` was assigned a ``new …`` within the two
        preceding statements of the same block — the check is constant;
-    2. ``map.containsKey(k)`` immediately after ``map.put(k, …)`` / ``putIfAbsent`` / ``merge``
-       in the same block — the key was just inserted, so the membership test is constant.
+    2. ``map.containsKey(k)`` immediately after ``map.put(k, …)`` or ``putIfAbsent(k, …)`` in the
+       same block — the key was just inserted, so the membership test is constant.
 
     Anything that only *may* insert is not evidence, and this rule is deliberately narrow about it:
     ``get`` never inserts, so ``value = map.get(k); if (map.containsKey(k))`` is a legitimate
     "absent versus null value" check; ``computeIfAbsent`` inserts only when the mapping function
-    returns non-null, so it proves nothing either. Both stay quiet.
+    returns non-null, and ``merge`` removes the mapping when the remapping function returns null,
+    so neither proves the key is present. All three stay quiet.
 
     Anything needing data flow across methods or branches is out of scope on purpose: a hint
     that guesses is noise, and noise is how a gate gets switched off.
@@ -1602,7 +1811,7 @@ def check_dead_predicate(java: JavaFile) -> Iterator[Finding]:
                         f"'{name} {('==' if '==' in condition else '!=')} null' never varies",
                     )
             for map_name, key_name in re.findall(
-                r"\b([A-Za-z_$][\w$]*)\.(?:put|putIfAbsent|merge)\(\s*([A-Za-z_$][\w$]*)",
+                r"\b([A-Za-z_$][\w$]*)\.(?:put|putIfAbsent)\(\s*([A-Za-z_$][\w$]*)",
                 recent_text,
             ):
                 if re.search(
@@ -1648,6 +1857,36 @@ SHIM_EXEMPT_RULES = {"SWALLOWED-CATCH", "DEFAULT-AFTER-CATCH", "NULL-GUARD-DEFAU
 # --------------------------------------------------------------------------------------
 
 
+def load_clause_registry(roots: Sequence[Path]) -> Optional[Set[str]]:
+    """Clause ids registered in ``contracts/clauses.json``, or None when it is not reachable.
+
+    The registry is looked up from the working directory and from every parent of every scanned
+    root, so the scan works from the repository root and from a worktree below it. Returning None is
+    a fact the summary states out loud: an abstain clause id cannot be verified without the file,
+    and "we could not check" must never read as "it checked out".
+    """
+    candidates: List[Path] = [Path.cwd() / "contracts" / "clauses.json"]
+    for root in roots:
+        for parent in root.parents:
+            candidates.append(parent / "contracts" / "clauses.json")
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        try:
+            payload = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        clauses = payload.get("clauses")
+        if not isinstance(clauses, list):
+            continue
+        return {
+            item["id"]
+            for item in clauses
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        }
+    return None
+
+
 def collect_files(roots: Sequence[Path]) -> List[Path]:
     files: List[Path] = []
     for root in roots:
@@ -1668,7 +1907,7 @@ def display(path: Path) -> str:
         return path.as_posix()
 
 
-def scan(files: Sequence[Path]) -> Tuple[List[Finding], dict]:
+def scan(files: Sequence[Path], clause_ids: Optional[Set[str]] = None) -> Tuple[List[Finding], dict]:
     findings: List[Finding] = []
     totals: dict = {kind: 0 for kind in JavaFile.STRUCTURES}
     for path in files:
@@ -1677,7 +1916,7 @@ def scan(files: Sequence[Path]) -> Tuple[List[Finding], dict]:
             source = path.read_text(encoding="utf-8")
         except UnicodeDecodeError as error:
             raise ScanError(f"{name}: not UTF-8 ({error})") from error
-        java = JavaFile(name, source)
+        java = JavaFile(name, source, clause_ids)
         for kind, (_keywords, nodes) in java.structure.items():
             totals[kind] += nodes
         for registered in RULES:
@@ -1689,7 +1928,12 @@ def scan(files: Sequence[Path]) -> Tuple[List[Finding], dict]:
 
 
 def summarize(
-    files: int, findings: Sequence[Finding], totals: dict, strict_hints: bool, advisory: bool = False
+    files: int,
+    findings: Sequence[Finding],
+    totals: dict,
+    strict_hints: bool,
+    advisory: bool = False,
+    clauses_verified: bool = True,
 ) -> Tuple[str, int]:
     counted = [item for item in findings if not item.abstained]
     abstained = [item for item in findings if item.abstained]
@@ -1699,6 +1943,13 @@ def summarize(
     errors = sum(1 for item in counted if item.severity == "error")
     hints = len(counted) - errors
     structures = " ".join(f"{kind}={totals.get(kind, 0)}" for kind in JavaFile.STRUCTURES)
+    # Says out loud when an abstain clause id could not be checked against the registry, so "not
+    # verified" never reads as "verified".
+    registry_note = (
+        []
+        if clauses_verified
+        else ["abstain clause ids unverified: contracts/clauses.json not found from this path"]
+    )
     lines: List[str] = []
     if not counted:
         lines.append(
@@ -1706,6 +1957,7 @@ def summarize(
             f"({', '.join(registered.rule_id for registered in RULES)})"
         )
         lines.append(f"structures scanned: {structures}")
+        lines.extend(registry_note)
         if abstained:
             lines.append(abstain_note(abstained, len(counted)))
         return "\n".join(lines), 0
@@ -1715,6 +1967,7 @@ def summarize(
         f"-- {len(RULES)} rules over {files} files"
     )
     lines.append(f"structures scanned: {structures}")
+    lines.extend(registry_note)
     width = max(len(registered.rule_id) for registered in RULES)
     for registered in RULES:
         tag = " (hint, non-blocking)" if registered.severity == "hint" else ""
@@ -1982,6 +2235,39 @@ class A {
         False,
     ),
     (
+        "NO-DECISION-EXIT",
+        "positive: a comparison literal is not a printed decision",
+        """
+class A {
+    public static void main(String[] args) {
+        String mode = "start";
+        if (mode == "ERROR") {
+            System.err.println(mode);
+        }
+        System.exit(3);
+    }
+}
+""",
+        True,
+    ),
+    (
+        "NO-DECISION-EXIT",
+        "positive: a later overwrite discards the decision text",
+        """
+class A {
+    public static void main(String[] args) {
+        String message = "REFUSED/USAGE: missing argument";
+        if (args.length == 0) {
+            message = "bad input";
+        }
+        System.err.println(message);
+        System.exit(2);
+    }
+}
+""",
+        True,
+    ),
+    (
         "NULL-GUARD-DEFAULT",
         "positive",
         """
@@ -2092,6 +2378,91 @@ class A {
         False,
     ),
     (
+        "NULL-GUARD-DEFAULT",
+        "counted: an annotation above does not exempt the method below",
+        """
+class A {
+    @dev.unimute.check.ExplicitAbstain(clause = "CLS-003", reason = "both ends absent is the IR absence")
+    String key(String owner) {
+        if (owner == null) {
+            return null;
+        }
+        return owner.trim();
+    }
+    String other(String owner) {
+        if (owner == null) {
+            return null;
+        }
+        return owner.trim();
+    }
+}
+""",
+        "counted",
+    ),
+    (
+        "ABSTAIN-CREDENTIAL",
+        "positive: clause id is not in the registry",
+        """
+class A {
+    @dev.unimute.check.ExplicitAbstain(clause = "CLS-999", reason = "the visitor returns null when nobody wants the field")
+    String key(String owner) {
+        if (owner == null) {
+            return null;
+        }
+        return owner.trim();
+    }
+}
+""",
+        True,
+    ),
+    (
+        "ABSTAIN-CREDENTIAL",
+        "positive: placeholder reason states no reason",
+        """
+class A {
+    @dev.unimute.check.ExplicitAbstain(clause = "CLS-003", reason = "to be done later")
+    String key(String owner) {
+        if (owner == null) {
+            return null;
+        }
+        return owner.trim();
+    }
+}
+""",
+        True,
+    ),
+    (
+        "ABSTAIN-CREDENTIAL",
+        "legit: registered clause with a real reason",
+        """
+class A {
+    @dev.unimute.check.ExplicitAbstain(clause = "CLS-003", reason = "both ends absent is the IR absence")
+    String key(String owner) {
+        if (owner == null) {
+            return null;
+        }
+        return owner.trim();
+    }
+}
+""",
+        False,
+    ),
+    (
+        "DEAD-PREDICATE-HINT",
+        "legit: merge can remove the key it just wrote",
+        """
+class A {
+    void run(java.util.Map<String, String> map, String key) {
+        map.merge(key, "value", (left, right) -> null);
+        if (map.containsKey(key)) {
+            System.out.println("present");
+        }
+    }
+}
+""",
+        False,
+    ),
+    (
         "DEAD-PREDICATE-HINT",
         "positive: containsKey after put",
         """
@@ -2141,13 +2512,21 @@ class A {
 
 def self_test() -> int:
     failures: List[str] = []
+    # The real registry, so a fixture cannot pass by citing a clause that does not exist.
+    clause_ids = {"CLS-003", "CLS-004"}
     for rule_id, label, source, expect in SELF_TEST_CASES:
-        java = JavaFile(f"<self-test:{rule_id}:{label}>", source)
+        java = JavaFile(f"<self-test:{rule_id}:{label}>", source, clause_ids)
         hits = list(next(rule for rule in RULES if rule.rule_id == rule_id).check(java))
         if expect == "abstained":
             if not hits or any(not hit.abstained for hit in hits):
                 failures.append(
                     f"{rule_id} [{label}]: expected a finding labelled abstained, got {hits}"
+                )
+            continue
+        if expect == "counted":
+            if not any(not hit.abstained for hit in hits):
+                failures.append(
+                    f"{rule_id} [{label}]: expected at least one counted finding, got {hits}"
                 )
             continue
         fired = bool(hits)
@@ -2201,18 +2580,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         files = collect_files(roots)
         if not files:
             raise ScanError(f"refusing to pass on an empty input: no .java files under {roots}")
-        findings, totals = scan(files)
+        clause_ids = load_clause_registry(roots)
+        findings, totals = scan(files, clause_ids)
     except ScanError as error:
         print(f"SCAN ERROR: {error}", file=sys.stderr)
         return 2
 
     if args.json:
+        counted = [item for item in findings if not item.abstained]
         counts = {registered.rule_id: 0 for registered in RULES}
-        for item in findings:
+        for item in counted:
             counts[item.rule_id] += 1
         payload = {
             "files": len(files),
             "advisory": args.advisory,
+            "counted": len(counted),
+            "abstained": len(findings) - len(counted),
+            "clauseRegistry": "verified" if clause_ids is not None else "not found",
             "structures": totals,
             "rules": [
                 {
@@ -2241,12 +2625,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(json.dumps(payload, indent=2))
         if args.advisory:
             return 0
-        errors = sum(1 for item in findings if item.severity == "error" and not item.abstained)
-        return 1 if errors or (findings and args.strict_hints) else 0
+        errors = sum(1 for item in counted if item.severity == "error")
+        return 1 if errors or (counted and args.strict_hints) else 0
 
     for item in findings:
         print(f"{item.path}:{item.line} {item.rule_id} {item.message}")
-    summary, exit_code = summarize(len(files), findings, totals, args.strict_hints, args.advisory)
+    summary, exit_code = summarize(
+        len(files), findings, totals, args.strict_hints, args.advisory, clause_ids is not None
+    )
     print(summary)
     return exit_code
 

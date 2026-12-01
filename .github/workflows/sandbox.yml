@@ -1,0 +1,208 @@
+name: sandbox
+
+# 云端沙箱：在 GitHub 的 ubuntu runner 上用 Xvfb + Mesa llvmpipe（软件渲染）把 1.20.1 **真客户端**
+# 拉起来，判四件证据（构建戳 / 无缺失类 / atlas 12 条 / 出生区单调递增）。
+#
+# 为什么是 `workflow_dispatch`：一次 5–8 分钟，是 build+test（2.2 分钟）的两三倍。挂 `push` 会把
+# 每次推送的成本成倍放大（私有仓库 Free 计划 $12/月 ≈ 2,000 Linux 分钟）。要跑就手动点。
+#
+# 为什么 Linux 而不是 Windows：标准 runner 没有 OpenGL 驱动，Windows 要凑到 3.2 core 就得往
+# JVM 旁边塞第三方 Mesa 的 opengl32.dll；Linux 这边 Xvfb 预装、Mesa 一行 apt，llvmpipe 支持到 GL 4.6。
+#
+# 判据（四件，逐条见 scripts/sandbox-evidence.sh）：
+#   E1 `UNIMUTE_BUILD build=<hex> … source=entry-jar`（跑的是出厂那只入口 jar）
+#   E2 `UNIMUTE_LAUNCH` 之后没有 NoClassDefFoundError
+#   E3 `Created: <w>x<h>x<mip> minecraft:textures/atlas/…` 一轮 12 条
+#   E4 `Preparing spawn area: N%` 单调递增且 ≥2 个采样
+# 这四件只证明「这一棵树的 dist jar 能把 1.20.1 拉起来并跑到生成区块」，不证明模组入口点或注入。
+on:
+  workflow_dispatch:
+    inputs:
+      timeout_seconds:
+        # 实测（run 46717959626，2 核 llvmpipe，视距与模拟距离都压到 2）：600 秒爬到 96%，
+        # 出生区还差最后几格。这一格测的是「生成能不能跑完」，判据仍是 99%，抬的是给它的时间预算。
+        description: '客户端运行上限（秒）：2 核 llvmpipe 上 600 只到 96%，默认给 900'
+        required: false
+        default: '900'
+      include_audio:
+        description: '连音频对象一起下（多 520 MiB；默认不下，起得来不需要声音）'
+        type: boolean
+        required: false
+        default: false
+      mods:
+        # 两个**独立**用例，不是一个的两种程度：
+        #   none  —— 空 mods 目录，这是玩家最常见的首次启动（零模组必须合法）
+        #   probe —— 放进我们自己的入口点探针，判「入口点真的被执行」那一条
+        # 默认 none：拿探针去替零模组那条打掩护，就是把 L5 的缺陷藏起来。
+        description: '模组场景：none = 空 mods 目录（玩家首次启动形态）；probe = 只放我们的入口点探针'
+        type: choice
+        options: [none, probe]
+        required: false
+        default: none
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MC_VERSION: '1.20.1'
+      SANDBOX: ${{ github.workspace }}/.sandbox
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      GALLIUM_DRIVER: 'llvmpipe'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle and vanilla meta
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            .sandbox/meta
+          key: mcsandbox-${{ runner.os }}-${{ env.MC_VERSION }}-v1
+          restore-keys: |
+            mcsandbox-${{ runner.os }}-
+
+      # 显示与软件 GL。第一屏就自证上下文真的建起来了，别等到游戏里再猜。
+      - name: Display and software GL
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1-mesa-dri libglx-mesa0 mesa-utils
+          install -m 0755 scripts/linux/cygpath-shim.sh /usr/local/bin/cygpath
+          cygpath -w /tmp/probe | grep -qx '/tmp/probe'
+          xvfb-run -a -s "-screen 0 854x480x24" glxinfo -B | tee glx.txt
+          grep -qE 'OpenGL core profile version string: [34]\.[0-9]' glx.txt \
+            || { echo "NO_GL32_CORE_CONTEXT"; exit 3; }
+          grep -q 'llvmpipe' glx.txt || { echo "NOT_LLVMPIPE"; exit 3; }
+
+      # 出厂那只入口 jar：与 ci.yml 的 build job 同一套命令（先过构建成功闸，再打包）。
+      - name: Entry jar
+        run: |
+          set -euo pipefail
+          mkdir -p "$SANDBOX"
+          ./gradlew --no-daemon --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m" \
+            compileJava compileTestJava
+          bash scripts/build-mark-ok.sh compileJava compileTestJava
+          bash scripts/entry-jar.sh
+          ls -l dist/
+          sha256sum dist/*.jar
+          # 沙箱要在**另一条工作目录**（gameDir）里被拉起，相对路径在那里解不到。
+          # BootMain 现在会就地转绝对路径，这里再显式给一条绝对路径：两边都不指望对方。
+          cp dist/unimute-boot-0.1.0.jar "$SANDBOX/dist-entry.jar"
+
+      # 引导链自己要用的工具 jar（jackson / asm / mapping-io / tiny-remapper）。
+      # 坐标由 Gradle 的 runtimeClasspath 解析出来，不从本机路径抄；night-config 在这里被脚本拒绝。
+      - name: Tool jars
+        run: |
+          set -euo pipefail
+          mkdir -p "$SANDBOX/tools" "$SANDBOX/run" "$SANDBOX/out"
+          bash scripts/runtime-libs.sh | while IFS=$'\t' read -r coordinate jar; do
+            cp "$jar" "$SANDBOX/tools/"
+          done
+          count=$(find "$SANDBOX/tools" -name '*.jar' | wc -l)
+          [ "$count" -gt 0 ] || { echo "NO_TOOL_JARS"; exit 3; }
+          echo "TOOL_JARS count=$count"
+
+      # 官方清单落地：版本 json + client jar + libraries + natives + 素材索引（逐件核对 sha1）。
+      # natives 按**运行主机**选（Linux 上是 natives-linux），不再写死 windows。
+      - name: Vanilla profile
+        run: bash scripts/fetch-vanilla-profile.sh --meta "$SANDBOX/meta" --version "$MC_VERSION"
+
+      # 素材对象：默认去掉 minecraft/sounds/（104 MiB / 184 个），音频在索引里占 520 MiB。
+      - name: Asset objects
+        run: |
+          set -euo pipefail
+          extra=""
+          if [ "${{ inputs.include_audio }}" = "true" ]; then extra="--all"; fi
+          bash scripts/fetch-asset-objects.sh --meta "$SANDBOX/meta" --version "$MC_VERSION" $extra
+
+      # 宿主按 intermediary（class_* / method_*）认游戏类，原版 jar 里是 official 名。
+      # 没有这张表接缝会按 MAPPINGS_ABSENT 拒绝——run 46710253653 的判决行就是它。
+      # 表来自 Fabric 官方 intermediary 构件，只取其中的 mappings/mappings.tiny：那个 jar
+      # 不进任何 classpath、不当入口，是数据不是加载器。
+      - name: Mappings
+        run: |
+          set -euo pipefail
+          bash scripts/fetch-mappings.sh --meta "$SANDBOX/meta" --version "$MC_VERSION"
+          echo "UNIMUTE_MAPPINGS=$SANDBOX/meta/mappings/mappings.tiny" >> "$GITHUB_ENV"
+
+      # 入口点探针：只链我们自己的 net.fabricmc.api.ModInitializer 垫片，不碰 Forge、不碰 mixin。
+      # 这条用例只回答一件事——入口点调用链真的跑到了。与零模组那条**并列**，不是它的替代。
+      - name: Probe mod
+        if: inputs.mods == 'probe'
+        run: |
+          set -euo pipefail
+          mkdir -p "$SANDBOX/probe-mod/classes" "$SANDBOX/run/mods"
+          javac -cp build/classes/java/main -d "$SANDBOX/probe-mod/classes" scripts/probe-mod/EntryProbe.java
+          cp scripts/probe-mod/fabric.mod.json "$SANDBOX/probe-mod/classes/"
+          ( cd "$SANDBOX/probe-mod/classes" && jar --create --file "$SANDBOX/run/mods/unimute-entry-probe.jar" . )
+          echo "PROBE_MOD jar=$SANDBOX/run/mods/unimute-entry-probe.jar bytes=$(stat -c %s "$SANDBOX/run/mods/unimute-entry-probe.jar")"
+
+      # 只留 level.dat 的世界骨架：区块全丢，客户端必须自己生成，`Preparing spawn area` 才会单调爬升。
+      - name: World skeleton
+        run: bash scripts/worldgen.sh --sandbox "$SANDBOX" --world unimute-probe
+
+      # 2 核 llvmpipe 在默认视距 12 下要生成 400+ 区块：实测 300 秒只爬到 78%（run 46714382640，
+      # 130 条 spawn 行、atlas 12 条都齐，唯独没到 99%）。要的是「出生区真的在生成、而且能生成完」，
+      # 不是「渲染得快」——所以压视距，不抬超时。
+      - name: View distance
+        run: |
+          set -euo pipefail
+          mkdir -p "$SANDBOX/run"
+          touch "$SANDBOX/run/options.txt"
+          for key in renderDistance simulationDistance; do
+            if ! grep -q "^${key}:" "$SANDBOX/run/options.txt"; then
+              echo "${key}:2" >> "$SANDBOX/run/options.txt"
+            fi
+          done
+          cat "$SANDBOX/run/options.txt"
+
+      - name: Launch under Xvfb
+        run: |
+          set -euo pipefail
+          xvfb-run -a -s "-screen 0 854x480x24" \
+            bash scripts/sandbox-run.sh --sandbox "$SANDBOX" \
+              --timeout "${{ inputs.timeout_seconds }}" \
+              --log "$SANDBOX/out/run.log" \
+              --entry-jar "$SANDBOX/dist-entry.jar" \
+              --quickplay unimute-probe
+        continue-on-error: true
+
+      # 判据与启动分开：启动这一行红了（拒绝/超时/崩溃），日志照样要被判一遍，
+      # 否则「没跑起来」和「跑起来但证据不全」会混成同一个失败。
+      # 这一行要在日志里就说清楚「判的是哪台机器」：
+      # E4a（生成在跑：单调不减、末值严格高于首值、末值 ≥5%）是本 runner 能诚实作证的闸。
+      # 它**不判速度**：同一份代码实测 300 秒涨 40 点、600 秒涨 17 点（12 倍速率差），
+      # 绝对点数测的是这台共享 runner 有多挤。末值与实测速率打在行上作证据，不进闸。
+      # 5% 是「见过的最坏 17%」的三倍余量，用来扛邻居负载，不是目标值。
+      # E4b（生成到 99%）只在本机窗口判，这里按 NOTE 打，不当 pass 也不当 miss。
+      - name: Judge four evidences
+        if: always()
+        run: |
+          set -uo pipefail
+          echo "SANDBOX_MACHINE machine=cloud（GitHub 2 核 runner；E4b 的 99% 只在本机窗口判，本行是 NOTE）"
+          extra=""
+          if [ "${{ inputs.mods }}" = "probe" ]; then extra="--expect-entrypoint"; fi
+          bash scripts/sandbox-evidence.sh --log "$SANDBOX/out/run.log" --machine cloud $extra
+
+      - name: Upload sandbox log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sandbox-${{ github.sha }}
+          path: |
+            .sandbox/out/
+            glx.txt
+          retention-days: 7

@@ -1,0 +1,105 @@
+{
+  "formatVersion": 1,
+  "lineage": [
+    "1.20.1",
+    "1.21.1"
+  ],
+  "tables": [
+    {
+      "version": "1.20.1",
+      "namespace": "mojmap",
+      "path": "1.20.1-mojmap-6e456a7b.tsv",
+      "sha256": "6e456a7b0497807e525a69bbf06c39d109ec36df9f4f3e1a31a3f1cb35b281cc",
+      "rows": 134872,
+      "classes": 38260,
+      "members": 96612,
+      "coverage": [
+        {
+          "prefix": "net/minecraft/",
+          "members": true
+        }
+      ],
+      "hierarchy": true,
+      "source": {
+        "client.jar": "1.20.1-47.4.28.jar",
+        "client.classes": "7436",
+        "client.jar.sha256": "56b71336d2b4fdffd197f56595b0da93e32a946f78f382a299b8f4b92758bb0f",
+        "mappings": "client-1.20.1.txt",
+        "mappings.sha256": "67bfc33ef0c7103f002d6ac134f8eddd3d67e2ce45d266e83816d1a2e2c9b01d",
+        "mappings.format": "proguard:7436c/96612m",
+        "classes.mapped": "7388",
+        "classes.identity": "48",
+        "members.mapped": "95418",
+        "members.identity": "1194",
+        "libraries.count": "30824",
+        "libraries.absent": "42"
+      },
+      "generator": "tools/version-table/gen.py",
+      "generator.version": "1"
+    },
+    {
+      "version": "1.20.1",
+      "namespace": "srg",
+      "path": "1.20.1-srg-c9dfed11.tsv",
+      "sha256": "c9dfed1135ff642366374d0af1efe8de8f91d98811022eeb9397e9164a86b808",
+      "rows": 134872,
+      "classes": 38260,
+      "members": 96612,
+      "coverage": [
+        {
+          "prefix": "net/minecraft/",
+          "members": true
+        }
+      ],
+      "hierarchy": true,
+      "source": {
+        "client.jar": "1.20.1-47.4.28.jar",
+        "client.classes": "7436",
+        "client.jar.sha256": "56b71336d2b4fdffd197f56595b0da93e32a946f78f382a299b8f4b92758bb0f",
+        "mappings": "official-srg-1ad74819.tiny",
+        "mappings.sha256": "1ad74819bb7101491d38b6b6d889d56e3f6ddb3c844c01ea14d1e0b6396c060b",
+        "mappings.format": "tiny:7436c/80654m",
+        "classes.mapped": "7388",
+        "classes.identity": "48",
+        "members.mapped": "80163",
+        "members.identity": "16449",
+        "libraries.count": "30824",
+        "libraries.absent": "42"
+      },
+      "generator": "tools/version-table/gen.py",
+      "generator.version": "1"
+    },
+    {
+      "version": "1.21.1",
+      "namespace": "mojmap",
+      "path": "1.21.1-mojmap-e318301a.tsv",
+      "sha256": "e318301ac4d37062c558cb74d127fc3803ee6ffe55b7088c02b91723a53ac65d",
+      "rows": 147860,
+      "classes": 36522,
+      "members": 111338,
+      "coverage": [
+        {
+          "prefix": "net/minecraft/",
+          "members": true
+        }
+      ],
+      "hierarchy": true,
+      "source": {
+        "client.jar": "1.21.1-0.20.1.jar",
+        "client.classes": "8269",
+        "client.jar.sha256": "499f6897d1837516680f3114072d8106e11c9adcd933fe5cf051b551089b0c99",
+        "mappings": "client-1.21.1.txt",
+        "mappings.sha256": "140c47931cccc8fc9e4c22d7603e2d714d1a953a146f51ea7397d95c955536ec",
+        "mappings.format": "proguard:8269c/111338m",
+        "classes.mapped": "8220",
+        "classes.identity": "49",
+        "members.mapped": "110162",
+        "members.identity": "1176",
+        "libraries.count": "28253",
+        "libraries.absent": "43"
+      },
+      "generator": "tools/version-table/gen.py",
+      "generator.version": "1"
+    }
+  ]
+}

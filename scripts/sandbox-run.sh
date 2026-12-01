@@ -64,10 +64,14 @@ SELF_BUILD_ENTRY_JAR=0
 # 实测脚枪：脚本原来只留最后一个 --mod-mappings，于是产品只拿到一张表，Create 的四件制品全体入口点
 # NoClassDefFoundError: net/minecraft/...（官方名）——错的是我们的命令行，报错却指向模组。
 MOD_MAPPINGS_LIST=()
+# classpath 的分隔符跟着**主机**走，不跟着「脚本是在哪个平台上写的」走：
+# Windows 的 java.exe 用 ';'，Linux/macOS 用 ':'。写死 ';' 的后果是 Linux 上整条 classpath
+# 被当成一个路径，报出来是「classpath 里的 jar 不存在」——而真因是脚本只认一个平台。
 case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) MOD_MAPPINGS_SEP=';' ;;
-    *) MOD_MAPPINGS_SEP=':' ;;
+    MINGW*|MSYS*|CYGWIN*) CLASSPATH_SEP=';' ;;
+    *) CLASSPATH_SEP=':' ;;
 esac
+MOD_MAPPINGS_SEP=$CLASSPATH_SEP
 if [ -n "${UNIMUTE_MOD_MAPPINGS:-}" ]; then
     IFS="$MOD_MAPPINGS_SEP" read -r -a _mm_from_env <<< "${UNIMUTE_MOD_MAPPINGS}"
     MOD_MAPPINGS_LIST+=("${_mm_from_env[@]}")
@@ -135,11 +139,21 @@ case "$REAL_RUN" in
     *) fail "gameDir 不在沙箱内: $REAL_RUN（沙箱 $REAL_SANDBOX）" ;;
 esac
 
-TOOL_JARS=""
+# 若干路径 → 一条 classpath。每个条目都过 `cygpath -w`：Windows 上换成 java.exe 认的形态，
+# 其它平台上 scripts/linux/cygpath-shim.sh 恒等返回，于是同一份脚本两个平台都能跑。
+classpath() {
+    local joined="" entry
+    for entry in "$@"; do
+        joined="$joined${joined:+$CLASSPATH_SEP}$(cygpath -w "$entry")"
+    done
+    printf '%s' "$joined"
+}
+
+TOOL_JAR_LIST=()
 for jar in "$SANDBOX"/tools/*.jar; do
-    [ -f "$jar" ] && TOOL_JARS="$TOOL_JARS$(cygpath -w "$jar");"
+    [ -f "$jar" ] && TOOL_JAR_LIST+=("$jar")
 done
-[ -n "$TOOL_JARS" ] || fail "沙箱 tools/ 下缺 tool jar（jackson）：$SANDBOX/tools"
+[ "${#TOOL_JAR_LIST[@]}" -gt 0 ] || fail "沙箱 tools/ 下缺 tool jar（jackson）：$SANDBOX/tools"
 
 # 入口 jar 必须**显式**指明来源，脚本不再替调用方猜：
 #   1. UNIMUTE_ENTRY_JAR / --entry-jar 指定一份打过并核对过的产物 —— 这就是要验的发布物。
@@ -186,10 +200,17 @@ fi
 if [ -z "$LOG" ]; then
     LOG="$SANDBOX/out/run-$(date +%Y%m%d-%H%M%S).log"
 fi
+# 目录自己建：干净 runner 上 `<sandbox>/out` 不一定存在，而重定向失败会让一次启动变成"没跑起来"。
+mkdir -p "$(dirname "$LOG")"
 
-TOOLCP="$(cygpath -w "$WORKTREE")\\build\\classes\\java\\main;$TOOL_JARS"
+TOOLCP="$(classpath "$WORKTREE/build/classes/java/main" ${TOOL_JAR_LIST[@]+"${TOOL_JAR_LIST[@]}"})"
+# `--java` 是**显式**的：不给的话 BootMain 会去 `<meta>/java_versions` 找版本 json 声明的那套运行时，
+# 而干净 runner 上那份目录根本不存在（`JAVA_RUNTIME_MISSING`）。这里钉住的是本脚本自己用的那个 java，
+# 并且打一行说清楚钉的是谁——两种来源不许在日志里长得一样。
+echo "SANDBOX_JAVA java=$JAVA source=JAVA_HOME"
 BOOT_CMD=("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain run
     --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$RUN_DIR")"
+    --java "$(cygpath -w "$JAVA")"
     --entry dev.unimute.boot.UnimuteEntry --entry-jar "$(cygpath -w "$ENTRY_JAR")"
     --timeout "$TIMEOUT" --max-heap "$MAX_HEAP" --metaspace "$METASPACE" --version "$VERSION")
 
@@ -268,6 +289,9 @@ if [ "$RUN" = "0" ]; then
 fi
 
 # 同机同时只跑一个启动测试（跨线程共用的锁）。僵死判据：超过 30 分钟，或锁里没有属主。
+# 锁所在的那一层目录先建出来：干净 runner 上没有 `~/.capy/work`，于是 `mkdir "$RUN_LOCK"`
+# 会因父目录不存在而失败，而失败又被读成「别人正在跑」——一条不存在的锁把启动挡在门外。
+mkdir -p "$(dirname "$RUN_LOCK")"
 STALE=$((30 * 60))
 
 take_run_lock() {
@@ -283,7 +307,7 @@ if ! take_run_lock; then
         echo "note: clearing stale run lock (${age}s, owner=$(cat "$RUN_LOCK/owner" 2>/dev/null || echo none))" >&2
         rm -rf "$RUN_LOCK"
     fi
-    take_run_lock || fail "别人正在跑启动测试: $(cat "$RUN_LOCK/owner" 2>/dev/null)"
+    take_run_lock || fail "别人正在跑启动测试（锁 $RUN_LOCK，属主 $(cat "$RUN_LOCK/owner" 2>/dev/null || echo 读不到)）；同机同时只允许一个启动测试"
 fi
 LOCK_OWNED=1
 
@@ -293,8 +317,12 @@ printf '%q ' "${BOOT_CMD[@]}" > "$RECIPE"
 printf '\n' >> "$RECIPE"
 
 echo "SANDBOX_RUN sandbox=$SANDBOX gameDir=$RUN_DIR version=$VERSION timeout=${TIMEOUT}s probe=$PROBE quickplay=${QUICKPLAY:-none} heap=$MAX_HEAP"
+# 出生区推进的**速率**只有配着这段墙钟才有意义：绝对点数取决于这台机器这段时间有多挤，
+# 而判据脚本要把它当证据打出来（同一份代码实测 300 秒涨 40 点、600 秒涨 17 点）。
+LAUNCH_STARTED=$(date +%s)
 "${BOOT_CMD[@]}" > "$LOG" 2>&1
 CODE=$?
+elapsed=$(( $(date +%s) - LAUNCH_STARTED ))
 
 # 日志语言未定：原版在中文环境下打「准备生成区域中：N%」，英文是 "Preparing spawn area: N%"。
 # 中文那支必须**同时**认全角冒号与半角冒号：实测游戏在中文 locale 下打全角（U+FF1A），
@@ -366,12 +394,17 @@ echo "verdict:      $VERDICT   (退出码 + 判决行 + 未捕获崩溃 三项�
 echo "exit:         $CODE   child_exit=${child_exit:-none}   progress_steps=$progress_steps (step= 行 $step_lines)"
 echo "refusal:      ${refusal_code:-none}   failure_page: ${failure_code:-none}"
 echo "atlas:        $atlas"
-echo "spawn area:   $spawn_lines lines  first=${spawn_first:-none} last=${spawn_last:-none}"
+echo "spawn area:   $spawn_lines lines over ${elapsed}s wall clock  first=${spawn_first:-none} last=${spawn_last:-none}"
 echo "tick lines:   $tick_lines   first=${tick_first:-none} last=${tick_last:-none}"
 echo "main loop:    $lag_lines line(s) matching \"Can't keep up | 后运行了\"（主循环判据）"
 echo "brand leaks:  $brand / surface=$brand_surface   (品牌面里的 Forge/FML/earlydisplay/KnotClient，必须为 0)$brand_note"
 echo 'main exceptions: '"$crashes"
-echo "SANDBOX_VERDICT verdict=$VERDICT crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand brand_surface=${brand_surface:-0}"
+VERDICT_LINE="SANDBOX_VERDICT verdict=$VERDICT elapsed=${elapsed}s crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand brand_surface=${brand_surface:-0}"
+echo "$VERDICT_LINE"
+# 判决行**同时写进日志本身**：日志是会被单独拿走判读的东西（CI artifact 就只上传它），
+# 而这一行刚才只在终端上。判据脚本读日志时找不到它，就会报「判决行缺失」——
+# 而那时的实际形态是「跑完了、判决就在终端里」。实测踩过一次（run 46714382640）。
+echo "$VERDICT_LINE" >> "$LOG"
 
 # `last-success.sh` 这个名字只配给 RAN：退出码 0/4 但一条进度行都没有的启动不是成功，照着它复现只会复现一次没跑起来。
 if [ "$VERDICT" = "RAN" ]; then

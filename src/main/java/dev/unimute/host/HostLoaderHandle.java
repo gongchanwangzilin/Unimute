@@ -48,6 +48,15 @@ public final class HostLoaderHandle {
     }
 
     /**
+     * 是否已经登记：给「同一次加载里发生第二件事」这类判据用（例如再装一份接口注入表）。
+     *
+     * <p>它答的是「本次加载是否已经开始」，不是「这个进程有没有加载过」——{@link #reset()} 之后就是 false。
+     */
+    public static synchronized boolean present() {
+        return loader != null;
+    }
+
+    /**
      * 取宿主加载器；未登记时带码抛，不返回 null、不回退到上下文加载器。
      */
     public static synchronized ClassLoader get() {

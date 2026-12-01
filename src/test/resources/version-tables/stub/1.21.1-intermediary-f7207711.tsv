@@ -1,0 +1,10 @@
+# version-table v1
+CLASS	com/example/lib/Named	-	-	java/lang/Object	-	1	names-only
+CLASS	net/minecraft/class_1297	-	-	java/lang/Object	-	1	full
+CLASS	net/minecraft/class_310	-	-	net/minecraft/class_4370	-	1	full
+CLASS	net/minecraft/class_4065	-	-	java/lang/Object	-	1537	full
+CLASS	net/minecraft/class_4370	-	-	net/minecraft/class_1297	net/minecraft/class_4065	1	full
+CLASS	net/minecraft/class_9999	-	-	java/lang/Object	-	1	full
+FIELD	net/minecraft/class_310	field_1724	Lnet/minecraft/class_1297;	-	-	2	full
+METHOD	net/minecraft/class_310	method_1551	()Lnet/minecraft/class_310;	-	-	9	full
+METHOD	net/minecraft/class_310	method_1999	()Lnet/minecraft/class_310;	-	-	9	full

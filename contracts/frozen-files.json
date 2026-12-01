@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.221",
+  "frozenVersion" : "1.2.223",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "判决行补齐（ClauseCoverage 执法入口）：变更 1 项 src/main/java/dev/unimute/contract/ContractFreezerMain.java，新增 0，移除 0。该文件是 CLS-016（冻结清单）的执法入口，空理由拒绝路径在 exit=2 之前补一行 REFUSED/USAGE 判决行，退出码与判据不变，只多一行可归因的输出（理由来源 run 46696350517 / main @ c280b974b 的 NO-DECISION-EXIT）。注：ClassInitProbe 不在冻结清单内，故不计入变更数——上一版的 2 是错的，已被重算器的 diff 核对拦下。",
-    "added" : [ ],
-    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezerMain.java（c201a22dd3aca490b7ebdad8a15d29d608083740d3a92648b654b49c640e7cec → 61bbce3b228a5ae3253ddcb6ae19cc61d45c09b3c5d27c0fadf0a0792780bd6c）" ],
+    "reason" : "CLS-016 冻结清单重算：新增 2 项 src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java（零模组路径的两向用例，随 PR #7 带入）与 src/test/java/dev/unimute/symtab/SymtabLookupTest.java（符号表查找八条，随 PR #11 带入），变更 1 项 src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java，移除 0。ClassCoverageTest 那条原本断言 fromClientJar 之后 libraryJarCount 为 0，而这条入口的参数表里没有库清单，产品按新规则报未知；断言已改为 isEmpty()。本条把自上次冻结以来的增量一次性对齐，不含其它改动。",
+    "added" : [ "src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java", "src/test/java/dev/unimute/symtab/SymtabLookupTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java（b22d1bb863e3dd96206bc69346c38f7319d0f780614a8bc496e807e85c727376 → 2fa4c0a32a1372285d69e5121716207363b1caeba3144ea00fde273812dec532）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1018,6 +1018,16 @@
     "added" : [ ],
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezerMain.java（c201a22dd3aca490b7ebdad8a15d29d608083740d3a92648b654b49c640e7cec → 61bbce3b228a5ae3253ddcb6ae19cc61d45c09b3c5d27c0fadf0a0792780bd6c）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-016 冻结清单重算：新增 1 项 src/test/java/dev/unimute/boot/BootEncodingAndBrandTest.java（PR #5 带进来的三条引导链用例：品牌串 ASCII、父进程 UTF-8 输出、watchdog 在判决点停），变更 3 项 src/test/java/dev/unimute/boot/CommandPlannerTest.java、src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java、src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java，移除 0。三处期望各自对齐 CI 断言打出的真实值：run 46705596419 的真实 argv 与 run 46704108776 的 expected 1 / actual 2 及 13 个矩形原文。既有断言一条未削弱。",
+    "added" : [ "src/test/java/dev/unimute/boot/BootEncodingAndBrandTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java（98b4e2fe4c9c04e06bf4cb1b7ac83be1960ce6030258ebdbc5334ad0312c1799 → ddbba54c01148603a135f2cd82535ddb0c909b36d70f85c50392ce470bf95980）", "src/test/java/dev/unimute/boot/CommandPlannerTest.java（9e5ef708c6db6c443735438d129a488c1efc0e7d26f059f3c6370e9e24f65c96 → 217417afc981f226395eea6cd64a0b7d4a147c41b48c96a03f7bd5c8f56d1f8e）", "src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java（e69ed1ca1911d8c9f46d90fbf60b4a0fa51635893c227b5d945b8eef893b7d42 → 646ba74493791c1864cc4bc95b29d7f109efd1478067ac4e265e21e066af1bec）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-016 冻结清单重算：新增 2 项 src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java（零模组路径的两向用例，随 PR #7 带入）与 src/test/java/dev/unimute/symtab/SymtabLookupTest.java（符号表查找八条，随 PR #11 带入），变更 1 项 src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java，移除 0。ClassCoverageTest 那条原本断言 fromClientJar 之后 libraryJarCount 为 0，而这条入口的参数表里没有库清单，产品按新规则报未知；断言已改为 isEmpty()。本条把自上次冻结以来的增量一次性对齐，不含其它改动。",
+    "added" : [ "src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java", "src/test/java/dev/unimute/symtab/SymtabLookupTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java（b22d1bb863e3dd96206bc69346c38f7319d0f780614a8bc496e807e85c727376 → 2fa4c0a32a1372285d69e5121716207363b1caeba3144ea00fde273812dec532）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1032,6 +1042,7 @@
     "src/test/java/com/example/mod/ExampleMod.java" : [ "onInitialize" ],
     "src/test/java/com/example/other/OtherMod.java" : [ "onInitialize" ],
     "src/test/java/com/example/other/mixin/OtherMixin.java" : [ "tick" ],
+    "src/test/java/dev/unimute/boot/BootEncodingAndBrandTest.java" : [ "brandSuffixIsPlainAscii", "childNonUtf8LineFallsBackToTheGivenCharset", "childUtf8LineIsDecodedAsUtf8EvenWhenTheFallbackIsSqueezed", "fallbackCharsetComesFromTheNativeEncodingValue", "refusalDecisionLineSurvivesEitherDecoding", "unknownNativeEncodingFallsBackToUtf8InsteadOfThrowing" ],
     "src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java" : [ "classpathSubcommandPrintsTheSameEntriesAsThePlan", "duplicatedOptionIsRefusedInsteadOfSilentlyOverwritten", "extraGameArgumentsLandAfterTheJsonOnes", "extraJvmArgumentsStayBeforeTheMainClass" ],
     "src/test/java/dev/unimute/boot/BootLoaderProfileTest.java" : [ "fabricKnotProfileIsRefused", "forgeBootstrapProfileIsRefused", "loaderLibraryOnTheClasspathIsRefused", "plan", "swappedEntryCarriesTheVanillaMainClassAsAProperty", "vanillaProfileIsPlanned" ],
     "src/test/java/dev/unimute/boot/BootRefusalTest.java" : [ "missingJavaRuntimeAndMissingLibraryJarAreRefusedWithCodeAndPath" ],
@@ -1215,6 +1226,7 @@
     "src/test/java/dev/unimute/host/LoadReportHandleTest.java" : [ "laterReadersShareTheFirstEvaluationInsteadOfRebuildingTheReport" ],
     "src/test/java/dev/unimute/host/LoaderMainTest.java" : [ "nonZipArtifactIsRefusedWithACodeInsteadOfBeingPassed", "printsTheModIdsAndSlotsAndExitsZeroWhenTheLoadIsPlanned", "printsTheUsageAndExitsTwoWhenAJarPathDoesNotExist", "printsTheUsageAndExitsTwoWhenNoArgumentIsGiven", "refusesWithTheConcreteCodeAndTheFourBucketTallyWhenTheHostLacksTheTarget", "reportsSkippedOptionalMixinsAfterPass", "zeroModsIsALegalLaunchThatStillPasses" ],
     "src/test/java/dev/unimute/host/LoaderPipelineTest.java" : [ "bareHostJarCannotProveAbsenceSoTheGapIsRecordedAndTheLoadContinues", "capabilityGapIsRecordedAsOurDebtAndNeverAsAModDefect", "modSideRefusalsDoNotEnterTheGapBucket", "neoforgeSideDeclarationIsUnderstoodInsteadOfBeingAnUnmappedDeclaration", "planningIsDeterministic", "plansAModAgainstARealHostJar", "plansARealNeoForgeModThroughTheNeoForgePath", "plansNeoForgeModDeterministically", "refusesBeforePreflightWhenConversionIsIncomplete", "refusesWhenArtifactCarriesNoLoaderMetadata", "refusesWhenTwoModsFightOverTheSameExclusiveSlot", "stubMetadataIsIgnoredAndTheSubstantiatedLoaderIsChosen" ],
+    "src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java" : [ "allArtifactsRefusedStillRefuseWithTheirRecords", "zeroArtifactsPlanZeroModsAndProceed" ],
     "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java" : [ "launchRefusesWithoutMappingsInsteadOfThrowingNullPointer", "loaderItselfGuardsAgainstNullPaths", "refusedAssemblyStillHasAReportSource" ],
     "src/test/java/dev/unimute/host/ModClassLoaderExposureTest.java" : [ "loadedClassNamesIsTheWholeSetAndBytesComeFromTheSameJar", "unreadableArtifactFailsLoudlyInsteadOfReturningAnEmptySet" ],
     "src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java" : [ "heightStaysTwentyOnEveryScreenSizeSoItCanNeverBecomeAVerticalBar", "matchesForgeTitleScreenRowSlot", "refusesNonPositiveScreenSizeInsteadOfProducingGeometryOffscreen", "sitsInTheLeftSlotOfTheRowVanillaRealmsOccupies" ],
@@ -1374,6 +1386,7 @@
     "src/test/java/dev/unimute/preflight/selector/SelectorShapesTest.java" : [ "everyRowAgreesOnBothShapeAndDisposition", "everyShapeAppearsInTheTable", "quantifiersStayDistinctAndBareQuantifierIsNotMalformed", "wildcardAndRegexAreOurGapWhileMalformedIsTheModsDefect" ],
     "src/test/java/dev/unimute/preflight/selector/SelectorWildcardTest.java" : [ "wildcardPrefixIsALegalFormWeDoNotInterpret", "wildcardStaysDistinctFromRegexAndFromMissingMembers" ],
     "src/test/java/dev/unimute/spec/IrSpecDocTest.java" : [ "addProperties", "fieldTableMatchesSchemaBothWays", "specDeclaresCapabilityBoundaryAndRefusals" ],
+    "src/test/java/dev/unimute/symtab/SymtabLookupTest.java" : [ "aTableWhoseFingerprintDoesNotMatchItsContentIsRefused", "absentSymbolAndUncoveredVersionAreTwoDifferentAnswers", "classAndMemberPresenceReadTheTableInsteadOfGuessing", "crossNamespaceOriginIsRefusedInsteadOfGuessed", "earliestKnownVersionDoesNotClaimTheSymbolIsNew", "lineageOrderComesFromTheDeclaredArrayNotFromStringOrder", "originSaysWhetherTheSymbolIsNewInThatVersion", "tableCountsMatchTheProvenanceWrittenBesideIt" ],
     "src/test/java/dev/unimute/testsupport/HostViews.java" : [ ],
     "src/test/java/dev/unimute/testsupport/IrFixtures.java" : [ ],
     "src/test/java/dev/unimute/testsupport/ModJarBuilder.java" : [ ],
@@ -1598,8 +1611,11 @@
     "path" : "src/test/java/com/example/other/mixin/OtherMixin.java",
     "sha256" : "0ee26a67719e5cd25f331dfbf59f533e020d093b5556de28f02c9d6a59495978"
   }, {
+    "path" : "src/test/java/dev/unimute/boot/BootEncodingAndBrandTest.java",
+    "sha256" : "a203e54675a6b84458fcaa5bd1446cd876b9e69f52110ef04ff18147c82584e4"
+  }, {
     "path" : "src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java",
-    "sha256" : "98b4e2fe4c9c04e06bf4cb1b7ac83be1960ce6030258ebdbc5334ad0312c1799"
+    "sha256" : "ddbba54c01148603a135f2cd82535ddb0c909b36d70f85c50392ce470bf95980"
   }, {
     "path" : "src/test/java/dev/unimute/boot/BootLoaderProfileTest.java",
     "sha256" : "b5581662244768a5bc81300a2f82abbd7811273a56a589554306059167a27068"
@@ -1611,7 +1627,7 @@
     "sha256" : "9745fa66f5fd0dce728130b4ca2e517b5cd57ed4760fdaf832bcc8002ef0864a"
   }, {
     "path" : "src/test/java/dev/unimute/boot/CommandPlannerTest.java",
-    "sha256" : "9e5ef708c6db6c443735438d129a488c1efc0e7d26f059f3c6370e9e24f65c96"
+    "sha256" : "217417afc981f226395eea6cd64a0b7d4a147c41b48c96a03f7bd5c8f56d1f8e"
   }, {
     "path" : "src/test/java/dev/unimute/boot/JvmMemoryTest.java",
     "sha256" : "6b75eaeb32aec3e2a643fac27173cd87c2b109696374557a285d0a8295a03e5a"
@@ -1650,7 +1666,7 @@
     "sha256" : "446489ba18c84fd39e7178b5d84006cad54eaf0eda0b9cf6012a5be849eeebb3"
   }, {
     "path" : "src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java",
-    "sha256" : "e69ed1ca1911d8c9f46d90fbf60b4a0fa51635893c227b5d945b8eef893b7d42"
+    "sha256" : "646ba74493791c1864cc4bc95b29d7f109efd1478067ac4e265e21e066af1bec"
   }, {
     "path" : "src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java",
     "sha256" : "3c197bba4bedb79c64377538f596e3f159ca8b002df4bce9ccf7a592c0960c8c"
@@ -2147,6 +2163,9 @@
     "path" : "src/test/java/dev/unimute/host/LoaderPipelineTest.java",
     "sha256" : "96772a0cb4d5310bfc4a79ba6436cf23816532c6f7feeff3177f18b40ebecf4f"
   }, {
+    "path" : "src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java",
+    "sha256" : "df643f8b8716ad8f007b48ef7fdfec05a8e1a6ae8debc9e12e049489f6091d90"
+  }, {
     "path" : "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java",
     "sha256" : "eacd0eb3afaa130281c99c5c4c1c9c681be56d7f362e1fc5bf005df8655eddff"
   }, {
@@ -2499,7 +2518,7 @@
     "sha256" : "a2763fac4959ed8bb1759dd088b8139fa69296ba47857f1cc7d51830be8ae1d6"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java",
-    "sha256" : "b22d1bb863e3dd96206bc69346c38f7319d0f780614a8bc496e807e85c727376"
+    "sha256" : "2fa4c0a32a1372285d69e5121716207363b1caeba3144ea00fde273812dec532"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/CoverageRequiresArtifactTableTest.java",
     "sha256" : "a3778747c3f2b71a4e3cb1dec78bd105f4814c38421ed2235663d5011b515a49"
@@ -2623,6 +2642,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/spec/IrSpecDocTest.java",
     "sha256" : "d6f52dd7024112e1bfe1bd52f18e300414d916d0161670afc3cd0fe7241e792c"
+  }, {
+    "path" : "src/test/java/dev/unimute/symtab/SymtabLookupTest.java",
+    "sha256" : "e181e56e6c0a3639c7a3ddf5c519cfdb01e61351ab500acea5eb106da02f36d4"
   }, {
     "path" : "src/test/java/dev/unimute/testsupport/HostViews.java",
     "sha256" : "5934b6dfcab5e9a653eee88be06cded8a589ff979131f2d7838a552d6637d1b9"

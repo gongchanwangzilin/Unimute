@@ -1,0 +1,75 @@
+{
+  "format": "unimute-symtab/1",
+  "version": "1.21.1",
+  "namespace": "intermediary",
+  "contentSha256": "f6b6e5bb0de8be72c7cac669955bb0875fbf178600dac18fbd33f1b5a32a3f05",
+  "file": "1.21.1--f6b6e5bb0de8.symtab.gz",
+  "generatedAt": "2026-12-01T17:49:08Z",
+  "generator": {
+    "name": "tools/symtab/gen_symtab.py",
+    "sha256": "31df792c9463e8ffd7e55a22791f989df45299292c3016aac128645b5d9b6314",
+    "sha256Means": "生成器在**生成这一刻**的内容指纹。与仓库里后来改过的版本不一致是正常的，它说明这张表不是从当前那份生成器产出的——这正是要记它的理由。"
+  },
+  "spec": {
+    "path": "tools\\symtab\\specs\\1.21.1.json",
+    "sha256": "2709395121400d49a4bc3e27a8720e89ae4a42fc90a5501c1d44a104c21321c3",
+    "content": {
+      "version": "1.21.1",
+      "namespace": "intermediary",
+      "source": {
+        "path": "D:/Minecraft/meta/versions/1.21.1-0.20.1/1.21.1-0.20.1.jar",
+        "note": "本机语料里的 1.21.1 客户端 jar（混淆名）。只读引用，不写回。"
+      },
+      "remap": {
+        "kind": "tiny",
+        "table": {
+          "path": "D:/Minecraft/meta/libraries/net/fabricmc/intermediary/1.21.1/intermediary-1.21.1.jar",
+          "note": "Fabric 官方发布的 1.21.1 official→intermediary 映射表（tiny v1）。"
+        }
+      }
+    },
+    "means": "这份表用的参数集（源 jar、映射表、命名空间、谱系标识）原样抄下来，这样只凭 provenance + 仓库里的生成器就能重跑，不用去猜当时用了哪份 spec。"
+  },
+  "sources": {
+    "jar": "D:/Minecraft/meta/versions/1.21.1-0.20.1/1.21.1-0.20.1.jar",
+    "jarSha256": "499f6897d1837516680f3114072d8106e11c9adcd933fe5cf051b551089b0c99",
+    "jarBytes": 26836906,
+    "note": "本机语料里的 1.21.1 客户端 jar（混淆名）。只读引用，不写回。",
+    "mapping": "D:/Minecraft/meta/libraries/net/fabricmc/intermediary/1.21.1/intermediary-1.21.1.jar",
+    "mappingSha256": "6059157dfb4a536ec151697004f74f6004b7d346b289c2f89849e0e585aa36fa",
+    "mappingNamespace": "intermediary（由映射表给出）"
+  },
+  "scope": {
+    "prefixes": [
+      "net/minecraft/"
+    ],
+    "scannedClasses": 8269,
+    "keptClasses": 8246,
+    "excludedOutsideScope": 23,
+    "scannedMembers": 111338,
+    "keptMembersNote": "上面 counts.members 只数作用域内的类；scannedMembers 是整只 jar 的成员数，两者之差就是 excludedOutsideScope 那些类自己的成员。两个数都写出来，是为了让「表里怎么比 jar 少了」能被自己解释，而不是要读者去猜。",
+    "excludedMeans": "客户端 jar 里不属于 net/minecraft/ 的类（加载器、语言适配层等）。库提供的类型（brigadier/joml/guava）本来就不在 jar 里，不在统计内。"
+  },
+  "classNames": {
+    "mapped": 8245,
+    "identity": 0,
+    "absent": 24
+  },
+  "memberNames": {
+    "explicit": 78922,
+    "propagated": 14887,
+    "identity": 17529,
+    "aliased": 0,
+    "conflicts": 0,
+    "collisions": 0,
+    "unrepresentable": 0
+  },
+  "counts": {
+    "classes": 8246,
+    "members": 110746,
+    "methods": 73085,
+    "fields": 37661,
+    "aliases": 0,
+    "aliasMeans": "上游映射表在同一个成员上登记了两个名字（记录组件 comp_NNNN 与方法名 method_NNNN，或多条接口各登记一个）。表里保留主名，另一个名字记为别名：查任何一个名字都算「有这个成员」，跨版本比对也按「主名或别名命中」算既有，两种登记都不会被读成缺席。"
+  }
+}

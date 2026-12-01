@@ -288,6 +288,20 @@ public final class Watchdog {
         active.markDone();
     }
 
+    /**
+     * <b>已经给出判决</b>：看门狗收工，之后的等待一律不算「卡住」。
+     *
+     * <p>为什么要单独一条而不是复用 {@link #complete()}：判决之后的时间是花在<b>人</b>身上的
+     * （失败窗口摆着等玩家读完再关），不是启动在推进。实测那一轮：拒绝已经打印、失败页已经上屏，
+     * 20 秒后看门狗照样落了一行 {@code WATCHDOG_STAGE_TIMEOUT stage=boot:args idle_s=20 budget_s=20}——
+     * 读日志的人只会得出「它卡在参数阶段」，而那时结论早就有了。**把一次已判决的运行报成卡死，
+     * 比不报更贵**：它会把人的注意力从真正的失败原因上引开。
+     */
+    public static void decided(String outcome) {
+        active.markNote("decision", outcome);
+        active.markDone();
+    }
+
     private static Watchdog disabled() {
         Watchdog watchdog = new Watchdog(null, DEFAULT_MIN_STAGE_SECONDS, DEFAULT_PER_CLASS_MILLIS, 0, 100, 0);
         watchdog.heartbeat = nullWriter();

@@ -331,7 +331,6 @@ public final class UmIr {
      *              {@code WindowMixin#wrapGlfwCreateWindow} 写 {@code require=0}）。按配置级执行等于把软注入
      *              变必注入，零匹配就硬失败——那是误杀，不是能力缺口。
      */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record InjectionTarget(
             String targetClass,
             String member,
@@ -339,7 +338,7 @@ public final class UmIr {
             Origin origin,
             Slice slice,
             MemberNamespace memberNamespace,
-            Integer requiredCount) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer requiredCount) {
         public InjectionTarget {
             requireText(targetClass, "injectionTarget.targetClass");
             requireText(member, "injectionTarget.member");
@@ -400,7 +399,6 @@ public final class UmIr {
      *             {@link #FINAL_PRIORITY}」——只对那个成员生效，不改变本类对别的成员的次序。
      *             所以查询走 {@link #effectivePriority(UmIr.MixinConfig, String)}，参数里必须带目标成员。
      */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record MixinClass(
             String className,
             String classEntry,
@@ -410,7 +408,7 @@ public final class UmIr {
             boolean optional,
             List<String> shadowMembers,
             List<String> finalMembers,
-            Integer priority) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer priority) {
 
         /**
          * {@code @Final} 在优先级上的等效值：上游用「比任何声明值都大」表达「这个成员由我定」。

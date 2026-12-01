@@ -81,8 +81,20 @@ public final class CapabilityGapCodes {
          *
          * <p>归环境（版本跨度）：上游那段的语义已经变了，用旧的覆写体盖上去会静默改掉新版行为，
          * 比不生效更糟——玩家看到的是「新版功能莫名其妙坏了」。
+         *
+         * <p>与 {@code LedgerCodes.OVERWRITE_TARGET_ALREADY_REPLACED} **是两件事**：那个是两条 {@code @Overwrite}
+         * 撞同一个落点（模组之间的冲突），这个是上游那段的体变了（版本跨度）。混成一个码，报表就分不出
+         * 「两个模组打架」与「我们跨版本没跟上」——而这两件事的处置完全相反，一个要玩家去掉一个模组，
+         * 一个要我们更新覆写体。
          */
         OVERWRITE_ON_CHANGED_BODY,
+        /**
+         * 禁忌检测**判不出来**（派生表缺席、上游体取不到）：每条 `@Overwrite` 都是 UNPROVEN，**不是 SAME**。
+         *
+         * <p>归我方债。把「判不出来」写成「与上游相同」是最坏的形态：它会让一条已经不成立的覆写静默生效。
+         * 缺席就是缺席，宁可少一条判定，也不许拿默认值填。
+         */
+        MIXIN_TARGET_UNPROVEN,
         /** 挂载成员只在新版本里整个不存在（不是判据错、不是没取到）。 */
         TARGET_MEMBER_ABSENT_SINCE_UPGRADE,
         /**

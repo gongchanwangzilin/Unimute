@@ -288,6 +288,24 @@ public final class CapabilityGapCodes {
          * 产出链：{@code convert/NestedModules} → {@code LoaderPipeline#nestedNotes} → {@code HostLauncher#nestedGaps}。
          */
         NESTED_LIBRARY_SKIPPED,
+        /**
+         * 同一个库 id 由两个不同父制品各自内嵌：我们**各自识别出来了**，但运行期隔离不了，
+         * 于是两份都装进运行期并按「未隔离」记账，继续加载。
+         *
+         * <p>归我方债。三条分界，别混：
+         * <ul>
+         *   <li>{@link #NESTED_LIBRARY_SKIPPED} 是「我们主动没装」；这枚是「装了两份、隔离不了」——</li>
+         *   <li>{@code MOD_ID_DUPLICATE} 只在**同一作用域**内成立（两个顶层 / 嵌套×顶层 / 同父内两份），
+         *       跨父同名不归它：嵌套库的 id 作用域是父制品，上游 jarjar/JiJ 本来就按父隔离；</li>
+         *   <li>所以这枚既不是模组冲突，也不是「跳过」，是我们没做到运行期隔离。</li>
+         * </ul>
+         *
+         * <p>一行要能自己站住：{@code nested-library-unisolated id=<id> a=<父A>@<版本A> b=<父B>@<版本B>}。
+         * 默认继续加载并列出每一行，{@code --strict} 下中止。
+         * 实测口径：45 件语料跨父同名库 15 条（{@code mixinextras} 9 个父、{@code fabric-api-base} 4 个父、
+         * {@code fabric-key-binding-api-v1} / {@code fabric-resource-loader-v0} 各 3 个父）。
+         */
+        NESTED_LIBRARY_UNISOLATED,
         /** 事件监听器解析不到：我们认不出该订阅点，事件不会被派发。 */
         EVENT_LISTENER_UNRESOLVED,
         /** 客户端钩子解析不到：渲染/输入钩子没有落点。 */
@@ -503,6 +521,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
             Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(),
             Code.NESTED_LIBRARY_SKIPPED.code(),
+            Code.NESTED_LIBRARY_UNISOLATED.code(),
             Code.EVENT_LISTENER_UNRESOLVED.code(),
             Code.CLIENT_HOOK_UNRESOLVED.code(),
             Code.ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED.code(),

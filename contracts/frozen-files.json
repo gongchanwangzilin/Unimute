@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.205",
+  "frozenVersion" : "1.2.206",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-016 / CLS-030 冻结清单与工作树对齐（一次重算覆盖三件）：删掉两处与产品能力重复的入口（宿主 jar 投影工厂一族、与 record 组件重复的命名空间方法），四条断言改指 record 组件，并把上一批登记的 MIXIN_TARGET_UNPROVEN 同步进清单；涉及 src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java、src/test/java/dev/unimute/preflight/host/MappingProfileTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java；新增 0 项、变更 3 项、移除 0 项。",
+    "reason" : "CLS-030 登记新缺口码 NESTED_LIBRARY_UNISOLATED（跨父内嵌同名库装了两份、运行期隔离不了，归我方债），码表与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的独立清单同步；新增 0 项、变更 1 项、移除 0 项。",
     "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（cb428405c21841ba145742c6d2a0f09aa3e11d9d56f8705529c4cb1cbf1f8beb → 4f5f3b029c0a0a76ee821a275a87b600cc9a627a8afa99e64ae89e6191519352）", "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java（ba547d47d61b8d0b0b0c24ddba5194ec0439161341fbd94598079ae8405ea7f3 → b22d1bb863e3dd96206bc69346c38f7319d0f780614a8bc496e807e85c727376）", "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java（ed3500c82fd25911a418ea5c94a6ac00349508aba9d3bf5689e8c49fcc3aca6f → aad1bf2fdedbffadcbca88d1aeaf7d6b7a4fff6f8a465279a853b8acae8ea0fc）" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（4f5f3b029c0a0a76ee821a275a87b600cc9a627a8afa99e64ae89e6191519352 → 8e0150d71ced728527f04efe4bbf3ea682336d3c631483a33dd8f612979e8604）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -938,6 +938,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（cb428405c21841ba145742c6d2a0f09aa3e11d9d56f8705529c4cb1cbf1f8beb → 4f5f3b029c0a0a76ee821a275a87b600cc9a627a8afa99e64ae89e6191519352）", "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java（ba547d47d61b8d0b0b0c24ddba5194ec0439161341fbd94598079ae8405ea7f3 → b22d1bb863e3dd96206bc69346c38f7319d0f780614a8bc496e807e85c727376）", "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java（ed3500c82fd25911a418ea5c94a6ac00349508aba9d3bf5689e8c49fcc3aca6f → aad1bf2fdedbffadcbca88d1aeaf7d6b7a4fff6f8a465279a853b8acae8ea0fc）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-030 登记新缺口码 NESTED_LIBRARY_UNISOLATED（跨父内嵌同名库装了两份、运行期隔离不了，归我方债），码表与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的独立清单同步；新增 0 项、变更 1 项、移除 0 项。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（4f5f3b029c0a0a76ee821a275a87b600cc9a627a8afa99e64ae89e6191519352 → 8e0150d71ced728527f04efe4bbf3ea682336d3c631483a33dd8f612979e8604）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1813,7 +1818,7 @@
     "sha256" : "2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "4f5f3b029c0a0a76ee821a275a87b600cc9a627a8afa99e64ae89e6191519352"
+    "sha256" : "8e0150d71ced728527f04efe4bbf3ea682336d3c631483a33dd8f612979e8604"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"

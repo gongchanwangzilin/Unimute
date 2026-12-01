@@ -95,7 +95,8 @@ class CapabilityGapCodesTest {
             "REFMAP_DECLARED_BUT_ABSENT",
             "MIXIN_TARGET_NAME_NOT_PROJECTED",
             "UNIQUE_CLASS_LEVEL_UNSUPPORTED",
-            "NESTED_LIBRARY_SKIPPED");
+            "NESTED_LIBRARY_SKIPPED",
+            "NESTED_LIBRARY_UNISOLATED");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
@@ -123,6 +124,7 @@ class CapabilityGapCodesTest {
             "MOD_ARTIFACT_UNRESOLVED",
             "INJECTION_NO_PLAN",
             "NESTED_LIBRARY_SKIPPED",
+            "NESTED_LIBRARY_UNISOLATED",
             // 访问转换器是宿主侧在应用：规则解析不到、随加载器发布的 AT 资产没读到，都是我们没做到。
             "ACCESS_TRANSFORMER_UNRESOLVED",
             "ACCESS_TRANSFORMER_SOURCE_MISSING");

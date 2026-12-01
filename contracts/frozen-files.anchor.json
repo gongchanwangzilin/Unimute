@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "1eaec871b04582ad8249bd7a9d4dda8f7b0f55e77f7c92d8735abf52e520bf14",
+  "sha256" : "358e544a5111db928eac59e093c4228265e5bace0a17ea87f96589b82076c2ee",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-016 / CLS-030 冻结清单与工作树对齐（一次重算覆盖三件）：删掉两处与产品能力重复的入口（宿主 jar 投影工厂一族、与 record 组件重复的命名空间方法），四条断言改指 record 组件，并把上一批登记的 MIXIN_TARGET_UNPROVEN 同步进清单；涉及 src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java、src/test/java/dev/unimute/preflight/host/MappingProfileTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java；新增 0 项、变更 3 项、移除 0 项。",
-  "chainVersion" : "1.2.205"
+  "lastChangeReason" : "CLS-030 登记新缺口码 NESTED_LIBRARY_UNISOLATED（跨父内嵌同名库装了两份、运行期隔离不了，归我方债），码表与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的独立清单同步；新增 0 项、变更 1 项、移除 0 项。",
+  "chainVersion" : "1.2.206"
 }

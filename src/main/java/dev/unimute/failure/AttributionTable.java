@@ -138,7 +138,32 @@ public final class AttributionTable {
         return debt;
     }
 
-    /** 只给「码可能来自合并前的旧记录」这类读取侧用：判不出来不猜。 */
+    /**
+     * 「断言宿主里不存在某物」的码 → 视野不全时该用的我方债码。
+     *
+     * <p>为什么是**换一个码**而不是「同一个码改归因」：{@link RefusalTally#bucketOf} 对已登记的码只读本表
+     * （按码定桶），同一个码改单条归因会得到 {@code kind()=OUR_DEBT} 而打印桶是 {@code MOD_DEFECT} 的半状态——
+     * 半状态比不改更坏。换成对方码之后，桶自然落在债那一栏，按码聚合也能逐条对回来。
+     *
+     * <p>只收「否定宿主内容」的码：元数据类（{@code MOD_METADATA_*}）、冲突类、同一制品重名**不在此表**——
+     * 那些判定的凭据不是我们对宿主的视野，降级它们等于替模组开脱。
+     */
+    private static final Map<String, String> MOD_BLAME_COUNTERPART = Map.of(
+            CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
+            CapabilityGapCodes.Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(),
+            CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
+            CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_NOT_PROVEN.code(),
+            CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
+            CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_NOT_PROVEN.code(),
+            CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
+            CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT.code());
+
+    /** 这个码在视野不全时该换成哪个码；不在表里的码（其判定不依赖视野）返回空。 */
+    public static Optional<String> counterpartOf(String code) {
+        return Optional.ofNullable(MOD_BLAME_COUNTERPART.get(code));
+    }
+
+    /** 只给「码可能来自合并前的旧记录」这类读取侧用：判不出来不猜。 */    /** 只给「码可能来自合并前的旧记录」这类读取侧用：判不出来不猜。 */
     public static Optional<Debt> tryOf(String code) {
         Debt debt = TABLE.get(code);
         return debt == null ? Optional.empty() : Optional.of(debt);

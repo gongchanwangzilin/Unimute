@@ -384,6 +384,22 @@ public final class CapabilityGapCodes {
          */
         MIXIN_TARGET_COVERAGE_UNPROVEN,
         /**
+         * 名字与描述符都对不上，但**我们的视野不全**——这一条不许判模组有罪。
+         *
+         * <p>与 {@link #MIXIN_TARGET_SIGNATURE_MISMATCH} 是同一个事实的两个版本：那条说「换算完了、宿主里确实只有同名
+         * 不同描述符的方法」（模组缺陷），这条说「我们没看全，所以那个不一致还不成立」。实测形态：iris / oculus 那次
+         * 宿主索引里 {@code net/minecraftforge/**} 0 条、{@code libs=0}，却照样出了 {@code MOD_DEFECT}。
+         */
+        MIXIN_TARGET_SIGNATURE_NOT_PROVEN,
+
+        /**
+         * 成员在继承链上找不到，但**我们的视野不全**：查不到不能当结论。
+         *
+         * <p>与 {@link #MIXIN_TARGET_MEMBER_UNRESOLVED} 的分界就是 coverage：那条要「整条继承链都探过」，
+         * 这条说的是「我们连那条链都没看全」。两者不许共用同一个码，报表按码聚合时分不出「模组写错」与「我们没证」。
+         */
+        MIXIN_TARGET_MEMBER_NOT_PROVEN,
+        /**
          * 名字认得出来、类也覆盖到了，但<b>这个拼写属于哪一套命名空间我们认不出</b>。
          *
          * <p>三种形态必须在数据里是三个值，否则读报表的人得靠文字猜自己看到的是哪一种：

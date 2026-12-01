@@ -277,6 +277,16 @@ public final class CodeLabels {
                 "这个模组声明的方法签名在游戏里不存在；这件模组这次没有加载。",
                 "把声明的方法签名改成宿主里真实存在的那一条。",
                 "CLS-005"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_NOT_PROVEN.code(), Owner.LOADER_DEBT,
+                "有个注入目标的名字和参数对不上，但这次我们没把宿主的类看全，所以还不能断定是模组写错了。",
+                "这是我们自己的视野问题：把宿主那份完整索引（含全部库）带上再跑一次，看这一条还在不在。",
+                "CLS-005"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_NOT_PROVEN.code(), Owner.LOADER_DEBT,
+                "有个注入目标的方法没找到，但这次我们没把宿主的类看全，查不到不等于不存在。",
+                "这是我们自己的视野问题：把宿主那份完整索引（含全部库）带上再跑一次。",
+                "CLS-005"));
 
         // evidence: 候选重载列表 + 选择器原文
         register(map, new Label(

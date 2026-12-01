@@ -290,6 +290,39 @@ public final class Refusals {
      */
     public static LoadRefusal capabilityGap(
             String component, String invariant, String clause, String code, String subject, String detail) {
+        return capabilityGap(component, invariant, clause, code, subject, detail, ViewEvidence.unknown());
+    }
+
+    /**
+     * 带上视野证据的缺口产出：**视野不全时不许把「宿主里没有某物」判成模组有罪**。
+     *
+     * <p>降级不是悄悄换桶，而是换一个码（见 {@link AttributionTable#counterpartOf}），并在 detail 末尾留下
+     * {@code degraded-from=<原码>} 与视野自述——否则闸一上线，{@code MOD_DEFECT} 的条数会凭空少一截、
+     * 我们的债凭空多一截，两份报表对不上，而读的人只会以为问题解决了。
+     */
+    public static LoadRefusal capabilityGap(
+            String component,
+            String invariant,
+            String clause,
+            String code,
+            String subject,
+            String detail,
+            ViewEvidence view) {
+        java.util.Objects.requireNonNull(view, "view");
+        if (!view.complete()) {
+            java.util.Optional<String> counterpart = AttributionTable.counterpartOf(code);
+            if (counterpart.isPresent()) {
+                String degraded = detail + "；degraded-from=" + code + " " + view.describe()
+                        + "（视野不全时这一条只能记我们没证，不许记模组有罪）";
+                return capabilityGapUngated(component, invariant, clause, counterpart.get(), subject, degraded);
+            }
+        }
+        return capabilityGapUngated(component, invariant, clause, code, subject, detail);
+    }
+
+    /** 已经过了视野闸的产出点：这里只做归因分派，不再看 coverage。 */
+    private static LoadRefusal capabilityGapUngated(
+            String component, String invariant, String clause, String code, String subject, String detail) {
         return switch (AttributionTable.of(code)) {
             case OUR_DEBT -> refuse(new FailureClassifier.Draft(
                     code, subject, clause, detail, new Attribution.LoaderInternal(component, invariant, true)));

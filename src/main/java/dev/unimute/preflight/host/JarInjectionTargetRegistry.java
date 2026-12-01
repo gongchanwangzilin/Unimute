@@ -417,6 +417,26 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         return HostClassBoundary.originOf(index, artifactIndex, className);
     }
 
+    /**
+     * 判归因前先取一次视野证据：**闸要的是 coverage，不是 provenance**。
+     *
+     * <p>{@code coverage} 是「这个命名空间的索引完整」——只有它能为「宿主里没有某物」背书；
+     * {@code provenance} 只是索引能自证来源，与看没看全正交。实测那一格是：provenance 自证得很好，
+     * 而索引里 {@code net/minecraftforge/**} 0 条、{@code libs=0}——挂在 provenance 上就会把它放行。
+     */
+    private dev.unimute.failure.ViewEvidence viewFor(String targetClass) {
+        InjectionTargetRegistry.ClassCoverage coverage = classCoverage(targetClass);
+        dev.unimute.failure.ViewEvidence.Completeness completeness = switch (coverage) {
+            case COMPLETE -> dev.unimute.failure.ViewEvidence.Completeness.COMPLETE;
+            case INCOMPLETE -> dev.unimute.failure.ViewEvidence.Completeness.INCOMPLETE;
+            case UNKNOWN -> dev.unimute.failure.ViewEvidence.Completeness.UNKNOWN;
+        };
+        return new dev.unimute.failure.ViewEvidence(
+                completeness,
+                knownLibraryJarCount.isPresent() ? knownLibraryJarCount.getAsInt() : -1,
+                indexSource().kind());
+    }
+
     /** 建源自述（建源类型 + provenance 三态）。 */
     public IndexProvenance indexProvenance() {
         return indexProvenance;
@@ -1321,7 +1341,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className + "#" + member,
                 "宿主字节码索引里没有类 " + className + "（索引共 " + index.classCount() + " 个类），"
                         + "注入目标 " + member + " 无法解析"
-                        + classAbsenceReason(className));
+                        + classAbsenceReason(className),
+                viewFor(className));
     }
 
 
@@ -1893,7 +1914,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
                 className + "#" + member,
                 "宿主类 " + className + " 声明了 " + describe(candidates) + "，与目标 " + member
-                        + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标");
+                        + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标",
+                viewFor(className));
     }
 
     /**

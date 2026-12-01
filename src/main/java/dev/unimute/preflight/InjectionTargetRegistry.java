@@ -2,6 +2,9 @@ package dev.unimute.preflight;
 
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.ir.UmIr;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 import java.util.OptionalInt;
 
@@ -152,7 +155,14 @@ public interface InjectionTargetRegistry {
         }
     }
 
-    /** 一次目标解析的结构化结果：要么可解析，要么带一条拒绝记录说明为什么不可解析。 */
+    /**
+     * 一次目标解析的结构化结果：可解析、命中多个、或者带一条拒绝记录说明为什么不可解析。
+     *
+     * <p>**「命中多个」不是一种失败。** 裸名选择器（{@code method = "tick"}，没有描述符）在上游是合法写法，
+     * 语义就是「所有同名成员全部命中、全部注入」。把它记成歧义缺口，等于把玩家本来该有的几处注入删掉，
+     * 而日志里只剩一行「我们不知道选哪个」——那是我们的判断失误，不是模组的声明有问题。
+     * 结局只由 {@code require} 与实际命中数决定：命中数不足才拒，零命中且 {@code require >= 1} 才拒。
+     */
     sealed interface Resolution {
 
         /**
@@ -167,6 +177,55 @@ public interface InjectionTargetRegistry {
                 requireText(targetClass, "targetClass");
                 requireText(member, "member");
                 requireText(declaredBy, "declaredBy");
+            }
+        }
+
+        /**
+         * 裸名选择器命中多个成员：计数是**事实**，不是判决。
+         *
+         * <p>调用方按 {@link #matches()} 全部落地，把 {@link #count()} 写进台账与启动摘要；
+         * 不许在这里替调用方挑一条，也不许把这一档折成 {@link Unresolved}。
+         *
+         * @param targetClass 请求解析的目标类
+         * @param requested   请求原文（那条裸名选择器），与 {@link Resolved#member()} 的口径对齐
+         * @param matches     命中的成员，**顺序固定**：按 name、descriptor 升序，再按 access（没取到访问位排最前）
+         */
+        record Multiple(String targetClass, String requested, List<Member> matches) implements Resolution {
+            public Multiple {
+                requireText(targetClass, "targetClass");
+                requireText(requested, "requested");
+                Objects.requireNonNull(matches, "matches");
+                if (matches.size() < 2) {
+                    // 一条命中就是 Resolved：让它走这一档，调用方会以为「多命中」是常态而不再核对计数。
+                    throw new IllegalArgumentException(
+                            "Multiple 至少有两条命中；一条命中的情形是 Resolved：" + matches.size());
+                }
+                List<Member> sorted = new ArrayList<>(matches);
+                sorted.sort(Comparator.comparing(Member::name)
+                        .thenComparing(Member::descriptor)
+                        .thenComparing(member -> member.access() == null ? -1 : member.access()));
+                matches = List.copyOf(sorted);
+            }
+
+            /** 命中几条。台账与启动摘要印的就是这个数。 */
+            public int count() {
+                return matches.size();
+            }
+        }
+
+        /**
+         * 一条命中的成员。
+         *
+         * <p>只给名字不够：注入层要按注解种类判断能不能打在这个成员上（{@code @Redirect} 与
+         * {@code @ModifyArg} 要分清 static 与实例，bridge/synthetic 要排除）。
+         *
+         * @param access 访问位；{@code null} 表示这份索引只有名字事实、没取到访问位。
+         *               **不许写 0**——0 是「没有任何访问标记」这个事实，与「没取到」是两件事
+         */
+        record Member(String name, String descriptor, Integer access) {
+            public Member {
+                requireText(name, "member.name");
+                requireText(descriptor, "member.descriptor");
             }
         }
 
@@ -185,8 +244,15 @@ public interface InjectionTargetRegistry {
     }
 
     /**
+     * 解析一个注入目标。
+     *
+     * <p>四种结局，互不重叠：带描述符的请求命中一条 → {@link Resolution.Resolved}；裸名请求命中一条 →
+     * 也是 {@link Resolution.Resolved}；裸名请求命中多条 → {@link Resolution.Multiple}（全部落地，计数如实报）；
+     * 一条都没命中或没取到成员表 → {@link Resolution.Unresolved}，带具体码与证据。
+     * {@code Multiple} 不许被实现方折成 {@code Unresolved}：那是把上游的「全部注入」翻成我们的拒绝。
+     *
      * @param targetClass 目标类全限定名，例如 net.minecraft.client.MinecraftClient
-     * @param member      目标成员描述，例如 tick()V
+     * @param member      目标成员描述（{@code name+descriptor}），或只有名字的裸名选择器
      * @return 结构化解析结果；不可解析时拒绝记录已带具体失败码与证据
      */
     Resolution resolve(String targetClass, String member);

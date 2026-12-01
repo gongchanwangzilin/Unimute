@@ -308,6 +308,9 @@ public final class MixinPreflight {
                     HostTarget host = translated(mixinClass, target);
                     InjectionTargetRegistry.Resolution resolution =
                             registry.resolve(host.hostClass(), host.hostMember());
+                    // 只有「解析不到」才进拒绝。{@code Resolved} 与 {@code Multiple} 都是成功：
+                    // 裸名选择器命中多条时上游就是全部注入，把它当成歧义拒绝等于删掉玩家本来该有的几处注入。
+                    // 命中几条由注册表的自证行如实印出（那一条在实现侧），预检不替它数、也不替它挑。
                     if (!(resolution instanceof InjectionTargetRegistry.Resolution.Unresolved unresolved)) {
                         continue;
                     }

@@ -320,6 +320,13 @@ public final class LoaderPipeline {
         record Refused(List<LoadRefusal> refusals, List<UmIr.Mod> converted) implements Verdict {
 
             public Refused {
+                // 空记录的拒绝是一个说不出口的判决：拒绝必须带码带证据，这条规则反过来也成立——
+                // 没有记录就不是拒绝。此前 survivors 为空时会在这里造出 Refused([], [])，
+                // 上游把它读成「预检拒绝但没给记录」并判 INTERNAL_DEFECT，加载器把自己拒了、客户端根本没起。
+                if (refusals.isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "Refused 必须带至少一条拒绝记录：零模组不是拒绝，全部被拒才走这条路");
+                }
                 refusals = List.copyOf(refusals);
                 converted = List.copyOf(converted);
             }
@@ -1008,7 +1015,9 @@ public final class LoaderPipeline {
                 blameArtifact(blamed.get(), refusal);
             }
         }
-        if (survivors.isEmpty()) {
+        // 零模组不是拒绝：没有制品，就没有可拒的东西。只有「带着拒绝记录」才是拒绝（全部制品被拒），
+        // 否则空装载集合是一次合法的零模组启动，由 preflight 给出空计划继续往下走。
+        if (survivors.isEmpty() && !preflightRefusals.isEmpty()) {
             return new Verdict.Refused(preflightRefusals, convertedMods.mods());
         }
         Stage planned = preflight(survivors, host);
@@ -1063,7 +1072,7 @@ public final class LoaderPipeline {
             if (!unattributed.isEmpty()) {
                 return new Verdict.Refused(refused.refusals(), convertedMods.mods());
             }
-            if (survivors.isEmpty()) {
+            if (survivors.isEmpty() && !preflightRefusals.isEmpty()) {
                 return new Verdict.Refused(preflightRefusals, convertedMods.mods());
             }
             Stage recheck = preflight(survivors, host);

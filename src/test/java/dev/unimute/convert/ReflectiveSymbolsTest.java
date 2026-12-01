@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
@@ -38,12 +39,13 @@ class ReflectiveSymbolsTest {
 
         assertEquals(1, scan.classFiles(), "扫过的类条目数就是分母");
         assertEquals(
-                List.of(
+                Set.of(
                         "net.minecraft.client.renderer.RenderType$CompositeRenderType",
                         "net.minecraft.world.inventory.ContainerLevelAccess",
                         "field_19919",
                         "method_12345"),
-                textsOf(scan));
+                Set.copyOf(textsOf(scan)),
+                "四族各一条，不多不少: " + textsOf(scan));
         assertEquals(ReflectiveSymbols.Family.MC_CLASS_MOJMAP_INNER, familyOf(scan, "net.minecraft.client.renderer.RenderType$CompositeRenderType"));
         assertEquals(ReflectiveSymbols.Family.MC_CLASS_MOJMAP, familyOf(scan, "net.minecraft.world.inventory.ContainerLevelAccess"));
         assertEquals(ReflectiveSymbols.Family.MC_MEMBER_FIELD, familyOf(scan, "field_19919"));

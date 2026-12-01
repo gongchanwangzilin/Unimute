@@ -1,6 +1,5 @@
 package dev.unimute.convert;
 
-import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
@@ -40,6 +39,9 @@ public enum MemberNamespace {
 
     private static final Pattern INTERMEDIARY_NAME = Pattern.compile("(method|field|class)_\\d+");
     private static final Pattern SRG_NAME = Pattern.compile("[mfp]_\\d+_");
+
+    /** 官方名（小驼峰标识符）：{@code tick}、{@code onInitialize}。其余形态判不出来，走 {@link #UNKNOWN}。 */
+    private static final Pattern MOJMAP_NAME = Pattern.compile("[a-z][a-zA-Z0-9]*");
 
     /**
      * MCP 的「SRG + 类型后缀」形态：{@code f_92940_F}、{@code f_1234_I}。
@@ -182,6 +184,12 @@ public enum MemberNamespace {
         if (name.chars().anyMatch(c -> Character.isUpperCase(c)) || name.contains("_")) {
             return MOJMAP;
         }
-        return name.toLowerCase(Locale.ROOT).equals(name) && !name.isEmpty() ? MOJMAP : UNKNOWN;
+        // 走到这里只剩「不含大写、不含下划线」的名字。此前这一行写的是
+        // `name.toLowerCase().equals(name) && !name.isEmpty() ? MOJMAP : UNKNOWN`——而上面那行的条件
+        // 已经保证不含大写、`:144` 已保证非空，所以那个三元**恒真**，UNKNOWN 这一档从来没有产出过。
+        // 恒真的代价是：`foo-bar`、`a b`、`Js$Thing.x` 这类我们其实判不出的形态，被静默标成官方名，
+        // 然后拿它去查官方名索引；查不到时报表会写成「成员不存在」——那是把「我们判不出」记成制品缺陷。
+        // 能解释成官方名的形态只有一种：小驼峰标识符。其余一律 UNKNOWN（「写了名字、判不出来」是合法值）。
+        return MOJMAP_NAME.matcher(name).matches() ? MOJMAP : UNKNOWN;
     }
 }

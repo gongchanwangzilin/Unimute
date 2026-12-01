@@ -188,7 +188,9 @@ public final class GapLedger {
             return CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code();
         }
         if (declaration.equals("mixin-class-without-target")) {
-            return CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code();
+            // 我们读到了那个 mixin 类（字节在制品里），缺的是模组自己没写 @Mixin(targets=…)：
+            // 这是模组写坏的声明（CLS-032），不是「我们没在视野里看到那个类」。
+            return CapabilityGapCodes.Code.MIXIN_TARGETS_UNDECLARED.code();
         }
         if (declaration.equals("accessWidener")) {
             return CapabilityGapCodes.Code.ACCESS_WIDENER_UNSUPPORTED.code();
@@ -224,9 +226,6 @@ public final class GapLedger {
         }
         if (declaration.startsWith("mixinConfig.refmap-srg")) {
             return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
-        }
-        if (declaration.equals("mc-version-undeclared")) {
-            return CapabilityGapCodes.Code.MC_VERSION_UNDECLARED.code();
         }
         if (declaration.startsWith("mixinConfig.parent")) {
             return CapabilityGapCodes.Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code();
@@ -285,6 +284,9 @@ public final class GapLedger {
      * 所以是留痕而不是缺口。（真正读不出内层容器的形态仍是 {@code nested-jar:*} 缺口。）
      */
     private static boolean isObservation(String declaration) {
+        // 判在 codeOf 之前：命中这里的声明只留痕、不进缺口桶，所以 codeOf 里**不许**再有它们的分支。
+        // 曾经 `mc-version-undeclared` 在 codeOf 里留了一条 `MC_VERSION_UNDECLARED` 的分支，
+        // 而这条声明永远先在这里被拦下，那段代码一次都没执行过——留着它就等于留一条假判据。
         return declaration.equals("mc-version-undeclared")
                 || declaration.startsWith("nested-jar-expanded:")
                 || declaration.startsWith("nested-library:");

@@ -400,6 +400,9 @@ public final class LoaderMain {
         // 名字表自证：alias 表装没装、回答了多少个名字。它与上面那行 provenance 回答的是同一个问题——
         // 「我们凭什么说某个名字不存在」。没装时打 none 而不是 0：0 是「表在但空」。
         out.println("host-index alias " + index.aliasAudit().orElse("none"));
+        // 索引自己攒的两件事必须由我们印出来，否则「我们选了第一条」与「这一整列视野我们判不了」
+        // 在日志里一个字都没有——玩家少了功能却以为是模组坏了。判据在被索引侧，这里只是照原样印。
+        printIndexSelfReport(index, out);
         // 宿主命名空间自证：一行写清本次用的宿主是哪个空间、两类条目各多少。
         // 起因是一次真实启动：Forge 模组引用 mojmap 名 net/minecraft/network/chat/TextColor，
         // 而宿主是 intermediary 那份（只有 class_5251），链接期只能看到一句 NoClassDefFoundError。
@@ -1316,6 +1319,24 @@ public final class LoaderMain {
      * 宿主 jar 的命名空间指纹：{@code class_<N>} 条目数与 {@code net/minecraft/**} 里其余条目数，以及由此判出的空间。
      * **只印不改**——「选错空间要带码拒」与「混合批次怎么处理」另行裁定，这一行先让错误在日志第一眼可见。
      */
+    /**
+     * 索引的自证面（L5 侧消费的那一半）：{@code choiceLines()} 原样印，{@code unjudgedMemberCount()} 与
+     * {@code hasProjection()} 合成一行「我们判不了多少成员、因为投影在不在」。
+     *
+     * <p>分工（与 L4 约定、不重不漏）：L5 读 {@code choiceLines} 与 {@code unjudgedMemberCount/hasProjection}
+     * ——启动摘要面；L4 读 {@code unresolvedProjectionRefusal(subject)} 与 {@code targetOrigin(...)}
+     * ——注入台账面。两边各读一份子集，谁都不印对方的，避免同一件事在报表里出现两遍还算成两条证据。
+     */
+    private static void printIndexSelfReport(JarInjectionTargetRegistry index, PrintStream out) {
+        List<String> choices = index.choiceLines();
+        out.println("index-selfreport choices=" + choices.size()
+                + " unjudged-members=" + index.unjudgedMemberCount()
+                + " projection=" + (index.hasProjection() ? "present" : "absent"));
+        for (String line : choices) {
+            out.println("index-choice " + line);
+        }
+    }
+
     private static void printNamespaceFingerprint(Path hostJar, PrintStream out) {
         long classLike = 0;
         long mojmapLike = 0;

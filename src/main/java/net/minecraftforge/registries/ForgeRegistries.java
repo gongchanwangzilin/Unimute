@@ -61,6 +61,21 @@ public final class ForgeRegistries {
     public static final IForgeRegistry<Object> BIOMES = handle("minecraft:worldgen/biome");
     public static final IForgeRegistry<Object> STRUCTURES = handle("minecraft:worldgen/structure");
 
+    /*
+     * 身份不变式的落地在别处，改这个文件的人必须知道（主导者 2026-12-01 裁定）：
+     *
+     * <p>「{@code ForgeRegistries.ITEMS} 与 {@code RegistryManager.ACTIVE.getRegistry("minecraft:item")}
+     * 拿到的是同一个实例」这条不变式，**不由本类的 {@code <clinit>} 维护**——本类初始化时只造自报名字的句柄，
+     * 不往任何全局表里塞东西。塞那一步在整合树的 {@code RegistryManager.ensureIssuedHandlesRegistered()}：
+     * 它按 {@code ForgeRegistryHandle.issued()} 把已发出的句柄补进 {@code ACTIVE}，
+     * 由 {@code getRegistry(...)} / {@code getRegistryNamesForSyncToClient()} / {@code getVanillaRegistryKeys()}
+     * 三个入口在回答前调用。
+     *
+     * <p>为什么不在 {@code <clinit>} 里做：宿主/加载器「是否已就位」是时间性条件，
+     * 而 {@code <clinit>} 一抛异常，这个 {@code Class} 就被标成 erroneous，
+     * 之后每一次访问都是 {@code NoClassDefFoundError}——哪怕条件早已满足。一次早访问 = 整个 JVM 生命周期永久坏死。
+     * 所以时序判据一律放使用点，本类只放常量与句柄。
+     */
     private ForgeRegistries() {}
 
     private static IForgeRegistry<Object> handle(String registryName) {

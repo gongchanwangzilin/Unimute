@@ -334,7 +334,7 @@ final class InterfaceInjection {
      * <p>只有这一条能把「表读了」与「类真被改了」分开——{@link #line()} 数的是我们改了几份字节，
      * 读者一侧看到的变化必须由读者自己证明。
      */
-    static String selfProof(ClassLoader loader) {
+    static String selfProof(HostClassLoader loader) {
         String probe = "net/minecraft/class_1799";
         String wanted = "net/minecraftforge/common/extensions/IForgeItemStack";
         Map<String, Row> current = table;
@@ -342,16 +342,23 @@ final class InterfaceInjection {
             return "interface-injection self-proof class_1799=" + probe + " implements " + wanted
                     + "=no reason=table-absent load=" + LOAD.get();
         }
-        Class<?> type;
-        try {
-            type = Class.forName("net.minecraft.class_1799", false, loader);
-        } catch (ClassNotFoundException absent) {
+        if (!loader.supplies("net.minecraft.class_1799")) {
             // 「宿主里没有这个类」不是「自证失败」：没有可证的对象。把它折成 SELF_PROOF_FAILED 并抛出，
             // 等于让一次看不见变成一次判决、把整次加载打死——夹具里的宿主本来就不含这个类。
-            // 记一行 not-applicable 继续走：读者看得见「这次没证」，也知道为什么。
+            // 判据是加载器自己的提供清单（一个返回布尔的查询），不是「反射抛了没有」：
+            // 用异常当判据时，「没有这个类」与「有这个类但加载失败」长得一模一样。
             return "interface-injection self-proof class_1799=" + probe + " implements " + wanted
                     + "=unknown selfProof=not-applicable reason=host-class-absent load=" + LOAD.get()
                     + "（宿主里没有这个类：本次没有可证的对象，记我方缺口，继续加载）";
+        }
+        Class<?> type;
+        try {
+            type = Class.forName("net.minecraft.class_1799", false, loader);
+        } catch (ClassNotFoundException inconsistent) {
+            // 提供清单说它在、加载却抛：清单与加载器不一致，这才是我们坏了，得让人看见。
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_SELF_PROOF_FAILED
+                    + ": 提供清单里有 class_1799，加载却抛 ClassNotFoundException——索引与加载器不一致",
+                    inconsistent);
         }
         boolean found = false;
         for (Class<?> implemented : type.getInterfaces()) {

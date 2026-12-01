@@ -517,6 +517,7 @@ public final class LoaderMain {
                     RefusalTally tally = RefusalTally.of(refusedByKernel.refusals());
                     Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
                     out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                            + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
                             + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
                             + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                             + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
@@ -838,6 +839,7 @@ public final class LoaderMain {
         RefusalTally tally = RefusalTally.of(List.of(refusal));
         Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
         out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
                 + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
@@ -858,6 +860,7 @@ public final class LoaderMain {
         RefusalTally tally = RefusalTally.of(List.of(refusal));
         Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
         out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
                 + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
@@ -884,6 +887,7 @@ public final class LoaderMain {
         RefusalTally tally = RefusalTally.of(List.of(refusal));
         Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
         out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
                 + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
@@ -1196,6 +1200,7 @@ public final class LoaderMain {
             RefusalTally tally = RefusalTally.of(refused.failures());
             Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
             out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                    + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
                     + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
                     + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                     + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
@@ -1649,6 +1654,7 @@ public final class LoaderMain {
         RefusalTally tally = RefusalTally.of(refusals);
         Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
         out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
                 + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
@@ -1664,6 +1670,7 @@ public final class LoaderMain {
         RefusalTally tally = refused.tally();
         Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
         out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
                 + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)

@@ -116,6 +116,15 @@ public enum BootCode {
      */
     HEADLESS_VERSION_DETECTION_INCOMPLETE,
 
+    /**
+     * 读子进程的 stdout / stderr 失败：那条流读不动，我们<b>没法判</b>它的结局。
+     *
+     * <p>归<b>我方</b>（观察能力失效），不是拒绝、也不是崩溃：判决行可能就在没读到的那些字节里。
+     * 结局码用 {@code EXIT_NO_DECISION}——「我们没看到判决」永远是「没跑起来」那一档，
+     * 绝不能因为读流失败就改口说「它拒绝了」。
+     */
+    CHILD_STREAM_UNREADABLE,
+
     /** 命令行用法错误：缺选项、不认识的选项、不认识的子命令。 */
     USAGE;
 

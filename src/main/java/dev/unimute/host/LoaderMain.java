@@ -851,16 +851,6 @@ public final class LoaderMain {
     static final String HOST_CLASS_CONFLICT = "HOST_CLASS_CONFLICT";
 
     /**
-     * 宿主 jar 的命名空间混合：同一个身份在那份 jar 里有两个键（例如既按 intermediary 编、又留了官方名）。
-     *
-     * <p><b>现在还不产出</b>：判它需要一个「一个身份一个键」的别名表（`aliases`），而那张表由 L3 生成、
-     * 尚未进 provenance。此前这一格用「{@code class_} 条目为 0」顶替，那是另一种事实——官方名空间与
-     * 无混淆空间在那两个计数上分不开。所以这一档现在**判不出来就写判不出来**：不默认放行、不默认拒绝，
-     * 等 aliases 到齐再接真正的判据。码先登记在这里，是因为指纹行要能写出「还差哪一档」。
-     */
-    static final String HOST_NAMESPACE_MIXED = "HOST_NAMESPACE_MIXED";
-
-    /**
      * 未承载声明的完整清单出口：{@code --dump-unmapped <path>}，省略路径则写 stdout。
      *
      * <p>拒绝行只印预算内的条目并指向这里，因此这个入口必须能复跑：每行
@@ -1314,7 +1304,7 @@ public final class LoaderMain {
         // 又会引入第二份判据）。本行如实说「该字段还没有」——缺字段与「aliases=0」是两件事，不许合并。
         out.println("host-index namespace jar=" + hostJar.getFileName() + " verdict=" + verdict
                 + " class_entries=" + classLike + " same_spelling=" + mojmapLike
-                + " aliases=absent pending=" + HOST_NAMESPACE_MIXED + " reason=" + reason
+                + " aliases=absent pending=HOST_NAMESPACE_MIXED reason=" + reason
                 + "；mixed 那一档（同一身份两个键）等 aliases 到齐才可判，现在既不放行也不拒绝");
     }
 

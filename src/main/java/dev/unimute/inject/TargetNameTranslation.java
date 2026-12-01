@@ -53,6 +53,27 @@ public interface TargetNameTranslation {
     }
 
     /**
+     * 裸名选择器（{@code method = "tick"}：没有括号也没有描述符）的翻译：<b>一组</b>宿主名，不是单个。
+     *
+     * <p>为什么必须是集合：上游对裸名的语义是「按名字匹配<b>全部</b>重载」，而同一个 mojmap 名下的不同重载
+     * 在宿主命名空间里叫不同的 intermediary 名（`getHeldItem` 的两个重载并不是同一个 {@code method_*}）。
+     * 让接口只回一个名字，调用方要么丢掉其余重载（替模组少注入），要么放弃展开（把可解析的声明判成不存在）。
+     * 真实语料里裸名是主力形态：一次产品路台账 156 条成员级拒绝里 **147 条 targetMember 是空串**，
+     * 全是 {@code @Inject(method = "initWidgets")} 这类裸名，名字仍是 mojmap。
+     *
+     * <p><b>空集是「这一处我不翻」</b>（非 MC 类、表里没有这个类、或同名重载映射出多个不同宿主名而要由描述符定夺），
+     * 不是失败：调用方必须按原文核对，也不许把它记成「成员不存在」。
+     *
+     * @param mixinClassInternal      混合类的内部名（refmap 的键）
+     * @param translatedClassInternal 已经翻译过的目标类（内部名）
+     * @param name                    制品里写的裸名
+     */
+    default java.util.Set<String> translateBareName(
+            String mixinClassInternal, String translatedClassInternal, String name) {
+        return java.util.Set.of();
+    }
+
+    /**
      * 整个选择器的翻译（{@code name+descriptor} 一起给）：能拆开就换名、描述符原样带回，
      * 拆不开（量词、正则、裸名）就说不翻。
      */

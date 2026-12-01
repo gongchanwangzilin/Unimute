@@ -104,6 +104,25 @@ public class ForgeGui extends class_329 {
     @Override
     public void method_1753(class_332 guiGraphics, float partialTick) {
         super.method_1753(guiGraphics, partialTick);
+        renderModOverlays(guiGraphics, partialTick);
+    }
+
+    /**
+     * 只做「模组叠加层这一半」：复位两栏高度、（首次）装配叠加层表、逐条派发，并补画被取消的已移植元素。
+     *
+     * <p>把这一半单独开出来是因为**我们的入口不在这个类的 render 里**：原版 HUD 归原版，
+     * 我们的钩子挂在 {@code class_329#method_1753} 的 HEAD（{@code builtin/InGameHudHook}），
+     * 在那里调这一个方法。若哪天宿主真的把 {@code Minecraft.gui} 换成 {@code ForgeGui}，
+     * 这一帧就会从两条路各进来一次——{@link #dispatching} 拦住第二次，否则同一条叠加层会被画两遍。
+     *
+     * @return 本次派发的记账（重入时返回 0/0，不装成"画了 0 条"的正常情形）
+     */
+    public Dispatch renderModOverlays(class_332 guiGraphics, float partialTick) {
+        if (dispatching) {
+            return new Dispatch(0, 0);
+        }
+        dispatching = true;
+        try {
         // 上游每帧把两栏高度复位成 39：血条 / 护甲 / 饥饿与模组叠加层都读这两个字段，
         // 不复位就会一帧比一帧往下掉——那是「画歪」，不抛异常，只能靠这一行防住。
         leftHeight = 39;
@@ -114,7 +133,7 @@ public class ForgeGui extends class_329 {
             note("method_1753(render)",
                     "CLIENT_HUD_OVERLAYS_ABSENT: ForgeGui#render —— 原版 HUD 照画（super）；模组叠加层 0 条，"
                             + "RenderGuiOverlayEvent 一次都不发（没有订阅者就不造事件对象）");
-            return;
+            return new Dispatch(0, 0);
         }
         class_1041 window = minecraft.method_22683();
         int screenWidth = window.method_4486();
@@ -128,7 +147,14 @@ public class ForgeGui extends class_329 {
                 "gui-overlay-dispatch overlays=" + modOverlays.size() + " drawn=" + result.drawn()
                         + " canceled=" + result.canceled() + " ported-redrawn=" + redrawn
                         + "（原版 HUD 仍由 super 绘制）");
+        return new Dispatch(result.drawn() + redrawn, result.canceled());
+        } finally {
+            dispatching = false;
+        }
     }
+
+    /** 派发重入标记：两条入口（本类的 render 与内置 HUD 钩子）不许把同一帧派发两次。 */
+    private static boolean dispatching;
 
     /** 已移植的三条原版元素（它们现在有真实现，可以从 overlay 表里被调用）。 */
     private static final List<VanillaGuiOverlay> PORTED = List.of(

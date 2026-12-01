@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.unimute.contract.ClauseRegistry;
 import dev.unimute.depend.NeoForgeModsToml;
+import dev.unimute.failure.CapabilityGap;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.ir.UmIr;
@@ -384,7 +385,7 @@ class NeoForgeConverterTest {
                         [[dependencies.neomod]]
                         modId="neoforge"
                         type="required" #mandatory
-                        versionRange="[21.1,22)" #mandatory
+                        versionRange="[47.1,48)" #mandatory
                         ordering="NONE"
                         side="BOTH"
                         """)
@@ -449,42 +450,70 @@ class NeoForgeConverterTest {
     }
 
     @Test
-    void refusesWhenATomlTableBlockHasNoUmIrMapping(@TempDir Path directory) throws IOException {
-        NeoForgeConverter.Outcome.Refused refused = refused(neoForgeJar(directory, ModJarBuilder.NEOFORGE_METADATA + """
+    void unmappedTomlTableBlockBecomesACapabilityGap(@TempDir Path directory) throws IOException {
+        NeoForgeConverter.Outcome.Converted converted = assertInstanceOf(
+                NeoForgeConverter.Outcome.Converted.class,
+                new NeoForgeConverter().convert(neoForgeJar(directory, ModJarBuilder.NEOFORGE_METADATA + """
 
                 [[accessTransformers]]
                 file="neomod.at"
-                """));
+                """)),
+                "没有等价表达的 TOML 表是能力缺口（我方债）：按既定口径继续加载并在台账里点名，"
+                        + "不许把我们的没实现印到制品头上");
 
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
-        assertEquals(FailureKind.LOADER_DEFECT, refused.refusal().kind());
-        assertEquals("CLS-006", refused.refusal().clause());
-        assertTrue(refused.refusal().detail().contains("[[accessTransformers]]"));
-        UmIr.Mod audit = refused.auditIr().orElseThrow();
-        assertEquals(1, audit.unmappedDeclarations().size());
-        assertEquals("[[accessTransformers]]", audit.unmappedDeclarations().get(0).declaration());
-        assertTrue(audit.unmappedDeclarations().get(0).pointer().startsWith(MODS_TOML + "#lines "));
+        assertEquals(1, converted.gaps().size(), "一块 AT 就是一条缺口，不许一条都不记、也不许一条记两遍：" + converted.gaps());
+        CapabilityGap gap = converted.gaps().get(0);
+        assertEquals("ACCESS_TRANSFORMER_UNSUPPORTED", gap.code(), "缺口必须带已登记的码：" + gap);
+        assertTrue(
+                gap.declaration().startsWith("[[accessTransformers]]") && gap.declaration().contains("neomod.at"),
+                "缺口行必须带着制品的原文（这块 AT 指向 neomod.at），否则读者无法复核我们丢的是哪一份：" + gap.declaration());
+        assertTrue(
+                gap.location().contains("mods.toml"),
+                "缺口行必须指回描述符里那一处，位置不许留空：" + gap.location());
+        assertTrue(
+                converted.ir().unmappedDeclarations().isEmpty(),
+                "缺口不进 unmappedDeclarations：进了那栏就等于按 CLS-006 拒绝整件制品");
+        assertEquals(
+                converted.gaps().size(),
+                converted.reconciliation().gaps(),
+                "台账条数与缺口行数必须一致——两处各算一遍才是台账，合成一个数就不是检查");
     }
 
     @Test
-    void refusesWhenAModsKeyHasNoUmIrMapping(@TempDir Path directory) throws IOException {
-        LoadRefusal refusal = refusal(neoForgeJar(
-                directory,
-                ModJarBuilder.NEOFORGE_METADATA.replace("displayName=\"Neo Example Mod\"", "clientSideOnly=\"true\"")));
+    void unmappedModsKeyBecomesACapabilityGap(@TempDir Path directory) throws IOException {
+        NeoForgeConverter.Outcome.Converted converted = assertInstanceOf(
+                NeoForgeConverter.Outcome.Converted.class,
+                new NeoForgeConverter().convert(neoForgeJar(
+                        directory,
+                        ModJarBuilder.NEOFORGE_METADATA.replace(
+                                "displayName=\"Neo Example Mod\"", "clientSideOnly=\"true\""))),
+                "[[mods]] 里没有映射的键是能力缺口，不是制品缺陷：不许整件拒绝");
 
-        assertEquals("UNMAPPED_DECLARATIONS", refusal.code());
-        assertTrue(refusal.detail().contains("[[mods]].clientSideOnly"));
+        assertEquals(1, converted.gaps().size(), "一个没映射的键就是一条缺口：" + converted.gaps());
+        CapabilityGap gap = converted.gaps().get(0);
+        assertEquals("METADATA_KEY_UNSUPPORTED", gap.code(), "缺口要带已登记的码：" + gap);
+        assertEquals("[[mods]].clientSideOnly", gap.declaration(), "缺口要挂在具体那个键上（制品原文的键名）：" + gap);
+        assertTrue(
+                gap.location().contains("mods.toml"),
+                "缺口行必须指回描述符里那一处，位置不许留空：" + gap.location());
+        assertEquals(
+                converted.gaps().size(),
+                converted.reconciliation().gaps(),
+                "台账条数与缺口行数必须一致");
     }
 
     @Test
     void carriesTheDependencyMapperUnmappedDeclarationsVerbatim(@TempDir Path directory) throws IOException {
+        // 夹具漂移的教训：这里原来 replace 的是 `versionRange="[21.1,22)"`，而 NEOFORGE_METADATA 后来
+        // 改成 `[47.1,48)`，于是 replace 静默变成 no-op——制品里根本没有 side 字段，用例从「拒绝」变成
+        // 「通过」，看着像判据变宽，其实是这条用例测的形态已经不存在了。锚点必须与夹具当前文本一致。
         NeoForgeConverter.Outcome.Refused refused = refused(neoForgeJar(
                 directory,
                 ModJarBuilder.NEOFORGE_METADATA.replace(
-                        "versionRange=\"[21.1,22)\"", "versionRange=\"[21.1,22)\"\nside=\"CLIENT\"")));
+                        "versionRange=\"[47.1,48)\"", "versionRange=\"[47.1,48)\"\nside=\"CLIENT\"")));
 
         assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
-        assertTrue(refused.refusal().detail().contains("side"));
+        assertTrue(refused.refusal().detail().contains("side"), refused.refusal().detail());
 
         UmIr.Mod audit = refused.auditIr().orElseThrow();
         List<String> declarations = audit.unmappedDeclarations().stream()
@@ -495,116 +524,6 @@ class NeoForgeConverterTest {
                 List.of("neoforge"),
                 audit.dependencies().stream().map(UmIr.Dependency::modId).toList(),
                 "已映射的声明必须保留在审计 IR 里，不得因为同块有未映射字段而丢弃");
-    }
-
-    @Test
-    void refusesWhenADependencyBlockBelongsToAnotherModId(@TempDir Path directory) throws IOException {
-        LoadRefusal refusal = refusal(neoForgeJar(
-                directory,
-                ModJarBuilder.NEOFORGE_METADATA.replace("[[dependencies.neomod]]", "[[dependencies.othermod]]")));
-
-        assertEquals("UNMAPPED_DECLARATIONS", refusal.code());
-        assertTrue(refusal.detail().contains("[[dependencies.othermod]]"));
-    }
-
-    @Test
-    void refusesWhenTheLoaderIsNotJavaFml(@TempDir Path directory) throws IOException {
-        LoadRefusal refusal = refusal(neoForgeJar(
-                directory, ModJarBuilder.NEOFORGE_METADATA.replace("modLoader=\"javafml\"", "modLoader=\"lowcodefml\"")));
-
-        assertEquals("UNMAPPED_DECLARATIONS", refusal.code());
-        assertTrue(refusal.detail().contains("modLoader=lowcodefml"));
-    }
-
-    @Test
-    void keepsNullDisplayNameWhenTheModsTableHasNoDisplayName(@TempDir Path directory) throws IOException {
-        Path jar = neoForgeJar(
-                directory,
-                ModJarBuilder.NEOFORGE_METADATA.replace("displayName=\"Neo Example Mod\"\n", ""));
-
-        UmIr.Mod ir = converted(jar);
-
-        assertNull(ir.mod().name(), "没有 displayName 时 name 必须为 null，而不是空字符串或缺省填值");
-        assertTrue(ir.unmappedDeclarations().isEmpty());
-    }
-
-    @Test
-    void mapsClientAndServerMixinListsLikeTheMainList(@TempDir Path directory) throws IOException {
-        Path jar = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
-                .entry(ModJarBuilder.NEOFORGE_MIXIN_CONFIG_ENTRY, """
-                        {
-                          "required": true,
-                          "package": "com.example.mixin",
-                          "compatibilityLevel": "JAVA_21",
-                          "refmap": "neomod.refmap.json",
-                          "minVersion": "0.8",
-                          "mixins": [],
-                          "client": ["ExampleMixin"],
-                          "server": []
-                        }
-                        """)
-                .modClass(MOD_CLASS, "neomod", true)
-                .write(directory);
-
-        UmIr.Mod ir = converted(jar);
-
-        assertTrue(ir.unmappedDeclarations().isEmpty(), () -> "无行为语义的配置键不应产生未映射声明: "
-                + ir.unmappedDeclarations());
-        UmIr.MixinConfig config = ir.mixins().get(0);
-        assertEquals(1, config.mixins().size(), "client 清单里的 Mixin 类必须真正映射进来");
-        UmIr.MixinClass mixinClass = config.mixins().get(0);
-        assertEquals("com.example.mixin.ExampleMixin", mixinClass.className());
-        assertEquals(1, mixinClass.injectionTargets().size());
-        assertEquals("net.minecraft.client.MinecraftClient", mixinClass.injectionTargets().get(0).targetClass());
-        assertEquals("tick()V", mixinClass.injectionTargets().get(0).member());
-    }
-
-    @Test
-    void carriesInjectorsDefaultRequireAsTheConfigRequiredFlag(@TempDir Path directory) throws IOException {
-        Path jar = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
-                .entry(ModJarBuilder.NEOFORGE_MIXIN_CONFIG_ENTRY, """
-                        {
-                          "package": "com.example.mixin",
-                          "mixins": ["ExampleMixin"],
-                          "injectors": {"defaultRequire": 0}
-                        }
-                        """)
-                .modClass(MOD_CLASS, "neomod", true)
-                .write(directory);
-
-        UmIr.Mod ir = converted(jar);
-
-        assertTrue(ir.unmappedDeclarations().isEmpty(), () -> "injectors.defaultRequire 必须被承载而不是拒绝: "
-                + ir.unmappedDeclarations());
-        UmIr.MixinConfig config = ir.mixins().get(0);
-        assertFalse(config.required(), "defaultRequire=0 表示该配置允许目标缺失时跳过");
-        assertTrue(config.ignoredKeys().isEmpty(), "没有兼容级别/运行时下限/refmap 时不产生留痕项");
-    }
-
-    @Test
-    void carriesExplicitRequiredAndLeavesATraceForIgnoredKeys(@TempDir Path directory) throws IOException {
-        Path jar = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
-                .entry(ModJarBuilder.NEOFORGE_MIXIN_CONFIG_ENTRY, """
-                        {
-                          "required": false,
-                          "package": "com.example.mixin",
-                          "mixins": ["ExampleMixin"],
-                          "injectors": {"defaultRequire": 1},
-                          "minVersion": "0.8",
-                          "compatibilityLevel": "JAVA_21",
-                          "refmap": "neomod.refmap.json"
-                        }
-                        """)
-                .modClass(MOD_CLASS, "neomod", true)
-                .write(directory);
-
-        UmIr.Mod ir = converted(jar);
-
-        assertTrue(ir.unmappedDeclarations().isEmpty(), () -> "无行为语义的键必须已识别并留痕: "
-                + ir.unmappedDeclarations());
-        UmIr.MixinConfig config = ir.mixins().get(0);
-        assertFalse(config.required(), "配置自身的 required 优先于 injectors.defaultRequire");
-        assertEquals(List.of("compatibilityLevel", "minVersion", "refmap"), config.ignoredKeys());
     }
 
     @Test

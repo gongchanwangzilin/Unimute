@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.197",
+  "frozenVersion" : "1.2.218",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java：补一条跨命名空间歧义的负例（同名既是方法又是字段仍拒绝，detail 列两个候选）。依据 CLS-005。",
+    "reason" : "CLS-005 变更 1 项、新增 0 项、移除 0 项：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的 EXPECTED 独立清单同批登记 MIXIN_TARGET_SIGNATURE_NOT_PROVEN 与 MIXIN_TARGET_MEMBER_NOT_PROVEN 两个视野不全时使用的对方码",
     "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java（4df5be4022c44b073c432525969319e063b4da67c9c79c536d34e3fb55b65974 → 7659cf97fc984172e43d079ea3bf4d102631604c52a69c26d6bcdcab06aacc2e）" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（0b2600d85f9f822b6e81c3d6bc29fbde4f0def27e9a4c7179f0fc30db9846200 → b0c3ec6b741d39d2c2460c934e38e61a47b7caa7541ce1c25eef40df81ffeb62）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -898,9 +898,115 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java（4df5be4022c44b073c432525969319e063b4da67c9c79c536d34e3fb55b65974 → 7659cf97fc984172e43d079ea3bf4d102631604c52a69c26d6bcdcab06aacc2e）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增契约条款 CLS-031（锚点声明必须写清命名套、描述符与相位证据），执行器是 AnchorDeclarationSchemaTest，字段与取值由 schema/anchor-declaration.schema.json 唯一承载：新增 2 项（schema/anchor-declaration.schema.json、src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java）、变更 1 项（contracts/clauses.json 增加该条）、移除 0 项。",
+    "added" : [ "schema/anchor-declaration.schema.json", "src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java" ],
+    "changed" : [ "contracts/clauses.json（862c88754673067664c8dc0cbdb45e7294bca32c43841d0d093a93212c4bd15f → 0d1c0f7fa4c71dcb20fece73583fe658c446d234da99747efde092e3bb46630a）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "SC009 报出的第二份字面量是夹具的问题而不是规则的问题：src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java 的 OneSink 夹具把已登记码 UI_SPLASH_STATUS_FAILED 又写成了一份字面量，正是 CLS-030 要拦的形态；改成非登记值，让这条用例只回答 SC008 的问题：新增 0 项、变更 1 项（src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java）、移除 0 项。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java（ee553568a5f0ced8dc51e4ce873b8c18d510073577c4d94241aec50493c3cf33 → ff2e80714156c574ca5d94e49839cbd905279f06f04058b862738af2f6d67bf2）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-030 的执行器夹具与门禁自身的资源边界同批入册：src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java 的断言按两个判据拆开（SC008 必须不报认得的汇名、SC009 必须报那份已登记码的副本），build.gradle 给 test 任务设有界堆与 forkEvery，避免测试 JVM 被 native 内存挤死后被当成红：新增 0 项、变更 2 项（build.gradle、src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java）、移除 0 项。",
+    "added" : [ ],
+    "changed" : [ "build.gradle（788df4cb2e843ac26e6f2a4b68497993c2a883da7c0ae00e34a09b92032d1237 → eb4bc85a009fe9b070fed4c188df5c767d30d6c580a3e3f7c7212aa8fa3d3260）", "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java（ff2e80714156c574ca5d94e49839cbd905279f06f04058b862738af2f6d67bf2 → aef12162b9e0a1c324b87e9c436121f6862916b08223cd200a7a228f1c3c6991）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-007 与 CLS-008 相关的 IR 字段入册：schema/umir-v1.schema.json 的 injectionTarget 增加 requiredCount（integer，0 表示没有计数要求，缺键表示声明未写 require）与 priority（integer，缺键表示上游缺省 1000，不许写 null），docs/ir-spec-v1.md 字段表同步两行；新增 0 项、变更 1 项（schema/umir-v1.schema.json）、移除 0 项。",
+    "added" : [ ],
+    "changed" : [ "schema/umir-v1.schema.json（19885cb747a477966d8697658aec551465299077065ca9d0f09eccebb6a4ba83 → c7a2221585c1bcd95feeb107ac0a3a208631cae71005ea01054d09306c8f8618）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-016 的冻结清单随同批测试调整重算：LaunchChoiceScreenTest 随产品侧 LaunchChoiceScreen 一并删除（有 records/round19/removal-1907.json 声明原始 sha256），LaunchArbitrationTest 的两处构造改指 LaunchChoiceModel，断言不变；新增 1 项（records/round19/removal-1907.json）、变更 1 项（src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java）、移除 1 项（src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java）。",
+    "added" : [ "records/round19/removal-1907.json" ],
+    "changed" : [ "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java（bcd0b2a9329216bdca63f145ddd7c3f336f88d1cedb7d27973aa21ed5fa51a40 → c5cd5844399b678ee711d68ecab986a354496e87052232106b2188901bfeba9b）" ],
+    "removed" : [ "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java" ]
+  }, {
+    "reason" : "CLS-030 涉及的登记与产出对应关系判据改造：HostCodesTest 不再钉死码表大小，改为每个码要么在 src/main/java 有一处 HostCodes.<名> 引用、要么列入声明的待接清单（每条形如「归哪层、何时消」），清单只许变小；新增 0 项、变更 1 项（src/test/java/dev/unimute/failure/HostCodesTest.java）、移除 0 项。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java（761527efd94e9393ffde292b4246c066c6870b3f7dd50f6ef54c33aece5df569 → 484b6bc0be8de9b9ecd5102b87f12245e501426da72beb6540da6f0c6c76bc11）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-030 / CLS-025 的独立清单同步：CapabilityGapCodes 新增四枚跨版本禁忌面码（MIXIN_TARGET_ID_CHANGED、OVERWRITE_ON_CHANGED_BODY、TARGET_MEMBER_ABSENT_SINCE_UPGRADE、MIXIN_TARGET_AMBIGUOUS_SAME_NAME），src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的 EXPECTED 与插槽缺口清单同步；新增 0 项、变更 1 项（src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java）、移除 0 项。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（6b63204c2400a6b189b55a41f4302a261f4f503e1ea9b36b7db3d7f36220a1a4 → cb428405c21841ba145742c6d2a0f09aa3e11d9d56f8705529c4cb1cbf1f8beb）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-016 / CLS-030 冻结清单与工作树对齐（一次重算覆盖三件）：删掉两处与产品能力重复的入口（宿主 jar 投影工厂一族、与 record 组件重复的命名空间方法），四条断言改指 record 组件，并把上一批登记的 MIXIN_TARGET_UNPROVEN 同步进清单；涉及 src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java、src/test/java/dev/unimute/preflight/host/MappingProfileTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java；新增 0 项、变更 3 项、移除 0 项。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（cb428405c21841ba145742c6d2a0f09aa3e11d9d56f8705529c4cb1cbf1f8beb → 4f5f3b029c0a0a76ee821a275a87b600cc9a627a8afa99e64ae89e6191519352）", "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java（ba547d47d61b8d0b0b0c24ddba5194ec0439161341fbd94598079ae8405ea7f3 → b22d1bb863e3dd96206bc69346c38f7319d0f780614a8bc496e807e85c727376）", "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java（ed3500c82fd25911a418ea5c94a6ac00349508aba9d3bf5689e8c49fcc3aca6f → aad1bf2fdedbffadcbca88d1aeaf7d6b7a4fff6f8a465279a853b8acae8ea0fc）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-030 登记新缺口码 NESTED_LIBRARY_UNISOLATED（跨父内嵌同名库装了两份、运行期隔离不了，归我方债），码表与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的独立清单同步；新增 0 项、变更 1 项、移除 0 项。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（4f5f3b029c0a0a76ee821a275a87b600cc9a627a8afa99e64ae89e6191519352 → 8e0150d71ced728527f04efe4bbf3ea682336d3c631483a33dd8f612979e8604）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-016 合并 L4 语义那一批后重算冻结清单：六份注入面用例随批进入清单，含 src/test/java/dev/unimute/inject/SrgMemberProjectionMojmapTest.java、src/test/java/dev/unimute/inject/InjectionSurfaceWriterTest.java、src/test/java/dev/unimute/inject/arg/ModifyVariableStoreLoadDispatchTest.java、src/test/java/dev/unimute/inject/injectAt/MergeArgHandlerTest.java、src/test/java/dev/unimute/inject/patch/ForgeVanillaPatchTableTest.java、src/test/java/dev/unimute/inject/patch/PatchedMemberReaderSideTest.java；新增 6 项、变更 0 项、移除 0 项。",
+    "added" : [ "src/test/java/dev/unimute/inject/InjectionSurfaceWriterTest.java", "src/test/java/dev/unimute/inject/SrgMemberProjectionMojmapTest.java", "src/test/java/dev/unimute/inject/arg/ModifyVariableStoreLoadDispatchTest.java", "src/test/java/dev/unimute/inject/injectAt/MergeArgHandlerTest.java", "src/test/java/dev/unimute/inject/patch/ForgeVanillaPatchTableTest.java", "src/test/java/dev/unimute/inject/patch/PatchedMemberReaderSideTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
+  }, {
+    "reason" : "合并 L4 与 L2 两批带入的用例更新，加上本次新增的类初始化探针闸门：新增 6 项、变更 11 项、移除 0 项。新增全是夹具与用例：src/test/java/com/example/mixin/AntMixin.java、src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java、src/test/java/dev/unimute/convert/RefMapKeyFormsTest.java、src/test/java/dev/unimute/convert/ReflectiveSymbolsTest.java、src/test/java/dev/unimute/convert/ModpackManifestTest.java、src/test/java/dev/unimute/convert/forge/AccessTransformerBlockTest.java。变更里有 build.gradle（新增 classInitProbe 任务并挂进 check）与三份收紧的 convert 用例（NeoForgeConverterTest、FabricDeclarationParsingTest、Corpus1201ProductionPathTest，由 anyMatch 收紧成恰好一条加码加原文加位置），其余七份是随 L4 与 L2 的判据落地一并更新的期望与夹具（Mixin 侧声明、Mixin 版本闸门、作者名、读取器族、真实制品、目标版本闸门、命名空间守卫）。依据 CLS-002（不许静默少记、缺口必须可被报表按码聚合）与 CLS-006。",
+    "added" : [ "src/test/java/com/example/mixin/AntMixin.java", "src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java", "src/test/java/dev/unimute/convert/RefMapKeyFormsTest.java", "src/test/java/dev/unimute/convert/ReflectiveSymbolsTest.java", "src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java", "src/test/java/dev/unimute/convert/forge/AccessTransformerBlockTest.java" ],
+    "changed" : [ "build.gradle（eb4bc85a009fe9b070fed4c188df5c767d30d6c580a3e3f7c7212aa8fa3d3260 → be9c5936470cf5ef945cec8cad13e5ddb197c617bc456fceb59b2afcaee0cafc）", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（95490f26e75d694e36ab5ddab6b64b3220492ab9798c1609be992d61efbb383c → 4ec02147840dcf2a984c407683c1efbe363b063a215240813b86fde9adb6e8ab）", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java（6cc2bb1db36f86e0db0f7b9179f08079579e87a42b97b9013e4c54c1fd2f1736 → 8d2ca5cfa38e76e9200ca330157961d784da40fdcd1183927331da07d3a8a367）", "src/test/java/dev/unimute/convert/MixinSideDeclarationTest.java（3bfa0ef4c00691026657186069889b22afff5d6f3992a755bd527111fd309b44 → 9af0f87502c36a464631368243c85d42f0ca18a480c1c9543585845d77cfc1ad）", "src/test/java/dev/unimute/convert/MixinVersionGatesTest.java（bf6d0dc616a40bd1506d65d8ce5760380ca80b87efefc13a2f99f1afc77acc24 → 13f6ec6bb6d42c75d1d0e607fe655f71137d28e5f367bf82c1ceaea9a36906d9）", "src/test/java/dev/unimute/convert/ModAuthorsTest.java（73ac8583e86581ff5a873c0c155d1fc49f58a4b1c370780e9b491b6eb9f2669f → b536e53d2f2e79c9c70e5f2030ab21f42c992c49a1720277ec269b8efcfe1042）", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java（76851c51bb3c548045aab6379ad941f8726994fb907535a1507c60baf96b3f02 → 8ac1c4a8b47626beea6bf1c94f54b9269c561c7018f4b387d3ecca77b496f8e3）", "src/test/java/dev/unimute/convert/ReaderAnnotationFamilyTest.java（cc3622e75d41cb175306fc54ef184911c7fc273c9d59b934600e7e6041081be2 → 7986ea867cf4eec45ac1d0dd7c833cda08ef104533182689185680a96d1190c7）", "src/test/java/dev/unimute/convert/RealArtifactTest.java（92de092ff60f5b4e60e81d9204c5f2ca72bfa7fd7b0dc9316dc38d99b42d3fb8 → 87a270c3738acea111487aba8839ca93b74881e1f4507df86097418b7548079c）", "src/test/java/dev/unimute/convert/TargetVersionGateTest.java（874129de60491d2c06cc702f2d34f89205e23756fda4ff0709db070f2baaa702 → 6e173b1f2528af8834755c55b8ef704240ae2cf77e428679624e18ff7ca40318）", "src/test/java/dev/unimute/convert/TinyNamespaceGuardTest.java（10c0f824c8f066a06b42fcdf5578cee15cbd55c94661fb703495ea6a1192a5df → fc7848f43a64b05dd66c859f4861d1ba1eadd02dcc983a3df79fb48dd655c5fc）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-005 新增 4 项、变更 2 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 登记 INTERFACE_INJECTION_REFERENCE_UNREACHED 与 BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED 两条能力缺口码，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加两条并新增垫片面缺口家族",
+    "added" : [ "src/test/java/net/minecraftforge/common/ForgeCommonBasicsTest.java", "src/test/java/net/minecraftforge/fml/ForgeFmlLifecycleShimsTest.java", "src/test/java/net/minecraftforge/fml/loading/ForgeFmlLoadingShimsTest.java", "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java" ],
+    "changed" : [ "build.gradle（be9c5936470cf5ef945cec8cad13e5ddb197c617bc456fceb59b2afcaee0cafc → 7338ae2a88fcd1343539067af47ddd7e2ae64b387c14d40fc57485aee4c103d9）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（8e0150d71ced728527f04efe4bbf3ea682336d3c631483a33dd8f612979e8604 → 8872d057c411669a5e89cd3caf5a9f4643b5f93ecc2063cbb8b26597214b547b）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-005 新增 0 项、变更 1 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 追加上游换超类做不到的能力缺口码 INTERFACE_INJECTION_SUPER_UNSUPPORTED，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加一条",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（8872d057c411669a5e89cd3caf5a9f4643b5f93ecc2063cbb8b26597214b547b → a4c6cad3d372a98e30169f4c7e534f9ad67f1455821982ef8f2ab477f603a2b2）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-005 新增 1 项、变更 1 项、移除 0 项：src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java 新增垫片面成员表判据（键为名字+描述符），src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java 同步改用同一套键，两处一起进冻结清单",
+    "added" : [ "src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java" ],
+    "changed" : [ "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java（f7a7eb2fba741cde29ed30c67272720ddf75b2e5dc41075188982869bd120a34 → 870787cb888a27e3af63df52a51c00b5f9fa7389f886cbc34a30bd4e2e688c5b）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-005 新增 0 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记宿主级缺口码 CAPABILITY_DATA_NOT_PERSISTED 与 scope 两向用例，码表条目的归属级分量随之进本文件",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（a4c6cad3d372a98e30169f4c7e534f9ad67f1455821982ef8f2ab477f603a2b2 → 652ec45a4e31b20c3311aa339b7f021c5c1d11735c81798deaf18e0f3bffa543）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java 与 src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java 是 L3 九笔带入的选择器两侧用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记参数变换缺口码 ARG_TRANSFORM_UNIMPLEMENTED 与其家族",
+    "added" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java", "src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（652ec45a4e31b20c3311aa339b7f021c5c1d11735c81798deaf18e0f3bffa543 → aa7004c17f6bde13381cd75fa9d5452d0218d7f50606bb810943cb0a6f447bbb）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-006 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java 钉住「整批拒绝那一行的结论由明细推出」这条不变式",
+    "added" : [ "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java 与 src/test/java/dev/unimute/ir/NullComponentOmittedTest.java 是 L4 与 L3 这批带进来的用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记处理器强转缺口码 HANDLER_COERCION_UNSUPPORTED",
+    "added" : [ "src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java", "src/test/java/dev/unimute/ir/NullComponentOmittedTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（aa7004c17f6bde13381cd75fa9d5452d0218d7f50606bb810943cb0a6f447bbb → 0b2600d85f9f822b6e81c3d6bc29fbde4f0def27e9a4c7179f0fc30db9846200）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-005 新增 4 项、变更 4 项、移除 1 项：新增 records/round19/removal-1908.json 与 src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java、src/test/java/dev/unimute/convert/LoaderClaimsPlaceholderTest.java、src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java；变更 src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java、src/test/java/dev/unimute/failure/HostCodesTest.java、src/test/java/dev/unimute/host/LoaderMainTest.java 与 src/test/java/dev/unimute/host/T1TailsProductionTest.java；移除 src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java（由 removal-1908.json 声明）",
+    "added" : [ "records/round19/removal-1908.json", "src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java", "src/test/java/dev/unimute/convert/LoaderClaimsPlaceholderTest.java", "src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java（53ad070a21b6a78faa8244b833cc9052d6a7443739356a03cf24f2f29592c7e6 → 99eda5f84b75d3f5e984555476acd35e70a3ebcac1a06b7112f4f48417e3bf81）", "src/test/java/dev/unimute/failure/HostCodesTest.java（484b6bc0be8de9b9ecd5102b87f12245e501426da72beb6540da6f0c6c76bc11 → d7487edfd1cc4c9ca87ce002d00e7a54d9ebe47e2a539fddb31b58418ac1b6e3）", "src/test/java/dev/unimute/host/LoaderMainTest.java（69da9c0029cbedec050301ac2334d6b74dee85fa2eca9fd10e4e059a23ca11a7 → 20c280a65dacda033615c115fa2321bea6cd093ff454e6bec276f7d7d781d96d）", "src/test/java/dev/unimute/host/T1TailsProductionTest.java（5318c41b29530856a2a56c4070fbce97594ffd72f117c0bc99523b62605398b5 → 945b90ae4a7408bce9567437f0f09c51bcac66b15bb216b90a336873aa93a097）" ],
+    "removed" : [ "src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java" ]
+  }, {
+    "reason" : "CLS-005 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/NothingAssembledReportTest.java 钉住「一件都没装配出来时不许给每件制品盖 REFUSED」这条不变式（既验空拒绝集合走不通旧路，也验整体状态过 JSON 往返不丢码与原因）",
+    "added" : [ "src/test/java/dev/unimute/host/NothingAssembledReportTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-005 变更 1 项、新增 0 项、移除 0 项：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的 EXPECTED 独立清单同批登记 MIXIN_TARGET_SIGNATURE_NOT_PROVEN 与 MIXIN_TARGET_MEMBER_NOT_PROVEN 两个视野不全时使用的对方码",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（0b2600d85f9f822b6e81c3d6bc29fbde4f0def27e9a4c7179f0fc30db9846200 → b0c3ec6b741d39d2c2460c934e38e61a47b7caa7541ce1c25eef40df81ffeb62）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
+    "src/test/java/com/example/mixin/AntMixin.java" : [ "tick" ],
     "src/test/java/com/example/mixin/ExampleMixin.java" : [ "tick" ],
     "src/test/java/com/example/mixin/InjectMixin.java" : [ "onTick" ],
     "src/test/java/com/example/mixin/IntermediarySelectorShapeMixin.java" : [ "onCall" ],
@@ -920,7 +1026,6 @@
     "src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java" : [ "bothRoutesMissingNamesTheProperty", "hostJarComesFromThePropertyWhenItIsNotOnTheClasspath", "propertyJarIsNeverTreatedAsALibraryEvenWhenItIsOnTheClasspath", "propertyPointingAtAMissingFileIsRefusedWithACode", "propertyPointingAtANonGameJarIsRefusedWithACode" ],
     "src/test/java/dev/unimute/boot/LaunchRequestTest.java" : [ "configuredMappingsMustExist", "hostJarIsRecognisedByContentNotByFileName", "missingClientJarIsRefusedWithACodeInsteadOfGuessing", "modJarsAreSortedForDeterminism" ],
     "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java" : [ "launcherVersionIsAPlayerReadableVersionNumber", "versionMergeUsesTheSameConstant", "versionStringShowsOnlyTheLauncherVersionAndTheVanillaVersion" ],
-    "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java" : [ "chooseOneOffersThreeOptions", "confirmCarriesTheDisabledArtifactsOfTheHighlightedOption", "defaultDepthIsTwoLevels", "keepItOrKeepGameplayHasExactlyTwoOptions", "renderIsAsciiOnly", "summaryLinesListEverythingBeforeChoosing", "warningAndBlockedFindingsDoNotOpenAChoiceScreen" ],
     "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java" : [ "generatedAliasIsReadBackByOurOwnParser", "generatedAliasTakesAssetIndexAndJavaVersionFromSourceOrBase", "inheritedLibrariesAndArgumentsAreNotRepeated", "libraryPath", "missingAssetIndexOnBothSidesIsRefused", "missingBaseIdIsRefused", "versionIdMustBeASinglePathSegment" ],
     "src/test/java/dev/unimute/boot/launcher/VersionMergeTest.java" : [ "auditNamesEveryGapOfAnIncompleteAlias", "auditRefusesAnAliasWithoutInheritanceInsteadOfPassingIt", "bootstrapMainIsOnlyRecognisedWhenThePropertyIsCarried", "classpathKeepsParentJarFirstThenParentLibrariesThenAliasLibraries", "library", "missingLibraryIsNamedInsteadOfSilentlySkipped", "quickplayArgumentsAreAppendedOnceAndRefusedWhenAlreadyPresent", "rulesDropForeignOperatingSystemsAndNativesStayOutOfClasspath", "unboundPlaceholderIsReportedNotSubstitutedWithEmptyString" ],
     "src/test/java/dev/unimute/boot/ui/BootFailureCauseChainTest.java" : [ "aCauseCycleStopsWithEvidenceInsteadOfHanging", "aLongChainLosesNoLayer", "countOccurrences", "deepestLineFallsBackToTheFirstDetailRow", "deepestLineIsTheInnermostAndStaysOneLine", "everyLayerOfTheCauseChainIsPrinted" ],
@@ -944,6 +1049,7 @@
     "src/test/java/dev/unimute/check/SealedQualifiedLabelTest.java" : [ "count", "droppingOneQualifiedBranchStillTripsAndNamesTheDroppedType", "first", "judge", "qualifiedNestedLabelsCoveringEveryBranchAreClean", "second" ],
     "src/test/java/dev/unimute/check/StaticCheckRulesTest.java" : [ "abstainAnnotationMustCiteExistingClause", "abstainAnnotationSilencesRules", "cleanFixtureProducesNoFindings", "emptyInputIsNotAPass", "emptyRefusalSinkDeclarationsDoNotCountAsReporting", "mainSourcesProduceZeroFindings", "ruleFixturesProduceExpectedFindings", "ruleIdsAreUniqueAndBoundToClauses", "rulesAreDocumented", "sourceLine", "unparsableSourceFailsInsteadOfBeingSkipped", "x" ],
     "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java" : [ "aNormalMethodThatPrintsIsNotASink", "printUsage", "reportDefect", "reportFailure", "secondSinkImplementationUnderAnotherNameIsReported", "theOneRecognizedSinkNameIsNotReported" ],
+    "src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java" : [ "anchorRefCarriesNamespaceAndDescriptorAndForbidsUnknownKeys", "everyD7CodeIsRegisteredWithAPlayerFacingSentence", "phaseVocabularyIsExactlyTheFourBoundaryAndCallPhases", "registryWindowCarriesOpenCloseAndLateRegister", "selectorIsRequiredForCallPhasesAndForbiddenForBoundaryPhases", "stableCodesAreLabelledAsRecordsNotDefects", "topLevelRequiredFieldsAreExactlyTheSpecifiedSix", "upstreamDeclaredPhaseRequiresEvidence" ],
     "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" : [ "boundaryLineage", "boundaryOnlyExemptsTheEntriesBeforeItAndExplainsWhy", "realChainHasNoProblemsLeftAfterTheBoundary" ],
     "src/test/java/dev/unimute/contract/Clause006CompletenessTest.java" : [ "aStepThatDidNotTakeEffectNeverDerivesAFullyEffectiveVerdict", "schemaAcceptsAnIrThatOnlyCarriesKnownUncarriedDeclarations", "schemaRefusesAnIrThatStillCarriesAnUnmappedDeclaration" ],
     "src/test/java/dev/unimute/contract/ClauseCoverageTest.java" : [ "clauseIdsAreUniqueAndCoverAllRules", "countRuleEnforcers", "editDistance", "everyClauseResolvesToExistingEnforcer", "isTestMethod", "nearestTestMethodHint", "registryIsLoadableFromDisk", "resolve", "resolveRule", "resolveSchema", "resolveTest" ],
@@ -963,14 +1069,17 @@
     "src/test/java/dev/unimute/convert/DescriptorVersionTest.java" : [ "ignoresMinecraftMentionsOutsideDependencyTables", "readsMinecraftRangeFromForgeStyleDependencies", "readsMinecraftRangeFromNeoForgeStyleDependencies", "returnsEmptyWhenOnlyTheLoaderIsDeclared", "returnsEmptyWhenTheDependencyBlockHasNoRange" ],
     "src/test/java/dev/unimute/convert/EntrypointAdapterFormTest.java" : [ "absentAdapterMeansTheDefaultOne", "defaultAdapterIsCarriedLikeTheStringForm", "nonDefaultAdapterIsACapabilityGapNamingTheAdapter", "objectFormWithoutValueIsAModDefect" ],
     "src/test/java/dev/unimute/convert/EntrypointMethodReferenceTest.java" : [ "emptySideOfTheReferenceIsRefused", "missingMethodIsRefusedWithTheNameWeLookedFor", "nonStaticMethodIsRefusedBecauseTheHostCallsItStatically", "staticMethodReferenceIsCarriedWithItsDescriptor" ],
-    "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java" : [ "absentMixinClassIsModDefectPinnedToItsDeclarationInTheConfig", "eachWhitelistedEntrypointKeyMapsToItsSlotContract", "entrypointOrderIsIndependentOfDeclarationOrder", "fiveDependencySectionsMapToKindsAndSortByModIdThenKind", "mixinClassesWithinOneConfigAreSortedByClassName", "mixinConfigsAreSortedByConfigIdAndKeepTheirOwnPackage", "modDefectIsRefusedWithoutPartialIr", "multipleEntrypointsInSameSlotKeepBothWithDeclarationIndexedPointers", "nullabilityAnnotationsAreHarmless", "pointerSlot", "presentationalKeysProduceNoUnmappedDeclarations", "stringArrayDependencyRangeIsALoaderGap", "unmappedDeclarationIsRefusedAsLoaderDefect" ],
+    "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java" : [ "absentMixinClassIsModDefectPinnedToItsDeclarationInTheConfig", "eachWhitelistedEntrypointKeyMapsToItsSlotContract", "entrypointOrderIsIndependentOfDeclarationOrder", "fiveDependencySectionsMapToKindsAndSortByModIdThenKind", "mixinClassesWithinOneConfigAreSortedByClassName", "mixinConfigsAreSortedByConfigIdAndKeepTheirOwnPackage", "modDefectIsRefusedWithoutPartialIr", "multipleEntrypointsInSameSlotKeepBothWithDeclarationIndexedPointers", "nullabilityAnnotationsAreHarmless", "objectFormEntrypointWithDefaultAdapterIsCarried", "pointerSlot", "presentationalKeysProduceNoUnmappedDeclarations", "stringArrayDependencyRangeIsCarriedAsADisjunction", "unknownEntrypointKeyBecomesACapabilityGap", "unmappedDeclarationIsRefusedAsLoaderDefect" ],
     "src/test/java/dev/unimute/convert/FabricFixtures.java" : [ "tick" ],
     "src/test/java/dev/unimute/convert/FixtureJar.java" : [ ],
     "src/test/java/dev/unimute/convert/GapLedgerBucketBalanceTest.java" : [ "everyInputEntryLandsInExactlyOneBucket", "expandedNestedJarIsAnObservationWhileUnreadableContainerIsADebt", "reconciliationTotalIsCarriedPlusGapsAndCannotDetectADrop", "unparseableRangeNamesOnlyTheUnreadableClauses" ],
     "src/test/java/dev/unimute/convert/GapLedgerKindTest.java" : [ "gapReasonSaysDebtInsteadOfClaimingAPass", "observationIsAnAbsenceNotADebt", "observationsStayOutOfTheDebtCountButSurviveInTheIr", "registeredCapabilityIsAGapWeOwe", "unregisteredAndUncountableAreBlockedSoTheLoadRefuses" ],
     "src/test/java/dev/unimute/convert/InjectionSelectorAbsentTest.java" : [ "injectWithMethodSelectorIsCarriedWithoutExtraUnmapped", "injectWithoutMethodSelectorIsRecordedAsUnmapped" ],
     "src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java" : [ "instanceFamilyDecidesWhenBothSidesCarryCode", "instanceFamilyWithoutCodeFallsBackToByteEvidence", "legacyEntryKeepsTheByteEvidenceConclusion", "unknownSourceNeverDecides" ],
+    "src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java" : [ "loserIsNamedNotJustCounted", "singleSubstantiatedCandidateStillEmitsTheStructuredEvidenceLine" ],
     "src/test/java/dev/unimute/convert/LoaderClaimsNestedSubstantiationTest.java" : [ "entrypointClassInsideANestedJarStillSubstantiates", "stubDescriptorStillDoesNotSubstantiate" ],
+    "src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java" : [ "aNormalModIsStillChosen", "aWrapperWithNoDescriptorButWithNestedJarsIsNotAMod", "manifestDeclaringLanguageProviderIsNotAMod", "manifestDeclaringLibraryIsNotAMod", "manifestDeclaringModKeepsTheArtifactOnTheRefusalPath", "pureAbsenceStillRefuses" ],
+    "src/test/java/dev/unimute/convert/LoaderClaimsPlaceholderTest.java" : [ "ordinaryDescriptorProducesNoPlaceholderLine", "placeholderDescriptorContributesNoFormatTagAndSaysWhy", "withProperties" ],
     "src/test/java/dev/unimute/convert/LoaderClaimsTest.java" : [ "bothSubstantiatedUnderOneIdIsHybridAndPrefersForge", "descriptorsWithoutCodeEvidenceAreUnsubstantiatedNotMissing", "differentIdsBothSubstantiatedIsAmbiguous", "fabricDescriptorWithoutItsEntrypointClassDoesNotWin", "fabricStubIsIgnoredWhenForgeSideIsSubstantiated", "libraryWithoutEntrypointsIsSubstantiatedByItsLanguageAdapter", "neoforgeDescriptorIsReadAsItsOwnFormat", "singleSubstantiatedFabricDescriptorCarriesNoNote" ],
     "src/test/java/dev/unimute/convert/ManifestMixinConfigsTest.java" : [ "declaringThroughTomlOrManifestYieldsIdenticalIr", "joinsRfc822FoldedContinuationLines", "mergesTomlAndManifestDeclarationsOfTheSameConfig", "mixinConfig", "refusesManifestMixinConfigThatEscapesTheArtifact", "refusesManifestWhoseFirstLineIsAContinuation", "tomlWithoutMixins", "trimsQuotesAndDeduplicatesInsideTheHeader" ],
     "src/test/java/dev/unimute/convert/MixinConfigKeysTest.java" : [ "keysWithoutAReaderBecomeCapabilityGaps", "nonIntegralOrderingValueIsRefusedAsMalformed", "orderingKeysAreValidatedAndCarriedWithoutGaps", "presentationalKeysAreTracedNotRejected" ],
@@ -981,20 +1090,23 @@
     "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java" : [ "legalSliceIsCarriedForEverySelectorDrivenAnnotation", "unimplementedInjectorFamilyIsRecordedAsACodedGap", "unsupportedSliceAtIsRefusedForEverySelectorDrivenAnnotation" ],
     "src/test/java/dev/unimute/convert/MixinVersionGatesTest.java" : [ "compatibilityLevelAboveOurTargetIsACapabilityGap", "configPluginIsACapabilityGapNamingThePluginClass", "malformedMinVersionIsRefusedNamingTheKey", "minVersionAboveOurImplementationIsACapabilityGap", "minVersionSatisfiedByOurImplementationIsNotReported" ],
     "src/test/java/dev/unimute/convert/ModAuthorsTest.java" : [ "absentAuthorsIsAnEmptyListNotAGap", "fabricFreeTextIsNotSplitOnCommas", "fabricObjectFormTakesNameAndIgnoresContact", "fabricStringArrayIsCarriedInOrder", "forgeAuthorsStayOneElementAndAreNotSplitOnCommas", "forgeConverterCarriesAuthorsIntoIr", "malformedAuthorsIsRefusedInsteadOfBecomingEmpty" ],
-    "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java" : [ "carriesExplicitRequiredAndLeavesATraceForIgnoredKeys", "carriesInjectorsDefaultRequireAsTheConfigRequiredFlag", "carriesTheDependencyMapperUnmappedDeclarationsVerbatim", "convertsNeoForgeModIntoCompleteIr", "inlineModsTableIsParsedAsAModsTable", "keepsNullDisplayNameWhenTheModsTableHasNoDisplayName", "mapsClientAndServerMixinListsLikeTheMainList", "mapsTheMeasuredConstructorDescriptorInsteadOfAssumingNoArgsConstructor", "multilineLiteralKeepsHashCharactersAndTrimsOnlyTheLeadingNewline", "outputIsIdenticalAcrossRuns", "refusesAMixinClassListedInTwoLists", "refusesAnUndefinedVersionPlaceholder", "refusesArtifactWithoutModsToml", "refusesFileJarVersionWhenTheManifestLacksImplementationVersion", "refusesFileJarVersionWithoutAManifest", "refusesWhenADependencyBlockBelongsToAnotherModId", "refusesWhenAModsKeyHasNoUmIrMapping", "refusesWhenATomlTableBlockHasNoUmIrMapping", "refusesWhenEveryConstructorIsPrivateAndListsEachMeasuredOne", "refusesWhenModIdViolatesThePlatformPattern", "refusesWhenModsTableIsAbsent", "refusesWhenModsTableLacksVersion", "refusesWhenMoreThanOneModsTable", "refusesWhenNoClassCarriesTheModAnnotation", "refusesWhenTheLoaderIsNotJavaFml", "refusesWhenTheMixinConfigIsAbsentFromTheArtifact", "refusesWhenTheMixinConfigIsNotJson", "refusesWhenTheMixinConfigLacksAPackage", "refusesWhenTheModAnnotationDisagreesWithTheTomlIdentity", "refusesWhenTheModClassHasMoreThanOnePublicConstructor", "refusesWhenTheModClassHasNoPublicConstructor", "refusesWhenTwoClassesCarryTheModAnnotation", "resolvesFileJarVersionFromTheManifest", "singleSideModClassIsNotTreatedAsAMissingOrAmbiguousEntrypoint", "stripsInlineCommentsAndAcceptsMultilineLiteralDescriptions" ],
+    "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java" : [ "carriesTheDependencyMapperUnmappedDeclarationsVerbatim", "convertsNeoForgeModIntoCompleteIr", "inlineModsTableIsParsedAsAModsTable", "mapsTheMeasuredConstructorDescriptorInsteadOfAssumingNoArgsConstructor", "multilineLiteralKeepsHashCharactersAndTrimsOnlyTheLeadingNewline", "outputIsIdenticalAcrossRuns", "refusesAMixinClassListedInTwoLists", "refusesAnUndefinedVersionPlaceholder", "refusesArtifactWithoutModsToml", "refusesFileJarVersionWhenTheManifestLacksImplementationVersion", "refusesFileJarVersionWithoutAManifest", "refusesWhenEveryConstructorIsPrivateAndListsEachMeasuredOne", "refusesWhenModIdViolatesThePlatformPattern", "refusesWhenModsTableIsAbsent", "refusesWhenModsTableLacksVersion", "refusesWhenMoreThanOneModsTable", "refusesWhenNoClassCarriesTheModAnnotation", "refusesWhenTheMixinConfigIsAbsentFromTheArtifact", "refusesWhenTheMixinConfigIsNotJson", "refusesWhenTheMixinConfigLacksAPackage", "refusesWhenTheModAnnotationDisagreesWithTheTomlIdentity", "refusesWhenTheModClassHasMoreThanOnePublicConstructor", "refusesWhenTheModClassHasNoPublicConstructor", "refusesWhenTwoClassesCarryTheModAnnotation", "resolvesFileJarVersionFromTheManifest", "singleSideModClassIsNotTreatedAsAMissingOrAmbiguousEntrypoint", "stripsInlineCommentsAndAcceptsMultilineLiteralDescriptions", "unmappedModsKeyBecomesACapabilityGap", "unmappedTomlTableBlockBecomesACapabilityGap" ],
     "src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java" : [ "neoforgeTwentyOneLineIsRefusedAsAModDefect" ],
     "src/test/java/dev/unimute/convert/NestedJarDeclarationTest.java" : [ "containerWithItsOwnDescriptorIsRecordedAsObservation", "containerWithoutDescriptorIsRecordedAsLibrary", "declaredButAbsentContainerIsAModDefect" ],
     "src/test/java/dev/unimute/convert/NestedJarTest.java" : [ "allowsTwoLevelsOfNesting", "countsNestedContentAgainstTheSharedQuota", "exposesNestedJarAsAViewWhoseEntriesLookLikeTheOuterOnes", "leavesPlainArtifactsUntouched", "refusesANestedJarThatIsNotAResolvableZip", "refusesNestingDeeperThanTheLimit", "refusesPathEscapeInsideANestedJar" ],
+    "src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java" : [ "distinctIdsProduceNoCollisionLine", "nestedPayloadDeclaringTheOuterIdLeavesALineNamingBothSources" ],
     "src/test/java/dev/unimute/convert/NestedModulesTest.java" : [ "embeddedLibraryWithoutDescriptorIsRecordedAsSkipped", "embeddedModuleAppearsAsItsOwnEntryWithOriginMarkers", "secondLevelNestingIsRecordedAsDebtAndSkipped" ],
     "src/test/java/dev/unimute/convert/ProvidesDeclarationTest.java" : [ "descriptorWithoutProvidesHasAnEmptyList", "fabricJson", "illegalProvidedIdIsRefusedWithTheOriginalString", "providesLandsInIdentityWithItsOrigin", "providingYourOwnIdIsRefusedNotSwallowed" ],
-    "src/test/java/dev/unimute/convert/ReaderAnnotationFamilyTest.java" : [ "annotate", "artifactWithOnlyForeignAnnotationsConverts", "artifactWithUnimplementedMixinFamilyAnnotationIsStillRefused", "foreignAnnotationsAreRecordedButNeverRefused", "ignoredAnnotationKeepsItsLocation", "mappedAnnotationsStillProduceInjections", "method", "mixinFamilyAnnotationsStayUnmappedWithStableShortNames", "mixinFamilyIsDecidedByPackageNotBySimpleName" ],
+    "src/test/java/dev/unimute/convert/ReaderAnnotationFamilyTest.java" : [ "annotate", "artifactWithOnlyForeignAnnotationsConverts", "artifactWithUnimplementedMixinFamilyAnnotationIsACodedGap", "foreignAnnotationsAreRecordedButNeverRefused", "ignoredAnnotationKeepsItsLocation", "mappedAnnotationsStillProduceInjections", "method", "mixinFamilyAnnotationsStayUnmappedWithStableShortNames", "mixinFamilyIsDecidedByPackageNotBySimpleName" ],
     "src/test/java/dev/unimute/convert/RealArtifactQuotaTest.java" : [ "allEntryCount", "everyRealArtifactInTheCorpusOpensUnderTheNewQuotas", "fileEntryCount", "theFourLargeArtifactsThatTheFormerEntryCapRejectedNowPass" ],
     "src/test/java/dev/unimute/convert/RealArtifactTest.java" : [ "acceptsInlineCommentsAndMultilineLiteralDescriptions", "assertDetailContains", "assertRefusalCode", "describe", "describeAll", "downloadRecipe", "everyRealArtifactEndsInAPlanOrASpecificRefusal", "fabricAndForgeArtifactsReachTheirOwnConclusions", "fabricEnvironmentStarStillConverts", "mapsCuriosShapedMixinConfigKeysThroughThePipeline", "mapsInjectorsDefaultRequireThroughThePipeline", "optionalMixinTargetMissingStillPlansWithSkipped", "plansAFixedSampleWhoseModClassTakesInjectedConstructorArguments", "refusesAFixedSampleWithTwoPublicConstructors", "refusesAFixedSampleWithoutAnyPublicConstructor", "refusesTheFileJarVersionPlaceholderWithoutAManifest", "requireCorpus", "resolvesTheFileJarVersionPlaceholderFromTheManifest", "sha256" ],
     "src/test/java/dev/unimute/convert/RefMapClassRenameTest.java" : [ "bareClassNameEntryRenamesTheTargetClass", "dottedMixinKeyInTheRefmapIsAlsoAccepted", "emptyTableNeitherRenamesNorResolves", "memberEntryIsNotMistakenForAClassMapping", "unknownMixinHasNoRenames" ],
     "src/test/java/dev/unimute/convert/RefMapFieldEntryTest.java" : [ "fieldEntryIsCarriedAndResolves", "fieldEntryIsNotMistakenForAClassRename", "methodEntryStillCarriesItsOwnerClass", "unreadableValueIsRecordedInsteadOfDroppedSilently" ],
+    "src/test/java/dev/unimute/convert/RefMapKeyFormsTest.java" : [ "aBareSelectorAlsoResolvesWhenTheCallerWritesTheDescriptor", "aColonInANameIsNotTreatedAsADescriptorSeparator", "anEntryWeDoNotHaveReturnsNullSoTheCallerFallsBackToTheProjectionTable", "bareNameKeyResolves", "colonDescriptorKeyResolvesFromABareSelector", "descriptorKeyResolvesFromABareSelector" ],
     "src/test/java/dev/unimute/convert/RefMapMemberNameTest.java" : [ "exactMemberKeyIsRenamedToTheRunningName", "memberOfAnotherMixinClassIsNotRenamed", "renamedMembersStaySortedAndDeduplicated", "sameNameWithAnotherDescriptorIsNotRenamed" ],
     "src/test/java/dev/unimute/convert/RefMapSrgProjectionTest.java" : [ "projectableEntriesBecomeOfficialNames", "unprojectableEntriesAreListedOneByOne", "withoutAMappingTableNothingIsInvented" ],
     "src/test/java/dev/unimute/convert/RefMapTargetApplicationTest.java" : [ "mixinTargetsAnnotationIsRewrittenThroughTheRefmapClassMapping", "unmappedTargetIsLeftAsWrittenInsteadOfGuessed" ],
+    "src/test/java/dev/unimute/convert/ReflectiveSymbolsTest.java" : [ "aCleanJarWithNoSymbolsStillReportsZeroUnreadable", "ldcedClassAndMemberStringsAreRecognisedWithTheirFamily", "malformedConstantPoolIsCountedAsUnresolvedNotAsNoSymbols", "nestedContainerPathsAndOrdinaryTextAreNotSymbols" ],
     "src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java" : [ "intermediarySelectorIsLeftToTheIndexEitherWay", "namedSelectorOnMinecraftClassWithoutRefmapEntryIsOurDebt", "namedSelectorOnTheModsOwnClassIsTheCorrectShape", "ownerQualifiedSelectorIsParsedIntoOwnerAndMember", "selectorWeStillCannotRecognizeKeepsItsCodedGap", "unrecognizedShapeOnlyCoversTheThirdBucket" ],
     "src/test/java/dev/unimute/convert/SideDeclarationTest.java" : [ "fabricEnvironmentAsteriskAndAbsenceBothMeanBothSides", "fabricEnvironmentClientBecomesAClientSideDeclaration", "fabricEnvironmentOutsideTheThreeDefinedValuesIsStillRefused", "fabricEnvironmentServerBecomesAServerSideDeclaration", "neoForgeModDistBothAndAbsentDistBothMeanBothSides", "neoForgeModDistClientBecomesAClientSideDeclaration", "neoForgeModDistDedicatedServerBecomesAServerSideDeclaration" ],
     "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java" : [ "acceptsSmallHighlyCompressibleEntryBelowTheRatioThreshold", "lastIndexOfCentralHeader", "opensAWellFormedArtifactAndKeepsDigestAndEntries", "refusesArchiveWhoseActualTotalExceedsTheBudgetAtTheCompressionFloor", "refusesArchiveWithMoreEntriesThanTheBudget", "refusesEntryLargerThanTheSingleEntryBudget", "refusesEntryPathThatCarriesADriveLetter", "refusesEntryPathThatEscapesArtifactRoot", "refusesEntryPathThatIsAbsolute", "refusesEntryWhoseCompressionRatioIsAboveTheLimit", "refusesTruncatedZipAsUnreadableInsteadOfZeroEntries", "refusesWhenTheCentralDirectoryLiesAboutTheEntrySize", "sha256", "treatsNonZipContentAsAnUnreadableArtifact", "write", "writeIntLittleEndian" ],
@@ -1003,6 +1115,7 @@
     "src/test/java/dev/unimute/convert/TargetVersionLoaderLineTest.java" : [ "acceptsArtifactWhoseLoaderLineIsOurOwnLine", "brokenMinecraftRangeIsReportedWithRawText", "descriptorReadsMinecraftVersionAndLoaderDependency", "infersFromTopLevelLoaderVersionAlone", "olderLoaderLineIsNotARefusal", "refusesArtifactWhoseLoaderLineIsNewerEvenWhenMinecraftRangeIsVacuous", "unheardOfLoaderNumberIsAnObservationNotARefusal" ],
     "src/test/java/dev/unimute/convert/TinyNamespaceGuardTest.java" : [ "memberDescriptorNamespaceMustMatchClassRowNamespace", "realSrgToIntermediaryTableKeepsDescriptorsInTheSourceNamespace" ],
     "src/test/java/dev/unimute/convert/UnknownMetadataKeyGapTest.java" : [ "unknownFabricTopLevelKeyIsAGapAndTheArtifactStillConverts", "unknownMixinConfigKeyIsAGapAndTheArtifactStillConverts", "unknownModsTomlTopLevelKeyIsAGapAndTheArtifactStillConverts" ],
+    "src/test/java/dev/unimute/convert/forge/AccessTransformerBlockTest.java" : [ "aBlockWithoutFileSaysSoInsteadOfGuessing", "anArrayInsideTheBlockIsKeptVerbatimRatherThanDropped", "declaration", "theBlockCarriesFileNamespaceAndType", "theClassicArrayFormKeepsItsOwnDeclarationName" ],
     "src/test/java/dev/unimute/convert/forge/ForgeConverterTest.java" : [ "aJarDeclaringTwoModsYieldsOneIrPerModId", "accessTransformersInModsTableIsACapabilityGapNotAMalformedValue", "accessTransformersTableIsUnmapped", "clientSideOnlyFalseKeepsBothSides", "clientSideOnlyMustBeBoolean", "clientSideOnlyTrueMapsToClientSide", "constructorPairOutsideForgesRuleIsStillRefused", "convertsForgeModIntoCompleteIr", "dependencyBlockOwnedByAnotherModIsCarriedAndRecorded", "dependencyOrderingAfterIsKeptAsAnIgnoredDeclaration", "dependencyOrderingOutsideTheEnumIsAMetadataDefect", "keepsTheConstructorDescriptorFoundInBytecode", "loadingContextConstructorWinsOverTheNoArgOne", "missingMandatoryIsAMetadataDefect", "mixedDependencySidesDoNotFabricateAModSide", "mixinConfigWithoutPackageIsRefused", "mixinMemberAnnotationsAreCarriedAndDescriptorlessSelectorsAreStillRefused", "modPropertiesTableIsRecordedKeyByKeyInsteadOfRefused", "optionalDependencyMapsToRecommends", "outputIsIdenticalAcrossRuns", "presentationOnlyKeysAreRecordedButNeverRefused", "presentationalKeysAreNeitherMappedNorReported", "refusesArtifactWithoutForgeMetadata", "refusesConstructorNotUnique", "refusesMixinConfigThatDoesNotExist", "refusesModIdMismatchBetweenAnnotationAndMetadata", "refusesTwoModClasses", "refusesUnreadableClassEntry", "refusesWhenModClassIsAbsent", "refusesWhenModsTableIsAbsent", "singleSidedDependenciesDriveModSideAndAreRecorded", "unknownModsKeyIsUnmappedWithReason", "versionPlaceholderResolvesFromManifest", "versionPlaceholderWithoutManifestVersionIsRefused" ],
     "src/test/java/dev/unimute/convert/forge/ForgeManifestMixinTest.java" : [ "absolutePathIsRefused", "attributeLineWithoutSeparatorIsRefused", "continuationBeforeAnyAttributeIsRefused", "continuationLinesAreJoinedIntoOneValue", "duplicateAcrossSourcesIsCountedOnceAndDistinctPathsAreMerged", "emptyEntryIsRefused", "entryWithoutJsonSuffixIsRefused", "malformedManifestNeverThrows", "manifestConfigThatDoesNotExistIsRefused", "manifestDeclaredConfigIsReadWithoutModsTomlMixins", "modsTomlDeclarationsAndManifestDeclarationsAgree", "pathEscapingTheArtifactIsRefused", "quotedEntriesAreAccepted", "unbalancedQuoteIsRefused", "withMixinTable", "withoutMixinTable" ],
     "src/test/java/dev/unimute/convert/forge/ForgeMixinPriorityTest.java" : [ "forgeConfigPriorityLandsInIr" ],
@@ -1026,7 +1139,7 @@
     "src/test/java/dev/unimute/depend/VersionRangePredicateSyntaxTest.java" : [ "brokenSyntaxIsReportedAsUnparseableNotAsMismatch", "emptyPrereleaseMarkerKeepsTheBoundExclusive", "endpointKeepsPrereleaseRank", "newMinorLineDoesNotAcceptOurTarget", "openLowerBoundMavenRangeMatchesAnythingAbove", "prereleaseEndpointComparesByRank", "wildcardsAreEvaluable" ],
     "src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java" : [ "coreSegmentsAreNeverTruncated", "segmentedPrereleaseEndpointIsEvaluable" ],
     "src/test/java/dev/unimute/failure/AttributionTableTest.java" : [ "duplicateRegistrationSplitsByWhetherTheSourceIsTheSameArtifact", "everyRegisteredGapCodeHasAnAnswer", "malformedSelectorIsTheModsFaultEvenThoughItStaysInTheEnum", "memberUnresolvedDependsOnCoverageAndNothingElse", "tableKeysAreAllBackedByDeclaredCodes", "unknownCodeThrowsInsteadOfDefaulting" ],
-    "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" : [ "enumAndRegisteredStringsAgree", "everyCodeComesFromADeclaredGapFamily", "registeredSetMatchesDeclaredCodesExactly", "unknownCodesAreNotTreatedAsCapabilityGaps" ],
+    "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" : [ "enumAndRegisteredStringsAgree", "everyCodeComesFromADeclaredGapFamily", "registeredSetMatchesDeclaredCodesExactly", "scopeIsHostOnlyForTheHostLevelFamily", "unknownCodesAreNotTreatedAsCapabilityGaps" ],
     "src/test/java/dev/unimute/failure/CapabilityGapTest.java" : [ "blankFieldsAreRefused", "countsAreGroupedByCodeWithoutDroppingEntries", "registeredCodeIsAcceptedAndCarriesItsEvidence", "unregisteredCodeIsRefusedAtConstruction", "vagueReasonsAreRefused" ],
     "src/test/java/dev/unimute/failure/EventCodesTest.java" : [ "eventCodesAreNotCapabilityGaps", "eventCodesAreNotRefusalCodes", "eventCodesAreStableAndListedOnce" ],
     "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java" : [ "conflictClaimWithoutWitnessDegradesToLoaderDefect", "kindIsBoundToOneEvidenceForm", "loaderDefectWhenInjectionTargetIsMissing", "modConflictWhenTwoIndividuallyValidModsClaimSameExclusiveSlot", "modDefectWhenSingleArtifactViolatesPlatformSpec", "refusalRejectsBlankReasonAndUnknownClause", "singleModConflictSetIsNotAConflict", "unprovenAttributionDefaultsToLoaderDefect" ],
@@ -1080,8 +1193,10 @@
     "src/test/java/dev/unimute/host/ModClassLoaderExposureTest.java" : [ "loadedClassNamesIsTheWholeSetAndBytesComeFromTheSameJar", "unreadableArtifactFailsLoudlyInsteadOfReturningAnEmptySet" ],
     "src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java" : [ "heightStaysTwentyOnEveryScreenSizeSoItCanNeverBecomeAVerticalBar", "matchesForgeTitleScreenRowSlot", "refusesNonPositiveScreenSizeInsteadOfProducingGeometryOffscreen", "sitsInTheLeftSlotOfTheRowVanillaRealmsOccupies" ],
     "src/test/java/dev/unimute/host/NestedModuleDependencyTest.java" : [ "genuinelyMissingDependencyIsStillRefusedAndNamed", "getCommonSuperClass", "nestedModuleSatisfiesTheOuterModsDependency" ],
+    "src/test/java/dev/unimute/host/NothingAssembledReportTest.java" : [ "aReportCannotClaimBothNothingAssembledAndArtifactRows", "emptyRefusalSetIsNotABatchRefusal", "nothingAssembledCarriesCodeAndReasonAndNoArtifactRows", "nothingAssembledSurvivesTheJsonRoundTrip" ],
     "src/test/java/dev/unimute/host/RealArtifactTraceTest.java" : [ "contractRelevantChangeMovesTheDivergenceIntoEvents", "forgeArtifactIsRefusedInsideTheTraceAtConvert", "goldenTracesMatchAFreshRun", "harmlessMetadataChangeKeepsTheTraceIdentical", "matchesAt", "sameArtifactTwiceIsByteIdentical", "sha256" ],
     "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java" : [ "accessWidenerCountsAsOurCapabilityGapNotALoaderDefect", "brokenMetadataCountsAsModDefectNotGap", "exclusiveSlotFightCountsAsConflictNotGap", "forgeAccessTransformerDeclarationIsRecordedAsOurDebtNotAHardRefusal", "forgeArtifactWithoutAModClassCountsAsModDefect", "healthyModIsPlannedAndProducesNoRefusal", "hostMissingTheTargetForARequiredMixinCountsAsOurDebtAndLoadsWithTheGap" ],
+    "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java" : [ "aRowNobodyNamedStillCarriesRefusalEvidence", "everyRefusedRowCanBeRecomputedFromItsOwnDetails" ],
     "src/test/java/dev/unimute/host/RegistryAccountingTest.java" : [ "executableOnlyFixtureHasNoBlockedSite", "matchedSitesSplitIntoExecutableAndBlocked", "named", "summaryAcceptsAPartitionThatAddsUp", "summaryRefusesAMatchedCountItsPartitionDoesNotAddUpTo" ],
     "src/test/java/dev/unimute/host/RegistryBridgeWiringTest.java" : [ "aLoadThatDoesNotTouchTheBridgeHasNoDeferredLedgerEntry", "absentRegistryObjectIsNotPresent", "absentRegistryObjectThrowsNullPointerExceptionOnGet", "bridgeIsCalledAndTheDeferredItemIsLedgeredAsAGap", "describe", "everyDeferredEntryIsEitherLandedOrNamed", "getCommonSuperClass", "invokeSpecial", "invokeStatic", "invokeVirtual", "naming", "noArgConstructor", "print", "println", "systemOut" ],
     "src/test/java/dev/unimute/host/RegistryCallRedirectTest.java" : [ "argumentsOf", "detectionMatchesRewrite", "matchingCallIsRedirectedToTheWrapper", "opcodeName", "sameNameDifferentDescriptorIsLeftAlone", "sameSignatureDifferentOwnerIsLeftAlone", "visitMethodInsn", "wrapperDescriptorKeepsTheSameStackShape" ],
@@ -1129,11 +1244,13 @@
     "src/test/java/dev/unimute/inject/InjectionEngineTest.java" : [ "injectHeadIsAppliedAndReportsTheLandingSite", "modifyArgPlanIsRefusedWithItsOwnCodeInsteadOfHangingInLocated", "nonStaticHandlerIsRefusedAndNoBytesAreReturned", "oneRefusedPlanDoesNotDiscardTheOthersOnTheSameClass", "targetDeclaredByTheParentIsInjectedIntoTheDeclaringClass" ],
     "src/test/java/dev/unimute/inject/InjectionGroupEngineTest.java" : [ "groupMaxExceededWithdrawsEveryAppliedRowOfTheClass", "groupMinUnmetWithdrawsEveryAppliedRowOfTheClass", "groupMinZeroIsRefusedAtParseTimeLikeUpstream", "groupWhoseMembersAllLandIsApplied", "handlerWithoutGroupAnnotationIsNotPartOfAnyGroup", "method", "unsetMinStillRequiresOneInjectionLikeUpstreamGetMinRequired" ],
     "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java" : [ "accessorGetterProducesFieldPlan", "accessorHandlerShapeThatIsNeitherGetterNorSetterIsRejected", "accessorWithoutExplicitFieldNameAndWithoutAUsablePrefixIsRejected", "accessorWithoutExplicitFieldNameIsDerivedFromTheMethodPrefix", "atKindUnsupportedByThisAnnotationIsRejected", "atShiftOutsideTheVocabularyIsRejected", "bareNameWithNoOverloadIsAModFault", "classWithoutMixinAnnotationIsRejected", "declarationAnnotationIsNotTreatedAsInjection", "injectAtShiftIsReadIntoTheInjectionPoint", "injectBareNameSelectorExpandsToEveryOverload", "injectHeadProducesPlanWithTargetMethodDescriptorAndAt", "injectJumpProducesJumpPlan", "injectRemapElementIsInert", "injectSliceIsCarriedIntoThePlan", "injectTargetClassAbsentIsRejected", "injectTargetMethodAbsentIsRejected", "injectUnknownAtLiteralIsRejected", "injectWithoutAtDefaultsToHead", "injectWithoutSliceCarriesNoWindow", "mixinWithoutTargetsIsRejected", "modifyArgIndexElementIsRejected", "modifyArgInvokeKeepsAtOrdinal", "modifyConstantWithNonConstantAtKindIsRejected", "modifyVariableIndexSelectorIsRejected", "modifyVariableStoreProducesPlan", "oneRejectedHandlerDoesNotDiscardTheOthers", "overwriteTargetMethodAbsentIsRejected", "overwriteUsesHandlerMethodAsTarget", "plansAreSortedByTargetClassRegardlessOfDeclarationOrder", "redirectInvokeProducesPlanWithAtTarget", "redirectInvokeWithoutTargetIsRejected", "sliceEndpointWithUnsupportedKindIsRejected", "unmappedMethodAnnotationIsRejected" ],
+    "src/test/java/dev/unimute/inject/InjectionSurfaceWriterTest.java" : [ "artifactNameCannotEscapeTheDirectory", "noDirectoryWritesNothingAndSaysSo", "theRealReaderSeesTheSameRewritesWeWrote" ],
     "src/test/java/dev/unimute/inject/MixinFixture.java" : [ "write", "writeEndpoint", "writeMethod", "writeMixin" ],
     "src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java" : [ "capturedParameterThatIsNotTheTargetParameterPrefixIsRefused", "classValueReplacesInstanceOfWithTheHandlerCall", "handlerWhoseFirstParameterIsNotTheConstantTypeIsRefused", "intConstantIsReplacedAndTheMethodReallyReturnsTheHandlerResult", "method", "missingConstantElementMatchesByHandlerReturnType", "ordinalOutOfRangeIsSkippedWithItsReasonAndTheOtherHandlersStillLand", "ordinalPicksOnlyTheRequestedOccurrence", "stringConstantIsPassedToTheHandlerAtTheSameSpot", "twoDiscriminatorsInOneConstantAreRefusedLikeUpstream", "unreadableDiscriminatorValueIsRefusedInsteadOfDropped", "zeroMatchIsToleratedWhenNoRequireIsDeclared" ],
     "src/test/java/dev/unimute/inject/OptionalTargetSkipTest.java" : [ "modOwnClassIsInjectedAndTaggedMod", "nonPseudoMixinStillRefusesAnAbsentTarget", "platformTargetIsSkippedNotRefused", "pseudoMixinSkipsAnAbsentTargetInsteadOfRefusingIt", "visitEnd" ],
     "src/test/java/dev/unimute/inject/OverridingDeclarerAccessTest.java" : [ "exactNameOnTheRequestedClassWinsEvenWhenThatMemberIsPrivateAndSynthetic", "overrideLookupOnTheFallbackPathPicksThePublicImplementation", "overrideLookupRefusesWhenTheDescriptorCarriesOnlyPrivateSyntheticHelpers" ],
     "src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java" : [ "recognizedEndpointStillLandsSoTheGuardIsNotOverRefusing", "storeEndpointIsRefusedWithItsOwnCodeInsteadOfWideningToTheWholeMethod" ],
+    "src/test/java/dev/unimute/inject/SrgMemberProjectionMojmapTest.java" : [ "aMemberDeclaredOnAParentClassStillProjects", "aMemberTheMappingHasNeverHeardOfIsAbsent", "anAmbiguousNameAcrossClassesIsNotGuessed", "identityClassWithoutMemberRowsIsNotMistakenForAbsence", "mixedSelectorKeepsTheNameItAlreadyHas", "mojmapFieldIsProjectedByNameAndDescriptor", "mojmapMethodSelectorAlsoProjectsDescriptorTypes", "overloadsWithTheSameNameStayDistinguishable" ],
     "src/test/java/dev/unimute/inject/ZeroMatchSkipReachesAbandonedSummaryTest.java" : [ "skipWithoutAReasonCannotReachTheSummary", "zeroMatchSkipBecomesASummaryLineNamingTheTarget" ],
     "src/test/java/dev/unimute/inject/arg/ArgAtTargetCarriedTest.java" : [ "dottedAtTargetStaysInThePlanWhileTheHostMethodKeepsItsPlace" ],
     "src/test/java/dev/unimute/inject/arg/ArgFixture.java" : [ "finish", "writeAt" ],
@@ -1142,11 +1259,13 @@
     "src/test/java/dev/unimute/inject/arg/ModifyArgsIndexTest.java" : [ "indexElementIsRefusedBecauseModifyArgsHasNoArgumentDimension", "plainModifyArgsStillProducesAPlan" ],
     "src/test/java/dev/unimute/inject/arg/ModifyArgsTest.java" : [ "nonArgsHandlerShapeIsRefusedWithTheExpectedDescriptorInTheReason", "standardArgsHandlerResolvesTheWholeInvocation" ],
     "src/test/java/dev/unimute/inject/arg/ModifyVariableConstantTest.java" : [ "argsOnHeadAreRefusedInsteadOfBeingIgnored", "expandZeroConditionsIsRefusedInsteadOfBeingIgnored", "floatDiscriminatorCarriesTheConstantAndResolvesToTheLdcInstruction", "missingDiscriminatorIsRefusedInsteadOfMatchingEveryConstant", "ordinalSelectsAmongSeveralMatchingConstants", "sliceEndpointConstantIsCarriedOnTheToEndpoint", "twoDiscriminatorsAreRefusedLikeUpstream" ],
+    "src/test/java/dev/unimute/inject/arg/ModifyVariableStoreLoadDispatchTest.java" : [ "loadKindDoesNotTakeTheStoreOfASlotThatIsOnlyStored", "loadKindLandsOnTheLoadInstructionOfTheSameSlot", "storeKindDoesNotTakeTheLoadOfAParameterSlot", "storeKindLandsOnTheStoreInstructionOfThatSlot" ],
     "src/test/java/dev/unimute/inject/arg/ModifyVariableTest.java" : [ "capturedVariableOutsideItsTableScopeIsRefused", "debugNameResolvesThroughTheLocalVariableTable", "explicitIndexCarriesTheSlotAndMatchesTheStoreInstruction", "indexZeroOnANonStaticMethodIsThisAndIsRefused", "nameWithoutLocalVariableTableIsRefusedNotGuessed", "nonArgumentSlotWithoutLocalVariableTableIsRefusedBecauseItsTypeIsUnprovable", "ordinalBeyondTheSameTypedVariablesIsRefused", "printDirectiveIsRefusedBecauseItIsNotAnInjection" ],
     "src/test/java/dev/unimute/inject/arg/SliceInjectionTest.java" : [ "sliceAllSpecifierIsRejectedBecauseEndpointsMustConvergeToOneInstruction", "sliceCarriesRangeAndMovesOrdinalZeroIntoTheMarkerRegion", "sliceEndpointThatMatchesNothingIsRefusedNotDegenerated", "sliceWithToBeforeFromIsRejectedAsNegativeRange", "unknownSliceEndpointKindIsRejectedInsteadOfWideningTheSearch", "withoutSliceTheSameOrdinalSelectsTheFirstInvocationInTheWholeMethod" ],
     "src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java" : [ "coercedReceiverIsCastToTheDeclaredTypeBeforeTheCall", "handlerDescriptor", "handlerMember", "receiverParameterOfHostTypeIsPassedWithoutCast", "receiverParameterWithoutCoerceIsRefused", "visitMethodInsn", "visitTypeInsn", "visitVarInsn" ],
     "src/test/java/dev/unimute/inject/injectAt/CoerceUnprovenHierarchyTest.java" : [ "handlerMember", "subtypeOfTheDeclaredParameterIsAccepted", "unreadableHierarchyIsOurDebtNotTheModsSignature", "unrelatedDeclaredParameterIsAModFault" ],
     "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java" : [ "absentHandlerIsRefusedWithCode", "absentInvokeTargetIsRefusedWithCode", "explicitMinusOneOrdinalMeansAllMatchesRatherThanARefusal", "handlerWithArgumentsIsRefusedWithCode", "headInsertsHandlerCallBeforeFirstInstruction", "headOrdinalBeyondTheSingleSiteIsRefusedWithCode", "invokeInjectionLandsBeforeEveryMatchingCall", "invokeOrdinalSelectsOnlyThatCall", "malformedInvokeTargetIsRefusedWithCode", "nonStaticHandlerIsRefusedWithCode", "oneRefusalDiscardsEveryPlan", "ordinalBeyondMatchesIsRefusedWithCode", "packageVisibleHandlerInAnotherPackageIsRefusedWithCode", "redirectPlanIsRefusedByInjectTransform", "returnInjectionLandsBeforeEveryReturn", "returnOrdinalSelectsOnlyThatReturn", "tailInjectionPointLandsBeforeTheLastReturn", "targetClassMismatchIsRefusedWithCode", "targetMethodAbsentFromClassIsRefusedWithCode", "unreadableHostIsRefusedWithCode", "unregisteredMixinClassIsRefusedWithCode" ],
+    "src/test/java/dev/unimute/inject/injectAt/MergeArgHandlerTest.java" : [ "aMemberTheMixinDoesNotDeclareIsRefusedInsteadOfSilentlySkipped", "instanceArgHandlerIsMergedIntoTheHostByMemberName" ],
     "src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java" : [ "declares", "mergedInstanceHandlerIsInvokedOnTheHostClass", "mergedStaticHandlerTakesTheHostTypeWhereTheMixinUsedToBe", "overwriteBodyDoesNotKeepTheMixinInLambdaCallSites", "visitFieldInsn", "visitInvokeDynamicInsn", "visitLdcInsn", "visitMethodInsn", "visitTypeInsn" ],
     "src/test/java/dev/unimute/inject/injectAt/SliceEndpointFirstMatchTest.java" : [ "call", "multiCandidateEndpointTakesTheFirstAndSaysWhichOne", "singleCandidateEndpointWritesNoSelectionNote" ],
     "src/test/java/dev/unimute/inject/injectAt/SliceEndpointUniquenessTest.java" : [ "call", "endpointMatchingNothingIsRefusedAsUnmatched", "endpointMatchingSeveralInstructionsIsRefusedWithEveryCandidateListed", "memberName", "uniqueEndpointPairIsApplied" ],
@@ -1154,6 +1273,9 @@
     "src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java" : [ "calls", "visitInsn", "visitMethodInsn", "write" ],
     "src/test/java/dev/unimute/inject/injectAt/TransformRuntimeTest.java" : [ "transformedClassRunsInjectedAndRedirectedHandlersInOrder" ],
     "src/test/java/dev/unimute/inject/patch/ClassPatchAppenderTest.java" : [ "appendsStaticMemberAndRebasesOwnerToTargetClass", "copiesInstanceFieldWithItsOwnAccess", "emptyTableIsSkippedNotSilentlyApplied", "methodsNamed", "refusesWhenDonorLacksTheMember", "replaceIsIdempotent", "replaceRefusesWhenTargetLacksTheMember", "replacesExistingMethodBody", "secondPassIsIdempotent" ],
+    "src/test/java/dev/unimute/inject/patch/ForgeVanillaPatchTableTest.java" : [ "blankEvidenceIsRefusedAtConstruction", "declares", "entriesAreSortedAndTargetsAreUnique", "everyEntryCarriesBothEvidenceLines", "everyMemberIsAbsentFromTheRealVanillaBytes", "interfaceDefaultEntriesNameTheirDeclaringInterface", "lookupOfAnUnlistedClassReturnsEmptyRatherThanGuessing", "missingDonorIsRefusedRatherThanSilentlySkipped", "vanillaJarIsTheOneTheEvidenceLinesCite" ],
+    "src/test/java/dev/unimute/inject/patch/PatchedMemberReaderSideTest.java" : [ "donorWithoutTheMemberIsRefusedWithACode", "patchedVanillaClassExposesTheMemberToTheJvm", "patchingTwiceIsIdempotentNotDuplicating" ],
+    "src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java" : [ "coercedObjectReturnIsAcceptedAndCastBackToTheTargetType", "coercedWidthWeCannotJudgeIsRecordedAsOurOwnDebt", "visitFieldInsn", "visitInsn", "visitMethodInsn", "visitTypeInsn", "widerReturnWithoutCoerceIsStillRefusedWithTheDescriptorCode" ],
     "src/test/java/dev/unimute/inject/redirect/RedirectFieldPointTest.java" : [ "fieldTargetThatTheMethodNeverTouchesIsRefusedWithTheAbsentCode", "staticFieldReadIsReplacedByTheHandlerCall", "visitFieldInsn", "visitInsn", "visitMethodInsn" ],
     "src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchDumpTest.java" : [ "secondMatchLandsOnTheFourthInstructionAndNeighboursSurvive", "thirdMatchLandsOnTheSeventhInstructionAndOrdinalIsNotOffByOne" ],
     "src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchIndexTest.java" : [ "matchIndexCountsMatchesNotInstructions", "redirectAtTheSecondMatchActuallyCallsTheHandler" ],
@@ -1162,6 +1284,7 @@
     "src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java" : [ "legacyConstructorsKeepTheDefaultsTheSchemaPromises", "negativeCountIsRefusedBecauseUpstreamUsesItToMeanUseTheDefault", "requiredCountAndCarriedDeclarationsSurviveAWriteAndRead", "zeroMeansNoCountRequirementAndSurvivesRoundTrip" ],
     "src/test/java/dev/unimute/ir/MixinClassPriorityTest.java" : [ "absentEverywhereFallsBackToTheUpstreamDefault", "absentPriorityFallsBackToConfigMixinPriority", "convenienceConstructorSaysNotReadInsteadOfPretendingOneThousand", "declaredPriorityBeatsTheConfigDefault", "finalMemberOutranksAnyDeclaredPriorityForThatMemberOnly", "negativeDeclaredPriorityIsRejected", "noFinalMemberMeansTheClassLevelValueIsUsed" ],
     "src/test/java/dev/unimute/ir/MixinConfigPriorityTest.java" : [ "legacyConstructorsCarryTheUpstreamDefault", "negativePriorityIsRefusedBecauseUpstreamUsesItToMeanUseTheDefault", "twoConfigsWithDifferentPrioritiesKeepBothValuesVerbatim" ],
+    "src/test/java/dev/unimute/ir/NullComponentOmittedTest.java" : [ "absentPriorityWritesNoKeyAndDeclaredPriorityWritesAnInteger", "absentRequiredCountWritesNoKeyAndZeroStillWritesZero", "mixinClassRoundTripsWithNullPriorityAsAbsent", "otherNullComponentsStillWriteNull" ],
     "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java" : [ "blankProvidedModIdIsRejected", "identityJsonShapeMatchesSchemaPropertiesExactly", "identityWithoutProvidesCarriesEmptyArrayNotMissingField", "providesAreSortedByModIdAndSerializeAsObjects" ],
     "src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java" : [ "accessWidenerDeclarationRequiresAllThreeParts", "accessWidenersAreOrderedByEntryAndDeclarationsAreDeduplicated", "blankShadowMemberIsRejectedRatherThanSilentlyDropped", "entrypointWithoutMethodReferenceCarriesNullAndWithItCarriesBothParts", "methodReferenceDescriptorMustCarryAReturnType", "mixinClassWithoutOptionalOrShadowsSaysNothingRatherThanDeclaringEmpty", "shadowMembersAreSortedAndDeduplicated" ],
     "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java" : [ "assertUnlistedParameterIsRefused", "constructedArtifactWithoutParametersIsExplicitlyAdmitted", "constructorDescriptorReturningSomethingElseIsRefusedAsMalformed", "descriptorThatIsNotAMethodDescriptorIsRefusedAsMalformed", "entrypointAskingForAnUnlistedTypeIsRefusedNamingTheMissingType", "entrypointTakingAJavaLangStringIsRefusedNamingTheType", "entrypointTakingAnUnknownThirdPartyTypeIsRefusedNamingTheType", "entrypointTakingBusAndContainerIsExplicitlyAdmittedThroughThePipeline", "preflightJudgmentFollowsTheProvidersDeclarationInsteadOfAnInternalList", "singleSideModClassIsNotAnEntrypointAmbiguity", "twoBothSideModClassesStayAnExplicitAmbiguityRefusal" ],
@@ -1177,7 +1300,7 @@
     "src/test/java/dev/unimute/preflight/host/BareDescriptorIsNotConstructorTest.java" : [ "descriptorWithoutNameIsRefusedAsMissingNameNotAsConstructor", "explicitConstructorSelectorIsResolvedAsAnInitializerTarget" ],
     "src/test/java/dev/unimute/preflight/host/ClassAbsenceNamespaceTest.java" : [ "aNameNoMappingKnowsIsStillReportedAsOutsideTheHost", "intermediaryTargetAgainstAnOfficialKeyedIndexIsReportedAsWiringNotAbsence" ],
     "src/test/java/dev/unimute/preflight/host/ClassCoverageProducerTest.java" : [ "callerSuppliedIndexSaysUnknownAndStatesWhy", "hostJarIndexSaysIncompleteAndItsSourceIsTheHostJar" ],
-    "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java" : [ "callerBuiltIndexAndClassDirectoriesStayUnknown", "clientJarWithResolvedLibraryListIsCompleteAndTheLibrariesAreReallyInTheIndex", "clientJarWithoutALibraryListStaysIncomplete", "emptyLibraryListIsRefusedInsteadOfBeingReadAsNoLibrariesAtAll", "evidenceLineAgreesWithTheAccessorsItPrints", "hostJarWithProjectionStaysIncomplete", "indexOriginNamesTheBuildSourceAndWhetherTheIndexCanSelfEvidence", "libraryListNamingAMissingJarIsRefusedRatherThanReportedAsComplete", "tick", "writeClass" ],
+    "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java" : [ "callerBuiltIndexAndClassDirectoriesStayUnknown", "clientJarWithResolvedLibraryListIsCompleteAndTheLibrariesAreReallyInTheIndex", "clientJarWithoutALibraryListStaysIncomplete", "emptyLibraryListIsRefusedInsteadOfBeingReadAsNoLibrariesAtAll", "evidenceLineAgreesWithTheAccessorsItPrints", "indexOriginNamesTheBuildSourceAndWhetherTheIndexCanSelfEvidence", "libraryListNamingAMissingJarIsRefusedRatherThanReportedAsComplete", "tick", "writeClass" ],
     "src/test/java/dev/unimute/preflight/host/CoverageRequiresArtifactTableTest.java" : [ "askingTheArtifactsIsWhatMakesItComplete", "tick", "withoutAskingTheArtifactsTheCoverageCannotBeComplete" ],
     "src/test/java/dev/unimute/preflight/host/CoverageUnprovenTest.java" : [ "concreteClassWithNoMethodTableCannotProveAMemberIsAbsent", "fieldTargetOnAnIndexWithoutAnyFieldTableIsCoverageUnproven", "healthyIndexStillReportsTheMemberAsGenuinelyAbsent", "missingProjectionIsReportedOncePerArtifactNotPerTarget", "withoutProjectionButSameSpellingTheVerdictStaysAPlainAbsence" ],
     "src/test/java/dev/unimute/preflight/host/CrossArtifactTargetTest.java" : [ "hostClassesStillAnswerHost", "targetInsideAnotherArtifactResolvesInsteadOfBecomingOurGap", "withoutArtifactTableTheAnswerIsUnknownNotAbsent" ],
@@ -1201,6 +1324,7 @@
     "src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java" : [ "absentClassCarriesAReasonNamingTheTableAndItsSize", "identityClassGetsAClassRowAndKeepsItsMemberRows", "provenanceSaysHowManyIdentityClassesWereWritten", "readingTheTableBackDoesNotCallAnIdentityClassAbsent" ],
     "src/test/java/dev/unimute/preflight/host/IndexShadowingTest.java" : [ "hostAndLibraryCopyOfTheSameClassIsStillRejected", "identicalLibraryCopiesRecordNothing", "secondLibraryCopyWithDifferentFactsKeepsTheFirstAndRecordsTheShadow" ],
     "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java" : [ "bareFieldNameResolvesToo", "bareNameOnAnInterfaceDefaultMethodResolves", "bareNameThatMatchesExactlyOneMemberResolvesWithItsRealDescriptor", "bareNameThatMatchesNothingIsNotReportedAsMalformed", "bareNameWithTwoOverloadsTakesTheFirstAndRecordsEveryCandidate", "descriptorlessShapesFromRefmapAreNotMalformed", "interfaceDefaultAndImplementorOverrideCountAsOneMemberNotTwo", "rewriteWithInterface", "sameNameAsMethodAndFieldStaysAmbiguous", "writeClass" ],
+    "src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java" : [ "doubleColonIsStillMalformed", "fieldSelectorBehindAnOwnerPrefixResolves", "fieldSelectorForAMemberThatIsNotThereIsNotMalformed", "fieldSelectorWithDescriptorResolves", "fieldSelectorWithObjectDescriptorResolves", "nonTypeCharacterInDescriptorIsStillMalformed" ],
     "src/test/java/dev/unimute/preflight/host/JarInjectionTargetProjectionTest.java" : [ "productionPreflightAcceptsWhatItRefusedWithoutTheProjection", "projectionNeverInventsAMemberThatTheHostDoesNotDeclare", "registryWithProjectionResolvesToMojmapCoordinates", "registryWithoutProjectionRefusesTheIntermediaryTarget", "tick" ],
     "src/test/java/dev/unimute/preflight/host/LoadedClassSetTest.java" : [ "classFromNestedModuleOfTheSameArtifactResolves", "classThatExistsNowhereIsNamedAndUncoveredStaysDistinct" ],
     "src/test/java/dev/unimute/preflight/host/MappingProfileClientMappingsTest.java" : [ "absentCarryingMappingTablesIsRejected", "absentProfileIsAcceptedAndForbidsProjection", "absentWithRequiredRemapIsRejected", "jsonForAnUnmappedVersionLoadsAndAnswersItsVersion", "presentWithIdentityRemapIsRejected", "profileJsonWithoutClientMappingsIsRejected" ],
@@ -1212,6 +1336,7 @@
     "src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java" : [ "method", "privateMemberIsNotAccessibleWithoutAnyWidener", "sameMemberBecomesWidenedOnceTheWidenerIsInTheRegistry", "unresolvableTargetGetsNoAccessVerdictAtAll" ],
     "src/test/java/dev/unimute/preflight/host/RegistryMemberNamespaceTest.java" : [ "fieldNamespaceResolvesTheFieldOnly", "methodNamespaceResolvesTheMethodAndIgnoresTheField", "sameNameFieldAndMethodIsAmbiguousWithoutANamespace" ],
     "src/test/java/dev/unimute/preflight/host/WildcardSelectorGapTest.java" : [ "bareNameStillResolvesAgainstTheHostMethodTable", "genuinelyBrokenSyntaxStillRefusesWithTheMalformedCode", "m", "plusQuantifierReportsItsOwnMeaning", "quantifierSelectorsAreACapabilityGapNotMalformed", "tick" ],
+    "src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java" : [ "bareDottedClassNameStaysMalformed", "brokenDescriptorsStayMalformed", "dottedOwnerMethodSelectorIsQualified", "internalNameWithDottedSeparatorIsQualified", "simpleDottedOwnerFieldSelectorIsQualified" ],
     "src/test/java/dev/unimute/preflight/selector/SelectorDescriptorOriginTest.java" : [ "bareNameInMixinAttributeStaysResolvable", "bareNameOnAtArgsIsOurDebtNotTheModsFault", "bareNameOnAtKindIsASeparateCode", "everyGapDecisionCarriesARegisteredCode", "explicitSelectorNeedsNoGapAtAnyOrigin", "malformedSelectorStaysTheModsFaultAtAnyOrigin" ],
     "src/test/java/dev/unimute/preflight/selector/SelectorResolverTest.java" : [ "explicitDescriptorPassesThroughAndRegexStaysUnexplained", "methodDeclaredByTheDirectParentResolves", "nameMissingFromTheExploredHierarchyIsUnresolved", "overloadedNameIsAmbiguousAndListsEveryCandidate", "uniquelyNamedMethodResolvesToTheHostDescriptor" ],
     "src/test/java/dev/unimute/preflight/selector/SelectorShapesTest.java" : [ "everyRowAgreesOnBothShapeAndDisposition", "everyShapeAppearsInTheTable", "quantifiersStayDistinctAndBareQuantifierIsNotMalformed", "wildcardAndRegexAreOurGapWhileMalformedIsTheModsDefect" ],
@@ -1223,6 +1348,11 @@
     "src/test/java/dev/unimute/testsupport/Pipeline.java" : [ ],
     "src/test/java/net/fabricmc/api/ModInitializer.java" : [ "onInitialize" ],
     "src/test/java/net/minecraft/client/MinecraftClient.java" : [ "tick" ],
+    "src/test/java/net/minecraftforge/common/ForgeCommonBasicsTest.java" : [ "defaultActionSetsAreImmutableAndHoldTheUpstreamMembers", "plantTypeIsRegisteredOnDemandAndRejectsInvalidNames", "toolActionGetRegistersUnknownNamesInsteadOfReturningNull", "toolActionNamesAreTheUpstreamStringsNotTheFieldNames" ],
+    "src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java" : [ "erased", "extrasAreNotUpstreamMembers", "implSurfaceIsUpstreamMinusWhitelist", "parameters", "providerSurfaceIsUpstreamMinusWhitelistPlusExtras", "simpleName", "whitelistsOnlyNameUpstreamMembers" ],
+    "src/test/java/net/minecraftforge/fml/ForgeFmlLifecycleShimsTest.java" : [ "aFailingDeferredTaskIsRethrownAfterTheOthersRan", "configEventFactoriesBuildTheThreeDistinctSubtypes", "deferredWorkDoesNotRunUntilTheStageFlushes", "matches" ],
+    "src/test/java/net/minecraftforge/fml/loading/ForgeFmlLoadingShimsTest.java" : [ "effectiveSideFollowsTheThreadGroup", "fmlEnvironmentAnswersRuntimeIdentity", "obfuscationReflectionHelperReadsAndWritesPrivateFields", "pathsResolveUnderGameDirAndCreateDirectories", "remapNameReturnsTheNameItWasGivenWhenTheHostAlreadyProjectedIt", "versionInfoJoinsMcWithForgeAndMcp" ],
+    "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java" : [ "declaredFieldsAreSubsetOfUpstream", "everyGapIsNamedInTheWhitelist", "whitelistOnlyNamesUpstreamFields" ],
     "src/test/java/org/jetbrains/annotations/Nullable.java" : [ ],
     "src/test/java/org/spongepowered/asm/mixin/Mixin.java" : [ ],
     "src/test/java/org/spongepowered/asm/mixin/Overwrite.java" : [ ],
@@ -1230,10 +1360,10 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "788df4cb2e843ac26e6f2a4b68497993c2a883da7c0ae00e34a09b92032d1237"
+    "sha256" : "7338ae2a88fcd1343539067af47ddd7e2ae64b387c14d40fc57485aee4c103d9"
   }, {
     "path" : "contracts/clauses.json",
-    "sha256" : "862c88754673067664c8dc0cbdb45e7294bca32c43841d0d093a93212c4bd15f"
+    "sha256" : "0d1c0f7fa4c71dcb20fece73583fe658c446d234da99747efde092e3bb46630a"
   }, {
     "path" : "contracts/verification-commands.json",
     "sha256" : "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"
@@ -1261,6 +1391,12 @@
   }, {
     "path" : "records/round19/removal-1906.json",
     "sha256" : "d36b5e136d67197f7a5c18b0bfb8bdcf7f838ec3ddf19a23c0bc954629eea675"
+  }, {
+    "path" : "records/round19/removal-1907.json",
+    "sha256" : "c1dade855c6cf995b70cebe71006c834e963a2ca66171123dce323ecf5d8490c"
+  }, {
+    "path" : "records/round19/removal-1908.json",
+    "sha256" : "3222e06cf057a5b43dd78a3f51dc9a3f2bca0373b02ba7eb6e8a1bb3e38c9369"
   }, {
     "path" : "records/round2/monitoring-2001.json",
     "sha256" : "4dbcf1f017c0cac3aecb4ab7631a7d8fd67ec8d2dedf300cc57f523b00c27819"
@@ -1331,6 +1467,9 @@
     "path" : "records/round9/removal-9003.json",
     "sha256" : "6cf714c93525b765a2be30d46cc314ceb6b2c600e586eeeeaa1736c33a921c97"
   }, {
+    "path" : "schema/anchor-declaration.schema.json",
+    "sha256" : "e2d6a30a5da30a2a983930d04f9c8083871a21f60557aabfc08c95751b030f89"
+  }, {
     "path" : "schema/decision/amendment.schema.json",
     "sha256" : "826953345e56b47fc0b4257959528664efcab0ddc456220cac55a8901d3ea232"
   }, {
@@ -1368,7 +1507,7 @@
     "sha256" : "6d27715bbdce8bf665883445bde7a0f35a10a0f74baf9a63b4bbb3f4f26b7ebd"
   }, {
     "path" : "schema/umir-v1.schema.json",
-    "sha256" : "19885cb747a477966d8697658aec551465299077065ca9d0f09eccebb6a4ba83"
+    "sha256" : "c7a2221585c1bcd95feeb107ac0a3a208631cae71005ea01054d09306c8f8618"
   }, {
     "path" : "src/main/java/dev/unimute/contract/Clause.java",
     "sha256" : "50ebe2e6c9b5be209386928a3f1c9cf44fbebe40f7eadf05ed4c385e38fdf1dd"
@@ -1390,6 +1529,9 @@
   }, {
     "path" : "src/test/java/com/example/mixin/AmbiguousMixin.java",
     "sha256" : "aebc03db06633f01c3ce9a37089af9af2847aab464bbdc43ff69dd01c38306cf"
+  }, {
+    "path" : "src/test/java/com/example/mixin/AntMixin.java",
+    "sha256" : "20d6493b78c67ee75e0bd091c442758fdbbedb85eecc0b41c193dda4cc1fdc58"
   }, {
     "path" : "src/test/java/com/example/mixin/ExampleMixin.java",
     "sha256" : "8972a438ef9583506f0d1cb50e5f4ffc4631b9c33c63213e15be1c3926db898f"
@@ -1447,9 +1589,6 @@
   }, {
     "path" : "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java",
     "sha256" : "ebd91246cb472b132ced83a4a6b8a7db2cfc28ac0e78f5c4e75a99340a20ba0c"
-  }, {
-    "path" : "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java",
-    "sha256" : "b688263caa0fc45c1594ace553c0ab42e9bbb818539496f061355bdb57b92cd9"
   }, {
     "path" : "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java",
     "sha256" : "3482183d2ed9e27b42a26bd5f74d0140813702729c9ee83dfe3912224df8e18a"
@@ -1518,7 +1657,10 @@
     "sha256" : "79ebbcde9341d1836072704a0dfa9b37b7968df235c075a77231b024041a4745"
   }, {
     "path" : "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java",
-    "sha256" : "ee553568a5f0ced8dc51e4ce873b8c18d510073577c4d94241aec50493c3cf33"
+    "sha256" : "aef12162b9e0a1c324b87e9c436121f6862916b08223cd200a7a228f1c3c6991"
+  }, {
+    "path" : "src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java",
+    "sha256" : "a67d236af26d3a1988b349825e342fd6f347e9277031f82ee04a625a058b2a07"
   }, {
     "path" : "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java",
     "sha256" : "51c3fabfbfc015c366882ab908ac477d96b22ebeb0937aef104b4c0cd6b266a2"
@@ -1566,7 +1708,7 @@
     "sha256" : "c5b94bfd8f1e1e8f5d6ede986d79caa437f2cbc5aa7ee737a033833ca215b206"
   }, {
     "path" : "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java",
-    "sha256" : "95490f26e75d694e36ab5ddab6b64b3220492ab9798c1609be992d61efbb383c"
+    "sha256" : "4ec02147840dcf2a984c407683c1efbe363b063a215240813b86fde9adb6e8ab"
   }, {
     "path" : "src/test/java/dev/unimute/convert/DescriptorVersionTest.java",
     "sha256" : "f4353dfc66be560602d4cf1d5f09de06b46107b716cd4c1574984f128768acb3"
@@ -1578,7 +1720,7 @@
     "sha256" : "5ee10368386a03db81ab76deaa108f356bd21c7daebcc9839c4eb954ad4d934b"
   }, {
     "path" : "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java",
-    "sha256" : "6cc2bb1db36f86e0db0f7b9179f08079579e87a42b97b9013e4c54c1fd2f1736"
+    "sha256" : "8d2ca5cfa38e76e9200ca330157961d784da40fdcd1183927331da07d3a8a367"
   }, {
     "path" : "src/test/java/dev/unimute/convert/FabricFixtures.java",
     "sha256" : "2b2aa1d4ccc79442863e7972ba8834d03228d1439da16dca806caaffc39e3602"
@@ -1598,8 +1740,17 @@
     "path" : "src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java",
     "sha256" : "8fbd416e95654b8d534fecada55f4cc7d3447dfba0b80e474a1aa86475e967fd"
   }, {
+    "path" : "src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java",
+    "sha256" : "89cca055e518f40263cc5d969ec91ca1c9691c82f8c09156c8347385f16196a4"
+  }, {
     "path" : "src/test/java/dev/unimute/convert/LoaderClaimsNestedSubstantiationTest.java",
     "sha256" : "55adb0d1abaa9ab4e1ba860f346ebf4c5fcd50933c398a11cf40385bdfe34ff4"
+  }, {
+    "path" : "src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java",
+    "sha256" : "99eda5f84b75d3f5e984555476acd35e70a3ebcac1a06b7112f4f48417e3bf81"
+  }, {
+    "path" : "src/test/java/dev/unimute/convert/LoaderClaimsPlaceholderTest.java",
+    "sha256" : "f3eb1d52f6ffa6c13c61e42e838a03206e98cbddd248b97ccbc0cab321e19585"
   }, {
     "path" : "src/test/java/dev/unimute/convert/LoaderClaimsTest.java",
     "sha256" : "3a6925d8d355f247a8bb4ab25d4ce1510516886549f98a14ae0c2d7c62377512"
@@ -1620,19 +1771,19 @@
     "sha256" : "b7ed0228cf493bf6440e94e14c395af6a49266de8eb7f9553dcb639936c1a5b3"
   }, {
     "path" : "src/test/java/dev/unimute/convert/MixinSideDeclarationTest.java",
-    "sha256" : "3bfa0ef4c00691026657186069889b22afff5d6f3992a755bd527111fd309b44"
+    "sha256" : "9af0f87502c36a464631368243c85d42f0ca18a480c1c9543585845d77cfc1ad"
   }, {
     "path" : "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java",
     "sha256" : "cc997c69327fa75d5757d3eb91b3cc84e097d40ef86beb2917dd9e279ac7f675"
   }, {
     "path" : "src/test/java/dev/unimute/convert/MixinVersionGatesTest.java",
-    "sha256" : "bf6d0dc616a40bd1506d65d8ce5760380ca80b87efefc13a2f99f1afc77acc24"
+    "sha256" : "13f6ec6bb6d42c75d1d0e607fe655f71137d28e5f367bf82c1ceaea9a36906d9"
   }, {
     "path" : "src/test/java/dev/unimute/convert/ModAuthorsTest.java",
-    "sha256" : "73ac8583e86581ff5a873c0c155d1fc49f58a4b1c370780e9b491b6eb9f2669f"
+    "sha256" : "b536e53d2f2e79c9c70e5f2030ab21f42c992c49a1720277ec269b8efcfe1042"
   }, {
     "path" : "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java",
-    "sha256" : "76851c51bb3c548045aab6379ad941f8726994fb907535a1507c60baf96b3f02"
+    "sha256" : "8ac1c4a8b47626beea6bf1c94f54b9269c561c7018f4b387d3ecca77b496f8e3"
   }, {
     "path" : "src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java",
     "sha256" : "a1898e7d4eef9c36c7b740016cb494091e3b70208250a1c858450c0b8b6edb78"
@@ -1643,6 +1794,9 @@
     "path" : "src/test/java/dev/unimute/convert/NestedJarTest.java",
     "sha256" : "f41f102ebaa70ae9fd990c14a648405d20af57b09960d1a21aca86a496789b54"
   }, {
+    "path" : "src/test/java/dev/unimute/convert/NestedModIdCollisionTest.java",
+    "sha256" : "85f0ae5fe8bf562f7f4334b71b62076a4c7e90e9528ed3cca27bac053a0b7937"
+  }, {
     "path" : "src/test/java/dev/unimute/convert/NestedModulesTest.java",
     "sha256" : "5653ba8528dcb491b0b8fd62dc3051a26c6ddbe2ee11d90f401f1f4a57c085ce"
   }, {
@@ -1650,19 +1804,22 @@
     "sha256" : "bf650ea57eaca57cac2db66dfd0d8d3f46a04bf595ce9a28c1b30deb41ac22eb"
   }, {
     "path" : "src/test/java/dev/unimute/convert/ReaderAnnotationFamilyTest.java",
-    "sha256" : "cc3622e75d41cb175306fc54ef184911c7fc273c9d59b934600e7e6041081be2"
+    "sha256" : "7986ea867cf4eec45ac1d0dd7c833cda08ef104533182689185680a96d1190c7"
   }, {
     "path" : "src/test/java/dev/unimute/convert/RealArtifactQuotaTest.java",
     "sha256" : "b4c60d656a19f743b82770e39b134efcbf540a16534b62b5a6032682614471a8"
   }, {
     "path" : "src/test/java/dev/unimute/convert/RealArtifactTest.java",
-    "sha256" : "92de092ff60f5b4e60e81d9204c5f2ca72bfa7fd7b0dc9316dc38d99b42d3fb8"
+    "sha256" : "87a270c3738acea111487aba8839ca93b74881e1f4507df86097418b7548079c"
   }, {
     "path" : "src/test/java/dev/unimute/convert/RefMapClassRenameTest.java",
     "sha256" : "931f1c4db08c3176838a91818e96da306a8a4da49ff041ee47c86dea86e8570f"
   }, {
     "path" : "src/test/java/dev/unimute/convert/RefMapFieldEntryTest.java",
     "sha256" : "a78e15b8252d6d49e9cffeb6bf55a94f3e05fb2a189a8e8af2c116ff7c85a2fd"
+  }, {
+    "path" : "src/test/java/dev/unimute/convert/RefMapKeyFormsTest.java",
+    "sha256" : "0a53ac1cc8a4397ef6863d7dd7ffa4b38d18798d92bd5eb4c630cc3ff9438e60"
   }, {
     "path" : "src/test/java/dev/unimute/convert/RefMapMemberNameTest.java",
     "sha256" : "7d8659a94f3721aa2c69032fedeba77f48d4bf56e267ed82e3e4a758c6b2821f"
@@ -1672,6 +1829,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/convert/RefMapTargetApplicationTest.java",
     "sha256" : "39043a159e3d502ce9f5f615a18e1e873d4e16cb4840e91c9e356cfd5ddd6b87"
+  }, {
+    "path" : "src/test/java/dev/unimute/convert/ReflectiveSymbolsTest.java",
+    "sha256" : "9e825bcb477964a687a1ff598b1200cf89a74516a1feac6dab6be0089e21e0e0"
   }, {
     "path" : "src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java",
     "sha256" : "5c7176eaacf7fa535a0f404d16e34017d5444521db987f4e6b996f6551909383"
@@ -1686,16 +1846,19 @@
     "sha256" : "18a15695d2bdbc202faff022771eed7fa137cec05596f10c85fe82654a2c2ece"
   }, {
     "path" : "src/test/java/dev/unimute/convert/TargetVersionGateTest.java",
-    "sha256" : "874129de60491d2c06cc702f2d34f89205e23756fda4ff0709db070f2baaa702"
+    "sha256" : "6e173b1f2528af8834755c55b8ef704240ae2cf77e428679624e18ff7ca40318"
   }, {
     "path" : "src/test/java/dev/unimute/convert/TargetVersionLoaderLineTest.java",
     "sha256" : "1a0bacc217c0339fed4ca69ef7649973512dbc9e3500bed431f8fa5d57ea4b72"
   }, {
     "path" : "src/test/java/dev/unimute/convert/TinyNamespaceGuardTest.java",
-    "sha256" : "10c0f824c8f066a06b42fcdf5578cee15cbd55c94661fb703495ea6a1192a5df"
+    "sha256" : "fc7848f43a64b05dd66c859f4861d1ba1eadd02dcc983a3df79fb48dd655c5fc"
   }, {
     "path" : "src/test/java/dev/unimute/convert/UnknownMetadataKeyGapTest.java",
     "sha256" : "09e3b0d3539d6f3d1fc764b94dcfa4f78e1c9dfea261581940bbdd1e2b18096d"
+  }, {
+    "path" : "src/test/java/dev/unimute/convert/forge/AccessTransformerBlockTest.java",
+    "sha256" : "c1df2d41e1fa9ae692b893e7751bf5ee09137dea2a60272e8e6e1c62e41f039b"
   }, {
     "path" : "src/test/java/dev/unimute/convert/forge/ForgeConverterTest.java",
     "sha256" : "39257ecadd2adaf47eed36b08dda3d43b76c94ad039a36094fec34d09cec8f01"
@@ -1767,7 +1930,7 @@
     "sha256" : "2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "6b63204c2400a6b189b55a41f4302a261f4f503e1ea9b36b7db3d7f36220a1a4"
+    "sha256" : "b0c3ec6b741d39d2c2460c934e38e61a47b7caa7541ce1c25eef40df81ffeb62"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"
@@ -1779,7 +1942,7 @@
     "sha256" : "2d75b4b3b97f6c027674a3561acc39fbbd3b9fe7addb3cee10e605c116588ec6"
   }, {
     "path" : "src/test/java/dev/unimute/failure/HostCodesTest.java",
-    "sha256" : "761527efd94e9393ffde292b4246c066c6870b3f7dd50f6ef54c33aece5df569"
+    "sha256" : "d7487edfd1cc4c9ca87ce002d00e7a54d9ebe47e2a539fddb31b58418ac1b6e3"
   }, {
     "path" : "src/test/java/dev/unimute/failure/LoadReportIdentityTest.java",
     "sha256" : "f8874aa72a9e549d169c0f70d53c3e9adea08d970dc87a0a4cc4282a12e919a4"
@@ -1911,7 +2074,7 @@
     "sha256" : "f48a5ee225f4a7ce1871a61618061dfd3304708abbcb6f482991e68d2b4dd031"
   }, {
     "path" : "src/test/java/dev/unimute/host/LoaderMainTest.java",
-    "sha256" : "69da9c0029cbedec050301ac2334d6b74dee85fa2eca9fd10e4e059a23ca11a7"
+    "sha256" : "20c280a65dacda033615c115fa2321bea6cd093ff454e6bec276f7d7d781d96d"
   }, {
     "path" : "src/test/java/dev/unimute/host/LoaderPipelineTest.java",
     "sha256" : "96772a0cb4d5310bfc4a79ba6436cf23816532c6f7feeff3177f18b40ebecf4f"
@@ -1928,11 +2091,17 @@
     "path" : "src/test/java/dev/unimute/host/NestedModuleDependencyTest.java",
     "sha256" : "22be3cd23b5639d414ec4277b8eee724f9e37ae157c9779819b843033abf6cb8"
   }, {
+    "path" : "src/test/java/dev/unimute/host/NothingAssembledReportTest.java",
+    "sha256" : "fa9c6ae09209ba33b9cd1374995c389e38ceb0ebda0c9459d6ac8ebd056941c7"
+  }, {
     "path" : "src/test/java/dev/unimute/host/RealArtifactTraceTest.java",
     "sha256" : "ea17a841f488784e0b12063e088994096c68642f7f568e887f3cbdc7f693ba55"
   }, {
     "path" : "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java",
     "sha256" : "e98b0e34257eb5eb2755a98f180f2d81f203ec65e077a5762f9e0fba2d10dfdb"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java",
+    "sha256" : "f8f3d09ceb2d1321c60e1853590ab99e3cd4b8c5d640347a93de0ad9b58505f6"
   }, {
     "path" : "src/test/java/dev/unimute/host/RegistryAccountingTest.java",
     "sha256" : "b6e6d177c75660f9456f77292779560b3a2329960bc984eabfab496931e22cf0"
@@ -1989,7 +2158,7 @@
     "sha256" : "a4efff31723a1af1f19209c8c95355761069bd7c3f4290e659e2a246f3dd7157"
   }, {
     "path" : "src/test/java/dev/unimute/host/T1TailsProductionTest.java",
-    "sha256" : "5318c41b29530856a2a56c4070fbce97594ffd72f117c0bc99523b62605398b5"
+    "sha256" : "945b90ae4a7408bce9567437f0f09c51bcac66b15bb216b90a336873aa93a097"
   }, {
     "path" : "src/test/java/dev/unimute/host/TraceSelfConsistencyTest.java",
     "sha256" : "ba0a4048e07f03f27dd620aade705d6f77934b026ed9a0bbc10f5f8753e96d5f"
@@ -2025,7 +2194,7 @@
     "sha256" : "385db34aadc27a00d4cb4d423e2c2d0a9a99d006c1e47064b0d6af59cbb3a6e6"
   }, {
     "path" : "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java",
-    "sha256" : "bcd0b2a9329216bdca63f145ddd7c3f336f88d1cedb7d27973aa21ed5fa51a40"
+    "sha256" : "c5cd5844399b678ee711d68ecab986a354496e87052232106b2188901bfeba9b"
   }, {
     "path" : "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java",
     "sha256" : "7b19ff93a714d0d40c419b3f0f2c07eab00e367e6ed74fdedb4ba0b833cdb9dd"
@@ -2075,6 +2244,9 @@
     "path" : "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java",
     "sha256" : "743da9d4ee0cfdeec615c45ec0d064a253c1ad61ff17999447f9437e1f2c53fd"
   }, {
+    "path" : "src/test/java/dev/unimute/inject/InjectionSurfaceWriterTest.java",
+    "sha256" : "f6c8cfde3b3bfee13255a5907f6dc7711670d9f1666463b617ddf0f00a046d53"
+  }, {
     "path" : "src/test/java/dev/unimute/inject/MixinFixture.java",
     "sha256" : "0bb05af2014ea5787edd40f84a6cbe801df2a319ea6b4d2e07643a993585f4e0"
   }, {
@@ -2089,6 +2261,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java",
     "sha256" : "e66791180e9861ea63f052ff6acb7ff8576698c4cf1baa961453a5b46ae8d274"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/SrgMemberProjectionMojmapTest.java",
+    "sha256" : "32fa555b874164a56d968ae5cc57e3e9d343d30627a458310f036d23d464787c"
   }, {
     "path" : "src/test/java/dev/unimute/inject/ZeroMatchSkipReachesAbandonedSummaryTest.java",
     "sha256" : "ff7b2c989ae264101dcefce58ded75e5b371a1e383445aa6fd191a7fd9f6189c"
@@ -2114,6 +2289,9 @@
     "path" : "src/test/java/dev/unimute/inject/arg/ModifyVariableConstantTest.java",
     "sha256" : "0ad77e4e17949f2e66c36062a9e1974240323ef5ce8bd1ad6372166134e3cca8"
   }, {
+    "path" : "src/test/java/dev/unimute/inject/arg/ModifyVariableStoreLoadDispatchTest.java",
+    "sha256" : "c308a668c2d1bed4980e58ac5a45cdd036537340edbc35031c20541cb69d884a"
+  }, {
     "path" : "src/test/java/dev/unimute/inject/arg/ModifyVariableTest.java",
     "sha256" : "c2177a47f46e355378549b09c3b6baf88dbd72ddcfac0b67aa85bf36afc00247"
   }, {
@@ -2128,6 +2306,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java",
     "sha256" : "a4174f60301052b3eb1206bad6bb5ba125ced5bb27497bd8a2548b3a37808fe2"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/injectAt/MergeArgHandlerTest.java",
+    "sha256" : "c9b0913285f0fe2644883cf13f8be55e008179ce86c31620295a95b2072daa42"
   }, {
     "path" : "src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java",
     "sha256" : "91dc10bfdd8e7af91e959f0cabffeba8c8c98e6c6d69e8572f9cf0288181d738"
@@ -2149,6 +2330,15 @@
   }, {
     "path" : "src/test/java/dev/unimute/inject/patch/ClassPatchAppenderTest.java",
     "sha256" : "c56310755add4b2f12b5073d0616cb6e4bcf24e63923dc2653d4b68a3becf075"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/patch/ForgeVanillaPatchTableTest.java",
+    "sha256" : "32852e945f1fe01600e95602e33746ba552f49cf7cf5852bcb983eb006dc4fc9"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/patch/PatchedMemberReaderSideTest.java",
+    "sha256" : "a8069dd76607c9ea57aef103bd7133da2e466e70caa4935c7ee850f1d7e8324a"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java",
+    "sha256" : "e722f8c1d8a33f92293f1ac3c2dc41d2c9c8075ade07661a1c363f3ade07504b"
   }, {
     "path" : "src/test/java/dev/unimute/inject/redirect/RedirectFieldPointTest.java",
     "sha256" : "971eba3ae15717b47de601a161af09326134007ad7630b045710397043bfff14"
@@ -2173,6 +2363,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/ir/MixinConfigPriorityTest.java",
     "sha256" : "922a156d7d57a31cb08f68a03b441c61175598bd0a6b5736c57935e1614a24dc"
+  }, {
+    "path" : "src/test/java/dev/unimute/ir/NullComponentOmittedTest.java",
+    "sha256" : "2fea54e385db8659cfb043405a20dce4b8240ab216f574305617c7f8da186dc4"
   }, {
     "path" : "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java",
     "sha256" : "403786e570557923af1e842feaf1fcfdee780f300e9571ed83c72c78d467064e"
@@ -2220,7 +2413,7 @@
     "sha256" : "a2763fac4959ed8bb1759dd088b8139fa69296ba47857f1cc7d51830be8ae1d6"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java",
-    "sha256" : "ba547d47d61b8d0b0b0c24ddba5194ec0439161341fbd94598079ae8405ea7f3"
+    "sha256" : "b22d1bb863e3dd96206bc69346c38f7319d0f780614a8bc496e807e85c727376"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/CoverageRequiresArtifactTableTest.java",
     "sha256" : "a3778747c3f2b71a4e3cb1dec78bd105f4814c38421ed2235663d5011b515a49"
@@ -2291,6 +2484,9 @@
     "path" : "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java",
     "sha256" : "7659cf97fc984172e43d079ea3bf4d102631604c52a69c26d6bcdcab06aacc2e"
   }, {
+    "path" : "src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java",
+    "sha256" : "4745ab2858b5118a2d57f0b417275f18648468a4a27284eee43fa1904573b2eb"
+  }, {
     "path" : "src/test/java/dev/unimute/preflight/host/JarInjectionTargetProjectionTest.java",
     "sha256" : "45ddcc53b63e61a088f3c61159683961e279a08b5b971a577db7ff6042b96aad"
   }, {
@@ -2304,7 +2500,7 @@
     "sha256" : "853342c0f12764b33309a422b79307be275e567236a19e70b54d3a0ee22b1aa3"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java",
-    "sha256" : "ed3500c82fd25911a418ea5c94a6ac00349508aba9d3bf5689e8c49fcc3aca6f"
+    "sha256" : "aad1bf2fdedbffadcbca88d1aeaf7d6b7a4fff6f8a465279a853b8acae8ea0fc"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/MappingProfileUnmappedTest.java",
     "sha256" : "8ff3f638dba35a5d0f453744cc89b9189fefc8e37174e08485fe399b6018c3d8"
@@ -2323,6 +2519,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/WildcardSelectorGapTest.java",
     "sha256" : "7e8876370011776c6f03e56c093178ef819cbd0294449aecec731f6e9e08206d"
+  }, {
+    "path" : "src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java",
+    "sha256" : "b59f6408d7bdad0198ec86fc44f8d549bb08b3bac6ebbe1122283bee31b5fdc2"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/selector/SelectorDescriptorOriginTest.java",
     "sha256" : "04423518298c74b95c5de95f2102068586fa269239c295ca83121ea332eb23de"
@@ -2356,6 +2555,21 @@
   }, {
     "path" : "src/test/java/net/minecraft/client/MinecraftClient.java",
     "sha256" : "a70eed048462cdfb247a52c13e72b4c7d625d774256f9b7f1392eb1c038e9569"
+  }, {
+    "path" : "src/test/java/net/minecraftforge/common/ForgeCommonBasicsTest.java",
+    "sha256" : "538d90192ef736e7634ad6a963188c7fe4b7ba8fa244be6849515889df947bb4"
+  }, {
+    "path" : "src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java",
+    "sha256" : "2592cf46d987b2be23d00aaaa3d0e74b95d2125e42dc48a1b6535b638c3db2f4"
+  }, {
+    "path" : "src/test/java/net/minecraftforge/fml/ForgeFmlLifecycleShimsTest.java",
+    "sha256" : "488cb834e4f2c0c57baf04dea1e435be36caffba09f64728cfbe8eeda4167a56"
+  }, {
+    "path" : "src/test/java/net/minecraftforge/fml/loading/ForgeFmlLoadingShimsTest.java",
+    "sha256" : "8b4aba4f82b88fc7cb54247143b634fbfd00e9345938b27e071b1e69678fe947"
+  }, {
+    "path" : "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java",
+    "sha256" : "870787cb888a27e3af63df52a51c00b5f9fa7389f886cbc34a30bd4e2e688c5b"
   }, {
     "path" : "src/test/java/org/jetbrains/annotations/Nullable.java",
     "sha256" : "7a89477e8ed7dac9f5e0b9f0f7b3b87c23cd891cfbdba80cc2bee238f0bcd5b2"

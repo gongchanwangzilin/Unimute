@@ -229,24 +229,40 @@ public final class DisabledMods {
     /**
      * 一键恢复：按清单把 MOVED 的条目搬回原路径。
      *
-     * @return 实际搬回的条数；原路径已被占用的条目跳过（不覆盖玩家后来放进去的文件）
+     * <p><b>跳过必须带理由</b>：这条路径此前是「条件不满足就 {@code continue}」——玩家点了恢复、
+     * 文件没回来、日志里一个字都没有，那正是「静默少做」。现在每条跳过都打一行 {@code restore-skip}，
+     * 并区分两种成因：搬走的文件不在了（玩家手动动过），或原路径已被占（我们不覆盖后来放进去的文件）。
+     *
+     * @return 实际搬回的条数
      */
     public static int restore(Path manifest) throws IOException {
         JsonNode root = JSON.readTree(Files.readString(manifest, StandardCharsets.UTF_8));
         int restored = 0;
+        int skipped = 0;
         for (JsonNode entry : root.path("entries")) {
             if (!"MOVED".equals(entry.path("disposition").asText(""))) {
                 continue;
             }
             Path original = Path.of(entry.path("originalPath").asText(""));
             Path moved = Path.of(entry.path("movedPath").asText(""));
-            if (!Files.isRegularFile(moved) || Files.exists(original)) {
+            if (!Files.isRegularFile(moved)) {
+                skipped++;
+                System.out.println("restore-skip " + moved.getFileName() + " reason=moved-absent"
+                        + " detail=清单里写着已搬走，但那一步的文件不在了（玩家手动动过？），没有可搬回的东西");
+                continue;
+            }
+            if (Files.exists(original)) {
+                skipped++;
+                System.out.println("restore-skip " + moved.getFileName() + " reason=target-occupied"
+                        + " detail=原路径 " + original + " 已经被占（不覆盖玩家后来放进去的文件），这条留在原处");
                 continue;
             }
             Files.createDirectories(original.getParent());
             Files.move(moved, original, StandardCopyOption.ATOMIC_MOVE);
             restored++;
         }
+        System.out.println("restore restored=" + restored + " skipped=" + skipped
+                + " reasons:" + (skipped == 0 ? "none" : "moved-absent|target-occupied"));
         return restored;
     }
 

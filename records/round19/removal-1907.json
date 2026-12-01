@@ -1,0 +1,12 @@
+{
+  "recordType": "REMOVAL",
+  "recordId": "REM-1907",
+  "round": 19,
+  "removed": [
+    {
+      "path": "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java",
+      "sha256": "b688263caa0fc45c1594ace553c0ab42e9bbb818539496f061355bdb57b92cd9",
+      "reason": "被测对象已被删除：L6 删掉了 src/main/java/dev/unimute/boot/launchchoice/LaunchChoiceScreen.java——它是同一份裁决决策的第二份实现（产品零调用，真正在用的是 host/arbitration/LaunchChoiceModel）。这份用例断言的正是那扇被删的屏（options/selectOption/confirm 的屏幕层行为）。覆盖没有变薄：同一批把 LaunchArbitrationTest:79/124 的构造与 import 改指 LaunchChoiceModel，两个用例里的选项枚举、selectOption 与 confirm 断言一字未改，验的是同一件事、更强的那条路。删除理由是「同一决策不许两份实现」，不是为了让闸门变绿。"
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.HostCodes;
+
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -231,6 +233,17 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 ? "access-transformers files=0 classes=0 rules=0 sources=none（本次启动没有装配 AT："
                         + "所有 AT 声明都不会生效）"
                 : accessTransformers.summary());
+        // 接口注入的自证行同样无条件打印：`table=absent` 与「表装了但一条没命中」必须能分开。
+        System.out.println(InterfaceInjection.line());
+        // 能力存档的已知边界：进启动摘要，不只写在 javadoc 里——数据不落盘是玩家会遇到的事，
+        // 而 javadoc 只有改代码的人看。方向必须写清：不是「格式不同」这种中性话，是「根本没有写出点」。
+        System.out.println("capability-storage format=none keyed-by=attach-key"
+                + " write=none read=none upstream-read=not-supported"
+                + " note=能力数据不落盘（我们没有 serializeCaps/deserializeCaps 的调用点，入口已删），"
+                + "表现为静默少功能、不崩"
+                + " trigger=任何一次存档重载——世界保存再载入后挂在物品/方块实体上的能力全部消失"
+                + "（不是上游格式兼容问题，是我们没有写出点）；载入已有 Forge 存档读不回是同一件事的附带后果"
+                + " code=" + HostLauncher.CAPABILITY_PERSISTENCE_GAP + " mod=host");
     }
 
     /**
@@ -706,6 +719,24 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         }
     }
 
+    /**
+     * 表要把某个原版类的超类换成别的类时，那一侧必须真的取得到。
+     *
+     * <p>写死一个取不到的超类不会在定义期报错（JVM 延迟解析），要到第一次 {@code new} 才炸，
+     * 而那时栈在构造器上——读的人看不出这是「我们换错了父类」。所以在这里问一句。
+     */
+    private boolean resolvableSuper(String internal) {
+        try {
+            Class.forName(internal.replace('/', '.'), false, this);
+            return true;
+        } catch (ClassNotFoundException absent) {
+            // 「取不到」不是默认值，是一条带码的判决：返回 false 会让调用方那句 throw 看起来是
+            // 唯一出口，实际吞掉的是这个异常自己的类型与消息（它是延迟解析失败的唯一现场）。
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_SUPER_UNRESOLVED
+                    + ": 宿主加载器里取不到 " + internal + "（换上去只会在第一次实例化时炸）", absent);
+        }
+    }
+
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
         String internal = name.replace('.', '/');
@@ -736,6 +767,9 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             // 模组是直接 {@code invokestatic} 打到原版类上的，类一旦定义字节就定死，这里是最后一次机会。
             // 放在写回校验之前：校验器看到的就是最终会进 JVM 的那份字节。
             bytes = StaticMemberPatch.apply(internal, bytes);
+            // Forge 的 interface injection：{@code implements IForge*} 必须在 defineClass 之前长上去——
+            // 模组字节里是 INVOKEINTERFACE 打到接口上，类不实现那个接口就是链接期失败。
+            bytes = InterfaceInjection.apply(internal, bytes, this::resolvableSuper);
             // 写回校验：变换字节与重映射字节都是我们自己写出来的，坏了必须在这里带码拒绝，
             // 而不是等 JVM 在链接期抛一个指不回「谁写坏了」的 VerifyError。
             if (transformed.containsKey(internal) || (game != null && game.covers(internal))) {

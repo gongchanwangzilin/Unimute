@@ -25,7 +25,10 @@ import net.minecraft.class_5321;
  * {@code getValues}:49、{@code getEntries}:50、{@code getRegistryKey}:29、{@code getRegistryName}:30，
  * 以及上游继承的 {@code Iterable<V>}:27（模组 {@code for (var e : ForgeRegistries.ITEMS)} 走的就是它）。
  *
- * <p><b>未实现、因此也不声明</b>：{@code getCodec}:55、{@code getHolder*}:63-73、{@code tags}:78、
+ * <p><b>已实现</b>：{@code tags}:78——返回 {@code net.minecraftforge.registries.tags.ITagManager}，
+ * 标签数据来自这一次运行的原版注册表（实现类 {@code dev.unimute.host.shims.ForgeTagManager}）。
+ *
+ * <p><b>未实现、因此也不声明</b>：{@code getCodec}:55、{@code getHolder*}:63-73、
  * {@code getDelegate*}:80-85、{@code getSlaveMap}:95，以及四个回调接口 {@code AddCallback}:102、
  * {@code ClearCallback}:112、{@code CreateCallback}:121、{@code ValidateCallback}:130、{@code BakeCallback}:139、
  * {@code MissingFactory}:145。不声明意味着调用这些成员的模组在**链接期**拿到
@@ -88,6 +91,15 @@ public interface IForgeRegistry<T> extends Iterable<T> {
 
     /** 本表全部「键 → 值」条目（上游:50）。 */
     Set<Map.Entry<class_5321<T>, T>> getEntries();
+
+    /**
+     * 这张表的标签管理面（上游:78）。
+     *
+     * <p>上游在这里可能返回 {@code null}——只有「这张表不支持标签、也没有包装注册表」时才是 null。
+     * 我们不去猜哪几张表支持标签：真实运行里标签集合来自原版注册表自身（{@code Registry#getTagNames}），
+     * 所以实现**总是**给一个管理器；没有标签时它回答「没有标签」，而不是让模组拿到 null 再去 NPE。
+     */
+    net.minecraftforge.registries.tags.ITagManager<T> tags();
 
     /** 本表自身的注册表键，例如 {@code minecraft:item} 那个 {@code ResourceKey}（上游:29）。 */
     class_5321<?> getRegistryKey();

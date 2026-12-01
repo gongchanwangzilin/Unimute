@@ -421,7 +421,7 @@ public final class NeoForgeConverter {
                     minecraftRange(), "neoforge", loaderVersionEvidence("neoforge"), MODS_TOML);
             if (verdict instanceof TargetVersion.Mismatch mismatch) {
                 refuseModDefect(
-                        "TARGET_VERSION_MISMATCH",
+                        dev.unimute.failure.Refusals.TARGET_VERSION_MISMATCH,
                         "目标版本闸门拒绝： " + mismatch.detail(),
                         List.of(MODS_TOML + "#loaderVersion"),
                         METADATA_SPEC);
@@ -1303,7 +1303,8 @@ public final class NeoForgeConverter {
                     UmIr.VERSION,
                     SOURCE_LOADER,
                     side,
-                    new UmIr.Artifact(jar.fileName(), jar.sha256(), jar.sizeBytes()),
+                    new UmIr.Artifact(
+                            jar.fileName(), jar.sha256(), jar.sizeBytes(), BreaksDeclaration.irBreaks(sortedDependencies)),
                     identity,
                     List.of(entrypoint),
                     List.copyOf(sortedMixins),
@@ -1362,6 +1363,8 @@ public final class NeoForgeConverter {
         MODS,
         MIXINS,
         DEPENDENCIES,
+        /** {@code [[accessTransformers]]}：1.21 的「文件 + 命名空间 + 类型」三元组，仍是能力缺口。 */
+        ACCESS_TRANSFORMERS,
         UNSUPPORTED
     }
 
@@ -1385,6 +1388,12 @@ public final class NeoForgeConverter {
         private final Map<String, Integer> owners = new TreeMap<>();
         /** 顶层 {@code key = "value"} 原文：目标版本闸门要读 loaderVersion。 */
         private final Map<String, String> scalars = new TreeMap<>();
+
+        /** {@code [[accessTransformers]]} 块里读到的证据：文件（可能数组）、命名空间、类型。 */
+        private final List<String> accessTransformerFiles = new ArrayList<>();
+        private String accessTransformerNamespace = "";
+        private String accessTransformerType = "";
+        private final List<String> accessTransformerUndecoded = new ArrayList<>();
 
         private Kind kind = Kind.TOP_LEVEL;
         /** 表头本身写坏了（不是「我们不支持这块」）：归因不同，到这里只为把两种形态分开。 */
@@ -1458,6 +1467,9 @@ public final class NeoForgeConverter {
             if (table.name().startsWith(DEPENDENCIES_PREFIX)) {
                 return Kind.DEPENDENCIES;
             }
+            if ("accessTransformers".equals(table.name())) {
+                return Kind.ACCESS_TRANSFORMERS;
+            }
             return Kind.UNSUPPORTED;
         }
 
@@ -1478,6 +1490,8 @@ public final class NeoForgeConverter {
                 for (int line = field.firstLine(); line <= field.lastLine(); line++) {
                     view.set(line - 1, lines.get(line - 1));
                 }
+            } else if (kind == Kind.ACCESS_TRANSFORMERS) {
+                acceptAccessTransformerField(field);
             }
             // Kind.UNSUPPORTED：整个区块已由一条区块级未映射声明覆盖，区块内键值不再重复定责。
         }
@@ -1499,6 +1513,15 @@ public final class NeoForgeConverter {
                 } else {
                     mixinTables.add(parsed);
                 }
+            } else if (kind == Kind.ACCESS_TRANSFORMERS) {
+                // 判决不变（我们仍然没有 AT 执行器、这一块仍是缺口），变的是证据：缺口行要点名
+                // 具体文件、命名空间与类型，否则补上执行器的人无法复用，玩家也判断不了影响面。
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        accessTransformerDeclarationName(), pointer(), accessTransformerReason()));
+                accessTransformerFiles.clear();
+                accessTransformerNamespace = "";
+                accessTransformerType = "";
+                accessTransformerUndecoded.clear();
             } else if (kind == Kind.UNSUPPORTED) {
                 // 整块未承载的表是「上游有这个语义、我们没实现」= 缺口（我方债），继续加载。
                 // 坏表头不是这一族：它已经记了 *_METADATA_INVALID，那块按制品缺陷走。
@@ -1683,6 +1706,59 @@ public final class NeoForgeConverter {
                             + " 的行为语义没有等价表达，忽略等于静默丢弃声明"
                     : "v1 只承接数组表 [[mods]]/[[mixins]]/[[dependencies.<modid>]]；单表 " + header()
                             + " 不做形式推断，忽略等于静默丢弃声明";
+        }
+
+        /**
+         * {@code [[accessTransformers]]} 块的三个键：{@code file}（字符串或数组）、{@code namespace}、{@code type}。
+         *
+         * <p>只记录，不改变判决：AT 执行器仍然没有，这一块仍然是一条能力缺口。数组形态今天不解码，
+         * 原文进 {@link #accessTransformerUndecoded} 并在理由里逐条照录，绝不静默丢。
+         * 与 Forge 侧 {@code ModsTomlScan} 的同名逻辑同一措辞：两侧读的是同一份上游格式。
+         */
+        private void acceptAccessTransformerField(NeoForgeModsToml.Statement.Field field) {
+            switch (field.assignment()) {
+                case NeoForgeModsToml.Assignment.Values values -> {
+                    switch (values.key()) {
+                        case "file" -> accessTransformerFiles.add(values.value());
+                        case "namespace" -> accessTransformerNamespace = values.value();
+                        case "type" -> accessTransformerType = values.value();
+                        default -> accessTransformerUndecoded.add(values.key() + "=" + values.value());
+                    }
+                }
+                case NeoForgeModsToml.Assignment.NonText nonText ->
+                        accessTransformerUndecoded.add(nonText.key() + "=" + nonText.literal());
+                case NeoForgeModsToml.Assignment.MalformedLine malformed ->
+                        accessTransformerUndecoded.add("未成形的行：" + malformed.raw());
+                case NeoForgeModsToml.Assignment.MalformedValue malformed ->
+                        accessTransformerUndecoded.add(malformed.key() + " 的值读不出来：" + malformed.problem());
+            }
+        }
+
+        /** 缺口行的声明名：仍以 {@code [[accessTransformers]]} 开头（上层按这个前缀分桶），后面带上三元组。 */
+        private String accessTransformerDeclarationName() {
+            StringBuilder name = new StringBuilder("[[accessTransformers]]");
+            name.append(accessTransformerFiles.isEmpty()
+                    ? " file=<未声明>"
+                    : " file=" + String.join(",", accessTransformerFiles));
+            if (!accessTransformerNamespace.isEmpty()) {
+                name.append(" namespace=").append(accessTransformerNamespace);
+            }
+            if (!accessTransformerType.isEmpty()) {
+                name.append(" type=").append(accessTransformerType);
+            }
+            return name.toString();
+        }
+
+        /** 缺口理由：固定说明 + 这一块里我们没解码的键（原文照录）。 */
+        private String accessTransformerReason() {
+            StringBuilder reason = new StringBuilder("Access Transformer 是字节码级访问拓宽，"
+                    + "我们的宿主还没有 AT 执行器（与 Access Widener 同一类缺口），不承载它就无法忠实执行——"
+                    + "这是我们的能力缺口，不是制品的缺陷");
+            if (!accessTransformerUndecoded.isEmpty()) {
+                reason.append("；块内这些内容我们没解码，原文照录：")
+                        .append(String.join(" | ", accessTransformerUndecoded));
+            }
+            return reason.toString();
         }
 
         private static boolean isBareModId(String candidate) {

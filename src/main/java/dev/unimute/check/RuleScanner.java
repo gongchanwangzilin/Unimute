@@ -99,6 +99,22 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
             Tree.Kind.BOOLEAN_LITERAL,
             Tree.Kind.NULL_LITERAL);
 
+    /**
+     * 上游包名前缀：这些目录下的类是**兼容垫片**，它们按上游语义返回 null / 兜底值不是我们的缺陷。
+     *
+     * <p>为什么是范围豁免而不是逐个方法加 {@code @ExplicitAbstain}：「上游返回 null 就是语义」是目录级的
+     * 事实，逐方法加弃权会让弃权数膨胀（阈值 ≤8 立刻失去意义），真缺陷会被淹在一堆豁免里。
+     *
+     * <p>豁免的条件是**可单独审计**的：该类型的 javadoc 里必须有一行 {@code upstream:} 写明对标版本与方法。
+     * 没有这一行就不是「我们知道上游怎么写的」，而是「我们没看就返回了 null」，照旧报。
+     */
+    private static final java.util.List<String> SHIM_ROOTS = java.util.List.of(
+            "org/spongepowered/", "net/fabricmc/", "net/minecraftforge/", "org/apache/logging/", "cpw/mods/");
+
+    /** 豁免的规则：垫片的 null 守卫 / 吞异常 / 兜底返回。SC001、SC005–SC009 一律不豁免。 */
+    private static final java.util.Set<RuleId> SHIM_EXEMPT_RULES =
+            java.util.Set.of(RuleId.SC002, RuleId.SC003, RuleId.SC004);
+
     private final CompilationUnitTree unit;
     private final Trees trees;
     private final String file;
@@ -145,12 +161,12 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
         boolean anyRealStatement = statements.stream().anyMatch(statement -> !(statement instanceof EmptyStatementTree));
         if (!anyRealStatement) {
             report(RuleId.SC001, node, "catch 块为空：" + describeCaught(node) + " 被完全吞掉");
-        } else if (!reportsFailure(node.getBlock())) {
+        } else if (!reportsFailure(node.getBlock()) && !shimExempt(RuleId.SC002)) {
             report(
                     RuleId.SC002,
                     node,
                     "catch 块既不抛出也不生成拒绝记录：" + describeCaught(node) + " 被静默处理");
-            if (returnsDefault(node.getBlock())) {
+            if (returnsDefault(node.getBlock()) && !shimExempt(RuleId.SC004)) {
                 report(RuleId.SC004, node, "catch 块以默认值兜底返回：" + describeCaught(node) + " 被降级为默认结果");
             }
         }
@@ -391,6 +407,9 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
 
     /** 守卫分支（单语句块取其唯一语句）直接退出 / 返回默认值，且子树内既无 throw 也无拒绝汇。 */
     private void reportGuardedDefault(RuleId rule, IfTree node, StatementTree branch) {
+        if (shimExempt(rule)) {
+            return;
+        }
         if (branch != null && isSilentExit(branch) && !reportsFailure(branch)) {
             report(rule, node, guardMessage(rule) + node.getCondition());
         }
@@ -850,6 +869,44 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
             return memberSelect.getIdentifier().toString();
         }
         return "";
+    }
+
+    /**
+     * 当前编译单元是否属于「上游包名前缀垫片 + javadoc 有 {@code upstream:} 行」，且该规则属于可豁免的三条。
+     *
+     * <p>产品代码（{@code dev/unimute/**}）永远返回 false：我们自己的代码不享受这条。
+     */
+    private boolean shimExempt(RuleId rule) {
+        if (!SHIM_EXEMPT_RULES.contains(rule)) {
+            return false;
+        }
+        String normalized = file.replace('\\', '/');
+        boolean inShim = false;
+        for (String root : SHIM_ROOTS) {
+            if (normalized.contains(root)) {
+                inShim = true;
+                break;
+            }
+        }
+        if (!inShim || normalized.contains("dev/unimute/")) {
+            return false;
+        }
+        return hasUpstreamLine();
+    }
+
+    /** 文件里有没有一行 {@code upstream:}——那是这条豁免唯一的凭据，没有它就不是垫片语义，是没看就返回。 */
+    private boolean hasUpstreamLine() {
+        java.nio.file.Path path = java.nio.file.Path.of(file);
+        if (!java.nio.file.Files.isRegularFile(path)) {
+            return false;
+        }
+        try {
+            String source = java.nio.file.Files.readString(path, java.nio.charset.StandardCharsets.UTF_8);
+            return java.util.regex.Pattern.compile("(?m)^\\s*\\*?\\s*upstream:(\\s|\\S)").matcher(source).find();
+        } catch (java.io.IOException unreadable) {
+            // 读不出来就当没有凭据：豁免要有证据，读不到文件不是豁免理由。
+            throw new java.io.UncheckedIOException("读不出待检查的源文件，无法核实 upstream: 行: " + file, unreadable);
+        }
     }
 
     private boolean abstained() {

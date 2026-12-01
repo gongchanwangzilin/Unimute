@@ -11,15 +11,18 @@ import java.util.Objects;
  * @param code        缺口码
  * @param subject     Mixin 类（点分二进制名）
  * @param declaration 处理器成员 {@code name+descriptor}
+ * @param targetClass 这条声明打的目标类；只在 {@code @Mixin} 的目标唯一时给，多目标时留空
  * @param reason      具体理由：点明形态、上游怎么处理、我们为什么承载不了
  */
-public record ArgGap(ArgGapCode code, String subject, String declaration, String reason) {
+public record ArgGap(
+        ArgGapCode code, String subject, String declaration, String targetClass, String reason) {
 
     public ArgGap {
         Objects.requireNonNull(code, "argGap.code");
         subject = require(subject, "argGap.subject");
         declaration = require(declaration, "argGap.declaration");
         reason = require(reason, "argGap.reason");
+        targetClass = targetClass == null ? "" : targetClass.trim();
     }
 
     /** 单行摘要，形如 {@code SELECTOR_SHAPE_UNIMPLEMENTED [a.b.Mixin] onTick()V: ...}。 */

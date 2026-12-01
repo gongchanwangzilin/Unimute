@@ -38,6 +38,18 @@ public final class Refusals {
     public static final String REGISTRY_IDENTIFIER_REDECLARED = "REGISTRY_IDENTIFIER_REDECLARED";
 
     /**
+     * 同一个制品把同一个模组标识声明了两遍（外层与内嵌 jar，或同一描述符里两处）：不是撞车，是自己写重了，
+     * 归 {@code MOD_DEFECT}。
+     *
+     * <p>与 {@link #MOD_ID_DUPLICATE} 只差「来源是否同一个制品」，但这个差别决定归因。按冲突报会让报表
+     * 把模组的错算成两个模组打架，而且冲突类的举证要求（≥2 个**互不相同**的成员、各自单独存在时通过）
+     * 在这件事实上永远凑不齐：{@code List.of(a.jar, a.jar)} 去重后只剩一个成员，见证不成立，
+     * {@code FailureClassifier} 于是把它降级成 {@code ATTRIBUTION_UNPROVEN}——把模组写重记成加载器的错。
+     * detail 给出模组 id 与该制品里两处声明的位置。
+     */
+    public static final String MOD_ID_DECLARED_TWICE = "MOD_ID_DECLARED_TWICE";
+
+    /**
      * 我们自己生成的 trace 不自洽（放行前自检未通过）：**加载器缺陷**，不是制品的问题。
      *
      * <p>它此前以裸字符串出现在产出点，于是按码聚合的报表把它算成「未登记码」。
@@ -151,6 +163,14 @@ public final class Refusals {
     public static final String DEPENDENCY_UNRESOLVABLE = "DEPENDENCY_UNRESOLVABLE";
 
     /**
+     * 制品声明的目标版本与我们要加载的版本不符（三个转换器共用这一枚，此前是三处裸串）。
+     *
+     * <p>归 {@code MOD_DEFECT}：制品自己写了要哪个版本，我们按它写的内容判，不替它猜。
+     * detail 必须同时给「制品要求什么」与「我们是什么」——只给一边，玩家会以为是加载器不兼容。
+     */
+    public static final String TARGET_VERSION_MISMATCH = "TARGET_VERSION_MISMATCH";
+
+    /**
      * 同一制品在**同一个资源领域**里同时用了两族 API，且我们证不出它的运行期分支是互斥的。
      *
      * <p><b>什么情况才算命中</b>（判据写死，不许靠猜）：扫制品字节码的类型引用，
@@ -223,6 +243,7 @@ public final class Refusals {
 
     private static final java.util.Set<String> DECLARED_CODES = java.util.Set.of(
             MOD_ID_DUPLICATE,
+            MOD_ID_DECLARED_TWICE,
             REGISTRY_IDENTIFIER_DUPLICATE,
             REGISTRY_IDENTIFIER_REDECLARED,
             UNMAPPED_DECLARATIONS,
@@ -244,7 +265,8 @@ public final class Refusals {
             DEPENDENCY_UNRESOLVABLE,
             PROVIDES_IMPERSONATES,
             MIXIN_WILDCARD_NOT_EXPANDED,
-            ENTRYPOINT_NOT_REACHED);
+            ENTRYPOINT_NOT_REACHED,
+            TARGET_VERSION_MISMATCH);
 
     private Refusals() {}
 
@@ -267,6 +289,39 @@ public final class Refusals {
      * @throws IllegalStateException 该码归因为冲突，需要走 {@link #refuse(FailureClassifier.Draft)} 带见证
      */
     public static LoadRefusal capabilityGap(
+            String component, String invariant, String clause, String code, String subject, String detail) {
+        return capabilityGap(component, invariant, clause, code, subject, detail, ViewEvidence.unknown());
+    }
+
+    /**
+     * 带上视野证据的缺口产出：**视野不全时不许把「宿主里没有某物」判成模组有罪**。
+     *
+     * <p>降级不是悄悄换桶，而是换一个码（见 {@link AttributionTable#counterpartOf}），并在 detail 末尾留下
+     * {@code degraded-from=<原码>} 与视野自述——否则闸一上线，{@code MOD_DEFECT} 的条数会凭空少一截、
+     * 我们的债凭空多一截，两份报表对不上，而读的人只会以为问题解决了。
+     */
+    public static LoadRefusal capabilityGap(
+            String component,
+            String invariant,
+            String clause,
+            String code,
+            String subject,
+            String detail,
+            ViewEvidence view) {
+        java.util.Objects.requireNonNull(view, "view");
+        if (!view.complete()) {
+            java.util.Optional<String> counterpart = AttributionTable.counterpartOf(code);
+            if (counterpart.isPresent()) {
+                String degraded = detail + "；degraded-from=" + code + " " + view.describe()
+                        + "（视野不全时这一条只能记我们没证，不许记模组有罪）";
+                return capabilityGapUngated(component, invariant, clause, counterpart.get(), subject, degraded);
+            }
+        }
+        return capabilityGapUngated(component, invariant, clause, code, subject, detail);
+    }
+
+    /** 已经过了视野闸的产出点：这里只做归因分派，不再看 coverage。 */
+    private static LoadRefusal capabilityGapUngated(
             String component, String invariant, String clause, String code, String subject, String detail) {
         return switch (AttributionTable.of(code)) {
             case OUR_DEBT -> refuse(new FailureClassifier.Draft(

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.failure.CapabilityGap;
 import dev.unimute.contract.ClauseRegistry;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.FailureKind;
@@ -151,35 +152,6 @@ class FabricDeclarationParsingTest {
     static Stream<Arguments> unmappedDeclarationCases() {
         return Stream.of(
                 Arguments.of(
-                        "对象形式入口点（带 adapter）",
-                        """
-                        {
-                          "schemaVersion": 1,
-                          "id": "examplemod",
-                          "version": "1.0.0",
-                          "entrypoints": {
-                            "main": [{"value": "com.example.mod.ExampleMod", "adapter": "default"}]
-                          }
-                        }
-                        """,
-                        "entrypoints.main[0]",
-                        "fabric.mod.json#/entrypoints/main/0"),
-                Arguments.of(
-                        "未知入口点键 modmenu",
-                        """
-                        {
-                          "schemaVersion": 1,
-                          "id": "examplemod",
-                          "version": "1.0.0",
-                          "entrypoints": {
-                            "main": ["com.example.mod.ExampleMod"],
-                            "modmenu": [{"value": "com.example.mod.ModMenuIntegration"}]
-                          }
-                        }
-                        """,
-                        "entrypoints.modmenu",
-                        "fabric.mod.json#/entrypoints/modmenu"),
-                Arguments.of(
                         "未来的 schemaVersion=2",
                         """
                         {
@@ -191,6 +163,73 @@ class FabricDeclarationParsingTest {
                         """,
                         "schemaVersion=2",
                         "fabric.mod.json#/schemaVersion"));
+    }
+
+    /**
+     * 对象形式的入口点带 {@code adapter: "default"}：默认适配器就是恒等适配器，UMIR 有等价表达，
+     * 所以它现在被承载而不是记成未映射声明。断言落在「入口点真的进了 IR」上——只看「没有缺口」
+     * 分不清「承载了」和「整条被丢掉了」。
+     */
+    @Test
+    void objectFormEntrypointWithDefaultAdapterIsCarried(@TempDir Path directory) throws IOException {
+        Path jar = jarWithExampleEntrypoint(directory, "examplemod-adapter.jar", """
+                {
+                  "schemaVersion": 1,
+                  "id": "examplemod",
+                  "version": "1.0.0",
+                  "entrypoints": {
+                    "main": [{"value": "com.example.mod.ExampleMod", "adapter": "default"}]
+                  }
+                }
+                """);
+
+        FabricConverter.Outcome.Converted converted = assertInstanceOf(
+                FabricConverter.Outcome.Converted.class, new FabricConverter().convert(jar),
+                "default 适配器是恒等适配器，没有等价表达缺口的制品不许被拒");
+
+        assertEquals(1, converted.ir().entrypoints().size(), "入口点必须真的进 IR，不是被整条丢掉");
+        assertEquals("com.example.mod.ExampleMod", converted.ir().entrypoints().get(0).className());
+        assertTrue(
+                converted.gaps().isEmpty(),
+                "恒等适配器是承载，不是缺口：干净夹具出现缺口说明判据放松了（缺口会被算成我方债）："
+                        + converted.gaps());
+        assertEquals(
+                converted.gaps().size(), converted.reconciliation().gaps(), "台账条数与缺口行数必须一致");
+    }
+
+    /**
+     * 我们不认识的入口点键（{@code modmenu}）：键是元数据，制品照跑，记一条能力缺口（我方债），
+     * 不进 {@code unmappedDeclarations}——进了那栏就等于按 CLS-006 拒绝整件制品。
+     */
+    @Test
+    void unknownEntrypointKeyBecomesACapabilityGap(@TempDir Path directory) throws IOException {
+        Path jar = jarWithExampleEntrypoint(directory, "examplemod-modmenu.jar", """
+                {
+                  "schemaVersion": 1,
+                  "id": "examplemod",
+                  "version": "1.0.0",
+                  "entrypoints": {
+                    "main": ["com.example.mod.ExampleMod"],
+                    "modmenu": [{"value": "com.example.mod.ModMenuIntegration"}]
+                  }
+                }
+                """);
+
+        FabricConverter.Outcome.Converted converted = assertInstanceOf(
+                FabricConverter.Outcome.Converted.class, new FabricConverter().convert(jar),
+                "没映射的入口点键是能力缺口，不是制品缺陷");
+
+        assertEquals(1, converted.gaps().size(), "一个没映射的入口点键就是一条缺口：" + converted.gaps());
+        CapabilityGap gap = converted.gaps().get(0);
+        assertEquals("METADATA_KEY_UNSUPPORTED", gap.code(), "缺口要带已登记的码：" + gap);
+        assertEquals("entrypoints.modmenu", gap.declaration(), "缺口要挂在那条声明上（制品原文的键名）：" + gap);
+        assertTrue(
+                gap.location().contains("fabric.mod.json"),
+                "缺口行必须指回描述符里那一处，位置不许留空：" + gap.location());
+        assertTrue(converted.ir().unmappedDeclarations().isEmpty(), "键不进 unmappedDeclarations");
+        assertEquals(
+                converted.gaps().size(), converted.reconciliation().gaps(), "台账条数与缺口行数必须一致");
+        assertEquals(1, converted.ir().entrypoints().size(), "已知的那条入口点照常承载");
     }
 
     @ParameterizedTest(name = "{0}")
@@ -358,8 +397,18 @@ class FabricDeclarationParsingTest {
                 "每条依赖的指针必须指回它出现的那个依赖段");
     }
 
+    /**
+     * 版本谓词的数组形式：fabric-loader 的语义是「任一子句成立」。
+     *
+     * <p>依据是上游 0.15.11 的 `ModDependencyImpl#matches`（`ranges` 里任一 predicate 命中即真，
+     * `ModDependencyImpl.java:57-63`），而 `VersionPredicateParser#parse(Collection)` 把每个字符串各自
+     * 解析成一条 predicate（`VersionPredicateParser.java:101-106`）。所以把数组拼成 `||` 析取是语义无损的，
+     * 我们此前把它记成「无法搬运」是欠账：区间解析能力不足，不是制品写错。
+     *
+     * <p>断言落在承载结果上（依赖进了 IR、范围是那条析取、指针指回原始位置），不是只看「没有缺口」。
+     */
     @Test
-    void stringArrayDependencyRangeIsALoaderGap(@TempDir Path directory) throws IOException {
+    void stringArrayDependencyRangeIsCarriedAsADisjunction(@TempDir Path directory) throws IOException {
         Path jar = jarWithExampleEntrypoint(
                 directory,
                 "examplemod-array-depends.jar",
@@ -373,30 +422,24 @@ class FabricDeclarationParsingTest {
                 }
                 """);
 
-        FabricConverter.Outcome.Refused refused =
-                assertInstanceOf(FabricConverter.Outcome.Refused.class, new FabricConverter().convert(jar));
+        FabricConverter.Outcome.Converted converted = assertInstanceOf(
+                FabricConverter.Outcome.Converted.class, new FabricConverter().convert(jar),
+                "数组形式的版本谓词我们已经能求值，不许再整件拒绝");
+        UmIr.Mod ir = converted.ir();
 
-        assertEquals(FailureKind.LOADER_DEFECT, refused.refusal().kind(), "无法证明模组违规时责任归加载器");
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
-        assertEquals("CLS-006", refused.refusal().clause());
-
-        UmIr.Mod auditIr = refused.auditIr().orElseThrow();
         assertEquals(
-                List.of("depends.minecraft|fabric.mod.json#/depends/minecraft"),
-                auditIr.unmappedDeclarations().stream()
-                        .map(unmapped -> unmapped.declaration() + "|" + unmapped.pointer())
+                List.of("fabricloader|REQUIRED|>=0.15.0", "minecraft|REQUIRED|>=1.20 || <1.21"),
+                ir.dependencies().stream()
+                        .map(dependency ->
+                                dependency.modId() + "|" + dependency.kind() + "|" + dependency.versionRange())
                         .toList(),
-                "数组形式的版本谓词只记这一条无法搬运的声明，同段里合法的字符串依赖不受牵连");
+                "数组按「任一子句成立」拼成一条析取，语义与上游一致");
         assertEquals(
-                List.of("fabricloader"),
-                auditIr.dependencies().stream().map(UmIr.Dependency::modId).toList(),
-                "能搬运的依赖照常搬运，缺口只落在无法搬运的那一条上");
-        assertEquals(1, auditIr.entrypoints().size(), "入口点不受依赖缺口影响");
-
-        List<String> problems = JsonSchemaLite.validate(SCHEMA, MAPPER.valueToTree(auditIr));
-        assertTrue(
-                problems.stream().anyMatch(problem -> problem.contains("unmappedDeclarations")),
-                "带缺口的中间表示必须被 schema 拒绝");
+                "/depends/minecraft",
+                ir.dependencies().get(1).origin().pointer(),
+                "指针要指回数组所在的依赖行，不是某一项");
+        assertTrue(ir.unmappedDeclarations().isEmpty(), "能搬运的依赖不许再留在未映射栏：" + ir.unmappedDeclarations());
+        assertEquals(1, ir.entrypoints().size(), "入口点不受影响");
     }
 
     // ---------------------------------------------------------------- Mixin

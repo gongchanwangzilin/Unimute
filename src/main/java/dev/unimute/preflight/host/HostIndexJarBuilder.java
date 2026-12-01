@@ -43,6 +43,10 @@ import org.objectweb.asm.Opcodes;
  * 却会让后来想直接用这份 jar 的人踩坑。产物因此<b>明确不是可运行宿主</b>，只作索引输入；这一点写在
  * jar 的 {@code META-INF/unimute-host-index.properties} 里，也写在这里。
  *
+ * <p><b>骨架索引不能拿去 {@code defineClass}。</b>方法体整段没写，JVM 校验类时会对非 native、非 abstract 的
+ * 方法报 {@code ClassFormatError: Absent Code attribute}，而且报的是<b>它引用的那个类</b>，不是你想定义的那个
+ * ——看起来像「被测类坏了」。要反射枚举成员就换一份带代码的真客户端 jar；索引只回答「这个名字+描述符在不在」。
+ *
  * <h2>一次只投影一个命名空间</h2>
  *
  * <p>一份索引对应一个命名空间（本仓库用 {@code mojmap} 给 NeoForge 制品、{@code intermediary} 给 Fabric 制品），
@@ -253,7 +257,27 @@ public final class HostIndexJarBuilder {
             HostSrgMappings officialNames,
             HostNameMappings mojmapToIntermediary)
             throws IOException {
-        return project(clientJar, outputJar, naming, extraJars, officialNames, mojmapToIntermediary, null);
+        return project(clientJar, outputJar, naming, extraJars, officialNames, mojmapToIntermediary, null, null);
+    }
+
+    /**
+     * 同上，并给 overlay 合并一张 {@code srg → intermediary} 成员表。
+     *
+     * <p>为什么必须单独给：补丁 jar 里的成员名是 SRG、描述符却是 mojmap 形态——**名字与描述符各在一套
+     * 命名空间里**，任何按「名字 + 描述符」查的 SRG 表都必然落空（实测 30088 条成员被当成「新增」）。
+     * 这张表按成员名记账，正是这一跳缺的那一份。
+     */
+    public static Projection project(
+            Path clientJar,
+            Path outputJar,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames,
+            HostNameMappings mojmapToIntermediary,
+            HostNameMappings srgToIntermediary)
+            throws IOException {
+        return project(
+                clientJar, outputJar, naming, extraJars, officialNames, mojmapToIntermediary, srgToIntermediary, null);
     }
 
     /**
@@ -270,6 +294,7 @@ public final class HostIndexJarBuilder {
             List<Path> extraJars,
             HostSrgMappings officialNames,
             HostNameMappings mojmapToIntermediary,
+            HostNameMappings srgToIntermediary,
             Path yarnAliasTable)
             throws IOException {
         Path source = requireFile(clientJar, "clientJar");
@@ -294,19 +319,37 @@ public final class HostIndexJarBuilder {
         int[] extraAdded = new int[1];
         int[] extraSkipped = new int[1];
         int[] srgUnresolved = new int[1];
+        int[] mergedMembers = new int[1];
+        int[] mergedAccess = new int[1];
+        int[] mergeUnresolved = new int[1];
+        Map<String, SourceClass> mergedByEntry = new TreeMap<>();
         for (Path extraJar : extraJars) {
             Path extra = requireFile(extraJar, "extraJar");
             overlays.add(extra);
             for (SourceClass sourceClass : readClasses(extra).values()) {
                 String mappedName = overlayCanonicalName(sourceClass.name(), naming, mojmapToIntermediary);
                 String entryName = mappedName + CLASS_SUFFIX;
-                if (ownerByEntry.putIfAbsent(entryName, sourceClass.name()) != null) {
-                    // 基础 jar 或其他 overlay 已经有了这个条目：以先到者为准，计入 skipped 而不是静默丢弃。
+                String previous = ownerByEntry.putIfAbsent(entryName, sourceClass.name());
+                if (previous == null) {
+                    entries.put(entryName, emit(naming, sourceClass, mappedName, officialNames, srgUnresolved));
+                    extraAdded[0]++;
+                    continue;
+                }
+                SourceClass base = mergedByEntry.get(entryName);
+                if (base == null) {
+                    base = sources.get(previous);
+                }
+                if (base == null) {
                     extraSkipped[0]++;
                     continue;
                 }
-                entries.put(entryName, emit(naming, sourceClass, mappedName, officialNames, srgUnresolved));
-                extraAdded[0]++;
+                // 补丁面的价值全在「原版类上多了哪些成员、哪些可见性变了」。整类跳过等于把它丢掉，
+                // 于是 `Item#renderProperties` 这类补丁成员在索引里根本不存在。
+                SourceClass union = mergeMembers(
+                        base, sourceClass, naming, mojmapToIntermediary, srgToIntermediary,
+                        mergedMembers, mergedAccess, mergeUnresolved);
+                mergedByEntry.put(entryName, union);
+                entries.put(entryName, emit(naming, union, mappedName, officialNames, srgUnresolved));
             }
         }
         int extraClasses = extraAdded[0];
@@ -347,6 +390,9 @@ public final class HostIndexJarBuilder {
                         source,
                         overlays,
                         extraClasses,
+                        mergedMembers[0],
+                        mergedAccess[0],
+                        mergeUnresolved[0],
                         extraSkipped[0],
                         srgUnresolved[0],
                         officialNames != null,
@@ -433,12 +479,28 @@ public final class HostIndexJarBuilder {
             HostNameMappings mojmapToIntermediary,
             Path yarnAliasTable)
             throws IOException {
+        return projectAddressed(
+                clientJar, outputDirectory, naming, extraJars, officialNames, mojmapToIntermediary, null, yarnAliasTable);
+    }
+
+    /** 同上，并把 {@code srg → intermediary} 成员表交给 overlay 合并（见 {@link #mergeMembers}）。 */
+    public static Projection projectAddressed(
+            Path clientJar,
+            Path outputDirectory,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames,
+            HostNameMappings mojmapToIntermediary,
+            HostNameMappings srgToIntermediary,
+            Path yarnAliasTable)
+            throws IOException {
         Path directory = requireDirectory(outputDirectory, "outputDirectory");
         Path temporary = Files.createTempFile(directory, "host-index-", ".tmp.jar");
         Projection written;
         try {
             written = project(
-                    clientJar, temporary, naming, extraJars, officialNames, mojmapToIntermediary, yarnAliasTable);
+                    clientJar, temporary, naming, extraJars, officialNames, mojmapToIntermediary,
+                    srgToIntermediary, yarnAliasTable);
             Path addressed = directory.resolve(contentAddressedName(clientJar, naming, written.sha256()));
             if (Files.exists(addressed)) {
                 Files.delete(temporary);
@@ -659,6 +721,134 @@ public final class HostIndexJarBuilder {
             throw new HostClassIndex.CorruptClassException(origin, malformed);
         }
         return facts;
+    }
+
+    /**
+     * 把 overlay 的成员并进基础类。**成员名必须先换到基础侧的命名空间再比**——这一条是全部要害。
+     *
+     * <p>补丁 jar 的形态是「名字 SRG、描述符 mojmap」，基础 jar 是「混淆名、经表投到 intermediary」。
+     * 名字与描述符各在一套命名空间里，所以任何「名字 + 描述符」去查的 SRG 表都落空：实测把
+     * `source.extra.members.added` 报成 30088，而真被补丁加上去的只有 137 条。
+     * **「成员数暴涨」就是「没换命名空间」的指纹。**
+     *
+     * <p>换法：SRG 名走 {@code srg→intermediary} 表**按成员名**查（三档：本类+描述符 → 全表同名+描述符 →
+     * 全表同名唯一），仍不唯一就按原名放行并计数，不猜；Forge 自己加的成员本来就没有 SRG 名，
+     * 原样保留就是它的 identity。
+     */
+    private static SourceClass mergeMembers(
+            SourceClass base,
+            SourceClass overlay,
+            HostNameMappings naming,
+            HostNameMappings mojmapToIntermediary,
+            HostNameMappings srgToIntermediary,
+            int[] added,
+            int[] accessChanged,
+            int[] unresolved) {
+        // 基础侧的成员文本是**原文**（混淆名），emit 时才投影；这里必须用同一口径先换过，
+        // 否则拿「混淆名 + 混淆描述符」去比 overlay 的「intermediary 名 + 描述符」，
+        // 任何类都一条也对不上——那正是「added ≈ 每类成员数」的来源。
+        Map<String, SourceMember> methods = new LinkedHashMap<>();
+        for (SourceMember member : base.methods()) {
+            String text = member.text();
+            int paren = text.indexOf('(');
+            String mapped = naming.methodName(base.name(), text.substring(0, paren), text.substring(paren))
+                    + naming.remapDescriptor(text.substring(paren));
+            methods.put(mapped, new SourceMember(mapped, member.access()));
+        }
+        Map<String, SourceMember> fields = new LinkedHashMap<>();
+        for (SourceMember member : base.fields()) {
+            String text = member.text();
+            int colon = text.indexOf(':');
+            String mapped = naming.fieldName(base.name(), text.substring(0, colon), text.substring(colon + 1))
+                    + ":" + naming.remapDescriptor(text.substring(colon + 1));
+            fields.put(mapped, new SourceMember(mapped, member.access()));
+        }
+        for (SourceMember member : overlay.methods()) {
+            mergeOne(methods, member, HostNameMappings.MemberKind.METHOD, mojmapToIntermediary, srgToIntermediary,
+                    added, accessChanged, unresolved);
+        }
+        for (SourceMember member : overlay.fields()) {
+            mergeOne(fields, member, HostNameMappings.MemberKind.FIELD, mojmapToIntermediary, srgToIntermediary,
+                    added, accessChanged, unresolved);
+        }
+        return new SourceClass(
+                base.name(),
+                base.access(),
+                base.superName(),
+                base.declaredInterface(),
+                List.copyOf(methods.values()),
+                List.copyOf(fields.values()),
+                base.interfaces(),
+                base.nested());
+    }
+
+    private static void mergeOne(
+            Map<String, SourceMember> target,
+            SourceMember member,
+            HostNameMappings.MemberKind kind,
+            HostNameMappings mojmapToIntermediary,
+            HostNameMappings srgToIntermediary,
+            int[] added,
+            int[] accessChanged,
+            int[] unresolved) {
+        String text = member.text();
+        int paren = text.indexOf('(');
+        boolean method = paren >= 0;
+        int split = method ? paren : text.indexOf(':');
+        String name = text.substring(0, split);
+        String descriptor = text.substring(split);
+        String targetName = name;
+        if (srgToIntermediary != null && looksSrgMember(name)) {
+            java.util.Optional<String> mapped = srgToIntermediary.mappedMemberGlobally(name, descriptor, kind);
+            if (mapped.isEmpty()) {
+                java.util.List<String> byName = srgToIntermediary.mappedMembersGlobally(name, kind);
+                if (byName.size() == 1) {
+                    mapped = java.util.Optional.of(byName.get(0));
+                }
+            }
+            if (mapped.isPresent()) {
+                targetName = mapped.get();
+            } else {
+                // 查不到就按原名放行并**计数**：这三万条里到底有多少是真新增，靠这一栏回答。
+                unresolved[0]++;
+            }
+        }
+        // 字段的描述符不带冒号：冒号是成员文本的分隔符，带进 Type.getType 会炸。
+        String descriptorBody = method ? descriptor : text.substring(split + 1);
+        String mappedDescriptor =
+                mojmapToIntermediary == null ? descriptorBody : mojmapToIntermediary.remapDescriptor(descriptorBody);
+        String key = method ? targetName + mappedDescriptor : targetName + ":" + mappedDescriptor;
+        SourceMember existing = target.get(key);
+        if (existing == null) {
+            target.put(key, new SourceMember(key, member.access()));
+            added[0]++;
+            return;
+        }
+        if (existing.access() != member.access()) {
+            // 补丁面是打过补丁之后的真相（提升可见性正是补丁常做的事），access 取它那一份并计数。
+            target.put(key, new SourceMember(key, member.access()));
+            accessChanged[0]++;
+        }
+    }
+
+    /** {@code m_123_} / {@code f_123_}：SRG 只登记原版成员，别的名字原样保留就是它的 identity。 */
+    private static boolean looksSrgMember(String name) {
+        if (name.length() < 5) {
+            return false;
+        }
+        char head = name.charAt(0);
+        if (head != 'm' && head != 'f') {
+            return false;
+        }
+        if (name.charAt(1) != '_' || name.charAt(name.length() - 1) != '_') {
+            return false;
+        }
+        for (int index = 2; index < name.length() - 1; index++) {
+            if (!Character.isDigit(name.charAt(index))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static byte[] emit(HostNameMappings naming, SourceClass sourceClass, String mappedName) {
@@ -1029,6 +1219,9 @@ public final class HostIndexJarBuilder {
             Path clientJar,
             List<Path> overlays,
             int extraClasses,
+            int mergedMembersAdded,
+            int mergedAccessChanged,
+            int mergeUnresolved,
             int extraSkipped,
             int srgUnresolved,
             boolean overlayOfficial,
@@ -1060,6 +1253,9 @@ public final class HostIndexJarBuilder {
         // 「补进来几个」与「因为已有所以没补几个」是两件事，合成一个数就分不清覆盖是否完整。
         text.append("source.extra.jars=").append(overlays.size()).append('\n');
         text.append("source.extra.classes.added=").append(extraClasses).append('\n');
+        text.append("source.extra.members.added=").append(mergedMembersAdded).append('\n');
+        text.append("source.extra.members.access.changed=").append(mergedAccessChanged).append('\n');
+        text.append("source.extra.members.unresolved=").append(mergeUnresolved).append('\n');
         text.append("source.extra.classes.skipped.duplicate=").append(extraSkipped).append('\n');
         text.append("type.alias.yarn.rows=")
                 .append(yarnAliasRows == 0 ? "none" : Integer.toString(yarnAliasRows))

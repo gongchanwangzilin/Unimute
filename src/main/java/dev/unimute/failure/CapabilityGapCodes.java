@@ -3,6 +3,7 @@ package dev.unimute.failure;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -255,6 +256,24 @@ public final class CapabilityGapCodes {
          * 产出链：{@code convert/NestedModules} → {@code LoaderPipeline#nestedNotes} → {@code HostLauncher#nestedGaps}。
          */
         NESTED_LIBRARY_SKIPPED,
+        /**
+         * 同一个库 id 由两个不同父制品各自内嵌：我们**各自识别出来了**，但运行期隔离不了，
+         * 于是两份都装进运行期并按「未隔离」记账，继续加载。
+         *
+         * <p>归我方债。三条分界，别混：
+         * <ul>
+         *   <li>{@link #NESTED_LIBRARY_SKIPPED} 是「我们主动没装」；这枚是「装了两份、隔离不了」——</li>
+         *   <li>{@code MOD_ID_DUPLICATE} 只在**同一作用域**内成立（两个顶层 / 嵌套×顶层 / 同父内两份），
+         *       跨父同名不归它：嵌套库的 id 作用域是父制品，上游 jarjar/JiJ 本来就按父隔离；</li>
+         *   <li>所以这枚既不是模组冲突，也不是「跳过」，是我们没做到运行期隔离。</li>
+         * </ul>
+         *
+         * <p>一行要能自己站住：{@code nested-library-unisolated id=<id> a=<父A>@<版本A> b=<父B>@<版本B>}。
+         * 默认继续加载并列出每一行，{@code --strict} 下中止。
+         * 实测口径：45 件语料跨父同名库 15 条（{@code mixinextras} 9 个父、{@code fabric-api-base} 4 个父、
+         * {@code fabric-key-binding-api-v1} / {@code fabric-resource-loader-v0} 各 3 个父）。
+         */
+        NESTED_LIBRARY_UNISOLATED,
         /** 事件监听器解析不到：我们认不出该订阅点，事件不会被派发。 */
         EVENT_LISTENER_UNRESOLVED,
         /** 客户端钩子解析不到：渲染/输入钩子没有落点。 */
@@ -276,6 +295,37 @@ public final class CapabilityGapCodes {
         REGISTRY_SLOT_UNSUPPORTED,
         /** 注册调用可识别但参数形态无法映射到 UMIR。 */
         REGISTRY_UNMAPPED,
+        /**
+         * 模组字节里引用了 {@code net/minecraftforge} 包下某个接口，而接口注入表里没有任何原版类被补成实现它。
+         *
+         * <p>归<b>我方债</b>：表是我们铺的，铺不全是我们没做到；模组引用的接口本身是存在的。
+         * 进 gaps 台账与启动摘要「本次加载我们放弃了什么」，判决 PARTIALLY_EFFECTIVE，不进通过率分子。
+         */
+        INTERFACE_INJECTION_REFERENCE_UNREACHED,
+        /**
+         * 表里还声明了「把父类换成 {@code PartEntity}」，但换不动：原版构造器调的是
+         * {@code super(EntityType, Level)}，而 {@code PartEntity} 只有 {@code (T parent)}，
+         * 上游是打补丁改掉了那句调用，我们没有那一手。
+         *
+         * <p>归<b>我方债</b>：字节层面我们做不到，不是模组写错。玩家看到的是：龙部件仍按原版类跑，
+         * 引用 {@code PartEntity} 的代码路径会在链接期炸——所以这一条必须进启动摘要。
+         */
+        INTERFACE_INJECTION_SUPER_UNSUPPORTED,
+        /**
+         * 制品订阅了 {@code CustomizeGuiOverlayEvent} 一族的外观定制事件，而我们按裁定不派发它们。
+         *
+         * <p>归<b>我方债</b>：事件表是我们自己划的，划掉的那几条就是没做到。**注意口径**：
+         * 语料 38 件与 45 件对这三条事件的订阅命中都是 0，所以这条缺口手上没有触发者——
+         * 报表里不许写成「有 N 件受影响」，只能记「码已登记、暂零触发」。
+         */
+        CLIENT_GUI_CUSTOMIZE_UNDISPATCHED,
+        /**
+         * {@code BlockEvent.CropGrowEvent} 的 {@code ALLOW} 结果我们做不到（原版那一处只有 SET/RESULT 语义）。
+         *
+         * <p>归<b>我方债</b>：上游有的能力我们没实现，不是模组写错。玩家看到的是：这条作物生长被允许/拒绝
+         * 的判定没有生效，作物照常生长。
+         */
+        BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED,
         /** 事件 API 可识别但形态无法映射。 */
         EVENT_UNMAPPED,
         /** 客户端 API 可识别但形态无法映射。 */
@@ -333,6 +383,22 @@ public final class CapabilityGapCodes {
          * （例如「索引来自客户端 jar + 库清单，该名字不在覆盖范围内」）。少了这句，这条码与「目标缺失」无法区分。
          */
         MIXIN_TARGET_COVERAGE_UNPROVEN,
+        /**
+         * 名字与描述符都对不上，但**我们的视野不全**——这一条不许判模组有罪。
+         *
+         * <p>与 {@link #MIXIN_TARGET_SIGNATURE_MISMATCH} 是同一个事实的两个版本：那条说「换算完了、宿主里确实只有同名
+         * 不同描述符的方法」（模组缺陷），这条说「我们没看全，所以那个不一致还不成立」。实测形态：iris / oculus 那次
+         * 宿主索引里 {@code net/minecraftforge/**} 0 条、{@code libs=0}，却照样出了 {@code MOD_DEFECT}。
+         */
+        MIXIN_TARGET_SIGNATURE_NOT_PROVEN,
+
+        /**
+         * 成员在继承链上找不到，但**我们的视野不全**：查不到不能当结论。
+         *
+         * <p>与 {@link #MIXIN_TARGET_MEMBER_UNRESOLVED} 的分界就是 coverage：那条要「整条继承链都探过」，
+         * 这条说的是「我们连那条链都没看全」。两者不许共用同一个码，报表按码聚合时分不出「模组写错」与「我们没证」。
+         */
+        MIXIN_TARGET_MEMBER_NOT_PROVEN,
         /**
          * 名字认得出来、类也覆盖到了，但<b>这个拼写属于哪一套命名空间我们认不出</b>。
          *
@@ -425,7 +491,62 @@ public final class CapabilityGapCodes {
          * <p>这是最容易从日志里消失的形态——它不失败、也不成功，只是没有出现。归我方债：源文件在、
          * 我们却什么都没读出来，说明扫描那一段没跑到。产出点：注入汇总。
          */
-        INJECTION_NO_PLAN;
+        INJECTION_NO_PLAN,
+        /**
+         * 能力数据不落盘：任何一次存档重载都会把挂在物品 / 方块实体上的能力清零。
+         *
+         * <p>归<b>我方债</b>：既没有写出点也没有读入点，是我们没实现，模组没做错任何事
+         * （载入已有 Forge 存档同样读不回，这一句要在理由里写出来）。
+         *
+         * <p><b>归属分两级（{@code scope}）</b>，这是本表里第一个不是纯制品级的码：
+         *
+         * <ul>
+         *   <li>{@code scope=artifact}：点得名受影响的是哪几件制品——一个模组一条，模组 id 就是归属；</li>
+         *   <li>{@code scope=host}：点不出（或还点不出）受影响者，记 {@code mod=host}，<b>不动任何制品的判决</b>，
+         *       但启动摘要、{@code unimute-report.json} 与报表里各占一行。</li>
+         * </ul>
+         *
+         * <p>产出点签名是 {@code HostLauncher#capabilityPersistenceGap(Set<String> affectedModIds)}，
+         * 那条语义写死在这里，别让下一个读码表的人以为是零影响：<b>空集合表示「归属暂时算不出来」，
+         * 不是「没有受影响者」</b>——容器真的注入过才会产出，而那时受影响者一定存在，只是我们还没有
+         * 「监听者 → 模组归属」那一手。所以现在调用点传 {@code Set.of()}，产出的是 {@code scope=host} 一条；
+         * 归属接入后只改实参，判据与产出点都不动。
+         *
+         * <p>{@link #SCOPES} 里登记的是<b>默认级</b>（{@link Scope#HOST}）：报表在缺口行没带 {@code scope}
+         * 分量时按它兜底；带了就以那一行为准——一条码可以两种级别都产，级别是行的属性，不是码的。
+         */
+        CAPABILITY_DATA_NOT_PERSISTED,
+        /**
+         * {@code @ModifyArg} / {@code @ModifyArgs} 一类**参数变换**：落点找到了，改写没有。
+         *
+         * <p>归<b>我方债</b>：这是合法的 Mixin 语义，v1 没实现改写器。玩家看到的是：这个参数没被改，
+         * 模组的功能少一截，而日志里原先一行都没有——它曾经只落在注入台账里（{@link LedgerCodes}），
+         * 台账不进缺口桶，于是带 {@code @ModifyArgs} 的制品在报表上**仍被算成 clean 通过**。
+         * 这正是「缺口是债，不是通过」最坏的一种漏法：有证据、有码、却没有一处把它算成债。
+         *
+         * <p>产出点分两段（主导者 2026-12-01 定）：引擎只报台账，{@code Status.LOCATED} + 本码；
+         * 「这算不算债」由装配层判断，L5 的 {@code InjectionWiring.run} 对台账里本码的条目产
+         * {@code HostRunner.Gap}。归属级 {@code scope=artifact}——点得名，是某件制品的某条声明。
+         *
+         * <p>字面量仍定义在 {@link LedgerCodes#ARG_TRANSFORM_UNIMPLEMENTED}（那边引用本枚举，
+         * 不是第二份字面量）：注入台账要按码打印，缺口表要按码统计，同一个码在两处被读，值只在这里定。
+         */
+        ARG_TRANSFORM_UNIMPLEMENTED,
+        /**
+         * 模组标了 {@code @Coerce}（要求注入器把处理器返回值/常量强转成目标类型），但那个宽度要类层级表才判得了，
+         * 而我们没有那张表。
+         *
+         * <p>归<b>我方债</b>（{@code LOADER_DEBT}）：声明是合法的上游语义，判不了是我们没做到。
+         * 产出点两处，都走同一个判据：{@code RedirectTransform.returnShape}（INVOKE 与字段读共用）、
+         * {@code ConstantTransform} 的常量位。
+         *
+         * <p><b>与 {@code REDIRECT_HANDLER_DESCRIPTOR_MISMATCH} 是两件事，不许合成一个</b>：那个是
+         * 「模组没标 {@code @Coerce}，返回类型本来就不该变」（模组缺陷）；这个是「标了、我们判不了」（我方债）。
+         * 合成一个码就等于把我们的债记到模组头上——那是我们最不能犯的那类错。
+         *
+         * <p>归属级 {@code scope=artifact}：点得名，是某件制品的某条声明。
+         */
+        HANDLER_COERCION_UNSUPPORTED;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -440,6 +561,9 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED.code(),
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
             Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
+            // 以下五枚是「同一事实的不同版本/不同侧面」，登记照旧；算不算债由 NOT_A_CAPABILITY_GAP 决定。
+            // 它们曾经只进了枚举与测试清单、没进这张登记表，于是静态初始化在运行时抛 IllegalStateException——
+            // 类初始化失败打中的是**所有消费者**，而闸门与编译都看不见它。
             Code.MIXIN_TARGET_NOT_ACCESSIBLE.code(),
             Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED.code(),
@@ -470,6 +594,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
             Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(),
             Code.NESTED_LIBRARY_SKIPPED.code(),
+            Code.NESTED_LIBRARY_UNISOLATED.code(),
             Code.EVENT_LISTENER_UNRESOLVED.code(),
             Code.CLIENT_HOOK_UNRESOLVED.code(),
             Code.ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED.code(),
@@ -489,6 +614,9 @@ public final class CapabilityGapCodes {
             Code.DEPENDENCY_METADATA_INVALID.code(),
             Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(),
+            // 视野不全时用的两个对方码：它们有产出点（Refusals.capabilityGap 的视野闸），不是只登记不产出。
+            Code.MIXIN_TARGET_SIGNATURE_NOT_PROVEN.code(),
+            Code.MIXIN_TARGET_MEMBER_NOT_PROVEN.code(),
             Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code(),
             Code.LAUNCH_PLUGIN_UNSUPPORTED.code(),
             Code.HOST_INDEX_PROVENANCE_MISMATCH.code(),
@@ -505,7 +633,16 @@ public final class CapabilityGapCodes {
             Code.CLAUSE_REGISTRY_UNAVAILABLE.code(),
             Code.MOD_IDENTITY_UNKNOWN.code(),
             Code.UI_BRAND_TITLE_FAILED.code(),
-            Code.UI_BRAND_TITLE_THREAD_UNPROVEN.code());
+            Code.UI_BRAND_TITLE_THREAD_UNPROVEN.code(),
+            // 2026-12-01 第二批：接口注入引用未覆盖 / 作物生长 ALLOW 不支持。两条都算我方债。
+            Code.INTERFACE_INJECTION_REFERENCE_UNREACHED.code(),
+            Code.INTERFACE_INJECTION_SUPER_UNSUPPORTED.code(),
+            Code.CLIENT_GUI_CUSTOMIZE_UNDISPATCHED.code(),
+            Code.BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED.code(),
+            // 2026-12-01 第三批：宿主级缺口的第一条（scope 见该枚举成员的注释）。
+            Code.CAPABILITY_DATA_NOT_PERSISTED.code(),
+            Code.ARG_TRANSFORM_UNIMPLEMENTED.code(),
+            Code.HANDLER_COERCION_UNSUPPORTED.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。
@@ -552,6 +689,38 @@ public final class CapabilityGapCodes {
                      */
                     Code.DEPENDENCY_METADATA_INVALID.code());
 
+    /**
+     * 缺口归属的两级：这一条债<b>点不点得名</b>。
+     *
+     * <p>为什么不并进 {@link Code}：级别是<b>行的属性</b>，不是码的属性——同一条码在归属数据接上之前
+     * 产 {@code scope=host}，接上之后按模组逐条产 {@code scope=artifact}。写死在码上会让那一天变成改码表。
+     *
+     * <p>两级在报表里的处置不同（主导者 2026-12-01 定）：制品级进该制品的 {@code gaps}、不进通过率分子；
+     * 宿主级单列一栏，<b>不动任何制品的判决</b>，但启动摘要、{@code unimute-report.json}、报表各占一行。
+     */
+    public enum Scope {
+        /** 制品级：点得名受影响的是哪件制品。 */
+        ARTIFACT,
+        /** 宿主级：点不出受影响者，记 {@code mod=host}，不拿某个模组的名字替我们背债。 */
+        HOST
+    }
+
+    /**
+     * 码 → <b>默认</b>归属级。表里没写的码是 {@link Scope#ARTIFACT}——缺口绝大多数长在某个制品上。
+     *
+     * <p>「默认」两个字是实的：缺口行自带 {@code scope=} 分量时以那一行为准（见
+     * {@link Code#CAPABILITY_DATA_NOT_PERSISTED}），这张表只在行里没写时兜底。
+     */
+    private static final Map<String, Scope> SCOPES = Map.of(Code.CAPABILITY_DATA_NOT_PERSISTED.code(), Scope.HOST);
+
+    /**
+     * 该码的默认归属级。未登记的码按 {@link Scope#ARTIFACT} 回答——它只用于兜底打印，
+     * 不承担「这个码存不存在」的判定，那个问题归 {@link #isCapabilityGap(String)}。
+     */
+    static Scope scopeOf(String code) {
+        return SCOPES.getOrDefault(code, Scope.ARTIFACT);
+    }
+
     private static final Set<String> ALL;
 
     static {
@@ -562,7 +731,12 @@ public final class CapabilityGapCodes {
             }
         }
         if (!all.equals(new LinkedHashSet<>(REGISTERED))) {
-            throw new IllegalStateException("能力缺口码登记表与枚举不一致，新增码必须同时登记: " + all);
+            Set<String> missing = new LinkedHashSet<>(all);
+            missing.removeAll(REGISTERED);
+            Set<String> unknown = new LinkedHashSet<>(REGISTERED);
+            unknown.removeAll(all);
+            throw new IllegalStateException("能力缺口码登记表与枚举不一致：枚举有而未登记 " + missing
+                    + "；登记了但枚举里没有 " + unknown);
         }
         Set<String> gaps = new LinkedHashSet<>(all);
         for (String excluded : NOT_A_CAPABILITY_GAP) {
@@ -570,6 +744,18 @@ public final class CapabilityGapCodes {
                 throw new IllegalStateException("排除表里的码不在枚举里，排除它就是空的: " + excluded);
             }
             gaps.remove(excluded);
+        }
+        // 归属级表的两个自检：键必须是真码；宿主级的债按定义是我们的，不许被排除成模组的事。
+        for (String scopeKey : SCOPES.keySet()) {
+            if (!all.contains(scopeKey)) {
+                throw new IllegalStateException("归属级表里的码不在枚举里: " + scopeKey);
+            }
+        }
+        for (String code : all) {
+            if (scopeOf(code) == Scope.HOST && NOT_A_CAPABILITY_GAP.contains(code)) {
+                throw new IllegalStateException(
+                        "宿主级缺口码不许算成模组的事——那是拿模组的名字替我们背债: " + code);
+            }
         }
         ALL = Collections.unmodifiableSet(gaps);
     }

@@ -2,6 +2,7 @@ package dev.unimute.convert.forge;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.convert.BreaksDeclaration;
 import dev.unimute.convert.ConversionCache;
 import dev.unimute.convert.DescriptorVersion;
 import dev.unimute.convert.GapLedger;
@@ -519,7 +520,7 @@ public final class ForgeConverter {
                     minecraftRange(), "forge", loaderVersionEvidence("forge"), MODS_TOML);
             if (verdict instanceof TargetVersion.Mismatch mismatch) {
                 refuseModDefect(
-                        "TARGET_VERSION_MISMATCH",
+                        dev.unimute.failure.Refusals.TARGET_VERSION_MISMATCH,
                         "目标版本闸门拒绝： " + mismatch.detail(),
                         List.of(MODS_TOML + "#loaderVersion"));
             }
@@ -1653,7 +1654,8 @@ public final class ForgeConverter {
                     UmIr.VERSION,
                     SOURCE_LOADER,
                     side,
-                    new UmIr.Artifact(jar.fileName(), jar.sha256(), jar.sizeBytes()),
+                    new UmIr.Artifact(
+                            jar.fileName(), jar.sha256(), jar.sizeBytes(), BreaksDeclaration.irBreaks(sortedDependencies)),
                     identity,
                     entrypoints,
                     List.copyOf(sortedMixins),

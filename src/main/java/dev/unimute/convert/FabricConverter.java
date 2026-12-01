@@ -423,7 +423,7 @@ public final class FabricConverter {
                         Optional.empty(),
                         "目标版本闸门拒绝： " + mismatch.detail(),
                         List.of(MOD_JSON_ENTRY + "#/depends/minecraft"),
-                        "TARGET_VERSION_MISMATCH");
+                        Refusals.TARGET_VERSION_MISMATCH);
             }
             if (verdict instanceof TargetVersion.Unparseable unparseable) {
                 // 声明了但语法坏：这是制品写坏了，不是「我们没实现」。原文必须贴出来。
@@ -1239,6 +1239,15 @@ public final class FabricConverter {
                         dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
                 return;
             }
+            if (methodName.isEmpty()) {
+                // 方法侧是空的：`包.类::` 不是任何合法的方法引用写法，模组确实写坏了。
+                // 这一支不能并进下面的「写法不认识」——那是我方债通道，会把模组的错记成我们的没实现。
+                refuseModDefect(
+                        "入口点 " + reference + " 的「类::方法」引用右边是空的：方法引用必须写成 包.类::静态方法名",
+                        List.of(MOD_JSON_ENTRY + "#" + pointer),
+                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
+                return;
+            }
             if (!isPlainMethodName(methodName)) {
                 // ② 类在、方法那一侧不是我们能解释的写法（::new、带参数表的 ::a(I)V、带空白的怪串）：
                 // 我们没实现这种形态，记我方债、继续，不许记成模组缺陷——那会把我们的没实现算给模组。
@@ -1710,7 +1719,8 @@ public final class FabricConverter {
                     UmIr.VERSION,
                     SOURCE_LOADER,
                     side,
-                    new UmIr.Artifact(jar.fileName(), jar.sha256(), jar.sizeBytes()),
+                    new UmIr.Artifact(
+                            jar.fileName(), jar.sha256(), jar.sizeBytes(), BreaksDeclaration.irBreaks(sortedDependencies)),
                     new UmIr.Identity(
                             textual("id").orElseThrow(),
                             textual("version").orElseThrow(),

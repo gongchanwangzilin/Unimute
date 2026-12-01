@@ -181,7 +181,11 @@ public final class LoaderPipeline {
     }
     private final EntrypointArgumentPreflight entrypointArguments = new EntrypointArgumentPreflight();
     private final EntrypointArgumentProvider entrypointArgumentProvider = NeoForgeEntrypointArguments.declared();
-    private final MixinPreflight preflight = new MixinPreflight();
+    // 预检与注入共用同一个懒加载 SRG 实例：两处各建一份，就会出现「预检说成员在、注入说不在」。
+    private final MixinPreflight preflight = new MixinPreflight(
+            dev.unimute.inject.SrgMemberProjection.ofMemberTables(
+                    ModByteProjection.srgBridge().map(ModByteProjection.SrgBridge::tables)
+                            .orElse(java.util.List.of())));
 
     public sealed interface Verdict {
         /**
@@ -385,32 +389,86 @@ public final class LoaderPipeline {
     }
 
     /**
-     * 跨制品重名：两个制品声明同一个模组 id 时显式拒绝并停止。
+     * 同名判定：按作用域分成「真冲突」与「跨父同名库」两档，判据只有 {@link ModIdScopes} 一份。
      *
-     * <p>这条属于用户写死的冲突类：主流加载器在同一加载器里遇到重名也一样会崩，所以不做
+     * <p>真冲突属于用户写死的冲突类：主流加载器在同一加载器里遇到重名也一样会崩，所以不做
      * 「先到者胜 / 跳过后者 / 记降级台账继续跑」，直接停，并让人从一行里看出是哪个制品和谁撞了。
-     * 判定点只能在这里——只有这一层同时看得到全部制品。
+     *
+     * <p>跨父同名库**不是冲突**：两个父制品各自把同一个库打进来是生态常态（实测 45 件批里 15 个 id）。
+     * 它们走「隔离缺口」这一档——默认继续加载，但必须把两份来源与版本显式打出来。
+     * 判定点只能在这里：只有这一层同时看得到全部制品。
      */
     private Optional<Stage> duplicateModId(List<UmIr.Mod> mods) {
-        Map<String, List<UmIr.Mod>> byId = mods.stream()
-                .collect(java.util.stream.Collectors.groupingBy(
-                        mod -> mod.mod().id(), java.util.LinkedHashMap::new, java.util.stream.Collectors.toList()));
-        for (Map.Entry<String, List<UmIr.Mod>> sharing : byId.entrySet()) {
-            List<UmIr.Mod> claimants = sharing.getValue();
-            if (claimants.size() > 1) {
-                UmIr.Mod earlier = claimants.get(0);
-                UmIr.Mod later = claimants.get(1);
-                return Optional.of(new Stage.Refused(List.of(HostFailure.refuseConflict(
-                        Refusals.MOD_ID_DUPLICATE,
-                        "CLS-022",
-                        "模组 id " + sharing.getKey() + " 被 " + claimants.size() + " 个制品同时声明："
-                                + earlier.artifact().fileName() + " 与 " + later.artifact().fileName()
-                                + "；同场加载无法决定谁生效，按冲突类停止加载（不做先到者胜）",
-                        List.of(earlier.artifact().fileName(), later.artifact().fileName()))
-                        .asRefusal())));
+        List<ModIdScopes.Collision> collisions = ModIdScopes.classify(ModIdScopes.claimsOf(mods));
+        List<ModIdScopes.Collision.Duplicate> duplicates = new ArrayList<>();
+        for (ModIdScopes.Collision collision : collisions) {
+            if (collision instanceof ModIdScopes.Collision.Duplicate duplicate) {
+                duplicates.add(duplicate);
+            } else if (collision instanceof ModIdScopes.Collision.Isolateless isolateless) {
+                reportIsolateless(isolateless);
+            } else {
+                throw new IllegalStateException("未登记的作用域碰撞结论 " + collision.getClass().getName()
+                        + "（id=" + collision.modId() + "）：判据加了分支却没有结算点");
             }
         }
-        return Optional.empty();
+        if (duplicates.isEmpty()) {
+            return Optional.empty();
+        }
+        ModIdScopes.Collision.Duplicate first = duplicates.get(0);
+        List<String> sources = new ArrayList<>();
+        for (ModIdScopes.Claim claim : first.claims()) {
+            sources.add(claim.describe());
+        }
+        // 每一个都打一行：只报第一条会让「本批撞了几个」变成一句话里的数字，查不出其余是哪些 id。
+        for (ModIdScopes.Collision.Duplicate duplicate : duplicates) {
+            List<String> each = new ArrayList<>();
+            for (ModIdScopes.Claim claim : duplicate.claims()) {
+                each.add(claim.describe());
+            }
+            System.out.println("mod-id-scope-duplicate id=" + duplicate.modId()
+                    + " sources=" + String.join(",", each));
+        }
+        return Optional.of(new Stage.Refused(List.of(HostFailure.refuseConflict(
+                Refusals.MOD_ID_DUPLICATE,
+                "CLS-022",
+                "模组 id " + first.modId() + " 被 " + first.claims().size() + " 个来源同时声明："
+                        + String.join("、", sources)
+                        + "；同场加载无法决定谁生效，按冲突类停止加载（不做先到者胜）"
+                        + (duplicates.size() > 1 ? "；本批共有 " + duplicates.size() + " 个 id 这样撞了" : ""),
+                first.claims().stream().map(ModIdScopes.Claim::artifact).toList())
+                .asRefusal())));
+    }
+
+    /**
+     * 跨父同名库：显式写出隔离缺口与两份来源，然后继续加载。
+     *
+     * <p>这条不是拒绝：制品没有做错什么，缺的是我们「同一 id 两份实现运行期隔离」的能力。
+     * 但静默并进同一个类空间会让模组按另一份实现的版本走分支，而症状会在别人的代码里出现，
+     * 所以两个父制品与各自版本必须在这一行里点出来。
+     *
+     * <p>缺口码 {@link dev.unimute.failure.CapabilityGapCodes.Code#NESTED_LIBRARY_UNISOLATED}：
+     * 跨父内嵌同名库、各自识别得出但运行期隔离不了，归我方债——默认继续加载，{@code --strict} 中止。
+     * 与 {@code NESTED_LIBRARY_SKIPPED}（我们主动没装）、{@code MOD_ID_DUPLICATE}（同一作用域内碰撞）
+     * 是三种不同的结局，不许并成一个码。
+     */
+    private static void reportIsolateless(ModIdScopes.Collision.Isolateless isolateless) {
+        List<String> sources = new ArrayList<>();
+        for (ModIdScopes.Claim claim : isolateless.claims()) {
+            sources.add(claim.describe());
+        }
+        // 行格式与主导者对齐：id 供报表聚合，a=/b= 是两份来源（各自 @版本）；
+        // 超过两份时多出来的放进 extra=，不并进 a/b——否则「哪两份」这件事就没法从行里读回来。
+        List<String> parents = isolateless.parents();
+        String extra = parents.size() > 2
+                ? " extra=" + (parents.size() - 2) + " " + String.join(",", sources.subList(2, sources.size()))
+                : "";
+        System.out.println(dev.unimute.failure.CapabilityGapCodes.Code.NESTED_LIBRARY_UNISOLATED.code()
+                + " id=" + isolateless.modId()
+                + " a=" + (sources.isEmpty() ? "-" : sources.get(0))
+                + " b=" + (sources.size() < 2 ? "-" : sources.get(1))
+                + extra
+                + " —— 两个父制品各带一份同名库，运行期未隔离（同一 id 的两份实现会并进同一个类空间）；"
+                + "不是制品的问题，是我们缺隔离能力，按缺口继续加载");
     }
 
     /**
@@ -562,6 +620,18 @@ public final class LoaderPipeline {
                         + " format=" + answered.get().label() + "（前两级判不出来，由用户选定）");
                 return withNestedModules(path, convertAs(jar, answered.get()));
             }
+            case LoaderClaims.NotAMod notAMod -> {
+                // 有正面证据说它不是模组（MANIFEST 声明为库 / 外层无描述符但装着内嵌 jar）：跳过。
+                // 不是拒绝、不进缺口台账——把它记成 MOD_METADATA_MISSING 是给玩家造一个不存在的错。
+                // 它的类仍进类集合：随包库的类可能被别的模组引用，丢掉就是又一例「我们视野里不存在」。
+                String line = dev.unimute.failure.EventCodes.LIBRARY_ARTIFACT_SKIPPED
+                        + " artifact=" + jar.fileName()
+                        + " basis=" + notAMod.basis()
+                        + " reason=" + notAMod.basisText();
+                System.out.println(line);
+                formatNotes.add(line);
+                return new Stage.Converted(List.of(), Map.of(), LoadClassSet.ofJar(path));
+            }
             case LoaderClaims.Unsubstantiated unsubstantiated -> {
                 return new Stage.Refused(List.of(refuseMissingMetadata(jar, unsubstantiated.detail())));
             }
@@ -654,7 +724,7 @@ public final class LoaderPipeline {
             case NEOFORGE -> {
                 for (NeoForgeConverter.Outcome outcome : neoForgeConverter.convertAll(jar)) {
                     if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
-                        collector.converted(converted.ir(), converted.reconciliation());
+                        collector.converted(converted.ir(), converted.reconciliation(), converted.gaps());
                     } else if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
                         collector.refused(refused.refusal());
                     } else {
@@ -665,7 +735,7 @@ public final class LoaderPipeline {
             case FABRIC -> {
                 for (FabricConverter.Outcome outcome : fabricConverter.convertAll(jar)) {
                     if (outcome instanceof FabricConverter.Outcome.Converted converted) {
-                        collector.converted(converted.ir(), converted.reconciliation());
+                        collector.converted(converted.ir(), converted.reconciliation(), converted.gaps());
                     } else if (outcome instanceof FabricConverter.Outcome.Refused refused) {
                         collector.refused(refused.refusal());
                     } else {
@@ -722,22 +792,18 @@ public final class LoaderPipeline {
             readers.put(container.fileName(), container::requireEntry);
         }
 
-        void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation) {
-        converted(ir, reconciliation, List.of());
-    }
-
-    /**
-     * 转换期的能力缺口逐条进「本次放弃了什么」。
-     *
-     * <p>只把 {@code reconciliation} 的**条数**传下去是不够的：条数只说明「欠了几条」，说不出欠的是哪一条，
-     * 而玩家与模组作者要的是「哪个声明没承载、为什么」。这里把缺口本体一起收下，逐条落成一行。
-     */
-    void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation,
-            List<dev.unimute.failure.CapabilityGap> gaps) {
-        for (dev.unimute.failure.CapabilityGap gap : gaps) {
-            unmappedDebts.add("放弃：" + gap.code() + " 模组=" + ir.mod().id()
-                    + " 声明=" + gap.declaration() + " 位置=" + gap.location() + " 原因=" + gap.reason());
-        }
+        /**
+         * 转换期的能力缺口逐条进「本次放弃了什么」。
+         *
+         * <p>只把 {@code reconciliation} 的**条数**传下去是不够的：条数只说明「欠了几条」，说不出欠的是哪一条，
+         * 而玩家与模组作者要的是「哪个声明没承载、为什么」。这里把缺口本体一起收下，逐条落成一行。
+         */
+        void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation,
+                List<dev.unimute.failure.CapabilityGap> gaps) {
+            for (dev.unimute.failure.CapabilityGap gap : gaps) {
+                unmappedDebts.add("放弃：" + gap.code() + " 模组=" + ir.mod().id()
+                        + " 声明=" + gap.declaration() + " 位置=" + gap.location() + " 原因=" + gap.reason());
+            }
             mods.add(ir);
             reconciliations.putAll(reconciliationOf(ir, reconciliation));
         }
@@ -833,15 +899,15 @@ public final class LoaderPipeline {
             java.util.Set<String> blamed = new java.util.TreeSet<>();
             for (LoadRefusal gap : gaps) {
                 blamedModOf(gap).ifPresent(blamed::add);
-                unmappedDebts.add("放弃：" + gap.code() + " clause=" + gap.clause()
-                        + " subject=" + gap.subject() + " detail=" + gap.detail());
+                unmappedDebts.add("放弃：" + gap.code() + " " + dev.unimute.failure.RefusalLine.fields()
+                        .clause(gap.clause()).subject(gap.subject()).detail(gap.detail()).render());
             }
             if (blamed.isEmpty()) {
                 // 归不到具体模组：说明拒绝来自注入面之外（或我们算不出归属）。最后一招是把所有模组的
                 // 注入声明一起摘掉再判一次——游戏能起来、缺口逐条在账上，比整组拒绝强。
                 for (LoadRefusal gap : gaps) {
-                    unmappedDebts.add("放弃：" + gap.code() + " clause=" + gap.clause()
-                            + " subject=" + gap.subject() + " detail=" + gap.detail());
+                    unmappedDebts.add("放弃：" + gap.code() + " " + dev.unimute.failure.RefusalLine.fields()
+                            .clause(gap.clause()).subject(gap.subject()).detail(gap.detail()).render());
                 }
                 survivors.replaceAll(LoaderPipeline::withoutMixins);
                 planned = preflight(survivors, host);

@@ -72,8 +72,22 @@ public final class LedgerCodes {
     /** 声明的匹配数要求（{@code require}）没达到：实际命中数少于要求。 */
     public static final String INJECTION_REQUIRE_COUNT_UNMET = "INJECTION_REQUIRE_COUNT_UNMET";
 
-    /** {@code @ModifyArg} 一类参数变换在 v1 没实现：落点找到了，改写没有。 */
-    public static final String ARG_TRANSFORM_UNIMPLEMENTED = "ARG_TRANSFORM_UNIMPLEMENTED";
+    /**
+     * 注入点一处都没匹配，而模组没有声明 {@code require}（上游缺省 0 = 宽容放行）。
+     *
+     * <p>按上游语义这是**合法结局**，不是失败：它照样要进台账并与「匹配上了」分开计数——否则一处注入
+     * 静默没落地，报表里既不在「生效」也不在「拒绝」，只在「其它」。
+     */
+    public static final String INJECTION_ZERO_MATCH_TOLERATED = "INJECTION_ZERO_MATCH_TOLERATED";
+
+    /**
+     * {@code @ModifyArg} 一类参数变换在 v1 没实现：落点找到了，改写没有。
+     *
+     * <p>值从 {@link CapabilityGapCodes} 取，不在这里再写一份字面量：同一个码既要按台账打印、
+     * 又要按缺口统计，两处各持一份字符串迟早分成两个值，那时报表会把它算成「未登记码」。
+     */
+    public static final String ARG_TRANSFORM_UNIMPLEMENTED =
+            CapabilityGapCodes.Code.ARG_TRANSFORM_UNIMPLEMENTED.code();
 
     /** {@code @Shadow} 声明的成员在宿主里不存在。 */
     public static final String SHADOW_MEMBER_ABSENT = "SHADOW_MEMBER_ABSENT";
@@ -122,6 +136,8 @@ public final class LedgerCodes {
         map.put(HANDLER_OWNER_UNAVAILABLE, "处理器 owner 类拿不到");
         map.put(OVERWRITE_TARGET_ALREADY_REPLACED, "同一落点已被另一条计划写过");
         map.put(INJECTION_REQUIRE_COUNT_UNMET, "匹配数没达到 require");
+        map.put(INJECTION_ZERO_MATCH_TOLERATED, "注入点一处都没匹配，而模组没有声明 require（上游缺省 0）：按上游语义放行，"
+                + "但这个注入点确实没有生效");
         map.put(ARG_TRANSFORM_UNIMPLEMENTED, "参数变换在 v1 未实现");
         map.put(SHADOW_MEMBER_ABSENT, "@Shadow 声明的成员不存在");
         map.put(INJECT_LANDING_CONFLICT, "两条 {@code @Redirect} 落在**同一个落点**上（身份键全同）");

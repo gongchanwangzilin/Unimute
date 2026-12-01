@@ -6,6 +6,7 @@ import dev.unimute.adapt.client.ClientRule;
 import dev.unimute.adapt.client.UnmappedClientDeclaration;
 import dev.unimute.adapt.client.ClientRegistration;
 import dev.unimute.adapt.client.ClientScanResult;
+import dev.unimute.adapt.client.ModelDeclaration;
 import dev.unimute.adapt.event.EventBinder;
 import dev.unimute.adapt.event.EventKind;
 import dev.unimute.adapt.event.EventRule;
@@ -96,6 +97,7 @@ public final class HostRunner implements AutoCloseable {
             List<RegistryScanResult> registry,
             List<EventScanResult> events,
             List<ClientScanResult<ClientRegistration>> client,
+            List<ModelDeclaration> models,
             RegistrySiteScanner.Scan sites,
             Source source) {
 
@@ -120,8 +122,19 @@ public final class HostRunner implements AutoCloseable {
             registry = List.copyOf(Objects.requireNonNull(registry, "registry"));
             events = List.copyOf(Objects.requireNonNull(events, "events"));
             client = List.copyOf(Objects.requireNonNull(client, "client"));
+            models = List.copyOf(Objects.requireNonNull(models, "models"));
             Objects.requireNonNull(sites, "sites");
             Objects.requireNonNull(source, "source");
+        }
+
+        /** 没有资源级模型扫描面的声明（源码级声明、或用不到模型的那几条路径）。 */
+        public ModDeclarations(
+                List<RegistryScanResult> registry,
+                List<EventScanResult> events,
+                List<ClientScanResult<ClientRegistration>> client,
+                RegistrySiteScanner.Scan sites,
+                Source source) {
+            this(registry, events, client, List.of(), sites, source);
         }
 
         /** 只有源码级声明、没有制品字节可扫时的声明：扫描面是空表，不假装扫过。 */
@@ -129,7 +142,7 @@ public final class HostRunner implements AutoCloseable {
                 List<RegistryScanResult> registry,
                 List<EventScanResult> events,
                 List<ClientScanResult<ClientRegistration>> client) {
-            this(registry, events, client, RegistrySiteScanner.Scan.notScanned(), Source.MOD_DECLARED);
+            this(registry, events, client, List.of(), RegistrySiteScanner.Scan.notScanned(), Source.MOD_DECLARED);
         }
 
         /** 真实声明带扫描面：来处是 {@link Source#MOD_DECLARED}。 */
@@ -138,7 +151,7 @@ public final class HostRunner implements AutoCloseable {
                 List<EventScanResult> events,
                 List<ClientScanResult<ClientRegistration>> client,
                 RegistrySiteScanner.Scan sites) {
-            this(registry, events, client, sites, Source.MOD_DECLARED);
+            this(registry, events, client, List.of(), sites, Source.MOD_DECLARED);
         }
 
         /** 三个列表真的量过没有。 */
@@ -808,16 +821,42 @@ public final class HostRunner implements AutoCloseable {
             return List.of();
         }
         List<UnmappedEventSubscription> unmapped = new ArrayList<>();
+        // 方法级优先：认出了 @SubscribeEvent 就点名到方法（CALLBACK_METHOD）；
+        // 只认出类级注解时退回类级（EVENT_TYPE）——同一件事只报一次，两条不叠加。
+        List<String> coveredClasses = new ArrayList<>();
+        for (EventSubscriberScanner.Callback callback : subscribers.callbacks()) {
+            coveredClasses.add(callback.className());
+            // 回调的第一个形参就是订阅的事件类型。这三条客户端外观定制事件我们按裁定永不派发，
+            // 与「派发路径还没接上」不是一件事（一个是我们选择不做，一个是我们漏了），所以带自己的码。
+            String eventType = UndispatchedClientEvents.firstObjectParam(callback.descriptor());
+            Optional<String> undispatched = UndispatchedClientEvents.reason(eventType);
+            unmapped.add(new UnmappedEventSubscription(
+                    EventRule.CALLBACK_METHOD,
+                    EventRule.CALLBACK_METHOD.field(),
+                    callback.method() + callback.descriptor(),
+                    undispatched
+                            .map(reason -> SUBSCRIBER_REASON + "（回调目标是" + reason
+                                    + " " + eventType + "，我们按裁定不接管原版渲染，永不派发）")
+                            .orElse(SUBSCRIBER_REASON + "（回调已点名到方法，但派发路径没接上）"),
+                    callback.className(),
+                    undispatched.isPresent()
+                            ? UndispatchedClientEvents.CODE
+                            : UnmappedEventSubscription.DEFAULT_CODE));
+        }
         for (String className : subscribers.subscriberClasses()) {
+            if (coveredClasses.contains(className)) {
+                continue;
+            }
             unmapped.add(new UnmappedEventSubscription(
                     EventRule.EVENT_TYPE,
                     EventRule.EVENT_TYPE.field(),
                     "@Mod.EventBusSubscriber",
-                    SUBSCRIBER_REASON,
+                    SUBSCRIBER_REASON + "（类级证据：这个类里没有认出来的 @SubscribeEvent 方法）",
                     className));
         }
         System.out.println("event declarations mod=" + modId + " scanned=" + subscribers.scannedClasses()
-                + " subscribers=" + subscribers.subscriberClasses().size());
+                + " subscribers=" + subscribers.subscriberClasses().size()
+                + " callbacks=" + subscribers.callbacks().size());
         return List.of(new EventScanResult(List.of(), unmapped, true));
     }
 
@@ -827,11 +866,17 @@ public final class HostRunner implements AutoCloseable {
      * <p>与 {@link #eventScansOf} 共用一份扫描结果：两栏各扫一遍就是两份判据，将来必然对不上。
      */
     private static List<ClientScanResult<ClientRegistration>> clientScansOf(
-            String modId, EventSubscriberScanner.Scan subscribers) {
-        if (!subscribers.scanned()) {
+            String modId,
+            EventSubscriberScanner.Scan subscribers,
+            ClientHookScanner.Scan hooks,
+            ClientModelScanner.Scan models) {
+        if (!subscribers.scanned() && !hooks.scanned() && !models.scanned() && models.unmapped().isEmpty()) {
             return List.of();
         }
         List<UnmappedClientDeclaration> unmapped = new ArrayList<>();
+        List<ClientRegistration> registrations = new ArrayList<>(hooks.mapped());
+        unmapped.addAll(hooks.unmapped());
+        unmapped.addAll(models.unmapped());
         for (String className : subscribers.subscriberClasses()) {
             unmapped.add(new UnmappedClientDeclaration(
                     ClientRule.HOOK,
@@ -841,8 +886,11 @@ public final class HostRunner implements AutoCloseable {
                     className));
         }
         System.out.println("client declarations mod=" + modId + " scanned=" + subscribers.scannedClasses()
-                + " subscriber-classes=" + subscribers.subscriberClasses().size());
-        return List.of(new ClientScanResult<ClientRegistration>(List.of(), unmapped, true));
+                + " subscriber-classes=" + subscribers.subscriberClasses().size()
+                + " hook-classes=" + hooks.scannedClasses() + " registrations=" + registrations.size()
+                + " model-files=" + models.scannedFiles() + " simple-models=" + models.mapped().size()
+                + " unmapped=" + unmapped.size());
+        return List.of(new ClientScanResult<ClientRegistration>(registrations, unmapped, true));
     }
 
     /**
@@ -903,23 +951,82 @@ public final class HostRunner implements AutoCloseable {
         for (UmIr.Mod mod : mods) {
             // 一件制品可能是嵌套的（{@code 外层.jar!/内层.jar}）：用同一个解析器读它里的类，
             // 不按文件名直接 get——那样每一种合法的 JiJ 制品都查不到。
-            Map<String, byte[]> classBytes = ArtifactSources.resolve(jarsByFileName, mod.artifact().fileName())
-                    .map(ArtifactSources.Source::classes)
-                    .orElseGet(() -> {
-                        System.out.println(InjectionWiring.ARTIFACT_UNRESOLVED + " mod=" + mod.mod().id()
-                                + " artifact=" + mod.artifact().fileName() + "：扫不到声明面，这件的注册/事件计数记未量");
-                        return Map.of();
-                    });
+            java.util.Optional<Map<String, byte[]>> resolved = ArtifactSources
+                    .resolve(jarsByFileName, mod.artifact().fileName())
+                    .map(ArtifactSources.Source::classes);
+            if (resolved.isEmpty()) {
+                // 读不到制品是「我们的视野没到」，不是「模组没声明」：三个面各落一条 SOURCE_UNPARSABLE，
+                // 让报表能把这两件事分开数（此前这里返回空表，等于把「没看见」印成「没有」）。
+                System.out.println(InjectionWiring.ARTIFACT_UNRESOLVED + " mod=" + mod.mod().id()
+                        + " artifact=" + mod.artifact().fileName() + "：读不到制品，三个声明面各记一条 SOURCE_UNPARSABLE");
+                declarations.put(mod.mod().id(), unreadableDeclarations(mod.mod().id(), mod.artifact().fileName()));
+                continue;
+            }
+            Map<String, byte[]> classBytes = resolved.get();
             RegistrySiteScanner.Scan sites = RegistrySiteScanner.scan(classBytes);
             EventSubscriberScanner.Scan subscribers = EventSubscriberScanner.scan(classBytes);
+            ClientHookScanner.Scan hooks = ClientHookScanner.scan(classBytes);
+            ClientModelScanner.Scan models =
+                    ClientModelScanner.scan(jarsByFileName.get(mod.artifact().fileName()));
             declarations.put(mod.mod().id(), new ModDeclarations(
                     registryScansOf(mod.mod().id(), sites),
                     eventScansOf(mod.mod().id(), subscribers),
-                    clientScansOf(mod.mod().id(), subscribers),
+                    clientScansOf(mod.mod().id(), subscribers, hooks, models),
+                    models.mapped(),
                     sites,
                     ModDeclarations.Source.SCANNED_PARTIAL));
         }
         return declarations;
+    }
+
+    /**
+     * 制品读不出来时的三个声明面：每个面各一条 {@code SOURCE_UNPARSABLE}。
+     *
+     * <p>为什么不是「空表」：空表与「扫过、里面没有声明」在数据上完全一样，而这两件事的归因正好相反——
+     * 前者是我们的视野没到（我方债），后者是模组确实没声明（正常）。三族的 {@code SOURCE_UNPARSABLE}
+     * 规则码此前在产品里没有任何产出点，这条路径就是它们的真实产出点：制品读不出来时逐族落一条。
+     *
+     * @param modId    模组标识（进报表的 subject）
+     * @param artifact 制品文件名（进声明原文，便于复核是哪一个 jar）
+     */
+    private static ModDeclarations unreadableDeclarations(String modId, String artifact) {
+        String reason = "制品 " + artifact + " 读不出来（没有可解析的类字节），这个面我们看不见——"
+                + "是我们的视野限制，不是模组没声明";
+        RegistryScanResult registry = new RegistryScanResult(
+                List.of(),
+                List.of(new UnmappedRegistryCall(
+                        RegistryRule.SOURCE_UNPARSABLE,
+                        RegistryRule.SOURCE_UNPARSABLE.field(),
+                        artifact,
+                        reason,
+                        artifact)),
+                true);
+        EventScanResult events = new EventScanResult(
+                List.of(),
+                List.of(new UnmappedEventSubscription(
+                        EventRule.SOURCE_UNPARSABLE,
+                        EventRule.SOURCE_UNPARSABLE.field(),
+                        artifact,
+                        reason,
+                        artifact)),
+                true);
+        ClientScanResult<ClientRegistration> client = new ClientScanResult<>(
+                List.of(),
+                List.of(new UnmappedClientDeclaration(
+                        ClientRule.SOURCE_UNPARSABLE,
+                        ClientRule.SOURCE_UNPARSABLE.field(),
+                        artifact,
+                        reason,
+                        artifact)),
+                true);
+        System.out.println("declarations unreadable mod=" + modId + " artifact=" + artifact
+                + " registry=1 events=1 client=1 source=SOURCE_UNPARSABLE");
+        return new ModDeclarations(
+                List.of(registry),
+                List.of(events),
+                List.of(client),
+                RegistrySiteScanner.Scan.notScanned(),
+                ModDeclarations.Source.SCANNED_PARTIAL);
     }
 
     /**

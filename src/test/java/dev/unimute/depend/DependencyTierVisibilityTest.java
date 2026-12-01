@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.Refusals;
 import dev.unimute.ir.UmIr;
 import java.util.List;
 import java.util.Map;
@@ -31,7 +32,7 @@ class DependencyTierVisibilityTest {
         LoadRefusal refusal = singleRefusal(DependencyGraph.evaluate(List.of(mod)));
 
         assertEquals(
-                DependencyGraph.CODE_DEPENDENCY_UNRESOLVABLE,
+                Refusals.DEPENDENCY_UNRESOLVABLE,
                 refusal.code(),
                 "素材里没有夹带与垫片两档时，「找不到」不能判成制品缺依赖");
         assertEquals(FailureKind.LOADER_DEFECT, refusal.kind(), "没看全是我们的事，不是模组的");

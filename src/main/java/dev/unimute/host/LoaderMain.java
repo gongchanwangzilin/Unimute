@@ -90,9 +90,30 @@ public final class LoaderMain {
 
     private LoaderMain() {}
 
-    /** 进程入口：判决交给 {@link #execute}，只负责把返回值交给 {@link System#exit(int)}。 */
+    /**
+     * 进程入口：判决交给 {@link #execute}，只负责把返回值交给 {@link System#exit(int)}。
+     *
+     * <p><b>出口必须写死在这里，而且不许被异常绕过</b>：真实事故是一次 `-Xmx800m` 的
+     * {@code OutOfMemoryError} 打出 {@code Exception in thread "main"} 之后，进程又挂了近 15 分钟——
+     * 因为异常越过 {@code main} 之后没有任何一处调 {@link System#exit}，而进程里只要有**一个非守护线程**
+     * 活着，JVM 就不会退出。那一次把机器页面文件吃到边缘，间接让三条线程的编译一起 OOM。
+     *
+     * <p>所以这里用 {@code finally}：正常判决、带码拒绝、抛到 {@code main} 之外，三条路都落到同一个出口，
+     * 退出码只在能算出来的时候改（算不出来就是 {@code EXIT_ERROR}）。这不是「兜住异常」——异常照旧打印、
+     * 退出码照旧是 3，只是不再让进程挂在原地。
+     */
     public static void main(String[] args) {
-        System.exit(execute(args, System.out, System.err));
+        int code = EXIT_ERROR;
+        try {
+            code = execute(args, System.out, System.err);
+        } catch (RuntimeException | Error crash) {
+            // 走到这里说明连 execute 的折算都没接住（OOM 时常见）：原文照打，退出码保持 EXIT_ERROR。
+            crash.printStackTrace();
+        } finally {
+            System.out.flush();
+            System.err.flush();
+            System.exit(code);
+        }
     }
 
     /**

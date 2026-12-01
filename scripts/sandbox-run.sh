@@ -395,7 +395,12 @@ echo "tick lines:   $tick_lines   first=${tick_first:-none} last=${tick_last:-no
 echo "main loop:    $lag_lines line(s) matching \"Can't keep up | 后运行了\"（主循环判据）"
 echo "brand leaks:  $brand / surface=$brand_surface   (品牌面里的 Forge/FML/earlydisplay/KnotClient，必须为 0)$brand_note"
 echo 'main exceptions: '"$crashes"
-echo "SANDBOX_VERDICT verdict=$VERDICT crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand brand_surface=${brand_surface:-0}"
+VERDICT_LINE="SANDBOX_VERDICT verdict=$VERDICT crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand brand_surface=${brand_surface:-0}"
+echo "$VERDICT_LINE"
+# 判决行**同时写进日志本身**：日志是会被单独拿走判读的东西（CI artifact 就只上传它），
+# 而这一行刚才只在终端上。判据脚本读日志时找不到它，就会报「判决行缺失」——
+# 而那时的实际形态是「跑完了、判决就在终端里」。实测踩过一次（run 46714382640）。
+echo "$VERDICT_LINE" >> "$LOG"
 
 # `last-success.sh` 这个名字只配给 RAN：退出码 0/4 但一条进度行都没有的启动不是成功，照着它复现只会复现一次没跑起来。
 if [ "$VERDICT" = "RAN" ]; then

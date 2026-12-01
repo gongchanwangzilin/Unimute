@@ -9,6 +9,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import dev.unimute.failure.HostCodes;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -52,14 +53,8 @@ import org.objectweb.asm.Opcodes;
  */
 final class InterfaceInjection {
 
-    /** 表里声明了某个类要补接口、而字节最终没变：表与字节对不上，按加载器缺陷响亮失败。 */
-    static final String INTERFACE_INJECTION_ABSENT = "INTERFACE_INJECTION_ABSENT";
-
-    /** 表的产物指纹与 properties 记的不一致：这份数据不是我们发布的那一份。 */
-    static final String INTERFACE_INJECTION_PROVENANCE_MISMATCH = "INTERFACE_INJECTION_PROVENANCE_MISMATCH";
-
-    /** 表装了、类也定义了，但自证（反射看接口）没看到那个接口：注入没生效。 */
-    static final String INTERFACE_INJECTION_SELF_PROOF_FAILED = "INTERFACE_INJECTION_SELF_PROOF_FAILED";
+    // 本族诊断码一律引用 failure/HostCodes 里的常量（码的字符串只在那里定义一次）。
+    // 曾经在这里各持一份同名常量，两份定义迟早分出两个字面值。
 
     private static final String TABLE_RESOURCE = "dev/unimute/host/forge-interface-injection.tsv";
     private static final String PROVENANCE_RESOURCE = "dev/unimute/host/forge-interface-injection.properties";
@@ -82,7 +77,7 @@ final class InterfaceInjection {
         byte[] tsv;
         try (InputStream stream = own.getResourceAsStream(TABLE_RESOURCE)) {
             if (stream == null) {
-                throw new IOException(INTERFACE_INJECTION_ABSENT + ": classpath 上找不到 " + TABLE_RESOURCE
+                throw new IOException(HostCodes.INTERFACE_INJECTION_ABSENT + ": classpath 上找不到 " + TABLE_RESOURCE
                         + "——表没随加载器发出去；「表不在」与「表是空的」是两件事，前者必须响亮");
             }
             tsv = stream.readAllBytes();
@@ -90,7 +85,7 @@ final class InterfaceInjection {
         Properties declared = new Properties();
         try (InputStream stream = own.getResourceAsStream(PROVENANCE_RESOURCE)) {
             if (stream == null) {
-                throw new IOException(INTERFACE_INJECTION_ABSENT + ": classpath 上找不到 " + PROVENANCE_RESOURCE
+                throw new IOException(HostCodes.INTERFACE_INJECTION_ABSENT + ": classpath 上找不到 " + PROVENANCE_RESOURCE
                         + "——没有指纹就无法判断这份表是不是我们发布的");
             }
             declared.load(stream);
@@ -98,7 +93,7 @@ final class InterfaceInjection {
         String expected = declared.getProperty("product.sha256", "");
         String actual = sha256(tsv);
         if (expected.isEmpty() || !expected.equalsIgnoreCase(actual)) {
-            throw new IllegalStateException(INTERFACE_INJECTION_PROVENANCE_MISMATCH
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_PROVENANCE_MISMATCH
                     + ": 表 sha256=" + actual + "，properties 记的是 " + (expected.isEmpty() ? "(空)" : expected)
                     + "——拿着来历不明的表去补接口，错会落在模组头上");
         }
@@ -114,14 +109,14 @@ final class InterfaceInjection {
 
     private static synchronized void install(Map<String, List<String>> source, String origin) {
         if (table != null) {
-            throw new IllegalStateException("INTERFACE_INJECTION_TABLE_TWICE: 本次启动已经装过接口注入表，"
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_TABLE_TWICE + ": 本次启动已经装过接口注入表，"
                     + "第二次安装会让「命中了几条」分不清是谁的账");
         }
         Map<String, List<String>> copy = new LinkedHashMap<>();
         for (Map.Entry<String, List<String>> entry : source.entrySet()) {
             List<String> interfaces = new ArrayList<>(new LinkedHashSet<>(entry.getValue()));
             if (interfaces.isEmpty()) {
-                throw new IllegalArgumentException("INTERFACE_INJECTION_TABLE_EMPTY_ROW: " + entry.getKey()
+                throw new IllegalArgumentException(HostCodes.INTERFACE_INJECTION_TABLE_EMPTY_ROW + ": " + entry.getKey()
                         + " 这一行没有接口名——空行会把「声明了要补」变成「补了个寂寞」，必须在读表时就拒");
             }
             copy.put(entry.getKey(), List.copyOf(interfaces));
@@ -140,7 +135,7 @@ final class InterfaceInjection {
             }
             String[] cells = line.split("\t", -1);
             if (cells.length < 3) {
-                throw new IllegalArgumentException("INTERFACE_INJECTION_TABLE_MALFORMED: 行不足三列: " + line);
+                throw new IllegalArgumentException(HostCodes.INTERFACE_INJECTION_TABLE_MALFORMED + ": 行不足三列: " + line);
             }
             if (!cells[2].isBlank()) {
                 List<String> interfaces = new ArrayList<>();
@@ -187,7 +182,7 @@ final class InterfaceInjection {
             return original;
         }
         if (!APPLIED.add(internalName)) {
-            throw new IllegalStateException("INTERFACE_INJECTION_APPLIED_TWICE: " + internalName
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_APPLIED_TWICE + ": " + internalName
                     + " 被补了两次接口——同一个类只能有一次，否则 JVM 报 ClassFormatError 而栈指向别处");
         }
         ClassWriter writer = new ClassWriter(reader, 0);
@@ -240,7 +235,7 @@ final class InterfaceInjection {
         try {
             type = Class.forName("net.minecraft.class_1799", false, loader);
         } catch (ClassNotFoundException absent) {
-            throw new IllegalStateException(INTERFACE_INJECTION_SELF_PROOF_FAILED
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_SELF_PROOF_FAILED
                     + ": 自证要用 class_1799，但宿主加载器里取不到它", absent);
         }
         boolean found = false;
@@ -251,7 +246,7 @@ final class InterfaceInjection {
             }
         }
         if (!found) {
-            throw new IllegalStateException(INTERFACE_INJECTION_SELF_PROOF_FAILED
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_SELF_PROOF_FAILED
                     + ": class_1799 的接口表里没有 " + wanted + "，实际有 " + type.getInterfaces().length
                     + " 个——表装了却没生效，接口注入那一步没走到定义期");
         }
@@ -263,7 +258,7 @@ final class InterfaceInjection {
     static Set<String> declaredInterfaces() {
         Map<String, List<String>> current = table;
         if (current == null) {
-            throw new IllegalStateException(INTERFACE_INJECTION_ABSENT
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_ABSENT
                     + ": 接口注入表还没装就问「补了哪些接口」——这个调用只该发生在装表之后，空集会让缺口漏报");
         }
         Set<String> all = new LinkedHashSet<>();

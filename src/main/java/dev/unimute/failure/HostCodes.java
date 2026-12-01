@@ -86,6 +86,33 @@ public final class HostCodes {
     /** 模组声明了配置界面（{@code IConfigScreenFactory} 一类），我们这一版不建那扇屏。玩家看到的是：点了没反应。 */
     public static final String UI_MODS_CONFIG_UNAVAILABLE = "UI_MODS_CONFIG_UNAVAILABLE";
 
+    // ───────────────────────── 接口注入（Forge interface injection） ─────────────────────────
+    //
+    // 这一族全部归**内部缺陷通道**：触发条件都是「我们自己的表或构建坏了」，不是模组的问题。
+    // 所以它们不进拒绝码表、不进 gaps 台账、不进通过率分母，而是 [INTERNAL_DEFECT]、exit 3。
+    // 判据：一个码在「模组完全正常」的输入上也会产出，它就不是拒绝码（UNIM-67 2026-12-01 定）。
+
+    /** 接口注入表找不到、或表还没装就被查询。玩家看到的是：加载器自己报错退出。 */
+    public static final String INTERFACE_INJECTION_ABSENT = "INTERFACE_INJECTION_ABSENT";
+
+    /** 表的指纹与仓里登记的不一致：我们读到的是另一版表。 */
+    public static final String INTERFACE_INJECTION_PROVENANCE_MISMATCH = "INTERFACE_INJECTION_PROVENANCE_MISMATCH";
+
+    /** 表装了，但自证目标类上没看到被补的接口——定义期那一手没走到。 */
+    public static final String INTERFACE_INJECTION_SELF_PROOF_FAILED = "INTERFACE_INJECTION_SELF_PROOF_FAILED";
+
+    /** 同一个内部名被补了两次接口：第二份实现会让第一次的结论失效。 */
+    public static final String INTERFACE_INJECTION_APPLIED_TWICE = "INTERFACE_INJECTION_APPLIED_TWICE";
+
+    /** 表里有一行没写被补的接口（空行）。 */
+    public static final String INTERFACE_INJECTION_TABLE_EMPTY_ROW = "INTERFACE_INJECTION_TABLE_EMPTY_ROW";
+
+    /** 表有一行列数不对（不足三列），解析不了。 */
+    public static final String INTERFACE_INJECTION_TABLE_MALFORMED = "INTERFACE_INJECTION_TABLE_MALFORMED";
+
+    /** 本次启动已经装过一次表，又装第二次。 */
+    public static final String INTERFACE_INJECTION_TABLE_TWICE = "INTERFACE_INJECTION_TABLE_TWICE";
+
     // ───────────────────────── D7 锚点判据（跨版本） ─────────────────────────
     //
     // 这几枚不是「这一步没做成」的运行期事件，是**跨版本判据**的结论：我们把某个行为锚在原版某个方法的某个
@@ -245,6 +272,13 @@ public final class HostCodes {
                 "我方缺陷（写方没写）"});
         table.put(UI_MODS_OPEN_FOLDER_UNAVAILABLE, new String[] {"打不开模组所在的文件夹", "环境或我方债（按证据分）"});
         table.put(UI_MODS_CONFIG_UNAVAILABLE, new String[] {"这个模组的配置界面我们还没建", "能力缺口（我方债）"});
+        table.put(INTERFACE_INJECTION_ABSENT, new String[] {"接口注入表不在或还没装好", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
+        table.put(INTERFACE_INJECTION_PROVENANCE_MISMATCH, new String[] {"接口注入表的指纹对不上，读到的是另一版", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
+        table.put(INTERFACE_INJECTION_SELF_PROOF_FAILED, new String[] {"接口注入没生效：自证目标类上没有补的接口", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
+        table.put(INTERFACE_INJECTION_APPLIED_TWICE, new String[] {"同一个类被补了两次接口", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
+        table.put(INTERFACE_INJECTION_TABLE_EMPTY_ROW, new String[] {"接口注入表里有空行", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
+        table.put(INTERFACE_INJECTION_TABLE_MALFORMED, new String[] {"接口注入表有一行列数不够", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
+        table.put(INTERFACE_INJECTION_TABLE_TWICE, new String[] {"本次启动装了两遍接口注入表", "我方缺陷（INTERNAL_DEFECT，exit 3）"});
         table.put(ANCHOR_ABSENT, new String[] {"这个钩子对应的游戏入口在新版没有了，相关功能不会生效",
                 "归属看 source：DECLARED_BY_US=我方债；DECLARED_BY_UPSTREAM=只报警"});
         table.put(ANCHOR_RESHAPED, new String[] {"这个钩子的游戏入口签名变了，常用它做注入的模组会失效",

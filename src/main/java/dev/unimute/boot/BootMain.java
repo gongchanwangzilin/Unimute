@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,18 +26,22 @@ import java.util.concurrent.TimeUnit;
  *   <li>{@code classpath}：只打印那一刻的 classpath，给「用同一套库跑别的 mainClass」的脚本用。</li>
  * </ul>
  *
- * <p>退出码（四种结局互不混淆，脚本可以只看码分流）：
+ * <p>退出码（五种结局互不混淆，脚本可以只看码分流）：
  * <ul>
  *   <li>{@value #EXIT_OK} 进程正常结束（子 JVM 自己退出了，且退出码是 0）；</li>
+ *   <li>{@value #EXIT_USAGE} <b>命令行用错了</b>（缺选项、值不成形、子命令不认识）。这不是拒绝，也不是崩溃：
+ *       一个字都还没读到制品；</li>
  *   <li>{@value #EXIT_REFUSED} <b>我们的引导链</b>拒绝（stderr 一行 {@code 码: 证据}）；</li>
  *   <li>{@value #EXIT_CHILD_FAILED} 子 JVM 非零退出：崩了、或抛了未捕获异常。stderr 记 {@code CHILD_EXIT} 与真实码；</li>
  *   <li>{@value #EXIT_TIMEOUT} 到了 {@code --timeout} 还在跑，被强制结束。这是「没有判决」，不是失败。</li>
  * </ul>
- * 拒绝与崩溃必须不同码：把「我们拒绝了」和「游戏自己炸了」混成同一个非零码，日志里就分不出是谁的问题。
+ * 五种必须互不相同：把「参数写错」「我们拒绝了」「游戏自己炸了」混成同一个非零码，读日志的人就分不出是谁的问题。
+ * 尤其是刻意不用 {@code 1} 记参数错——{@code 1} 同时是 JVM 未捕获异常的默认码，撞在一起等于没有信息。
  */
 public final class BootMain {
 
     public static final int EXIT_OK = 0;
+    public static final int EXIT_USAGE = 2;
     public static final int EXIT_REFUSED = 1;
     public static final int EXIT_CHILD_FAILED = 3;
     public static final int EXIT_TIMEOUT = 4;
@@ -95,7 +100,7 @@ public final class BootMain {
         List<String> gameArguments = new ArrayList<>();
         List<String> extraJvmArguments = new ArrayList<>();
         Map<String, String> options = options(args, gameArguments, extraJvmArguments);
-        Path meta = Path.of(required(options, "meta"));
+        Path meta = requiredPath(options, "meta");
         String versionId = options.getOrDefault("version", DEFAULT_VERSION);
         Path json = meta.resolve("versions").resolve(versionId).resolve(versionId + ".json");
         if (!Files.isRegularFile(json)) {
@@ -107,8 +112,8 @@ public final class BootMain {
         LaunchLayout layout = new LaunchLayout(
                 meta,
                 javaExecutable(options, meta, manifest, target),
-                Path.of(required(options, "game-dir")),
-                Path.of(options.getOrDefault("assets", meta.resolve("assets").toString())),
+                requiredPath(options, "game-dir"),
+                pathOption("assets", options.getOrDefault("assets", meta.resolve("assets").toString())),
                 LaunchLayout.Auth.offlinePlaceholder());
 
         return switch (args[0]) {
@@ -172,7 +177,9 @@ public final class BootMain {
             VersionManifest manifest, LaunchLayout layout, LaunchTarget target,
             Map<String, String> options, List<String> gameArguments, List<String> extraJvmArguments) {
         String entryClass = options.getOrDefault("entry", UnimuteEntry.class.getName());
-        List<Path> entryJars = options.containsKey("entry-jar") ? List.of(Path.of(options.get("entry-jar"))) : List.of();
+        List<Path> entryJars = options.containsKey("entry-jar")
+                ? List.of(pathOption("entry-jar", options.get("entry-jar")))
+                : List.of();
         return CommandPlanner.plan(manifest, layout, target,
                 CommandPlanner.Entrypoint.replaceMainClass(manifest, entryClass)
                         .with(jvmArgumentsFor(manifest, options, extraJvmArguments), entryJars)
@@ -231,7 +238,7 @@ public final class BootMain {
         String entryClass = options.getOrDefault("entry", UnimuteEntry.class.getName());
         LaunchPlan plan = CommandPlanner.plan(manifest, layout, target,
                 CommandPlanner.Entrypoint.replaceMainClass(manifest, entryClass)
-                        .with(memoryArguments(options), List.of(Path.of(options.get("entry-jar")))));
+                        .with(memoryArguments(options), List.of(pathOption("entry-jar", options.get("entry-jar")))));
         List<String> argv = new ArrayList<>(plan.argv());
         argv.add(UnimuteEntry.SELF_CHECK);
         return execute(argv, layout.gameDirectory(), options, err, "ENTRY_COMMAND");
@@ -252,7 +259,7 @@ public final class BootMain {
                 .directory(workingDirectory.toFile())
                 .inheritIO()
                 .start();
-        long timeout = Long.parseLong(options.getOrDefault("timeout", "120"));
+        long timeout = numberOption(options, "timeout", 120L);
         if (!process.waitFor(timeout, TimeUnit.SECONDS)) {
             process.destroyForcibly();
             err.println("RUN_TIMEOUT: 子进程 " + timeout + " 秒内仍在运行，已强制结束（没有判决，不是失败判据；"
@@ -292,7 +299,7 @@ public final class BootMain {
     private static Path javaExecutable(
             Map<String, String> options, Path meta, VersionManifest manifest, LaunchTarget target) {
         if (options.containsKey("java")) {
-            return JavaRuntime.requireExecutable(Path.of(options.get("java")));
+            return JavaRuntime.requireExecutable(pathOption("java", options.get("java")));
         }
         return JavaRuntime.locate(meta.resolve("java_versions"), manifest.javaMajorVersion(), target);
     }
@@ -339,9 +346,55 @@ public final class BootMain {
         return value;
     }
 
-    /** 拒绝汇：stderr 一行 {@code 码: 证据}，退出码 {@value #EXIT_REFUSED}。 */
+    /** 必需选项，且它必须是一条能解析的路径。 */
+    private static Path requiredPath(Map<String, String> options, String name) {
+        return pathOption(name, required(options, name));
+    }
+
+    /**
+     * 选项值 → 路径。值不成形（Windows 上的 {@code <>:"|?*}、嵌入的 NUL 等）在这里就地变成用法错误。
+     *
+     * <p>为什么必须就地转：{@code Path.of} 抛的是 {@code InvalidPathException}（RuntimeException），
+     * 而本类的 {@code run} 只接 {@code BootRefusal}——它会直接穿出 {@code main}，进程只剩一段栈、
+     * 没有码、也没有判决行，退出码还是 JVM 的默认 {@code 1}，与「我们的引导链拒绝了」撞在一起。
+     * 实测过一次：{@code --game-dir "C:/tmp/a|b"} 打出 {@code Exception in thread "main"} 且 rc=1。
+     */
+    private static Path pathOption(String name, String value) {
+        try {
+            return Path.of(value);
+        } catch (InvalidPathException malformed) {
+            throw refuseMalformedOption(name, value, malformed);
+        }
+    }
+
+    /** 选项值 → 整数。读不懂就是用法错误，不许回落到默认值假装没发生。 */
+    private static long numberOption(Map<String, String> options, String name, long fallback) {
+        String value = options.get(name);
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            return Long.parseLong(value.strip());
+        } catch (NumberFormatException unreadable) {
+            throw refuseMalformedOption(name, value, unreadable);
+        }
+    }
+
+    /** 值不成形时的唯一出口：带选项名与原文的用法错误。 */
+    private static BootRefusal refuseMalformedOption(String name, String value, Throwable why) {
+        return BootRefusal.refuse(BootCode.USAGE,
+                "--" + name + " 的值不成形: 原文=<" + value + "> · " + why);
+    }
+
+    /**
+     * 拒绝汇：stderr 一行 {@code 码: 证据}。
+     *
+     * <p>用法错误走 {@value #EXIT_USAGE}，其余走 {@value #EXIT_REFUSED}——两者的处置完全不同：
+     * 前者是调用者把命令行写错了（一个字都还没读到制品），后者是我们读完制品之后的判决。
+     * 合成一个码，脚本就只能去猜。
+     */
     private static int refuseBootFailure(BootRefusal refusal, PrintStream err) {
         err.println(refusal.getMessage());
-        return EXIT_REFUSED;
+        return BootCode.USAGE.text().equals(refusal.code().text()) ? EXIT_USAGE : EXIT_REFUSED;
     }
 }

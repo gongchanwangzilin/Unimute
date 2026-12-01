@@ -743,6 +743,9 @@ public final class LoaderClaims {
             // 只有一份实质化声明时，摘要里带「矛盾」那一栏与桩那一行：两份证据互相矛盾必须可见，
             // 而「我们按证据级选了这个」在只有一个候选时是噪声。
             List<String> singleNotes = new ArrayList<>(notes.contradictions);
+            // 决策行也要带上：单候选时「按证据级选了哪个」是噪声，但「我们主动不取某条证据」（占位描述符、
+            // 编号冲突）不是噪声——那是玩家要知道的「这次放弃了什么」。丢掉它，那条决策就只活在一次计算里。
+            singleNotes.addAll(notes.decisions);
             for (Claim other : claims) {
                 if (!other.equals(chosen)) {
                     singleNotes.add("METADATA_STUB_IGNORED stub=" + other.format().label() + " id=" + other.declaredId()

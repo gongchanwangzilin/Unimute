@@ -412,10 +412,17 @@ public final class XrefCoverageMain {
                 refuse(counts, "<descriptor>", "unterminated-object:" + descriptor);
                 return descriptor.length();
             }
+            if (end == cursor + 1) {
+                // `L;`：名字是空的，JVMS 不认。放进 names 只会被 classRef 当成「不在分母里」丢掉，
+                // 于是又是一份「没读到却记成读全了」。
+                refuse(counts, "<descriptor>", "empty-object-name:" + descriptor);
+                return descriptor.length();
+            }
             names.add(descriptor.substring(cursor + 1, end));
             return end + 1;
         }
-        if (isPrimitiveOrVoid(cell) && (allowVoid || cell != 'V')) {
+        // `V` 只在返回位合法，且不许带数组维度 —— `()[V` 是畸形，别让它整串走完还记成读全。
+        if (isPrimitiveOrVoid(cell) && (cell != 'V' || (allowVoid && cursor == start))) {
             return cursor + 1;
         }
         refuse(counts, "<descriptor>", "unexpected-char:" + cell + ":" + descriptor);

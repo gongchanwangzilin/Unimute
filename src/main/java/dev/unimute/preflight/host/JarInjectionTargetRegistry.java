@@ -587,7 +587,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 null,
                 null,
                 AccessWidenerView.empty(),
-                OptionalInt.of(0),
+                // 这条入口没有「库清单」这一步：它收到的是 jar 本身，不是「客户端 jar + 版本 json 声明的全部库」。
+                // 所以库条数是**没取到**，不是零。写 0 会让归因行印出 `libs=0`——同一栏在别处的用途是
+                // 「一条库都没并，那就说明我们没看全」，读者照着这一格下的判断恰好是反的。
+                // 「取到了、就是零个」只有真给过一份空清单的那种建源才说得出口（见 fromClientSources）。
+                OptionalInt.empty(),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.HOST_JAR, provenanceStateOf(jarPath)));
         registry.aliasAudit = aliased.audit();

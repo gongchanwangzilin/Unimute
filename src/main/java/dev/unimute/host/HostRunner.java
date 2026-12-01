@@ -116,6 +116,31 @@ public final class HostRunner implements AutoCloseable {
             "net/minecraftforge/event/entity/player/PlayerEvent$PlayerLoggedInEvent", EventKind.PLAYER_JOIN,
             "net/minecraftforge/event/entity/player/PlayerEvent$PlayerLoggedOutEvent", EventKind.PLAYER_LEAVE);
 
+    /**
+     * 我们承载的六种事件类型的**父类型**（内部名 → 人话）。
+     *
+     * <p>为什么单列一张表：订阅父类型在上游是合法且常见的写法——{@code ServerLifecycleEvent} 的回调会收到
+     * 四个生命周期事件中的每一个。我们的缺口理由若只说「不在规范事件身份表里」，读的人会以为
+     * 「我们完全不认识这个事件类型」；实际认识它的每个子类，缺的是「一条订阅挂多个身份 / 按父类型派发」
+     * 这一档。两种缺口的修法不同，理由必须分开写。
+     */
+    private static final Map<String, String> FORGE_EVENT_SUPERTYPES = Map.of(
+            "net/minecraftforge/event/server/ServerLifecycleEvent", "服务端生命周期事件的父类型",
+            "net/minecraftforge/event/entity/player/PlayerEvent", "玩家事件的父类型",
+            "net/minecraftforge/eventbus/api/Event", "所有 Forge 事件的根类型");
+
+    /**
+     * 订阅了父事件类型时的缺口理由；不是父类型时返回空。
+     *
+     * <p>返回理由而不是布尔：缺口行要能被人直接读懂缺的是哪一档，调用点不该再拼一遍话。
+     */
+    static Optional<String> parentEventReason(String eventType) {
+        return Optional.ofNullable(FORGE_EVENT_SUPERTYPES.get(eventType))
+                .map(parent -> "订阅的是父事件类型 " + eventType + "（" + parent
+                        + "）：上游会把它的每个子类事件都投给这条回调，而宿主一条订阅只挂一个规范身份，"
+                        + "按父类型派发还没实现——这是我们没承载，不是模组写错了");
+    }
+
     private HostRunner(EntrypointArgumentProvider arguments, LoadClassSet classes) {
         this.classes = classes;
         this.invoker = new EntrypointInvoker(arguments);
@@ -905,13 +930,14 @@ public final class HostRunner implements AutoCloseable {
             }
             EventKind kind = FORGE_EVENT_KINDS.get(eventType);
             if (kind == null) {
+                String reason = parentEventReason(eventType).orElseGet(() -> "订阅的 Forge 事件类型 " + eventType
+                        + " 不在宿主的规范事件身份表里（只有 " + FORGE_EVENT_KINDS.keySet()
+                        + " 这六种）：这条不会被派发，是我们没承载，不是模组写错了");
                 unmapped.add(new UnmappedEventSubscription(
                         EventRule.EVENT_TYPE,
                         EventRule.EVENT_TYPE.field(),
                         callback.method() + callback.descriptor(),
-                        "订阅的 Forge 事件类型 " + eventType
-                                + " 不在宿主的规范事件身份表里（只有 " + FORGE_EVENT_KINDS.keySet()
-                                + " 这六种）：这条不会被派发，是我们没承载，不是模组写错了",
+                        reason,
                         callback.className()));
                 continue;
             }

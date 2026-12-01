@@ -101,6 +101,24 @@ class EventWiringTest {
     }
 
     @Test
+    void subscribingAParentEventSaysSoInsteadOfClaimingWeDoNotKnowIt() {
+        // 订阅父类型（上游合法写法）与「我们不认识这个类型」是两种缺口，理由必须分开：
+        // 前者我们认识它的每个子类，缺的是「按父类型派发」；后者我们连类型都没有。
+        String parent = HostRunner.parentEventReason("net/minecraftforge/event/server/ServerLifecycleEvent")
+                .orElseThrow();
+        assertTrue(parent.contains("父事件类型"), "父类型的理由必须点名它是父类型：" + parent);
+        assertTrue(parent.contains("不是模组写错了"), "归因必须写清是我方债：" + parent);
+        assertFalse(
+                parent.contains("不在宿主的规范事件身份表里"),
+                "父类型不是「不在表里」——它的四个子类都在表里：" + parent);
+
+        String unknown = HostRunner.parentEventReason("net/minecraftforge/event/level/LevelEvent$Load")
+                .map(reason -> "unexpected: " + reason)
+                .orElse("不在宿主的规范事件身份表里");
+        assertEquals("不在宿主的规范事件身份表里", unknown, "非父类型不许借用父类型的理由");
+    }
+
+    @Test
     void unknownEventTypeIsAGapAndDuplicateIsARefusal() {
         HostEvents events = new HostEvents((modId, callbackClass, callbackMethod) ->
                 new HostEvents.Resolution.Unresolved("测试用：不解监听器"));

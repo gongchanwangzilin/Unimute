@@ -60,6 +60,24 @@ public final class XVersionCodes {
      */
     public static final String UNPROVEN = "XV_UNPROVEN";
 
+    // ---------------------------------------------------------------- 肯定侧「未证」：看过一部分，没看完
+
+    /**
+     * 判定 1 的半肯定结局：核过的引用都在表里，但还有引用没核到（库类只收了名字、或包前缀不在覆盖范围）。
+     *
+     * <p>它**不是** {@link #CALLS_EXISTING_ONLY}。后者要说的是「它调用的东西在这个版本里都存在」，
+     * 而这句话只有在我们把每一处引用都看过了才成立。真语料上这个区别是大的：sodium 0.5.13 打 1.20.1 表是
+     * {@code checked=909 uncovered=637}——909 条确实都在，637 条我们没看过，此时印「都存在」就是假绿，
+     * 而且它恰好会出现在「这件制品在本版本能不能用」这个玩家最看重的位置上。
+     */
+    public static final String CALLS_NO_ABSENT_UNPROVEN = "XV_CALLS_NO_ABSENT_UNPROVEN";
+
+    /** 判定 2 的半肯定结局：看得见的范围内没找到改动，但继承链上有类的成员表没被索引，不能断言「没改」。 */
+    public static final String NO_MODIFICATION_UNPROVEN = "XV_NO_MODIFICATION_UNPROVEN";
+
+    /** 判定 3 的半肯定结局：核过的目标都存在，但还有目标成员没核到——不能断言「它要改的东西都在」。 */
+    public static final String TARGETS_NO_ABSENT_UNPROVEN = "XV_TARGETS_NO_ABSENT_UNPROVEN";
+
     // ---------------------------------------------------------------- 逐条证据码
 
     /** 引用了一个目标版本里不存在的类。 */
@@ -117,6 +135,19 @@ public final class XVersionCodes {
         return label;
     }
 
+    /**
+     * 这个码是不是「未证」那一档（包括空判 {@link #UNPROVEN} 与三条半肯定结局）。
+     *
+     * <p>单独一处判据的理由：{@code decisive()} 与报表侧都要问同一个问题。两处各写一份名单，
+     * 就会有一天出现「报表说不 decisive、结论行却当成通过」。
+     */
+    public static boolean isUnproven(String code) {
+        return UNPROVEN.equals(code)
+                || CALLS_NO_ABSENT_UNPROVEN.equals(code)
+                || NO_MODIFICATION_UNPROVEN.equals(code)
+                || TARGETS_NO_ABSENT_UNPROVEN.equals(code);
+    }
+
     /** 全部码，按名字排序；报表与用例用它做「登记了就有产出点」的对账。 */
     public static java.util.Set<String> all() {
         return java.util.Collections.unmodifiableSet(new java.util.TreeSet<>(OWNERS.keySet()));
@@ -131,6 +162,9 @@ public final class XVersionCodes {
         map.put(NO_ABSENT_TARGET, Owner.OBSERVATION);
         map.put(TOUCHES_ABSENT_TARGET, Owner.MOD_DEFECT);
         map.put(UNPROVEN, Owner.LOADER_DEBT);
+        map.put(CALLS_NO_ABSENT_UNPROVEN, Owner.LOADER_DEBT);
+        map.put(NO_MODIFICATION_UNPROVEN, Owner.LOADER_DEBT);
+        map.put(TARGETS_NO_ABSENT_UNPROVEN, Owner.LOADER_DEBT);
         map.put(CALL_CLASS_ABSENT, Owner.MOD_DEFECT);
         map.put(CALL_MEMBER_ABSENT, Owner.MOD_DEFECT);
         map.put(OVERRIDES_HOST_METHOD, Owner.OBSERVATION);
@@ -153,6 +187,9 @@ public final class XVersionCodes {
         map.put(NO_ABSENT_TARGET, "它要改的东西在这个版本里都存在");
         map.put(TOUCHES_ABSENT_TARGET, "它要改的东西在这个版本里不存在");
         map.put(UNPROVEN, "这次什么都没能核对，不能算通过");
+        map.put(CALLS_NO_ABSENT_UNPROVEN, "核过的调用都在，还有一部分没核到，不能算通过");
+        map.put(NO_MODIFICATION_UNPROVEN, "看得见的地方没找到改动，没核完，不能算没改");
+        map.put(TARGETS_NO_ABSENT_UNPROVEN, "核过的目标都在，还有一部分没核到，不能算通过");
         map.put(CALL_CLASS_ABSENT, "它引用了一个不存在的类");
         map.put(CALL_MEMBER_ABSENT, "它引用了一个不存在的成员");
         map.put(OVERRIDES_HOST_METHOD, "它覆写了游戏原本的方法");

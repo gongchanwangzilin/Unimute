@@ -180,6 +180,53 @@ class XVersionJudgeTest {
                 "原因要写出为什么未核：" + calls.view().reasons());
     }
 
+    /**
+     * 半肯定：核过的都在，但还有引用没核到——这时不许印「它调用的东西都在」。
+     *
+     * <p>这一对的唯一变量是**多了一条没覆盖的引用**：上面 {@link #callsOnlyExistingApiIsExistingOnly}
+     * 的全部引用都在表里（{@code view=COMPLETE}），这里多调一个只收了类名的库类（{@code view=INCOMPLETE}）。
+     * 若判据只看「有没有找到不存在的引用」，两条会给同一个结论，这条用例就红。
+     */
+    @Test
+    void halfCheckedCallsIsNotAnAffirmativeClaim() throws IOException {
+        Path jar = jarOf("half-checked.jar", FixtureJars.spec("com/example/Half")
+                .call("run", new FixtureJars.Call(HOST, PRESENT_METHOD, "()V"))
+                .call("alsoRun", new FixtureJars.Call("com/example/lib/Named", "doIt", "()V")));
+        Judgement calls = judge(jar, "1.20.1", CompatibilityJudge.JUDGEMENT_CALLS);
+        assertEquals(XVersionCodes.CALLS_NO_ABSENT_UNPROVEN, calls.verdict());
+        assertEquals(List.of(), calls.findings(), "没有否定证据：未证不等于不存在");
+        assertTrue(calls.view().checked() > 0, "确实核过东西，所以不是空判");
+        assertTrue(calls.view().unchecked() > 0, "至少要有一条没核到的引用");
+        assertFalse(calls.decisive(), "未证的结论不能当结论用");
+    }
+
+    @Test
+    void namesOnlyHierarchyLeavesModificationUnproven() throws IOException {
+        Path jar = FixtureJars.jar(temp.resolve("jars"), "half-modifies.jar", Map.of(
+                "com/example/Plain", FixtureJars.spec("com/example/Plain")
+                        .superName(HOST).override("custom", "()V").bytes(),
+                "com/example/OnNamed", FixtureJars.spec("com/example/OnNamed")
+                        .superName("com/example/lib/Named").override("doIt", "()V").bytes()));
+        Judgement modifies = judge(jar, "1.20.1", CompatibilityJudge.JUDGEMENT_MODIFIES);
+        assertEquals(XVersionCodes.NO_MODIFICATION_UNPROVEN, modifies.verdict(),
+                "继承链上有没索引的类，「没改」就只是没看见");
+        assertEquals(List.of(), modifies.findings());
+        assertTrue(modifies.view().unchecked() > 0);
+        assertEquals(ViewCoverage.Completeness.INCOMPLETE, modifies.view().completeness());
+    }
+
+    @Test
+    void targetMembersThatWereNotIndexedLeaveTheTargetsVerdictUnproven() throws IOException {
+        Path jar = jarOf("half-targets.jar", FixtureJars.spec("com/example/NamedMixin")
+                .mixins("com/example/lib/Named")
+                .inject("hook", "doIt()V"));
+        Judgement targets = judge(jar, "1.20.1", CompatibilityJudge.JUDGEMENT_TARGETS);
+        assertEquals(XVersionCodes.TARGETS_NO_ABSENT_UNPROVEN, targets.verdict());
+        assertEquals(List.of(), targets.findings());
+        assertTrue(targets.view().checked() > 0, "目标类核过");
+        assertTrue(targets.view().unchecked() > 0, "目标成员没核到");
+    }
+
     @Test
     void fingerprintMismatchAbortsInsteadOfGuessing() throws IOException {
         Path tables = temp.resolve("tables-corrupt");

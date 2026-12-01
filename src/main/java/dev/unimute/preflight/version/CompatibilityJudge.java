@@ -66,9 +66,9 @@ public final class CompatibilityJudge {
             skipped = Map.copyOf(skipped);
         }
 
-        /** 这个判定的结论是否可以写进结论栏（有否定证据，或确实看过）。 */
+        /** 这个判定的结论是否可以写进结论栏（有否定证据，或确实看完了）。 */
         public boolean decisive() {
-            return !verdict.equals(XVersionCodes.UNPROVEN);
+            return !XVersionCodes.isUnproven(verdict);
         }
     }
 
@@ -109,8 +109,8 @@ public final class CompatibilityJudge {
                 judgeMemberReference(ref, view, findings);
             }
         }
-        return finish(JUDGEMENT_CALLS, findings, view,
-                XVersionCodes.CALLS_ABSENT_SYMBOL, XVersionCodes.CALLS_EXISTING_ONLY, skipped, true);
+        return finish(JUDGEMENT_CALLS, findings, view, XVersionCodes.CALLS_ABSENT_SYMBOL,
+                XVersionCodes.CALLS_NO_ABSENT_UNPROVEN, XVersionCodes.CALLS_EXISTING_ONLY, skipped, true);
     }
 
     private void judgeClassReference(ArtifactScan.Ref ref, ViewCoverage.Counter view, Map<String, Finding> findings) {
@@ -192,8 +192,8 @@ public final class CompatibilityJudge {
                 view.uncovered("包前缀不在表的覆盖范围内: " + uncovered.firstUncovered());
             }
         }
-        return finish(JUDGEMENT_MODIFIES, findings, view,
-                XVersionCodes.MODIFIES_HOST_API, XVersionCodes.NO_HOST_MODIFICATION, Map.of(), false);
+        return finish(JUDGEMENT_MODIFIES, findings, view, XVersionCodes.MODIFIES_HOST_API,
+                XVersionCodes.NO_MODIFICATION_UNPROVEN, XVersionCodes.NO_HOST_MODIFICATION, Map.of(), false);
     }
 
     /** 覆写：非 static、非 private，且直接超类型里确有同 name+descriptor 的成员。 */
@@ -253,8 +253,8 @@ public final class CompatibilityJudge {
         for (ArtifactScan.Unresolved unresolved : artifact.unresolved()) {
             view.unchecked(unresolved.annotation() + " 未解析：" + unresolved.detail());
         }
-        return finish(JUDGEMENT_TARGETS, findings, view,
-                XVersionCodes.TOUCHES_ABSENT_TARGET, XVersionCodes.NO_ABSENT_TARGET, Map.of(), true);
+        return finish(JUDGEMENT_TARGETS, findings, view, XVersionCodes.TOUCHES_ABSENT_TARGET,
+                XVersionCodes.TARGETS_NO_ABSENT_UNPROVEN, XVersionCodes.NO_ABSENT_TARGET, Map.of(), true);
     }
 
     private void judgeTarget(ArtifactScan.Target target, ViewCoverage.Counter view, Map<String, Finding> findings) {
@@ -301,11 +301,18 @@ public final class CompatibilityJudge {
      *   <li>有否定证据 → 否定结论（{@code absentVerdict}）；</li>
      *   <li>没有否定证据、但<b>一条都没真正核对过</b>且这条判定需要证据 → {@link XVersionCodes#UNPROVEN}；
      *       「没看」不是「通过」；</li>
-     *   <li>其余 → 肯定结论（{@code okVerdict}），视野那一栏同时说明还有多少未证。</li>
+     *   <li>没有否定证据、看过一部分、<b>但没看完</b> → {@code unprovenVerdict}（半肯定）；
+     *       肯定结论说的是「它碰的东西都在」，这句话要有<b>全部</b>引用作凭据，缺一条就是没证完；</li>
+     *   <li>没有否定证据且视野完整 → 肯定结论（{@code okVerdict}）。</li>
      * </ol>
+     *
+     * <p>第 3 条是后补的，起因是真语料：视野 {@code checked=909 uncovered=637} 时，前三条规则里的第 4 条
+     * 直接给出「它调用的东西在这个版本里都存在」。909 条确实都在，637 条根本没被查过——这句话在
+     * <b>这件制品这个版本能不能用</b>这个位置上，正是玩家唯一会看的那一行。
      */
     private Judgement finish(String id, Map<String, Finding> findings, ViewCoverage.Counter view,
-            String absentVerdict, String okVerdict, Map<String, Integer> skipped, boolean needsEvidence) {
+            String absentVerdict, String unprovenVerdict, String okVerdict, Map<String, Integer> skipped,
+            boolean needsEvidence) {
         ViewCoverage coverage = view.freeze();
         List<Finding> recorded = List.copyOf(findings.values());
         if (!recorded.isEmpty()) {
@@ -313,6 +320,9 @@ public final class CompatibilityJudge {
         }
         if (needsEvidence && coverage.checked() == 0) {
             return new Judgement(id, XVersionCodes.UNPROVEN, coverage, List.of(), skipped);
+        }
+        if (coverage.completeness() == ViewCoverage.Completeness.INCOMPLETE) {
+            return new Judgement(id, unprovenVerdict, coverage, List.of(), skipped);
         }
         return new Judgement(id, okVerdict, coverage, List.of(), skipped);
     }

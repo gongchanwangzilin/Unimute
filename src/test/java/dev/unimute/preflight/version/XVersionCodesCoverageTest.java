@@ -62,6 +62,16 @@ class XVersionCodesCoverageTest {
         Path other = FixtureJars.jar(temp.resolve("jars"), "other.jar", Map.of("com/example/Calls",
                 FixtureJars.spec("com/example/Calls")
                         .call("run", new FixtureJars.Call("com/other/Thing", "doIt", "()V")).bytes()));
+        Path halfChecked = FixtureJars.jar(temp.resolve("jars"), "half-checked.jar", Map.of("com/example/Half",
+                FixtureJars.spec("com/example/Half")
+                        .call("run", new FixtureJars.Call(HOST, "method_1550", "()V"))
+                        .call("alsoRun", new FixtureJars.Call("com/example/lib/Named", "doIt", "()V")).bytes()));
+        Path halfModifies = FixtureJars.jar(temp.resolve("jars"), "half-modifies.jar", Map.of(
+                "com/example/Plain", FixtureJars.spec("com/example/Plain").superName(HOST).override("custom", "()V").bytes(),
+                "com/example/OnNamed", FixtureJars.spec("com/example/OnNamed")
+                        .superName("com/example/lib/Named").override("doIt", "()V").bytes()));
+        Path halfTargets = FixtureJars.jar(temp.resolve("jars"), "half-targets.jar", Map.of("com/example/NamedMixin",
+                FixtureJars.spec("com/example/NamedMixin").mixins("com/example/lib/Named").inject("hook", "doIt()V").bytes()));
         Path broken = temp.resolve("broken.jar");
         Files.writeString(broken, "not a zip");
 
@@ -86,6 +96,9 @@ class XVersionCodesCoverageTest {
         emitted.addAll(runWithTables(noCoverage, "--artifact", calls.toString(), "--target", "1.20.1"));
         emitted.addAll(runWithTables(corrupt, "--artifact", calls.toString(), "--target", "1.20.1"));
         emitted.addAll(runWithTables(STUB, "--artifact", broken.toString(), "--target", "1.20.1"));
+        emitted.addAll(runWithTables(STUB, "--artifact", halfChecked.toString(), "--target", "1.20.1"));
+        emitted.addAll(runWithTables(STUB, "--artifact", halfModifies.toString(), "--target", "1.20.1"));
+        emitted.addAll(runWithTables(STUB, "--artifact", halfTargets.toString(), "--target", "1.20.1"));
 
         assertEquals(new TreeSet<>(XVersionCodes.all()), emitted,
                 "码表与产出点对不上：缺的是 " + difference(new TreeSet<>(XVersionCodes.all()), emitted)

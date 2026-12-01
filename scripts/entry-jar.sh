@@ -151,9 +151,24 @@ esac
 to_native() {
     if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi
 }
+# 空串才是真正的危险：少一个工具只挡住这一条路，而**静默变成空**的路径会被 python 解释成别的东西，
+# 报出来的错与真因隔着两行（今天那一发就是 `can't find '__main__' module in <cwd>`）。
+# 所以转换结果逐个核对，空就停在这里并点名是哪一个。
+require_path() {
+    [ -n "$2" ] || {
+        echo "路径转换后是空串（$1）：空路径交给打包器只会得到一个误导性的报错，停在这里。" >&2
+        exit 1
+    }
+}
 PYTHON=${PYTHON:-$(command -v python3 || command -v python || true)}
 [ -n "${PYTHON:-}" ] || { echo "找不到 python（打包器要运行它）" >&2; exit 1; }
-PACK_LOG=$("$PYTHON" "$(to_native "$HERE/entry-jar-pack.py")" --stage "$(to_native "$STAGE")" --out "$(to_native "$OUT")" 2>&1) || {
+PACK_SCRIPT=$(to_native "$HERE/entry-jar-pack.py")
+require_path script "$PACK_SCRIPT"
+PACK_STAGE=$(to_native "$STAGE")
+require_path stage "$PACK_STAGE"
+PACK_OUT=$(to_native "$OUT")
+require_path out "$PACK_OUT"
+PACK_LOG=$("$PYTHON" "$PACK_SCRIPT" --stage "$PACK_STAGE" --out "$PACK_OUT" 2>&1) || {
     printf '%s\n' "$PACK_LOG" >&2
     echo "入口 jar 打包失败：$OUT_UNIX 没有更新（盘上可能还是上一次的旧产物）" >&2
     exit 3

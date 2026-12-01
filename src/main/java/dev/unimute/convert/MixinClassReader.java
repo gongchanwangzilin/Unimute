@@ -333,9 +333,11 @@ public final class MixinClassReader {
                                 return;
                             }
                             for (String selector : selectors.methods) {
-                                // 裸方法名（不带描述符）是 Mixin 的合规写法，必须原样下发：
-                                // 判定「目标类里同名方法是否唯一」需要宿主索引，那是预检的活。
-                                // 转换期丢成缺口等于把一条真实注入静默抹掉——比拒绝更贵。
+                                // 裸方法名（不带描述符）是上游合规语义，不是残缺写法：`method = "tick"`
+                                // 指「这个类里所有叫 tick 的成员」，上游全部匹配、不因多于一个而失败。
+                                // 所以我们原样下发，由预检去宿主索引里解析并在日志里写明命中几处；
+                                // 只有 require 要的比找到的多（或一处都没找到且 require ≥ 1）才失败。
+                                // 转换期把它记成缺口或硬拒，都会把一条真实注入静默抹掉——比拒绝更贵。
                                 injections.add(new Injection(
                                         selector,
                                         selectorDriven,

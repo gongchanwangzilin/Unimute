@@ -169,11 +169,6 @@ public final class GapLedger {
         if (declaration.startsWith("accessWidener.namespace=")) {
             return null;
         }
-        if (declaration.equals("injection-selector-without-descriptor")) {
-            // 「没写描述符、又不能用不猜的方式确定成员」是模组写法问题：保持硬拒。
-            // 它与下一条是两件事，不许共用一个码——共用会让该拒的被通配稀释、该放行的被它判死。
-            return null;
-        }
         if (declaration.equals("injection-selector-absent")) {
             // 注入注解根本没写 method：我们定位不到落点。上游对这个形态怎么处理是另一件事，
             // 我们能确定的是「这条注入我们做了 0 处且说不清原因」——静默少做比拒绝更贵，

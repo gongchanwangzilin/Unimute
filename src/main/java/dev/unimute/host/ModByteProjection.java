@@ -61,7 +61,13 @@ import org.objectweb.asm.commons.Remapper;
  */
 final class ModByteProjection {
 
-    /** 模组字节需要命名投影、而本次启动没有可用的映射表。加载器缺口：我们没给，不是模组写错。 */
+    /**
+     * 模组字节需要命名投影、而本次启动没有可用的映射表。加载器缺口：我们没给，不是模组写错。
+     *
+     * <p>这一族只留这一个码：GAP 行的码段、启动摘要里 {@code DEBT} 的回写都写它，理由正文不再另写一个
+     * 同义的码名。{@link #MOD_CLASS_NOT_PROJECTED} 讲的是另一个事实——表给了、只是表里没有那一类，
+     * 两者不许合并。
+     */
     static final String MOD_MAPPINGS_ABSENT = "MOD_MAPPINGS_ABSENT";
 
     /**
@@ -208,10 +214,10 @@ final class ModByteProjection {
             if (official.isPresent()) {
                 // 没有表不是模组的错：表是我们产出的，缺表就是我们的债。按缺口继续加载并留一行，
                 // 让「原样带着官方名进了运行期」这件事在启动摘要里可见；--strict 下这条债会中止加载。
-                recordUnprojected(MOD_BYTES_NOT_PROJECTED, modId, binaryName, official.get(),
+                recordUnprojected(MOD_MAPPINGS_ABSENT, modId, binaryName, official.get(),
                         "模组 " + modId + " 的类 " + binaryName + " 引用按官方名拼的 " + official.get()
                                 + "，本次没有可用的 mod 映射表（" + current.detail()
-                                + "，码 " + MOD_MAPPINGS_ABSENT + "）：该类按原样加载，"
+                                + "）：该类按原样加载，"
                                 + "运行期走到那处引用时会以 NoClassDefFoundError 暴露，归因是我们缺表");
             }
             return classBytes;
@@ -278,12 +284,10 @@ final class ModByteProjection {
     private final java.util.Set<String> reportedLeftovers = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
-     * 「没投影成」的缺口码：本次运行里模组字节引用了官方名，而映射表缺失或表里没有这一类。
-     *
-     * <p>码还没进 {@link dev.unimute.failure.CapabilityGapCodes}——那张表归 主（L1）。登记后
-     * 这一行要换成常量引用，报告口径不变。
+     * 「没投影成」的码只有 {@link #MOD_MAPPINGS_ABSENT} 一个：本次运行里模组字节引用了官方名，
+     * 而映射表缺失或表里没有这一类。此前这里另有一个 {@code MOD_BYTES_NOT_PROJECTED}，讲的是同一件事的
+     * 结果面（没投影成），按码聚合时会把一件事分到两个桶里，已并入前者。
      */
-    static final String MOD_BYTES_NOT_PROJECTED = "MOD_BYTES_NOT_PROJECTED";
 
     /** 本次运行尚未进报告的未投影缺口。按「制品 + 官方名」去重，一条声明只占一行。 */
     private static volatile List<HostRunner.Gap> unprojectedGaps = List.of();

@@ -701,7 +701,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 projection,
                 null,
                 AccessWidenerView.empty(),
-                OptionalInt.of(0),
+                // 这条入口的参数表里没有「库清单」这一类东西，它从不在能知道库数量的位置上：
+                // 报 0 是在说一件我们没被告知的事。空 OptionalInt 才是诚实的答复，与
+                // 「类不存在 / 我们看不见它」是同一组区分（0 只属于「拿到了一张不含库的清单」那一路）。
+                OptionalInt.empty(),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.CLIENT_JAR, ProvenanceState.ABSENT));
     }

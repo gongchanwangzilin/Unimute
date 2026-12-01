@@ -53,7 +53,7 @@ public final class BootMain {
      */
 
     private static final String USAGE = """
-            用法: java -cp <classpath> dev.unimute.boot.BootMain <plan|swap|probe|entry-check|run|classpath> --meta <dir> --game-dir <dir> [选项]
+            用法: java -cp <classpath> dev.unimute.boot.BootMain <plan|swap|probe|entry-check|run|classpath|headless-version> --meta <dir> --game-dir <dir> [选项]
               --meta <dir>         meta 根目录（含 versions/ libraries/ natives/ assets/ java_versions/）
               --game-dir <dir>     本次启动的工作目录（--gameDir），必须已存在；不会替你创建
               --version <id>       版本 id，默认 %s（原版 profile；Forge/Fabric 的 profile 会被拒绝）
@@ -66,6 +66,9 @@ public final class BootMain {
               --timeout <seconds>  probe / entry-check / run 等待子进程的上限，默认 120
               --game-arg <arg>     swap / run 追加一条 game 参数（可重复）
               --jvm-arg <arg>      swap / run 追加一条 JVM 参数（可重复），例如 --jvm-arg -Dunimute.splash.dump=<目录>
+
+            headless-version：无头引导（不进 GL、不开窗口）。建一个只装原版类与库的类加载器，把 jar 里那份
+            version.json 灌进原版类，再打印「读的是哪份 json、检测前闸门确实关着、检测后取到的值」。
             """.formatted(DEFAULT_VERSION, JvmMemory.DEFAULT_MAX_HEAP, JvmMemory.DEFAULT_METASPACE);
 
     private BootMain() {}
@@ -114,10 +117,50 @@ public final class BootMain {
             case "probe" -> probe(manifest, layout, target, options, err);
             case "entry-check" -> entryCheck(manifest, layout, target, options, err);
             case "classpath" -> printClasspath(out, CommandPlanner.plan(manifest, layout, target), target);
+            case "headless-version" -> headlessVersion(manifest, layout, meta, versionId, target, out);
             case "run" -> execute(swapped(manifest, layout, target, options, gameArguments, extraJvmArguments).argv(),
                     layout.gameDirectory(), options, err, "RUN_COMMAND");
             default -> throw BootRefusal.refuse(BootCode.USAGE, "不认识的子命令 " + args[0] + "\n" + USAGE);
         };
+    }
+
+    /**
+     * 无头引导：把版本信息灌进原版类，并证明这条路真的走通了（<b>不进 GL、不开窗口</b>）。
+     *
+     * <p>判据是<b>读者一侧</b>的三样东西，不是「我们调了」这句话：{@code version.json} 的实际 URL（哪个 jar 里那份）、
+     * 检测之前取版本确实抛（闸门当时是关的，否则「跑完能取版本」什么都证明不了）、检测之后取出的对象里
+     * 真的带着那份 json 声明的 id / world_version / protocol_version。
+     *
+     * <p>这条路径存在的理由：没有它，所有不带 GL 的探针一条原版 API 都调不动
+     * （{@code IllegalStateException: Game version not set}），运行期能力只能靠静态复核。
+     */
+    private static int headlessVersion(
+            VersionManifest manifest, LaunchLayout layout, Path meta, String versionId, LaunchTarget target,
+            PrintStream out) throws IOException {
+        Path clientJar = meta.resolve("versions").resolve(versionId).resolve(versionId + ".jar");
+        List<Path> libraries = new ArrayList<>();
+        for (VersionManifest.Library library : manifest.libraries()) {
+            if (!library.inClasspath() || !VersionManifest.allows(library.rules(), target, Map.of())) {
+                continue;
+            }
+            Path jar = layout.libraries().resolve(library.relativePath());
+            if (Files.isRegularFile(jar)) {
+                libraries.add(jar);
+            }
+        }
+        try (HeadlessVersions opened = HeadlessVersions.open(clientJar, libraries)) {
+            out.println("HEADLESS_VERSION jar=" + clientJar);
+            out.println("HEADLESS_VERSION libraries=" + libraries.size());
+            out.println("HEADLESS_VERSION version.json=" + opened.versionJsonUrl());
+            out.println("HEADLESS_VERSION gate=before-detect: " + opened.gateBefore()
+                    + (opened.gateBefore().equals("null")
+                            ? "（闸门字段未赋值：这一版取版本会抛 Game version not set，正是我们要绕开的那道闸）"
+                            : "（检测前就不是 null：这一版没有这道闸，或者我们定位到的不是那道闸）"));
+            out.println("HEADLESS_VERSION gateClass=" + opened.gateDescription());
+            out.println("HEADLESS_VERSION detected fields=" + opened.observedValues());
+            out.println("HEADLESS_VERSION intGetters=" + opened.intGetters());
+            return EXIT_OK;
+        }
     }
 
     private static int printPlan(PrintStream out, LaunchPlan plan) {

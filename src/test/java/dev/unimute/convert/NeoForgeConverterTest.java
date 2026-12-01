@@ -461,14 +461,22 @@ class NeoForgeConverterTest {
                 "没有等价表达的 TOML 表是能力缺口（我方债）：按既定口径继续加载并在台账里点名，"
                         + "不许把我们的没实现印到制品头上");
 
+        assertEquals(1, converted.gaps().size(), "一块 AT 就是一条缺口，不许一条都不记、也不许一条记两遍：" + converted.gaps());
+        CapabilityGap gap = converted.gaps().get(0);
+        assertEquals("ACCESS_TRANSFORMER_UNSUPPORTED", gap.code(), "缺口必须带已登记的码：" + gap);
         assertTrue(
-                converted.gaps().stream()
-                        .anyMatch(gap -> gap.declaration().equals("[[accessTransformers]]")
-                                && gap.code().equals("ACCESS_TRANSFORMER_UNSUPPORTED")),
-                "缺口必须挂在具体那张表上，并带已登记的码：" + converted.gaps());
+                gap.declaration().startsWith("[[accessTransformers]]") && gap.declaration().contains("neomod.at"),
+                "缺口行必须带着制品的原文（这块 AT 指向 neomod.at），否则读者无法复核我们丢的是哪一份：" + gap.declaration());
+        assertTrue(
+                gap.location().contains("mods.toml"),
+                "缺口行必须指回描述符里那一处，位置不许留空：" + gap.location());
         assertTrue(
                 converted.ir().unmappedDeclarations().isEmpty(),
                 "缺口不进 unmappedDeclarations：进了那栏就等于按 CLS-006 拒绝整件制品");
+        assertEquals(
+                converted.gaps().size(),
+                converted.reconciliation().gaps(),
+                "台账条数与缺口行数必须一致——两处各算一遍才是台账，合成一个数就不是检查");
     }
 
     @Test
@@ -481,11 +489,17 @@ class NeoForgeConverterTest {
                                 "displayName=\"Neo Example Mod\"", "clientSideOnly=\"true\""))),
                 "[[mods]] 里没有映射的键是能力缺口，不是制品缺陷：不许整件拒绝");
 
+        assertEquals(1, converted.gaps().size(), "一个没映射的键就是一条缺口：" + converted.gaps());
+        CapabilityGap gap = converted.gaps().get(0);
+        assertEquals("METADATA_KEY_UNSUPPORTED", gap.code(), "缺口要带已登记的码：" + gap);
+        assertEquals("[[mods]].clientSideOnly", gap.declaration(), "缺口要挂在具体那个键上（制品原文的键名）：" + gap);
         assertTrue(
-                converted.gaps().stream()
-                        .anyMatch(gap -> gap.declaration().equals("[[mods]].clientSideOnly")
-                                && gap.code().equals("METADATA_KEY_UNSUPPORTED")),
-                "缺口要挂在具体那个键上：" + converted.gaps());
+                gap.location().contains("mods.toml"),
+                "缺口行必须指回描述符里那一处，位置不许留空：" + gap.location());
+        assertEquals(
+                converted.gaps().size(),
+                converted.reconciliation().gaps(),
+                "台账条数与缺口行数必须一致");
     }
 
     @Test

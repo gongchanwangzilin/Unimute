@@ -64,7 +64,7 @@ import org.objectweb.asm.Opcodes;
 final class AccessTransformers {
 
     /** AT 目标解析不到：写明哪件制品、哪一行原文、断在哪一跳。 */
-    static final String UNRESOLVED = "ACCESS_TRANSFORMER_UNRESOLVED";
+    static final String UNRESOLVED = dev.unimute.failure.CapabilityGapCodes.Code.ACCESS_TRANSFORMER_UNRESOLVED.code();
 
     /**
      * 随加载器发布的那份 widening 集没读到（资源不在 classpath 上、或它点名的文件不在）。
@@ -73,7 +73,8 @@ final class AccessTransformers {
      * 在日志里与「我们没实现 AT」长得一样。真机实测过一次：入口 jar 只打 {@code build/classes}、
      * 没打 {@code build/resources}，于是 457 条 Forge widening 一条都没进来。
      */
-    static final String SOURCE_MISSING = "ACCESS_TRANSFORMER_SOURCE_MISSING";
+    static final String SOURCE_MISSING =
+            dev.unimute.failure.CapabilityGapCodes.Code.ACCESS_TRANSFORMER_SOURCE_MISSING.code();
 
     /** 配置文件在制品里的位置（JiJ 嵌套 jar 各自同名的一份也算）。 */
     private static final String CONFIG = "META-INF/accesstransformer.cfg";

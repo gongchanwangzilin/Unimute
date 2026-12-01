@@ -770,7 +770,7 @@ public final class LoaderMain {
                 }
                 for (UmIr.UnmappedDeclaration declaration : mod.unmappedDeclarations()) {
                     rows.add(new String[] {
-                        "UNMAPPED_DECLARATIONS",
+                        dev.unimute.failure.Refusals.UNMAPPED_DECLARATIONS,
                         declaration.declaration(),
                         declaration.pointer(),
                         declaration.reason().replace('\n', ' ')

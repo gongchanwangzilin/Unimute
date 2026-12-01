@@ -85,7 +85,7 @@ public final class RegistryBinder {
                     // 认不出的注册调用 = 我们适配面不全，不是模组声明非法：记缺口、继续加载，
                     // --strict 下由装配层把缺口当拒绝（那一条在 LoaderMain 里）。
                     gaps.add(new HostRunner.Gap(
-                            "REGISTRY_UNMAPPED",
+                            dev.unimute.failure.CapabilityGapCodes.Code.REGISTRY_UNMAPPED.code(),
                             modId,
                             "注册调用形态认不出（适配面缺口）: " + unmapped.message()));
                 }

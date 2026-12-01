@@ -19,7 +19,8 @@ import java.lang.reflect.Method;
 public final class WindowBrand {
 
     /** 补标题失败：写出来是哪一步。 */
-    public static final String ENFORCE_FAILED = "UI_BRAND_TITLE_FAILED";
+    public static final String ENFORCE_FAILED =
+            dev.unimute.failure.CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code();
 
     private static final String CLIENT_CLASS = "net.minecraft.class_310";
 

@@ -39,8 +39,11 @@ import net.minecraftforge.event.AttachCapabilitiesEvent;
  *       <br>① 这是**已知边界**，进启动摘要与交付报告，不只写在本 javadoc 里（玩家会遇到它，改代码的人才会看注释）；
  *       <br>② 后果是**读不出任何能力数据**（物品/实体的附着数据在存档里根本不存在），
  *       表现为**静默少功能而不是崩溃**；写和读各一半都没有，不存在「与上游格式不同」这种程度的问题；
- *       <br>③ 从「已知边界」变「阻塞」的触发点只有一句：**开始支持载入已有 Forge 存档/世界，或要做跨会话持久化时**。
- *       那时正确做法是接上补丁面调用点，不是把方法加回来当摆设。</li>
+ *       <br>③ 触发点不是「以后要兼容上游存档」，是**任何一次存档重载**：在我们自己的新世界里，世界保存再载入之后
+ *       挂在物品/方块实体上的能力就全没了。这不是格式与上游不同，是我们没有写出点——修法只能是在补丁面接上
+ *       写出/读入的调用点，不是把方法加回来当摆设。载入已有的 Forge 存档读不回，是同一件事的附带后果。
+ *       这条在启动摘要里有一行（{@code capability-storage}），同时进缺口台账
+ *       （{@code CAPABILITY_DATA_NOT_PERSISTED}，归 {@code mod=host}，逐件归属要等监听者→模组归属落地）。</li>
  * </ol>
  *
  * <h2>为什么是「首次使用时收集」，不是「构造器里收集」——后来者不要照搬上游</h2>
@@ -159,6 +162,14 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
         return parentProvider == null ? LazyOptional.empty() : parentProvider.getCapability(cap, side);
     }
 
+    /**
+     * 成批失效：模组能力的失效器由这里递归调下去。
+     *
+     * <p><b>它不是死代码</b>：仓内没有调用点是对的——上游由补丁后的原版类（{@code Entity#remove}、
+     * {@code ItemStack#setCount}）调用，模组也经 {@link ICapabilityProviderImpl} 自己调。
+     * 这两个调用方在我们这里分别落在「没有补丁面」与「模组字节经注入调用」两侧，
+     * **所以审计器把它报成 {@code [unconsumed]} 是误报，不许按死代码删掉。**
+     */
     @Override
     public void invalidateCaps() {
         for (ICapabilityProvider candidate : attached().values()) {

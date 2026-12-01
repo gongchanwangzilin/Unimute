@@ -1,6 +1,7 @@
 package dev.unimute.preflight.host;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -54,14 +55,16 @@ class MappingProfileTest {
     void artifactNamespaceIsPerFormatNotOneString() {
         MappingProfile profile = MappingProfile.minecraft1201();
 
-        assertEquals(HostMemberProjection.MOJMAP, profile.artifactNamespace("forge"));
-        assertEquals(HostMemberProjection.MOJMAP, profile.artifactNamespace("neoforge"));
-        assertEquals(HostMemberProjection.INTERMEDIARY, profile.artifactNamespace("fabric"));
+        assertEquals(HostMemberProjection.MOJMAP, profile.artifactNamespaces().get("forge"));
+        assertEquals(HostMemberProjection.MOJMAP, profile.artifactNamespaces().get("neoforge"));
+        assertEquals(HostMemberProjection.INTERMEDIARY, profile.artifactNamespaces().get("fabric"));
         assertEquals(Set.of("fabric", "forge", "neoforge"), profile.artifactNamespaces().keySet());
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> profile.artifactNamespace("liteloader"),
-                "不认识的格式要抛，不许返回空让调用方猜");
+        // 没有槽位就是没有槽位：`artifactNamespace(String)` 那个「不认识就抛」的守卫随方法一起删了，
+        // 它问的和这个组件是同一个问题。**这里是缺席断言，不是「不许返回空」的守卫**——哪天真有产品侧
+        // 读这个组件去猜命名空间，守卫要加在**那个读取点**上，不许再长出第二个能答同一问题的入口。
+        assertFalse(
+                profile.artifactNamespaces().containsKey("liteloader"),
+                "档案里没有这个格式的槽位；读出来是缺席，不是默认值");
     }
 
     @Test

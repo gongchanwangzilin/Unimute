@@ -573,54 +573,6 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
-     * 生产入口：宿主索引 jar + 两套映射文档 → 带双向成员投影的注册表。
-     *
-     * <p>Fabric 制品里的 {@code @Mixin} 目标写的是 intermediary 名，宿主索引是 mojmap 字节码；
-     * 没有这一步，类级判定会假通过、成员级判定会全数落空。
-     */
-    public static JarInjectionTargetRegistry fromHostJarWithProjection(
-            Path hostJar, Path mojmapMappings, Path intermediaryMappings) throws IOException {
-        requireVerifiedIndex(hostJar);
-        AliasedIndex aliased = aliasedIndex(hostJar);
-        JarInjectionTargetRegistry registry = new JarInjectionTargetRegistry(
-                aliased.index(),
-                Optional.empty(),
-                HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings),
-                null,
-                AccessWidenerView.empty(),
-                OptionalInt.of(0),
-                ClassCoverage.INCOMPLETE,
-                new IndexProvenance(BuildSource.HOST_JAR, provenanceStateOf(hostJar)));
-        registry.aliasAudit = aliased.audit();
-        return registry;
-    }
-
-    /**
-     * 生产入口（带 SRG）：宿主索引 jar + 官方映射 + intermediary + SRG 的 tsrg。
-     *
-     * <p>Forge 制品的 refmap 产出 SRG 名，没这一路的时候它们的注入目标解析率是 0，与模组质量无关。
-     */
-    public static JarInjectionTargetRegistry fromHostJarWithProjections(
-            Path hostJar, Path mojmapMappings, Path intermediaryMappings, Path srgMappings)
-            throws IOException {
-        requireVerifiedIndex(hostJar);
-        // 三侧联结：SRG 既进注册表（类级 SRG 选择器），也进投影（成员级的第三种拼写）。
-        // 只给注册表不给投影时，Forge 制品的成员选择器仍会被记成缺口——那是半接线。
-        AliasedIndex aliased = aliasedIndex(hostJar);
-        JarInjectionTargetRegistry registry = new JarInjectionTargetRegistry(
-                aliased.index(),
-                Optional.empty(),
-                HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings, srgMappings),
-                HostSrgMappings.fromTsrg(srgMappings),
-                AccessWidenerView.empty(),
-                OptionalInt.of(0),
-                ClassCoverage.INCOMPLETE,
-                new IndexProvenance(BuildSource.HOST_JAR, provenanceStateOf(hostJar)));
-        registry.aliasAudit = aliased.audit();
-        return registry;
-    }
-
-    /**
      * 用**已经建好的**索引与投影造注册表。
      *
      * <p>为什么要这个入口：模组把自己的 mixin 打在自己的类上是极常见写法（sodium 的 {@code FluidRenderer}、

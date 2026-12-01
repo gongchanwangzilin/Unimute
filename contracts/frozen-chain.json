@@ -1792,5 +1792,15 @@
     "parentCommit" : "d492595fd69eec6ebbc2fa39ddc9df44cf0e383a",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "CLS-030 / CLS-025 的独立清单同步：CapabilityGapCodes 新增四枚跨版本禁忌面码（MIXIN_TARGET_ID_CHANGED、OVERWRITE_ON_CHANGED_BODY、TARGET_MEMBER_ABSENT_SINCE_UPGRADE、MIXIN_TARGET_AMBIGUOUS_SAME_NAME），src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的 EXPECTED 与插槽缺口清单同步；新增 0 项、变更 1 项（src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java）、移除 0 项。"
+  }, {
+    "seq" : 179,
+    "version" : "1.2.205",
+    "manifestSha256" : "1eaec871b04582ad8249bd7a9d4dda8f7b0f55e77f7c92d8735abf52e520bf14",
+    "anchorSha256" : "bc6397e4669da6d27cd91fc32aee7d44e9589d4340b186175a2e64bf8e4e67a6",
+    "previousEntrySha256" : "3074a515ded4501eeb83fffc07fc9c4e776b020996d8d2bd6046b17f1b3b0615",
+    "commit" : "fea2fc0837c221872e6505e175ab8dd66da0446d",
+    "parentCommit" : "5ae7f2793af96e02e55a2213c3ccb1d4cbf28557",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java" ],
+    "reason" : "CLS-016 / CLS-030 冻结清单与工作树对齐（一次重算覆盖三件）：删掉两处与产品能力重复的入口（宿主 jar 投影工厂一族、与 record 组件重复的命名空间方法），四条断言改指 record 组件，并把上一批登记的 MIXIN_TARGET_UNPROVEN 同步进清单；涉及 src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java、src/test/java/dev/unimute/preflight/host/MappingProfileTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java；新增 0 项、变更 3 项、移除 0 项。"
   } ]
 }

@@ -31,7 +31,11 @@ bash scripts/entry-jar.sh      # 发行用入口 jar：dist/unimute-boot-0.1.0.j
 
 没有标记是 `[BUILD_NOT_VERIFIED]`。**这条闸门只管「不再产出新的坏件」，不负责清理已经存在的旧件**——`dist/` 里以前留下的 jar 需要自己重打或删掉。
 
-`entry-jar.sh` 会调 `scripts/runtime-libs.sh` 从 Gradle 缓存里取运行时库（jackson×3、全部 `org.ow2.asm` 构件，以及 Forge 随包的 `com.electronwill.night-config` 坐标）并打成一个自包含 jar，manifest 写死 `Main-Class: dev.unimute.boot.UnimuteEntry`。**它要求 Gradle 缓存存在**，缓存缺件时直接失败并点名，不降级。
+`entry-jar.sh` 会调 `scripts/runtime-libs.sh` 从 Gradle 缓存里取运行时库（jackson×3 与全部 `org.ow2.asm` 构件）打成一个自包含 jar，manifest 写死 `Main-Class: dev.unimute.boot.UnimuteEntry`。**它要求 Gradle 缓存存在**，缓存缺件时直接失败并点名，不降级。
+
+`com.electronwill.night-config` **不在打包集合里**，这是刻意的：Forge 模组用到的那些配置类型由 Minecraft 那一侧在运行期提供，我们只在编译期以 `compileOnly` 引用它们的签名。把它一起打进入口 jar 会在运行期出现同一个类的两份定义，而那种错误在玩家机器上才显形。所以 `runtime-libs.sh` 见到 nightconfig 落进打包集合就拒绝打包，不是漏了它。
+
+（别把这条读成「我们不随包任何库」——jackson 与 asm 是随包的，因为它们由我们提供、Minecraft 一侧没有。）
 
 入口 jar 里**不含**客户端 jar、不含库清单、不含 Tiny v2 映射——这三样由启动器提供（见下）。
 

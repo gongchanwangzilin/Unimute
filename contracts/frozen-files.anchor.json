@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "6e339b5eee094add290dbebfb1441d68d4ecc6819cf1ede3151f19692341607b",
+  "sha256" : "c2ae86285fd1dc4241ba4df85e998dcf2aa700991e809754094c99c28a74aa40",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "判决行补齐（ClauseCoverage 执法入口）：变更 1 项 src/main/java/dev/unimute/contract/ContractFreezerMain.java，新增 0，移除 0。该文件是 CLS-016（冻结清单）的执法入口，空理由拒绝路径在 exit=2 之前补一行 REFUSED/USAGE 判决行，退出码与判据不变，只多一行可归因的输出（理由来源 run 46696350517 / main @ c280b974b 的 NO-DECISION-EXIT）。注：ClassInitProbe 不在冻结清单内，故不计入变更数——上一版的 2 是错的，已被重算器的 diff 核对拦下。",
-  "chainVersion" : "1.2.221"
+  "lastChangeReason" : "CLS-016 冻结清单重算：新增 1 项 src/test/java/dev/unimute/boot/BootEncodingAndBrandTest.java（PR #5 带进来的三条引导链用例：品牌串 ASCII、父进程 UTF-8 输出、watchdog 在判决点停），变更 3 项 src/test/java/dev/unimute/boot/CommandPlannerTest.java、src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java、src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java，移除 0。三处期望各自对齐 CI 断言打出的真实值：run 46705596419 的真实 argv 与 run 46704108776 的 expected 1 / actual 2 及 13 个矩形原文。既有断言一条未削弱。",
+  "chainVersion" : "1.2.222"
 }

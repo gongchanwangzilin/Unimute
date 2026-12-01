@@ -1488,6 +1488,17 @@ public final class InjectionEngine {
                     "目标类 " + plan.targetClass() + " 的字节来自索引 jar：非 abstract 方法都没有 Code 属性，"
                             + "往里写注入等于给一份装不了的类加代码；注入需要真实客户端 jar 的字节")));
         }
+        // `@ModifyArgs` 没有改写实现（它要 `org/spongepowered/…/invoke/arg/Args` 一族垫片，本层没有）。
+        // 判据必须落在**这里**而不是落到改写器里靠断言兜：断言抛出来是 `[INTERNAL_DEFECT]`、exit 3，
+        // 既不进拒绝码表也不进缺口台账——等于这件事从统计里消失了（sodium 那发就是这么消失的）。
+        // 带码的降级才是可读的：目标已定位、我们没实现，玩家少一处功能但看得到一行。
+        if (plan.kind() == dev.unimute.inject.arg.ArgKind.MODIFY_ARGS) {
+            return new ClassTransform(null, List.of(new LedgerEntry(planned.mixinClass(), plan.annotation(),
+                    plan.kind().name(), plan.targetClass(), plan.targetSelector(), plan.at().describe(),
+                    sliceOf(plan), Status.LOCATED, LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED, "",
+                    "@" + plan.annotation() + " 的注入点已定位，但本层没有对应的字节码改写"
+                            + "（缺 Args 一族垫片）；不许当成已应用，也不许抛内部异常")));
+        }
         LedgerEntry located = resolveArgPlan(planned, host);
         if (located.status() != Status.LOCATED) {
             return new ClassTransform(null, List.of(located));

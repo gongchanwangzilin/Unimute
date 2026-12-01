@@ -43,7 +43,13 @@ fi
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-printf '%s\n' "$resolved" | tr ';' '\n' > "$WORK/entries"
+# 分隔符跟着**串里实际出现的那个**走：Gradle 在 Windows 上写 ';'、在 POSIX 上写 ':'。
+# 硬编码 ';' 的后果是 Linux runner 上整条 classpath 被当成一条不存在的 jar（CI 实跑就停在这一条）。
+case "$resolved" in
+    *";"*) CP_SEPARATOR=';' ;;
+    *) CP_SEPARATOR=':' ;;
+esac
+printf '%s\n' "$resolved" | tr "$CP_SEPARATOR" '\n' > "$WORK/entries"
 
 # 路径 → 坐标。缓存布局里的三段之后就是 group/artifact/version；不在缓存布局里的（我们自己产出的目录、
 # 别人塞进来的 jar）一律报错，不猜——猜出来的坐标会写进 bundled=，那正是缺 tiny-remapper 的成因。
@@ -91,13 +97,35 @@ done < "$WORK/entries"
 FORGE_VERSION=${UNIMUTE_FORGE_VERSION:-47.4.28}
 META=${UNIMUTE_META:-/d/Minecraft/meta}
 FORGE_JSON="$META/versions/1.20.1-$FORGE_VERSION/1.20.1-$FORGE_VERSION.json"
-[ -f "$FORGE_JSON" ] || {
-    echo "找不到 Forge 版本清单：$FORGE_JSON（night-config 的版本不许自己挑，必须从这里抄）" >&2
-    exit 1
-}
+if [ ! -f "$FORGE_JSON" ]; then
+    # 没有 meta 清单时，night-config 唯一允许的来源是 Gradle 缓存里那几个同名 jar
+    # （build.gradle 以 compileOnly 拉下来的那份）。两个来源都没有就**拒绝**：
+    # 少打这个库在玩家机器上就是 NoClassDefFoundError，静默少打不算打包成功。
+    found=0
+    while IFS= read -r cached; do
+        [ -n "$cached" ] || continue
+        coordinate=$(coordinate_of "$cached") || {
+            echo "缓存里的 night-config 路径读不出坐标：$cached" >&2
+            exit 1
+        }
+        printf '%s	%s
+' "$coordinate" "$cached" >> "$WORK/pairs"
+        echo "forge-bundled $coordinate $cached（版本取自 Gradle 缓存）" >&2
+        found=1
+    done <<< "$(find "${GRADLE_CACHE:-$HOME/.gradle/caches/modules-2/files-2.1}/com/electronwill"         -name 'night-config*.jar' 2>/dev/null | grep -v sources || true)"
+    [ "$found" -eq 1 ] || {
+        echo "找不到 Forge 版本清单 $FORGE_JSON，Gradle 缓存里也没有 night-config。两条路任选一条：" >&2
+        echo "  ① 设 UNIMUTE_META 指向一份真实的 meta 树；② 让 build.gradle 以 compileOnly 拉 com.electronwill.night-config。" >&2
+        exit 1
+    }
+    SKIP_FORGE_MANIFEST=1
+fi
+if [ -z "${SKIP_FORGE_MANIFEST:-}" ]; then
 # python 是 Windows 进程，读不了 /d/... 这种 Git Bash 路径——传 Windows 形式进去。
 FORGE_JSON_W=$(cygpath -w "$FORGE_JSON" 2>/dev/null || printf '%s' "$FORGE_JSON")
-FORGE_EXTRA=$(JSON="$FORGE_JSON_W" META="$META" python - <<'PY'
+PYTHON=${PYTHON:-$(command -v python3 || command -v python || true)}
+[ -n "$PYTHON" ] || { echo "找不到 python（读 Forge 清单要用），两个名字都试过了" >&2; exit 1; }
+FORGE_EXTRA=$(JSON="$FORGE_JSON_W" META="$META" "$PYTHON" - <<'PY'
 import json, os
 meta = os.environ["META"]
 data = json.load(open(os.environ["JSON"], encoding="utf-8"))
@@ -138,6 +166,7 @@ while IFS=$'\t' read -r coordinate relative; do
     printf '%s\t%s\n' "$coordinate" "$jar" >> "$WORK/pairs"
     echo "forge-bundled ${coordinate} ${jar}" >&2
 done <<< "$FORGE_EXTRA"
+fi
 
 sort -u -t$'\t' -k1,1 "$WORK/pairs" > "$WORK/sorted"
 count=$(wc -l < "$WORK/sorted" | tr -d ' ')

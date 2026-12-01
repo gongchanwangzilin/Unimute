@@ -72,7 +72,7 @@ Unimute 是我们自己写的 Minecraft 模组加载器。它不去启动 Fabric
 gh run download <run_id> -n unimute-build-<sha>
 ```
 
-**低内存机器上不支持本地构建。** 16 GB 物理内存、约 4.3 GB 分页文件的机器上，多开 gradle 会以 `Native memory allocation (malloc) failed … Chunk::new`、`daemon disappeared unexpectedly` 或 `os::commit_memory … DOS error 1455` 收场——那是提交额与句柄耗尽，不是代码红，重试只会更糟。这类机器请推分支、看 CI。另外两条容易踩的：`./gradlew jar` 出的是薄 jar，直接启动会缺依赖；发行用的入口 jar 由 `bash scripts/entry-jar.sh` 打（`dist/unimute-boot-0.1.0.jar`），它在打包前自己调 `scripts/build-gate.sh` 检查本机是否有一次成功的构建，检查不过以退出码 5 拒绝——所以打入口 jar 必须先真的构建成功。
+**低内存机器上不支持本地构建。** 16 GB 物理内存、约 4.3 GB 分页文件的机器上，多开 gradle 会以 `Native memory allocation (malloc) failed … Chunk::new`、`daemon disappeared unexpectedly` 或 `os::commit_memory … DOS error 1455` 收场——那是提交额与句柄耗尽，不是代码红，重试只会更糟。这类机器请推分支、看 CI。另外两条容易踩的：`./gradlew jar` 出的是薄 jar，直接启动会缺依赖；发行用的入口 jar 由 `bash scripts/entry-jar.sh` 打（`dist/unimute-boot-0.1.0.jar`），它在打包前自己调 `scripts/build-gate.sh` 检查本机是否有一次成功的构建，检查不过以退出码 5 拒绝——所以打入口 jar 必须先真的构建成功。入口 jar 随包的是 **jackson 与 asm**（这两样由我们提供、Minecraft 一侧没有）；`com.electronwill.night-config` **刻意不随包**——Forge 模组用到的那些配置类型运行期由 Minecraft 一侧提供，我们只在编译期用 `compileOnly` 引用签名，打进产物就是同一个类的两份定义，而那种错误只在玩家机器上显形。`scripts/runtime-libs.sh` 见到 nightconfig 落进打包集合会直接拒绝打包，那不是漏了它。
 
 ## 架构
 

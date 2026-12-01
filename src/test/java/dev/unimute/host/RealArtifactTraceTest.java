@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -36,7 +37,8 @@ import org.junit.jupiter.api.io.TempDir;
  *
  * <p>四条断言：落盘 trace 与现场重跑逐字节一致；同一制品两次运行相同；
  * 改一个契约无关字段（描述/显示名）trace 不变；改一个契约相关字段（模组标识）比对器指向 events 的第一处分歧。
- * 真实制品本身不入库，语料缺失时跳过（`UNIMUTE_REAL_MODS_STRICT=1` 时改为失败）。
+ * 真实制品本身不入库，语料缺失时跳过；`UNIMUTE_REAL_MODS_STRICT=1` 时**失败**（经 {@link #requireCorpus}，
+ * 不是 abort——abort 在 Gradle 里记成 skipped，「没跑」会被读成「通过」）。
  */
 class RealArtifactTraceTest {
 
@@ -173,8 +175,7 @@ class RealArtifactTraceTest {
     private static Path corpusJar(String artifact) {
         Path jar = CORPUS.resolve(artifact);
         boolean present = Files.isRegularFile(jar);
-        Assumptions.assumeTrue(present || !STRICT,
-                "真实制品语料缺失: " + jar + "（UNIMUTE_REAL_MODS_STRICT=1 时视为失败）");
+        requireCorpus(present, jar);
         return jar;
     }
 
@@ -185,10 +186,28 @@ class RealArtifactTraceTest {
         }
         for (Path file : files) {
             String artifact = JsonSchemaLite.readJson(file).path("artifact").asText("");
-            Assumptions.assumeTrue(Files.isRegularFile(CORPUS.resolve(artifact)) || !STRICT,
-                    "真实制品语料缺失: " + artifact);
+            requireCorpus(Files.isRegularFile(CORPUS.resolve(artifact)), CORPUS.resolve(artifact));
         }
         return files;
+    }
+
+    /**
+     * 语料缺席时的唯一出口：宽容模式跳过，**严格模式失败**。
+     *
+     * <p>此前两处都写 {@code Assumptions.assumeTrue(present || !STRICT, …)}——严格模式下也是
+     * {@code TestAbortedException}，Gradle 记成 skipped。于是「设了 STRICT 想抓语料缺失」的人
+     * 拿到一片绿，读到的却是「没跑」，而不是「跑了、缺东西」。这正是我们自己禁止的形态：
+     * 「没跑」不许被读成「通过」。
+     */
+    private static void requireCorpus(boolean present, Path where) {
+        if (present) {
+            return;
+        }
+        if (STRICT) {
+            Assertions.fail("真实制品语料缺失: " + where + "（UNIMUTE_REAL_MODS_STRICT=1）——"
+                    + "严格模式下缺席是失败，不是跳过");
+        }
+        Assumptions.assumeTrue(false, "真实制品语料缺失: " + where);
     }
 
     /** 打一个「补丁 jar」：只改一个条目，其余字节与顺序保持不变，文件名与原件相同。 */

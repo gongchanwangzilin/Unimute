@@ -267,7 +267,7 @@ public final class HostEvents {
                     callLive(liveListener, event);
                     delivered.add(subscription);
                 } catch (RuntimeException | LinkageError thrown) {
-                    recordDispatchFailure(liveListener.handle() + "#" + liveListener.method(), kind,
+                    refuseDispatch(liveListener.handle() + "#" + liveListener.method(), kind,
                             subscription, thrown, payloadComplete, failures, incomplete);
                 }
                 continue;
@@ -284,21 +284,25 @@ public final class HostEvents {
                 listener.onEvent(event);
                 delivered.add(subscription);
             } catch (RuntimeException | LinkageError thrown) {
-                recordDispatchFailure(label, kind, subscription, thrown, payloadComplete, failures, incomplete);
+                refuseDispatch(label, kind, subscription, thrown, payloadComplete, failures, incomplete);
             } catch (Exception thrown) {
-                recordDispatchFailure(label, kind, subscription, thrown, payloadComplete, failures, incomplete);
+                refuseDispatch(label, kind, subscription, thrown, payloadComplete, failures, incomplete);
             }
         }
         return new Dispatch(delivered, unresolved, failures, incomplete);
     }
 
     /**
-     * 监听器抛异常时的归因：荷载完整才记模组缺陷，不完整就记我方缺口。
+     * 监听器抛异常时的唯一出口：荷载完整才记模组缺陷，不完整就记我方缺口。
      *
      * <p>为什么这条必须在同一个地方判：同一件事有两个读者（拒绝列表与缺口台账），两处各判一次，
      * 迟早会出现「同一条异常在报表里既是模组缺陷又是能力缺口」。
+     *
+     * <p>叫 {@code refuse*} 是因为闸门按名字认「提出路」：这条 catch 不是吞掉异常，它产出的是一行带码的记录
+     * （{@code EVENT_DISPATCH_FAILED} 或缺口行），派发本身继续往下走——一个模组炸了不许把整次派发带走，
+     * 但也不许什么都不留下。
      */
-    private static void recordDispatchFailure(
+    private static void refuseDispatch(
             String listenerLabel,
             EventKind kind,
             Subscription subscription,

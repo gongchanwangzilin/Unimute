@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.unimute.boot.BootCode;
 import dev.unimute.boot.BootRefusal;
+import dev.unimute.boot.LaunchTarget;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
@@ -74,7 +75,7 @@ public final class AliasAudit {
         }
 
         VersionMerge.Resolution resolved = VersionMerge.resolve(
-                parent, alias, parentJar, librariesRoots, VersionMerge.Os.windowsX64());
+                parent, alias, parentJar, librariesRoots, VersionMerge.Os.of(LaunchTarget.current()));
         List<String> gaps = new ArrayList<>();
         if (!VersionMerge.entryIsOurs(resolved.mainClass())) {
             gaps.add("mainClass 不是我们的入口: " + resolved.mainClass());

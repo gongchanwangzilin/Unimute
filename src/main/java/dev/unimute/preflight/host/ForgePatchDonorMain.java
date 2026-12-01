@@ -66,7 +66,9 @@ public final class ForgePatchDonorMain {
 
     public static void main(String[] args) throws IOException {
         if (args.length < 3) {
-            System.err.println("用法: ForgePatchDonorMain <mojmap-intermediary.tiny> <srg-intermediary.tiny> "
+            System.err.println("REFUSED/USAGE: 参数不足（至少 <mojmap-intermediary.tiny> <srg-intermediary.tiny>"
+                    + " <out目录|out.jar>） —— 用法: ForgePatchDonorMain <mojmap-intermediary.tiny>"
+                    + " <srg-intermediary.tiny> "
                     + "<out目录|out.jar> --source <forge jar>… [--alias <固定名文件>]");
             System.err.println("  --source 可重复：补丁客户端 jar 提供 MC 类的补丁成员，"
                     + "universal jar 提供 net/minecraftforge/** 的 default 方法");

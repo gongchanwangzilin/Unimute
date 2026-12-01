@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# 判一份沙箱启动日志里的**四件证据**（1.20.1 引导链的"跑起来了"）。
+#
+# 四件（主导者口径，逐条列，缺一条就是没起来）：
+#   E1 构建戳      `UNIMUTE_BUILD build=<7+ 个十六进制> … source=entry-jar`
+#                  —— 证明跑的是**出厂那只**入口 jar，而不是现场自打的薄 jar；
+#                  同时 `build=unknown` 单独算失败：那说明这一版根本没带戳。
+#   E2 无缺失类    `UNIMUTE_LAUNCH` 之后不许再出现 `NoClassDefFoundError`
+#                  —— 缺失类出现在启动之前是"我们自己没跑起来"，之后是"装配漏了库"。
+#   E3 atlas       一轮 **12** 条 `Created: <w>x<h>x<mip> minecraft:textures/atlas/…`
+#                  —— 依据是 vanilla 四份日志实测单轮都是 12 条。
+#   E4 spawn       `Preparing spawn area: N%` 单调递增且至少两个采样
+#                  —— 客户端真的在主循环里生成区块（不是空转退出）。
+#
+# 另外把 `SANDBOX_VERDICT` 整行原样打出来并**要求它是 RAN**：四件证据齐而判决不是 RAN 的组合
+# 不该存在，这条不是为了多一条判据，是为了读的人不用自己去推。
+#
+# 为什么不用 `Time: N` 当 tick 证据：1.20.1 里含 `Time: ` 的只有崩溃报告模板那个类，那是时间戳。
+#
+# 用法： bash scripts/sandbox-evidence.sh --log <日志文件>
+# 输出：`OK E1…` / `MISS E1 …` 逐条，末尾 `SANDBOX_EVIDENCE verdict=pass|fail ok=N/4`；
+#       任何一条不成立即以 1 退出（0 = 四件齐）。
+set -uo pipefail
+
+LOG=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --log) LOG=$2; shift 2 ;;
+        -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+        *) echo "unknown option: $1" >&2; exit 2 ;;
+    esac
+done
+[ -n "$LOG" ] || { echo "用法: sandbox-evidence.sh --log <日志文件>" >&2; exit 2; }
+
+# 解析 `Preparing spawn area` 要用 python：`python` 与 `python3` 在两个平台上不一定叫同一个名字
+# （runner 上通常只有 python3，本机通常只有 python），一次探测、后面一处不落。
+PY=${PYTHON:-python}
+command -v "$PY" >/dev/null 2>&1 || { PY=python3; }
+command -v "$PY" >/dev/null 2>&1 || { echo "找不到 python（用 PYTHON 指一个）" >&2; exit 2; }
+[ -f "$LOG" ] || { echo "SANDBOX_EVIDENCE verdict=fail reason=日志不存在 log=$LOG" ; exit 1; }
+
+OK=0
+MISS=0
+ok() { echo "OK   $1"; OK=$((OK + 1)); }
+miss() { echo "MISS $1"; MISS=$((MISS + 1)); }
+
+# E1 构建戳：出厂那只的戳必须带 source=entry-jar；`build=unknown` 单独算一条失败。
+if grep -aqE 'UNIMUTE_BUILD build=[0-9a-f]{7,} .*source=entry-jar( |$)' "$LOG"; then
+    grep -am1 -E 'UNIMUTE_BUILD build=' "$LOG" | sed 's/^/     /'
+    ok "E1 build-stamp"
+else
+    miss "E1 build-stamp（没有带 source=entry-jar 的 UNIMUTE_BUILD 行；这一版可能没带戳，或跑的是自打 jar）"
+fi
+if grep -aq 'UNIMUTE_BUILD build=unknown' "$LOG"; then
+    miss "E1 stamp-unknown（构建戳是 unknown：这一版拿不到 sha，玩家无法判断自己看的是哪一版）"
+fi
+
+# E2 缺失类只数 `UNIMUTE_LAUNCH` 之后的那一段：之前的 NoClassDefFoundError 属于"没跑起来"。
+if awk '/UNIMUTE_LAUNCH[ ]/{seen=1; next} seen && /NoClassDefFoundError/{print; found=1} END{exit found?1:0}' "$LOG" >/dev/null; then
+    ok "E2 no-NoClassDefFoundError"
+else
+    miss "E2 no-NoClassDefFoundError（UNIMUTE_LAUNCH 之后出现了 NoClassDefFoundError）"
+    awk '/UNIMUTE_LAUNCH[ ]/{seen=1} seen && /NoClassDefFoundError/{print "     " $0; exit}' "$LOG"
+fi
+
+# E3 atlas：一轮 12 条。条数是 vanilla 实测值，不是"越多越好"。
+atlas=$(grep -acE 'Created: [0-9]+x[0-9]+x[0-9]+ minecraft:textures/atlas/' "$LOG")
+if [ "$atlas" -eq 12 ]; then
+    ok "E3 atlas=12"
+else
+    miss "E3 atlas=$atlas（期望一轮 12 条：多了说明跑了两轮或日志被拼接，少了说明 atlas 没建全）"
+fi
+
+# E4 出生区进度单调递增（中文 locale 是全角冒号，必须一起认）。
+spawn=$("$PY" - "$LOG" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+pattern = re.compile(r'Preparing spawn area:?\s*(\d+)%|准备生成区域中[：:]?\s*(\d+)%')
+values = [match.group(1) or match.group(2) for match in pattern.finditer(text)]
+print(" ".join(values))
+PY
+)
+read -r -a spawn_values <<< "$spawn"
+if [ "${#spawn_values[@]}" -ge 2 ]; then
+    monotonic=$("$PY" - "${spawn_values[@]}" <<'PY'
+import sys
+values = [int(v) for v in sys.argv[1:]]
+print("yes" if all(a <= b for a, b in zip(values, values[1:])) else "no")
+PY
+)
+    if [ "$monotonic" = "yes" ]; then
+        ok "E4 spawn=${spawn_values[*]:0:6}（${#spawn_values[@]} 个采样，单调递增）"
+    else
+        miss "E4 spawn 不单调：${spawn_values[*]:0:10}"
+    fi
+else
+    miss "E4 spawn 采样只有 ${#spawn_values[@]} 个（客户端没有真的在生成区块）"
+fi
+
+verdict_line=$(grep -a 'SANDBOX_VERDICT' "$LOG" | tail -1)
+echo "     ${verdict_line:-SANDBOX_VERDICT 缺失}"
+case "$verdict_line" in
+    *verdict=RAN*) : ;;
+    *) miss "verdict（判决行不是 RAN：${verdict_line:-缺失}）" ;;
+esac
+
+if [ "$MISS" -gt 0 ]; then
+    echo "SANDBOX_EVIDENCE verdict=fail ok=$OK/4 missing=$MISS log=$LOG"
+    exit 1
+fi
+echo "SANDBOX_EVIDENCE verdict=pass ok=$OK/4 log=$LOG"

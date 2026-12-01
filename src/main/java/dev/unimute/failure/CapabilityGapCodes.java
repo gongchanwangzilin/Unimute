@@ -532,7 +532,23 @@ public final class CapabilityGapCodes {
          * <p>{@link #SCOPES} 里登记的是<b>默认级</b>（{@link Scope#HOST}）：报表在缺口行没带 {@code scope}
          * 分量时按它兜底；带了就以那一行为准——一条码可以两种级别都产，级别是行的属性，不是码的。
          */
-        CAPABILITY_DATA_NOT_PERSISTED;
+        CAPABILITY_DATA_NOT_PERSISTED,
+        /**
+         * {@code @ModifyArg} / {@code @ModifyArgs} 一类**参数变换**：落点找到了，改写没有。
+         *
+         * <p>归<b>我方债</b>：这是合法的 Mixin 语义，v1 没实现改写器。玩家看到的是：这个参数没被改，
+         * 模组的功能少一截，而日志里原先一行都没有——它曾经只落在注入台账里（{@link LedgerCodes}），
+         * 台账不进缺口桶，于是带 {@code @ModifyArgs} 的制品在报表上**仍被算成 clean 通过**。
+         * 这正是「缺口是债，不是通过」最坏的一种漏法：有证据、有码、却没有一处把它算成债。
+         *
+         * <p>产出点分两段（主导者 2026-12-01 定）：引擎只报台账，{@code Status.LOCATED} + 本码；
+         * 「这算不算债」由装配层判断，L5 的 {@code InjectionWiring.run} 对台账里本码的条目产
+         * {@code HostRunner.Gap}。归属级 {@code scope=artifact}——点得名，是某件制品的某条声明。
+         *
+         * <p>字面量仍定义在 {@link LedgerCodes#ARG_TRANSFORM_UNIMPLEMENTED}（那边引用本枚举，
+         * 不是第二份字面量）：注入台账要按码打印，缺口表要按码统计，同一个码在两处被读，值只在这里定。
+         */
+        ARG_TRANSFORM_UNIMPLEMENTED;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -628,7 +644,8 @@ public final class CapabilityGapCodes {
             Code.CLIENT_GUI_CUSTOMIZE_UNDISPATCHED.code(),
             Code.BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED.code(),
             // 2026-12-01 第三批：宿主级缺口的第一条（scope 见该枚举成员的注释）。
-            Code.CAPABILITY_DATA_NOT_PERSISTED.code());
+            Code.CAPABILITY_DATA_NOT_PERSISTED.code(),
+            Code.ARG_TRANSFORM_UNIMPLEMENTED.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。

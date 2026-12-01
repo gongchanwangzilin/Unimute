@@ -101,7 +101,8 @@ class CapabilityGapCodesTest {
             "INTERFACE_INJECTION_SUPER_UNSUPPORTED",
             "BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED",
             "CLIENT_GUI_CUSTOMIZE_UNDISPATCHED",
-            "CAPABILITY_DATA_NOT_PERSISTED");
+            "CAPABILITY_DATA_NOT_PERSISTED",
+            "ARG_TRANSFORM_UNIMPLEMENTED");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
@@ -190,6 +191,15 @@ class CapabilityGapCodesTest {
      */
     private static final Set<String> HOST_LEVEL_GAPS = Set.of("CAPABILITY_DATA_NOT_PERSISTED");
 
+    /**
+     * 参数变换缺口码族：{@code @ModifyArg}/{@code @ModifyArgs} 这类「落点找到了、改写没有」。
+     *
+     * <p>单独成一家族而不是塞进 {@link #INJECT_LAYER_GAPS}：那一栏的码由 {@code inject/arg/ArgRefusalCode}
+     * 在**解析期**产出（我们认不出这条声明），这一个由注入引擎在**改造期**产出（认得出、写不出），
+     * 而且它先落台账、再由装配层转成缺口。两者的修法不同：一个补解析，一个补改写器。
+     */
+    private static final Set<String> ARG_TRANSFORM_GAPS = Set.of("ARG_TRANSFORM_UNIMPLEMENTED");
+
     @Test
     void registeredSetMatchesDeclaredCodesExactly() {
         assertEquals(EXPECTED, CapabilityGapCodes.all(), "能力缺口码登记表与独立清单不一致：新增码必须同时登记");
@@ -236,6 +246,7 @@ class CapabilityGapCodesTest {
                             || DIAGNOSTIC_SIDE_GAPS.contains(code)
                             || INJECTION_SURFACE_GAPS.contains(code)
                             || HOST_LEVEL_GAPS.contains(code)
+                            || ARG_TRANSFORM_GAPS.contains(code)
                             || code.equals("SOURCE_LOADER_UNSUPPORTED")
                             || code.equals("ENTRYPOINT_ARGUMENT_UNSUPPORTED")
                             || code.equals("MIXIN_INJECTOR_UNSUPPORTED")

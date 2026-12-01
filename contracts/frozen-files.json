@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.214",
+  "frozenVersion" : "1.2.215",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-006 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java 钉住「整批拒绝那一行的结论由明细推出」这条不变式",
-    "added" : [ "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java" ],
-    "changed" : [ ],
+    "reason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java 与 src/test/java/dev/unimute/ir/NullComponentOmittedTest.java 是 L4 与 L3 这批带进来的用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记处理器强转缺口码 HANDLER_COERCION_UNSUPPORTED",
+    "added" : [ "src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java", "src/test/java/dev/unimute/ir/NullComponentOmittedTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（aa7004c17f6bde13381cd75fa9d5452d0218d7f50606bb810943cb0a6f447bbb → 0b2600d85f9f822b6e81c3d6bc29fbde4f0def27e9a4c7179f0fc30db9846200）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -983,6 +983,11 @@
     "added" : [ "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java 与 src/test/java/dev/unimute/ir/NullComponentOmittedTest.java 是 L4 与 L3 这批带进来的用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记处理器强转缺口码 HANDLER_COERCION_UNSUPPORTED",
+    "added" : [ "src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java", "src/test/java/dev/unimute/ir/NullComponentOmittedTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（aa7004c17f6bde13381cd75fa9d5452d0218d7f50606bb810943cb0a6f447bbb → 0b2600d85f9f822b6e81c3d6bc29fbde4f0def27e9a4c7179f0fc30db9846200）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1252,6 +1257,7 @@
     "src/test/java/dev/unimute/inject/patch/ClassPatchAppenderTest.java" : [ "appendsStaticMemberAndRebasesOwnerToTargetClass", "copiesInstanceFieldWithItsOwnAccess", "emptyTableIsSkippedNotSilentlyApplied", "methodsNamed", "refusesWhenDonorLacksTheMember", "replaceIsIdempotent", "replaceRefusesWhenTargetLacksTheMember", "replacesExistingMethodBody", "secondPassIsIdempotent" ],
     "src/test/java/dev/unimute/inject/patch/ForgeVanillaPatchTableTest.java" : [ "blankEvidenceIsRefusedAtConstruction", "declares", "entriesAreSortedAndTargetsAreUnique", "everyEntryCarriesBothEvidenceLines", "everyMemberIsAbsentFromTheRealVanillaBytes", "interfaceDefaultEntriesNameTheirDeclaringInterface", "lookupOfAnUnlistedClassReturnsEmptyRatherThanGuessing", "missingDonorIsRefusedRatherThanSilentlySkipped", "vanillaJarIsTheOneTheEvidenceLinesCite" ],
     "src/test/java/dev/unimute/inject/patch/PatchedMemberReaderSideTest.java" : [ "donorWithoutTheMemberIsRefusedWithACode", "patchedVanillaClassExposesTheMemberToTheJvm", "patchingTwiceIsIdempotentNotDuplicating" ],
+    "src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java" : [ "coercedObjectReturnIsAcceptedAndCastBackToTheTargetType", "coercedWidthWeCannotJudgeIsRecordedAsOurOwnDebt", "visitFieldInsn", "visitInsn", "visitMethodInsn", "visitTypeInsn", "widerReturnWithoutCoerceIsStillRefusedWithTheDescriptorCode" ],
     "src/test/java/dev/unimute/inject/redirect/RedirectFieldPointTest.java" : [ "fieldTargetThatTheMethodNeverTouchesIsRefusedWithTheAbsentCode", "staticFieldReadIsReplacedByTheHandlerCall", "visitFieldInsn", "visitInsn", "visitMethodInsn" ],
     "src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchDumpTest.java" : [ "secondMatchLandsOnTheFourthInstructionAndNeighboursSurvive", "thirdMatchLandsOnTheSeventhInstructionAndOrdinalIsNotOffByOne" ],
     "src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchIndexTest.java" : [ "matchIndexCountsMatchesNotInstructions", "redirectAtTheSecondMatchActuallyCallsTheHandler" ],
@@ -1260,6 +1266,7 @@
     "src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java" : [ "legacyConstructorsKeepTheDefaultsTheSchemaPromises", "negativeCountIsRefusedBecauseUpstreamUsesItToMeanUseTheDefault", "requiredCountAndCarriedDeclarationsSurviveAWriteAndRead", "zeroMeansNoCountRequirementAndSurvivesRoundTrip" ],
     "src/test/java/dev/unimute/ir/MixinClassPriorityTest.java" : [ "absentEverywhereFallsBackToTheUpstreamDefault", "absentPriorityFallsBackToConfigMixinPriority", "convenienceConstructorSaysNotReadInsteadOfPretendingOneThousand", "declaredPriorityBeatsTheConfigDefault", "finalMemberOutranksAnyDeclaredPriorityForThatMemberOnly", "negativeDeclaredPriorityIsRejected", "noFinalMemberMeansTheClassLevelValueIsUsed" ],
     "src/test/java/dev/unimute/ir/MixinConfigPriorityTest.java" : [ "legacyConstructorsCarryTheUpstreamDefault", "negativePriorityIsRefusedBecauseUpstreamUsesItToMeanUseTheDefault", "twoConfigsWithDifferentPrioritiesKeepBothValuesVerbatim" ],
+    "src/test/java/dev/unimute/ir/NullComponentOmittedTest.java" : [ "absentPriorityWritesNoKeyAndDeclaredPriorityWritesAnInteger", "absentRequiredCountWritesNoKeyAndZeroStillWritesZero", "mixinClassRoundTripsWithNullPriorityAsAbsent", "otherNullComponentsStillWriteNull" ],
     "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java" : [ "blankProvidedModIdIsRejected", "identityJsonShapeMatchesSchemaPropertiesExactly", "identityWithoutProvidesCarriesEmptyArrayNotMissingField", "providesAreSortedByModIdAndSerializeAsObjects" ],
     "src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java" : [ "accessWidenerDeclarationRequiresAllThreeParts", "accessWidenersAreOrderedByEntryAndDeclarationsAreDeduplicated", "blankShadowMemberIsRejectedRatherThanSilentlyDropped", "entrypointWithoutMethodReferenceCarriesNullAndWithItCarriesBothParts", "methodReferenceDescriptorMustCarryAReturnType", "mixinClassWithoutOptionalOrShadowsSaysNothingRatherThanDeclaringEmpty", "shadowMembersAreSortedAndDeduplicated" ],
     "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java" : [ "assertUnlistedParameterIsRefused", "constructedArtifactWithoutParametersIsExplicitlyAdmitted", "constructorDescriptorReturningSomethingElseIsRefusedAsMalformed", "descriptorThatIsNotAMethodDescriptorIsRefusedAsMalformed", "entrypointAskingForAnUnlistedTypeIsRefusedNamingTheMissingType", "entrypointTakingAJavaLangStringIsRefusedNamingTheType", "entrypointTakingAnUnknownThirdPartyTypeIsRefusedNamingTheType", "entrypointTakingBusAndContainerIsExplicitlyAdmittedThroughThePipeline", "preflightJudgmentFollowsTheProvidersDeclarationInsteadOfAnInternalList", "singleSideModClassIsNotAnEntrypointAmbiguity", "twoBothSideModClassesStayAnExplicitAmbiguityRefusal" ],
@@ -1896,7 +1903,7 @@
     "sha256" : "2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "aa7004c17f6bde13381cd75fa9d5452d0218d7f50606bb810943cb0a6f447bbb"
+    "sha256" : "0b2600d85f9f822b6e81c3d6bc29fbde4f0def27e9a4c7179f0fc30db9846200"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"
@@ -2300,6 +2307,9 @@
     "path" : "src/test/java/dev/unimute/inject/patch/PatchedMemberReaderSideTest.java",
     "sha256" : "a8069dd76607c9ea57aef103bd7133da2e466e70caa4935c7ee850f1d7e8324a"
   }, {
+    "path" : "src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java",
+    "sha256" : "e722f8c1d8a33f92293f1ac3c2dc41d2c9c8075ade07661a1c363f3ade07504b"
+  }, {
     "path" : "src/test/java/dev/unimute/inject/redirect/RedirectFieldPointTest.java",
     "sha256" : "971eba3ae15717b47de601a161af09326134007ad7630b045710397043bfff14"
   }, {
@@ -2323,6 +2333,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/ir/MixinConfigPriorityTest.java",
     "sha256" : "922a156d7d57a31cb08f68a03b441c61175598bd0a6b5736c57935e1614a24dc"
+  }, {
+    "path" : "src/test/java/dev/unimute/ir/NullComponentOmittedTest.java",
+    "sha256" : "2fea54e385db8659cfb043405a20dce4b8240ab216f574305617c7f8da186dc4"
   }, {
     "path" : "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java",
     "sha256" : "403786e570557923af1e842feaf1fcfdee780f300e9571ed83c72c78d467064e"

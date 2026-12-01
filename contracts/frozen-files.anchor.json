@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "6e3282f05e973433b9316046ded9f2b912cb58c4885e42ebc64872ef3bc71f0b",
+  "sha256" : "1ac827b9d1bf2a9850ea2c598d98291dbcd33687a2f486a7d546d76fbae9d280",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java 钉住「整批拒绝那一行的结论由明细推出」这条不变式",
-  "chainVersion" : "1.2.214"
+  "lastChangeReason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java 与 src/test/java/dev/unimute/ir/NullComponentOmittedTest.java 是 L4 与 L3 这批带进来的用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记处理器强转缺口码 HANDLER_COERCION_UNSUPPORTED",
+  "chainVersion" : "1.2.215"
 }

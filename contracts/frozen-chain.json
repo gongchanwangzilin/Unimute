@@ -1898,5 +1898,15 @@
     "parentCommit" : "4edc705d98967005e3717705c9ca53efa5fa0bc7",
     "changed" : [ "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java" ],
     "reason" : "CLS-006 新增 1 项、变更 0 项、移除 0 项：src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java 钉住「整批拒绝那一行的结论由明细推出」这条不变式"
+  }, {
+    "seq" : 189,
+    "version" : "1.2.215",
+    "manifestSha256" : "1ac827b9d1bf2a9850ea2c598d98291dbcd33687a2f486a7d546d76fbae9d280",
+    "anchorSha256" : "6f2ab3f6bcf907b5ae0a23b6c6a9f39a4ddf06fbefaecefa44904c29c053c280",
+    "previousEntrySha256" : "cf7b59d09d184435e0854f8b56791065e70c99729bcf4ad14b1818845a8f2056",
+    "commit" : "3aa128dd7ca65a36c5fc8a7df5ec2963cebb0c7a",
+    "parentCommit" : "40a05793737e49930454a5a837c630cfed9b0721",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java", "src/test/java/dev/unimute/ir/NullComponentOmittedTest.java" ],
+    "reason" : "CLS-005 新增 2 项、变更 1 项、移除 0 项：src/test/java/dev/unimute/inject/redirect/RedirectCoercedReturnTest.java 与 src/test/java/dev/unimute/ir/NullComponentOmittedTest.java 是 L4 与 L3 这批带进来的用例，src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 登记处理器强转缺口码 HANDLER_COERCION_UNSUPPORTED"
   } ]
 }

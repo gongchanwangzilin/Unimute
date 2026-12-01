@@ -696,11 +696,32 @@ public final class DependencyGraph {
     }
 
     /**
-     * 单个模组单独存在时这条 BREAKS/CONFLICTS 声明是否命中不了：只加载一方时另一方根本不在集合里，
-     * 冲突不可能发生，所以每个单元素子集单独通过——这正是最小见证成立的条件（CLS-004）。
+     * 单个模组单独存在时，它自己的 BREAKS/CONFLICTS 声明是否**一条都命中不了**。
+     *
+     * <p>此前这里写的是 {@code byModId.containsKey(memberModId)}——查「它在不在集合里」。
+     * 而它的两个入参都是从 {@code byModId} 里取出来的成员，所以这个判据**恒真**：见证永远成立，
+     * 等于没有见证（CLS-004 要求的是「能重算的最小集」，不是一句必然成立的断言）。
+     *
+     * <p>现在按字面重算：单元素子集里只有它自己，因此唯一能在单侧就命中对方的情形是
+     * <b>它的 BREAKS/CONFLICTS 指向自己</b>（{@code modId} 与目标同一个）——那说明这条「冲突」在
+     * 单侧就成立，不是两个模组撞车，见证因此不成立。其余情形单侧必然通过。
      */
     private boolean conflictIsWitnessed(String memberModId) {
-        return byModId.containsKey(memberModId);
+        LoadedMod member = byModId.get(memberModId);
+        if (member == null) {
+            return true;
+        }
+        for (UmIr.Dependency declaration : member.declarations()) {
+            if (declaration.kind() != UmIr.DependencyKind.BREAKS
+                    && declaration.kind() != UmIr.DependencyKind.CONFLICTS) {
+                continue;
+            }
+            // 单元素子集里，声明的目标只可能在它自己身上命中。
+            if (declaration.modId().equals(member.modId())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private LoadRefusal missing(LoadedMod mod, UmIr.Dependency declaration, String detail) {

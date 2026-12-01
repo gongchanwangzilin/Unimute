@@ -91,8 +91,10 @@ public final class BuildStamp {
         return switch (stamp.source) {
             case "absent" -> line + " why=没有包内清单 " + RESOURCE
                     + "（这次不是入口 jar：直接跑 classes 目录），发行件由 scripts/entry-jar.sh 写这一份";
-            case "entry-jar-incomplete", "property-incomplete" ->
-                    line + " why=清单在但 sha/time/tree 缺项，缺一个即整条作废";
+            case "entry-jar-incomplete" ->
+                    line + " why=包内清单在但 sha/time/tree 缺项，缺一个即整条作废";
+            case "property-incomplete" ->
+                    line + " why=-D" + STAMP_PROPERTY + " 给的戳缺项（sha/time/tree 缺一个即整条作废）";
             default -> line;
         };
     }

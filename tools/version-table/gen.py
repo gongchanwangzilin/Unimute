@@ -33,14 +33,27 @@
         --libraries-root D:/Minecraft/meta/libraries \\
         --out-dir libs/version-tables
 
-    # 混淆版本：先按映射把名字换成目标命名空间
-    python3 tools/version-table/gen.py --version 1.21.1 --namespace intermediary \\
-        --jar <client jar> --map-from official --tiny <intermediary-1.21.1.jar 内的 mappings.tiny> ...
+    # 换命名空间：映射表按**内容**认格式（tiny v1/v2 或 Mojang 官方 ProGuard 文本），不必另给参数。
+    # mojmap 表用官方 client-mappings 直接扫混淆客户端 jar：
+    python3 tools/version-table/gen.py --version 1.20.1 --namespace mojmap \\
+        --jar D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.jar \\
+        --tiny <Mojang 官方 client-mappings-1.20.1.txt> \\
+        --version-json D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json \\
+        --libraries-root D:/Minecraft/meta/libraries --out-dir libs/version-tables
+
+    # Forge 1.20.1 制品是「类 mojmap + 成员 SRG」，先合成 official→srg 映射再生成：
+    python3 tools/version-table/compose-mapping.py --proguard <client-mappings-1.20.1.txt> \\
+        --member-names libs/maps/mojmap-srg-780bea7c.tiny --version 1.20.1 --out-dir libs/maps
+    python3 tools/version-table/gen.py --version 1.20.1 --namespace srg ... --tiny libs/maps/official-srg-<sha8>.tiny
 
     # 由已有表换命名空间（mojmap ↔ intermediary），不重读字节码
     python3 tools/version-table/gen.py --version 1.20.1 --namespace mojmap \\
         --rename libs/version-tables/1.20.1-intermediary-<sha8>.tsv \\
         --tiny libs/maps/mojmap-intermediary-a577a487.tiny ...
+
+    抽样核对（拿真实客户端 jar 的字节逐条验）：
+    python3 tools/version-table/verify-symbols.py --table libs/version-tables/<表>.tsv \\
+        --jar <客户端 jar> --mapping <映射表> --sample 100
 """
 
 from __future__ import annotations
@@ -53,6 +66,7 @@ import re
 import struct
 import sys
 import zipfile
+from datetime import datetime, timezone
 
 TABLE_HEADER = "# version-table v1"
 COLUMNS = ["kind", "owner", "member", "descriptor", "super", "interfaces", "access", "coverage"]
@@ -173,7 +187,9 @@ def read_tiny_v2(path):
             if not line.strip() or line.startswith("#"):
                 continue
             indent = len(line) - len(line.lstrip("\t"))
-            parts = line.strip("\n").split("\t")
+            # tiny v2 的成员行是**缩进**的：先去掉前导制表符再切列，否则 parts[0] 永远是空串，
+            # 成员映射一条也读不到——而表还是照常生成，症状是「成员名全是原名」。
+            parts = line.strip("\n").lstrip("\t").split("\t")
             if indent == 0:
                 if parts[0] == "c":
                     current = parts[1]
@@ -214,6 +230,99 @@ def read_tiny(path):
     return read_tiny_v2(path) if head.startswith("tiny\t2") else read_tiny_v1(path)
 
 
+PROGUARD_PRIMITIVES = {
+    "void": "V", "boolean": "Z", "byte": "B", "short": "S", "char": "C",
+    "int": "I", "long": "J", "float": "F", "double": "D",
+}
+PROGUARD_LINE_NUMBERS = re.compile(r"^\d+:\d+:")
+
+
+def read_proguard(path):
+    """Mojang 官方 ProGuard 映射（`client-mappings-<version>.txt`）。
+
+    左列是官方名（mojmap），右列是混淆名（jar 里字节码用的那个）。返回的三元组与 tiny 读取器同形，
+    **键一律在混淆命名空间**——扫描的是混淆客户端 jar，查表时的键必须是它自己的写法。
+
+    与 tiny 的差别只在描述符来源：ProGuard 用 Java 源类型名（`com.mojang.Foo[]`、`int`），
+    这里先按类映射换成混淆类名再拼 JVM 描述符；映射表里没有的类型（JDK、第三方库）原样换成内部名。
+    """
+    named_to_obf = {}
+    blocks = []
+    current = None
+    with open(path, "r", encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.rstrip("\n")
+            if not line.strip() or line.startswith("#"):
+                continue
+            if not line[:1].isspace():
+                left, arrow, right = line.partition(" -> ")
+                if not arrow:
+                    raise SystemExit("%s: 类行没有「->」：%r" % (path, line))
+                named, obf = left.strip(), right.strip().rstrip(":")
+                named_to_obf[named] = obf
+                current = []
+                blocks.append((named, current))
+                continue
+            if current is None:
+                raise SystemExit("%s: 成员行出现在任何类行之前：%r" % (path, line))
+            current.append(line.strip())
+
+    def descriptor_of(java_type):
+        dimensions = 0
+        while java_type.endswith("[]"):
+            java_type = java_type[:-2]
+            dimensions += 1
+        primitive = PROGUARD_PRIMITIVES.get(java_type)
+        if primitive is not None:
+            base = primitive
+        else:
+            base = "L" + named_to_obf.get(java_type, java_type.replace(".", "/")) + ";"
+        return "[" * dimensions + base
+
+    classmap, methodmap, fieldmap = {}, {}, {}
+    for named, members in blocks:
+        obf_owner = named_to_obf[named]
+        classmap[obf_owner] = named.replace(".", "/")
+        for member in members:
+            body = PROGUARD_LINE_NUMBERS.sub("", member)
+            left, arrow, obf_name = body.partition(" -> ")
+            if not arrow:
+                continue
+            obf_name = obf_name.strip()
+            if not obf_name:
+                continue
+            if "(" in left:
+                # ProGuard 行形如 `[行号:]返回类型 名字(参数...) -> 混淆名`：返回类型在名字**前面**。
+                head, _, params = left.partition("(")
+                arguments = params.rsplit(")", 1)[0]
+                pieces = head.rsplit(" ", 1)
+                if len(pieces) != 2:
+                    raise SystemExit("%s: 方法行少了名字：%r" % (path, body))
+                return_type = pieces[0].strip()
+                named_name = pieces[1].strip()
+                arg_types = [piece.strip() for piece in arguments.split(",") if piece.strip()]
+                descriptor = ("(" + "".join(descriptor_of(arg) for arg in arg_types) + ")"
+                              + descriptor_of(return_type))
+                methodmap[(obf_owner, obf_name, descriptor)] = named_name
+            else:
+                field_type, _, named_name = left.rpartition(" ")
+                if not field_type.strip():
+                    raise SystemExit("%s: 字段行少了类型：%r" % (path, body))
+                fieldmap[(obf_owner, obf_name, descriptor_of(field_type.strip()))] = named_name.strip()
+    return classmap, methodmap, fieldmap
+
+
+def read_mapping(path):
+    """按内容认格式：tiny v1/v2，或 Mojang 官方 ProGuard 文本。认不出就失败，不猜。"""
+    with open(path, "rb") as fh:
+        head = fh.readline()
+    if head.startswith(b"tiny\t") or head.startswith(b"v1\t"):
+        return read_tiny(path)
+    if head.lstrip().startswith((b"#", b"com.", b"net.", b"org.", b"java.")):
+        return read_proguard(path)
+    raise SystemExit("%s: 既不像是 tiny（头行 %r）也不像是 ProGuard 映射" % (path, head[:40]))
+
+
 def remap_desc(desc, classmap):
     return DESC_CLASS.sub(lambda m: "L" + classmap.get(m.group(1), m.group(1)) + ";", desc)
 
@@ -222,15 +331,22 @@ def remap_desc(desc, classmap):
 
 
 def scan_jar(jar_path, classmap, methodmap, fieldmap, package_of, full_prefixes):
-    """读一个 jar 的全部 class 声明，按目标命名空间给出 (kind, owner, member, desc, super, ifaces, access, coverage)。"""
+    """读一个 jar 的全部 class 声明，按目标命名空间给出 (kind, owner, member, desc, super, ifaces, access, coverage)。
+
+    同时数清「映射到了 / 没映射到」各多少：没映射到的成员按**原名**进表（同名是 identity，不是 absent），
+    但这两个数必须出现在自述里——它们能分辨「映射表没给这个名字」与「我们漏写了这一行」。
+    """
     rows = []
     classes = 0
+    stats = {"classes.mapped": 0, "classes.identity": 0,
+             "members.mapped": 0, "members.identity": 0, "members.indexed": 0}
     with zipfile.ZipFile(jar_path) as z:
         for entry in z.namelist():
             if not entry.endswith(".class") or entry.startswith("META-INF/"):
                 continue
             facts = read_class(z.read(entry))
             owner = classmap.get(facts["name"], facts["name"])
+            stats["classes.mapped" if owner != facts["name"] else "classes.identity"] += 1
             full = any(owner.startswith(p) for p in full_prefixes)
             coverage = "full" if full else "names-only"
             classes += 1
@@ -242,15 +358,19 @@ def scan_jar(jar_path, classmap, methodmap, fieldmap, package_of, full_prefixes)
                 continue
             for name, desc, access in facts["fields"]:
                 toname = fieldmap.get((facts["name"], name, desc))
+                stats["members.indexed"] += 1
+                stats["members.mapped" if toname is not None else "members.identity"] += 1
                 rows.append((
                     "FIELD", owner, toname or name,
                     remap_desc(desc, classmap), "-", "-", str(access), coverage))
             for name, desc, access in facts["methods"]:
                 toname = methodmap.get((facts["name"], name, desc))
+                stats["members.indexed"] += 1
+                stats["members.mapped" if toname is not None else "members.identity"] += 1
                 rows.append((
                     "METHOD", owner, toname or name,
                     remap_desc(desc, classmap), "-", "-", str(access), coverage))
-    return rows, classes
+    return rows, classes, stats
 
 
 def rename_rows(rows, classmap, methodmap, fieldmap):
@@ -333,7 +453,7 @@ def main(argv=None):
     ap.add_argument("--namespace", required=True)
     ap.add_argument("--jar", help="客户端 jar（混淆或已换名的都行）")
     ap.add_argument("--rename", help="由已有表换命名空间，不读 --jar")
-    ap.add_argument("--tiny", help="映射表（tiny v1/v2）；--rename 时是「目标命名空间 → 表命名空间」")
+    ap.add_argument("--tiny", help="映射表：tiny v1/v2 或 Mojang 官方 ProGuard 文本，按内容自动识别；--rename 时是「目标命名空间 → 表命名空间」")
     ap.add_argument("--version-json", help="版本 json：库清单从这里读")
     ap.add_argument("--libraries-root", help="库 jar 根目录")
     ap.add_argument("--full-prefix", action="append", default=["net/minecraft/", "com/mojang/"],
@@ -347,17 +467,21 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     classmap, methodmap, fieldmap = ({}, {}, {})
+    mapping_format = "-"
     if args.tiny:
-        classmap, methodmap, fieldmap = read_tiny(args.tiny)
+        classmap, methodmap, fieldmap = read_mapping(args.tiny)
+        mapping_format = "proguard" if not open(args.tiny, "rb").readline().startswith(b"tiny\t") else "tiny"
+        mapping_format += ":" + str(len(classmap)) + "c/" + str(len(methodmap) + len(fieldmap)) + "m"
 
     full = tuple(args.full_prefix)
+    member_stats = {}
     if args.rename:
         rows = rename_rows(read_table(args.rename), classmap, methodmap, fieldmap)
         classes = sum(1 for r in rows if r[0] == "CLASS")
         source_kind = "renamed-table"
         source_detail = {"source.table": os.path.basename(args.rename)}
     else:
-        rows, classes = scan_jar(args.jar, classmap, methodmap, fieldmap, None, full)
+        rows, classes, member_stats = scan_jar(args.jar, classmap, methodmap, fieldmap, None, full)
         source_kind = "client-jar"
         source_detail = {"source.jar": os.path.basename(args.jar)}
 
@@ -403,6 +527,9 @@ def main(argv=None):
         "classes": len(class_set),
         "members": sum(1 for r in rows if r[0] != "CLASS"),
         "coverage": [{"prefix": p, "members": True} for p in coverage_prefixes],
+        # 这张表记了 super/interfaces（CLASS 行的第 5、6 列），所以「沿继承链查得到」成立：
+        # 缺了它，判定侧只能把「查不到」记成未核，成员级否定一条也出不来。
+        "hierarchy": True,
         "source": {
             "client.jar": source_detail.get("source.jar", source_detail.get("source.table", "-")),
             "client.classes": str(classes),
@@ -410,12 +537,49 @@ def main(argv=None):
             "mappings": os.path.basename(args.tiny) if args.tiny else "-",
             "mappings.sha256": (hashlib.sha256(open(args.tiny, "rb").read()).hexdigest()
                                 if args.tiny else "-"),
+            "mappings.format": mapping_format,
+            "classes.mapped": str(member_stats.get("classes.mapped", -1)),
+            "classes.identity": str(member_stats.get("classes.identity", -1)),
+            "members.mapped": str(member_stats.get("members.mapped", -1)),
+            "members.identity": str(member_stats.get("members.identity", -1)),
             "libraries.count": str(len(lib_names)),
             "libraries.absent": str(len(absent_libs)),
         },
         "generator": args.generator,
         "generator.version": "1",
     }
+    properties = {
+        "table": stem + ".tsv",
+        "table.sha256": digest,
+        "format": "version-table v1",
+        "version": args.version,
+        "namespace": args.namespace,
+        "rows": str(len(rows)),
+        "classes": str(len(class_set)),
+        "members": str(entry["members"]),
+        "coverage": ",".join(coverage_prefixes),
+        "hierarchy": "true",
+        "generated.at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generator": args.generator,
+        "generator.sha256": (hashlib.sha256(open(args.generator, "rb").read()).hexdigest()
+                             if os.path.exists(args.generator) else "-"),
+        "source.client.jar": entry["source"]["client.jar"],
+        "source.client.jar.sha256": entry["source"]["client.jar.sha256"],
+        "source.mappings": entry["source"]["mappings"],
+        "source.mappings.sha256": entry["source"]["mappings.sha256"],
+        "source.mappings.format": mapping_format,
+        "source.classes.mapped": entry["source"]["classes.mapped"],
+        "source.classes.identity": entry["source"]["classes.identity"],
+        "source.members.mapped": entry["source"]["members.mapped"],
+        "source.members.identity": entry["source"]["members.identity"],
+        "source.libraries.count": entry["source"]["libraries.count"],
+        "source.libraries.absent": entry["source"]["libraries.absent"],
+    }
+    props_path = os.path.join(args.out_dir, stem + ".properties")
+    with open(props_path, "w", encoding="utf-8", newline="\n") as fh:
+        for key, value in properties.items():
+            fh.write("%s=%s\n" % (key, value))
+
     manifest = {"formatVersion": 1, "lineage": [args.version], "tables": [entry]}
     if os.path.exists(manifest_path):
         previous = json.load(open(manifest_path, "r", encoding="utf-8"))
@@ -436,7 +600,8 @@ def main(argv=None):
     print(json.dumps({"table": tsv_path, "sha256": digest, "rows": len(rows),
                       "classes": len(class_set), "members": entry["members"],
                       "libraries": len(lib_names), "libraries.absent": len(absent_libs),
-                      "manifest": manifest_path},
+                      "mappings": mapping_format, "mapped": member_stats,
+                      "manifest": manifest_path, "properties": props_path},
                      ensure_ascii=False))
     return 0
 

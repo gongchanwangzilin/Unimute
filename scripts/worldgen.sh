@@ -17,6 +17,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 WORKTREE=$(cd "$HERE/.." && pwd)
 SANDBOX=${HOME}/.capy/work/mc-sandbox
 WORLD=unimute-probe
+VERSION=${UNIMUTE_VERSION:-1.20.1}
 RESTAGE=0
 
 while [ $# -gt 0 ]; do
@@ -36,15 +37,42 @@ GEN="$SANDBOX/worldgen"
 [ -x "$JAVA" ] || { echo "WORLDGEN_ERROR: 没有 java: $JAVA" >&2; exit 2; }
 [ -d "$WORKTREE/build/classes/java/main" ] || { echo "WORLDGEN_ERROR: 先构建: bash ~/.capy/work/unimute-build.sh $WORKTREE" >&2; exit 2; }
 
-TOOL_JARS=""
-for jar in "$SANDBOX"/tools/*.jar; do
-    [ -f "$jar" ] && TOOL_JARS="$TOOL_JARS$(cygpath -w "$jar");"
-done
-TOOLCP="$(cygpath -w "$WORKTREE")\\build\\classes\\java\\main;$TOOL_JARS"
+# classpath 的分隔符与路径形态跟着**主机**走（同 scripts/sandbox-run.sh 的同一段）：
+# Windows 用 ';' 且 java.exe 只认 cygpath -w 的形态；Linux/macOS 用 ':'，cygpath 是恒等垫片。
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) CLASSPATH_SEP=';' ;;
+    *) CLASSPATH_SEP=':' ;;
+esac
 
-CP=$("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain classpath \
-    --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$SANDBOX/run")") || {
+classpath() {
+    local joined="" entry
+    for entry in "$@"; do
+        joined="$joined${joined:+$CLASSPATH_SEP}$(cygpath -w "$entry")"
+    done
+    printf '%s' "$joined"
+}
+
+TOOL_JAR_LIST=()
+for jar in "$SANDBOX"/tools/*.jar; do
+    [ -f "$jar" ] && TOOL_JAR_LIST+=("$jar")
+done
+# 没有 tool jar 时不能"照跑"：BootMain 读版本 json 要 jackson，缺了它报的是
+# 「classpath 取不到」，而真因是沙箱没装工具 jar——两种结论的处置完全不同。
+[ "${#TOOL_JAR_LIST[@]}" -gt 0 ] || { echo "WORLDGEN_ERROR: 沙箱 tools/ 下缺 tool jar（jackson/asm）：$SANDBOX/tools" >&2; exit 2; }
+
+TOOLCP="$(classpath "$WORKTREE/build/classes/java/main" ${TOOL_JAR_LIST[@]+"${TOOL_JAR_LIST[@]}"})"
+
+# `--java` 同理（见 scripts/sandbox-run.sh 的同一段理由）：干净 runner 上没有 `<meta>/java_versions`。
+CP=$("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain classpath --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$SANDBOX/run")" --java "$(cygpath -w "$JAVA")" --version "$VERSION") || {
         echo "WORLDGEN_ERROR: 取 classpath 失败" >&2; exit 3; }
+
+# **客户端 jar 自己接上去**：启动 classpath 里故意没有它（游戏类只由宿主加载器从文件里打开），
+# 而 `net.minecraft.server.Main` 就在这只 jar 里。少了它，专用服务器报的是
+# `ClassNotFoundException: net.minecraft.server.Main`——离真因（我们自己没把它接上）隔了一层。
+CLIENT_JAR="$META/versions/$VERSION/$VERSION.jar"
+[ -f "$CLIENT_JAR" ] || { echo "WORLDGEN_ERROR: 没有客户端 jar：$CLIENT_JAR" >&2; exit 2; }
+CP="$CP$CLASSPATH_SEP$(cygpath -w "$CLIENT_JAR")"
+echo "WORLDGEN_CLASSPATH entries=$(printf '%s' "$CP" | awk -v sep="$CLASSPATH_SEP" '{print split($0, a, sep)}') client_jar=$CLIENT_JAR"
 
 rm -rf "$GEN"
 mkdir -p "$GEN"

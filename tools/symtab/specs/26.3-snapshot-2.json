@@ -1,0 +1,11 @@
+{
+  "version": "26.3-snapshot-2",
+  "namespace": "official",
+  "source": {
+    "path": "D:/Minecraft/meta/versions/26.3-snapshot-2/26.3-snapshot-2.jar",
+    "note": "本机语料里的 26.3 快照 2 客户端 jar。自 26.1 起官方不再混淆，类与成员本来就是官方名，因此这一份不需要任何映射表。只读引用，不写回。"
+  },
+  "remap": {
+    "kind": "identity"
+  }
+}

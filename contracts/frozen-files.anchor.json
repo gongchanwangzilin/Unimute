@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "8bde3a90e86d1618581ab9550fef78eda7a32a6eba59423a8e453228eb8a611a",
+  "sha256" : "c2ae86285fd1dc4241ba4df85e998dcf2aa700991e809754094c99c28a74aa40",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-032 重算：新增 20 项、变更 4 项、移除 2 项。新增 CLS-032 模组声明缺陷不得折成加载器插槽不完备，其执行器为 src/test/java/dev/unimute/inject/ModDeclarationAttributionTest.java，契约 contracts/clauses.json 由 31 条到 32 条。移除 src/test/java/dev/unimute/convert/ConversionCacheTest.java 与 src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java，删除声明记录为 records/round19/removal-1909.json，理由是被测类型 ConversionCache 在产品里没有第二个消费方。CLS-032 的 enforcedBy 只有一条测试且只断言标签归因那一半（MIXIN_TARGETS_UNDECLARED 只许挂 CLS-032，TARGET_CLASS_ABSENT 仍挂 CLS-005），覆盖依赖那一整条链在 inject 内够不着，不得读成已全覆盖",
-  "chainVersion" : "1.2.219"
+  "lastChangeReason" : "CLS-016 冻结清单重算：新增 1 项 src/test/java/dev/unimute/boot/BootEncodingAndBrandTest.java（PR #5 带进来的三条引导链用例：品牌串 ASCII、父进程 UTF-8 输出、watchdog 在判决点停），变更 3 项 src/test/java/dev/unimute/boot/CommandPlannerTest.java、src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java、src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java，移除 0。三处期望各自对齐 CI 断言打出的真实值：run 46705596419 的真实 argv 与 run 46704108776 的 expected 1 / actual 2 及 13 个矩形原文。既有断言一条未削弱。",
+  "chainVersion" : "1.2.222"
 }

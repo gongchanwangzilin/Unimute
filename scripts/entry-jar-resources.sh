@@ -93,7 +93,7 @@ entry_jar_verify_resources() {
         printf '入口 jar 缺 %s 个资源条目（staging 带着 %s 个）：产物与宣称不符\n' "${#missing[@]}" "$total" >&2
         for entry in "${missing[@]}"; do
             base=${entry##*/}
-            matches=$(grep -F -- "$base" "$list" | head -3)
+            matches=$(grep -F -- "$base" "$list" | awk 'NR <= 3')
             if [ -n "$matches" ]; then
                 printf '产物里同名的条目（形态可能不同）：%s\n' "$matches" >&2
             fi

@@ -83,6 +83,9 @@ public final class BootProgress implements AutoCloseable {
     private static final int NOTES_HEADER_ROW = COUNT_ROW + 1;
     private static final int NOTES_ROW = NOTES_HEADER_ROW + 1;
 
+    /** 尾部连续几行（状态 / 统计 / 说明抬头 / 说明正文）：{@code rows()} 按这个数字发矩形，不手数。 */
+    private static final int TAIL_ROWS = NOTES_ROW - STATUS_ROW + 1;
+
     /**
      * 版面自上而下每一行的矩形——<b>摆放和验收共用这一份</b>。
      *
@@ -90,10 +93,10 @@ public final class BootProgress implements AutoCloseable {
      * 还会回来，而且回来的时候没有任何东西会红。
      */
     static List<java.awt.Rectangle> rows() {
-        List<java.awt.Rectangle> rows = new java.util.ArrayList<>();
+        List<java.awt.Rectangle> rows = new java.util.ArrayList<>(NOTES_ROW + 1);
         int y = 26;
         rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, TITLE_HEIGHT));
-        y += TITLE_HEIGHT + ROW_GAP + 8;
+        y += TITLE_HEIGHT + ROW_GAP;
         rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT + 2));
         y += LINE_HEIGHT + 2 + ROW_GAP;
         rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT));
@@ -102,12 +105,17 @@ public final class BootProgress implements AutoCloseable {
             rows.add(new java.awt.Rectangle(MARGIN_X + 12, y, CONTENT_WIDTH - 12, MOD_LINE_HEIGHT));
             y += MOD_LINE_HEIGHT + 1;
         }
-        y += ROW_GAP;
-        rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT));
-        y += LINE_HEIGHT + ROW_GAP;
-        rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT));
-        y += LINE_HEIGHT + 2;
-        rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT + 2));
+        // 尾部四行：状态 / 统计 / 说明抬头 / 说明正文。**行数由行序常量决定，不在这里手数**——
+        // 少发一行就是 `Index 12 out of bounds for length 12`（实测 splash=unavailable 的来源），
+        // 而那个异常会把整个进度显示关掉，日志里只剩一行 unavailable。
+        for (int tail = 0; tail < TAIL_ROWS; tail++) {
+            rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT - 2));
+            y += LINE_HEIGHT;
+        }
+        if (rows.size() != NOTES_ROW + 1) {
+            throw new IllegalStateException("版面行数与行序常量不一致: 发出 " + rows.size()
+                    + " 行，行序常量要求 " + (NOTES_ROW + 1) + " 行");
+        }
         return List.copyOf(rows);
     }
 

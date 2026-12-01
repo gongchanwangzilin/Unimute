@@ -31,16 +31,22 @@ import net.minecraft.class_5321;
  * <p>查询时若这张表还没登记过（模组先问管理器、后碰 {@code ForgeRegistries} 的顺序），管理器会先把
  * 宿主已经发出去的全部句柄补齐再回答；<b>不为一次查询新造实例</b>——新造一份就是第二个身份。
  *
- * <h2>已实现 / 未实现</h2>
+ * <h2>已实现 / 声明并抛</h2>
  *
  * <ul>
  *   <li><b>已实现</b>：{@code getName}、{@code getRegistry(ResourceLocation)}、{@code getRegistry(ResourceKey)}、
- *       {@code getName(IForgeRegistry)}、{@code updateLegacyName}、{@code getRegistryNamesForSyncToClient}、
- *       {@code getVanillaRegistryKeys}、{@code clean}，以及宿主侧登记入口 {@code putRegistry}。</li>
- *   <li><b>未实现、因此也不声明</b>：网络同步面（{@code takeSnapshot} / {@code generateRegistryPackets}）——
- *       我们是单机启动器，没有握手通道；给一个空快照等于告诉调用方「同步成功、内容为空」，那比抛更糟。</li>
+ *       {@code getRegistry(ResourceLocation, RegistryManager)}、{@code getName(IForgeRegistry)}、
+ *       {@code updateLegacyName}、{@code getRegistryNamesForSyncToClient}、{@code getVanillaRegistryKeys}、
+ *       {@code clean}，以及宿主侧登记入口 {@code putRegistry}（四个重载）。</li>
+ *   <li><b>声明并抛</b>：网络同步面 {@code takeSnapshot} / {@code generateRegistryPackets} 与
+ *       {@code postNewRegistryEvent}——它们是真正的注册表引擎的动作（快照、握手包、新表事件），
+ *       我们是单机启动器，没有握手通道也没有那台引擎；给一个空快照等于告诉调用方
+ *       「同步成功、内容为空」，那比抛更糟。</li>
  *   <li>{@code updateLegacyName}：上游按 legacy 名表一路回溯到现行名。我们没有 legacy 名表，
  *       原样返回入参——那是上游「这条 legacy 名没有登记过」时的取值，不是编的。</li>
+ *   <li>{@code getRegistryNamesForSyncToClient} / {@code getVanillaRegistryKeys} 沿用本侧<b>静态</b>形态：
+ *       无参、只回答「哪些表」，不回答「同步了没有」；静态声明同时满足源码里
+ *       {@code RegistryManager.X()} 与 {@code ACTIVE.X()} 两种写法（后者编译成 {@code invokestatic}）。</li>
  * </ul>
  */
 public class RegistryManager {
@@ -72,17 +78,29 @@ public class RegistryManager {
      *
      * <p>先补一次宿主已经发出去的句柄再回答（见类文档）：补的是**已有实例**，不是新造的。
      */
-    @SuppressWarnings("unchecked")
     public <V> ForgeRegistry<V> getRegistry(class_2960 key) {
         Objects.requireNonNull(key, "key");
         ensureIssuedHandlesRegistered();
-        return (ForgeRegistry<V>) this.registries.get(key);
+        return cast(this.registries.get(key));
     }
 
     /** 按 {@code ResourceKey} 取表（上游:73）。键的标识符由 {@code ResourceKey#location()} 给。 */
     public <V> ForgeRegistry<V> getRegistry(class_5321<?> key) {
         Objects.requireNonNull(key, "key");
         return getRegistry((class_2960) key.method_29177());
+    }
+
+    /**
+     * 上游 {@code getRegistry(ResourceLocation, RegistryManager)}：跨阶段取同一张表。
+     *
+     * <p>先在本阶段找；本阶段没有就问另一个阶段。上游用它做「这一轮新建的表在上一轮叫什么」。
+     */
+    public <V> ForgeRegistry<V> getRegistry(class_2960 key, RegistryManager other) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(other, "other");
+        ensureIssuedHandlesRegistered();
+        ForgeRegistry<V> found = cast(this.registries.get(key));
+        return found != null ? found : other.getRegistry(key);
     }
 
     /** 宿主侧登记入口：建完表之后把它放进来。同一张表重复登记是幂等的（同实例同一格）。 */
@@ -107,6 +125,25 @@ public class RegistryManager {
         putRegistry((class_2960) key.method_29177(), registry);
     }
 
+    /**
+     * 宿主的登记入口（<b>非上游成员</b>）：把一张已经建好的表挂到这个阶段，表名从实例自身读。
+     *
+     * <p>同一张表名被另一个不同实例占用时抛 {@link IllegalStateException}——注册项冲突按冲突处理，
+     * 不做先到者胜（同一实例重复登记是幂等的）。
+     *
+     * @return 传进来的这一张，便于调用点串联
+     */
+    public <V> ForgeRegistry<V> putRegistry(ForgeRegistry<V> registry) {
+        Objects.requireNonNull(registry, "registry");
+        class_2960 key = Objects.requireNonNull(registry.getRegistryName(), "ForgeRegistry.getRegistryName()");
+        ForgeRegistry<?> existing = this.registries.putIfAbsent(key, registry);
+        if (existing != null && existing != registry) {
+            throw new IllegalStateException("RegistryManager#" + name + " 里表名 " + key
+                    + " 已被另一张表占用（两个不同实例用同一个表名）");
+        }
+        return registry;
+    }
+
     /** 这个表实例登记时用的名字；没登记过给 {@code null}（上游同样是 null）。 */
     public <V> class_2960 getName(IForgeRegistry<V> registry) {
         Objects.requireNonNull(registry, "registry");
@@ -119,7 +156,6 @@ public class RegistryManager {
     }
 
     /** 见类文档：没有 legacy 名表，原样返回（上游「未登记过」时的取值）。 */
-    @SuppressWarnings("unchecked")
     public <V> class_2960 updateLegacyName(class_2960 legacyName) {
         Objects.requireNonNull(legacyName, "legacyName");
         return legacyName;
@@ -137,6 +173,45 @@ public class RegistryManager {
         return Set.copyOf(new TreeSet<>(ACTIVE.registries.keySet()));
     }
 
+    /**
+     * 上游 {@code takeSnapshot(boolean)}：把本阶段的表打成一份 {@code Map<ResourceLocation, Snapshot>}。
+     *
+     * <p>快照要靠引擎生成（id 表、别名、屏蔽、覆盖），宿主尚未实现。
+     *
+     * @throws UnsupportedOperationException 本仓没有注册表引擎
+     */
+    public Map<class_2960, ForgeRegistry.Snapshot> takeSnapshot(boolean allowMissing) {
+        throw new UnsupportedOperationException(
+                "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name
+                        + ".takeSnapshot(" + allowMissing + ") —— 快照要靠引擎生成，宿主尚未实现");
+    }
+
+    /**
+     * 上游 {@code generateRegistryPackets(boolean)}：生成同步包
+     * （元素类型是 {@code HandshakeMessages.S2CRegistry}，本树没有那个类型）。
+     *
+     * <p>描述符上只出现 {@code List}（泛型被擦除），所以这里按 {@code List<Object>} 声明、调用即抛——
+     * 模组按 {@code ()Ljava/util/List;} 链接能对上，拿到的是一次明确的失败而不是编造的空包。
+     *
+     * @throws UnsupportedOperationException 同步包引擎未实现
+     */
+    public List<Object> generateRegistryPackets(boolean isDummy) {
+        throw new UnsupportedOperationException(
+                "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name
+                        + ".generateRegistryPackets(" + isDummy + ") —— 同步包引擎未实现");
+    }
+
+    /**
+     * 上游 {@code postNewRegistryEvent()}：新表事件由引擎派发，我们没有引擎。
+     *
+     * @throws UnsupportedOperationException 本仓没有注册表引擎
+     */
+    public void postNewRegistryEvent() {
+        throw new UnsupportedOperationException(
+                "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name
+                        + ".postNewRegistryEvent() —— 新表事件由引擎派发，我们没有引擎");
+    }
+
     /** 清空（上游:190 给测试用）：下一次运行开始前由宿主调用，避免读到上一次的账面。 */
     public void clean() {
         this.registries.clear();
@@ -147,6 +222,11 @@ public class RegistryManager {
         for (ForgeRegistryHandle handle : ForgeRegistryHandle.issued()) {
             ACTIVE.putRegistry(handle.registryKeyName(), handle);
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <V> ForgeRegistry<V> cast(ForgeRegistry<?> registry) {
+        return (ForgeRegistry<V>) registry;
     }
 
     private static int separatorOf(String registryName) {

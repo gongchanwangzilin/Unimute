@@ -252,6 +252,10 @@ public final class HostLauncher {
         // 而按类算的预算在这里拿不到（还没读字节）。
         WatchdogHooks.stage("STAGE_MODS_SCAN", "jars=" + modJars.size(), modJars.size());
         LoaderPipeline pipeline = new LoaderPipeline();
+        // 与 LoaderMain 同一个入口（FormatPrompt.installOn）：真启动走的正是这一处。输出取终端，
+        // 因为「问玩家一次」只在有控制台时有意义——HostLauncher 的公开入口把 sink 接的就是 System.out::println，
+        // 换别的 sink 时询问行仍落在控制台，而它本来就是给人看的一行字。
+        dev.unimute.host.arbitration.FormatPrompt.installOn(pipeline, LoaderMain.modsRoot(modJars), System.out);
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
         // 装配返回值的**每一档都要有归宿**，写成一个穷尽的 switch：sealed 接口多出一档时这里编译不过，
         // 而不是静默落到一条「未登记的判决形态」把整次启动打死。真实事故：iris 打出 PartiallyRefused，

@@ -28,7 +28,7 @@ class DependencyHintsTest {
     void aRangeMismatchShowsTheVersionWeActuallyHave() {
         DependencyHints.Hint hint = DependencyHints.hint(new DependencyHints.Request(
                 "a", "b", DependencyHints.Kind.RANGE_UNSATISFIED, "[2.0,)", "1.9.0"));
-        assertTrue(hint.line().contains("装的，但版本不在它要求的范围里"), hint.line());
+        assertTrue(hint.line().contains("装了，但版本不在它要求的范围里"), hint.line());
         assertTrue(hint.line().contains("（我们这边提供的是 1.9.0）"), "玩家要知道我们手里是哪个版本");
         assertTrue(hint.line().contains("换成 [2.0,) 以内的版本"), "动作要能直接执行");
     }

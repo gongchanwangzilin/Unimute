@@ -86,8 +86,8 @@ class ResourceOverlayTest {
         assertEquals(1, vanilla.data(), "data 一条：标签");
         assertEquals(List.of("minecraft"), vanilla.namespaces());
         ResourceOverlay.Contribution mod = report.contributions().get(1);
-        assertEquals(1, mod.assets());
-        assertEquals(0, mod.data());
+        assertEquals(2, mod.assets(), "sodium 两条 assets：贴图 + shaders");
+        assertEquals(0, mod.data(), "这一件没有 data 条目");
     }
 
     @Test

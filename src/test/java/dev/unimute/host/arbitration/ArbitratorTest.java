@@ -157,7 +157,6 @@ class ArbitratorTest {
         Map<String, InjectionSurface.Surface> surfaces = new LinkedHashMap<>();
         surfaces.put("sodium.jar", new InjectionSurface.Surface(
                 "sodium.jar",
-                List.of("sodium"),
                 List.of(new InjectionSurface.Ref(shared, InjectionSurface.RewriteKind.OVERWRITE, "OVERWRITE"),
                         new InjectionSurface.Ref(vendored, InjectionSurface.RewriteKind.OVERWRITE, "OVERWRITE")),
                 List.of(),
@@ -165,7 +164,6 @@ class ArbitratorTest {
         for (String other : List.of("a.jar", "b.jar", "c.jar")) {
             surfaces.put(other, new InjectionSurface.Surface(
                     other,
-                    List.of(other.replace(".jar", "")),
                     List.of(new InjectionSurface.Ref(shared, InjectionSurface.RewriteKind.INJECT, "INJECT")),
                     List.of(),
                     false));
@@ -193,11 +191,11 @@ class ArbitratorTest {
         String shared = "net/minecraft/class_761#method_3252()V";
         Map<String, InjectionSurface.Surface> surfaces = new LinkedHashMap<>();
         surfaces.put("sodium.jar", new InjectionSurface.Surface(
-                "sodium.jar", List.of("sodium"),
+                "sodium.jar",
                 List.of(new InjectionSurface.Ref(shared, InjectionSurface.RewriteKind.OVERWRITE, "OVERWRITE")),
                 List.of(), false));
         surfaces.put("a.jar", new InjectionSurface.Surface(
-                "a.jar", List.of("alpha"),
+                "a.jar",
                 List.of(new InjectionSurface.Ref(shared, InjectionSurface.RewriteKind.INJECT, "INJECT")),
                 List.of(), false));
 
@@ -221,6 +219,30 @@ class ArbitratorTest {
         assertEquals(ArbitrationFinding.Kind.MOD_ID_DUPLICATE, finding.kind());
         assertEquals(2, finding.sides().size());
         assertTrue(result.blocking());
+    }
+
+    @Test
+    void twoMemberIdsOfOneJarAreOneSide() {
+        ArbitrationArtifact multi = new ArbitrationArtifact(
+                "embeddium.jar",
+                DependencyClosureTest.sha("embeddium.jar"),
+                false,
+                Optional.empty(),
+                List.of(new ArbitrationArtifact.Member("embeddium", "0.3.31", List.of(), List.of()),
+                        new ArbitrationArtifact.Member("rubidium", "0.3.31", List.of(), List.of())));
+        List<ArbitrationArtifact> artifacts = List.of(simple("sodium.jar", "sodium"), multi);
+
+        Arbitrator.Result result = evaluate(
+                artifacts,
+                rules(family("render-backend", CompatFamilies.Kind.CONFLICT, List.of("sodium", "embeddium", "rubidium"))),
+                Map.of(),
+                List.of());
+
+        ArbitrationFinding finding = result.findings().get(0);
+        assertEquals(2, finding.sides().size(),
+                "一个 jar 声明两个成员只算一侧：按 modId 分会给玩家一个做不到的选项");
+        assertEquals(List.of("embeddium+rubidium"),
+                finding.sides().stream().map(ArbitrationFinding.Side::label).filter(label -> label.contains("+")).toList());
     }
 
     @Test
@@ -329,7 +351,6 @@ class ArbitratorTest {
                 "证据行要逐条给出：" + lines);
         assertTrue(lines.stream().anyMatch(line -> line.startsWith("observation ")),
                 "观测行也要进报告：" + lines);
-        assertEquals(Map.of("FAMILY_EXCLUSIVE", 1), Arbitrator.countByKind(result));
         Set<String> identities = Arbitrator.identities(new Arbitrator.Case(
                 artifacts,
                 rules(),

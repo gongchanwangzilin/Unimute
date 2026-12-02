@@ -169,7 +169,7 @@ public record ArbitrationFinding(
                 + " subject=" + subject
                 + " attribution=" + attribution.name().toLowerCase(Locale.ROOT)
                 + " sides=" + String.join(",", sideIds())
-                + " affected=" + affectedCount()
+                + " affected_mods=" + affectedCount()
                 + " fingerprint=" + fingerprint;
     }
 

@@ -29,6 +29,12 @@ class LaunchArbitrationTest {
     private static final Instant T1 = Instant.parse("2026-12-01T05:06:07Z");
     private static final Instant T2 = Instant.parse("2026-12-01T05:06:08Z");
 
+    /** 一件「已经在盘上」的制品，形状与产品路一致（产品路用 fromIr 造同一个记录，这里省掉一次真实转换）。 */
+    private static ArbitrationArtifact artifactOnDisk(String fileName, Path path, String modId, String version) {
+        return new ArbitrationArtifact(fileName, DisabledMods.sha256Of(path), false, Optional.of(path),
+                List.of(new ArbitrationArtifact.Member(modId, version, List.of())));
+    }
+
     private LaunchArbitration.Inputs inputs(Path modsRoot) throws IOException {
         Path rules = temp.resolve("rules/compat-families.json");
         Files.createDirectories(rules.getParent());
@@ -59,10 +65,8 @@ class LaunchArbitrationTest {
         Files.writeString(embeddium, "embeddium-bytes", StandardCharsets.UTF_8);
 
         List<ArbitrationArtifact> artifacts = List.of(
-                ArbitrationArtifact.ofFile("sodium.jar", DisabledMods.sha256Of(sodium), Optional.of(sodium),
-                        List.of("sodium"), "0.5.13"),
-                ArbitrationArtifact.ofFile("embeddium.jar", DisabledMods.sha256Of(embeddium), Optional.of(embeddium),
-                        List.of("embeddium"), "0.3.31"));
+                artifactOnDisk("sodium.jar", sodium, "sodium", "0.5.13"),
+                artifactOnDisk("embeddium.jar", embeddium, "embeddium", "0.3.31"));
         LaunchArbitration.Inputs inputs = inputs(modsRoot);
 
         LaunchArbitration.Prepared first = LaunchArbitration.prepare(inputs, artifacts, List.of(), T1);
@@ -114,10 +118,8 @@ class LaunchArbitrationTest {
         Files.writeString(sodium, "s", StandardCharsets.UTF_8);
         Files.writeString(embeddium, "e", StandardCharsets.UTF_8);
         List<ArbitrationArtifact> artifacts = List.of(
-                ArbitrationArtifact.ofFile("sodium.jar", DisabledMods.sha256Of(sodium), Optional.of(sodium),
-                        List.of("sodium"), "0.5.13"),
-                ArbitrationArtifact.ofFile("embeddium.jar", DisabledMods.sha256Of(embeddium), Optional.of(embeddium),
-                        List.of("embeddium"), "0.3.31"));
+                artifactOnDisk("sodium.jar", sodium, "sodium", "0.5.13"),
+                artifactOnDisk("embeddium.jar", embeddium, "embeddium", "0.3.31"));
         LaunchArbitration.Inputs inputs = inputs(modsRoot);
 
         LaunchArbitration.Prepared first = LaunchArbitration.prepare(inputs, artifacts, List.of(), T1);

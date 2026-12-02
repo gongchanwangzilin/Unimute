@@ -18,7 +18,7 @@ import java.util.TreeSet;
  * <h2>这一层为什么单独存在</h2>
  *
  * <p>判据（{@link Arbitrator}）、持久化（{@link ArbitrationChoices}）、移文件（{@link DisabledMods}）、
- * 界面（{@link LaunchChoiceModel} + 外部的 {@code LaunchChoice}）各自独立，把它们串成「一次启动前流程」的只有这里一个点。
+ * 界面模型（{@link LaunchChoiceModel}，显示归 L6 的 {@code boot/launchchoice}）各自独立，把它们串成「一次启动前流程」的只有这里一个点。
  * 接线只有一处，L5/L6 拿到的是 {@link Prepared}：谁要问玩家、谁已经自动处理完、哪些判据这次没生效。
  *
  * <h2>「没做选择之前一律不装载」怎么落实</h2>
@@ -107,10 +107,9 @@ public final class LaunchArbitration {
         List<ArbitrationFinding> toAsk = new ArrayList<>();
         List<Applied> applied = new ArrayList<>();
         for (ArbitrationFinding finding : result.findings()) {
-            if (!finding.blocking()) {
-                continue;
-            }
-            if (finding.options() == ArbitrationFinding.Options.BLOCKED) {
+            // 「有可选动作」这件事只有一个判据（needsChoice）：没得选的（BLOCKED）与只提示的（WARN_ONLY）
+            // 不进这一问——那两档 LaunchChoiceModel 构造即抛，把它塞进来等于让一次启动崩在选择窗之前。
+            if (!finding.blocking() || !LaunchChoiceModel.needsChoice(finding)) {
                 continue;
             }
             Optional<ArbitrationChoices.Choice> remembered = stored.find(finding.fingerprint());

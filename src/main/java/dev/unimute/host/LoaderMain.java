@@ -191,6 +191,13 @@ public final class LoaderMain {
         return run(args, System.out, System.err);
     }
 
+    /** mods 根：零个模组时按工作目录下的 {@code mods}，否则取第一件的父目录——与恢复那条路同一判据。 */
+    private static Path modsRootOf(List<Path> modJars) {
+        return modJars.isEmpty()
+                ? Path.of("mods").toAbsolutePath()
+                : modJars.get(0).toAbsolutePath().getParent();
+    }
+
     static int run(String[] args, PrintStream out, PrintStream err) throws IOException {
         boolean execute = false;
         Path mappings = null;
@@ -368,6 +375,10 @@ public final class LoaderMain {
         if (modJars.isEmpty()) {
             out.println("mods 0 本次没有任何模组：只加载宿主类与内置注入源");
         }
+        // 禁用清单路径在这里登记一次（模组屏自己不解析游戏目录）：启动侧知道 mods 根，
+        // 界面只读。没有禁用过就登记空——「没有清单」与「清单读不出来」在界面上是两句话。
+        dev.unimute.host.LoadReportHandle.publishDisabledManifest(
+                dev.unimute.host.arbitration.DisabledMods.latestManifest(modsRootOf(modJars)));
         // 索引必须按「注入层真正收到的宿主类」建：给了 --mappings 时那是改写后的 intermediary 字节，
         // 没给时才是原版原名。两边命名空间错位会让选择器查不到类，而报出来的却是「这个类不存在」——
         // 那是一条会把结论说反的假缺口。

@@ -159,6 +159,12 @@ final class FixtureJars {
 
     /** 把若干类写成一个 jar。 */
     static Path jar(Path directory, String fileName, Map<String, byte[]> classes) throws IOException {
+        return jar(directory, fileName, classes, Map.of());
+    }
+
+    /** 同上，外加若干**原样写入**的文本条目（{@code fabric.mod.json}、{@code META-INF/mods.toml} 这类描述符）。 */
+    static Path jar(Path directory, String fileName, Map<String, byte[]> classes,
+            Map<String, String> textEntries) throws IOException {
         Files.createDirectories(directory);
         Path jar = directory.resolve(fileName);
         Map<String, byte[]> entries = new LinkedHashMap<>(classes);
@@ -167,6 +173,11 @@ final class FixtureJars {
             for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
                 jarOut.putNextEntry(new JarEntry(entry.getKey() + ".class"));
                 jarOut.write(entry.getValue());
+                jarOut.closeEntry();
+            }
+            for (Map.Entry<String, String> entry : textEntries.entrySet()) {
+                jarOut.putNextEntry(new JarEntry(entry.getKey()));
+                jarOut.write(entry.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 jarOut.closeEntry();
             }
         }

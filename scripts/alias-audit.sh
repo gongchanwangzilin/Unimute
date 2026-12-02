@@ -10,9 +10,18 @@ PARENT=${PARENT:-$SANDBOX/meta/versions/1.20.1/1.20.1.json}
 PARENT_JAR=${PARENT_JAR:-$SANDBOX/meta/versions/1.20.1/1.20.1.jar}
 JAVA_HOME=${JAVA_HOME:-/d/Minecraft/meta/java_versions/mojang-java-runtime-epsilon-windows-x64-b374544c680d}
 
-cd "$(dirname "$0")/.." || exit 1
-CP="$(cygpath -w build/classes/java/main);$(for jar in "$SANDBOX"/tools/jackson-*.jar; do cygpath -w "$jar"; done | tr '\n' ';')"
+HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/lib/platform.sh"
+# java 可执行名与 classpath 分隔符都不是写死的东西：`bin/java.exe` 在 Linux 上找不到，
+# 写死的 ';' 在 Linux 上会把整条 classpath 拼成一个不存在的路径（报出来是「jar 不存在」）。
+JAVA=$(unimute_java) || exit 2
+cd "$HERE/.." || exit 1
+CP_ENTRIES=("$(unimute_native_path build/classes/java/main)")
+for jar in "$SANDBOX"/tools/jackson-*.jar; do
+    [ -f "$jar" ] && CP_ENTRIES+=("$(unimute_native_path "$jar")")
+done
+CP=$(unimute_cp "${CP_ENTRIES[@]}")
 
-"$JAVA_HOME/bin/java.exe" -cp "$CP" dev.unimute.boot.launcher.AliasAudit \
-    "$(cygpath -w "$ALIAS")" "$(cygpath -w "$PARENT")" "$(cygpath -w "$PARENT_JAR")" \
-    "$(cygpath -w "$SANDBOX/meta/libraries")" "$(cygpath -w "$SANDBOX/pcl2/libraries")" "$@"
+"$JAVA" -cp "$CP" dev.unimute.boot.launcher.AliasAudit \
+    "$(unimute_native_path "$ALIAS")" "$(unimute_native_path "$PARENT")" "$(unimute_native_path "$PARENT_JAR")" \
+    "$(unimute_native_path "$SANDBOX/meta/libraries")" "$(unimute_native_path "$SANDBOX/pcl2/libraries")" "$@"

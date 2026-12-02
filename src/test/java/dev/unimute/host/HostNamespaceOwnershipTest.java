@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import dev.unimute.testsupport.ModJarBuilder;
 import java.io.ByteArrayOutputStream;
@@ -238,7 +237,16 @@ class HostNamespaceOwnershipTest {
                 LIBRARIES_ROOT.resolve("com/mojang/authlib/4.0.43/authlib-4.0.43.jar"));
     }
 
-    /** 缺料时红着报「未验」，不跳过：跳过与「验过了」在报告里长得一模一样。 */
+    /**
+     * 缺料时报「未验」，**用 skipped 而不是 failure 来表达**。
+     *
+     * <p>此前这里是 {@code fail(...)}：把「输入缺失、这道门没跑」和「跑过但结论不对」压成同一个红，
+     * 读报告的人分不出哪一条是真缺陷。{@code Assumptions} 让它在报表里显式变成 skipped 并带上原因，
+     * 与「验过了」仍然是两回事——跳过带原因、通过不带。
+     *
+     * <p>这不是按平台跳过：判据是**输入在不在**，不读 {@code os.name}、不读 CI 环境变量。
+     * 库齐了这道门就真的跑，缺料才显式未验。
+     */
     private static void requireLibraryJars() {
         List<String> missing = new ArrayList<>();
         for (Path jar : libraryJars()) {
@@ -247,7 +255,8 @@ class HostNamespaceOwnershipTest {
             }
         }
         if (!missing.isEmpty()) {
-            fail("这道门未验（不是通过）：缺少库 jar " + missing
+            org.junit.jupiter.api.Assumptions.assumeTrue(false,
+                    "未验（不是通过）：缺少库 jar " + missing
                     + "；来源 D:/Minecraft/meta/libraries 的 1.20.1 坐标（brigadier 1.1.8 / datafixerupper 6.0.8 / "
                     + "authlib 4.0.43），或把 UNIMUTE_MC_LIBRARIES 指到本机 libraries 目录");
         }

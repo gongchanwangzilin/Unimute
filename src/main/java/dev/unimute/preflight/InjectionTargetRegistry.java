@@ -158,10 +158,10 @@ public interface InjectionTargetRegistry {
     /**
      * 一次目标解析的结构化结果：可解析、命中多个、或者带一条拒绝记录说明为什么不可解析。
      *
-     * <p>**「命中多个」不是一种失败。** 裸名选择器在上游是合法写法，语义就是「所有同名成员全部命中、
-     * 全部注入」。把它记成歧义缺口，等于把玩家本来该有的几处注入删掉，而日志里只剩一行
-     * 「我们不知道选哪个」——那是我们的判断失误，不是模组的声明有问题。结局只由 {@code require}
-     * 与实际命中数决定：命中数不足才拒，零命中且 {@code require >= 1} 才拒。
+     * <p>**「命中多个」不是一种失败。** 裸名选择器（{@code method = "tick"}，没有描述符）在上游是合法写法，
+     * 语义就是「所有同名成员全部命中、全部注入」。把它记成歧义缺口，等于把玩家本来该有的几处注入删掉，
+     * 而日志里只剩一行「我们不知道选哪个」——那是我们的判断失误，不是模组的声明有问题。
+     * 结局只由 {@code require} 与实际命中数决定：命中数不足才拒，零命中且 {@code require >= 1} 才拒。
      */
     sealed interface Resolution {
 
@@ -182,10 +182,6 @@ public interface InjectionTargetRegistry {
 
         /**
          * 裸名选择器命中多个成员：计数是**事实**，不是判决。
-         *
-         * <p>裸名选择器（{@code method = "tick"}，没有描述符）在上游是合法写法，语义就是
-         * 「所有同名成员全部命中、全部注入」。把它折成 {@link Resolved} 只给第一条，等于把玩家本来该有的
-         * 几处注入静默删掉，而日志里只剩一行「我们选了第一条」——那是我们替上游拍板，不是模组的声明有问题。
          *
          * <p>调用方按 {@link #matches()} 全部落地，把 {@link #count()} 写进台账与启动摘要；
          * 不许在这里替调用方挑一条，也不许把这一档折成 {@link Unresolved}。
@@ -248,10 +244,10 @@ public interface InjectionTargetRegistry {
     }
 
     /**
-     * 解析一个注入目标：四种结局互不重叠。
+     * 解析一个注入目标。
      *
-     * <p>带描述符的请求命中一条 → {@link Resolution.Resolved}；裸名请求命中一条 → 也是
-     * {@link Resolution.Resolved}；裸名请求命中多条 → {@link Resolution.Multiple}（全部落地、计数如实报）；
+     * <p>四种结局，互不重叠：带描述符的请求命中一条 → {@link Resolution.Resolved}；裸名请求命中一条 →
+     * 也是 {@link Resolution.Resolved}；裸名请求命中多条 → {@link Resolution.Multiple}（全部落地，计数如实报）；
      * 一条都没命中或没取到成员表 → {@link Resolution.Unresolved}，带具体码与证据。
      * {@code Multiple} 不许被实现方折成 {@code Unresolved}：那是把上游的「全部注入」翻成我们的拒绝。
      *

@@ -1757,7 +1757,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                     className + "#" + member,
                     "目标写的是官方名 " + className + "，而本次索引是 intermediary 命名且没有 mojmap↔intermediary"
                             + " 投影可查（索引共 " + index.classCount() + " 个类）：判不了它在不在，"
-                            + "缺的是我们那张投影表，不是模组写错了");
+                            + "缺的是我们那张投影表，不是模组写错了"
+                            + "；MIXIN_TARGET_CLASS_UNRESOLVED 的判据在此降级成「名字没投过去」"
+                            + "（这个类在索引里查不到，但我们并没有把 " + className + " 投到索引的拼写里去查过）");
         }
         return Refusals.capabilityGap(
                 COMPONENT,

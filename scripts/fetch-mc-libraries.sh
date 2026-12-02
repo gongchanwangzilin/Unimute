@@ -150,8 +150,15 @@ def main():
         size = os.path.getsize(target)
         if size == 0:
             fail("empty", "coord=%s path=%s 下出来是空文件" % (coordinate, target))
-        print("MC_LIBRARY coord=%s path=%s sha1=%s bytes=%d state=%s"
-              % (coordinate, target, wanted, size, state))
+        # 落地之后再从磁盘读一遍算 sha1：这一行是给人复核的，不是复述 `wanted`。
+        # 「这段代码说它比对过了」与「磁盘上这份文件的 sha1 就是登记值」是两件事，
+        # 只有后者能贴进报告。缓存命中那条路径也走这里，所以 `state=cached` 同样带 actual。
+        actual = sha1_of(open(target, "rb").read())
+        if actual != wanted:
+            fail("sha1", "coord=%s expected=%s actual=%s path=%s"
+                 % (coordinate, wanted, actual, target))
+        print("MC_LIBRARY coord=%s path=%s sha1=%s actual=%s check=ok bytes=%d state=%s"
+              % (coordinate, target, wanted, actual, size, state))
         count += 1
     print("MC_LIBRARIES ok version=%s fingerprint=%s into=%s count=%d"
           % (options["version"], fingerprint, into, count))

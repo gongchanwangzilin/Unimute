@@ -51,6 +51,9 @@ public final class XVersionMain {
         if (options.containsKey("renames")) {
             return printRenames(options);
         }
+        if (options.containsKey("detect")) {
+            return printDetection(options);
+        }
         Path artifact;
         String target;
         String namespace;
@@ -145,10 +148,15 @@ public final class XVersionMain {
             }
             options.put(name, args[++index]);
         }
-        boolean listing = options.containsKey("help") || options.containsKey("renames");
-        String[] requiredNames = options.containsKey("renames")
-                ? new String[] {"namespace", "tables"}
-                : new String[] {"artifact", "target", "namespace", "tables"};
+        boolean listing = options.containsKey("help") || options.containsKey("renames") || options.containsKey("detect");
+        String[] requiredNames;
+        if (options.containsKey("detect")) {
+            requiredNames = new String[] {"tables"};
+        } else if (options.containsKey("renames")) {
+            requiredNames = new String[] {"namespace", "tables"};
+        } else {
+            requiredNames = new String[] {"artifact", "target", "namespace", "tables"};
+        }
         for (String name : requiredNames) {
             boolean absent = !options.containsKey(name) && !listing;
             if (absent) {
@@ -174,7 +182,37 @@ public final class XVersionMain {
                 "  --tables   版本符号表目录（含 manifest.json）",
                 "  --out      台账 JSON 的落点（可选）",
                 "  --renames  <fromVersion>=<toVersion>：只列两张表之间的类名候选关系（改名 / 挪包 / 不判）",
-                "             这一档不判制品，--artifact 与 --target 可以不填");
+                "             这一档不判制品，--artifact 与 --target 可以不填",
+                "  --detect   <jar>：从制品自己的声明判断该打哪几张表，附证据行（--tables 必需）");
+    }
+
+    /**
+     * 版本自动检测：{@code --detect <jar> --tables <dir>}。
+     *
+     * <p>它只回答「该打哪几张表」，不改任何判定结论；判不了就说判不了，不默认成任何一个版本。
+     */
+    private static int printDetection(Map<String, String> options) {
+        Path artifact;
+        Path tables;
+        try {
+            artifact = Path.of(required(options, "detect"));
+            tables = Path.of(required(options, "tables"));
+        } catch (IllegalArgumentException error) {
+            return failWith(error.getMessage());
+        }
+        VersionDetect.Detection detection;
+        try {
+            detection = VersionDetect.detect(artifact, VersionTables.load(tables));
+        } catch (TableRejected rejected) {
+            return failWith(rejected.code(), rejected.detail());
+        } catch (IOException error) {
+            return failWith(XVersionCodes.ARTIFACT_UNREADABLE, artifact + " 读不动（" + error + "）");
+        }
+        for (String line : detection.evidence()) {
+            System.out.println("detect-evidence " + line);
+        }
+        System.out.println("detect-summary " + VersionDetect.summary(detection));
+        return EXIT_JUDGED;
     }
 
     /**

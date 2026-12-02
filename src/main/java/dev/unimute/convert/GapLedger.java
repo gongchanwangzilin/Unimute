@@ -159,10 +159,10 @@ public final class GapLedger {
      * @param metadataKeys 产出点声明过「这是元数据键」的那一批；命中即 {@code METADATA_KEY_UNSUPPORTED}
      */
     private static String codeOf(String declaration, Set<String> metadataKeys) {
-        // 计数要求：UMIR v1 的 required 只有布尔槽位，defaultRequire>=2 的「至少注入 N 次」无等价表达。
-        // 这是我们没实现的能力（不是模组写错的声明），按能力缺口记账而不是走 CLS-006 硬拒。
+        // 计数要求：UMIR v1 的 required 只有布尔槽位，defaultRequire≥2 的「至少注入 N 次」无等价表达。
+        // 这不是「我们忽略了一个元数据键」，是把一条有行为语义的注入约束丢掉，所以硬拒绝而不是进台账。
         if (declaration.startsWith("mixinConfig.injectors.defaultRequire=")) {
-            return CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code();
+            return null;
         }
         // 访问放宽的命名空间不是 intermediary：宿主索引按 intermediary 建，这份文件的目标名在索引里
         // 一条都不存在，整份放宽应用不上。这是我们没实现的能力（不是制品违反规范），按能力缺口记账、

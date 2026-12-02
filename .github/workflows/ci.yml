@@ -541,6 +541,20 @@ jobs:
           echo "conflict-total none=$none symbol_span=$span declared_mismatch=$mismatch unproven=$unproven"
       # 分组只认 targets-<label>.tsv 那一份账：判过的格子与上面逐件判定一一对应，
       # 没有第二套清单可以走偏。
+      # 冲突档金标：与检测档同一套规矩（--check 在 CI 跑、--update 只人工触发）。
+      # 钉的是清单而不是「0 冲突」这种恒真断言：satisfyingNone 现在是空数组，将来非空时差异行会点名那几件。
+      - name: "Golden: conflict verdicts must not drift"
+        run: |
+          set -uo pipefail
+          python3 tools/version-table/conflict-golden.py --check --golden tools/version-table/conflict-golden.json --conflict-dir build
+
+      # 金标判据的自测：篡改一个字段它必须红、塞一件金标里没有的制品它必须红。
+      # 「永远绿」与「判据从来没生效」在日志里长得一样，所以负向路径每次都在 CI 上真的跑一遍。
+      - name: "Golden: the drift checks themselves must fire"
+        run: |
+          set -uo pipefail
+          python3 tools/version-table/golden-selftest.py --detect-dir build --conflict-dir build --detect-golden tools/version-table/detect-golden.json --conflict-golden tools/version-table/conflict-golden.json
+
       - name: Group the answers
         run: |
           set -euo pipefail

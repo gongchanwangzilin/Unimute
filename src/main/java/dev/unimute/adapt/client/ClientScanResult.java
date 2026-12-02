@@ -11,7 +11,7 @@ import java.util.Objects;
  *
  * <p>{@link #scanned()} 与注册扫描同形：两个空列表既可能是「扫过、没有声明」，也可能是「没扫」。
  *
- * @param <T> 规范化后的声明类型，例如 {@link ClientEntrypoint} / {@link ClientRegistration} / {@link ModelDeclaration}
+ * @param <T> 规范化后的声明类型（今天只有 {@link ClientRegistration} 与 {@link ModelDeclaration}）
  */
 public record ClientScanResult<T>(List<T> mapped, List<UnmappedClientDeclaration> unmapped, boolean scanned) {
 

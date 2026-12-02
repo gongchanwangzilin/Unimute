@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import dev.unimute.failure.HostCodes;
+import dev.unimute.preflight.host.HostClassView;
 
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -211,6 +212,13 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     /** 独占包里那些只存在于库 jar 的类的字节（{@code com.mojang.brigadier} 这类），由我们自己读、自己定义。 */
     private final Map<String, byte[]> libraryClasses;
     private final Path jarPath;
+    /**
+     * 宿主类视图（一份条目答三套写法）：用来把「同一份类以另一个名字被问到」接成同一个 Class。
+     *
+     * <p>为空表示这条加载路径没有视图（证据探针、单元夹具）：那时不做别名，宁可报缺席，
+     * 也不拿一张自己拼的表去猜——猜出来的名字会把加载器缺陷伪装成「宿主里没有这个类」。
+     */
+    private HostClassView hostView;
     /** 宿主 jar 的全部类字节：懒读一次，之后从内存取——绝不让 {@code URLClassLoader} 自己去 jar 里 define。 */
     private Map<String, byte[]> hostJarClasses;
     /**
@@ -634,6 +642,11 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         return loader == null ? "bootstrap" : loader.getName() + "@" + Integer.toHexString(System.identityHashCode(loader));
     }
 
+    /** 开放期设一次，之后只读：给的是「实际用于校验的那一份」视图，不是另建一份。 */
+    public void hostView(HostClassView view) {
+        this.hostView = view;
+    }
+
     /** 目前暴露给本加载器的模组 id，按并入顺序：摘要行与诊断行都读这一处。 */
     public List<String> exposedModIds() {
         synchronized (modLoaders) {
@@ -882,6 +895,25 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 game.requireNoResidue(name, bytes);
             }
             return defineClass(name, bytes, 0, bytes.length);
+        }
+        // 别名：视图说这个名字以另一套写法存在时，把那一份类**同一个对象**交回去。
+        // 不许按请求名再定义一份——两份 Class 身份会让 instanceof、注入身份与反射三处静默分叉。
+        if (hostView != null) {
+            HostClassView.Lookup lookup = hostView.resolve(internal);
+            if (lookup instanceof HostClassView.Lookup.Hit hit && !hit.internalName().equals(internal)) {
+                try {
+                    return loadClass(hit.internalName().replace('/', '.'), false);
+                } catch (ClassNotFoundException aliasedAbsent) {
+                    throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 在视图里是 "
+                            + hit.internalName() + "（" + hit.namespace() + "），但那个内部名也取不到："
+                            + aliasedAbsent.getMessage(), aliasedAbsent);
+                }
+            }
+            if (lookup instanceof HostClassView.Lookup.Uncovered uncovered) {
+                // 「我们答不了」不许变成一次成功的加载，也不许悄悄折成「不存在」。
+                throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 我们答不了（"
+                        + uncovered.reason() + "）——未覆盖不等于不存在，requester=" + requesterOf());
+            }
         }
         // 诊断行（只印不改行为）：缺类时把「谁在要它、那个类是谁定义的」打出来。
         // 这条的存在理由很具体：一次真实启动里 Forge 模组引用 mojmap 名而宿主是 intermediary 空间，

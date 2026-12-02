@@ -47,7 +47,7 @@ class EventWiringTest {
     }
 
     @Test
-    void dispatchHandsTheListenerItsOwnForgeEventClass() {
+    void dispatchRefusesToHandTheListenerASubstituteWhenThePayloadCannotBeBuilt() {
         DELIVERED.clear();
         HostEvents events = new HostEvents((modId, callbackClass, callbackMethod) ->
                 typedListener(ServerStartingEvent.class));
@@ -58,11 +58,39 @@ class EventWiringTest {
         HostEvents.Dispatch dispatch = HostRunner.fire(
                 events, EventWiringTest.class.getClassLoader(), EventKind.SERVER_STARTING, "starting");
 
-        assertEquals(1, dispatch.delivered().size(), "监听器必须真的被调用到一次");
-        assertEquals(1, DELIVERED.size(), "监听器手里必须真的有事件对象");
-        assertInstanceOf(ServerStartingEvent.class, DELIVERED.get(0));
-        // 这条路径上没有服务端实例（构造事件时只能传 null），所以这次派发的荷载是不完整的——
-        // 监听器因此抛异常时归我方缺口，见下一条用例。
+        // 单元测试的运行期 classpath 上没有 MinecraftServer（它是 compileOnly），事件对象造不出来。
+        // 产品在这里的结局必须是「一个监听器都不调 + 一条带码的我方缺口」，不许递标记串或占位对象：
+        // 递过去，模组第一行 event.getServer() 就崩，而崩溃栈会把这一帧指着我们。
+        assertEquals(0, dispatch.delivered().size(), "荷载造不出时不许假装派发成功");
+        assertEquals(0, DELIVERED.size(), "监听器一次都不许被调用——递进去的任何东西都不是它声明的那个类");
+        assertEquals(0, dispatch.failures().size(), "荷载缺失不是模组缺陷");
+        assertEquals(1, dispatch.incomplete().size(), "荷载造不出时必须记一条我方缺口");
+
+        HostEvents.Incomplete gap = dispatch.incomplete().get(0);
+        assertEquals(HostEvents.GAP_DISPATCH_INCOMPLETE, gap.code(),
+                "缺口必须带可聚合的码，否则报表只能去 detail 里抠字符串");
+        assertEquals("probemod", gap.subscription().modId());
+        assertEquals(EventKind.SERVER_STARTING, gap.subscription().kind(), "缺口要指向是那一派没做到");
+        assertTrue(
+                gap.detail().contains("net/minecraftforge/event/server/ServerStartingEvent"),
+                "缺口要说清哪一类事件造不出来，否则读的人无从下手: " + gap.detail());
+        // 这条用例**不证**「监听器拿到了它声明的 Forge 类」：那需要真有服务端实例，只有实机启动能证。
+        // 凭据是真实运行里的 `event dispatch kind=… payload=net.minecraftforge.event.server.…` 与
+        // `event delivered … <- probe.Mod#onStarting`。
+    }
+
+    @Test
+    void completeDispatchCallsTheListenerWithTheExactObjectItWasGiven() {
+        DELIVERED.clear();
+        Object payload = new Object();
+        HostEvents events = new HostEvents((modId, callbackClass, callbackMethod) ->
+                new HostEvents.Resolution.Bound(DELIVERED::add));
+        events.subscribe("probemod", EventKind.SERVER_STARTED, "probe.Mod", "onStarted");
+
+        HostEvents.Dispatch dispatch = events.fire(EventKind.SERVER_STARTED, payload, true);
+
+        assertEquals(1, dispatch.delivered().size(), "荷载完整时监听器必须真的被调用到一次");
+        assertEquals(List.of(payload), DELIVERED, "监听器收到的必须是宿主原样递过去的那个对象，不是包装或副本");
         assertEquals(0, dispatch.incomplete().size(), "监听器没抛异常，就不该有「荷载不全」记录");
     }
 
@@ -74,11 +102,15 @@ class EventWiringTest {
                 }));
         events.subscribe("probemod", EventKind.SERVER_STARTED, "probe.Mod", "onStarted");
 
-        HostEvents.Dispatch incomplete = HostRunner.fire(
-                events, EventWiringTest.class.getClassLoader(), EventKind.SERVER_STARTED, "started");
+        // 调用方自己声明「这一派荷载不全」的那条契约：产品默认路径造不出荷载时直接 skip、不调监听器，
+        // 所以「监听器在荷载不全时抛了」这一形态只能从这条重载进（今天仓内没有产品调用方，
+        // 它是 HostEvents 的公开契约；是否还需要这个入参由 host/** 的归属方定，用例这边不替它删）。
+        HostEvents.Dispatch incomplete = events.fire(EventKind.SERVER_STARTED, "started", false);
 
         assertEquals(0, incomplete.failures().size(), "荷载不全时不许把异常记成模组缺陷——那是误杀");
         assertEquals(1, incomplete.incomplete().size(), "荷载不全时必须记一条我方缺口");
+        assertEquals(HostEvents.GAP_DISPATCH_INCOMPLETE, incomplete.incomplete().get(0).code(),
+                "缺口必须带可聚合的码，否则报表只能去 detail 里抠字符串");
         assertEquals("probemod", incomplete.incomplete().get(0).subscription().modId());
         assertTrue(incomplete.incomplete().get(0).detail().contains("NullPointerException"),
                 "缺口里必须带异常原文，便于复核是它自己炸的还是我们没给东西");

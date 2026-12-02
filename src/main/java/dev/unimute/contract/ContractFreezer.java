@@ -164,10 +164,17 @@ public final class ContractFreezer {
      */
     private static Set<String> undeclaredTouchedPaths(Path repositoryRoot, String head, List<JsonNode> entries)
             throws IOException {
+        // 与读端（chainGitProblems）同一套边界：`historyRewrite.atEntrySeq` 之前的分段，其 `from` 侧的提交
+        // 在重写之后已经解析不到（`rev-list` 退出码 128）。读端对边界之前的条目是 continue 的，写端若不
+        // 照做，就会在重算时打到一个永远算不出来的分段上——那是「按声明的时间点分段」这条规则漏了一半。
+        int rewriteBoundary = chainRootOf(repositoryRoot).path("historyRewrite").path("atEntrySeq").asInt(0);
         Set<String> offenders = new TreeSet<>();
         for (int index = 0; index < entries.size(); index++) {
             String commit = entries.get(index).path("commit").asText("");
             if (commit.isBlank()) {
+                continue;
+            }
+            if (rewriteBoundary > 0 && entries.get(index).path("seq").asInt(0) < rewriteBoundary) {
                 continue;
             }
             String next = index + 1 < entries.size() ? entries.get(index + 1).path("commit").asText("") : head;
@@ -184,6 +191,14 @@ public final class ContractFreezer {
             }
         }
         return offenders;
+    }
+
+    /** 链文件本体（不存在时返回空对象）。 */
+    private static JsonNode chainRootOf(Path repositoryRoot) throws IOException {
+        Path chainFile = repositoryRoot.resolve(CHAIN_PATH);
+        return Files.isRegularFile(chainFile)
+                ? JsonSchemaLite.readJson(chainFile)
+                : new ObjectMapper().createObjectNode();
     }
 
     private static List<JsonNode> chainEntries(Path repositoryRoot) throws IOException {

@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.adapt.event.EventKind;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -196,7 +197,7 @@ public final class HostEvents {
         if (callable == null) {
             return new Result.Rejected(HostFailure.refuseLoaderGap(
                     "host-events",
-                    "EVENT_LISTENER_UNRESOLVED",
+                    CapabilityGapCodes.Code.EVENT_LISTENER_UNRESOLVED.code(),
                     "CLS-004",
                     modId,
                     "模组 " + modId + " 交给事件的监听器 " + listener.getClass().getName()

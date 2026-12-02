@@ -104,7 +104,7 @@ public final class HostRegistry {
         if (!kind.supportsValueClass(valueClass)) {
             return new Result.Rejected(HostFailure.refuseLoaderGap(
                     "host-registry",
-                    "REGISTRY_VALUE_CLASS_UNSUPPORTED",
+                    CapabilityGapCodes.Code.REGISTRY_VALUE_CLASS_UNSUPPORTED.code(),
                     "CLS-005",
                     modId,
                     "注册值类 " + valueClass + " 不在 " + kind.key() + " 的值类白名单内（允许: "

@@ -1,0 +1,86 @@
+name: player-surface
+
+# 玩家可见面的产物：五项各自把「同一份输入 → 同一段文本」跑出来，作为可下载的 artifact 与
+# 文字日志。存在的理由是本机不许编译、不许起游戏，而验收要能指着一份**真实运行产物**说话。
+#
+# 判据只认文字：本工作流把五份产物原样打进 step summary，云端不截图、不判「看起来对不对」。
+#
+# 为什么不是 ci.yml 的一个 job：那是一棵必须全绿的闸门（编译 + staticCheck + 全部测试），
+# 而这里跑的是**报告渲染**——它与那些红无关，红了也不该挡住合并判定，反过来它红也不该被
+# 别人的已知红淹没。
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/main/java/dev/unimute/report/**'
+      - 'src/test/java/dev/unimute/report/**'
+      - 'src/test/resources/player-surface/**'
+      - '.github/workflows/player-surface.yml'
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Compile
+        run: >
+          ./gradlew --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          compileJava
+
+      # 入口 jar 是玩家机器上真正跑的那一只，也是这里唯一能拿到完整运行时 classpath（含 jackson）的方式：
+      # 不额外改 build.gradle，免得为了一个报告入口动全仓的构建契约。
+      - name: Shaded entry jar
+        run: |
+          bash scripts/build-mark-ok.sh compileJava
+          bash scripts/entry-jar.sh
+          ls -l dist/
+
+      - name: Render the five player-surface products
+        run: |
+          set -o pipefail
+          java -cp "$(ls dist/*.jar)" dev.unimute.report.PlayerSurfaceReport \
+            src/test/resources/player-surface/launch.json out | tee out.log
+
+      - name: Summarize into the run log
+        run: |
+          {
+            echo "## 玩家可见面产物（$(date -u +%Y-%m-%dT%H:%M:%SZ)）"
+            echo ""
+            echo '```'
+            cat out.log
+            echo '```'
+            for f in out/*.txt; do
+              echo ""
+              echo "### $(basename "$f")"
+              echo '```'
+              cat "$f"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload products
+        uses: actions/upload-artifact@v4
+        with:
+          name: player-surface-${{ github.sha }}
+          path: out
+          retention-days: 7
+          if-no-files-found: error

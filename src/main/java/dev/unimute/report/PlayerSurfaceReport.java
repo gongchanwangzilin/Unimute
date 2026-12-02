@@ -131,6 +131,50 @@ public final class PlayerSurfaceReport {
             }
             products.add(new Product("mod-list", file, summary));
         }
+        JsonNode resources = root.path("resources");
+        if (resources.isObject()) {
+            List<ResourceOverlay.Source> sources = new ArrayList<>();
+            for (JsonNode entry : resources.path("sources")) {
+                List<String> entries = new ArrayList<>();
+                for (JsonNode item : entry.path("entries")) {
+                    entries.add(item.asText());
+                }
+                sources.add(new ResourceOverlay.Source(
+                        text(entry, "name"),
+                        ResourceOverlay.Layer.valueOf(text(entry, "layer")),
+                        entry.path("packFormat").asInt(-1),
+                        entries));
+            }
+            ResourceOverlay.Report overlay =
+                    ResourceOverlay.report(sources, resources.path("expectedPackFormat").asInt(-1));
+            Path file = outputDirectory.resolve(OVERLAY_FILE);
+            Files.writeString(file, ResourceOverlay.text(overlay), StandardCharsets.UTF_8);
+            List<String> summary = new ArrayList<>();
+            summary.add("同名文件 " + overlay.collisions().size() + " 处，其中玩家资源包参与的 "
+                    + overlay.playerChoices().size() + " 处");
+            summary.addAll(overlay.warnings());
+            products.add(new Product("resources", file, summary));
+        }
+        JsonNode dependencies = root.path("dependencies");
+        if (dependencies.isArray()) {
+            List<DependencyHints.Request> requests = new ArrayList<>();
+            for (JsonNode entry : dependencies) {
+                requests.add(new DependencyHints.Request(
+                        text(entry, "fromMod"),
+                        text(entry, "missingMod"),
+                        DependencyHints.Kind.valueOf(text(entry, "kind")),
+                        entry.path("requiredRange").asText(""),
+                        entry.path("providedVersion").asText("")));
+            }
+            List<DependencyHints.Hint> hints = DependencyHints.hints(requests);
+            Path file = outputDirectory.resolve(DEPENDENCY_FILE);
+            Files.writeString(file, DependencyHints.text(hints), StandardCharsets.UTF_8);
+            List<String> summary = new ArrayList<>();
+            for (DependencyHints.Hint hint : hints) {
+                summary.add(hint.missingMod() + " → " + hint.code());
+            }
+            products.add(new Product("dependencies", file, summary));
+        }
         return List.copyOf(products);
     }
 
@@ -139,6 +183,12 @@ public final class PlayerSurfaceReport {
 
     /** 模组列表的产物文件名。 */
     public static final String MOD_LIST_FILE = "unimute-mod-list.txt";
+
+    /** 资源与数据包叠放报告的产物文件名。 */
+    public static final String OVERLAY_FILE = "unimute-overlay.txt";
+
+    /** 依赖提示的产物文件名。 */
+    public static final String DEPENDENCY_FILE = "unimute-deps.txt";
 
     private static String text(JsonNode node, String field) {
         JsonNode value = node.path(field);

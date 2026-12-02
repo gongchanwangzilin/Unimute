@@ -833,8 +833,21 @@ public final class HostRunner implements AutoCloseable {
      * 静态扫描命中却没有执行路径的站点（{@code matched == executable + blocked} 必须一直成立），
      * 而运行期落不下的条目未必有对应的静态站点，混进去会让静态轴再也验不了。
      * 落地账与静态账是两条轴：{@code pendings == landed + landingGaps}。
+     *
+     * <p>{@code gaps} 是这些缺口的**唯一出口**：落地缺口、读回快照缺口、以及落地后对账的差异全部收进去，
+     * 由调用方并进同一份报告。此前它们只交给 {@code out}：真启动路上报告在这之前就成型了，
+     * 于是「延迟项没落进注册表」「台账有、读回没有」这两类只有真启动路才产生的缺口，
+     * {@code unimute-report.json} 与 {@code --strict} 都读不到——玩家开了严格模式，最要紧的那两类没参与判决。
+     * 收到 {@code gaps} 之后**仍然照旧打日志**：玩家看日志，不信文件，两条出口不是二选一。
      */
     static RegistryBridge.Summary landNow(GameBinding binding, ClassLoader loader, Consumer<String> out) {
+        // 只需要日志的那一侧（用例与不写报告的调用）：缺口交出去也没人读，就交一个不保留的集合，
+        // 判定与打印仍是同一个方法——这里不复制一份实现。
+        return landNow(binding, loader, new ArrayList<>(), out);
+    }
+
+    static RegistryBridge.Summary landNow(
+            GameBinding binding, ClassLoader loader, List<Gap> gaps, Consumer<String> out) {
         // 落地之前的注册表快照：注册读回的唯一基准。拍不成时读回落缺口、对账整段不跑（不静默当空表）。
         List<Gap> readbackGaps = new ArrayList<>();
         Optional<RegistryReadback.Snapshot> before =
@@ -844,9 +857,11 @@ public final class HostRunner implements AutoCloseable {
             out.accept(landed.line());
         }
         for (Gap gap : landing.gaps()) {
+            gaps.add(gap);
             out.accept(gap.line());
         }
         for (Gap gap : readbackGaps) {
+            gaps.add(gap);
             out.accept(gap.line());
         }
         RegistryBridge.Summary summary =
@@ -854,7 +869,7 @@ public final class HostRunner implements AutoCloseable {
         RegistryBridge.remember(summary);
         out.accept(summary.line());
         out.accept(registryColumns(summary));
-        reconcileReadback(before, loader, landing.landed(), out);
+        reconcileReadback(before, loader, landing.landed(), gaps, out);
         return summary;
     }
 
@@ -869,6 +884,7 @@ public final class HostRunner implements AutoCloseable {
             Optional<RegistryReadback.Snapshot> before,
             ClassLoader loader,
             List<RegistryBridge.Landed> ledger,
+            List<Gap> gaps,
             Consumer<String> out) {
         if (before.isEmpty()) {
             out.accept("registry-readback skipped: 落地前的快照没能拍到，本次不拿差集说话");
@@ -877,6 +893,7 @@ public final class HostRunner implements AutoCloseable {
         List<Gap> readbackGaps = new ArrayList<>();
         Optional<RegistryReadback.Snapshot> after = RegistryReadbackWiring.snapshot(loader, readbackGaps::add);
         for (Gap gap : readbackGaps) {
+            gaps.add(gap);
             out.accept(gap.line());
         }
         if (after.isEmpty()) {
@@ -891,6 +908,7 @@ public final class HostRunner implements AutoCloseable {
             out.accept(line);
         }
         for (Gap gap : reconciliation.gaps()) {
+            gaps.add(gap);
             out.accept(gap.line());
         }
         for (String replaced : diff.replaced()) {

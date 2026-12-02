@@ -248,14 +248,6 @@ public final class GapLedger {
         if (metadataKeys.contains(declaration)) {
             return CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code();
         }
-        if (declaration.startsWith("schemaVersion=")
-                || declaration.startsWith("environment=")
-                || declaration.startsWith("mixins[")
-                || declaration.startsWith("mixins-")) {
-            // 描述符用的是我们只认 v1 的 schema、或我们没实现的 environment / 列表写法：
-            // 制品按自己的加载器规范写是对的，不认识的是我们。记我方债、继续加载、摘要里逐条点名。
-            return CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code();
-        }
         return null;
     }
 

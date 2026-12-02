@@ -117,6 +117,7 @@ public final class InjectionWiring {
             "dev.unimute.host.builtin.SweetBerryGrowHook",
             "dev.unimute.host.builtin.ChorusFlowerGrowHook",
             "dev.unimute.host.builtin.PlayerInteractHook",
+            "dev.unimute.host.builtin.PackRepositoryHook",
             "dev.unimute.host.builtin.BootstrapHook");
 
     /** 入口点触发点的注入源：它的落地状态决定走 ② 钩子还是 ① 兜底。 */
@@ -145,35 +146,119 @@ public final class InjectionWiring {
                     Object.class, Object.class, Object.class),
             new HandlerCall("dev.unimute.host.builtin.PlayerInteractDispatch", "leftClickBlock",
                     Object.class, Object.class, Object.class, Object.class),
+            new HandlerCall("dev.unimute.host.builtin.packs.PackMount", "mergeInto", java.util.Map.class),
+            new HandlerCall("dev.unimute.host.builtin.packs.PackMount", "reorder", java.util.Collection.class, java.util.List.class),
             new HandlerCall("dev.unimute.host.PendingEntrypoints", "triggerFromBootstrap"));
 
     /** 一条“处理器 → 被调成员”。{@code parameters} 只用于精确解析，不参与判定。 */
     private record HandlerCall(String owner, String method, Class<?>... parameters) {}
 
     /**
-     * 逐条核对：类必须 public、成员必须 public。
+     * 逐条核对：类必须 public、成员必须 public——**判据看的是处理器自己的那份字节，不是它在这条类路径上装不装得起来**。
      *
-     * <p>{@link Class#getMethod} 只返回 public 成员，所以“取不到”就等于“不是 public”——
-     * 这里不另写一个 {@code Modifier.isPublic} 判据，两份判据在 JVM 看来并不等价。
+     * <p>为什么不用 {@link Class#forName} + {@link Class#getMethod}：那问的是「这个类在当前类路径上能不能被加载」。
+     * 处理器会被合进原版类、在宿主加载器里执行，它的签名带 intermediary 名（{@code class_3259}/{@code class_3288}/
+     * {@code class_2561}）——那些类只在宿主加载器里有。于是 {@code Class.forName} 在有宿主索引的运行期通过、
+     * 在没有宿主类路径的测试里直接 {@code NoClassDefFoundError}，三条用例被这个「能不能加载」连带炸掉。
+     * <b>「能不能加载」不是「是不是 public」</b>：把两者当成一件事，是这一族错误的模板。
+     *
+     * <p>所以这里读字节、用 ASM 看访问标记：类访问位要有 {@code ACC_PUBLIC}，方法表里要有同名同描述符且带
+     * {@code ACC_PUBLIC} 的那一条。描述符由 {@code Class<?>} 值直接拼出来（这一份清单里的形参全是 JDK 类型与
+     * {@code Object}），不解析签名里的任何类型。
      */
     private static void verifyHandlerCalls() {
         for (HandlerCall call : HANDLER_CALLS) {
-            Class<?> owner;
-            try {
-                owner = Class.forName(call.owner(), false, InjectionWiring.class.getClassLoader());
-            } catch (ClassNotFoundException absent) {
-                throw refuseHandlerCall("注入处理器要调的类不存在: " + call.owner(), absent);
-            }
-            if (!java.lang.reflect.Modifier.isPublic(owner.getModifiers())) {
+            byte[] bytes = handlerBytes(call.owner());
+            boolean[] flags = new boolean[2];
+            String wanted = descriptorOf(call);
+            new org.objectweb.asm.ClassReader(bytes).accept(
+                    new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                        @Override
+                        public void visit(int version, int access, String name, String signature,
+                                String superName, String[] interfaces) {
+                            flags[0] = (access & org.objectweb.asm.Opcodes.ACC_PUBLIC) != 0;
+                        }
+
+                        @Override
+                        public org.objectweb.asm.MethodVisitor visitMethod(int access, String name,
+                                String descriptor, String signature, String[] exceptions) {
+                            // 只比形参：返回类型不在判据里（{@code getMethod} 也不看它），
+                            // 比返回类型会把 {@code CropGrowDispatch#before}（返回 boolean）判成「不存在」。
+                            if (name.equals(call.method()) && descriptor.startsWith(wanted)) {
+                                flags[1] = (access & org.objectweb.asm.Opcodes.ACC_PUBLIC) != 0;
+                            }
+                            return null;
+                        }
+                    },
+                    org.objectweb.asm.ClassReader.SKIP_CODE
+                            | org.objectweb.asm.ClassReader.SKIP_DEBUG
+                            | org.objectweb.asm.ClassReader.SKIP_FRAMES);
+            if (!flags[0]) {
                 throw refuseHandlerCall("被注入字节码调用的类不是 public: " + call.owner(), null);
             }
-            try {
-                owner.getMethod(call.method(), call.parameters());
-            } catch (NoSuchMethodException notPublic) {
+            if (!flags[1]) {
                 throw refuseHandlerCall("注入处理器要调的成员不是 public（或不存在）: "
-                        + call.owner() + "#" + call.method() + "；它被合进原版类后调用，非 public 即 IllegalAccessError", notPublic);
+                        + call.owner() + "#" + call.method() + "；它被合进原版类后调用，非 public 即 IllegalAccessError",
+                        null);
             }
         }
+    }
+
+    /** 处理器自己的字节：只读字节，**不定义类**——定义了就等于把「能不能链接」拉进判据。 */
+    private static byte[] handlerBytes(String owner) {
+        String resource = "/" + owner.replace('.', '/') + ".class";
+        try (InputStream in = InjectionWiring.class.getResourceAsStream(resource)) {
+            if (in == null) {
+                throw refuseHandlerCall("注入处理器要调的类不存在: " + owner, null);
+            }
+            return in.readAllBytes();
+        } catch (IOException unreadable) {
+            throw refuseHandlerCall("注入处理器的字节读不出来: " + owner, unreadable);
+        }
+    }
+
+    /** 形参描述符：这一份清单里只有 {@code Object} 与 JDK 类型，按 JVM 描述符规则直接拼。 */
+    private static String descriptorOf(HandlerCall call) {
+        StringBuilder descriptor = new StringBuilder("(");
+        for (Class<?> parameter : call.parameters()) {
+            if (parameter == void.class) {
+                descriptor.append('V');
+            } else if (parameter.isPrimitive()) {
+                descriptor.append(primitiveCode(parameter));
+            } else {
+                descriptor.append('L').append(parameter.getName().replace('.', '/')).append(';');
+            }
+        }
+        return descriptor.append(")").toString();
+    }
+
+    private static char primitiveCode(Class<?> primitive) {
+        if (primitive == int.class) {
+            return 'I';
+        }
+        if (primitive == boolean.class) {
+            return 'Z';
+        }
+        if (primitive == float.class) {
+            return 'F';
+        }
+        if (primitive == long.class) {
+            return 'J';
+        }
+        if (primitive == double.class) {
+            return 'D';
+        }
+        if (primitive == byte.class) {
+            return 'B';
+        }
+        if (primitive == char.class) {
+            return 'C';
+        }
+        if (primitive == short.class) {
+            return 'S';
+        }
+        throw new IllegalStateException("未登记的基本类型: " + primitive.getName()
+                + "（判据加了分支却没有结算点）");
     }
 
     private static ModClassLoader.HostFailureException refuseHandlerCall(String detail, Throwable cause) {

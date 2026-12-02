@@ -228,7 +228,9 @@ public final class RegistrationRecognizer {
         }
 
         private Collection<RegistrationIntent.Slot> carrierSlots(ShapeProfile.RegistrationShape shape) {
-            return Optional.ofNullable(shape.carrier()).map(call -> call.slots().keySet()).orElseGet(List::of);
+            return Optional.ofNullable(shape.carrier())
+                    .map(call -> (Collection<RegistrationIntent.Slot>) call.slots().keySet())
+                    .orElseGet(java.util.Set::of);
         }
 
         /** 形状声明过的全部槽位（载体 + 入口），按槽位声明顺序去重。 */

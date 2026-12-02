@@ -667,7 +667,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /** 指纹对不上时的拒绝记录：码 + 期望/实际指纹 + 索引路径 + 类数，四样缺一不可（少了期望值，读日志的人分不清是索引旧还是生成器变了）。 */
-    private LoadRefusal indexMismatchRefusal(Path jar, Map<String, String> claimed) throws IOException {
+    private static LoadRefusal indexMismatchRefusal(Path jar, Map<String, String> claimed) throws IOException {
         String expected = HostIndexJarBuilder.generatorFingerprint();
         String recorded = claimed.getOrDefault("generator.class.sha256", "none");
         String classes = claimed.getOrDefault("source.classes", "?");
@@ -681,9 +681,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 CapabilityGapCodes.Code.HOST_INDEX_PROVENANCE_MISMATCH.code(),
                 jar.getFileName().toString(),
                 detail,
-                // 指纹对不上时我们对这份索引的可信度就是「没证」——而 {@link #coverage()} 那一格也正因此
-                // 不会给 COMPLETE（缺指纹是 INCOMPLETE 的三条条件之一），两处说的是同一件事。
-                viewForNamespace());
+                // 核对发生在注册表建起来之前（静态入口，还没有实例可算 coverage），所以这里没有视野可表态。
+                // 这条码也没有降级对家：指纹对不上是「这份索引自称过又证明不了」，归因与我们的视野无关。
+                ViewEvidence.unknown());
     }
 
     /**

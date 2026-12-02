@@ -104,6 +104,25 @@ jobs:
           python3 tools/lint/scan.py --self-test
           python3 tools/lint/scan.py src/main/java
 
+      # 库类归属门禁（HostNamespaceOwnershipTest）要三份真库：brigadier / datafixerupper / authlib。
+      # runner 上没有 `D:/Minecraft/meta/libraries`，于是那三条用例一直红在「这道门未验：缺少库 jar」——
+      # 红的不是产品，是**输入缺失**。输入从 Mojang 官方 manifest 取（版本 json 自带 path/sha1/url），
+      # 不从本机 meta 复制任何东西。缓存键用版本 json 的 sha1：换版本就换键，不写「latest」这种语义。
+      - name: Minecraft libraries fingerprint
+        id: mclibs
+        run: echo "fingerprint=$(bash scripts/fetch-mc-libraries.sh --version 1.20.1 --fingerprint-only)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Minecraft libraries
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/mc-libraries
+          key: mc-libraries-${{ runner.os }}-${{ steps.mclibs.outputs.fingerprint }}
+
+      - name: Fetch Minecraft libraries
+        run: |
+          bash scripts/fetch-mc-libraries.sh --into "${{ runner.temp }}/mc-libraries" --version 1.20.1
+          echo "UNIMUTE_MC_LIBRARIES=${{ runner.temp }}/mc-libraries" >> "$GITHUB_ENV"
+
       - name: Test
         if: always()
         run: >

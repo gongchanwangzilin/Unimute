@@ -164,28 +164,17 @@ public final class GapLedger {
         if (declaration.startsWith("mixinConfig.injectors.defaultRequire=")) {
             return null;
         }
-        // 访问放宽的命名空间不是 intermediary：宿主索引按 intermediary 建，这份文件里的目标名
-        // 在索引里一条都不存在，整份放宽都应用不上——拒绝而不是降级，降级等于让模组静默少功能。
+        // 访问放宽的命名空间不是 intermediary：宿主索引按 intermediary 建，这份文件的目标名在索引里
+        // 一条都不存在，整份放宽应用不上。这是我们没实现的能力（不是制品违反规范），按能力缺口记账、
+        // 继续加载并在启动摘要里点名；--strict 下同一批缺口升级为拒绝。硬拒会把正常制品判死。
         if (declaration.startsWith("accessWidener.namespace=")) {
-            return null;
-        }
-        if (declaration.equals("injection-selector-without-descriptor")) {
-            // 「没写描述符、又不能用不猜的方式确定成员」是模组写法问题：保持硬拒。
-            // 它与下一条是两件事，不许共用一个码——共用会让该拒的被通配稀释、该放行的被它判死。
-            return null;
+            return CapabilityGapCodes.Code.ACCESS_WIDENER_UNSUPPORTED.code();
         }
         if (declaration.equals("injection-selector-absent")) {
             // 注入注解根本没写 method：我们定位不到落点。上游对这个形态怎么处理是另一件事，
             // 我们能确定的是「这条注入我们做了 0 处且说不清原因」——静默少做比拒绝更贵，
             // 所以保持硬拒，把注解与位置原样交出去，不用缺口码把它记成债然后继续加载。
             return null;
-        }
-        if (declaration.equals("injection-selector-wildcard")
-                || declaration.startsWith("injection-selector-wildcard ")) {
-            // 注解级通配量词（{@code method = "*"} / {@code "name*"} / {@code "name+"}）：上游合法写法，
-            // 我们缺的是「一条注入对应多个落点」的多值入口，与配置级通配（mixinSelector.wildcard）同命运：
-            // 记缺口、继续加载、逐条点名，不判死整件制品。
-            return CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code();
         }
         if (declaration.equals("mixin-class-without-target")) {
             // 我们读到了那个 mixin 类（字节在制品里），缺的是模组自己没写 @Mixin(targets=…)：
@@ -214,6 +203,10 @@ public final class GapLedger {
             return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
         }
         if (declaration.startsWith("mixinSelector.wildcard")) {
+            // 只有**配置级**通配走到这里。注解级通配量词（`method = "*"` / `"name*"` / `"name+"`）在转换期
+            // 原样下发，由 preflight 的 selector 解析按落点数量判（`ViewTargetRegistry` 记同一枚码）；
+            // 转换层从不为它产出未承载声明，所以这里不设分支——留一个永远不命中的分支会让读表的人
+            // 以为这个形态在转换期已经有判断了。
             return CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code();
         }
         if (declaration.startsWith("mixinSelector.srg")) {

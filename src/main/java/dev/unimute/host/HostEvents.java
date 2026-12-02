@@ -78,7 +78,7 @@ public final class HostEvents {
     public Dispatch skip(EventKind kind, String reason) {
         List<Incomplete> incomplete = new ArrayList<>();
         for (Subscription subscription : subscriptions.getOrDefault(kind, Set.of())) {
-            incomplete.add(new Incomplete(subscription, reason));
+            incomplete.add(new Incomplete(GAP_DISPATCH_INCOMPLETE, subscription, reason));
         }
         return new Dispatch(List.of(), List.of(), List.of(), incomplete);
     }
@@ -104,14 +104,31 @@ public final class HostEvents {
     }
 
     /**
-     * 一条「监听器抛了异常，但这一派的荷载不全」的记录。
+     * 「这一派没做到」的缺口码：本路径没有能触发它的协作对象，或事件对象根本构造不出。
      *
-     * @param subscription 出事的订阅
-     * @param detail 异常原文（类名与消息），进缺口台账供复核
+     * <p>派发台账（{@link Incomplete#code()}）与缺口台账（{@code HostRunner} 的 gap 行）都用这一个常量：
+     * 同一件事两处各写一份字面量，迟早一处改了另一处没改，报表按码汇总就分成两个码。
      */
-    public record Incomplete(Subscription subscription, String detail) {
+    public static final String GAP_DISPATCH_INCOMPLETE = "EVENT_DISPATCH_INCOMPLETE";
+
+    /**
+     * 一条「这次派发没做到」的记录。
+     *
+     * <p>{@code code} 与缺口台账那一侧**是同一个常量**（{@link HostEvents#GAP_DISPATCH_INCOMPLETE}）：
+     * 同一个事实在两处各记一次时，只要有一处把可聚合的那半（码）丢了，报表按码汇总就对不上，
+     * 读者只能去 {@code detail} 里抠字符串——抠字符串等于把行文变成契约，改一个字就红。
+     *
+     * @param code 缺口码（已登记/共用同一个常量，不许在产出点写字面量）
+     * @param subscription 出事的订阅
+     * @param detail 人读的原文（异常类名与消息，或我们为什么没派发），进缺口台账供复核
+     */
+    public record Incomplete(String code, Subscription subscription, String detail) {
 
         public Incomplete {
+            Objects.requireNonNull(code, "incomplete.code");
+            if (code.isBlank()) {
+                throw new IllegalArgumentException("缺口码不得为空白：空串在报表里会变成「未登记码」，那条缺口就从统计里消失了");
+            }
             Objects.requireNonNull(subscription, "incomplete.subscription");
             if (detail == null || detail.isBlank()) {
                 throw new IllegalArgumentException("荷载不全的异常详情不得为空白");
@@ -332,7 +349,7 @@ public final class HostEvents {
         String detail = "监听器 " + listenerLabel + " 处理 " + kind.key() + " 时抛出 "
                 + thrown.getClass().getName() + ": " + thrown.getMessage();
         if (!payloadComplete) {
-            incomplete.add(new Incomplete(subscription, detail
+            incomplete.add(new Incomplete(GAP_DISPATCH_INCOMPLETE, subscription, detail
                     + "（本次派发的荷载不全：事件对象里缺协作对象，分不出是模组自身的问题还是我们没给，记我方缺口）"));
             return;
         }

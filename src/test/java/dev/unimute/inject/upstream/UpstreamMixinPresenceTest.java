@@ -21,10 +21,12 @@ class UpstreamMixinPresenceTest {
         // 只认我们**没有自己实现**的那两个包：org.spongepowered.asm.service 与 ...mixin 我们铺了垫片，
         // 拿它们做「上游在不在」的判据会恒真——那是一条从上线起就没生效过的判据。
         // org.spongepowered.asm.transformers 与 ...service.TransformationService 我们一个都没铺。
+        //
+        // 只认 …transformers.MixinClassWriter 一个类：它在我们仓里没有对应物，必然是依赖 jar 里的。
+        // （曾经想再加 service.TransformationService，实测 mixin 0.8.5 里没有这个类型，
+        //  ClassNotFoundException 会把「上游在不在」换成「我引用的名字对不对」——那是两个问题。）
         Class<?> transformer = Class.forName("org.spongepowered.asm.transformers.MixinClassWriter");
-        Class<?> service = Class.forName("org.spongepowered.asm.service.TransformationService");
         assertNotNull(transformer, "Mixin 的字节码写回件必须在上游 jar 里");
-        assertNotNull(service, "TransformationService 必须在上游 jar 里（我们没实现它）");
         Class<?> ourShim = Class.forName("org.spongepowered.asm.mixin.MixinEnvironment");
         assertTrue(
                 transformer.getProtectionDomain().getCodeSource() != null

@@ -427,7 +427,13 @@ public final class HostLauncher {
         // kind 只有 ARTIFACT、没有 ENTRYPOINT——模型里有、单测里有，唯独运行路径上没有。
         Set<String> armedModIds = Set.copyOf(planned.modIds());
         RegistryBridge.armAfterEntrypoints(() -> {
-            RegistryBridge.Summary landed = HostRunner.landNow(binding, loader, out);
+            // 落地缺口、读回快照缺口、落地后对账差异：只有走到这一格才存在，而报告此刻还没被取走。
+            // 收下来并进**同一份**报告（`ReportSource#moreGaps`），与 CLI 路 `HostRunner.execute`
+            // 把 `landing.gaps()` 并进 `Report#gaps()` 是同一个集合概念——两条路各说一套数的老病，
+            // 就死在「缺口只打印、不进报告」这一格上。
+            List<HostRunner.Gap> landingGaps = new ArrayList<>();
+            RegistryBridge.Summary landed = HostRunner.landNow(binding, loader, landingGaps, out);
+            reportSource.moreGaps(landingGaps);
             registry.set(landed);
             // 落地之后再投 FMLCommonSetupEvent：上游的次序是 RegisterEvent（落地）→ COMMON_SETUP，
             // 而模组的 setup 回调里常常就在用刚落地的东西，反过来会让它们读到空表。
@@ -651,6 +657,21 @@ public final class HostLauncher {
         /** 组模式里有几件被拒、其余放行：被拒的那几件在报表里各自一行，不许因为整组装上了就消失。 */
         void partialRefusals(List<LoadRefusal> refusals) {
             this.partialRefusals = List.copyOf(refusals);
+        }
+
+        /**
+         * 装配之后才产生的缺口（目前只有运行期落地与读回对账那一批）：并进同一份报告，不另起一份。
+         *
+         * <p>为什么不重调 {@link #facts}：那要求调用方把「装配期缺口」那几路 {@code combine} 再算一遍，
+         * 于是同一份缺口集合有两个拼装点，迟早分叉。这里只追加，拼装点仍然只有一个。
+         */
+        void moreGaps(List<HostRunner.Gap> extra) {
+            if (extra.isEmpty()) {
+                return;
+            }
+            List<HostRunner.Gap> merged = new ArrayList<>(gaps);
+            merged.addAll(extra);
+            this.gaps = List.copyOf(merged);
         }
 
         /** 装配完成：把事实交进来。 */

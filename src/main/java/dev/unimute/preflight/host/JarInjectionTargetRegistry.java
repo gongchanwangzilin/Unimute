@@ -511,6 +511,42 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 indexSource().kind());
     }
 
+    /**
+     * 关于**某个类的成员**的否定，凭据与整命名空间的覆盖度不是同一件事。
+     *
+     * <p>整命名空间的 {@code coverage} 回答的是「这个版本有没有这个类」——它需要库都并进来才算完整。
+     * 而「这个成员不在 {@code X} 与它的父类型链上」这条否定，凭据是<b>那个类自己的事实表</b>：我们读过它的
+     * 方法表与字段表，成员名与描述符就在手上。把它也押在 {@code coverage} 上，会让一份只装了宿主 jar、
+     * 没有任何库的索引说不出「这个成员不存在」——而那句话此刻是有据可查的。
+     *
+     * <p>继承链上有类型没索引到时走不到这里（那条路是 {@code refuseHierarchyIncomplete}），
+     * 所以到达本方法时链已完整探查，降级只会把有证据的否定改写成「我们没证」。
+     */
+    private dev.unimute.failure.ViewEvidence viewForMemberNegative(String targetClass) {
+        if (index.facts(targetClass).isEmpty()) {
+            return viewFor(targetClass);
+        }
+        return new dev.unimute.failure.ViewEvidence(
+                dev.unimute.failure.ViewEvidence.Completeness.COMPLETE,
+                libraryInventory.map(LibraryInventory::resolved).orElse(-1),
+                indexSource().kind());
+    }
+
+    /**
+     * 「索引键与选择器的命名空间错位」这一类：映射表认得它、索引里也真有它，只是写法不同。
+     *
+     * <p>这是我们自己的接线问题，不需要任何覆盖度背书——我们的视野里就有这个类。
+     * 拿 {@code coverage} 去降级它，会把一个指得出证据的接线缺陷说成「我们没看清」。
+     */
+    private boolean inIndexUnderAnotherSpelling(String className) {
+        return projection
+                .map(names -> names.namespaceSpellings(className))
+                .orElse(Map.of())
+                .values()
+                .stream()
+                .anyMatch(spelling -> index.facts(spelling).isPresent());
+    }
+
     /** 建源自述（建源类型 + provenance 三态）。 */
     public IndexProvenance indexProvenance() {
         return indexProvenance;
@@ -1728,7 +1764,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 "宿主字节码索引里没有类 " + className + "（索引共 " + index.classCount() + " 个类），"
                         + "注入目标 " + member + " 无法解析"
                         + classAbsenceReason(className),
-                viewFor(className));
+                inIndexUnderAnotherSpelling(className) ? viewForMemberNegative(className) : viewFor(className));
     }
 
 
@@ -2238,7 +2274,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className + "#" + member,
                 "宿主类 " + className + " 的继承链已完整探查（" + explored.size() + " 个类型，含接口与其父类型: "
                         + describe(explored) + "），成员 " + member + " 确实不存在；"
-                        + "该类已声明的方法: " + describe(declared));
+                        + "该类已声明的方法: " + describe(declared),
+                viewForMemberNegative(className));
     }
 
     /**
@@ -2302,7 +2339,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className + "#" + member,
                 "宿主类 " + className + " 声明了 " + describe(candidates) + "，与目标 " + member
                         + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标",
-                viewFor(className));
+                viewForMemberNegative(className));
     }
 
     /**

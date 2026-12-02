@@ -1442,6 +1442,53 @@ def check_silent_skip(java: JavaFile) -> Iterator[Finding]:
             )
 
 
+def _receiver_root(java: JavaFile, name_index: int) -> str:
+    """Leftmost identifier of the expression a call is made on, "" when it is a bare name.
+
+    `run.exit()` gives `run`; `Runtime.getRuntime().halt(1)` gives `Runtime`, because the receiver
+    is a call whose own receiver has to be walked back through the balanced parentheses.
+    """
+    back = name_index - 1
+    if java.text_at(back) != ".":
+        return ""
+    back -= 1
+    while back >= 0:
+        if java.text_at(back) == ")":
+            opener = java.match.get(back)
+            if opener is None:
+                return ""
+            back = opener - 1
+            continue
+        token = java.tokens[back]
+        if token.kind != "id":
+            return ""
+        if java.text_at(back - 1) == ".":
+            back -= 2
+            continue
+        return token.text
+    return ""
+
+
+def _ends_the_process(java: JavaFile, call: "Call") -> bool:
+    """Is this call the JVM's own process exit — `System.exit(n)` or `Runtime.halt(n)`?
+
+    The name alone is not evidence. A record accessor named `exit` (`GitRun.exit()`) reads as a
+    termination to a name-only match, and one real batch reported six of those as "exits with no
+    decision line", which is a false accusation an author can only escape by renaming their accessor
+    or (worse) by abstaining. So the receiver must be `System` or `Runtime` — walked through the
+    call chain, since `Runtime.getRuntime().halt(n)` is the common shape — and the call must carry a
+    status argument, because neither JVM method has a zero-argument form.
+    """
+    if call.args[0] > call.args[1]:
+        return False
+    root = _receiver_root(java, call.index)
+    if root == "System":
+        return call.name == "exit"
+    if root == "Runtime":
+        return call.name in ("exit", "halt")
+    return False
+
+
 @rule(
     "NO-DECISION-EXIT",
     "error",
@@ -1460,7 +1507,10 @@ def check_no_decision_exit(java: JavaFile) -> Iterator[Finding]:
     """NO-DECISION-EXIT.
 
     Flags a ``System.exit(<non-zero>)`` (or ``Runtime.halt``) whose *path* emits no decision line
-    and no code before it. A decision line is a printed literal carrying a code-shaped token
+    and no code before it. The call must be the JVM's own: the receiver has to be ``System`` or
+    ``Runtime`` (through the call chain, so ``Runtime.getRuntime().halt(n)`` counts) and the call
+    must pass a status argument. A method that merely happens to be named ``exit`` — a record
+    accessor like ``run.exit()``, or a bare ``exit(n)`` helper — is not a process exit. A decision line is a printed literal carrying a code-shaped token
     (``REFUSED``, ``PASS``, ``FAIL:``, ``OK:``, ``verdict=``, or any ALL_CAPS code), a refusal-sink
     call, or a call to a same-file helper (two levels deep) that does one of those. Only tokens
     before the exit count: a diagnostic printed later never explains an earlier exit.
@@ -1481,7 +1531,7 @@ def check_no_decision_exit(java: JavaFile) -> Iterator[Finding]:
             continue
         parameters = _parameter_names(java, method)
         for call in java.calls((method.body.start, method.body.end)):
-            if call.name not in ("exit", "halt"):
+            if not _ends_the_process(java, call):
                 continue
             code_tokens = [java.tokens[i] for i in range(call.args[0], call.args[1] + 1)]
             code_text = "".join(token.text for token in code_tokens)
@@ -2306,6 +2356,50 @@ class B {
         A.message = "REFUSED/USAGE: missing argument";
         System.err.println(message);
         System.exit(2);
+    }
+}
+""",
+        True,
+    ),
+    (
+        "NO-DECISION-EXIT",
+        "legit: a record accessor named exit is not a process exit",
+        """
+class A {
+    record GitRun(int exit, String output) { }
+    String gitOutput() {
+        GitRun run = new GitRun(0, "");
+        if (run.exit() != 0) {
+            return run.output() + " REFUSED: git failed";
+        }
+        return run.output();
+    }
+}
+""",
+        False,
+    ),
+    (
+        "NO-DECISION-EXIT",
+        "legit: a bare exit(...) helper is not the JVM exit",
+        """
+class A {
+    void run() {
+        exit(2);
+    }
+    void exit(int code) {
+        throw new IllegalStateException("local helper " + code);
+    }
+}
+""",
+        False,
+    ),
+    (
+        "NO-DECISION-EXIT",
+        "positive: Runtime.getRuntime().halt without a decision line",
+        """
+class A {
+    public static void main(String[] args) {
+        Runtime.getRuntime().halt(3);
     }
 }
 """,

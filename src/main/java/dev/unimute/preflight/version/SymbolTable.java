@@ -115,6 +115,8 @@ public final class SymbolTable {
     private final Map<String, ClassFacts> classes;
     private final Map<String, List<MemberFacts>> members;
     private final List<Prefix> coverage;
+    /** 简单名 → 表里第一个同名不同包的类：「改包了」与「没了」要能分开说。 */
+    private final Map<String, String> bySimpleName;
 
     private SymbolTable(Identity identity, Map<String, ClassFacts> classes,
             Map<String, List<MemberFacts>> members, List<Prefix> coverage) {
@@ -122,6 +124,16 @@ public final class SymbolTable {
         this.classes = classes;
         this.members = members;
         this.coverage = coverage;
+        Map<String, String> simple = new TreeMap<>();
+        for (String internalName : classes.keySet()) {
+            simple.putIfAbsent(simpleName(internalName), internalName);
+        }
+        this.bySimpleName = Map.copyOf(simple);
+    }
+
+    private static String simpleName(String internalName) {
+        int slash = internalName.lastIndexOf('/');
+        return slash < 0 ? internalName : internalName.substring(slash + 1);
     }
 
     public Identity identity() {
@@ -187,6 +199,79 @@ public final class SymbolTable {
         }
     }
 
+    /**
+     * 内层类名在注解里常被写成点号（{@code Outer.Inner}），我们转内部名时就成了 {@code Outer/Inner}——
+     * 那个名字在表里永远查不到，可它其实存在。真语料上 create 的
+     * {@code SkyLightSectionStorage/SkyDataLayerStorageMap} 就是这么来的，而它让整行判定从「边界」
+     * 变成了「模组碰了不存在的类」。
+     *
+     * <p>这里只做一件事：把最右边的 {@code /} 逐个换成 {@code $} 试一遍，试到了就用它。**不猜别的**：
+     * 换不出来的名字原样返回，交给「覆盖范围内不存在」那一路去判——猜多了就是把「确实不存在」也抹平。
+     */
+    public String canonicalClass(String internalName) {
+        if (classes.containsKey(internalName)) {
+            return internalName;
+        }
+        String candidate = internalName;
+        int cut = candidate.lastIndexOf('/');
+        while (cut > 0) {
+            candidate = candidate.substring(0, cut) + '$' + candidate.substring(cut + 1);
+            if (classes.containsKey(candidate)) {
+                return candidate;
+            }
+            cut = candidate.lastIndexOf('/', cut - 1);
+        }
+        return internalName;
+    }
+
+    /** 表里出现过的全部类名（只读快照：候选关系要确定性）。 */
+    public Set<String> classNames() {
+        return Set.copyOf(classes.keySet());
+    }
+
+    /** 某个类**自己声明的**成员；没有就返回空表。供改名候选比对「成员形状」用。 */
+    public List<MemberFacts> memberFactsOf(String internalName) {
+        return List.copyOf(members.getOrDefault(internalName, List.of()));
+    }
+
+    /**
+     * 表里有没有「简单名一样、包不一样」的类。
+     *
+     * <p>这是「换了个位置」与「没了」之间唯一不靠猜的分界线。
+     */
+    public java.util.Optional<String> classWithSameSimpleName(String internalName) {
+        String hit = bySimpleName.get(simpleName(internalName));
+        return hit == null || hit.equals(internalName) ? java.util.Optional.empty() : java.util.Optional.of(hit);
+    }
+
+    /**
+     * 沿 owner 链找一个**同 kind、同描述符、名字不同**的成员。
+     *
+     * <p>用途只有一个：一次「成员查不到」到底是改名还是消失。真语料上 srg 表把
+     * {@code Entity#getServer()} 记成 {@code cI}，而制品调的是 {@code m_20194_}——按名字查当然查不到，
+     * 按描述符却能找到同一格，那就是改名（或我们没映射出规范名），不是这一版没有这个方法。
+     */
+    public java.util.Optional<String> memberNameWithDescriptor(String kind, String owner, String descriptor) {
+        Deque<String> queue = new ArrayDeque<>();
+        Set<String> visited = new HashSet<>();
+        queue.add(owner);
+        while (!queue.isEmpty()) {
+            String current = queue.removeFirst();
+            if (visited.add(current)) {
+                for (MemberFacts candidate : members.getOrDefault(current, List.of())) {
+                    if (candidate.kind().equals(kind) && candidate.descriptor().equals(descriptor)) {
+                        return java.util.Optional.of(candidate.name());
+                    }
+                }
+                ClassFacts facts = classes.get(current);
+                if (facts != null && facts.membersIndexed()) {
+                    queue.addAll(facts.supertypes());
+                }
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
     /** 这个类名落在哪一档覆盖；没有任何前缀匹配时返回空（= 我方没看过这个包）。 */
     public java.util.Optional<Prefix> coverageOf(String internalName) {
         for (Prefix prefix : coverage) {
@@ -230,6 +315,7 @@ public final class SymbolTable {
         Set<String> visited = new HashSet<>();
         List<String> unchecked = new ArrayList<>();
         List<String> uncovered = new ArrayList<>();
+        List<String> outOfScopeSeen = new ArrayList<>();
         String declaredIn = null;
         int declaredAccess = 0;
         queue.add(owner);
@@ -239,7 +325,13 @@ public final class SymbolTable {
                 if (declaredIn == null) {
                     ClassFacts facts = classes.get(current);
                     if (facts == null) {
-                        if (coverageOf(current).isEmpty()) {
+                        // JDK 与兼容垫片不在表里是常态，也不是「我们没看过 MC」：把它们记成 uncovered 会让
+                        // 任何一条走到 java/lang/Object 的成员查询都返回「未证」——那等于把「这个成员不存在」
+                        // 整类结论永久堵死（真语料上 493 条能查到的缺席全被压成未证）。
+                        if (outOfScope(current)) {
+                            // 链走过了 JDK / 兼容垫片：成员可能就继承自那里（枚举的 ordinal()、Object 的 toString()）。
+                            outOfScopeSeen.add(current);
+                        } else if (coverageOf(current).isEmpty()) {
                             uncovered.add(current);
                         }
                     } else if (!facts.membersIndexed()) {
@@ -268,11 +360,39 @@ public final class SymbolTable {
         if (outOfScope(owner)) {
             return new MemberStatus.Unchecked(owner, "JDK 或兼容垫片，不在版本判定范围内");
         }
+        if (!outOfScopeSeen.isEmpty() && !resolvableThroughObjectOnly(outOfScopeSeen, name, descriptor)) {
+            return new MemberStatus.Unchecked(owner,
+                    "继承链上有 JDK 或兼容垫片（" + outOfScopeSeen.get(0) + "），那里的成员我们答不上来");
+        }
         if (!identity.hierarchy()) {
             return new MemberStatus.Unchecked(owner,
                     "这张表没有记父子关系，继承来的成员查不出来：只能是「没查到」，不是「不存在」");
         }
         return new MemberStatus.Absent(owner);
+    }
+
+    /**
+     * {@code java/lang/Object} 的成员——这一族我们**认得完**，不用去问 JVM，也不用 catch 任何异常。
+     *
+     * <p>其余 JDK 类型（{@code java/lang/Enum} 的 {@code ordinal()}、{@code java/lang/Record} 的访问器…）
+     * 一律不枚举：链上出现过它们，就只能记「未核」。真语料上 sodium 打自己那张表报过 6 条「成员不存在」，
+     * 全是 {@code class_2350#ordinal()I} 这类继承自 Enum 的成员——把它们记成缺席就是拿我们的视野缺口指控模组。
+     */
+    private static final Set<String> OBJECT_MEMBERS = Set.of(
+            "equals(Ljava/lang/Object;)Z", "hashCode()I", "toString()Ljava/lang/String;",
+            "getClass()Ljava/lang/Class;", "clone()Ljava/lang/Object;", "notify()V", "notifyAll()V",
+            "wait()V", "wait(J)V", "wait(JI)V", "finalize()V");
+
+    /** 链上出现过的 out-of-scope 类是否只有 {@code java/lang/Object}，且成员不是 Object 自带的那几个。 */
+    private static boolean resolvableThroughObjectOnly(List<String> seen, String name, String descriptor) {
+        boolean onlyObject = true;
+        for (String internalName : seen) {
+            if (!"java/lang/Object".equals(internalName)) {
+                onlyObject = false;
+                break;
+            }
+        }
+        return onlyObject && !OBJECT_MEMBERS.contains(name + descriptor);
     }
 
     private static MemberFacts find(List<MemberFacts> candidates, String kind, String name, String descriptor) {

@@ -19,6 +19,18 @@ import re
 import sys
 
 NEGATIVE = {"XV_CALLS_ABSENT_SYMBOL", "XV_TOUCHES_ABSENT_TARGET"}
+
+# 否定证据分两级，因为它们的**强度不同**：
+#
+# * **类级**（`XV_CALL_CLASS_ABSENT` / `XV_TARGET_CLASS_ABSENT`）：类名在覆盖范围内是完整的，所以
+#   「这个类在目标版本里没有」是可以写进结论的否定；
+# * **成员级**（`XV_CALL_MEMBER_ABSENT` / `XV_TARGET_MEMBER_ABSENT`）：我们的表只画**原版符号面**。
+#   加载器补丁在运行期往原版类里加的成员（Fabric API 的 `BlockEntity#getRenderData`、Forge 的
+#   `ItemBlockRenderTypes#setRenderLayer`、NeoForge 的 `GlStateManager.BLEND`）在这张表里一律查不到，
+#   而制品是按那个补丁后的运行期编译的。所以成员级查不到**不能**直接记成「模组碰了不存在的东西」——
+#   它是一条边界（缺席有主），不是一个缺陷指控。
+CLASS_ABSENT = {"XV_CALL_CLASS_ABSENT", "XV_TARGET_CLASS_ABSENT"}
+MEMBER_ABSENT = {"XV_CALL_MEMBER_ABSENT", "XV_TARGET_MEMBER_ABSENT"}
 UNPROVEN = {
     "XV_UNPROVEN",
     "XV_CALLS_NO_ABSENT_UNPROVEN",
@@ -30,7 +42,8 @@ AFFIRMATIVE = {"XV_CALLS_EXISTING_ONLY", "XV_NO_HOST_MODIFICATION", "XV_NO_ABSEN
 JUDGEMENT = re.compile(
     r"^xver-judgement id=(?P<id>\S+) verdict=(?P<verdict>\S+) .*?view=(?P<view>COMPLETE|INCOMPLETE)"
     r".*?findings=(?P<findings>\d+)")
-FINDING = re.compile(r"^xver-finding judgement=(?P<id>\S+) code=(?P<code>\S+) symbol=(?P<symbol>\S+)")
+FINDING = re.compile(r"^xver-finding judgement=(?P<id>\S+) code=(?P<code>\S+) symbol=(?P<symbol>\S+)"
+                     r"(?: where=(?P<where>\S+))?")
 REASON = re.compile(r"reasons=(?P<reasons>.+)$")
 ABORT = re.compile(r"^xver-abort (?P<code>\S+) .*?detail=(?P<detail>.+)$")
 
@@ -38,6 +51,8 @@ ABORT = re.compile(r"^xver-abort (?P<code>\S+) .*?detail=(?P<detail>.+)$")
 def parse(path: str) -> dict:
     judgements: dict[str, dict] = {}
     first_finding: dict[str, str] = {}
+    codes: dict[str, set[str]] = {}
+    first_where: dict[str, str] = {}
     first_reason: dict[str, str] = {}
     abort: str | None = None
     with open(path, encoding="utf-8", errors="replace") as handle:
@@ -56,9 +71,15 @@ def parse(path: str) -> dict:
             if aborted and abort is None:
                 abort = "abort=" + aborted.group("code") + " " + aborted.group("detail")[:140]
             finding = FINDING.match(line)
-            if finding and finding.group("id") not in first_finding:
-                first_finding[finding.group("id")] = finding.group("code") + " " + finding.group("symbol")
-    return {"judgements": judgements, "first_finding": first_finding, "abort": abort}
+            if finding:
+                code = finding.group("code")
+                codes.setdefault(finding.group("id"), set()).add(code)
+                if finding.group("id") not in first_finding:
+                    first_finding[finding.group("id")] = code + " " + finding.group("symbol")
+                    if finding.group("where"):
+                        first_where[finding.group("id")] = finding.group("where")
+    return {"judgements": judgements, "first_finding": first_finding,
+            "codes": codes, "first_where": first_where, "abort": abort}
 
 
 def classify(parsed: dict) -> tuple[str, str]:
@@ -71,8 +92,20 @@ def classify(parsed: dict) -> tuple[str, str]:
     for judgement_id in ("CALLS", "MODIFIES", "TARGETS"):
         entry = judgements.get(judgement_id)
         if entry and entry["verdict"] in NEGATIVE:
-            evidence = parsed["first_finding"].get(judgement_id, judgement_id + " 有否定证据")
-            return "MISSING_SYMBOLS", judgement_id + " " + entry["verdict"] + " " + evidence
+            if parsed["codes"].get(judgement_id, set()) & CLASS_ABSENT:
+                evidence = parsed["first_finding"].get(judgement_id, judgement_id + " 有类级否定证据")
+                return "MISSING_SYMBOLS", judgement_id + " " + entry["verdict"] + " " + evidence
+            if not parsed["codes"].get(judgement_id, set()) & MEMBER_ABSENT:
+                evidence = parsed["first_finding"].get(judgement_id, judgement_id + " 有否定证据")
+                return "MISSING_SYMBOLS", judgement_id + " " + entry["verdict"] + " " + evidence
+    for judgement_id in ("CALLS", "MODIFIES", "TARGETS"):
+        entry = judgements.get(judgement_id)
+        if entry and (parsed["codes"].get(judgement_id, set()) & MEMBER_ABSENT):
+            evidence = parsed["first_finding"].get(judgement_id, judgement_id + " 有成员级否定证据")
+            where = parsed["first_where"].get(judgement_id, "?")
+            return ("CANNOT_TELL",
+                    "成员级查不到，而表只画原版符号面（加载器补丁加的成员在这里同样查不到）："
+                    + evidence + " 调用方=" + where)
     for judgement_id in ("CALLS", "MODIFIES", "TARGETS"):
         entry = judgements.get(judgement_id)
         if entry and entry["verdict"] in UNPROVEN:

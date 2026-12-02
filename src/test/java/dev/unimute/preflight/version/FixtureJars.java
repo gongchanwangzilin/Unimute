@@ -33,6 +33,9 @@ final class FixtureJars {
     /** 一个字段：名字 + 描述符 + 是否标 {@code @Shadow}。 */
     record Field(String name, String descriptor, boolean shadow) {}
 
+    /** 一次二维数组新建：{@code ANEWARRAY} 的 operand 是描述符（{@code [Lelement;}），不是内部名。 */
+    record MultiArray(String name, String element) {}
+
     /** 一个类。 */
     static final class Spec {
         private final String name;
@@ -41,6 +44,7 @@ final class FixtureJars {
         private List<String> mixinTargets = List.of();
         private final List<Method> methods = new ArrayList<>();
         private final List<Field> fields = new ArrayList<>();
+        private final List<MultiArray> multiArrays = new ArrayList<>();
 
         Spec(String name) {
             this.name = name;
@@ -77,6 +81,12 @@ final class FixtureJars {
 
         Spec inject(String methodName, String target) {
             methods.add(new Method(methodName, "()V", null, target));
+            return this;
+        }
+
+        /** 发一条 {@code ANEWARRAY [Lelement;}：这一格专门用来钉「描述符与内部名混在一起」的解析。 */
+        Spec multiArray(String methodName, String element) {
+            multiArrays.add(new MultiArray(methodName, element));
             return this;
         }
 
@@ -126,6 +136,16 @@ final class FixtureJars {
                 visitor.visitMaxs(0, 0);
                 visitor.visitEnd();
             }
+            for (MultiArray allocation : multiArrays) {
+                MethodVisitor visitor = writer.visitMethod(Opcodes.ACC_PUBLIC, allocation.name(), "()V", null, null);
+                visitor.visitCode();
+                visitor.visitInsn(Opcodes.ICONST_0);
+                visitor.visitTypeInsn(Opcodes.ANEWARRAY, "[L" + allocation.element() + ";");
+                visitor.visitInsn(Opcodes.POP);
+                visitor.visitInsn(Opcodes.RETURN);
+                visitor.visitMaxs(0, 0);
+                visitor.visitEnd();
+            }
             writer.visitEnd();
             return writer.toByteArray();
         }
@@ -139,6 +159,12 @@ final class FixtureJars {
 
     /** 把若干类写成一个 jar。 */
     static Path jar(Path directory, String fileName, Map<String, byte[]> classes) throws IOException {
+        return jar(directory, fileName, classes, Map.of());
+    }
+
+    /** 同上，外加若干**原样写入**的文本条目（{@code fabric.mod.json}、{@code META-INF/mods.toml} 这类描述符）。 */
+    static Path jar(Path directory, String fileName, Map<String, byte[]> classes,
+            Map<String, String> textEntries) throws IOException {
         Files.createDirectories(directory);
         Path jar = directory.resolve(fileName);
         Map<String, byte[]> entries = new LinkedHashMap<>(classes);
@@ -147,6 +173,11 @@ final class FixtureJars {
             for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
                 jarOut.putNextEntry(new JarEntry(entry.getKey() + ".class"));
                 jarOut.write(entry.getValue());
+                jarOut.closeEntry();
+            }
+            for (Map.Entry<String, String> entry : textEntries.entrySet()) {
+                jarOut.putNextEntry(new JarEntry(entry.getKey()));
+                jarOut.write(entry.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 jarOut.closeEntry();
             }
         }

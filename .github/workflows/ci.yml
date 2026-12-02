@@ -452,7 +452,7 @@ jobs:
       # 冲突：一件制品的类级引用，有没有**任何一个**候选版本能同时满足。
       # 与上面逐件判定不同——它不看单一 target，而是把三张表放在一起问「这件制品要的是不是一个不存在的版本」。
       # 三档结局：NONE / SYMBOL_SPAN（跨版本分裂）/ DECLARED_MISMATCH（声明与符号互相矛盾）；判不了答 UNPROVEN。
-      - name: Conflict: does any single version satisfy this artifact
+      - name: "Conflict: does any single version satisfy this artifact"
         run: |
           set -uo pipefail
           CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)

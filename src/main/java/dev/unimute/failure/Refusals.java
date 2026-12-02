@@ -132,6 +132,17 @@ public final class Refusals {
      */
     public static final String MOD_ARCHIVE_UNREADABLE = "MOD_ARCHIVE_UNREADABLE";
 
+    /**
+     * 制品内有条目的路径穿越出制品根（{@code ../}、绝对路径、盘符、UNC）——恶意或畸形输入。
+     *
+     * <p>归 {@code MOD_DEFECT}，且**必须拒绝**：这不是我们没实现的能力，是制品要往我们的输出目录外写东西。
+     * 与能力缺口的处置正相反（那一类默认继续加载并记账），所以它必须是**拒绝码**而不是缺口码——
+     * 两类混一个数，会让「模组的错」与「我们的债」在报表里无法分开。
+     *
+     * <p>detail 必须写制品名 + **违规条目名原文**（{@code ../../etc/passwd} 这类），只写「非法路径」不算证据。
+     */
+    public static final String MOD_ARCHIVE_PATH_TRAVERSAL = "MOD_ARCHIVE_PATH_TRAVERSAL";
+
     /** 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。 */
     public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
 
@@ -269,6 +280,7 @@ public final class Refusals {
             STAGE_OUTCOME_UNKNOWN,
             ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED,
             MOD_ARCHIVE_UNREADABLE,
+            MOD_ARCHIVE_PATH_TRAVERSAL,
             MIXIN_SLICE_UNSUPPORTED,
             MIXIN_SLOT_EXCLUSIVE_CONFLICT,
             AT_SLICE_ID_UNKNOWN,

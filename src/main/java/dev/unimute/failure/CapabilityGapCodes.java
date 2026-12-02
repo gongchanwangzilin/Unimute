@@ -566,7 +566,21 @@ public final class CapabilityGapCodes {
          *
          * <p>归属级 {@code scope=artifact}：点得名，是某件制品的某条声明。
          */
-        HANDLER_COERCION_UNSUPPORTED;
+        HANDLER_COERCION_UNSUPPORTED,
+        /**
+         * 制品自带资源包的 {@code pack.mcmeta} 声明了本加载器不认可的 {@code pack_format}。
+         *
+         * <p>归<b>我方债</b>（缺口语义）：声明是合法的、官方的，我们不认这个数字就是没做到。
+         * 按能力缺口处置——<b>记一条缺口、继续加载</b>，不阻断：资源包格式不对只影响那几张贴图/声音，
+         * 把整件制品拒掉等于因为一张贴图让人丢掉整个模组。
+         *
+         * <p>产出点：模组资源包扫描时读到 {@code pack_format} 而它不在本版本认可集合内，
+         * 证据带制品名与声明值原文（{@code resources/<pack>.pack_format=NN}）。
+         *
+         * <p>与拒绝码 {@code MOD_ARCHIVE_PATH_TRAVERSAL} 分属两栏：那个是恶意/畸形输入（模组的事、必须拒），
+         * 这个是格式认不认（我们的事、继续加载并记账）。两类混成一个数，会让「我们的债」藏在「模组的错」后面。
+         */
+        RESOURCE_PACK_FORMAT_INCOMPATIBLE;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -664,7 +678,9 @@ public final class CapabilityGapCodes {
             // 2026-12-01 第三批：宿主级缺口的第一条（scope 见该枚举成员的注释）。
             Code.CAPABILITY_DATA_NOT_PERSISTED.code(),
             Code.ARG_TRANSFORM_UNIMPLEMENTED.code(),
-            Code.HANDLER_COERCION_UNSUPPORTED.code());
+            Code.HANDLER_COERCION_UNSUPPORTED.code(),
+            // 2026-12-02：资源包 pack_format 认不认（我方债、不阻断）。
+            Code.RESOURCE_PACK_FORMAT_INCOMPATIBLE.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。

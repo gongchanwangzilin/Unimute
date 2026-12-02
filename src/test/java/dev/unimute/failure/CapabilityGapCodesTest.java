@@ -102,7 +102,20 @@ class CapabilityGapCodesTest {
             "CLIENT_GUI_CUSTOMIZE_UNDISPATCHED",
             "CAPABILITY_DATA_NOT_PERSISTED",
             "ARG_TRANSFORM_UNIMPLEMENTED",
-            "HANDLER_COERCION_UNSUPPORTED");
+            "HANDLER_COERCION_UNSUPPORTED",
+            // 2026-12-02：资源包 pack_format 认不认（我方债、不阻断）。
+            "RESOURCE_PACK_FORMAT_INCOMPATIBLE",
+            // 以下是「登记在案但按判据不算我方债」的七个码：它们出现在 CapabilityGapCodes.REGISTERED 里，
+            // 由 NOT_A_CAPABILITY_GAP 移出缺口桶（文本不成形、@Mod 类缺失、依赖元数据读不懂这类模组侧）。
+            // 这张独立清单要镜像的是**登记集合**，不是缺口集合——少列它们，本用例就永远红，
+            // 而红的原因跟「多了一个野码」完全无关（那不是判据想抓的东西）。
+            "MIXIN_TARGET_MEMBER_MALFORMED",
+            "MIXIN_REQUIRED_TARGET_UNRESOLVED",
+            "MIXIN_TARGETS_UNDECLARED",
+            "MIXIN_TARGET_SIGNATURE_MISMATCH",
+            "FORGE_ENTRYPOINT_ABSENT",
+            "NEOFORGE_ENTRYPOINT_ABSENT",
+            "DEPENDENCY_METADATA_INVALID");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
@@ -208,6 +221,19 @@ class CapabilityGapCodesTest {
      */
     private static final Set<String> HANDLER_COERCION_GAPS = Set.of("HANDLER_COERCION_UNSUPPORTED");
 
+    /**
+     * {@code @Slice} 形态缺口码族：写法合法、我们读得懂，但那一种形态没实现（我方债、照常加载）。
+     *
+     * <p>它不以 {@code MIXIN_TARGET_} 开头，所以必须在这里点名——{@link #MIXIN_SLICE_UNSUPPORTED}
+     * 曾经是以 {@code code.equals(...)} 内联在判据里的，加第二个成员时那种写法会被漏掉：
+     * 新码登记了、也进了缺口桶，但「属于哪个家族」这一问没人回答，用例红在一句看不出关系的话上。
+     */
+    private static final Set<String> SLICE_FORM_GAPS =
+            Set.of("MIXIN_SLICE_UNSUPPORTED", "MIXIN_SLICE_FORM_UNIMPLEMENTED");
+
+    /** 制品资源面缺口码族：制品自带的资源包/音效声明用了我们不认的格式值，记缺口、继续加载。 */
+    private static final Set<String> RESOURCE_SIDE_GAPS = Set.of("RESOURCE_PACK_FORMAT_INCOMPATIBLE");
+
     @Test
     void registeredSetMatchesDeclaredCodesExactly() {
         assertEquals(EXPECTED, CapabilityGapCodes.all(), "能力缺口码登记表与独立清单不一致：新增码必须同时登记");
@@ -245,6 +271,12 @@ class CapabilityGapCodesTest {
     @Test
     void everyCodeComesFromADeclaredGapFamily() {
         for (String code : CapabilityGapCodes.all()) {
+            if (!CapabilityGapCodes.isCapabilityGap(code)) {
+                // 登记在案但按判据不算我方债的那七个码（文本不成形、@Mod 类缺失、依赖元数据读不懂这类）：
+                // 家族说的是「这笔债归哪一栏修」，不归我们的债就没有这一项而言。原实现把它们也塞进这条
+                // 判据，于是每加一个这样的码都要为它编一个家族——那是在给不是缺口的东西登记缺口理由。
+                continue;
+            }
             assertTrue(
                     code.startsWith("MIXIN_TARGET_")
                             || HOST_SIDE_GAPS.contains(code)
@@ -268,7 +300,8 @@ class CapabilityGapCodesTest {
                             || code.equals("MIXIN_DECLARATION_MISSING")
                             || INJECT_LAYER_GAPS.contains(code)
                             || SELECTOR_ARBITRATION_GAPS.contains(code)
-                            || code.equals("MIXIN_SLICE_UNSUPPORTED")
+                            || SLICE_FORM_GAPS.contains(code)
+                            || RESOURCE_SIDE_GAPS.contains(code)
                             // 我方缺口：类不在索引里、没有完整覆盖作正面证据时不许断言「类不存在」。
                             // 前缀不是 MIXIN_TARGET_*（它是 L4 归因链上产出的码），所以在这里显式登记家族。
                             || code.equals("MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT"),
@@ -277,6 +310,10 @@ class CapabilityGapCodesTest {
         // 数不写死：写死的数字每次加码都只能改数字，改完之后它与「调阈值迎合代码」没有区别。
         // 改成清单：加一个插槽解析缺口码，必须在这里点名，否则它悄悄进了缺口桶却没人知道是哪一条。
         Set<String> slotGaps = new TreeSet<>(CapabilityGapCodes.all().stream()
+                // 只数**缺口**：MIXIN_TARGET_MEMBER_MALFORMED 与 MIXIN_TARGET_SIGNATURE_MISMATCH 也带这个前缀，
+                // 但它们由 NOT_A_CAPABILITY_GAP 移出缺口桶（文本不成形、换算成功之后签名对不上，都是模组的事）。
+                // 光按前缀筛会把两个「不是缺口」的码算进插槽解析缺口清单里。
+                .filter(CapabilityGapCodes::isCapabilityGap)
                 .filter(code -> code.startsWith("MIXIN_TARGET_"))
                 .toList());
         assertEquals(
@@ -308,6 +345,12 @@ class CapabilityGapCodesTest {
     @Test
     void unknownCodesAreNotTreatedAsCapabilityGaps() {
         for (String code : CapabilityGapCodes.all()) {
+            if (!CapabilityGapCodes.isCapabilityGap(code)) {
+                // 登记在案但按判据不算我方债的那七个码（文本不成形、@Mod 类缺失、依赖元数据读不懂这类）：
+                // 家族说的是「这笔债归哪一栏修」，不归我们的债就没有这一项而言。原实现把它们也塞进这条
+                // 判据，于是每加一个这样的码都要为它编一个家族——那是在给不是缺口的东西登记缺口理由。
+                continue;
+            }
             assertTrue(CapabilityGapCodes.isCapabilityGap(code));
         }
         assertFalse(CapabilityGapCodes.isCapabilityGap("MIXIN_TARGET_FUTURE_CODE"), "未登记的码不得被吞进缺口桶");
@@ -332,6 +375,12 @@ class CapabilityGapCodesTest {
                     "宿主级缺口码的默认归属级必须是 HOST：" + code);
         }
         for (String code : CapabilityGapCodes.all()) {
+            if (!CapabilityGapCodes.isCapabilityGap(code)) {
+                // 登记在案但按判据不算我方债的那七个码（文本不成形、@Mod 类缺失、依赖元数据读不懂这类）：
+                // 家族说的是「这笔债归哪一栏修」，不归我们的债就没有这一项而言。原实现把它们也塞进这条
+                // 判据，于是每加一个这样的码都要为它编一个家族——那是在给不是缺口的东西登记缺口理由。
+                continue;
+            }
             if (HOST_LEVEL_GAPS.contains(code)) {
                 continue;
             }

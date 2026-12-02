@@ -65,6 +65,8 @@ public final class AttributionTable {
         table.put(Refusals.STAGE_OUTCOME_UNKNOWN, Debt.OUR_DEBT);
         table.put(Refusals.MOD_METADATA_AMBIGUOUS, Debt.MOD_DEFECT);
         table.put(Refusals.MOD_ARCHIVE_UNREADABLE, Debt.MOD_DEFECT);
+        // 路径穿越：恶意/畸形输入，模组的事，且必须拒绝（不是缺口、不进缺口桶）。
+        table.put(Refusals.MOD_ARCHIVE_PATH_TRAVERSAL, Debt.MOD_DEFECT);
         table.put(Refusals.DEPENDENCY_CYCLE, Debt.MOD_DEFECT);
         // @At(id=X) 指向不存在的 slice：模组写了一个不存在的名字，与我们的视野无关。
         table.put(Refusals.AT_SLICE_ID_UNKNOWN, Debt.MOD_DEFECT);

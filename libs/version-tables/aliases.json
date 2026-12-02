@@ -1,0 +1,8 @@
+{
+  "warning": "别名只用于对照，不参与 manifest：消费方 VersionTables 对根键与表条目键都是严格白名单，多一个键会 XV_TABLE_REJECTED。",
+  "source": "https://www.minecraft.net/en-us/article/minecraft-new-version-numbering-system",
+  "aliases": {
+    "26.1": ["1.22"]
+  },
+  "note": "26.1 就是「本来会叫 1.22」的那个版本（Mojang 2025-12-02 公告：2026 年起改用「年.第几次更新」编号）。以 26.x 为准；1.21.11 是 1.x 编号的最后一个版本。"
+}

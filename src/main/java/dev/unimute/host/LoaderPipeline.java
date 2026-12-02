@@ -120,9 +120,6 @@ public final class LoaderPipeline {
     /** 判不出来时问谁。默认「不问」：命令行、无人值守、无界面都靠它，且它绝不阻塞。 */
     private ModLoaderPrompt prompt = ModLoaderPrompt.none();
 
-    /** 本次实例的三元组：目录 ↔ 版本 json ↔ 加载器标签。判定链与界面共用这一份，不各自再推一遍。 */
-    private InstanceContext instance;
-
     /**
      * 逐件判决：组模式下每件制品都要有一行，被拒的那件只记它自己，其余制品继续处理。
      *
@@ -393,33 +390,6 @@ public final class LoaderPipeline {
     public void usePrompt(ModLoaderPrompt prompt) {
         java.util.Objects.requireNonNull(prompt, "prompt");
         this.prompt = prompt;
-    }
-
-    /** 登记本次实例的三元组（启动器解析出来的目录与版本 json）。判定与界面读同一份。 */
-    public void instance(Path gameDir, Path versionJson, String loaderLabel) {
-        this.instance = new InstanceContext(gameDir, versionJson, loaderLabel);
-    }
-
-    /** 本次实例的三元组；调用方没登记时返回 {@link java.util.Optional#empty()}，不猜。 */
-    public java.util.Optional<InstanceContext> instanceContext() {
-        return java.util.Optional.ofNullable(instance);
-    }
-
-    /**
-     * 实例上下文：目录、版本 json、以及启动器解析出的加载器标签。
-     *
-     * <p>为什么把这三样一起交出去：单独一个路径说明不了「这台机器上跑的是哪个实例」，
-     * 而分类证据（实例 / 启动器 / 制品）要的是三元组对得上，不是三个各自独立的值。
-     */
-    public record InstanceContext(Path gameDir, Path versionJson, String loaderLabel) {
-        public InstanceContext {
-            java.util.Objects.requireNonNull(loaderLabel, "instance.loaderLabel");
-        }
-
-        /** 台账行：一条就能写清「这是哪个实例」。 */
-        public String line() {
-            return "instance gameDir=" + gameDir + " versionJson=" + versionJson + " loader=" + loaderLabel;
-        }
     }
 
     public static Verdict loadAgainstHostJar(List<Path> modJars, Path hostJar) throws IOException {

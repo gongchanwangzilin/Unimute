@@ -53,13 +53,13 @@ public record RegistrationIntent(
             throw new IllegalArgumentException("intent.identifier 必须是小写 namespace:path: " + identifier);
         }
         bindings = sorted(bindings);
-        Slot.Binding id = binding(bindings, Slot.ID);
+        Binding id = binding(bindings, Slot.ID);
         if (id != null && !id.value().equals(identifier)) {
             throw new IllegalArgumentException(
                     "intent.identifier 与 ID 绑定不一致：identifier=" + identifier + " binding=" + id.value());
         }
-        Slot.Binding namespace = binding(bindings, Slot.NAMESPACE);
-        Slot.Binding path = binding(bindings, Slot.PATH);
+        Binding namespace = binding(bindings, Slot.NAMESPACE);
+        Binding path = binding(bindings, Slot.PATH);
         if (id == null) {
             if (namespace == null || path == null) {
                 throw new IllegalArgumentException(
@@ -74,7 +74,7 @@ public record RegistrationIntent(
     }
 
     /** 某个槽位的绑定，没有则 null。 */
-    public Slot.Binding binding(Slot slot) {
+    public Binding binding(Slot slot) {
         return binding(bindings, slot);
     }
 
@@ -83,7 +83,7 @@ public record RegistrationIntent(
         return binding(Slot.ID) == null;
     }
 
-    private static Slot.Binding binding(List<Binding> bindings, Slot slot) {
+    private static Binding binding(List<Binding> bindings, Slot slot) {
         for (Binding binding : bindings) {
             if (binding.slot() == slot) {
                 return binding;

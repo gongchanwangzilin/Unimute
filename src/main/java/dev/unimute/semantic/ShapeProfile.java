@@ -81,12 +81,6 @@ public record ShapeProfile(
         return Optional.ofNullable(mapped);
     }
 
-    private static void requireText(String value, String field) {
-        Objects.requireNonNull(value, field);
-        if (value.isBlank()) {
-            throw new IllegalArgumentException("形状档案必填字段不得为空: " + field);
-        }
-    }
 
     /**
      * 一条形状：入口在哪、实参哪几个槽、id 怎么拼、落在我们的哪个相位。

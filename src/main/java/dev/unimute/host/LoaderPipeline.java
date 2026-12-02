@@ -544,9 +544,11 @@ public final class LoaderPipeline {
      * 判定点只能在这里：只有这一层同时看得到全部制品。
      */
     private Optional<Stage> duplicateModId(List<UmIr.Mod> mods) {
-        // 冲突见证的成员按「制品名#内容哈希前 8 位」命名，不按制品文件名。
-        // 理由：文件名不是身份——同一个 jar 被列两次、或两个不同目录里同名的两件制品，按文件名去重后
-        // 冲突集只剩一个成员，FailureClassifier 判 CONFLICT_SET_TOO_SMALL 并降级成 ATTRIBUTION_UNPROVEN，
+        // 输入列表里同一个文件出现两次的那一档先摘掉（见 skipRepeatedArtifacts）：那不是冲突。
+        skipRepeatedArtifacts(mods);
+        // 剩下的才是真撞车，而见证成员按「制品名#内容哈希前 8 位」命名、不按文件名。
+        // 理由：文件名不是身份——两个不同目录里的同名制品按文件名去重后冲突集只剩一个成员，
+        // FailureClassifier 判 CONFLICT_SET_TOO_SMALL 并降级成 ATTRIBUTION_UNPROVEN，
         // 于是「两份不同的制品撞了同一个 id」被记成加载器缺陷。哈希是这两件东西真正的区分点。
         Map<String, String> shaByArtifact = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
@@ -592,6 +594,38 @@ public final class LoaderPipeline {
                         .map(claim -> witnessMember(claim, shaByArtifact))
                         .toList())
                 .asRefusal())));
+    }
+
+    /**
+     * 输入列表里同一个文件出现两次：文件名与 sha256 都相同，是<b>同一件东西</b>，不是两个模组抢一个 id。
+     *
+     * <p>为什么在装载集合里只留一份：留两份会让静态计划与入口点各记两条，运行期把同一个注册项注册两次——
+     * 那不是「玩家多装了一遍」（他装的是同一个文件），而是我们把一件东西当成两件执行。
+     *
+     * <p>为什么必须打这一行：静默去重属「做了但不留痕」，本项目只有三种合法结局（做了 / 不能做 / 做了一部分
+     * 并说明），第四种不行。这行是「我们主动少装了一份」的唯一出口，写清路径与 sha256 供玩家自己核对。
+     *
+     * <p>判据是 {@code (文件名, sha256, modId)} 而不是路径：同一个文件被写成两种路径（绝对 / 相对 /
+     * 符号链接）在启动器里很常见，按路径判会把它们当成两件输入。带 {@code modId} 是为了不把
+     * 「一个 jar 声明两个模组」（{@code embeddium}+{@code rubidium}）的内嵌件按同一个 sha256 合并掉——
+     * 那是两件模组，只是住在一个文件里。同名但 sha256 不同的**不**走这里：那是两份不同的制品撞了同一个 id，
+     * 交给下面的冲突判定拒绝。
+     */
+    private static void skipRepeatedArtifacts(List<UmIr.Mod> mods) {
+        Map<String, UmIr.Mod> kept = new LinkedHashMap<>();
+        List<UmIr.Mod> repeated = new ArrayList<>();
+        for (UmIr.Mod mod : mods) {
+            String key = mod.artifact().fileName() + "#" + mod.artifact().sha256() + "#" + mod.mod().id();
+            if (kept.putIfAbsent(key, mod) != null) {
+                repeated.add(mod);
+            }
+        }
+        for (UmIr.Mod mod : repeated) {
+            System.out.println("DUPLICATE_ARTIFACT_SKIPPED path=" + mod.artifact().fileName()
+                    + " sha256=" + mod.artifact().sha256()
+                    + " —— 同一件制品被列了两次（文件名与 sha256 都相同），装载集合里只留一份");
+            mods.remove(mod);
+        }
     }
 
     /**

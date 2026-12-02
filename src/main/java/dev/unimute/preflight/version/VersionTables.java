@@ -179,7 +179,8 @@ public final class VersionTables {
         if (!Files.isRegularFile(file)) {
             throw new TableRejected(XVersionCodes.TABLE_REJECTED, where + ": 表文件不存在 " + path);
         }
-        byte[] bytes = Files.readAllBytes(file);
+        // 表可以是 .tsv 或 .tsv.gz：指纹始终取解压后那份内容（见 SymbolTable#bytesOf）。
+        byte[] bytes = SymbolTable.bytesOf(file);
         String actual = sha256(bytes);
         if (!declared.equals(actual)) {
             throw new TableRejected(XVersionCodes.TABLE_FINGERPRINT_MISMATCH,

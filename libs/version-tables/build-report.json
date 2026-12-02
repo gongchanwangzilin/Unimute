@@ -1,0 +1,410 @@
+[
+  {
+    "version": "1.13",
+    "namespace": "obf",
+    "authority": "obfuscated",
+    "members": false,
+    "jar.named_classes": 34,
+    "jar.obfuscated_classes": 3986
+  },
+  {
+    "version": "1.13.1",
+    "namespace": "obf",
+    "authority": "obfuscated",
+    "members": false,
+    "jar.named_classes": 34,
+    "jar.obfuscated_classes": 3991
+  },
+  {
+    "version": "1.13.2",
+    "namespace": "obf",
+    "authority": "obfuscated",
+    "members": false,
+    "jar.named_classes": 34,
+    "jar.obfuscated_classes": 3993
+  },
+  {
+    "version": "1.14",
+    "namespace": "obf",
+    "authority": "obfuscated",
+    "members": false,
+    "jar.named_classes": 50,
+    "jar.obfuscated_classes": 4630
+  },
+  {
+    "version": "1.14.1",
+    "namespace": "obf",
+    "authority": "obfuscated",
+    "members": false,
+    "jar.named_classes": 50,
+    "jar.obfuscated_classes": 4637
+  },
+  {
+    "version": "1.14.2",
+    "namespace": "obf",
+    "authority": "obfuscated",
+    "members": false,
+    "jar.named_classes": 50,
+    "jar.obfuscated_classes": 4638
+  },
+  {
+    "version": "1.14.3",
+    "namespace": "obf",
+    "authority": "obfuscated",
+    "members": false,
+    "jar.named_classes": 50,
+    "jar.obfuscated_classes": 4646
+  },
+  {
+    "version": "1.14.4",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 51,
+    "jar.obfuscated_classes": 4925
+  },
+  {
+    "version": "1.15",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 52,
+    "jar.obfuscated_classes": 5078
+  },
+  {
+    "version": "1.15.1",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 52,
+    "jar.obfuscated_classes": 5078
+  },
+  {
+    "version": "1.15.2",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 52,
+    "jar.obfuscated_classes": 5084
+  },
+  {
+    "version": "1.16",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 14,
+    "jar.obfuscated_classes": 5449
+  },
+  {
+    "version": "1.16.1",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 14,
+    "jar.obfuscated_classes": 5449
+  },
+  {
+    "version": "1.16.2",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 14,
+    "jar.obfuscated_classes": 5412
+  },
+  {
+    "version": "1.16.3",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 14,
+    "jar.obfuscated_classes": 5412
+  },
+  {
+    "version": "1.16.4",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 14,
+    "jar.obfuscated_classes": 5431
+  },
+  {
+    "version": "1.16.5",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 14,
+    "jar.obfuscated_classes": 5431
+  },
+  {
+    "version": "1.17",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 17,
+    "jar.obfuscated_classes": 6096
+  },
+  {
+    "version": "1.17.1",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 17,
+    "jar.obfuscated_classes": 6096
+  },
+  {
+    "version": "1.18",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 23,
+    "jar.obfuscated_classes": 6265
+  },
+  {
+    "version": "1.18.1",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 23,
+    "jar.obfuscated_classes": 6265
+  },
+  {
+    "version": "1.18.2",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 24,
+    "jar.obfuscated_classes": 6375
+  },
+  {
+    "version": "1.19",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 25,
+    "jar.obfuscated_classes": 6710
+  },
+  {
+    "version": "1.19.1",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 25,
+    "jar.obfuscated_classes": 6833
+  },
+  {
+    "version": "1.19.2",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 25,
+    "jar.obfuscated_classes": 6834
+  },
+  {
+    "version": "1.19.3",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 25,
+    "jar.obfuscated_classes": 7110
+  },
+  {
+    "version": "1.19.4",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 25,
+    "jar.obfuscated_classes": 7306
+  },
+  {
+    "version": "1.20",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 25,
+    "jar.obfuscated_classes": 7411
+  },
+  {
+    "version": "1.20.1",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 25,
+    "jar.obfuscated_classes": 7411
+  },
+  {
+    "version": "1.20.2",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 25,
+    "jar.obfuscated_classes": 7511
+  },
+  {
+    "version": "1.20.3",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 25,
+    "jar.obfuscated_classes": 7762
+  },
+  {
+    "version": "1.20.4",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 25,
+    "jar.obfuscated_classes": 7762
+  },
+  {
+    "version": "1.20.5",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 27,
+    "jar.obfuscated_classes": 8178
+  },
+  {
+    "version": "1.20.6",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 27,
+    "jar.obfuscated_classes": 8179
+  },
+  {
+    "version": "1.21",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 26,
+    "jar.obfuscated_classes": 8243
+  },
+  {
+    "version": "1.21.1",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 26,
+    "jar.obfuscated_classes": 8243
+  },
+  {
+    "version": "1.21.2",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 26,
+    "jar.obfuscated_classes": 8699
+  },
+  {
+    "version": "1.21.3",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 26,
+    "jar.obfuscated_classes": 8700
+  },
+  {
+    "version": "1.21.4",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 29,
+    "jar.obfuscated_classes": 8828
+  },
+  {
+    "version": "1.21.5",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 30,
+    "jar.obfuscated_classes": 9118
+  },
+  {
+    "version": "1.21.6",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 30,
+    "jar.obfuscated_classes": 9453
+  },
+  {
+    "version": "1.21.7",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 30,
+    "jar.obfuscated_classes": 9454
+  },
+  {
+    "version": "1.21.8",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 30,
+    "jar.obfuscated_classes": 9455
+  },
+  {
+    "version": "1.21.9",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 31,
+    "jar.obfuscated_classes": 9938
+  },
+  {
+    "version": "1.21.10",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 31,
+    "jar.obfuscated_classes": 9938
+  },
+  {
+    "version": "1.21.11",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 33,
+    "jar.obfuscated_classes": 10258
+  },
+  {
+    "version": "26.1",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 10208,
+    "jar.obfuscated_classes": 474
+  },
+  {
+    "version": "26.1.1",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 10208,
+    "jar.obfuscated_classes": 474
+  },
+  {
+    "version": "26.1.2",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 10208,
+    "jar.obfuscated_classes": 474
+  },
+  {
+    "version": "26.2",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 10372,
+    "jar.obfuscated_classes": 580
+  },
+  {
+    "version": "26.3",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 10737,
+    "jar.obfuscated_classes": 646
+  }
+]

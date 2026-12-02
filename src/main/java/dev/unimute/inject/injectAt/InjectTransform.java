@@ -455,8 +455,13 @@ public final class InjectTransform {
         }
         int handlerSort = handlerType.getSort();
         int targetSort = targetType.getSort();
-        if (handlerSort >= Type.ARRAY && targetSort >= Type.ARRAY && handlerSort == targetSort) {
-            if (handlerSort == Type.ARRAY && handlerType.getDimensions() != targetType.getDimensions()) {
+        // 只有**数组**走「逐维看元素类型」这一档。此前这里写的是 `handlerSort >= Type.ARRAY`，
+        // 而 ASM 的排序里 OBJECT(10)/METHOD(11) 都大于 ARRAY(9)——于是两个普通引用类型也进了这一档，
+        // `getElementType()` 拿一个对象类型去按数组解引用，ASM 直接抛
+        // `IllegalArgumentException: Invalid descriptor: (L…;)V`。症状是「模组的合法描述符被判成非法」
+        // （CoerceUnprovenHierarchyTest 三条、CoerceReceiverTest 的协变那条），而归因会指向模组签名写错。
+        if (handlerSort == Type.ARRAY && targetSort == Type.ARRAY) {
+            if (handlerType.getDimensions() != targetType.getDimensions()) {
                 return FrameHierarchy.Assignability.NO;
             }
             return coercible(handlerType.getElementType(), targetType.getElementType(), classTable);
@@ -510,7 +515,7 @@ public final class InjectTransform {
             case REVERSED -> TransformRejectionCode.SLICE_REVERSED;
             case ENDPOINT_NOT_UNIQUE -> TransformRejectionCode.SLICE_ENDPOINT_NOT_UNIQUE;
             case ENDPOINT_UNMATCHED -> TransformRejectionCode.SLICE_ENDPOINT_UNMATCHED;
-            case ENDPOINT_UNSUPPORTED -> TransformRejectionCode.MIXIN_SLICE_UNSUPPORTED;
+            case ENDPOINT_UNSUPPORTED -> TransformRejectionCode.MIXIN_SLICE_FORM_UNIMPLEMENTED;
         };
     }
 

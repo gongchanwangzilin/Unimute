@@ -117,21 +117,25 @@ class JarInjectionTargetMultiHitTest {
     }
 
     @Test
-    void theMultiHitListAgreesWithTheSingleValueResolution(@TempDir Path directory) throws IOException {
+    void theMultiHitListAgreesWithTheMultiHitResolution(@TempDir Path directory) throws IOException {
         JarInjectionTargetRegistry registry = registryWithMethods(
                 directory, "net/minecraft/Dup", "tick:()V", "tick:(I)V");
 
         JarInjectionTargetRegistry.MemberHits.Fetched hits = assertInstanceOf(
                 JarInjectionTargetRegistry.MemberHits.Fetched.class,
                 registry.hitsIn("net/minecraft/Dup", "tick"));
-        JarInjectionTargetRegistry.Resolution.Resolved resolved = assertInstanceOf(
-                JarInjectionTargetRegistry.Resolution.Resolved.class,
+        JarInjectionTargetRegistry.Resolution.Multiple multiple = assertInstanceOf(
+                JarInjectionTargetRegistry.Resolution.Multiple.class,
                 registry.resolve("net/minecraft/Dup", "tick"));
 
         assertEquals(
-                hits.members().get(0).text(),
-                resolved.member(),
-                "多命中那一档与单值解析必须落在同一个成员上，两个入口给出两个落点就是两个真相");
+                hits.matches(),
+                multiple.count(),
+                "多命中那一档报的就是取数原语的条数，两个入口给出两个数就是两个真相");
+        assertEquals(
+                hits.members().stream().map(JarInjectionTargetRegistry.Hit::text).toList(),
+                multiple.matches().stream().map(hit -> hit.name() + hit.descriptor()).toList(),
+                "命中的成员逐条对得上，顺序也一致：顺序变了注入点位置就变");
         assertEquals(
                 hits.matches(),
                 registry.choices().get(0).expandCount(),

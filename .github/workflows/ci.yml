@@ -104,6 +104,36 @@ jobs:
           python3 tools/lint/scan.py --self-test
           python3 tools/lint/scan.py src/main/java
 
+      # 库类归属门禁（HostNamespaceOwnershipTest）要三份真库：brigadier / datafixerupper / authlib。
+      # runner 上没有 `D:/Minecraft/meta/libraries`，于是那三条用例一直红在「这道门未验：缺少库 jar」——
+      # 红的不是产品，是**输入缺失**。输入从 Mojang 官方 manifest 取（版本 json 自带 path/sha1/url），
+      # 不从本机 meta 复制任何东西。缓存键用版本 json 的 sha1：换版本就换键，不写「latest」这种语义。
+      - name: Minecraft libraries fingerprint
+        id: mclibs
+        run: echo "fingerprint=$(bash scripts/fetch-mc-libraries.sh --version 1.20.1 --fingerprint-only)" >> "$GITHUB_OUTPUT"
+
+      # 恢复与保存分开：`actions/cache@v4` 只在作业成功时保存，而这棵树现在有已知红，
+      # 那样缓存永远不会落盘、每次都要重下（实测第一发与重跑都是 `Cache not found`）。
+      # 分开之后即便后面的 Test 红，库也照样存下来，下一发直接命中。
+      - name: Restore Minecraft libraries
+        id: mclibs-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/mc-libraries
+          key: mc-libraries-${{ runner.os }}-${{ steps.mclibs.outputs.fingerprint }}
+
+      - name: Fetch Minecraft libraries
+        run: |
+          bash scripts/fetch-mc-libraries.sh --into "${{ runner.temp }}/mc-libraries" --version 1.20.1
+          echo "UNIMUTE_MC_LIBRARIES=${{ runner.temp }}/mc-libraries" >> "$GITHUB_ENV"
+
+      - name: Save Minecraft libraries
+        if: always() && steps.mclibs-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/mc-libraries
+          key: mc-libraries-${{ runner.os }}-${{ steps.mclibs.outputs.fingerprint }}
+
       - name: Test
         if: always()
         run: >
@@ -377,9 +407,22 @@ jobs:
             else
               echo "detect-exit=$? label=$label"
             fi
-            grep -E "^detect-summary" "build/detect-$label.txt" | sed "s/^/[$label] /"
+            grep -E "^detect-evidence|^detect-summary" "build/detect-$label.txt" | sed "s/^/[$label] /"
           done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
 
+
+      # 金标：把「制品自己说了什么」钉在仓内，逐字段比对。
+      #
+      # 为什么需要它：上面那档交叉校验比的是「检测结论 vs 语料表里手填的两列」，而手填列是我们过去某次
+      # 人眼判断——**两边一起错就不会响**。金标是独立的第二条参照：上一次核过的结论长什么样，就钉成什么，
+      # 任何字段漂移都会打一行 detect-regressed。
+      #
+      # 变化必须显式更新金标（`--update` 只在人工触发时跑，CI 只跑 --check）：流水线自己改自己的期望值，
+      # 等于没有期望值。语料里新增制品而金标没有它 → golden-missing，一样算红。
+      - name: "Golden: detection output must not drift"
+        run: |
+          set -uo pipefail
+          python3 tools/version-table/detect-golden.py --check --golden tools/version-table/detect-golden.json --detect-dir build
 
       # 语料表里 target 与 namespace 两列是人眼留档。这一档逐件比对「制品自己说的」与「表里写的」，
       # **不一致不自动以检测为准**：两边不一致本身就是一条观测（我们过去的判断错、或检测判据错，
@@ -528,6 +571,20 @@ jobs:
           echo "conflict-total none=$none symbol_span=$span declared_mismatch=$mismatch unproven=$unproven"
       # 分组只认 targets-<label>.tsv 那一份账：判过的格子与上面逐件判定一一对应，
       # 没有第二套清单可以走偏。
+      # 冲突档金标：与检测档同一套规矩（--check 在 CI 跑、--update 只人工触发）。
+      # 钉的是清单而不是「0 冲突」这种恒真断言：satisfyingNone 现在是空数组，将来非空时差异行会点名那几件。
+      - name: "Golden: conflict verdicts must not drift"
+        run: |
+          set -uo pipefail
+          python3 tools/version-table/conflict-golden.py --check --golden tools/version-table/conflict-golden.json --conflict-dir build
+
+      # 金标判据的自测：篡改一个字段它必须红、塞一件金标里没有的制品它必须红。
+      # 「永远绿」与「判据从来没生效」在日志里长得一样，所以负向路径每次都在 CI 上真的跑一遍。
+      - name: "Golden: the drift checks themselves must fire"
+        run: |
+          set -uo pipefail
+          python3 tools/version-table/golden-selftest.py --detect-dir build --conflict-dir build --detect-golden tools/version-table/detect-golden.json --conflict-golden tools/version-table/conflict-golden.json
+
       - name: Group the answers
         run: |
           set -euo pipefail
@@ -554,6 +611,8 @@ jobs:
             build/xver-tables/manifest.json
             build/xver-tables-all/manifest.json
             build/renames.txt
+            build/detect-*.txt
+            build/conflict-*.txt
           retention-days: 7
           if-no-files-found: warn
 

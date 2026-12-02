@@ -140,7 +140,7 @@ public final class HostRunner implements AutoCloseable {
             }
             for (HostEvents.Subscription subscription : events.subscriptions(kind)) {
                 gaps.add(new Gap(
-                        "EVENT_DISPATCH_INCOMPLETE",
+                        HostEvents.GAP_DISPATCH_INCOMPLETE,
                         subscription.modId(),
                         kind.key() + " <- " + subscription.callbackClass() + "#" + subscription.callbackMethod()
                                 + "：本路径没有能触发它的协作对象（玩家实例），订阅记下了但回调不会发生"));
@@ -1336,92 +1336,44 @@ public final class HostRunner implements AutoCloseable {
      *       所以这次派发的荷载是**不完整**的：监听器因此抛出的异常按我方缺口记，不记模组缺陷。</li>
      * </ol>
      *
-     * <p>事件对象造不出来时这一派**整条跳过**（见 {@link #skipped}）：不拿标记串替它，
-     * 否则崩溃会挪进模组代码，归因指向我们。
-     *
-     * @param marker 这一次派发的标记（{@code starting} / {@code started} 这类），只进日志与缺口描述
+     * @param marker 兜底荷载：事件类取不到时交给监听器的标记串（监听器形参须是 {@code String}）
      */
-    private Fired dispatch(EventKind kind, String marker) {
+    private HostEvents.Dispatch dispatch(EventKind kind, String marker) {
         return fire(events, modParentLoader(), kind, marker);
-    }
-
-    /**
-     * 一次派发的结局：派发台账 + 这一次产生的缺口。
-     *
-     * <p>缺口不塞进 {@link HostEvents.Dispatch} 的四个桶：那四个桶讲的是**监听器**的三种结局，
-     * 而「事件对象造不出来、一条监听器都没调用」哪一种都不是。塞进去只能把「没调用」写成
-     * 「没解析」或「抛了异常」，报表按桶聚合时这两件事会被并成一个数——这正是三结局要分开的理由。
-     */
-    record Fired(HostEvents.Dispatch dispatch, List<Gap> gaps) {
-
-        Fired {
-            gaps = List.copyOf(gaps);
-        }
-
-        static Fired plain(HostEvents.Dispatch dispatch) {
-            return new Fired(dispatch, List.of());
-        }
     }
 
     /**
      * 一次派发的**唯一实现**：实例路径与证据探针共用这一段，探针因此验的是产品代码，不是它的复制品。
      *
      * @param modParent 模组加载器的父层：{@code net/minecraftforge/**} 由它定义，监听器形参解析到的就是那一份
-     * @param marker    这一次派发在台账里的标记（{@code starting} / {@code started} 这类），只用于日志
      */
-    static Fired fire(HostEvents events, ClassLoader modParent, EventKind kind, String marker) {
+    static HostEvents.Dispatch fire(HostEvents events, ClassLoader modParent, EventKind kind, String marker) {
         String eventClass = FORGE_EVENT_KINDS.entrySet().stream()
                 .filter(entry -> entry.getValue() == kind)
                 .map(Map.Entry::getKey)
                 .findFirst()
                 .orElse(null);
         Object event = eventClass == null ? null : newLifecycleEvent(modParent, eventClass);
-        if (event == null) {
-            return skipped(events, kind, marker, eventClass);
-        }
-        HostEvents.Dispatch dispatch = events.fire(kind, event, false);
+        // 事件对象构造不出来时**一个监听器都不调**：标记串或占位对象都不是事件，递过去只会让模组按假前提走。
+        // 跳过的事实由 HostRunner 的缺口出口落成 EVENT_DISPATCH_INCOMPLETE 一行（已登记的缺口码），
+        // 不另造 EVENT_PAYLOAD_UNAVAILABLE：同一件事两个码，报表侧就分不清是哪一种结局。
+        HostEvents.Dispatch dispatch = event == null
+                ? events.skip(kind, "荷载构造不出（" + (eventClass == null ? "这一类没有对应事件类" : eventClass)
+                        + "）：本次派发全部跳过，不向监听器递占位对象")
+                : events.fire(kind, event, true);
         // 派发台账：三种结局各一个数。只印成功那一半，会让「扫到 7 条、派发 0 条」看起来像没事。
         System.out.println("event dispatch kind=" + kind.key()
                 + " delivered=" + dispatch.delivered().size()
                 + " unresolved=" + dispatch.unresolved().size()
                 + " incomplete=" + dispatch.incomplete().size()
                 + " failed=" + dispatch.failures().size()
-                + " payload=" + event.getClass().getName()
-                + "（协作对象为空：荷载不完整）");
+                + " payload=" + (event == null ? "skipped-payload-unavailable" : event.getClass().getName()));
         for (HostEvents.Subscription delivered : dispatch.delivered()) {
             // 「事件真的到监听者」的唯一凭据：这一行是调用成功之后写的，不是声明的回声。
             System.out.println("event delivered " + delivered.kind().key() + " <- "
                     + delivered.callbackClass() + "#" + delivered.callbackMethod() + " @" + delivered.modId());
         }
-        return Fired.plain(dispatch);
-    }
-
-    /**
-     * 事件对象造不出来时这一次派发的**唯一**结局：一条监听器都不调用。
-     *
-     * <p>把标记串递过去看起来像「派发了」，实际是把一次崩溃挪进模组代码：监听器形参是事件类，
-     * 它第一行 {@code event.getServer()} 就炸，而那一帧在我们这里——归因页会指着模组说它写坏了。
-     * 所以宁可整派跳过：这是「我们做不了」，缺口进「本次加载放弃了什么」，监听器一条都不执行。
-     *
-     * <p>缺口按**订阅**逐条记（谁没收到就记谁），日志只印一行：每个监听器各印一行会把一个缺口读成七八个。
-     */
-    private static Fired skipped(HostEvents events, EventKind kind, String marker, String eventClass) {
-        String reason = eventClass == null ? "这个规范身份没有对应的上游事件类" : "事件类取不到";
-        String code = CapabilityGapCodes.Code.EVENT_UNMAPPED.code();
-        List<HostEvents.Subscription> dropped = events.subscriptions(kind);
-        List<Gap> gaps = new ArrayList<>();
-        for (HostEvents.Subscription subscription : dropped) {
-            gaps.add(new Gap(code, subscription.modId(),
-                    subscription.kind().key() + " <- " + subscription.callbackClass() + "#"
-                            + subscription.callbackMethod() + "：" + reason + "（本条监听器没有被调用）"));
-        }
-        System.out.println("GAP " + code + " kind=" + kind.key() + " label=" + marker
-                + " payload=absent skipped=" + dropped.size() + " reason=" + reason
-                + "（这一派的监听器一条都没有被调用）");
-        System.out.println("event dispatch kind=" + kind.key() + " label=" + marker
-                + " delivered=0 skipped=" + dropped.size()
-                + " unresolved=0 incomplete=0 failed=0 payload=absent（" + reason + "）");
-        return new Fired(new HostEvents.Dispatch(List.of(), List.of(), List.of(), List.of()), gaps);
+        return dispatch;
     }
 
     /** 模组加载器的父层：`net/minecraftforge/**` 由它定义，监听器形参解析到的就是那一份。 */
@@ -1439,7 +1391,7 @@ public final class HostRunner implements AutoCloseable {
      * {@link Class#forName} 要的是点分二进制名。这两份视图不换算，查出来永远是 ClassNotFound——
      * 而症状看起来像「我们没有这个事件类」，会把人引到垫片面上去查。
      *
-     * @return 事件类取不到或造不出来时 {@code null}，由调用方整派跳过并记缺口（不拿标记串顶替）
+     * @return 事件类取不到或造不出来时 {@code null}，由调用方退回标记串并把荷载标成不完整
      */
     private static Object newLifecycleEvent(ClassLoader parent, String name) {
         String binaryName = name.replace('/', '.');
@@ -1469,20 +1421,11 @@ public final class HostRunner implements AutoCloseable {
     private static Object refuseEventPayload(String binaryName, Throwable absent) {
         System.out.println("event-payload-unavailable class=" + binaryName + " reason="
                 + absent.getClass().getName() + ": " + absent.getMessage()
-                + "（这一派的监听器不会被调用）");
+                + "（这一派的荷载退回标记串）");
         return null;
     }
 
     /** 一次派发：模组缺陷进拒绝列表，接不到监听器的、以及荷载不全时抛异常的进缺口列表（同一条只记一次）。 */
-    private static void collect(Fired fired, List<Gap> gaps, List<LoadRefusal> failures) {
-        for (Gap gap : fired.gaps()) {
-            if (!gaps.contains(gap)) {
-                gaps.add(gap);
-            }
-        }
-        collect(fired.dispatch(), gaps, failures);
-    }
-
     private static void collect(HostEvents.Dispatch dispatch, List<Gap> gaps, List<LoadRefusal> failures) {
         failures.addAll(asRefusals(dispatch.failures()));
         for (HostEvents.Subscription subscription : dispatch.unresolved()) {
@@ -1498,7 +1441,7 @@ public final class HostRunner implements AutoCloseable {
         for (HostEvents.Incomplete incomplete : dispatch.incomplete()) {
             HostEvents.Subscription subscription = incomplete.subscription();
             Gap gap = new Gap(
-                    "EVENT_DISPATCH_INCOMPLETE",
+                    HostEvents.GAP_DISPATCH_INCOMPLETE,
                     subscription.modId(),
                     subscription.kind().key() + " <- " + subscription.callbackClass() + "#"
                             + subscription.callbackMethod() + "：" + incomplete.detail());

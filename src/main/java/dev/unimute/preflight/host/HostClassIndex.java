@@ -523,7 +523,11 @@ public final class HostClassIndex {
                         "CLS-006",
                         Refusals.MOD_ARCHIVE_UNREADABLE,
                         source.label(),
-                        unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage())));
+                        unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage(),
+                        // 这一条讲的是「那一件制品读不动」，不是「我们对宿主看过多少」：MOD_ARCHIVE_UNREADABLE
+                        // 没有视野降级对家（它在 AttributionTable 里定死为模组缺陷），带视野也不会改判。
+                        // 所以这里如实给出「没有视野可表态」，而不是借一台别的证据把话说圆。
+                        dev.unimute.failure.ViewEvidence.unknown())));
                 continue;
             }
             for (Map.Entry<String, ClassFacts> entry : one.entrySet()) {

@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "7d139c8212db73d43c436ae90f828d332993e86523af2cc858b38a98b288f7ed",
+  "sha256" : "d24067e9e7b2b0786f82d64a5796b498c87f7b85decc37bb5b3b8b8df2c083f7",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-016 冻结清单重算：新增 2 项 src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java（零模组路径的两向用例，随 PR #7 带入）与 src/test/java/dev/unimute/symtab/SymtabLookupTest.java（符号表查找八条，随 PR #11 带入），变更 1 项 src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java，移除 0。ClassCoverageTest 那条原本断言 fromClientJar 之后 libraryJarCount 为 0，而这条入口的参数表里没有库清单，产品按新规则报未知；断言已改为 isEmpty()。本条把自上次冻结以来的增量一次性对齐，不含其它改动。",
-  "chainVersion" : "1.2.223"
+  "lastChangeReason" : "L1 批次 1 收口。数字取自重算器自己那次 diff 的回执（上一发 46926250615 报「理由写新增 0、实测 26」，本次按实测重写）：新增 26 项、变更 16 项、移除 0 项。变更 16 项里 15 项本分支改动全在冻结根内——src/main/java/dev/unimute/contract/ContractFreezer.java 与 src/test 下 14 个（dev/unimute/failure/{CapabilityGapCodesTest,HostCodesTest,RefusalTallyMatchesVerdictTest,RefusalTallyTest}.java、dev/unimute/host/{CallbackInfoBehaviourTest,EntrypointOrderingTest,EventWiringTest,HostPipelineTest,RefusalTallyEvidenceTest}.java、dev/unimute/inject/upstream/UpstreamMixinPresenceTest.java、dev/unimute/preflight/host/{HostInitializerTargetTest,IdentityClassNameStillNeedsRowTest,JarInjectionTargetBareNameTest,RealHostIndexTest}.java），第 16 项是 #47 合进 main 后未重算遗留的 src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java（清单记录 870787cb、实际 f404280b）。新增 26 项是各层分支合进 main 后带进来的测试与夹具（例如 src/test/java/dev/unimute/host/EventGapCodeTest.java、src/test/java/dev/unimute/host/ModResourceLedgerTest.java、src/test/java/dev/unimute/preflight/host/JarInjectionTargetMultiHitTest.java 以及 records/ 下新写的决策记录），它们此前从未登记进清单。受影响条款 CLS-016（契约冻结门禁）与 CLS-022（事件派发失败归三分法，EventWiringTest/HostPipelineTest 按 #48 的 Incomplete.code 改判据）。",
+  "chainVersion" : "1.2.224"
 }

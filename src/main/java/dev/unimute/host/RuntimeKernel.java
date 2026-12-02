@@ -77,6 +77,10 @@ public final class RuntimeKernel {
             throw new IllegalArgumentException("tick 次数不得为负: " + ticks);
         }
         List<Path> ordered = LoaderPipeline.ordered(modJars);
+        // trace 内核**不问人**：契约要求同一输入两次运行 trace 逐字节相同（CLS-018/019/020），
+        // 一次人工选择会把 trace 从「可重放的证据」降级成「一次经历」。所以这里不是漏装出口，
+        // 而是把「不问」这件事写进理由——格式歧义的制品在这里带码拒绝，拒绝行会写着为什么没人可问。
+        pipeline.promptAbsence("trace 模式不问人（同一输入两次运行 trace 必须逐字节相同，CLS-018/019/020）");
 
         machine.enter(Phase.DISCOVER);
         for (Path jar : ordered) {

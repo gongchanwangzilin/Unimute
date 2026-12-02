@@ -120,6 +120,15 @@ public final class LoaderPipeline {
     /** 判不出来时问谁。默认「不问」：命令行、无人值守、无界面都靠它，且它绝不阻塞。 */
     private ModLoaderPrompt prompt = ModLoaderPrompt.none();
 
+    /**
+     * 无人可问时，拒绝理由里点名**为什么没人可问**。
+     *
+     * <p>默认写的是「命令行/无人值守」；trace 内核会改成「trace 模式不问人」——它在契约上不许问
+     * （同一输入两次运行 trace 逐字节相同），所以那件制品在 trace 里被拒时，读的人必须一眼看出
+     * 是**我们选择不问**，不是判据判错了。
+     */
+    private String promptAbsence = "没有界面可以问（命令行 / 无人值守）";
+
     /** 本次实例的三元组：目录 ↔ 版本 json ↔ 加载器标签。判定链与界面共用这一份，不各自再推一遍。 */
     private InstanceContext instance;
 
@@ -393,6 +402,16 @@ public final class LoaderPipeline {
     public void usePrompt(ModLoaderPrompt prompt) {
         java.util.Objects.requireNonNull(prompt, "prompt");
         this.prompt = prompt;
+    }
+
+    /**
+     * 登记「为什么没人可问」，只在拒绝理由里用（不改变任何判决与退出码）。
+     *
+     * <p>装了问人出口的装配点不需要调它；trace 内核调它，把自己「按契约不许问」写下。
+     */
+    public void promptAbsence(String reason) {
+        java.util.Objects.requireNonNull(reason, "reason");
+        this.promptAbsence = reason;
     }
 
     /** 登记本次实例的三元组（启动器解析出来的目录与版本 json）。判定与界面读同一份。 */
@@ -1200,7 +1219,7 @@ public final class LoaderPipeline {
                 Refusals.MOD_METADATA_AMBIGUOUS,
                 jar.fileName(),
                 "CLS-006",
-                ambiguous.detail(),
+                ambiguous.detail() + "；无人可问的原因：" + promptAbsence,
                 new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, locations)));
     }
 

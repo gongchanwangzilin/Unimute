@@ -457,7 +457,8 @@ public final class HostMemberProjection {
                     Reason.MEMBER_NAME_AMBIGUOUS,
                     "引用 " + memberName + " 在 " + owner + " 上对应 " + multiple.matches().size()
                             + " 个成员: " + describe(multiple.matches().stream()
-                                    .map(Resolution.Resolved::member).toList()));
+                                    .map(Resolution.Resolved::member)
+                                    .collect(java.util.stream.Collectors.toCollection(TreeSet::new))));
         }
         Resolution.Unresolved miss = (Resolution.Unresolved) resolved;
         return new Reference.Unresolved(miss.reason(), miss.detail());

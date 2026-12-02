@@ -187,6 +187,31 @@ public final class SymbolTable {
         }
     }
 
+    /**
+     * 内层类名在注解里常被写成点号（{@code Outer.Inner}），我们转内部名时就成了 {@code Outer/Inner}——
+     * 那个名字在表里永远查不到，可它其实存在。真语料上 create 的
+     * {@code SkyLightSectionStorage/SkyDataLayerStorageMap} 就是这么来的，而它让整行判定从「边界」
+     * 变成了「模组碰了不存在的类」。
+     *
+     * <p>这里只做一件事：把最右边的 {@code /} 逐个换成 {@code $} 试一遍，试到了就用它。**不猜别的**：
+     * 换不出来的名字原样返回，交给「覆盖范围内不存在」那一路去判——猜多了就是把「确实不存在」也抹平。
+     */
+    public String canonicalClass(String internalName) {
+        if (classes.containsKey(internalName)) {
+            return internalName;
+        }
+        String candidate = internalName;
+        int cut = candidate.lastIndexOf('/');
+        while (cut > 0) {
+            candidate = candidate.substring(0, cut) + '$' + candidate.substring(cut + 1);
+            if (classes.containsKey(candidate)) {
+                return candidate;
+            }
+            cut = candidate.lastIndexOf('/', cut - 1);
+        }
+        return internalName;
+    }
+
     /** 这个类名落在哪一档覆盖；没有任何前缀匹配时返回空（= 我方没看过这个包）。 */
     public java.util.Optional<Prefix> coverageOf(String internalName) {
         for (Prefix prefix : coverage) {

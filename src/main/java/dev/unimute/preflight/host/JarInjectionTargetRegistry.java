@@ -1768,6 +1768,18 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                     return Optional.of(new Resolution.Resolved(
                             resolved.className(), resolved.member(), resolved.declaredBy()));
                 }
+                if (candidate instanceof HostMemberProjection.Resolution.Multiple multiple) {
+                    // 投影侧的裸名多命中与直查同一条语义：全部命中、全部交出去，不在这里挑。
+                    List<Hit> hits = new ArrayList<>(multiple.matches().size());
+                    List<Resolution.Member> matches = new ArrayList<>(multiple.matches().size());
+                    for (HostMemberProjection.Resolution.Resolved resolved : multiple.matches()) {
+                        Hit hit = hitOf(resolved.member(), resolved.declaredBy());
+                        hits.add(hit);
+                        matches.add(new Resolution.Member(hit.name(), hit.descriptor(), hit.access()));
+                    }
+                    noteHits(new MemberHits.Fetched(className, memberText, hits));
+                    return Optional.of(new Resolution.Multiple(className, memberText, matches));
+                }
             }
             return Optional.empty();
         });

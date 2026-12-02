@@ -97,7 +97,8 @@ class RefusalTallyTest {
         assertEquals(Map.of(RefusalTally.Bucket.CAPABILITY_GAP, 0,
                         RefusalTally.Bucket.LOADER_DEFECT, 0,
                         RefusalTally.Bucket.MOD_DEFECT, 1,
-                        RefusalTally.Bucket.MOD_CONFLICT, 0),
+                        RefusalTally.Bucket.MOD_CONFLICT, 0,
+                        RefusalTally.Bucket.LOADER_SELF_DEFECT, 0),
                 tally.byBucket(), "skipped 是独立统计量，不新增也不污染任何拒绝桶");
     }
 

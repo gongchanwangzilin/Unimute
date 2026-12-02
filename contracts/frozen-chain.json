@@ -1988,5 +1988,45 @@
     "parentCommit" : "",
     "changed" : [ "src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java", "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java", "src/test/java/dev/unimute/symtab/SymtabLookupTest.java" ],
     "reason" : "CLS-016 冻结清单重算：新增 2 项 src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java（零模组路径的两向用例，随 PR #7 带入）与 src/test/java/dev/unimute/symtab/SymtabLookupTest.java（符号表查找八条，随 PR #11 带入），变更 1 项 src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java，移除 0。ClassCoverageTest 那条原本断言 fromClientJar 之后 libraryJarCount 为 0，而这条入口的参数表里没有库清单，产品按新规则报未知；断言已改为 isEmpty()。本条把自上次冻结以来的增量一次性对齐，不含其它改动。"
+  }, {
+    "seq" : 198,
+    "version" : "1.2.224",
+    "manifestSha256" : "d24067e9e7b2b0786f82d64a5796b498c87f7b85decc37bb5b3b8b8df2c083f7",
+    "anchorSha256" : "2526d654561e06d7473f4352d323184bc47c77a1aadd763a66a8d0425b35cc3f",
+    "previousEntrySha256" : "be490039f8015adbd2ab7c9889a1f8a4f420ec357fd47052fe94216a0a741cda",
+    "commit" : "1a7fe3d64c28453657414dadcb8f4707c2ca510e",
+    "parentCommit" : "",
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/com/example/adep/Entry.java", "src/test/java/com/example/blib/Entry.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/failure/CapabilityGapOwnershipTest.java", "src/test/java/dev/unimute/failure/HostCodesTest.java", "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java", "src/test/java/dev/unimute/failure/RefusalTallyTest.java", "src/test/java/dev/unimute/host/CallbackInfoBehaviourTest.java", "src/test/java/dev/unimute/host/EntrypointOrderingTest.java", "src/test/java/dev/unimute/host/EventGapCodeTest.java", "src/test/java/dev/unimute/host/EventWiringTest.java", "src/test/java/dev/unimute/host/HostPipelineTest.java", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java", "src/test/java/dev/unimute/host/packs/ModResourceLedgerTest.java", "src/test/java/dev/unimute/inject/upstream/UpstreamMixinPresenceTest.java", "src/test/java/dev/unimute/preflight/host/ClientSourcesInventoryTest.java", "src/test/java/dev/unimute/preflight/host/HostClassBridgeTest.java", "src/test/java/dev/unimute/preflight/host/HostInitializerTargetTest.java", "src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetMultiHitTest.java", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java", "src/test/java/dev/unimute/preflight/host/SrgMultiCandidateResolutionTest.java", "src/test/java/dev/unimute/preflight/version/ConflictScanTest.java", "src/test/java/dev/unimute/preflight/version/FixtureJars.java", "src/test/java/dev/unimute/preflight/version/RenamesTest.java", "src/test/java/dev/unimute/preflight/version/TestTables.java", "src/test/java/dev/unimute/preflight/version/VersionDetectTest.java", "src/test/java/dev/unimute/preflight/version/VersionTablesAliasTest.java", "src/test/java/dev/unimute/preflight/version/XVersionCodesCoverageTest.java", "src/test/java/dev/unimute/preflight/version/XVersionJudgeTest.java", "src/test/java/dev/unimute/report/CrashPageTest.java", "src/test/java/dev/unimute/report/DependencyHintsTest.java", "src/test/java/dev/unimute/report/GapNoticeTest.java", "src/test/java/dev/unimute/report/ModListPageTest.java", "src/test/java/dev/unimute/report/PlayerSurfaceReportTest.java", "src/test/java/dev/unimute/report/ResourceOverlayTest.java", "src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java", "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java", "src/test/resources/player-surface/launch.json", "src/test/resources/version-tables/stub/manifest.json" ],
+    "reason" : "L1 批次 1 收口。数字取自重算器自己那次 diff 的回执（上一发 46926250615 报「理由写新增 0、实测 26」，本次按实测重写）：新增 26 项、变更 16 项、移除 0 项。变更 16 项里 15 项本分支改动全在冻结根内——src/main/java/dev/unimute/contract/ContractFreezer.java 与 src/test 下 14 个（dev/unimute/failure/{CapabilityGapCodesTest,HostCodesTest,RefusalTallyMatchesVerdictTest,RefusalTallyTest}.java、dev/unimute/host/{CallbackInfoBehaviourTest,EntrypointOrderingTest,EventWiringTest,HostPipelineTest,RefusalTallyEvidenceTest}.java、dev/unimute/inject/upstream/UpstreamMixinPresenceTest.java、dev/unimute/preflight/host/{HostInitializerTargetTest,IdentityClassNameStillNeedsRowTest,JarInjectionTargetBareNameTest,RealHostIndexTest}.java），第 16 项是 #47 合进 main 后未重算遗留的 src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java（清单记录 870787cb、实际 f404280b）。新增 26 项是各层分支合进 main 后带进来的测试与夹具（例如 src/test/java/dev/unimute/host/EventGapCodeTest.java、src/test/java/dev/unimute/host/ModResourceLedgerTest.java、src/test/java/dev/unimute/preflight/host/JarInjectionTargetMultiHitTest.java 以及 records/ 下新写的决策记录），它们此前从未登记进清单。受影响条款 CLS-016（契约冻结门禁）与 CLS-022（事件派发失败归三分法，EventWiringTest/HostPipelineTest 按 #48 的 Incomplete.code 改判据）。"
+  }, {
+    "seq" : 199,
+    "version" : "1.2.225",
+    "manifestSha256" : "80a4b849735b112e66bce2b27b43170fa7bd3aab382aef10b8cb583114c1400c",
+    "anchorSha256" : "639f6af465de8a210c3b66a88e8df7e1cd8c6d720e8952df2e64fbd5aca6e9de",
+    "previousEntrySha256" : "554e49a1f2343b95684d5570e64d8ba889f889f7629400f6bfcba1db3bf95215",
+    "commit" : "fd62a2302b5c092fbeaaccf6d32b0710ef2691ce",
+    "parentCommit" : "",
+    "changed" : [ "src/test/java/dev/unimute/host/HostNamespaceOwnershipTest.java", "src/test/java/dev/unimute/inject/SliceDispositionSplitTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgAppliedShapeTest.java" ],
+    "reason" : "merge main e5481751 之后的第二次重算（批次 1 收口）。数字取自重算器自己上一发的回执（run 46927931209 报「理由写新增 4、实测 2」）：新增 2 项、变更 1 项、移除 0 项。新增 2 项是 main 在 9b79a205 之后带进来、此前未登记的 src/test/java/dev/unimute/inject/SliceDispositionSplitTest.java 与 src/test/java/dev/unimute/inject/arg/ModifyArgAppliedShapeTest.java；变更 1 项是 src/test/java/dev/unimute/host/HostNamespaceOwnershipTest.java。受影响条款 CLS-016（契约冻结门禁）。"
+  }, {
+    "seq" : 200,
+    "version" : "1.2.226",
+    "manifestSha256" : "a99e7ee575f505001413dd76088fe2add2f64c9d93d8763af0a48b3bfed00e04",
+    "anchorSha256" : "79b5182fe7452c481ee5e38ccfb998cd4ba042299a6fe664380bf05dfde7c311",
+    "previousEntrySha256" : "79e3b8e473f45ff36fc78157381eb39e74b0d2f5c06973c9e8615240e6f21eb9",
+    "commit" : "4cc0d34a688f7d122512df6a8b394006cdd9c0fd",
+    "parentCommit" : "",
+    "changed" : [ "src/test/java/dev/unimute/host/HostClassAliasTest.java", "src/test/java/dev/unimute/host/IndexCoverageTruthTest.java", "src/test/java/dev/unimute/host/IndexHitReportTest.java", "src/test/java/dev/unimute/host/LoadReportSessionTest.java", "src/test/java/dev/unimute/inject/BrokenInputAttributionTest.java" ],
+    "reason" : "批次 3 五条同时落地后的一次重算。新增 5 个、变更 0 个、移除 0 个。五个新增都是这五条带进来的 src/test 文件：src/test/java/dev/unimute/host/LoadReportSessionTest.java（#56 会话边界）、src/test/java/dev/unimute/host/HostClassAliasTest.java（#57 别名接线）、src/test/java/dev/unimute/host/IndexHitReportTest.java（#58 多匹配命中行）、src/test/java/dev/unimute/host/IndexCoverageTruthTest.java（#54 coverage 由清单声明数/解析数算出）、src/test/java/dev/unimute/inject/BrokenInputAttributionTest.java（L4 输入坏 vs 输出坏）。受影响条款 CLS-016（契约冻结门禁）。"
+  }, {
+    "seq" : 201,
+    "version" : "1.2.227",
+    "manifestSha256" : "7812e8928369695366476cebee60adfd6dce97fe6cb0fcccda91a8ba8de5bfde",
+    "anchorSha256" : "39433fa2ec02760f552bf741ef58221a17aae9f678d00cdb6c532a3cc65686f1",
+    "previousEntrySha256" : "08f398a290f3b7228472fe123c9ece901f501a381eef7473847d18a3227a88d0",
+    "commit" : "9571978edc6e84073181189317ab387c70e468a1",
+    "parentCommit" : "",
+    "changed" : [ "src/test/java/dev/unimute/host/LoadReportHandleTest.java", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java", "src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java", "src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" ],
+    "reason" : "批次 4 四条断言改读法后的重算。变更 6 项、新增 0 项、移除 0 项。六个都是 src/test 下已被清单登记的既有文件：src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java、src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java、src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java、src/test/java/dev/unimute/host/LoadReportHandleTest.java、src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java、src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java。产品侧一个字未改，本笔只改断言与注释。受影响条款 CLS-016（契约冻结门禁）。"
   } ]
 }

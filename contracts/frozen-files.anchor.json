@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "7d139c8212db73d43c436ae90f828d332993e86523af2cc858b38a98b288f7ed",
+  "sha256" : "7812e8928369695366476cebee60adfd6dce97fe6cb0fcccda91a8ba8de5bfde",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-016 冻结清单重算：新增 2 项 src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java（零模组路径的两向用例，随 PR #7 带入）与 src/test/java/dev/unimute/symtab/SymtabLookupTest.java（符号表查找八条，随 PR #11 带入），变更 1 项 src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java，移除 0。ClassCoverageTest 那条原本断言 fromClientJar 之后 libraryJarCount 为 0，而这条入口的参数表里没有库清单，产品按新规则报未知；断言已改为 isEmpty()。本条把自上次冻结以来的增量一次性对齐，不含其它改动。",
-  "chainVersion" : "1.2.223"
+  "lastChangeReason" : "批次 4 四条断言改读法后的重算。变更 6 项、新增 0 项、移除 0 项。六个都是 src/test 下已被清单登记的既有文件：src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java、src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java、src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java、src/test/java/dev/unimute/host/LoadReportHandleTest.java、src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java、src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java。产品侧一个字未改，本笔只改断言与注释。受影响条款 CLS-016（契约冻结门禁）。",
+  "chainVersion" : "1.2.227"
 }

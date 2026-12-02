@@ -86,7 +86,7 @@ public final class DependencyHints {
             requireText(missingMod, "hint.missingMod");
             Objects.requireNonNull(kind, "hint.kind");
             requireText(requiredRange, "hint.requiredRange");
-            requireText(providedVersion, "hint.providedVersion");
+            Objects.requireNonNull(providedVersion, "hint.providedVersion（不知道就传空串，不传 null）");
             requireText(code, "hint.code");
         }
 

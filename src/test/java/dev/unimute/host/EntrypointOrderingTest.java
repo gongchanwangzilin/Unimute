@@ -66,7 +66,11 @@ class EntrypointOrderingTest {
             assertEquals(TOKEN, Probe.token, "探针 token 必须出现在执行路径上");
             assertEquals(1, pending.executed().size(), "执行记录一条，不是零条也不是两条");
             assertEquals(
-                    List.of("entrypoints deferred pending=1", "entrypoints ran=1"),
+                    // 第三行是「三种结局」那批新增的：做了 / 不能做 / 做了一部分都要逐条留痕。
+                    // 按前缀断，不逐字断整行——整行还带 code 与 entrypoint 字段，把它们钉死等于每改一次
+                    // 回执格式就红一次，而红的原因与「登记与执行各一行、顺序固定」这件事无关。
+                    List.of("entrypoints deferred pending=1", "entrypoints ran=1",
+                            "entrypoints outcome mod=probemod slot=INIT state=RAN"),
                     ledger,
                     "登记与执行各一行台账，顺序固定");
         }

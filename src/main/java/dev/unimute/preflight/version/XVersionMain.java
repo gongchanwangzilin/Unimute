@@ -88,7 +88,8 @@ public final class XVersionMain {
                 loaded.table().identity(),
                 loaded.table().coverage(),
                 loaded.source(),
-                new CompatibilityJudge(loaded.table()).judge(scan));
+                new CompatibilityJudge(loaded.table()).judge(scan),
+                scan.nestedJars());
         report.lines().forEach(System.out::println);
         System.out.println(report.summaryLine());
         String out = options.get("out");

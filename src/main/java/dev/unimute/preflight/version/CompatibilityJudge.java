@@ -139,37 +139,39 @@ public final class CompatibilityJudge {
 
     private void judgeClassReference(ArtifactScan.Ref ref, String owner, ViewCoverage.Counter view,
             Map<String, Finding> findings) {
-        SymbolTable.ClassStatus status = table.classStatus(owner);
+        SymbolTable.ClassStatus status = table.classStatus(table.canonicalClass(owner));
         if (status instanceof SymbolTable.ClassStatus.Present) {
             view.checked();
         } else if (status instanceof SymbolTable.ClassStatus.Absent absent) {
             view.checked();
             findings.putIfAbsent(XVersionCodes.CALL_CLASS_ABSENT + ref.symbol(), new Finding(
                     XVersionCodes.CALL_CLASS_ABSENT, ref.symbol(), ref.where(),
-                    "类 " + absent.owner() + " 在 " + tableName() + " 的类表里查不到（该前缀类名完整）"));
+                    "类 " + absent.owner() + " 在 " + tableName() + " 的类表里查不到（该前缀类名完整）"
+                            + sameSimpleNameNote(absent.owner())));
         } else if (status instanceof SymbolTable.ClassStatus.Uncovered uncovered) {
             view.uncovered("包前缀不在表的覆盖范围内: " + uncovered.owner());
         }
     }
 
     private void judgeMemberReference(ArtifactScan.Ref ref, ViewCoverage.Counter view, Map<String, Finding> findings) {
-        SymbolTable.ClassStatus ownerStatus = table.classStatus(ref.owner());
+        SymbolTable.ClassStatus ownerStatus = table.classStatus(table.canonicalClass(ref.owner()));
         if (ownerStatus instanceof SymbolTable.ClassStatus.Absent absent) {
             view.checked();
             findings.putIfAbsent(XVersionCodes.CALL_CLASS_ABSENT + ref.symbol(), new Finding(
                     XVersionCodes.CALL_CLASS_ABSENT, ref.symbol(), ref.where(),
-                    "成员所属的类 " + absent.owner() + " 在 " + tableName() + " 里查不到"));
+                    "成员所属的类 " + absent.owner() + " 在 " + tableName() + " 里查不到"
+                            + sameSimpleNameNote(absent.owner())));
         } else if (ownerStatus instanceof SymbolTable.ClassStatus.Uncovered uncovered) {
             view.uncovered("包前缀不在表的覆盖范围内: " + uncovered.owner());
         } else {
-            judgeMemberOfPresentClass(ref, view, findings);
+            judgeMemberOfPresentClass(ref, table.canonicalClass(ref.owner()), view, findings);
         }
     }
 
-    private void judgeMemberOfPresentClass(ArtifactScan.Ref ref, ViewCoverage.Counter view,
+    private void judgeMemberOfPresentClass(ArtifactScan.Ref ref, String owner, ViewCoverage.Counter view,
             Map<String, Finding> findings) {
         SymbolTable.MemberStatus status =
-                table.memberStatus(ref.kind(), ref.owner(), ref.member(), ref.descriptor());
+                table.memberStatus(ref.kind(), owner, ref.member(), ref.descriptor());
         if (status instanceof SymbolTable.MemberStatus.Present) {
             view.checked();
         } else if (status instanceof SymbolTable.MemberStatus.Absent absent) {
@@ -177,7 +179,8 @@ public final class CompatibilityJudge {
             findings.putIfAbsent(XVersionCodes.CALL_MEMBER_ABSENT + ref.symbol(), new Finding(
                     XVersionCodes.CALL_MEMBER_ABSENT, ref.symbol(), ref.where(),
                     ref.kind() + " " + absent.owner() + "#" + ref.member() + ref.descriptor()
-                            + " 在 " + tableName() + " 里沿 super/interfaces 查不到"));
+                            + " 在 " + tableName() + " 里沿 super/interfaces 查不到"
+                            + renamedMemberNote(ref)));
         } else if (status instanceof SymbolTable.MemberStatus.Unchecked unchecked) {
             view.unchecked(unchecked.reason());
         } else if (status instanceof SymbolTable.MemberStatus.Uncovered uncovered) {
@@ -283,12 +286,13 @@ public final class CompatibilityJudge {
     }
 
     private void judgeTarget(ArtifactScan.Target target, ViewCoverage.Counter view, Map<String, Finding> findings) {
-        SymbolTable.ClassStatus classStatus = table.classStatus(target.targetClass());
+        SymbolTable.ClassStatus classStatus = table.classStatus(table.canonicalClass(target.targetClass()));
         if (classStatus instanceof SymbolTable.ClassStatus.Absent absent) {
             view.checked();
             findings.putIfAbsent(XVersionCodes.TARGET_CLASS_ABSENT + absent.owner(), new Finding(
                     XVersionCodes.TARGET_CLASS_ABSENT, absent.owner(), target.mixinClass(),
-                    target.annotation() + " 指向的类在 " + tableName() + " 的类表里查不到（该前缀类名完整）"));
+                    target.annotation() + " 指向的类在 " + tableName() + " 的类表里查不到（该前缀类名完整）"
+                            + sameSimpleNameNote(absent.owner())));
         } else if (classStatus instanceof SymbolTable.ClassStatus.Uncovered uncovered) {
             view.uncovered("包前缀不在表的覆盖范围内: " + uncovered.owner());
         } else if (ArtifactScan.KIND_CLASS.equals(target.kind())) {
@@ -300,8 +304,8 @@ public final class CompatibilityJudge {
 
     private void judgeTargetMember(ArtifactScan.Target target, ViewCoverage.Counter view,
             Map<String, Finding> findings) {
-        SymbolTable.MemberStatus status =
-                table.memberStatus(target.kind(), target.targetClass(), target.member(), target.descriptor());
+        SymbolTable.MemberStatus status = table.memberStatus(
+                target.kind(), table.canonicalClass(target.targetClass()), target.member(), target.descriptor());
         if (status instanceof SymbolTable.MemberStatus.Present) {
             view.checked();
         } else if (status instanceof SymbolTable.MemberStatus.Absent absent) {
@@ -309,12 +313,34 @@ public final class CompatibilityJudge {
             findings.putIfAbsent(XVersionCodes.TARGET_MEMBER_ABSENT + target.symbol(), new Finding(
                     XVersionCodes.TARGET_MEMBER_ABSENT, target.symbol(), target.mixinClass(),
                     target.annotation() + " 指向的成员在 " + tableName() + " 里沿 super/interfaces 查不到"
-                            + "（目标类 " + absent.owner() + " 存在）"));
+                            + "（目标类 " + absent.owner() + " 存在）"
+                            + renamedMemberNote(target.kind(), target.targetClass(), target.descriptor())));
         } else if (status instanceof SymbolTable.MemberStatus.Unchecked unchecked) {
             view.unchecked(unchecked.reason());
         } else if (status instanceof SymbolTable.MemberStatus.Uncovered uncovered) {
             view.uncovered("包前缀不在表的覆盖范围内: " + uncovered.firstUncovered());
         }
+    }
+
+    /**
+     * 「改名了」与「没了」是两种结论，证据形态也不同：一个缺席能指认出同一格里那个**别的名字**，
+     * 就不是消失。指认不出来就明说指认不出来——不许写「大概改了个名字」。
+     */
+    private String renamedMemberNote(ArtifactScan.Ref ref) {
+        return renamedMemberNote(ref.kind(), ref.owner(), ref.descriptor());
+    }
+
+    private String renamedMemberNote(String kind, String owner, String descriptor) {
+        java.util.Optional<String> renamed =
+                table.memberNameWithDescriptor(kind, table.canonicalClass(owner), descriptor);
+        return renamed.map(name -> "；同一描述符的成员在表里叫 `" + name + "`（改名或换了位置，不是消失）")
+                .orElse("；表里没有任何同描述符的成员（这一版里没有再出现）");
+    }
+
+    private String sameSimpleNameNote(String owner) {
+        java.util.Optional<String> same = table.classWithSameSimpleName(table.canonicalClass(owner));
+        return same.map(name -> "；表里有同简单名的 " + name + "（换了包，不是没了）")
+                .orElse("；表里没有同简单名的类（消失，或整个改了名字）");
     }
 
     // ---------------------------------------------------------------- 收尾

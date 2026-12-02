@@ -229,6 +229,23 @@ public final class ArtifactScan {
             }
         }
 
+        /**
+         * {@code visitTypeInsn} 的 operand 有两种形态：普通类型是内部名（{@code net/minecraft/class_310}），
+         * 而 {@code ANEWARRAY} 新建多维数组时给的是**描述符**（{@code [Lnet/minecraft/class_310;}）。
+         *
+         * <p>不分开处理，数组就会以 {@code [L…;} 这个名字进引用面：它既不在任何覆盖前缀下（于是被记成
+         * 「我们没看过」），又会被判定侧当作一个类名去查——真语料上它变成一条
+         * {@code XV_CALL_CLASS_ABSENT}，符号栏里写着一个不是类名的东西。这是「我们的解析让模组看起来有罪」
+         * 那一族，与 {@code @Mixin(targets)} 里内层类名被写成斜杠是同一个病。
+         */
+        private void refTypeOperand(String type) {
+            if (type.startsWith("[")) {
+                refType(Type.getType(type));
+            } else {
+                ref(KIND_CLASS, type, "", "");
+            }
+        }
+
         private void refType(Type type) {
             while (type.getSort() == Type.ARRAY) {
                 type = type.getElementType();
@@ -297,7 +314,7 @@ public final class ArtifactScan {
 
                 @Override
                 public void visitTypeInsn(int opcode, String type) {
-                    ref(KIND_CLASS, type, "", "");
+                    refTypeOperand(type);
                 }
 
                 @Override

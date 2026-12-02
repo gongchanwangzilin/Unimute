@@ -93,6 +93,17 @@ jobs:
           git config --global user.email "unimute-ci@example.invalid"
           git config --global init.defaultBranch main
 
+      # 第二道独立闸门：stdlib Python 的统一静态检查器，与 staticCheck 并列而非替代。
+      # 它检查的是「静默什么都不做」这一族形态（吞异常、丢中断、默认值、静默跳过、
+      # 无判决退出、死判据）。--self-test 是硬失败（检查器自己坏了要红），扫描本身
+      # 自 2026-12-01 起也是硬失败：合并树上计 0 条（2 条 @ExplicitAbstain 照打印、不计入），
+      # 分阶段引入到此结束——再有新命中就是新缺陷，流水线该红。
+      - name: Uniform lint scan
+        if: always()
+        run: |
+          python3 tools/lint/scan.py --self-test
+          python3 tools/lint/scan.py src/main/java
+
       - name: Test
         if: always()
         run: >
@@ -299,6 +310,46 @@ jobs:
           --out-dir build/xver-tables
           --versions 1.20.1 1.21.1 26.3-snapshot-2
 
+      # 1.20.1 的 Forge 制品写的是 official 类名 + SRG 成员名，1.21.1 的 NeoForge 制品写的是 mojmap，
+      # 26.3 快照本身就不混淆（identity），它的表是把 jar 里的名字原样收下来的。
+      #
+      # 这几套表目前不在 main 上。它们不是代码，是按内容寻址的数据：文件名带 sha，自述里带
+      # table.sha256 与源指纹。所以这里按**钉住的 sha** 取一次，并把 `tables-from-branch=` 原样写进日志
+      # ——报告才能说清这一次用的是哪一提的数据。一旦它们进了 main，第一个分支取反面，这一步退化成纯拼装。
+      #
+      # 钉的是 26.3 那一提：它是超集（四张表都在），但表内容必须逐格核，因为 `26.3-snapshot-2` 与
+      # `26.3-66.1.9` 是两个不同的构建（11 028 vs 11 383 个类）——拿错一张会产出一整张看起来完全正常、
+      # 结论全错的表。所以下面那段断言不是装饰：矩阵要打的每一格 (版本, 命名空间) 必须真的在 manifest 里。
+      - name: Assemble the mojmap / srg tables
+        run: |
+          set -euo pipefail
+          if ! ls libs/version-tables/*.properties >/dev/null 2>&1; then
+            want=b3f3c451
+            if ! git fetch -q --depth=1 origin "$want" 2>/dev/null; then
+              git fetch -q --depth=1 origin l3/mojmap-26.3-table
+            fi
+            got=$(git rev-parse --verify "$want^{commit}")
+            git checkout -q "$got" -- libs/version-tables
+            echo "tables-from-branch=l3/mojmap-26.3-table@$got"
+          else
+            echo "tables-from-branch=main"
+          fi
+          ls -l libs/version-tables/
+          python3 tools/version-table/manifest-from-properties.py \
+            --tables libs/version-tables \
+            --out-dir build/xver-tables-all \
+            --merge-with build/xver-tables \
+            --lineage 1.20.1 1.21.1 26.3-snapshot-2
+          python3 -c 'import json; m = json.load(open("build/xver-tables-all/manifest.json", encoding="utf-8")); print("\n".join(t["version"] + "/" + t["namespace"] for t in m["tables"]))' > build/tables-present.txt
+          for pair in 1.20.1/mojmap 1.20.1/srg 1.21.1/mojmap 26.3-snapshot-2/mojmap; do
+            if grep -qx "$pair" build/tables-present.txt; then
+              echo "table-present $pair"
+            else
+              echo "table-missing $pair" >&2
+              exit 1
+            fi
+          done
+
       - name: Fetch the pinned corpus
         run: |
           set -euo pipefail
@@ -318,7 +369,7 @@ jobs:
             for target in 1.20.1 1.21.1 26.3-snapshot-2; do
               out="build/xver-$label-$target.txt"
               # 判定中止（没有这张表）也是一种答案，口令要记下来而不是让 shell -e 把整轮打断。
-              if java -cp "$CP" dev.unimute.preflight.version.XVersionMain --artifact "build/xver-corpus/$label.jar" --target "$target" --namespace "$namespace" --tables build/xver-tables --out "build/xver-$label-$target.json" > "$out"; then
+              if java -cp "$CP" dev.unimute.preflight.version.XVersionMain --artifact "build/xver-corpus/$label.jar" --target "$target" --namespace "$namespace" --tables build/xver-tables-all --out "build/xver-$label-$target.json" > "$out"; then
                 rc=0
               else
                 rc=$?
@@ -350,6 +401,7 @@ jobs:
             build/xver-*.txt
             build/matrix-summary.txt
             build/xver-tables/manifest.json
+            build/xver-tables-all/manifest.json
           retention-days: 7
           if-no-files-found: warn
 

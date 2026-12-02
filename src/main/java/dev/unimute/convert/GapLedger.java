@@ -176,13 +176,6 @@ public final class GapLedger {
             // 所以保持硬拒，把注解与位置原样交出去，不用缺口码把它记成债然后继续加载。
             return null;
         }
-        if (declaration.equals("injection-selector-wildcard")
-                || declaration.startsWith("injection-selector-wildcard ")) {
-            // 注解级通配量词（{@code method = "*"} / {@code "name*"} / {@code "name+"}）：上游合法写法，
-            // 我们缺的是「一条注入对应多个落点」的多值入口，与配置级通配（mixinSelector.wildcard）同命运：
-            // 记缺口、继续加载、逐条点名，不判死整件制品。
-            return CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code();
-        }
         if (declaration.equals("mixin-class-without-target")) {
             // 我们读到了那个 mixin 类（字节在制品里），缺的是模组自己没写 @Mixin(targets=…)：
             // 这是模组写坏的声明（CLS-032），不是「我们没在视野里看到那个类」。
@@ -210,6 +203,10 @@ public final class GapLedger {
             return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
         }
         if (declaration.startsWith("mixinSelector.wildcard")) {
+            // 只有**配置级**通配走到这里。注解级通配量词（`method = "*"` / `"name*"` / `"name+"`）在转换期
+            // 原样下发，由 preflight 的 selector 解析按落点数量判（`ViewTargetRegistry` 记同一枚码）；
+            // 转换层从不为它产出未承载声明，所以这里不设分支——留一个永远不命中的分支会让读表的人
+            // 以为这个形态在转换期已经有判断了。
             return CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code();
         }
         if (declaration.startsWith("mixinSelector.srg")) {

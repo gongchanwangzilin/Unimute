@@ -606,7 +606,9 @@ public final class LoaderPipeline {
      * 并说明），第四种不行。这行是「我们主动少装了一份」的唯一出口，写清路径与 sha256 供玩家自己核对。
      *
      * <p>判据是 {@code (文件名, sha256, modId)} 而不是路径：同一个文件被写成两种路径（绝对 / 相对 /
-     * 符号链接）在启动器里很常见。同名但 sha256 不同的**不**走这里——那是两份不同的制品撞了同一个 id，
+     * 符号链接）在启动器里很常见，按路径判会把它们当成两件输入。带 {@code modId} 是为了不把
+     * 「一个 jar 声明两个模组」（{@code embeddium}+{@code rubidium}）的内嵌件按同一个 sha256 合并掉——
+     * 那是两件模组，只是住在一个文件里。同名但 sha256 不同的**不**走这里：那是两份不同的制品撞了同一个 id，
      * 交给下面的冲突判定拒绝。
      */
     private static void skipRepeatedArtifacts(List<UmIr.Mod> mods) {

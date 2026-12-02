@@ -1356,8 +1356,8 @@ public final class LoaderMain {
      * **只印不改**——「选错空间要带码拒」与「混合批次怎么处理」另行裁定，这一行先让错误在日志第一眼可见。
      */
     /**
-     * 索引的自证面（L5 侧消费的那一半）：{@code choiceLines()} 原样印，{@code unjudgedMemberCount()} 与
-     * {@code hasProjection()} 合成一行「我们判不了多少成员、因为投影在不在」。
+     * 索引的自证面（L5 侧消费的那一半）：{@code choiceLines()} 与 {@code hitLines()} 原样印，
+     * {@code unjudgedMemberCount()} 与 {@code hasProjection()} 合成一行「我们判不了多少成员、因为投影在不在」。
      *
      * <p>分工（与 L4 约定、不重不漏）：L5 读 {@code choiceLines} 与 {@code unjudgedMemberCount/hasProjection}
      * ——启动摘要面；L4 读 {@code unresolvedProjectionRefusal(subject)} 与 {@code targetOrigin(...)}
@@ -1365,11 +1365,16 @@ public final class LoaderMain {
      */
     private static void printIndexSelfReport(JarInjectionTargetRegistry index, PrintStream out) {
         List<String> choices = index.choiceLines();
+        List<String> hits = index.hitLines();
         out.println("index-selfreport choices=" + choices.size()
+                + " hits=" + hits.size()
                 + " unjudged-members=" + index.unjudgedMemberCount()
                 + " projection=" + (index.hasProjection() ? "present" : "absent"));
         for (String line : choices) {
             out.println("index-choice " + line);
+        }
+        for (String line : hits) {
+            out.println("index-hit " + line);
         }
     }
 

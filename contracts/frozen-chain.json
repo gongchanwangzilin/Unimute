@@ -2064,5 +2064,17 @@
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" ],
     "removed" : [ ],
     "reason" : "L1 修伪造链条目崩溃与 lint 访问器重名后的重算：新增 0 项、变更 2 项 src/main/java/dev/unimute/contract/ContractFreezer.java（gitCommitResolvable 分开「对象不存在」与「命令没跑成」、GitRun 访问器 exit 改名 status）与 src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java（边界字面量 105/112/31 改为 175，跟随边界从 seq 113 挪到 seq 180）、移除 0 项。受影响条款：CLS-001（可执行证据）。"
+  }, {
+    "seq" : 205,
+    "version" : "1.2.231",
+    "manifestSha256" : "e47ac966a25a7aa8feecfa2b5e337b1d638af263ed95c4d28264a40225aca784",
+    "anchorSha256" : "2cdfd2ab963b28a022b62ce25afbe08ba0166c7a3cae4e50cc6cc3ef54e5edfb",
+    "previousEntrySha256" : "a51f2e44274e5d2c9b0b276b346735871fc5c1c2da879d1226bdf40577a9ef42",
+    "commit" : "24a285d3a34f19c8b2c13ecaeee5ed0b2068748a",
+    "parentCommit" : "109c2535d9beea9bc49609850585adac5463343e",
+    "added" : [ "src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java" ],
+    "removed" : [ ],
+    "reason" : "L1 吃下 main 05ec6c14 之后的一次重算：新增 1 项 src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java（#70 带来）、变更 0 项、移除 0 项。受影响条款：CLS-001（可执行证据）。"
   } ]
 }

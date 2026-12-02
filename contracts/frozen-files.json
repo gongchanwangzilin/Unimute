@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.230",
+  "frozenVersion" : "1.2.231",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "L1 修伪造链条目崩溃与 lint 访问器重名后的重算：新增 0 项、变更 2 项 src/main/java/dev/unimute/contract/ContractFreezer.java（gitCommitResolvable 分开「对象不存在」与「命令没跑成」、GitRun 访问器 exit 改名 status）与 src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java（边界字面量 105/112/31 改为 175，跟随边界从 seq 113 挪到 seq 180）、移除 0 项。受影响条款：CLS-001（可执行证据）。",
-    "added" : [ ],
-    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（c55da6169245e48e09e56c59e34bf6cc54f9fc5fe828f3218b02dc6f4a65ca1e → 68f81b1ef1f43ae3052f5c96bcfe087001847ac0846e81678b35bcd1a7397dc3）", "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java（51c3fabfbfc015c366882ab908ac477d96b22ebeb0937aef104b4c0cd6b266a2 → c51a58312394c7961e46d9fce9fef99dc4a267fd48242c9e8fc80ceb444dfc38）" ],
+    "reason" : "L1 吃下 main 05ec6c14 之后的一次重算：新增 1 项 src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java（#70 带来）、变更 0 项、移除 0 项。受影响条款：CLS-001（可执行证据）。",
+    "added" : [ "src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java" ],
+    "changed" : [ ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1063,6 +1063,11 @@
     "added" : [ ],
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（c55da6169245e48e09e56c59e34bf6cc54f9fc5fe828f3218b02dc6f4a65ca1e → 68f81b1ef1f43ae3052f5c96bcfe087001847ac0846e81678b35bcd1a7397dc3）", "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java（51c3fabfbfc015c366882ab908ac477d96b22ebeb0937aef104b4c0cd6b266a2 → c51a58312394c7961e46d9fce9fef99dc4a267fd48242c9e8fc80ceb444dfc38）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "L1 吃下 main 05ec6c14 之后的一次重算：新增 1 项 src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java（#70 带来）、变更 0 项、移除 0 项。受影响条款：CLS-001（可执行证据）。",
+    "added" : [ "src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1201,6 +1206,7 @@
     "src/test/java/dev/unimute/depend/DependencyGraphTest.java" : [ "absentRequiredDependencyIsRefusedAsAModDefect", "breaksAgainstAnAbsentModIsNotAConflict", "conflictsRefuseBothSidesWithAMinimalWitness", "edgesAreDeterministicRegardlessOfInputOrder", "exactMavenRangeAcceptsOnlyThatVersion", "fabricModRequiringAForgeModIdIsSatisfied", "mavenRangeIsEvaluatedForForgeStyleDeclarations", "mutualRequiredDependenciesAreRefusedAsACycle", "presentDependencyOutsideTheDeclaredRangeIsRefused", "recommendsAndSuggestsAreIgnoredWhenUnsatisfied", "semverShorthandsAreEvaluated", "unparseableRangeIsRefusedAsACapabilityGapInsteadOfBeingTreatedAsSatisfied" ],
     "src/test/java/dev/unimute/depend/DependencyGuardTest.java" : [ "providesForAnIdNobodyElseOwnsIsRecordedAsTheProvider", "providesThatShadowsAnotherModsRealIdIsRefused", "rangeWeCannotParseSaysSoInsteadOfCountingAsSatisfied", "selfDependencyIsRefusedWithTheIdSequence", "twoModCycleIsRefusedWithTheWholeCycle" ],
     "src/test/java/dev/unimute/depend/DependencyMappingTest.java" : [ "dependenciesAreSortedByModIdThenKindWhateverTheSectionOrder", "documentsWithoutDependencySectionsProduceNothingAndRefuseNothing", "fabricArrayRangeIsALoaderGapAndNonStringRangeIsAModDefect", "fabricSectionsMapToKindsAndKeepVersionRangesVerbatim", "illegalEscapeIsRefusedWithTheCharacterAndItsPosition", "inlineCommentIsStrippedButHashInsideQuotesIsNot", "malformedTomlShapesAreReportedInsteadOfGuessed", "mappingIsDeterministicForBothLoaders", "missingVersionRangeIsCarriedAsAbsentInsteadOfInvented", "neoForgeIllegalTypeValueIsModDefect", "neoForgeMandatoryAsStringIsADefectAndBooleanIsTheLegacySpelling", "neoForgeMandatoryContradictingTypeIsAMetadataDefect", "neoForgeMandatoryWithoutTypeSuppliesTheKind", "neoForgeMissingModIdIsModDefectPointingAtBlockLines", "neoForgeSideFieldRefusesAsLoaderDefect", "neoForgeTypeValuesMapToOneKindEach", "nonDependencyBlockRefusesInsteadOfBeingIgnored", "supportedEscapesDecodeAndAreCarriedVerbatim", "versionRangeIsCarriedCharacterForCharacter" ],
+    "src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java" : [ "aBundledCopyOfTheSameDependencyMakesTheCompleteMaterialAccept", "incompleteMaterialIsOurDebtWhileTheSameArtifactIsAModDefectOnCompleteMaterial", "theIncompleteMaterialRefusalNamesTheTwoTiersItDidNotLookAt" ],
     "src/test/java/dev/unimute/depend/DependencyRangeAbsentTest.java" : [ "absentRangeOnABreaksDeclarationMatchesAnyVersion", "absentRangeOnAMissingDependencyStillRefusesWithoutClaimingARange", "absentVersionRangeMeansNoConstraintAndTheDependencyIsSatisfied", "blankVersionRangeIsTreatedTheSameAsAnAbsentKey", "syntacticallyBrokenRangeIsStillOurDebtWithTheRawTextQuoted" ],
     "src/test/java/dev/unimute/depend/DependencyTierVisibilityTest.java" : [ "dependencyShippedInsideTheArtifactsOwnNestedJarsIsResolved", "missingDependencyOnCompleteInventoryStaysAModDefect", "missingDependencyOnIncompleteInventoryIsOurDebtNotAModDefect" ],
     "src/test/java/dev/unimute/depend/ForgeModsTomlTest.java" : [ "duplicateKeyInOneBlockIsAMetadataDefect", "eachDependencyBlockIsMappedIndependently", "mandatoryAndTypeThatDisagreeAreAMetadataDefect", "mandatoryFalseMapsToRecommends", "mandatoryTrueMapsToRequiredAndKeepsTheVersionRangeVerbatim", "mandatoryWrittenAsAStringIsAMetadataDefect", "missingMandatoryIsAMetadataDefect", "modsAndMixinsBlocksBelongToTheConverterAndAreNotJudgedHere", "neoForgeTypeFieldMapsToTheSameDependencyKinds", "orderingAfterIsRecordedAsIgnoredInsteadOfBeingDropped", "orderingNoneAndSideBothAreInertAndDoNotProduceUnmappedDeclarations", "orderingValueOutsideForgeEnumIsAMetadataDefect", "sideBothIsRecordedSoUnanimityIsNotFaked", "sideValueOutsideForgeEnumIsAMetadataDefect", "singleSidedDependencyIsRecordedForSideResolutionInsteadOfRefused", "singleTableBlocksAreUnmapped", "typeAloneSuppliesTheKindWhenMandatoryIsAbsent", "typeValueOutsideTheEnumIsAMetadataDefect" ],
@@ -2048,6 +2054,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/depend/DependencyMappingTest.java",
     "sha256" : "5189525178142404e2c11af580db70057fe07cf54ac07412dc821ef3194023cb"
+  }, {
+    "path" : "src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java",
+    "sha256" : "ae6e2c110b843e3c323127ddd91ddabfde9960a91360ffe9f05999752efbdbcf"
   }, {
     "path" : "src/test/java/dev/unimute/depend/DependencyRangeAbsentTest.java",
     "sha256" : "1b0314296981793291b8c562f5265cf3cb23124afb4e7124b05d327139456b73"

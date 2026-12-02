@@ -40,6 +40,16 @@ public final class MixinPreflight {
     private static final Set<UmIr.InjectionStrategy> EXCLUSIVE_STRATEGIES = Set.of(UmIr.InjectionStrategy.OVERWRITE);
 
     /**
+     * 「这个类在不在，我们判不了」的两种写法：直接说类解析不到，或者说我们的视野没覆盖到那个命名空间。
+     *
+     * <p>两者是同一个事实，归因都必须由 {@link InjectionTargetRegistry.ClassCoverage} 决定：
+     * 完整 ⇒ 本版本确实没有这个类（模组声明落空）；不完整 ⇒ 我们没看清（债在我们这边）。
+     */
+    private static final Set<String> CLASS_ABSENCE_CODES = Set.of(
+            CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
+            CapabilityGapCodes.Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code());
+
+    /**
      * 目标名的翻译入口（成员名与描述符里的类型 → 宿主命名空间），由装配方注入。
      *
      * <p><b>为什么预检也要翻</b>：plan 路的 selector 是模组原文（{@code class_1309#die} 这种 mojmap 成员名），
@@ -358,8 +368,12 @@ public final class MixinPreflight {
                         // 「类查不到」这一个码的归因由索引完整度决定：索引完整时它说的是「本版本确实没有这个类」
                         // （模组缺陷），索引不完整时它说的是「我们没看清」（加载器缺陷，举证责任在我们）。
                         // 把它无条件折进能力缺口桶，"分清模组缺陷与加载器缺陷"这条能力就退化成常量。
-                        boolean absentClass = CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code()
-                                .equals(innerCode);
+                        //
+                        // 这一档认的是**一族码**，不是一个码字：`MIXIN_TARGET_COVERAGE_UNPROVEN` 是同一个事实的
+                        // 另一种写法（视野没覆盖到那个命名空间 ⇒ 类在不在判不了），只认 CLASS_UNRESOLVED 会让
+                        // 它掉进下面的缺口分支，于是 coverage=COMPLETE 也被记成我们的债——归因由一个码字决定，
+                        // 而不是由证据决定。
+                        boolean absentClass = CLASS_ABSENCE_CODES.contains(innerCode);
                         // 畸形选择器（{@code "(I)V"}、"tick("、"tick()Vgarbage"）是**模组把字写坏了**，
                         // 与我们的索引完整度无关：宿主清单再全，那段文本也不构成 name+descriptor。
                         // 所以这一档不查 coverage——让 coverage 决定它的归因，会把「模组写错」记成「我们没看清」，
@@ -415,14 +429,21 @@ public final class MixinPreflight {
                                             List.of(target.origin().path() + " " + target.origin().pointer(),
                                                     target.targetClass() + "#" + target.member())))));
                         } else if (CapabilityGapCodes.isCapabilityGap(innerCode)) {
-                            refusals.add(Refusals.capabilityGap(
-                                    "mixin-preflight",
-                                    "不许缺席的注入目标（required=true 或 @Overwrite）必须能被我们的解析器解析",
-                                    unresolved.refusal().clause(),
+                            // 内层码原样带出，**不再过一次视野闸**：这一档的全部码都已经定性为「我们没做到」，
+                            // 归因本来就落在我们这边，再拿视野证据去降级只会把码改成 `*_NOT_PROVEN`——
+                            // 拒绝理由于是从「我们解析不到这个成员」变成「我们证不了宿主里有没有它」，
+                            // 而玩家与复核者要的是前者（具体目标 + 我们查了哪张表）。
+                            // 视野证据仍原样印在理由里：它解释的是「凭什么判不到」，不是「算谁的」。
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
                                     innerCode,
                                     mod.mod().id(),
+                                    unresolved.refusal().clause(),
                                     detail + "；" + evidence.describe()
-                                            + "，与本码的归因无关（其余解析码一律记我方债）"));
+                                            + "，与本码的归因无关（其余解析码一律记我方债）",
+                                    new Attribution.LoaderInternal(
+                                            "mixin-preflight",
+                                            "不许缺席的注入目标（required=true 或 @Overwrite）必须能被我们的解析器解析",
+                                            true))));
                         } else if (dev.unimute.failure.AttributionTable.of(innerCode, coverage == complete)
                                 == dev.unimute.failure.AttributionTable.Debt.MOD_DEFECT) {
                             // 码本身已定性为模组缺陷（例如描述符换算成功后签名确实不存在）：

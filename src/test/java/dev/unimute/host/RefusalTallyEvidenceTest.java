@@ -92,7 +92,8 @@ class RefusalTallyEvidenceTest {
                         RefusalTally.Bucket.CAPABILITY_GAP, 1,
                         RefusalTally.Bucket.LOADER_DEFECT, 0,
                         RefusalTally.Bucket.MOD_DEFECT, 0,
-                        RefusalTally.Bucket.MOD_CONFLICT, 0),
+                        RefusalTally.Bucket.MOD_CONFLICT, 0,
+                        RefusalTally.Bucket.LOADER_SELF_DEFECT, 0),
                 counts,
                 "未实现的 access widener 是我方债：进能力缺口桶，不许记成加载器缺陷");
 
@@ -122,7 +123,8 @@ class RefusalTallyEvidenceTest {
                         RefusalTally.Bucket.CAPABILITY_GAP, 0,
                         RefusalTally.Bucket.LOADER_DEFECT, 0,
                         RefusalTally.Bucket.MOD_DEFECT, 1,
-                        RefusalTally.Bucket.MOD_CONFLICT, 0),
+                        RefusalTally.Bucket.MOD_CONFLICT, 0,
+                        RefusalTally.Bucket.LOADER_SELF_DEFECT, 0),
                 counts,
                 "模组元数据缺字段是模组自身缺陷，不得计入能力缺口");
     }
@@ -141,7 +143,8 @@ class RefusalTallyEvidenceTest {
                         RefusalTally.Bucket.CAPABILITY_GAP, 0,
                         RefusalTally.Bucket.LOADER_DEFECT, 0,
                         RefusalTally.Bucket.MOD_DEFECT, 0,
-                        RefusalTally.Bucket.MOD_CONFLICT, 1),
+                        RefusalTally.Bucket.MOD_CONFLICT, 1,
+                        RefusalTally.Bucket.LOADER_SELF_DEFECT, 0),
                 counts,
                 "排他插槽争夺是模组间冲突，不得计入能力缺口");
     }
@@ -217,7 +220,8 @@ class RefusalTallyEvidenceTest {
                         RefusalTally.Bucket.CAPABILITY_GAP, 0,
                         RefusalTally.Bucket.LOADER_DEFECT, 0,
                         RefusalTally.Bucket.MOD_DEFECT, 1,
-                        RefusalTally.Bucket.MOD_CONFLICT, 0),
+                        RefusalTally.Bucket.MOD_CONFLICT, 0,
+                        RefusalTally.Bucket.LOADER_SELF_DEFECT, 0),
                 counts,
                 "入口点缺失是模组缺陷，不得计入加载器一侧");
     }

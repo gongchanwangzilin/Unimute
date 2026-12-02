@@ -56,8 +56,14 @@ class CallbackInfoBehaviourTest {
         Throwable thrown = captured.thrown();
         assertFalse(thrown == null, "不可取消的注入点上调 cancel() 必须抛，不许静默");
         Throwable cause = thrown instanceof InvocationTargetException invoke ? invoke.getCause() : thrown;
-        assertInstanceOf(IllegalStateException.class, cause,
-                "上游把 CancellationException 定义成 IllegalStateException 的子类：模组可能 catch 父类");
+        // 上游事实：CancellationException extends RuntimeException（不是 IllegalStateException）。
+        // 我们垫片与上游一致；这条断言原先写反了，方向钉在两个方向上：既要是 RuntimeException，
+        // 又不许是 IllegalStateException——只断前者会被一个「顺手也继承 IllegalStateException」的实现蒙过去，
+        // 而模组 catch (IllegalStateException) 时行为就变了。
+        assertInstanceOf(RuntimeException.class, cause,
+                "上游把 CancellationException 定义成 RuntimeException 的子类：模组可能 catch 父类");
+        assertFalse(cause instanceof IllegalStateException,
+                "不许把它实现成 IllegalStateException 的子类：模组按上游语义 catch 父类，多继承一层就换分支");
         assertEquals(
                 "org.spongepowered.asm.mixin.injection.callback.CancellationException",
                 cause.getClass().getName(),

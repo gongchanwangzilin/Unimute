@@ -1,6 +1,7 @@
 package dev.unimute.preflight.host;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.failure.CapabilityGapCodes;
@@ -100,10 +101,21 @@ class JarInjectionTargetBareNameTest {
         JarInjectionTargetRegistry registry = registry(directory, classWith(
                 directory, "net/minecraft/Dup", "java/lang/Object", new String[] {"tick:()V", "tick:(I)V"}, new String[0]));
 
-        JarInjectionTargetRegistry.Resolution.Resolved resolved =
-                resolved(registry.resolve("net/minecraft/Dup", "tick"));
-
-        assertEquals("tick()V", resolved.member(), "同种成员多候选：按上游语义取第一条");
+        // 裸名命中多个**同种**成员：上游语义是**全部命中、全部注入**，所以解析结果是 Multiple，
+        // 不是「取第一条」。旧理解（Quantifier.DEFAULT 夹成 1）在 L3 的 0608e186 之后不成立：
+        // 产品答的是「几条、分别是哪几条」，由调用方全部展开。这条用例的价值在于证明多命中
+        // 不会被折成 Unresolved —— 那等于把上游的宽容翻成我们的拒绝。
+        JarInjectionTargetRegistry.Resolution.Multiple multiple = assertInstanceOf(
+                JarInjectionTargetRegistry.Resolution.Multiple.class,
+                registry.resolve("net/minecraft/Dup", "tick"),
+                "裸名多命中必须是 Multiple：全部命中、全部注入");
+        assertEquals(2, multiple.count(), "命中几条要如实报：" + multiple);
+        assertEquals("tick()V",
+                multiple.matches().get(0).name() + multiple.matches().get(0).descriptor(),
+                "顺序固定（name、descriptor、access）：第一条是 tick()V");
+        assertEquals("tick(I)V",
+                multiple.matches().get(1).name() + multiple.matches().get(1).descriptor(),
+                "第二条是 tick(I)V");
         JarInjectionTargetRegistry.Choice choice = registry.choices().stream()
                 .filter(candidate -> candidate.target().contains("tick"))
                 .findFirst()
@@ -112,6 +124,19 @@ class JarInjectionTargetBareNameTest {
         assertTrue(
                 choice.expanded().contains("tick()V") && choice.expanded().contains("tick(I)V"),
                 "两个重载都要在展开表里：实际注入是全部展开: " + choice);
+
+        // 不变式（两条，比注释能扛）：`chosen` 是「保留第一个」的兼容字段，`expanded` 才是权威。
+        // 今天它们由注释分工，而注释不会被检查——哪天有人按 `chosen` 装配计划，裸名多候选就会少注入
+        // N-1 处，症状是 APPLIED 正常、功能静默缺失。所以把这条关系钉成断言：
+        // ① 被选中的那条必须出现在展开表里（否则台账自相矛盾）；
+        // ② 展开条数必须等于候选条数（否则「选过 N 条只展开 M 条」这种事没人发现）。
+        assertTrue(
+                choice.expanded().contains(choice.chosen()),
+                "chosen 必须在 expanded 里：chosen 是兼容字段，expanded 才是要装配的那一列: " + choice);
+        assertEquals(
+                choice.candidates(),
+                choice.expandCount(),
+                "展开条数必须等于候选条数，否则计划与实际注入不是同一个数: " + choice);
     }
 
     @Test

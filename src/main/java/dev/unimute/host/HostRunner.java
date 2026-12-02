@@ -140,7 +140,7 @@ public final class HostRunner implements AutoCloseable {
             }
             for (HostEvents.Subscription subscription : events.subscriptions(kind)) {
                 gaps.add(new Gap(
-                        GAP_DISPATCH_INCOMPLETE,
+                        HostEvents.GAP_DISPATCH_INCOMPLETE,
                         subscription.modId(),
                         kind.key() + " <- " + subscription.callbackClass() + "#" + subscription.callbackMethod()
                                 + "：本路径没有能触发它的协作对象（玩家实例），订阅记下了但回调不会发生"));
@@ -1441,7 +1441,7 @@ public final class HostRunner implements AutoCloseable {
         for (HostEvents.Incomplete incomplete : dispatch.incomplete()) {
             HostEvents.Subscription subscription = incomplete.subscription();
             Gap gap = new Gap(
-                    GAP_DISPATCH_INCOMPLETE,
+                    HostEvents.GAP_DISPATCH_INCOMPLETE,
                     subscription.modId(),
                     subscription.kind().key() + " <- " + subscription.callbackClass() + "#"
                             + subscription.callbackMethod() + "：" + incomplete.detail());

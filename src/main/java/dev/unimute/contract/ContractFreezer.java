@@ -111,9 +111,13 @@ public final class ContractFreezer {
         requireReasonMatchesDiff(reason, added, changedRaw, removed);
         requireNoRecordRewrites(repositoryRoot, changedRaw);
         requireRemovalDeclarations(repositoryRoot, removed, previous);
-        String head = gitOutput(repositoryRoot, "rev-parse", "HEAD")
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "重算必须在 git 仓库里运行：重算链要锚定到提交历史，否则链可以凭空伪造"));
+        String head;
+        try {
+            head = gitOutput(repositoryRoot, "rev-parse", "HEAD");
+        } catch (IllegalStateException notARepository) {
+            throw new IllegalArgumentException(
+                    "重算必须在 git 仓库里运行：重算链要锚定到提交历史，否则链可以凭空伪造", notARepository);
+        }
 
         String manifestVersion = nextVersion(readManifestVersion(repositoryRoot));
         LastChange lastChange = new LastChange(reason.trim(), List.copyOf(added), List.copyOf(changed), List.copyOf(removed));
@@ -122,8 +126,10 @@ public final class ContractFreezer {
         Path manifest = writeManifest(repositoryRoot, manifestVersion, current, lastChange, history);
         Path anchor = writeAnchor(repositoryRoot, manifest, manifestVersion, lastChange);
         writeChainEntry(repositoryRoot, manifestVersion, manifest, anchor, lastChange, head,
-                gitOutput(repositoryRoot, "rev-parse", "HEAD^").orElse(""),
-                declaredPaths(repositoryRoot, head, current, concat(added, changedRaw, removed)));
+                gitHeadParent(repositoryRoot),
+                List.copyOf(added),
+                declaredPaths(repositoryRoot, head, current, changedRaw),
+                List.copyOf(removed));
         return new Outcome(manifest, anchor, List.copyOf(added), List.copyOf(changed), List.copyOf(removed));
     }
 
@@ -248,8 +254,22 @@ public final class ContractFreezer {
     /** 三个门禁自身文件：重算必然改动它们，比对时要单独放行。 */
     static final List<String> SELF_FILES = List.of(MANIFEST_PATH, ANCHOR_PATH, CHAIN_PATH);
 
-    /** 调 git 并取标准输出；非零退出返回空（调用方必须显式处理「没有」这个分支）。 */
-    static Optional<String> gitOutput(Path repositoryRoot, String... arguments) {
+    /**
+     * 一次 git 调用的<b>退出码与输出</b>。这个 record 存在的唯一理由是：{@link #gitOutput} 早先把非零退出
+     * 读成空字符串，于是「命令失败了」与「命令成功但没有输出」长得一模一样。
+     *
+     * <p>真实事故：`freeze` job 的 checkout 没有 `fetch-depth: 0`，浅克隆里 `git rev-list <条目提交>..HEAD`
+     * 直接报 `fatal: Invalid revision range`（退出码 128），而写端把它读成「这一段没有任何文件被改动」，
+     * 于是删除的类与新增的 `.tsv` 夹具永远不会被任何链条目认领；读端跑在全历史的 job 里，照样报红。
+     * 三条重算链用例就这么红了整整几轮，而每一轮的产物看上去都正常（`parentCommit` 六条全空是唯一的痕迹）。
+     *
+     * <p>所以：**失败不许长得像「空」**。退出码非零时要么抛，要么由调用方显式判态（`merge-base
+     * --is-ancestor` 的 1 是「不是祖先」这个真答案，不是错误）。
+     */
+    private record GitRun(int exit, String output) {
+    }
+
+    private static GitRun gitRun(Path repositoryRoot, String... arguments) {
         List<String> command = new ArrayList<>();
         command.add("git");
         command.addAll(List.of(arguments));
@@ -260,13 +280,68 @@ public final class ContractFreezer {
                     .start();
             String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
             int exit = process.waitFor();
-            return exit == 0 ? Optional.of(output) : Optional.empty();
+            return new GitRun(exit, output);
         } catch (IOException error) {
             throw new IllegalStateException("无法执行 git（重算链必须锚定提交历史）: " + command, error);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("执行 git 时被中断: " + command, error);
         }
+    }
+
+    /** git 的输出；<b>非零退出直接抛</b>，绝不再把失败折成空串。 */
+    static String gitOutput(Path repositoryRoot, String... arguments) {
+        GitRun run = gitRun(repositoryRoot, arguments);
+        if (run.exit() != 0) {
+            throw new IllegalStateException("git 退出码 " + run.exit() + "（" + String.join(" ", arguments)
+                    + "）——这不是「没有改动」，是命令没跑成。若是浅克隆，freeze job 需要 fetch-depth: 0。输出："
+                    + run.output());
+        }
+        return run.output();
+    }
+
+    /**
+     * 允许「非零退出本身就是一个答案」的两处之一：`merge-base --is-ancestor` 的 1 = 不是祖先。
+     * 其余非零（128 之类）是命令没跑成，照样抛——浅克隆里它会以 128 出现，那正是必须暴露的形态。
+     */
+    static boolean gitIsAncestor(Path repositoryRoot, String ancestor, String descendant) {
+        GitRun run = gitRun(repositoryRoot, "merge-base", "--is-ancestor", ancestor, descendant);
+        if (run.exit() == 0) {
+            return true;
+        }
+        if (run.exit() == 1) {
+            return false;
+        }
+        throw new IllegalStateException("git merge-base --is-ancestor 退出码 " + run.exit() + "（"
+                + ancestor + " → " + descendant + "）——不是「不在祖先链」，是命令没跑成。输出：" + run.output());
+    }
+
+    /**
+     * 锚点条目的 {@code parentCommit}。空串<b>只允许</b>出现在「HEAD 是根提交」这一种情形：
+     * 早先这里写的是 `git rev-parse HEAD^` 的 `orElse("")`，于是在浅克隆里失败被吞掉，链条目的
+     * {@code parentCommit} 静默写空（seq 196–201 六条全空），而读的人只会以为那是个可选字段。
+     */
+    static String gitHeadParent(Path repositoryRoot) {
+        GitRun parent = gitRun(repositoryRoot, "rev-parse", "HEAD^");
+        if (parent.exit() == 0) {
+            return parent.output();
+        }
+        int commits = Integer.parseInt(gitOutput(repositoryRoot, "rev-list", "--count", "HEAD").lines()
+                .findFirst().orElse("0").trim());
+        if (commits <= 1) {
+            return "";
+        }
+        throw new IllegalStateException("取不到 HEAD^ 而仓库里有 " + commits + " 个提交——这是浅克隆或历史缺失，"
+                + "不是根提交。freeze job 的 checkout 需要 fetch-depth: 0。输出：" + parent.output());
+    }
+
+    /**
+     * 某个提交里是否存在该路径。`ls-tree` 对不存在的路径<b>退出码仍是 0、只输出空</b>，
+     * 所以「空输出」在这里是「确实没有」的真答案；非零退出才是命令没跑成，照样抛。
+     */
+    static Optional<String> gitListedPath(Path repositoryRoot, String commit, String path) {
+        String listing = gitOutput(repositoryRoot, "ls-tree", commit, "--", path);
+        return listing.isBlank() ? Optional.empty() : Optional.of(listing);
     }
 
     /** 路径规范化的攻击面：`..`、绝对路径、盘符、反斜杠、`./` 段一律视为非法。 */
@@ -322,8 +397,12 @@ public final class ContractFreezer {
             problems.add("historyRewrite.atEntrySeq 不得为负: " + rewriteBoundary);
             rewriteBoundary = 0;
         }
-        String head = gitOutput(repositoryRoot, "rev-parse", "HEAD")
-                .orElseThrow(() -> new IllegalStateException("仓库没有 HEAD 提交，重算链无法锚定"));
+        String head;
+        try {
+            head = gitOutput(repositoryRoot, "rev-parse", "HEAD");
+        } catch (IllegalStateException noHead) {
+            throw new IllegalStateException("仓库没有 HEAD 提交，重算链无法锚定", noHead);
+        }
 
         for (int index = 0; index < entries.size(); index++) {
             var entry = entries.get(index);
@@ -340,7 +419,7 @@ public final class ContractFreezer {
                 // 边界之前：序号与非空 commit 上面已经验过，锚点校验按声明豁免（原因写在 historyRewrite.reason）。
                 continue;
             }
-            if (gitOutput(repositoryRoot, "merge-base", "--is-ancestor", commit, head).isEmpty()) {
+            if (!gitIsAncestor(repositoryRoot, commit, head)) {
                 problems.add("链条目第 " + (index + 1) + " 条的 commit " + commit
                         + " 不在 HEAD 的祖先链里——锚点凭空捏造或历史被改写");
                 continue;
@@ -417,9 +496,25 @@ public final class ContractFreezer {
         return List.copyOf(declared);
     }
 
-    /** 锚点提交里某个文件的内容哈希（不存在返回空）。 */
+    /**
+     * 锚点提交里某个文件的内容哈希（不存在返回空）。
+     *
+     * <p>「不存在」由 {@link #gitListedPath} 先回答：读内容那条 git 命令对不存在的路径也返回非零退出码，
+     * 与「缺对象、或浅克隆里没有那个提交」长得一模一样；直接按退出码折成 empty，会让浅克隆被写成
+     * 「锚点提交里没有清单」——一句听起来像事实的错话。
+     */
     static Optional<String> gitShowSha256(Path repositoryRoot, String commit, String path) {
-        List<String> command = new ArrayList<>(List.of("git", "show", commit + ":" + path));
+        if (gitListedPath(repositoryRoot, commit, path).isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(sha256Hex(gitRaw(repositoryRoot, "show", commit + ":" + path)));
+    }
+
+    /** git 的字节输出（不做 strip，供哈希这类「原样比较」的场合用）；非零退出直接抛。 */
+    private static byte[] gitRaw(Path repositoryRoot, String... arguments) {
+        List<String> command = new ArrayList<>();
+        command.add("git");
+        command.addAll(List.of(arguments));
         try {
             Process process = new ProcessBuilder(command)
                     .directory(repositoryRoot.toFile())
@@ -428,20 +523,21 @@ public final class ContractFreezer {
             byte[] bytes = process.getInputStream().readAllBytes();
             int exit = process.waitFor();
             if (exit != 0) {
-                return Optional.empty();
+                throw new IllegalStateException("git 退出码 " + exit + "（" + String.join(" ", arguments)
+                        + "）——不是「没有内容」，是命令没跑成。输出："
+                        + new String(bytes, StandardCharsets.UTF_8));
             }
-            return Optional.of(sha256Hex(bytes));
+            return bytes;
         } catch (IOException error) {
-            throw new IllegalStateException("无法执行 git show: " + command, error);
+            throw new IllegalStateException("无法执行 git: " + command, error);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("执行 git show 时被中断: " + command, error);
+            throw new IllegalStateException("执行 git 时被中断: " + command, error);
         }
     }
 
     private static boolean isSymlink(Path repositoryRoot, String commit, String path) {
-        Optional<String> listing = gitOutput(repositoryRoot, "ls-tree", commit, "--", path);
-        return listing.map(line -> line.startsWith("120000")).orElse(false);
+        return gitListedPath(repositoryRoot, commit, path).map(line -> line.startsWith("120000")).orElse(false);
     }
 
     /** from..to 之间每个提交改过的文件（--no-renames、逐提交；净变化为零的路径也会出现在这里）。 */
@@ -449,21 +545,19 @@ public final class ContractFreezer {
         if (from.equals(to)) {
             return List.of();
         }
-        String commitList = gitOutput(repositoryRoot, "rev-list", from + ".." + to).orElse("");
+        String commitList = gitOutput(repositoryRoot, "rev-list", from + ".." + to);
         Set<String> files = new TreeSet<>();
         for (String commit : commitList.split("\\s+")) {
             if (commit.isBlank()) {
                 continue;
             }
-            Optional<String> names = gitOutput(repositoryRoot, "diff-tree", "--no-commit-id", "--no-renames",
+            String text = gitOutput(repositoryRoot, "diff-tree", "--no-commit-id", "--no-renames",
                     "--name-only", "-r", commit);
-            names.ifPresent(text -> {
-                for (String name : text.split("\\R")) {
-                    if (!name.isBlank()) {
-                        files.add(name.trim());
-                    }
+            for (String name : text.split("\\R")) {
+                if (!name.isBlank()) {
+                    files.add(name.trim());
                 }
-            });
+            }
         }
         return List.copyOf(files);
     }
@@ -565,7 +659,9 @@ public final class ContractFreezer {
             LastChange lastChange,
             String commit,
             String parentCommit,
-            List<String> changed)
+            List<String> added,
+            List<String> changed,
+            List<String> removed)
             throws IOException {
         ObjectMapper mapper = new ObjectMapper();
         Path chainFile = repositoryRoot.resolve(CHAIN_PATH);
@@ -590,8 +686,15 @@ public final class ContractFreezer {
         entry.put("previousEntrySha256", previousEntry);
         entry.put("commit", commit);
         entry.put("parentCommit", parentCommit);
+        // 三个数组都要写出来：理由文本早就写着「新增 5 项」，而条目里从来没有 added，
+        // 读账的人只能看见 changed ——那是自述与事实不一致，只不过发生在我们自己的账本里。
+        // 旧条目缺这三个字段之一，语义就是「那一轮没有这一栏」，不回填、不重算（链只许 append）。
+        ArrayNode addedNode = entry.putArray("added");
+        new TreeSet<>(added).forEach(addedNode::add);
         ArrayNode changedNode = entry.putArray("changed");
         new TreeSet<>(changed).forEach(changedNode::add);
+        ArrayNode removedNode = entry.putArray("removed");
+        new TreeSet<>(removed).forEach(removedNode::add);
         entry.put("reason", lastChange.reason());
         Files.writeString(chainFile, toJsonLf(mapper, root) + "\n");
         return chainFile;
@@ -787,13 +890,21 @@ public final class ContractFreezer {
         }
     }
 
+    /**
+     * 收件范围：<b>能影响判决或影响证据的文件</b>。两样都不沾的文件才该排除（编译产物、日志、缓存）。
+     *
+     * <p>`.tsv` 是 2026-12-02 补进来的：`src/test/resources/version-tables/stub/*.tsv` 是喂宿主索引探针的
+     * 版本表夹具，改一个字节就能让一批用例换结论，而在它被排除的那几轮里，这样的改动门禁一个字都看不见
+     * ——「被看不见的改动放行」比「多登记两项」贵得多。夹具属于证据，证据就该在清单里。
+     */
     private static boolean isFreezable(Path path) {
         String name = path.getFileName().toString();
         return name.endsWith(".java")
                 || name.endsWith(".json")
                 || name.endsWith(".toml")
                 || name.endsWith(".md")
-                || name.endsWith(".txt");
+                || name.endsWith(".txt")
+                || name.endsWith(".tsv");
     }
 
     private static String readManifestVersion(Path repositoryRoot) throws IOException {

@@ -198,7 +198,17 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests == '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == ''
     runs-on: ubuntu-latest
     steps:
+      # 必须与 build job 一样取全历史：`freezeContract` 的写端要按段算出「谁改过什么」，
+      # 那一步是 `git rev-list <条目提交>..HEAD`，浅克隆里 from 侧不存在，git 直接报
+      # `Invalid revision range`，`gitOutput` 取到空串 → 每段的「被改动文件」都是空集。
+      # 于是写入器只能声明清单哈希差分看得到的路径，凡不是「可冻结文件的内容变化」的改动
+      # （删除一个从未登记的类、新增一份 .tsv 夹具）永远不会被任何条目认领，而读端在
+      # 全历史的 checkout 里照样报红 —— 三条链用例的红就是这么来的。
+      # 后果之二：浅克隆里 `git rev-parse HEAD^` 失败，链条目 parentCommit 一直写成空串
+      # （seq 196–201 实看六条全空），那是这处在跑的证据，不是可选字段。
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK
         uses: actions/setup-java@v4

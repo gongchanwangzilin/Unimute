@@ -117,6 +117,7 @@ public final class InjectionWiring {
             "dev.unimute.host.builtin.SweetBerryGrowHook",
             "dev.unimute.host.builtin.ChorusFlowerGrowHook",
             "dev.unimute.host.builtin.PlayerInteractHook",
+            "dev.unimute.host.builtin.PackRepositoryHook",
             "dev.unimute.host.builtin.BootstrapHook");
 
     /** 入口点触发点的注入源：它的落地状态决定走 ② 钩子还是 ① 兜底。 */
@@ -145,6 +146,8 @@ public final class InjectionWiring {
                     Object.class, Object.class, Object.class),
             new HandlerCall("dev.unimute.host.builtin.PlayerInteractDispatch", "leftClickBlock",
                     Object.class, Object.class, Object.class, Object.class),
+            new HandlerCall("dev.unimute.host.builtin.packs.PackMount", "mergeInto", java.util.Map.class),
+            new HandlerCall("dev.unimute.host.builtin.packs.PackMount", "reorder", java.util.Collection.class, java.util.List.class),
             new HandlerCall("dev.unimute.host.PendingEntrypoints", "triggerFromBootstrap"));
 
     /** 一条“处理器 → 被调成员”。{@code parameters} 只用于精确解析，不参与判定。 */

@@ -5,6 +5,7 @@ import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.LoadReport;
 import dev.unimute.host.builtin.BootstrapHook;
+import dev.unimute.host.packs.PackStackState;
 import dev.unimute.inject.InjectionEngine;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
@@ -289,6 +290,22 @@ public final class HostLauncher {
         for (Path modJar : modJars) {
             jarsByFileName.put(modJar.getFileName().toString(), modJar);
         }
+        // 资源栈的输入就位：被接受的每个制品一份（mod id + 制品名 + jar）。列表顺序即包优先级顺序（靠后者胜），
+        // 与入口点/注册用的是同一个装载序，玩家看到的顺序才不会在「谁盖住谁」与「谁先初始化」之间错位。
+        List<PackStackState.Accepted> packInputs = new ArrayList<>();
+        for (UmIr.Mod mod : planned.mods()) {
+            String fileName = mod.artifact().fileName();
+            Path jar = jarsByFileName.get(fileName);
+            if (jar != null) {
+                packInputs.add(new PackStackState.Accepted(mod.mod().id(), fileName, jar));
+            }
+        }
+        PackStackState.install(packInputs);
+        out.accept("pack-stack input accepted=" + packInputs.size()
+                + " of=" + planned.mods().size()
+                + (packInputs.size() == planned.mods().size()
+                        ? ""
+                        : "（缺 jar 路径的那几件不进资源栈，原因在装配段已逐条记）"));
         // Access Transformer：必须在任何原版类被定义之前就位（模组假设自己的 AT **和 Forge 那批 widening**
         // 都已生效）。Forge 那份是我们随加载器发布的数据资产，parse 从 classpath 读，不碰玩家磁盘上的上游 jar。
         // 装配的自证（files=/classes=/rules=/sources=）由 HostClassLoader 打开时无条件打印——

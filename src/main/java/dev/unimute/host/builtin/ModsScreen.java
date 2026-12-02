@@ -782,6 +782,44 @@ public final class ModsScreen {
      * 所以「屏幕说 3 件、文件里 5 件」这类分叉在这里不可能发生。被拒的每件都带码——只有名字等于让人
      * 自己去翻 json。
      */
+    /**
+     * 禁用清单那几行：件数 + 清单路径 + 读不出来时的码。
+     *
+     * <p>读失败必须说话（带 {@link HostCodes#UI_LOAD_REPORT_UNREADABLE}），不许显示成「没有禁用」——
+     * 「清单不在」与「清单坏了」对玩家的动作完全不同：前者什么都不用做，后者要去交报告。
+     */
+    private static List<String> disabledLines(
+            java.nio.file.Path manifest, ScreenSupport.Api api, Object font, int maxWidth) {
+        try {
+            List<dev.unimute.report.ModListPage.Disabled> disabled =
+                    dev.unimute.report.ModListPage.readManifest(manifest);
+            if (disabled.isEmpty()) {
+                return LoadOutcomeModel.wrap("Disabled for this launch: 0 artifact(s)", api.measurer(font), maxWidth);
+            }
+            return LoadOutcomeModel.wrap(
+                    "Disabled for this launch: " + disabled.size() + " artifact(s) · recover: " + manifest,
+                    api.measurer(font),
+                    maxWidth);
+        } catch (java.io.IOException unreadable) {
+            return reportDefect(HostCodes.UI_LOAD_REPORT_UNREADABLE,
+                    "禁用清单 " + manifest + " 读不出来 —— " + unreadable.getMessage()
+                            + "（屏幕这一格只能写不可用，不写「没有禁用」）", api, font, maxWidth);
+        }
+    }
+
+    /**
+     * 失败汇（SC002 认可的名字，见 {@code RuleScanner.SINK_NAMES}）：一行带码的日志 + 屏幕上那一格。
+     *
+     * <p>为什么必须有这个名字而不是「catch 里 return 一行文本」：扫描器判的是「这个 catch 有没有
+     * 走审计过的失败出路」，只写屏幕不算——屏幕那一格玩家看得到，日志和人看不到。
+     */
+    private static List<String> reportDefect(
+            String code, String detail, ScreenSupport.Api api, Object font, int maxWidth) {
+        System.out.println(code + ": " + detail);
+        return LoadOutcomeModel.wrap("Disabled list unreadable (" + code + "): " + detail,
+                api.measurer(font), maxWidth);
+    }
+
     private static List<String> summaryLines(ScreenSupport.Api api, Object font, int maxWidth) {
         LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
         List<String> lines = new java.util.ArrayList<>();
@@ -794,6 +832,11 @@ public final class ModsScreen {
         if (model.unknown() > 0) {
             lines.addAll(LoadOutcomeModel.wrap("Could not be judged: " + model.unknown(),
                     api.measurer(font), maxWidth));
+        }
+        // 禁用清单：启动侧登记路径、这里只读。「禁用了但它还在跑」由 ModListPage 反证，
+        // 屏幕上的数字与那份清单一同源——两处各数一遍就会出现「屏幕说 1 件、文件里 2 件」。
+        if (LoadReportHandle.disabledManifest().isPresent()) {
+            lines.addAll(disabledLines(LoadReportHandle.disabledManifest().get(), api, font, maxWidth));
         }
         for (LoadOutcomeModel.Row row : model.rows()) {
             if (row.losses().isEmpty()) {

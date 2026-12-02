@@ -635,10 +635,14 @@ public final class DependencyGraph {
                         + "（NestedModules.Collected#bundledByArtifact）按外层制品记键、嵌套载荷自己不在键里，"
                         + "所以含 JiJ 载荷的一批会整批判成不全——先看装配层点名的 missingBundled 是哪几件，"
                         + "补清单或收窄判定粒度之前，不要把这件记成制品缺依赖",
+                // reproducibleWithoutAnyMod 必须是 true：这一条说的是「装配层交给我们的素材被判成不全」，
+                // 与模组内容无关、任何一件制品都能复现，属于我们自己的接线缺口。填 false 会让
+                // FailureClassifier 走残余分支，把 DEPENDENCY_UNRESOLVABLE 改写成 ATTRIBUTION_UNPROVEN——
+                // 按码聚合的报表从此看不到「六档没看全」这一类，缺口就只剩一句人话可读。
                 new Attribution.LoaderInternal(
                         "depend/DependencyGraph",
                         "依赖求值必须看全六档：同加载器、制品自带、跨加载器、垫片",
-                        false)));
+                        true)));
     }
 
     /** 六档都不行的拒绝：明细要写清缺哪个 id、要求什么范围、我们查过哪些来源。 */

@@ -378,6 +378,21 @@ jobs:
             done
           done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
 
+      # 改名是版本之间的事实，与哪件制品无关：所以它不挂在逐件判定里，单独跑一次。
+      # 这两个版本键换成 lineage 里任意一对都行——四十五个版本的口径下，这一档要能随手补上。
+      - name: Class-name candidates between versions
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          if java -cp "$CP" dev.unimute.preflight.version.XVersionMain \
+              --renames "1.21.1=26.3-snapshot-2" --namespace mojmap --tables build/xver-tables-all > build/renames.txt; then
+            echo "renames-exit=0"
+          else
+            echo "renames-exit=$?"
+          fi
+          grep -E "^renames-group|^renames-total" build/renames.txt
+          head -20 build/renames.txt
+
       - name: Group the answers
         run: |
           set -euo pipefail
@@ -402,6 +417,7 @@ jobs:
             build/matrix-summary.txt
             build/xver-tables/manifest.json
             build/xver-tables-all/manifest.json
+            build/renames.txt
           retention-days: 7
           if-no-files-found: warn
 

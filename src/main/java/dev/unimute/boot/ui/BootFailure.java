@@ -96,7 +96,19 @@ public final class BootFailure {
     public record Written(Optional<Path> file, String note) {}
 
     /** 落盘结果：三个文件各自的状态。 */
-    public record Evidence(Written crash, Written report, Written page) {}
+    public record Evidence(Written crash, Written report, Written page) {
+
+        /**
+         * 旧形状（没有玩家页那一格）：既有的 {@code BootFailureWindowTest} 按两格构造。
+         *
+         * <p>留着它而不是去改那两条用例：那两条钉的是「证据写没写成、路径对不对」，
+         * 与玩家页无关；改测试来适配新签名属于「为了通过而改断言」。
+         * 这一格的说明写明「调用方没提供」，屏幕上不会把它当成一个写失败。
+         */
+        public Evidence(Written crash, Written report) {
+            this(crash, report, new Written(Optional.empty(), "调用方没有提供玩家页"));
+        }
+    }
 
     /** 失败页上的全部内容。{@code code} 单独一格：码是结论里最该先被看到的部分，不许只藏在长文里。 */
     public record Page(String code, String conclusion, String firstFrame, Evidence evidence) {
@@ -207,6 +219,16 @@ public final class BootFailure {
                 writeCrash(gameDirectory, code, detail, original),
                 writeReport(gameDirectory, code, detail),
                 writePage(gameDirectory, kind, code, detail, original));
+    }
+
+    /**
+     * 旧签名（不带 {@code kind}）：既有的 {@code BootFailureTest} 按四参调用。
+     *
+     * <p>语义取 {@link Kind#CRASHED}——它只被「原始异常在手」的那类调用用；产品路径一律走带
+     * {@code kind} 的那一个，拒绝与崩溃在玩家页上的标题不同，不能靠默认值蒙。
+     */
+    static Evidence write(Path gameDirectory, String code, String detail, Throwable original) {
+        return write(gameDirectory, Kind.CRASHED, code, detail, original);
     }
 
     /**

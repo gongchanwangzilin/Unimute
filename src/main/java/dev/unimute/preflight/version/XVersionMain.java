@@ -54,6 +54,9 @@ public final class XVersionMain {
         if (options.containsKey("detect")) {
             return printDetection(options);
         }
+        if (options.containsKey("conflict")) {
+            return printConflict(options);
+        }
         Path artifact;
         String target;
         String namespace;
@@ -148,9 +151,12 @@ public final class XVersionMain {
             }
             options.put(name, args[++index]);
         }
-        boolean listing = options.containsKey("help") || options.containsKey("renames") || options.containsKey("detect");
+        boolean listing = options.containsKey("help") || options.containsKey("renames") || options.containsKey("detect")
+                || options.containsKey("conflict");
         String[] requiredNames;
         if (options.containsKey("detect")) {
+            requiredNames = new String[] {"tables"};
+        } else if (options.containsKey("conflict")) {
             requiredNames = new String[] {"tables"};
         } else if (options.containsKey("renames")) {
             requiredNames = new String[] {"namespace", "tables"};
@@ -183,7 +189,9 @@ public final class XVersionMain {
                 "  --out      台账 JSON 的落点（可选）",
                 "  --renames  <fromVersion>=<toVersion>：只列两张表之间的类名候选关系（改名 / 挪包 / 不判）",
                 "             这一档不判制品，--artifact 与 --target 可以不填",
-                "  --detect   <jar>：从制品自己的声明判断该打哪几张表，附证据行（--tables 必需）");
+                "  --detect   <jar>：从制品自己的声明判断该打哪几张表，附证据行（--tables 必需）",
+                "  --conflict <jar>：这件制品的类级引用有没有任何一个候选版本能同时满足；",
+                "              判不出就答 UNPROVEN，并把见证（类 × 版本）逐条列出");
     }
 
     /**
@@ -212,6 +220,45 @@ public final class XVersionMain {
             System.out.println("detect-evidence " + line);
         }
         System.out.println("detect-summary " + VersionDetect.summary(detection));
+        return EXIT_JUDGED;
+    }
+
+    /**
+     * 冲突扫描：{@code --conflict <jar> --namespace <ns> --tables <dir>}。
+     *
+     * <p>它回答的不是「这件制品能不能加载」，而是「它的引用要的是不是一个不存在的版本」：
+     * 若每个候选版本都装不下它的全部类级引用，而缺席的类**按版本分裂**，那就是冲突，
+     * 见证是「类 A 只在 V1、类 B 只在 V2」这种可重算的最小对。
+     *
+     * <p>声明候选来自 {@link VersionDetect}：声明说能用、符号说只能用别的版本时，两个证据互相矛盾，
+     * 这一档也记成冲突（{@link ConflictScan#KIND_DECLARED_MISMATCH}）——它比「判不了」有用得多。
+     */
+    private static int printConflict(Map<String, String> options) {
+        Path artifact;
+        Path tables;
+        String namespace;
+        try {
+            artifact = Path.of(required(options, "conflict"));
+            tables = Path.of(required(options, "tables"));
+            namespace = required(options, "namespace");
+        } catch (IllegalArgumentException error) {
+            return failWith(error.getMessage());
+        }
+        VersionTables tableSet;
+        VersionDetect.Detection detection;
+        ConflictScan.Result result;
+        try {
+            tableSet = VersionTables.load(tables);
+            detection = VersionDetect.detect(artifact, tableSet);
+            result = ConflictScan.scan(artifact, tableSet, detection.candidates(), namespace);
+        } catch (TableRejected rejected) {
+            return failWith(rejected.code(), rejected.detail());
+        } catch (IOException error) {
+            return failWith(XVersionCodes.ARTIFACT_UNREADABLE, artifact + " 读不动（" + error + "）");
+        }
+        System.out.println("conflict-summary " + ConflictScan.summary(result));
+        System.out.println("conflict-reason " + ConflictScan.reason(result));
+        ConflictScan.witnessLines(result).forEach(System.out::println);
         return EXIT_JUDGED;
     }
 

@@ -448,6 +448,44 @@ jobs:
             fi
           done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
           echo "detect-cross-check-total agree=$agree disagree=$disagree"
+
+      # 冲突：一件制品的类级引用，有没有**任何一个**候选版本能同时满足。
+      # 与上面逐件判定不同——它不看单一 target，而是把三张表放在一起问「这件制品要的是不是一个不存在的版本」。
+      # 三档结局：NONE / SYMBOL_SPAN（跨版本分裂）/ DECLARED_MISMATCH（声明与符号互相矛盾）；判不了答 UNPROVEN。
+      - name: Conflict: does any single version satisfy this artifact
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          none=0
+          span=0
+          mismatch=0
+          unproven=0
+          while IFS=$'\t' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            # 命名空间由检测档驱动；它答 unknown（没证据）时才退回语料表那一列，并且要说出来。
+            detected=$(grep -m1 '^detect-summary' "build/detect-$label.txt" | sed -E 's/.* namespace=([a-zA-Z]+) candidates=.*/\1/' || true)
+            case "${detected:-}" in
+              intermediary|mojmap|srg) ns="$detected" ;;
+              *) ns="$namespace"; echo "conflict-namespace-source label=$label source=tsv fallback=detect-unknown" ;;
+            esac
+            out="build/conflict-$label.txt"
+            if java -cp "$CP" dev.unimute.preflight.version.XVersionMain \
+                --conflict "build/xver-corpus/$label.jar" --namespace "$ns" \
+                --tables build/xver-tables-all > "$out"; then
+              echo "conflict-exit=0 label=$label"
+            else
+              echo "conflict-exit=$? label=$label"
+            fi
+            grep -E "^conflict-summary|^conflict-reason|^conflict-witness" "$out" | sed "s/^/[$label] /"
+            kind=$(grep -m1 '^conflict-summary' "$out" | sed -E 's/.* kind=([A-Z_]+) .*/\1/' || true)
+            case "${kind:-}" in
+              NONE) none=$((none + 1)) ;;
+              SYMBOL_SPAN) span=$((span + 1)) ;;
+              DECLARED_MISMATCH) mismatch=$((mismatch + 1)) ;;
+              *) unproven=$((unproven + 1)) ;;
+            esac
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+          echo "conflict-total none=$none symbol_span=$span declared_mismatch=$mismatch unproven=$unproven"
       - name: Group the answers
         run: |
           set -euo pipefail

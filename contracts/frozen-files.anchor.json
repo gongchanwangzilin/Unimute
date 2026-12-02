@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "80a4b849735b112e66bce2b27b43170fa7bd3aab382aef10b8cb583114c1400c",
+  "sha256" : "a99e7ee575f505001413dd76088fe2add2f64c9d93d8763af0a48b3bfed00e04",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "merge main e5481751 之后的第二次重算（批次 1 收口）。数字取自重算器自己上一发的回执（run 46927931209 报「理由写新增 4、实测 2」）：新增 2 项、变更 1 项、移除 0 项。新增 2 项是 main 在 9b79a205 之后带进来、此前未登记的 src/test/java/dev/unimute/inject/SliceDispositionSplitTest.java 与 src/test/java/dev/unimute/inject/arg/ModifyArgAppliedShapeTest.java；变更 1 项是 src/test/java/dev/unimute/host/HostNamespaceOwnershipTest.java。受影响条款 CLS-016（契约冻结门禁）。",
-  "chainVersion" : "1.2.225"
+  "lastChangeReason" : "批次 3 五条同时落地后的一次重算。新增 5 个、变更 0 个、移除 0 个。五个新增都是这五条带进来的 src/test 文件：src/test/java/dev/unimute/host/LoadReportSessionTest.java（#56 会话边界）、src/test/java/dev/unimute/host/HostClassAliasTest.java（#57 别名接线）、src/test/java/dev/unimute/host/IndexHitReportTest.java（#58 多匹配命中行）、src/test/java/dev/unimute/host/IndexCoverageTruthTest.java（#54 coverage 由清单声明数/解析数算出）、src/test/java/dev/unimute/inject/BrokenInputAttributionTest.java（L4 输入坏 vs 输出坏）。受影响条款 CLS-016（契约冻结门禁）。",
+  "chainVersion" : "1.2.226"
 }

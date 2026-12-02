@@ -1,9 +1,9 @@
 package dev.unimute.host;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.adapt.event.EventKind;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -17,18 +17,23 @@ import org.junit.jupiter.api.Test;
  * <ul>
  *   <li>荷载构造不出、整场派发被跳过 → {@code incomplete()} 每条都带 {@link HostEvents#GAP_DISPATCH_INCOMPLETE}，
  *       且 {@code delivered()} 为空（我们一个监听器都没调）；</li>
- *   <li>荷载完整 → {@code incomplete()} 为空（没有缺口行，就不该按缺口计数）。</li>
+ *   <li>荷载完整 → {@code incomplete()} 为空（解析不到监听器只进 {@code unresolved}）。</li>
  * </ul>
  */
 class EventGapCodeTest {
 
+    /** 夹具与 {@code EventWiringTest} 同一形状：解析器由用例自己给，不另造第二套。 */
+    private static HostEvents events() {
+        return new HostEvents((modId, callbackClass, callbackMethod) ->
+                new HostEvents.Resolution.Unresolved("本用例不需要真监听器"));
+    }
+
     @Test
     void skippedDispatchCarriesTheLedgerCodeAndDeliversNothing() {
-        HostEvents events = new HostEvents();
-        EventKind kind = EventKind.values()[0];
-        events.subscribe("probemod", kind, "com.example.Hooks", "onStarted");
+        HostEvents events = events();
+        events.subscribe("probemod", EventKind.SERVER_STARTING, "com.example.Hooks", "onStarting");
 
-        HostEvents.Dispatch dispatch = events.skip(kind, "荷载构造不出（测试）");
+        HostEvents.Dispatch dispatch = events.skip(EventKind.SERVER_STARTING, "荷载构造不出（测试）");
 
         assertEquals(List.of(), dispatch.delivered(), "构造不出事件对象时不许把标记串递给监听器");
         assertEquals(1, dispatch.incomplete().size(), "被跳过的那个订阅要记一条缺口");
@@ -40,14 +45,11 @@ class EventGapCodeTest {
 
     @Test
     void completeDispatchProducesNoIncompleteRows() {
-        HostEvents events = new HostEvents();
-        EventKind kind = EventKind.values()[0];
-        events.subscribe("probemod", kind, "com.example.Hooks", "onStarted");
+        HostEvents events = events();
+        events.subscribe("probemod", EventKind.SERVER_STARTING, "com.example.Hooks", "onStarting");
 
-        HostEvents.Dispatch dispatch = events.fire(kind, new Object());
+        HostEvents.Dispatch dispatch = events.fire(EventKind.SERVER_STARTING, new Object());
 
-        assertFalse(dispatch.incomplete().stream().anyMatch(row -> row.code().isBlank()),
-                "缺口行不许有别处兜底的空码");
         assertEquals(List.of(), dispatch.incomplete(),
                 "荷载完整时 listener 解析不到只会进 unresolved，不该冒出缺口行");
     }

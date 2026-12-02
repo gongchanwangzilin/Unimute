@@ -393,6 +393,25 @@ jobs:
           grep -E "^renames-group|^renames-total" build/renames.txt
           head -20 build/renames.txt
 
+      # 语料里原来手填了 target 与 namespace 两列。这一档让制品**自己**说该打哪张表：
+      # 声明经区间求值定候选版本，字节码的名字形态定命名空间。它不改上面逐件的判定结论
+      # （那三条目标照旧全跑，好与历史对比），只把「该打哪张」这件事从人填变成算出来。
+      - name: What each artifact says about itself
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          while IFS=$'\t' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            if java -cp "$CP" dev.unimute.preflight.version.XVersionMain \
+                --detect "build/xver-corpus/$label.jar" --tables build/xver-tables-all \
+                > "build/detect-$label.txt"; then
+              echo "detect-exit=0 label=$label"
+            else
+              echo "detect-exit=$? label=$label"
+            fi
+            grep -E "^detect-summary" "build/detect-$label.txt" | sed "s/^/[$label] /"
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+
       - name: Group the answers
         run: |
           set -euo pipefail

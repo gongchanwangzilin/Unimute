@@ -90,7 +90,9 @@ public final class VersionDetect {
      */
     public static Detection detect(Path artifact, VersionTables tables) throws IOException {
         List<String> evidence = new ArrayList<>();
-        Map<String, String> declared = declaredRanges(artifact, evidence);
+        Map<String, String> texts = descriptorTexts(artifact);
+        Map<String, String> declared = declaredRanges(texts, evidence);
+        loaderConstraints(texts, evidence);
 
         String declaredRange = null;
         for (String range : declared.values()) {
@@ -110,7 +112,8 @@ public final class VersionDetect {
         }
 
         String namespace = inferNamespace(ArtifactScan.scan(artifact), evidence);
-        return new Detection(new ArrayList<>(declared.keySet()), declaredRange, fits, candidates, namespace, evidence);
+        return new Detection(new ArrayList<>(new TreeSet<>(texts.keySet())), declaredRange, fits, candidates,
+                namespace, evidence);
     }
 
     private static Fit fit(String version, Iterable<String> ranges, List<String> evidence) {
@@ -136,9 +139,8 @@ public final class VersionDetect {
         return uncertain ? Fit.UNCERTAIN : Fit.OUT_OF_RANGE;
     }
 
-    /** 描述符条目 → 声明里的 MC 区间原文。多份都读，不做「挑一份」的裁决。 */
-    private static Map<String, String> declaredRanges(Path artifact, List<String> evidence) throws IOException {
-        Map<String, String> texts = descriptorTexts(artifact);
+    private static Map<String, String> declaredRanges(Map<String, String> texts, List<String> evidence)
+            throws IOException {
         Map<String, String> ranges = new LinkedHashMap<>();
         for (String name : DESCRIPTORS) {
             if (texts.containsKey(name)) {
@@ -200,24 +202,34 @@ public final class VersionDetect {
     }
 
     /**
-     * 命名空间推断：按**字节码里出现的名字形态**计数，取最有力的那一档。
+     * 命名空间推断：按**字节码里出现的名字形态**计数，取占多数的那一档，并且只数**制品之外的类**。
      *
-     * <p>三档互斥且都写进证据行：intermediary 类名 {@code class_N}、SRG 成员 {@code m_N_}、
-     * 其余按官方名。计数不到任何一格时记「没有可判证据」，不默认成官方名——
-     * 默认成官方名会让所有 intermediary 制品被判成「每一条引用都不存在」。
+     * <p>两处口径都是被真语料逼出来的：
+     *
+     * <ol>
+     *   <li><b>占多数，而不是「有一条就赢」</b>：NeoForge 1.21 的制品里常夹着几条 intermediary 名字，
+     *       按「命中即赢」会把一件 mojmap 制品判成 intermediary，后果是每一条引用都报「不存在」；</li>
+     *   <li><b>只数外部类</b>：制品自己的类是人写的名字，把它们算进「官方名」会在 intermediary 制品里
+     *       堆出一大批官方名计数，把结论顶翻。</li>
+     * </ol>
+     *
+     * <p>四格计数全部写进证据行；打平或全零时答 {@code unknown}，不默认成官方名——默认成官方名会让
+     * 所有 intermediary 制品被判成「每一条引用都不存在」。
      */
     private static String inferNamespace(ArtifactScan.Result scan, List<String> evidence) {
         int intermediaryClasses = 0;
+        int officialClasses = 0;
         int intermediaryMembers = 0;
         int srgMembers = 0;
-        int officialClasses = 0;
         for (ArtifactScan.Ref ref : scan.refs()) {
             String owner = ref.owner();
-            if (owner != null && INTERMEDIARY_CLASS.matcher(owner.substring(owner.lastIndexOf('/') + 1)).matches()) {
-                intermediaryClasses++;
-            } else if (owner != null && owner.indexOf('/') > 0 && Character.isUpperCase(
-                    owner.charAt(owner.lastIndexOf('/') + 1))) {
-                officialClasses++;
+            if (owner != null && !scan.ownClasses().contains(owner)) {
+                String simple = owner.substring(owner.lastIndexOf('/') + 1);
+                if (INTERMEDIARY_CLASS.matcher(simple).matches()) {
+                    intermediaryClasses++;
+                } else if (!simple.isEmpty() && Character.isUpperCase(simple.charAt(0))) {
+                    officialClasses++;
+                }
             }
             String member = ref.member();
             if (member != null && INTERMEDIARY_MEMBER.matcher(member).matches()) {
@@ -228,19 +240,41 @@ public final class VersionDetect {
             }
         }
         evidence.add("namespace-signals intermediary.class=" + intermediaryClasses
+                + " official.class=" + officialClasses
                 + " intermediary.member=" + intermediaryMembers
                 + " srg.member=" + srgMembers
-                + " official.class=" + officialClasses);
-        if (intermediaryClasses > 0 || intermediaryMembers > 0) {
-            return "intermediary";
-        }
-        if (srgMembers > 0) {
+                + " own.classes=" + scan.ownClasses().size());
+        if (srgMembers > intermediaryMembers && srgMembers > 0) {
             return "srg";
         }
-        if (officialClasses > 0) {
+        if (intermediaryClasses > officialClasses) {
+            return "intermediary";
+        }
+        if (officialClasses > intermediaryClasses) {
             return "mojmap";
         }
         return "unknown";
+    }
+
+    /**
+     * 加载器约束：{@code [[dependencies.<modid>]]} 里指向 {@code neoforge} / {@code forge} 的版本要求。
+     *
+     * <p>它<b>不</b>回答「该打哪张表」：这条约束写的是加载器版本号，换算成 MC 版本要一张
+     * 「加载器号 → MC 版本」的映射表，而那张表还没进 {@link VersionTables}。所以只把原文记成证据行，
+     * 让「没有 MC 约束」与「约束写在加载器那一侧」在报表里分得开——不换算出候选版本，也不因为换算不了
+     * 就说不兼容。
+     */
+    private static void loaderConstraints(Map<String, String> texts, List<String> evidence) {
+        for (String name : DESCRIPTORS) {
+            if (texts.containsKey(name) && name.endsWith(".toml")) {
+                for (String loader : List.of("neoforge", "forge")) {
+                    DescriptorVersion.loaderDependency(texts.get(name), loader)
+                            .ifPresent(dependency -> evidence.add("loader-constraint descriptor=" + name
+                                    + " modId=" + dependency.modId() + " versionRange="
+                                    + dependency.versionRange() + "（加载器版本，不是 MC 版本；未换算候选版本）"));
+                }
+            }
+        }
     }
 
     /** 报表用的一行汇总：结论 + 最有力的那几条证据。 */
@@ -249,10 +283,17 @@ public final class VersionDetect {
         for (Fit fit : detection.fits().values()) {
             counts.add(fit.name());
         }
+        List<String> signals = new ArrayList<>();
+        for (String line : detection.evidence()) {
+            if (line.startsWith("namespace-signals") || line.startsWith("loader-constraint")) {
+                signals.add(line);
+            }
+        }
         return "detect descriptors=" + detection.descriptors()
                 + " range=" + (detection.declaredRange() == null ? "(未声明)" : detection.declaredRange())
                 + " namespace=" + detection.namespace()
                 + " candidates=" + detection.candidates()
-                + " fits=" + counts;
+                + " fits=" + counts
+                + " signals=" + signals;
     }
 }

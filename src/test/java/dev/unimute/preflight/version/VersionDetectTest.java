@@ -90,4 +90,51 @@ class VersionDetectTest {
         assertTrue(detection.candidates().isEmpty(), "读不懂的区间不许被当成满足");
         assertEquals(VersionDetect.Fit.UNCERTAIN, detection.fits().get("1.20.1"));
     }
+
+    /**
+     * 现代 NeoForge 常把约束只写在加载器那一侧：{@code [[dependencies.X]] modId="neoforge"}，没有
+     * {@code minecraftVersion}。这条用例钉两件事：描述符**要出现在 {@code descriptors()} 里**（它是「找到了
+     * 但没这个键」，不是「制品没有描述符」），以及加载器约束要留成证据行——换算不了 MC 版本是我们的边界，
+     * 不是模组没写。
+     */
+    @Test
+    void aDescriptorThatOnlyConstrainsTheLoaderIsStillListedAndStaysUnconstrained() throws IOException {
+        Path artifact = FixtureJars.jar(temp.resolve("jars"), "loader-only.jar", Map.of("com/example/Calls",
+                FixtureJars.spec("com/example/Calls")
+                        .call("run", new FixtureJars.Call(HOST, "method_1550", "()V")).bytes()),
+                Map.of("META-INF/neoforge.mods.toml", "modLoader=\"javafml\"\n[[mods]]\nmodId=\"example\"\n"
+                        + "[[dependencies.example]]\nmodId=\"neoforge\"\ntype=\"required\"\n"
+                        + "versionRange=\"[21.0.110-beta,)\"\n"));
+
+        VersionDetect.Detection detection = VersionDetect.detect(artifact, tables());
+
+        assertEquals(List.of("META-INF/neoforge.mods.toml"), detection.descriptors());
+        assertNull(detection.declaredRange(), "加载器约束不是 MC 约束，不许当成区间");
+        assertEquals(List.of("1.20.1", "1.21.1"), detection.candidates());
+        assertTrue(detection.evidence().stream().anyMatch(line -> line.startsWith("loader-constraint")
+                        && line.contains("modId=neoforge") && line.contains("[21.0.110-beta,)")),
+                "加载器约束要留成证据行");
+    }
+
+    /**
+     * 命名空间按**占多数**判，不按「命中即赢」判：真语料里 1.21 的 NeoForge 制品夹着几条 intermediary
+     * 名字，命中即赢会把整件判成 intermediary，于是它每一条引用都报「不存在」。
+     */
+    @Test
+    void aFewIntermediaryLeftoversDoNotFlipAMojmapArtifact() throws IOException {
+        Path artifact = FixtureJars.jar(temp.resolve("jars"), "mixed.jar", Map.of("com/example/Uses",
+                FixtureJars.spec("com/example/Uses")
+                        .call("one", new FixtureJars.Call("net/minecraft/client/MinecraftClient", "tick", "()V"))
+                        .call("two", new FixtureJars.Call("net/minecraft/world/level/Level", "getTime", "()J"))
+                        .call("three", new FixtureJars.Call("net/minecraft/server/MinecraftServer", "run", "()V"))
+                        .call("leftover", new FixtureJars.Call("net/minecraft/class_310", "method_1550", "()V"))
+                        .bytes()), Map.of());
+
+        VersionDetect.Detection detection = VersionDetect.detect(artifact, tables());
+
+        assertEquals("mojmap", detection.namespace());
+        assertTrue(detection.evidence().stream().anyMatch(line -> line.startsWith("namespace-signals")
+                        && line.contains("intermediary.class=1") && line.contains("official.class=3")),
+                "四格计数要原样写进证据行");
+    }
 }

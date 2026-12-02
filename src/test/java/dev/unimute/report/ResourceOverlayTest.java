@@ -57,8 +57,25 @@ class ResourceOverlayTest {
         assertEquals(1, report.playerChoices().size(), "只有玩家包参与的那一处才需要玩家决定");
         assertEquals("assets/minecraft/lang/en_us.json", report.playerChoices().get(0).path());
         String text = ResourceOverlay.text(report);
-        assertTrue(text.contains("想用模组那一份，就把你资源包里的这条删掉"), "给选择，不替他改文件: " + text);
+        assertTrue(text.contains("你的资源包 my-texture-pack.zip 盖住了 minecraft 的同名文件"),
+                "「需要你决定」那一行必须点名是哪个包盖住了谁: " + text);
         assertTrue(text.contains("同名文件 2 处"), "处数写出来: " + text);
+    }
+
+    @Test
+    void aLowerPriorityPlayerPackIsNamedAsTheCoveredSide() {
+        List<ResourceOverlay.Source> reversed = List.of(
+                new ResourceOverlay.Source(
+                        "my-texture-pack.zip", ResourceOverlay.Layer.PLAYER_PACK, 15,
+                        List.of("assets/minecraft/lang/en_us.json")),
+                new ResourceOverlay.Source(
+                        "sodium", ResourceOverlay.Layer.MOD, -1,
+                        List.of("assets/minecraft/lang/en_us.json")));
+        ResourceOverlay.Report report = ResourceOverlay.report(reversed, 15);
+        assertEquals(1, report.playerChoices().size(), "玩家包在下面也是「涉及你」");
+        assertTrue(report.playerChoices().get(0).choiceLine().contains("模组的 sodium 提供的这一份被你的资源包"),
+                "两种方向的句子不同：谁盖住谁必须说对，否则玩家会去删错那一份: "
+                        + report.playerChoices().get(0).choiceLine());
     }
 
     @Test

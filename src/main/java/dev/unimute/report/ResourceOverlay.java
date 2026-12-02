@@ -108,16 +108,27 @@ public final class ResourceOverlay {
      * @param overridden  被盖住的来源名（按叠放顺序，低优先级在前）
      * @param resolution  合并还是替换
      * @param playerPack  涉及玩家资源包（赢家或输家），需要玩家自己决定
+     * @param playerSource 参与这处同名的玩家资源包名；没参与时是空串。**「你的资源包」这句话必须点名是哪个**，
+     *                     否则报告会写成「你的资源包与它自己撞名了」
      */
     public record Collision(
-            String path, String winner, List<String> overridden, Resolution resolution, boolean playerPack) {
+            String path,
+            String winner,
+            List<String> overridden,
+            Resolution resolution,
+            boolean playerPack,
+            String playerSource) {
         public Collision {
             requireText(path, "collision.path");
             requireText(winner, "collision.winner");
             overridden = List.copyOf(overridden);
             Objects.requireNonNull(resolution, "collision.resolution");
+            Objects.requireNonNull(playerSource, "collision.playerSource（不参与就传空串）");
             if (overridden.isEmpty()) {
                 throw new IllegalArgumentException("同名冲突至少要有一个被覆盖者: " + path);
+            }
+            if (playerPack && playerSource.isBlank()) {
+                throw new IllegalArgumentException("说了涉及玩家资源包，就必须点出是哪一个: " + path);
             }
         }
 
@@ -125,6 +136,21 @@ public final class ResourceOverlay {
         public String line() {
             return path + " ← 胜出 " + winner + "，被覆盖 " + String.join(",", overridden)
                     + "（" + resolution.label() + "）";
+        }
+
+        /**
+         * 「需要你决定」那一行：说清是谁盖住了谁。
+         *
+         * <p>两种形态的句子不同——玩家包赢与被玩家包盖住，动作正好相反（删自己那份 / 把自己那份往前挪）。
+         */
+        public String choiceLine() {
+            String covered = String.join(",", overridden);
+            if (playerSource.equals(winner)) {
+                return path + "：你的资源包 " + playerSource + " 盖住了 " + covered + " 的同名文件。"
+                        + "想用模组那一份，就把它从你的资源包里删掉，或在资源包列表里把它调到模组前面。";
+            }
+            return path + "：模组的 " + winner + " 提供的这一份被你的资源包 " + playerSource + " 盖住了（"
+                    + covered + " 那一侧）。想用模组那一份，同上的做法。";
         }
     }
 
@@ -196,17 +222,22 @@ public final class ResourceOverlay {
             ordered.sort(Comparator.naturalOrder());
             int winnerIndex = ordered.get(ordered.size() - 1);
             List<String> overridden = new ArrayList<>();
-            boolean playerPack = sources.get(winnerIndex).layer() == Layer.PLAYER_PACK;
+            String playerSource = sources.get(winnerIndex).layer() == Layer.PLAYER_PACK
+                    ? sources.get(winnerIndex).name()
+                    : "";
             for (int index : ordered.subList(0, ordered.size() - 1)) {
                 overridden.add(sources.get(index).name());
-                playerPack = playerPack || sources.get(index).layer() == Layer.PLAYER_PACK;
+                if (playerSource.isEmpty() && sources.get(index).layer() == Layer.PLAYER_PACK) {
+                    playerSource = sources.get(index).name();
+                }
             }
             collisions.add(new Collision(
                     entry.getKey(),
                     sources.get(winnerIndex).name(),
                     overridden,
                     resolutionOf(entry.getKey()),
-                    playerPack));
+                    !playerSource.isEmpty(),
+                    playerSource));
         }
         collisions.sort(Comparator.comparing(Collision::path));
         return new Report(contributions, collisions, warnings);
@@ -258,8 +289,7 @@ public final class ResourceOverlay {
             lines.add("  没有：这次的同名文件都发生在模组与模组、模组与原版之间，我们按叠放顺序处理并逐条列出。");
         }
         for (Collision collision : report.playerChoices()) {
-            lines.add("  " + collision.path() + "：你的资源包与 " + collision.winner() + " 撞名了。"
-                    + "想用模组那一份，就把你资源包里的这条删掉或把它调到模组前面。");
+            lines.add("  " + collision.choiceLine());
         }
         lines.add("-".repeat(96));
         lines.add("四、提醒");

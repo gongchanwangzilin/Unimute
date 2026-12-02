@@ -100,6 +100,22 @@ class RenamesTest {
     }
 
     @Test
+    void libraryClassesOutsideMemberCoverageAreNotCandidates() throws IOException {
+        List<TestTables.Row> before = List.of(
+                TestTables.Row.namesOnly("com/google/common/collect/ImmutableEntry"),
+                TestTables.Row.type("net/minecraft/class_OLD"),
+                TestTables.Row.method("net/minecraft/class_OLD", "method_1", "()V", 9));
+        SymbolTable from = table(temp.resolve("a"), "1.20.1", before);
+        SymbolTable to = table(temp.resolve("b"), "1.21.1", List.of(
+                TestTables.Row.namesOnly("com/ibm/icu/impl/ImmutableEntry"),
+                TestTables.Row.type("net/minecraft/class_OLD"),
+                TestTables.Row.method("net/minecraft/class_OLD", "method_1", "()V", 9)));
+
+        assertTrue(Renames.between(from, to).isEmpty(),
+                "库类只收了名字，两家不同的库撞上同一个简单名不是改名");
+    }
+
+    @Test
     void theRelationHasADirection() throws IOException {
         SymbolTable before = table(temp.resolve("a"), "1.20.1", base());
         SymbolTable after = table(temp.resolve("b"), "1.21.1", List.of(

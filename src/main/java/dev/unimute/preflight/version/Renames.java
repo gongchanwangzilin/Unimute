@@ -71,7 +71,7 @@ public final class Renames {
         Map<String, List<String>> addedBySimpleName = new HashMap<>();
         Map<String, List<String>> addedBySurface = new HashMap<>();
         for (String internalName : toNames) {
-            if (fromNames.contains(internalName)) {
+            if (fromNames.contains(internalName) || !memberCovered(to, internalName)) {
                 continue;
             }
             addedBySimpleName.computeIfAbsent(simpleName(internalName), key -> new ArrayList<>()).add(internalName);
@@ -81,7 +81,7 @@ public final class Renames {
 
         List<Candidate> candidates = new ArrayList<>();
         for (String gone : new TreeSet<>(fromNames)) {
-            if (toNames.contains(gone)) {
+            if (toNames.contains(gone) || !memberCovered(from, gone)) {
                 continue;
             }
             List<String> sameSimple = new ArrayList<>(addedBySimpleName.getOrDefault(simpleName(gone), List.of()));
@@ -103,6 +103,14 @@ public final class Renames {
                             + sameSurface.size() + " 处"));
         }
         return List.copyOf(candidates);
+    }
+
+    /**
+     * 只比较**成员表完整**的类：库类在这几张表里只收了名字，拿它们的简单名去配，
+     * 会把 guava 的 {@code ImmutableEntry} 配到 icu 的同名类上——那不是改名，是两家不同的库。
+     */
+    private static boolean memberCovered(SymbolTable table, String internalName) {
+        return table.coverageOf(internalName).map(SymbolTable.Prefix::members).orElse(false);
     }
 
     private static Candidate candidate(String gone, List<String> targets, Evidence evidence, String detail) {

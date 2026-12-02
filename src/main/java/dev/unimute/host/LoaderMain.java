@@ -324,6 +324,9 @@ public final class LoaderMain {
         // 「我们凭什么说某个名字不存在」。没装时打 none 而不是 0：0 是「表在但空」。
         out.println("host-index alias " + index.aliasAudit().orElse("none"));
         LoaderPipeline pipeline = new LoaderPipeline();
+        // 格式判不出时真去问玩家一次（此前 ModLoaderPrompt.none() 永远答空，格式歧义的制品直接被拒，
+        // 玩家从没被问过）。装配只此一行；询问的行文与写盘都在 FormatPrompt 自己那一侧。
+        dev.unimute.host.arbitration.FormatPrompt.installOn(pipeline, modsRoot(modJars), out);
         // 转换器的目标类名归位表来自同一次宿主投影：Jade 这类制品的 refmap 只有成员键、没有类级映射，
         // renameClass 无从下手，只能由装配层把这张表递进去（{@code TargetProjection.shared()} 在没有属性时恒空）。
         if (hostProjection != null) {
@@ -504,6 +507,16 @@ public final class LoaderMain {
      * @return 写出成功返回 {@value #EXIT_PLANNED}；写不出来返回 {@value #EXIT_ERROR}（IO 故障不是判决）
      */
     /**
+     * mods 根：格式询问与冲突仲裁共用这一处推导（两处各算一遍，迟早一处带 {@code ..} 没归一面另一处归一了，
+     * 于是同一个玩家在两处被指向两个选择文件）。
+     */
+    static Path modsRoot(List<Path> modJars) {
+        return modJars.isEmpty()
+                ? Path.of("mods").toAbsolutePath()
+                : modJars.get(0).toAbsolutePath().getParent();
+    }
+
+    /**
      * 启动前冲突仲裁。
      *
      * <p>数据位置：规则在仓库根的 {@code rules/}（{@code compat-families.json}、{@code overlap-scope.json}），
@@ -516,14 +529,11 @@ public final class LoaderMain {
      * @return 需要中止时的退出码；放行时为空
      */
     private static Integer arbitrate(LoaderPipeline.Verdict.Planned planned, List<Path> modJars, PrintStream out)
-            throws IOException {
-        Map<String, Path> byFileName = new TreeMap<>();
+            throws IOException {        Map<String, Path> byFileName = new TreeMap<>();
         for (Path jar : modJars) {
             byFileName.put(jar.getFileName().toString(), jar);
         }
-        Path modsRoot = modJars.isEmpty()
-                ? Path.of("mods").toAbsolutePath()
-                : modJars.get(0).toAbsolutePath().getParent();
+        Path modsRoot = modsRoot(modJars);
         dev.unimute.host.arbitration.LaunchArbitration.Inputs inputs =
                 new dev.unimute.host.arbitration.LaunchArbitration.Inputs(
                         modsRoot,

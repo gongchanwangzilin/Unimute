@@ -224,6 +224,16 @@ public final class SymbolTable {
         return internalName;
     }
 
+    /** 表里出现过的全部类名（只读快照：候选关系要确定性）。 */
+    public Set<String> classNames() {
+        return Set.copyOf(classes.keySet());
+    }
+
+    /** 某个类**自己声明的**成员；没有就返回空表。供改名候选比对「成员形状」用。 */
+    public List<MemberFacts> memberFactsOf(String internalName) {
+        return List.copyOf(members.getOrDefault(internalName, List.of()));
+    }
+
     /**
      * 表里有没有「简单名一样、包不一样」的类。
      *

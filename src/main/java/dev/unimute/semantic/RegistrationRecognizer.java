@@ -298,25 +298,36 @@ public final class RegistrationRecognizer {
                                 RegistrationIntent.Provenance.CONSTANT_FIELD, site));
             }
             if (value instanceof Value.Constructed constructed) {
-                List<String> parts = new ArrayList<>();
-                for (Value argument : constructed.constructorArgs()) {
-                    Optional<String> constant = Optional.ofNullable(constantOf(argument));
-                    if (constant.isEmpty()) {
-                        return Optional.empty();
-                    }
-                    parts.add(constant.get());
-                }
-                if (parts.size() == 1) {
-                    return Optional.of(new RegistrationIntent.Binding(
-                            RegistrationIntent.Slot.ID, parts.get(0), RegistrationIntent.Provenance.LITERAL, site));
-                }
-                if (parts.size() == 2) {
-                    return Optional.of(new RegistrationIntent.Binding(
-                            RegistrationIntent.Slot.ID, parts.get(0) + ":" + parts.get(1),
-                            RegistrationIntent.Provenance.SYNTHESIZED, site));
-                }
+                return identifierOfConstants(constructed.constructorArgs(), site);
             }
             return Optional.empty();
+        }
+
+        /**
+         * 构造实参全是常量时，id 的合成规则：一个常量是现成 id，两个常量是 {@code namespace:path}。
+         *
+         * <p>写成「先求全部常量、有一个不是常量就整条放弃」，**不用守卫分支**：
+         * 这里既不存在"部分成功"，也不需要一条独立出口——{@code allMatch} 就是这条判据本身。
+         */
+        private Optional<RegistrationIntent.Binding> identifierOfConstants(List<Value> arguments, String site) {
+            List<Optional<String>> constants = arguments.stream()
+                    .map(argument -> Optional.ofNullable(constantOf(argument)))
+                    .toList();
+            return constants.stream().allMatch(Optional::isPresent)
+                    ? idBinding(constants.stream().map(Optional::get).toList(), site)
+                    : Optional.empty();
+        }
+
+        /** 现成 id 与 {@code namespace:path} 合成两档；其余常量组合不成 id，返回空由调用方记缺口。 */
+        private static Optional<RegistrationIntent.Binding> idBinding(List<String> parts, String site) {
+            return switch (parts.size()) {
+                case 1 -> Optional.of(new RegistrationIntent.Binding(
+                        RegistrationIntent.Slot.ID, parts.get(0), RegistrationIntent.Provenance.LITERAL, site));
+                case 2 -> Optional.of(new RegistrationIntent.Binding(
+                        RegistrationIntent.Slot.ID, parts.get(0) + ":" + parts.get(1),
+                        RegistrationIntent.Provenance.SYNTHESIZED, site));
+                default -> Optional.empty();
+            };
         }
 
         private Optional<RegistrationIntent.Binding> textValue(

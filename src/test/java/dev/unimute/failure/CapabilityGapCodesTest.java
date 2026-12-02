@@ -118,7 +118,11 @@ class CapabilityGapCodesTest {
             "MIXIN_CONFIG_PARENT_UNSUPPORTED",
             // refmap 缺表与类级 @Unique：写法合法、我们不承载，归我方债。
             "REFMAP_DECLARED_BUT_ABSENT",
-            "UNIQUE_CLASS_LEVEL_UNSUPPORTED");
+            "UNIQUE_CLASS_LEVEL_UNSUPPORTED",
+            // 本次没有映射表可读：制品里的官方名我们换不过去，是我们少一份输入，不是模组写错。
+            // 它一直登记在枚举与 REGISTERED 里、却从没出现在任何家族清单上——家族判据因此红，
+            // 而红的话是「缺一个已声明的家族」，与它真正的问题（这条债归哪一栏修）不是一回事。
+            "MOD_MAPPINGS_ABSENT");
 
     /** 宿主侧缺口码族：适配层认不出订阅点/注册形态时用，与插槽解析缺口分开登记。 */
     private static final Set<String> HOST_SIDE_GAPS = Set.of(

@@ -562,13 +562,9 @@ public final class InjectionEngine {
 
         Map<String, OutputBytecodeVerifier.Failure> brokenInput = new TreeMap<>();
         OutputBytecodeVerifier verifier = OutputBytecodeVerifier.of(hosts);
-        for (Map.Entry<String, byte[]> entry : transformed.entrySet()) {
-            byte[] original = hosts.get(entry.getKey());
-            if (original == null) {
-                continue;
-            }
-            verifier.verify(original)
-                    .ifPresent(failure -> recordBrokenInput(brokenInput, entry.getKey(), failure));
+        for (String classInternal : transformed.keySet()) {
+            verifier.verify(originalBytes(hosts, classInternal))
+                    .ifPresent(failure -> recordBrokenInput(brokenInput, classInternal, failure));
         }
         brokenInput.keySet().forEach(transformed::remove);
 
@@ -600,6 +596,20 @@ public final class InjectionEngine {
                 .thenComparing(LedgerEntry::annotation)
                 .thenComparing(LedgerEntry::code));
         return new Outcome(verified, sorted);
+    }
+
+    /**
+     * 取出被改写的那个类的原始字节。
+     *
+     * <p>改写过的类一定来自宿主表，这条不是靠守卫维持的，是靠键的来源：`transformed` 的键只来自
+     * `argPlansByClass` 与 `injectPlansByClass`，而这两份计划都是对着同一张 `hosts` 解出来的；
+     * 写字节那一步（`applyArgPlan`、`transformClass`）拿的也是 `hosts` 里的同一份。所以这里查到的必然是
+     * 那一份，取不到只可能是计划与字节脱了钩——那是我们自己的账错了，必须当场炸，不许当一个「没有」
+     * 跳过：跳过的后果是这一类静默少了输入校验，而台账上什么都不会写。
+     */
+    private static byte[] originalBytes(Map<String, byte[]> hosts, String classInternal) {
+        return Objects.requireNonNull(hosts.get(classInternal),
+                "改写过的类不在宿主表里，说明注入计划与字节脱钩了: " + classInternal);
     }
 
     /**

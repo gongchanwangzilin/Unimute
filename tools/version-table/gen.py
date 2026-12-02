@@ -59,6 +59,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -527,9 +528,12 @@ def main(argv=None):
     full_prefixes = sorted({p for p in full})
     os.makedirs(args.out_dir, exist_ok=True)
     stem = "%s-%s-%s" % (args.version, args.namespace, digest[:8])
-    tsv_path = os.path.join(args.out_dir, stem + ".tsv")
-    with open(tsv_path, "wb") as fh:
-        fh.write(data)
+    # 存成 .tsv.gz：一张表十几到二十几兆，压过之后小一个数量级；文件名与自述里的 sha256 始终是
+    # **未压缩内容的**指纹（内容寻址讲的是内容，不是压缩产物）。mtime=0 让同一份内容产生同一份字节。
+    tsv_path = os.path.join(args.out_dir, stem + ".tsv.gz")
+    with open(tsv_path, "wb") as raw:
+        with gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=6, mtime=0) as fh:
+            fh.write(data)
 
     coverage_prefixes = args.coverage if args.coverage else ["net/minecraft/"]
     manifest_path = os.path.join(args.out_dir, "manifest.json")
@@ -570,7 +574,7 @@ def main(argv=None):
     entry = {
         "version": args.version,
         "namespace": args.namespace,
-        "path": stem + ".tsv",
+        "path": stem + ".tsv.gz",
         "sha256": digest,
         "rows": len(rows),
         "classes": len(class_set),
@@ -584,7 +588,7 @@ def main(argv=None):
         "generator.version": generator_sha[:12],
     }
     properties = {
-        "table": stem + ".tsv",
+        "table": stem + ".tsv.gz",
         "table.sha256": digest,
         "format": "version-table v1",
         "version": args.version,

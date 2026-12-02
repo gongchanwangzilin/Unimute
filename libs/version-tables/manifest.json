@@ -58,7 +58,7 @@
     {
       "version": "1.13",
       "namespace": "obf",
-      "path": "1.13-obf-128ab3bd.tsv",
+      "path": "1.13-obf-128ab3bd.tsv.gz",
       "sha256": "128ab3bd403ebe116d31400370d4f0b5cd01d7be21d90428c8d8673166425976",
       "rows": 24957,
       "classes": 24957,
@@ -91,16 +91,16 @@
         "libraries.absent": "0",
         "names.authority": "obfuscated",
         "member.judgeable": "false",
-        "generated.at": "2026-12-02T14:54:49Z",
-        "generator.sha256": "3da44d227e04c87bcb77fe5ac6693fef16a94a64e89791eb2eb651d9dd5cd88e"
+        "generated.at": "2026-12-02T15:17:48Z",
+        "generator.sha256": "c660b0a648719e39f609f9c3d84b31c80919d1c79daa6ebe5537fc7505d30825"
       },
       "generator": "tools/version-table/gen.py",
-      "generator.version": "3da44d227e04"
+      "generator.version": "c660b0a64871"
     },
     {
       "version": "1.13.1",
       "namespace": "obf",
-      "path": "1.13.1-obf-e11c658e.tsv",
+      "path": "1.13.1-obf-e11c658e.tsv.gz",
       "sha256": "e11c658eb9bb7b6799feedc3b9d310bccad13c4c6145141a836bc46a54840b8d",
       "rows": 24983,
       "classes": 24983,
@@ -133,16 +133,16 @@
         "libraries.absent": "0",
         "names.authority": "obfuscated",
         "member.judgeable": "false",
-        "generated.at": "2026-12-02T14:54:52Z",
-        "generator.sha256": "3da44d227e04c87bcb77fe5ac6693fef16a94a64e89791eb2eb651d9dd5cd88e"
+        "generated.at": "2026-12-02T15:17:52Z",
+        "generator.sha256": "c660b0a648719e39f609f9c3d84b31c80919d1c79daa6ebe5537fc7505d30825"
       },
       "generator": "tools/version-table/gen.py",
-      "generator.version": "3da44d227e04"
+      "generator.version": "c660b0a64871"
     },
     {
       "version": "1.13.2",
       "namespace": "obf",
-      "path": "1.13.2-obf-80eff153.tsv",
+      "path": "1.13.2-obf-80eff153.tsv.gz",
       "sha256": "80eff15317a3ef545df58fe28e1ee37a7c4297a67a4c4484233dee8fa2a8cc74",
       "rows": 24985,
       "classes": 24985,
@@ -175,16 +175,16 @@
         "libraries.absent": "0",
         "names.authority": "obfuscated",
         "member.judgeable": "false",
-        "generated.at": "2026-12-02T14:54:55Z",
-        "generator.sha256": "3da44d227e04c87bcb77fe5ac6693fef16a94a64e89791eb2eb651d9dd5cd88e"
+        "generated.at": "2026-12-02T15:17:57Z",
+        "generator.sha256": "c660b0a648719e39f609f9c3d84b31c80919d1c79daa6ebe5537fc7505d30825"
       },
       "generator": "tools/version-table/gen.py",
-      "generator.version": "3da44d227e04"
+      "generator.version": "c660b0a64871"
     },
     {
       "version": "1.14",
       "namespace": "obf",
-      "path": "1.14-obf-ae5084d2.tsv",
+      "path": "1.14-obf-ae5084d2.tsv.gz",
       "sha256": "ae5084d21a136250aed94ab5dfeaea99d0299c40dc2e0187011de4a7328a36cf",
       "rows": 25649,
       "classes": 25649,
@@ -226,7 +226,7 @@
     {
       "version": "1.14.1",
       "namespace": "obf",
-      "path": "1.14.1-obf-9a4aeff1.tsv",
+      "path": "1.14.1-obf-9a4aeff1.tsv.gz",
       "sha256": "9a4aeff1562084d7fa1182e2c3960055dc42d2c3eb945464cd215cd431bf93fe",
       "rows": 25656,
       "classes": 25656,
@@ -268,7 +268,7 @@
     {
       "version": "1.14.2",
       "namespace": "obf",
-      "path": "1.14.2-obf-be0dc428.tsv",
+      "path": "1.14.2-obf-be0dc428.tsv.gz",
       "sha256": "be0dc428305307162a8187ccb13c137a3ac885d2b9453412e0e6de800d2498a2",
       "rows": 25657,
       "classes": 25657,
@@ -310,7 +310,7 @@
     {
       "version": "1.14.3",
       "namespace": "obf",
-      "path": "1.14.3-obf-b33b9654.tsv",
+      "path": "1.14.3-obf-b33b9654.tsv.gz",
       "sha256": "b33b96542282cca185b3a70729a7c78df559b26c1a666a622a3f560bcb697be0",
       "rows": 25628,
       "classes": 25628,
@@ -352,7 +352,7 @@
     {
       "version": "1.14.4",
       "namespace": "mojmap",
-      "path": "1.14.4-mojmap-09699e04.tsv",
+      "path": "1.14.4-mojmap-09699e04.tsv.gz",
       "sha256": "09699e04fd90e0453f50290a2871259056160a36c308ec6c4d90e9ad90346621",
       "rows": 83018,
       "classes": 25660,
@@ -394,7 +394,7 @@
     {
       "version": "1.15",
       "namespace": "mojmap",
-      "path": "1.15-mojmap-8b514e0d.tsv",
+      "path": "1.15-mojmap-8b514e0d.tsv.gz",
       "sha256": "8b514e0d1e8843334339f124d2ef380ece25b37699c414cb2c83ddc10a1886aa",
       "rows": 85442,
       "classes": 25816,
@@ -436,7 +436,7 @@
     {
       "version": "1.15.1",
       "namespace": "mojmap",
-      "path": "1.15.1-mojmap-fecdbb90.tsv",
+      "path": "1.15.1-mojmap-fecdbb90.tsv.gz",
       "sha256": "fecdbb90ef92cadc460239363bd233c2773ce8e5f5f63dcaa7e913c2e773afa3",
       "rows": 85441,
       "classes": 25816,
@@ -478,7 +478,7 @@
     {
       "version": "1.15.2",
       "namespace": "mojmap",
-      "path": "1.15.2-mojmap-348686cb.tsv",
+      "path": "1.15.2-mojmap-348686cb.tsv.gz",
       "sha256": "348686cbc9aa78fae7891ebd76a229f467fc60603c3b0b7aab229c72da7d65e6",
       "rows": 85552,
       "classes": 25822,
@@ -520,7 +520,7 @@
     {
       "version": "1.16",
       "namespace": "mojmap",
-      "path": "1.16-mojmap-ebbadd53.tsv",
+      "path": "1.16-mojmap-ebbadd53.tsv.gz",
       "sha256": "ebbadd53171dab03c90ec65c02408da97e520c89b5d0af2e649b733496da31f4",
       "rows": 92736,
       "classes": 26920,
@@ -562,7 +562,7 @@
     {
       "version": "1.16.1",
       "namespace": "mojmap",
-      "path": "1.16.1-mojmap-ebbadd53.tsv",
+      "path": "1.16-mojmap-ebbadd53.tsv.gz",
       "sha256": "ebbadd53171dab03c90ec65c02408da97e520c89b5d0af2e649b733496da31f4",
       "rows": 92736,
       "classes": 26920,
@@ -604,7 +604,7 @@
     {
       "version": "1.16.2",
       "namespace": "mojmap",
-      "path": "1.16.2-mojmap-3a3d6b68.tsv",
+      "path": "1.16.2-mojmap-3a3d6b68.tsv.gz",
       "sha256": "3a3d6b681b448d5cc555300dfa56787f673bef9a9c2d3dcc032a09ec65c81c23",
       "rows": 93710,
       "classes": 26884,
@@ -646,7 +646,7 @@
     {
       "version": "1.16.3",
       "namespace": "mojmap",
-      "path": "1.16.3-mojmap-91e7875c.tsv",
+      "path": "1.16.3-mojmap-91e7875c.tsv.gz",
       "sha256": "91e7875c48f286227d9219458bb375654a07b08079f7b0fedd5542ab108fede8",
       "rows": 93713,
       "classes": 26884,
@@ -688,7 +688,7 @@
     {
       "version": "1.16.4",
       "namespace": "mojmap",
-      "path": "1.16.4-mojmap-79d9a3b6.tsv",
+      "path": "1.16.4-mojmap-79d9a3b6.tsv.gz",
       "sha256": "79d9a3b622baf9ccbbb2a7049cb0972ea59acfaf3635f38147383bb9aadd82e0",
       "rows": 94020,
       "classes": 26910,
@@ -730,7 +730,7 @@
     {
       "version": "1.16.5",
       "namespace": "mojmap",
-      "path": "1.16.5-mojmap-1f4ba9f7.tsv",
+      "path": "1.16.5-mojmap-1f4ba9f7.tsv.gz",
       "sha256": "1f4ba9f7b5d66354f05ac9e44b95f6968283b5d9c586d24847f4f3461207a24c",
       "rows": 94021,
       "classes": 26910,
@@ -772,7 +772,7 @@
     {
       "version": "1.17",
       "namespace": "mojmap",
-      "path": "1.17-mojmap-8877395d.tsv",
+      "path": "1.17-mojmap-8877395d.tsv.gz",
       "sha256": "8877395d6c0a2f38a645096e01f899960f62f2dd750d71a8669ccba665d6ee83",
       "rows": 107664,
       "classes": 29153,
@@ -814,7 +814,7 @@
     {
       "version": "1.17.1",
       "namespace": "mojmap",
-      "path": "1.17.1-mojmap-f9e9cea9.tsv",
+      "path": "1.17.1-mojmap-f9e9cea9.tsv.gz",
       "sha256": "f9e9cea985ee7faff0d09cb0cd5819496624fc55b48ee2afdaeff31a7ed96cfd",
       "rows": 107741,
       "classes": 29153,
@@ -856,7 +856,7 @@
     {
       "version": "1.18",
       "namespace": "mojmap",
-      "path": "1.18-mojmap-14f714f3.tsv",
+      "path": "1.18-mojmap-14f714f3.tsv.gz",
       "sha256": "14f714f3fa03fa84d2c241d3034c3bfabcc1f982c04634b5fafda7d1ffcf0051",
       "rows": 113566,
       "classes": 32454,
@@ -898,7 +898,7 @@
     {
       "version": "1.18.1",
       "namespace": "mojmap",
-      "path": "1.18.1-mojmap-2ed3d667.tsv",
+      "path": "1.18.1-mojmap-2ed3d667.tsv.gz",
       "sha256": "2ed3d66756b427a8010b87e7346e476f33b90e33ad7f75534d32284f3f4779d1",
       "rows": 113574,
       "classes": 32454,
@@ -940,7 +940,7 @@
     {
       "version": "1.18.2",
       "namespace": "mojmap",
-      "path": "1.18.2-mojmap-16bbbb4e.tsv",
+      "path": "1.18.2-mojmap-16bbbb4e.tsv.gz",
       "sha256": "16bbbb4e6f8297c2bebfa97e03ffc5b36b687247ee72bfa7463919c32917774b",
       "rows": 115343,
       "classes": 32635,
@@ -982,7 +982,7 @@
     {
       "version": "1.19",
       "namespace": "mojmap",
-      "path": "1.19-mojmap-c965c706.tsv",
+      "path": "1.19-mojmap-c965c706.tsv.gz",
       "sha256": "c965c7062e5790762db15fb1b7e77405a2d6540a083dfedda8a750b880f7a812",
       "rows": 119077,
       "classes": 31937,
@@ -1024,7 +1024,7 @@
     {
       "version": "1.19.1",
       "namespace": "mojmap",
-      "path": "1.19.1-mojmap-54b466af.tsv",
+      "path": "1.19.1-mojmap-54b466af.tsv.gz",
       "sha256": "54b466af42bea76fda48becb677bedb4781372322cbb638e86aa9c95a12084da",
       "rows": 120670,
       "classes": 32079,
@@ -1066,7 +1066,7 @@
     {
       "version": "1.19.2",
       "namespace": "mojmap",
-      "path": "1.19.2-mojmap-35a2c13d.tsv",
+      "path": "1.19.2-mojmap-35a2c13d.tsv.gz",
       "sha256": "35a2c13d3dc4a37eb7de28ee55c13ef86a274389fb5e606cb180156de9a8fffe",
       "rows": 120684,
       "classes": 32080,
@@ -1108,7 +1108,7 @@
     {
       "version": "1.19.3",
       "namespace": "mojmap",
-      "path": "1.19.3-mojmap-1a5af5de.tsv",
+      "path": "1.19.3-mojmap-1a5af5de.tsv.gz",
       "sha256": "1a5af5de97b569073a6c7ce3c50c373495d3abcb0326db57863f62b689c759f9",
       "rows": 124252,
       "classes": 32688,
@@ -1150,7 +1150,7 @@
     {
       "version": "1.19.4",
       "namespace": "mojmap",
-      "path": "1.19.4-mojmap-02753b7c.tsv",
+      "path": "1.19.4-mojmap-02753b7c.tsv.gz",
       "sha256": "02753b7cb256f30cc11b62c5f838dfe3006147fdefd2f68a4ed8ca8579719f7e",
       "rows": 127673,
       "classes": 32874,
@@ -1192,7 +1192,7 @@
     {
       "version": "1.20",
       "namespace": "mojmap",
-      "path": "1.20-mojmap-906b307a.tsv",
+      "path": "1.20-mojmap-906b307a.tsv.gz",
       "sha256": "906b307a8df26a97c864e5877be54b2777b01c6eab97eef4c3f7fad69891dc8b",
       "rows": 129586,
       "classes": 32979,
@@ -1234,7 +1234,7 @@
     {
       "version": "1.20.1",
       "namespace": "mojmap",
-      "path": "1.20.1-mojmap-fbf042a3.tsv",
+      "path": "1.20.1-mojmap-fbf042a3.tsv.gz",
       "sha256": "fbf042a347208fdd3963cd6f40742d2d37e0d1aee5acca088fd1c90a553a6ecd",
       "rows": 129591,
       "classes": 32979,
@@ -1276,7 +1276,7 @@
     {
       "version": "1.20.1",
       "namespace": "srg",
-      "path": "1.20.1-srg-c9dfed11.tsv",
+      "path": "1.20.1-srg-c9dfed11.tsv.gz",
       "sha256": "c9dfed1135ff642366374d0af1efe8de8f91d98811022eeb9397e9164a86b808",
       "rows": 134872,
       "classes": 38260,
@@ -1308,7 +1308,7 @@
     {
       "version": "1.20.2",
       "namespace": "mojmap",
-      "path": "1.20.2-mojmap-72c0409a.tsv",
+      "path": "1.20.2-mojmap-72c0409a.tsv.gz",
       "sha256": "72c0409a8154c91d7423c40384c377e80bc6652c5512031146eec1b25a640d76",
       "rows": 132661,
       "classes": 33410,
@@ -1350,7 +1350,7 @@
     {
       "version": "1.20.3",
       "namespace": "mojmap",
-      "path": "1.20.3-mojmap-3fa298bd.tsv",
+      "path": "1.20.3-mojmap-3fa298bd.tsv.gz",
       "sha256": "3fa298bd33ea75aeb3aa981c1aca8cfdb7d33131af7e3e5555466dc6c9459505",
       "rows": 136940,
       "classes": 33667,
@@ -1392,7 +1392,7 @@
     {
       "version": "1.20.4",
       "namespace": "mojmap",
-      "path": "1.20.4-mojmap-3fa298bd.tsv",
+      "path": "1.20.3-mojmap-3fa298bd.tsv.gz",
       "sha256": "3fa298bd33ea75aeb3aa981c1aca8cfdb7d33131af7e3e5555466dc6c9459505",
       "rows": 136940,
       "classes": 33667,
@@ -1434,7 +1434,7 @@
     {
       "version": "1.20.5",
       "namespace": "mojmap",
-      "path": "1.20.5-mojmap-a67e655b.tsv",
+      "path": "1.20.5-mojmap-a67e655b.tsv.gz",
       "sha256": "a67e655b7fd51743d83e7aca6e87c024b8efc4a68702d3f5e181bb212908743c",
       "rows": 144031,
       "classes": 34568,
@@ -1476,7 +1476,7 @@
     {
       "version": "1.20.6",
       "namespace": "mojmap",
-      "path": "1.20.6-mojmap-61378831.tsv",
+      "path": "1.20.6-mojmap-61378831.tsv.gz",
       "sha256": "61378831193984e6a4903c9f900ddc8c16e593db435c9909fc89c896dcf1949b",
       "rows": 144037,
       "classes": 34569,
@@ -1518,7 +1518,7 @@
     {
       "version": "1.21",
       "namespace": "mojmap",
-      "path": "1.21-mojmap-223c5968.tsv",
+      "path": "1.21-mojmap-223c5968.tsv.gz",
       "sha256": "223c5968d77b2b9945fb610ec5e57c1ef7d78908277c0b7e70599ba28cec6d13",
       "rows": 145958,
       "classes": 34633,
@@ -1560,7 +1560,7 @@
     {
       "version": "1.21.1",
       "namespace": "mojmap",
-      "path": "1.21.1-mojmap-058c9c6a.tsv",
+      "path": "1.21.1-mojmap-058c9c6a.tsv.gz",
       "sha256": "058c9c6a67968b08cecc12936c1b132211f10bcd99778af8893998f6fb75cf6f",
       "rows": 145971,
       "classes": 34633,
@@ -1602,7 +1602,7 @@
     {
       "version": "1.21.10",
       "namespace": "mojmap",
-      "path": "1.21.10-mojmap-775d2947.tsv",
+      "path": "1.21.10-mojmap-775d2947.tsv.gz",
       "sha256": "775d2947b1036b626c69fde16648da5f6f1d0e88b9d8cd5fbf6b51e96fbcf9d8",
       "rows": 171426,
       "classes": 39424,
@@ -1644,7 +1644,7 @@
     {
       "version": "1.21.11",
       "namespace": "mojmap",
-      "path": "1.21.11-mojmap-7df6eb75.tsv",
+      "path": "1.21.11-mojmap-7df6eb75.tsv.gz",
       "sha256": "7df6eb75f152d6b251e881301b22690b0f31b55f5ff7b0bd68c087fe7a2742b6",
       "rows": 172485,
       "classes": 37249,
@@ -1686,7 +1686,7 @@
     {
       "version": "1.21.2",
       "namespace": "mojmap",
-      "path": "1.21.2-mojmap-6e6e4f79.tsv",
+      "path": "1.21.2-mojmap-6e6e4f79.tsv.gz",
       "sha256": "6e6e4f79ecf13bf66b46156acd82fc8245eef7816fae1c14d48f1b328f665cd8",
       "rows": 154649,
       "classes": 37461,
@@ -1728,7 +1728,7 @@
     {
       "version": "1.21.3",
       "namespace": "mojmap",
-      "path": "1.21.3-mojmap-418d7691.tsv",
+      "path": "1.21.3-mojmap-418d7691.tsv.gz",
       "sha256": "418d7691941f09989e582791ffdfd61e8f5f95dd4f3f887dc9ff6cd0223f2edb",
       "rows": 154653,
       "classes": 37462,
@@ -1770,7 +1770,7 @@
     {
       "version": "1.21.4",
       "namespace": "mojmap",
-      "path": "1.21.4-mojmap-c622a0ba.tsv",
+      "path": "1.21.4-mojmap-c622a0ba.tsv.gz",
       "sha256": "c622a0ba9786cd1efb58cfda32d3380d1ad5f65d20e283bc15aabce3a1648064",
       "rows": 156709,
       "classes": 37909,
@@ -1812,7 +1812,7 @@
     {
       "version": "1.21.5",
       "namespace": "mojmap",
-      "path": "1.21.5-mojmap-e9c4598c.tsv",
+      "path": "1.21.5-mojmap-e9c4598c.tsv.gz",
       "sha256": "e9c4598c359a8f817159f06f62039c613d44bf5f4c80c7e8efac8eff47f915da",
       "rows": 160940,
       "classes": 38205,
@@ -1854,7 +1854,7 @@
     {
       "version": "1.21.6",
       "namespace": "mojmap",
-      "path": "1.21.6-mojmap-c90c7445.tsv",
+      "path": "1.21.6-mojmap-c90c7445.tsv.gz",
       "sha256": "c90c744535b855159c8bddb4d1ffdcbae2d2e07ca8486309f34b619430383ef8",
       "rows": 165155,
       "classes": 38540,
@@ -1896,7 +1896,7 @@
     {
       "version": "1.21.7",
       "namespace": "mojmap",
-      "path": "1.21.7-mojmap-8e68d4f3.tsv",
+      "path": "1.21.7-mojmap-8e68d4f3.tsv.gz",
       "sha256": "8e68d4f33362ed93d8a2b57b11056ac14bbc96d01c6171d738c9d46cb7fc9240",
       "rows": 165173,
       "classes": 38541,
@@ -1938,7 +1938,7 @@
     {
       "version": "1.21.8",
       "namespace": "mojmap",
-      "path": "1.21.8-mojmap-d3ee9bef.tsv",
+      "path": "1.21.8-mojmap-d3ee9bef.tsv.gz",
       "sha256": "d3ee9befe7ff1adf201c72c9b3c9eb96c46cc2f4dc11df08025b69fec75263f8",
       "rows": 165186,
       "classes": 38542,
@@ -1980,7 +1980,7 @@
     {
       "version": "1.21.9",
       "namespace": "mojmap",
-      "path": "1.21.9-mojmap-c8551cbc.tsv",
+      "path": "1.21.9-mojmap-c8551cbc.tsv.gz",
       "sha256": "c8551cbc58c3aa4edfbfe2cb9d835316bd23682e4253fc87cc5e68432bbb0974",
       "rows": 171423,
       "classes": 39424,
@@ -2022,7 +2022,7 @@
     {
       "version": "26.1",
       "namespace": "mojmap",
-      "path": "26.1-mojmap-0efbf29e.tsv",
+      "path": "26.1-mojmap-0efbf29e.tsv.gz",
       "sha256": "0efbf29e4979fa0ba2496bb0f5484ace62787dc1e8bf4535ca6c8c265b3e6308",
       "rows": 177659,
       "classes": 37714,
@@ -2064,7 +2064,7 @@
     {
       "version": "26.1.1",
       "namespace": "mojmap",
-      "path": "26.1.1-mojmap-0efbf29e.tsv",
+      "path": "26.1-mojmap-0efbf29e.tsv.gz",
       "sha256": "0efbf29e4979fa0ba2496bb0f5484ace62787dc1e8bf4535ca6c8c265b3e6308",
       "rows": 177659,
       "classes": 37714,
@@ -2106,7 +2106,7 @@
     {
       "version": "26.1.2",
       "namespace": "mojmap",
-      "path": "26.1.2-mojmap-d6dd03b2.tsv",
+      "path": "26.1.2-mojmap-d6dd03b2.tsv.gz",
       "sha256": "d6dd03b24420397e1429849612ca6699c1a3f8235ae13775f18c57d8a49da44d",
       "rows": 177661,
       "classes": 37714,
@@ -2148,7 +2148,7 @@
     {
       "version": "26.2",
       "namespace": "mojmap",
-      "path": "26.2-mojmap-29072678.tsv",
+      "path": "26.2-mojmap-29072678.tsv.gz",
       "sha256": "29072678991f3de82f95e27c21cc31b852f64475113475363d0d04d644d87bac",
       "rows": 186433,
       "classes": 41975,
@@ -2190,7 +2190,7 @@
     {
       "version": "26.3",
       "namespace": "mojmap",
-      "path": "26.3-mojmap-e102f17a.tsv",
+      "path": "26.3-mojmap-e102f17a.tsv.gz",
       "sha256": "e102f17a77914c4a74dfefce64c859b53058c1a3fbc883ad1ffc10485528f5cd",
       "rows": 193485,
       "classes": 43100,
@@ -2232,7 +2232,7 @@
     {
       "version": "26.3-snapshot-2",
       "namespace": "mojmap",
-      "path": "26.3-snapshot-2-mojmap-43673019.tsv",
+      "path": "26.3-snapshot-2-mojmap-43673019.tsv.gz",
       "sha256": "43673019dd18506aa27312da8046853df3b667c9497925d7e0cb3249c36bca54",
       "rows": 187696,
       "classes": 41999,

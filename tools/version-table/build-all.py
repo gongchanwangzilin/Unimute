@@ -78,6 +78,51 @@ def plan(version: str, source: dict) -> dict:
         "这一档的判据本身不成立，先查清再说，不许猜" % (version, named, other, share * 100))
 
 
+def _rewrite(values: dict, table: str) -> str:
+    out = []
+    for key, value in values.items():
+        out.append("%s=%s" % (key, table if key == "table" else value))
+    return chr(10).join(out) + chr(10)
+
+
+def dedupe(out_dir: Path, version: str, namespace: str) -> None:
+    """内容相同的两张表只存一份：manifest 里两条自述指向同一个文件，各自的 provenance 仍是自己的。
+
+    版本不同但字节相同是常事（1.16 与 1.16.1、1.20.3 与 1.20.4、26.1 与 26.1.1 都是这样）。
+    这不是「合并版本」——它们的客户端 jar sha1 不同，自述不同，只是符号面恰好一字不差。
+    """
+    props = sorted(out_dir.glob("%s-%s-*.properties" % (version, namespace)),
+                   key=lambda path: path.stat().st_mtime)
+    if not props:
+        raise SystemExit("%s/%s 生成之后找不到自述文件" % (version, namespace))
+    own = props[-1]
+    values = {}
+    for line in own.read_text(encoding="utf-8").splitlines():
+        key, _, value = line.partition("=")
+        values[key] = value
+    table, digest = values.get("table"), values.get("table.sha256")
+    if not table or not digest:
+        raise SystemExit("%s 的自述缺 table=/table.sha256=" % own.name)
+    for other in out_dir.glob("*.properties"):
+        if other == own:
+            continue
+        other_values = {}
+        for line in other.read_text(encoding="utf-8").splitlines():
+            key, _, value = line.partition("=")
+            other_values[key] = value
+        if other_values.get("namespace") != namespace or other_values.get("table.sha256") != digest:
+            continue
+        if other_values.get("table") == table:
+            continue
+        own.write_text(_rewrite(values, other_values["table"]), encoding="utf-8")
+        own_file = out_dir / table
+        if own_file.is_file():
+            own_file.unlink()
+        print("[%s] 内容与 %s 相同，共用一份表文件（sha %s）"
+              % (version, other_values.get("version"), digest[:8]), flush=True)
+        return
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sources", type=Path, default=HERE / "sources.json")
@@ -159,12 +204,13 @@ def main(argv=None) -> int:
             # 留着会让 manifest 组装报「同键两份」。
             pattern = "%s-%s-*" % (version, decision["namespace"])
             stale = {path.name: path.stat().st_mtime for path in args.out_dir.glob(pattern)
-                     if path.suffix in (".tsv", ".properties")}
+                     if path.suffix in (".tsv", ".gz", ".properties")}
             gen.main(table_argv)
             for name, written_at in stale.items():
                 path = args.out_dir / name
                 if path.is_file() and path.stat().st_mtime == written_at:
                     path.unlink()
+            dedupe(args.out_dir, version, decision["namespace"])
             summary.append({"version": version, "namespace": decision["namespace"],
                             "authority": decision["authority"], "members": decision["members"],
                             "jar.named_classes": named, "jar.obfuscated_classes": other})

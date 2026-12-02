@@ -15,10 +15,16 @@ manifest.json。所以这里只做**拼装**，不翻译数据：
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import sys
 from pathlib import Path
+
+
+def decompress(raw: bytes) -> bytes:
+    """指纹一律取**未压缩内容**：`.tsv.gz` 与 `.tsv` 是同一份表的两种存法，内容相同才是同一张表。"""
+    return gzip.decompress(raw) if raw[:2] == bytes((0x1F, 0x8B)) else raw
 
 
 def fail(message: str) -> "NoReturn":
@@ -53,7 +59,7 @@ def read_properties_table(properties_path: Path) -> dict:
     table_path = properties_path.parent / table_name
     if not table_path.is_file():
         fail(str(table_path) + " 不存在")
-    actual = hashlib.sha256(table_path.read_bytes()).hexdigest()
+    actual = hashlib.sha256(decompress(table_path.read_bytes())).hexdigest()
     declared = properties.get("table.sha256", "")
     if actual != declared:
         fail(table_name + " 的 sha256 = " + actual + "，自述写的是 " + declared)
@@ -152,7 +158,7 @@ def main() -> int:
         target_file = args.out_dir / entry["path"]
         if source_file.resolve() != target_file.resolve():
             target_file.write_bytes(source_file.read_bytes())
-        actual = hashlib.sha256(target_file.read_bytes()).hexdigest()
+        actual = hashlib.sha256(decompress(target_file.read_bytes())).hexdigest()
         if actual != entry["sha256"]:
             fail(str(target_file) + " 落到 out-dir 之后的 sha256 = " + actual + "，manifest 记的是 " + entry["sha256"])
 

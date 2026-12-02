@@ -78,7 +78,7 @@ FIELD    <owner>  <名> <描述符>      -        -               <access>  <cov
 
 ## 内容寻址
 
-文件名带内容指纹（`<version>-<namespace>-<sha8>.tsv`），manifest 里记完整 sha256，消费方读到不符
+文件名带内容指纹（`<version>-<namespace>-<sha8>.tsv.gz`；指纹与 manifest 的 `sha256` 都是**解压后**那份内容的 sha256），manifest 里记完整 sha256，消费方读到不符
 按 `XV_TABLE_FINGERPRINT_MISMATCH` 拒。所以「最新版」这种语义在这里不合法：只有内容。
 
 ## 重新生成（官方来源，任何人可复算）
@@ -128,3 +128,10 @@ python tools/version-table/verify-symbols.py --table libs/version-tables/<表>.t
 生成：`python tools/version-table/loader-versions.py --out libs/version-tables/loader-versions.json`。
 没有 Forge 发布物的版本（例如 1.13、1.17、1.20.5）在表里是 `forge: null` 加一句原因——
 「Forge 没发布过」与「我们没查」是两件事，表里分开写。
+
+## 存储形态
+
+- 表存成 `.tsv.gz`：53 张表从 768MB 降到 **53.9MB**（一张 21.6MB 的表解压 0.075 秒）。文件名与 `sha256` 始终是
+  **未压缩内容**的指纹——内容寻址讲的是内容，不是压缩产物。读的一方按扩展名（或 gzip 头）解压后再算哈希。
+- **内容相同的两张表只存一份**：`1.16`/`1.16.1`、`1.20.3`/`1.20.4`、`26.1`/`26.1.1` 的符号面一字不差，
+  manifest 里两条自述指向同一个文件，但各自保留自己的 provenance（客户端 jar 的 sha1 不同）。这不是合并版本。

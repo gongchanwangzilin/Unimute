@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.228",
+  "frozenVersion" : "1.2.229",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "L1 重算器修浅克隆与历史改写边界后的一次重算：新增 2 项 src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv 与 1.21.1-intermediary-f7207711.tsv（版本表夹具进冻结收件范围）、变更 1 项 src/main/java/dev/unimute/contract/ContractFreezer.java（gitOutput 失败不再折成空、写端补历史改写边界、链条目补 added/removed）、移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006；重算链与冻结清单自证。",
-    "added" : [ "src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv", "src/test/resources/version-tables/stub/1.21.1-intermediary-f7207711.tsv" ],
-    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（cd89c03e65993dd733a3c9b7f0d794777103f8694368dc2f184e105f6f9785f2 → c55da6169245e48e09e56c59e34bf6cc54f9fc5fe828f3218b02dc6f4a65ca1e）" ],
+    "reason" : "L1 跟住 gitOutput 签名变更后的夹具改动重算：新增 0 项、变更 2 项 src/test/java/dev/unimute/contract/GateSelfProofTest.java 与 src/test/java/dev/unimute/contract/RecordImmutabilityTest.java（六处 git 调用改成带上下文的 git(...) 包装，不动断言）、移除 0 项。受影响条款：CLS-001（可执行证据）。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/contract/GateSelfProofTest.java（e18d44ddbdbe2478340f3b9e51d0af1a7197b812e033abdccb2cf4761bb35f2a → 98ac430864bc4ec50ac0456b64d4ae20c8191cb51b444488e80293279844b335）", "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java（0b36dcc18e1647ca47cbe56539d11429b5764512a7a6d0de9edde4d8511b4e67 → d12219be5164a8a4e2bbbd944a7271d1bc356660b7e3ee69689e83eea314e0f4）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1053,6 +1053,11 @@
     "added" : [ "src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv", "src/test/resources/version-tables/stub/1.21.1-intermediary-f7207711.tsv" ],
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（cd89c03e65993dd733a3c9b7f0d794777103f8694368dc2f184e105f6f9785f2 → c55da6169245e48e09e56c59e34bf6cc54f9fc5fe828f3218b02dc6f4a65ca1e）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "L1 跟住 gitOutput 签名变更后的夹具改动重算：新增 0 项、变更 2 项 src/test/java/dev/unimute/contract/GateSelfProofTest.java 与 src/test/java/dev/unimute/contract/RecordImmutabilityTest.java（六处 git 调用改成带上下文的 git(...) 包装，不动断言）、移除 0 项。受影响条款：CLS-001（可执行证据）。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/contract/GateSelfProofTest.java（e18d44ddbdbe2478340f3b9e51d0af1a7197b812e033abdccb2cf4761bb35f2a → 98ac430864bc4ec50ac0456b64d4ae20c8191cb51b444488e80293279844b335）", "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java（0b36dcc18e1647ca47cbe56539d11429b5764512a7a6d0de9edde4d8511b4e67 → d12219be5164a8a4e2bbbd944a7271d1bc356660b7e3ee69689e83eea314e0f4）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1110,9 +1115,9 @@
     "src/test/java/dev/unimute/contract/ContractIntegrityTest.java" : [ "anchorChainReportsABrokenLinkWhenBothFilesAreHandEdited", "anchorProtectsTheRecomputationReason", "chainIsAnchoredToGitHistory", "changedFileReportsOldAndNewHash", "checklistV2ExtendsV1WithoutRewriting", "checklistV3ExtendsV2WithoutRewriting", "checklistV4ExtendsV3WithoutRewriting", "checklistV5ExtendsV4WithTheFrozenFileCheck", "checklistV6ExtendsV5WithTheRecordTamperingCheck", "deletedTestMethodsAreNamedInTheFailure", "deletingATestMethodIsReportedByName", "droppingAManifestEntryIsCaughtByTheAnchor", "existingDecisionRecordsCannotBeRewrittenInPlace", "frozenContractFilesAreUnmodified", "manifestCoversEveryProtectedFile", "manifestIsWellFormedAndCoversBothContractRoots", "manifestItselfIsAnchored", "manifestRecordsWhyItWasRecomputed", "reasonCountsMustMatchTheActualDiff", "reasonValidationRejectsVagueOrUninformativeText", "recordRewritesAreRejectedUnlessAmended", "repositoryRecomputeChainIsLinked", "survivingCase" ],
     "src/test/java/dev/unimute/contract/ContractShippingTest.java" : [ "bothRuntimeContractsAreOnTheClasspath", "clauseRegistryPrefersTheClasspathCopy", "versionIdentityIsReadFromTheClasspathFirst" ],
     "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java" : [ "everyDeliveryDocStatsTableDeclaresItsCorpus", "isStatsTableHeader", "labelledStatsTablePasses", "realCorpusDeclarationPasses", "unlabelledStatsTableIsRejected" ],
-    "src/test/java/dev/unimute/contract/GateSelfProofTest.java" : [ "amendment", "amendmentCannotExemptEvidenceParsing", "chainEntryMayNotSmuggleUndeclaredChanges", "commit", "deletingAProtectedFileNeedsARemovalRecord", "forgedChainEntryIsRejectedBecauseItsCommitIsNotInHistory", "gateImplementationItselfIsFrozen", "hashOfManifestEntry", "reason", "sampleCase", "traceVersionDifferenceIsReportedFirst", "write" ],
+    "src/test/java/dev/unimute/contract/GateSelfProofTest.java" : [ "amendment", "amendmentCannotExemptEvidenceParsing", "chainEntryMayNotSmuggleUndeclaredChanges", "commit", "deletingAProtectedFileNeedsARemovalRecord", "forgedChainEntryIsRejectedBecauseItsCommitIsNotInHistory", "gateImplementationItselfIsFrozen", "git", "hashOfManifestEntry", "reason", "sampleCase", "traceVersionDifferenceIsReportedFirst", "write" ],
     "src/test/java/dev/unimute/contract/MinecraftVersionTableTest.java" : [ "everyRowCarriesAllNineKeysAndSaysWhichVersionItDescribes", "knownVersionsPointAtExactlyTheseRows", "minecraftVersionsOf", "remapAndClientMappingsUseOnlyTheirDeclaredValues", "theBlockSaysItDoesNotTakePartInRangeEvaluation", "theTargetVersionIsMeasuredAndEveryOtherRowSaysUnverified", "theUnobfuscatedVersionDeclaresAbsentMappingsAndIdentityRemap" ],
-    "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java" : [ "appendingANewRecordIsStillAllowed", "assertArrayEqualsBytes", "buildRepository", "reason", "rewritingAHistoryRecordAndAppendingAnAmendmentInstructionIsRejected", "rewritingWithoutAnyInstructionIsRejectedToo", "sampleCase" ],
+    "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java" : [ "appendingANewRecordIsStillAllowed", "assertArrayEqualsBytes", "buildRepository", "git", "reason", "rewritingAHistoryRecordAndAppendingAnAmendmentInstructionIsRejected", "rewritingWithoutAnyInstructionIsRejectedToo", "sampleCase" ],
     "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java" : [ "descriptorIsChosenByFormatNotByPresence", "everyAnswerIsAConcreteComparableVersion", "everyIdentityWeAnswerForIsDeclaredExactlyOnce", "everyInputFormatHasANumberingSignalThatReachesOurMinecraftVersion", "everyNumberCarriesABasisAndBothFailureDirections", "neoforgeAnswersTheForgeLineNotTheTwentyOneLine", "neoforgeModidSignalKeepsItsScopeAndCounterexample", "theObservedRangeFormsCoverAllThreeOutcomes", "unverifiedNumbersAreMarkedAsSuch" ],
     "src/test/java/dev/unimute/convert/ClassificationSourcesTest.java" : [ "instanceIsFoundFromTheIsolatedVersionDirectory", "launcherEvidenceDecidesWhenTheArtifactItselfOffersBothSides", "launcherEvidenceNeverCreatesAClaimTheArtifactDoesNotMake", "pcl2VariableIsNotAPath", "sameEvidenceLevelIsBrokenByFixedOrderAndLeavesTieNote", "threeDescriptorsWithOnlyFabricCodeIsFabric", "uploadExportIsEmptyUntilTheUserSaysYes", "userChoiceWinsAndIsReusedFromTheCache", "versionJsonDecidesByLoaderMarkerAndIgnoresVanillaParents", "writeVersion" ],
     "src/test/java/dev/unimute/convert/ConverterContractTest.java" : [ "artifactsAreReproducibleFixtureBytes", "convertsMinimalFabricModToSchemaCompliantIr", "descriptorlessSelectorIsCarriedVerbatimForPreflightToJudge", "everyDerivedElementCarriesProvenance", "modDefectForMissingRequiredMetadata", "modDefectForMixinClassAbsentFromArtifact", "outputIsByteIdenticalAcrossRuns", "registeredGapYieldsADegradedPassInsteadOfWholeArtifactRefusal", "sha256" ],
@@ -1797,13 +1802,13 @@
     "sha256" : "fff7abdb64dfe5752f98bc4328f8d0ea78fa1cb2bea70fac566467ef9bd18f32"
   }, {
     "path" : "src/test/java/dev/unimute/contract/GateSelfProofTest.java",
-    "sha256" : "e18d44ddbdbe2478340f3b9e51d0af1a7197b812e033abdccb2cf4761bb35f2a"
+    "sha256" : "98ac430864bc4ec50ac0456b64d4ae20c8191cb51b444488e80293279844b335"
   }, {
     "path" : "src/test/java/dev/unimute/contract/MinecraftVersionTableTest.java",
     "sha256" : "39b2f4dce75aaf6493b80cd336db18a7bb4af53060bb3fe0a9c41c6d1583c6ad"
   }, {
     "path" : "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java",
-    "sha256" : "0b36dcc18e1647ca47cbe56539d11429b5764512a7a6d0de9edde4d8511b4e67"
+    "sha256" : "d12219be5164a8a4e2bbbd944a7271d1bc356660b7e3ee69689e83eea314e0f4"
   }, {
     "path" : "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java",
     "sha256" : "b6005ded720d3f5fec89d5bc9dde9052917437f8b4e91a5ee067f4ec56173f98"

@@ -2040,5 +2040,17 @@
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/host/AbsenceDiagnosticProbeTest.java", "src/test/java/dev/unimute/preflight/MixinPreflightMissingTargetAttributionTest.java", "src/test/java/net/minecraft/server/MinecraftServer.java", "src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv", "src/test/resources/version-tables/stub/1.21.1-intermediary-f7207711.tsv" ],
     "removed" : [ ],
     "reason" : "L1 重算器修浅克隆与历史改写边界后的一次重算：新增 2 项 src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv 与 1.21.1-intermediary-f7207711.tsv（版本表夹具进冻结收件范围）、变更 1 项 src/main/java/dev/unimute/contract/ContractFreezer.java（gitOutput 失败不再折成空、写端补历史改写边界、链条目补 added/removed）、移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006；重算链与冻结清单自证。"
+  }, {
+    "seq" : 203,
+    "version" : "1.2.229",
+    "manifestSha256" : "7db10962a30401134fdf694025322bd569b96fcf1c1e769996feee06b1216c76",
+    "anchorSha256" : "5b72bc4f5f37927ca983f2d5564f1fdfd3f3223dcab10147472a3d633bf368af",
+    "previousEntrySha256" : "7f8dfede1dc5720081de277fade84851ea1a22a8abe64833e983a3eca14c7e66",
+    "commit" : "33eee3cd0f18f519241a92de2314b800fb088e29",
+    "parentCommit" : "27a5e67f4d2206c3a80858206b0ff510f674858a",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/contract/GateSelfProofTest.java", "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java" ],
+    "removed" : [ ],
+    "reason" : "L1 跟住 gitOutput 签名变更后的夹具改动重算：新增 0 项、变更 2 项 src/test/java/dev/unimute/contract/GateSelfProofTest.java 与 src/test/java/dev/unimute/contract/RecordImmutabilityTest.java（六处 git 调用改成带上下文的 git(...) 包装，不动断言）、移除 0 项。受影响条款：CLS-001（可执行证据）。"
   } ]
 }

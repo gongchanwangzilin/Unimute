@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.CrashDiagnostic;
 import dev.unimute.failure.HostCodes;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
@@ -95,8 +96,12 @@ public final class HostLauncher {
      *
      * <p>不用 {@link #HOST_LOADER_UNRESOLVED}：那会把「我们的前提被破坏」写进「加载器建不起来」那一栏，
      * 而玩家看到的就此变成一句他去查不了的话。
+     *
+     * <p>值只从 {@link CrashDiagnostic#CODE} 取，本处不再写第二份字面量：
+     * 同一个码在两个文件里各定义一次，改名时会在报表里静默分叉成「未登记码」，
+     * 而 {@code CodeTableUniquenessTest} 专门抓这一形态（本处曾各写一份字面量，被判红后归并到这里）。
      */
-    public static final String INTERNAL_DEFECT = "INTERNAL_DEFECT";
+    public static final String INTERNAL_DEFECT = CrashDiagnostic.CODE;
     /**
      * 本次启动没有提供映射表：无法把 intermediary 名解析成官方名，游戏类改不出来。
      *

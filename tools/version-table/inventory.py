@@ -43,6 +43,13 @@ LINEAGE = [
 # 由 gen.py 早先的参数生成过。这里显式列出来，免得它被当成「官方发布版本」混进 45。
 LOCAL_ONLY = {"26.3-snapshot-2"}
 
+# 别名：同一个版本的第二种写法（规范名 → 旧名）。只换名字、不造第二个版本，所以它不进 LINEAGE，
+# 也不参与任何判定；消费方 `VersionTables` 查询前先折成规范名。
+# 依据：Mojang 2025-12-02 公告，2026 年起改用「年.第几次更新」编号，26.1 就是「本来会叫 1.22」的那一版；
+# 1.21.11 是 1.x 编号的最后一个版本。
+# https://www.minecraft.net/en-us/article/minecraft-new-version-numbering-system
+ALIASES = {"26.1": ["1.22"]}
+
 
 def get(url: str, timeout: int = 60) -> bytes:
     with urllib.request.urlopen(url, timeout=timeout) as response:
@@ -79,7 +86,8 @@ def main(argv=None) -> int:
 
     catalogue = json.loads(get(MANIFEST_URL))["versions"]
     by_id = {entry["id"]: entry for entry in catalogue}
-    sources = {"formatVersion": 1, "catalogue": MANIFEST_URL, "lineage": LINEAGE, "versions": {}}
+    sources = {"formatVersion": 1, "catalogue": MANIFEST_URL, "lineage": LINEAGE, "aliases": ALIASES,
+               "versions": {}}
     for version in LINEAGE:
         if version in LOCAL_ONLY:
             continue

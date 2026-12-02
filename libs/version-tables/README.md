@@ -48,8 +48,9 @@
 
 `26.1` 就是「本来会叫 1.22」的那个版本（Mojang 2025-12-02 公告改用日历年编号；
 <https://www.minecraft.net/en-us/article/minecraft-new-version-numbering-system>）。
-以 `26.x` 为准，别名记在同目录 `aliases.json`，**不进 manifest**：消费方 `VersionTables` 对根键
-与表条目键都是严格白名单，多一个键直接 `XV_TABLE_REJECTED`。
+以 `26.x` 为准，别名记在 manifest 的 `aliases` 键里（规范名 → 旧名数组），消费方 `VersionTables`
+查询前先折成规范名；`lineage` 与 `versions()` 只报规范名——别名是同一个版本的第二种写法，不是第二个版本。
+别名不许指向 `lineage` 之外的版本、不许与任何真实版本同名、同一个旧名不许挂在两个规范名下，三条都带码拒。
 
 ## 格式
 

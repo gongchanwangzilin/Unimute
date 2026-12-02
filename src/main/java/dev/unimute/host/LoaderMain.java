@@ -396,8 +396,8 @@ public final class LoaderMain {
         } else if (mappings == null) {
             index = JarInjectionTargetRegistry.fromHostJar(hostJar);
         } else {
-            index = intermediaryIndex(hostJar, mappings,
-                    resolveLibraries(versionJson, libraryPaths, out, false), out::println);
+            Libraries resolved = resolveLibraries(versionJson, libraryPaths, out, false);
+            index = intermediaryIndex(hostJar, mappings, resolved.jars(), resolved.inventory(), out::println);
         }
         // 名字表自证：alias 表装没装、回答了多少个名字。它与上面那行 provenance 回答的是同一个问题——
         // 「我们凭什么说某个名字不存在」。没装时打 none 而不是 0：0 是「表在但空」。
@@ -1014,7 +1014,7 @@ public final class LoaderMain {
         if (versionJson == null) {
             libraries = libraryJars(libraryPaths);
         } else {
-            libraries = versionLibraries(versionJson, libraryPaths, out, true);
+            libraries = versionLibraries(versionJson, libraryPaths, out, true).jars();
             if (libraries.isEmpty()) {
                 // 0 条库会让帧计算与继承链全线退化，症状却是「模组的目标类不存在」——那条假缺口会把结论说反。
                 // 所以这里必须响亮地喊，不许安静地继续。
@@ -1262,7 +1262,7 @@ public final class LoaderMain {
      * 由 {@code host-libraries} 行说明），不做「找不到就换一个版本」的猜测。
      * 加载器自身的库（Forge / NeoForge / fabric-loader / Mixin）逐个拒绝，理由是运行时主导权在我们。
      */
-    private static List<Path> versionLibraries(
+    private static Libraries versionLibraries(
             Path versionJson, List<Path> libraryPaths, PrintStream out, boolean report) throws IOException {
         com.fasterxml.jackson.databind.JsonNode root;
         try (java.io.InputStream input = Files.newInputStream(versionJson)) {
@@ -1292,6 +1292,7 @@ public final class LoaderMain {
         }
         List<Path> jars = new ArrayList<>();
         int declared = 0;
+        int resolvedFromManifest = 0;
         for (com.fasterxml.jackson.databind.JsonNode library : root.path("libraries")) {
             String name = library.path("name").asText("");
             boolean refused = REFUSED_LIBRARY_PREFIXES.stream().anyMatch(name::startsWith);
@@ -1312,6 +1313,7 @@ public final class LoaderMain {
                 Path jar = candidateRoot.resolve(relative);
                 if (Files.isRegularFile(jar)) {
                     jars.add(jar);
+                    resolvedFromManifest++;
                     break;
                 }
             }
@@ -1319,9 +1321,12 @@ public final class LoaderMain {
         jars.addAll(libraryJars(libraryPaths.stream().filter(Files::isRegularFile).toList()));
         // declared 与 resolved 分开报：解析出 0 条而 json 里明明有库，是缺陷，不是「这个版本没有库」。
         if (report) {
-            out.println("library-json declared=" + declared + " resolved=" + jars.size() + " roots=" + roots.size());
+            out.println("library-json declared=" + declared + " resolved=" + resolvedFromManifest
+                    + " extras=" + (jars.size() - resolvedFromManifest) + " roots=" + roots.size());
         }
-        return List.copyOf(jars);
+        // 清单里的 extras（--libraries 直接给的 jar）不算「清单解析到了几条」：coverage 论的是清单。
+        return new Libraries(jars, java.util.Optional.of(
+                new JarInjectionTargetRegistry.LibraryInventory(declared, resolvedFromManifest)));
     }
 
     /** {@code group:artifact:version[:classifier]} → maven 布局的相对路径；形态不合就返回空串。 */
@@ -1337,9 +1342,34 @@ public final class LoaderMain {
         return group + "/" + artifact + "/" + version + "/" + artifact + "-" + version + classifier + ".jar";
     }
 
-    private static List<Path> resolveLibraries(
+    /**
+     * 解析出来的库：jar 清单，加上「版本 json 声明几条 / 我们解析出几条」。
+     *
+     * <p>两样必须同一次取得：分开取就会出现「库表按 A 算、coverage 按 B 算」，而 coverage 正是我们
+     * 敢不敢把「这个类本版本确实没有」归给模组的唯一凭据。只给了 {@code --libraries} 目录而没有版本 json 时
+     * 没有清单可言，这一栏**为空**——空不是 0，0 是「清单说这一版没有库」。
+     */
+    record Libraries(List<Path> jars, java.util.Optional<JarInjectionTargetRegistry.LibraryInventory> inventory) {
+
+        Libraries {
+            jars = List.copyOf(jars);
+            inventory = inventory == null ? java.util.Optional.empty() : inventory;
+        }
+
+        static Libraries withoutManifest(List<Path> jars) {
+            return new Libraries(jars, java.util.Optional.empty());
+        }
+
+        JarInjectionTargetRegistry.LibraryInventory inventoryOrNull() {
+            return inventory.orElse(null);
+        }
+    }
+
+    private static Libraries resolveLibraries(
             Path versionJson, List<Path> libraryPaths, PrintStream out, boolean report) throws IOException {
-        return versionJson == null ? libraryJars(libraryPaths) : versionLibraries(versionJson, libraryPaths, out, report);
+        return versionJson == null
+                ? Libraries.withoutManifest(libraryJars(libraryPaths))
+                : versionLibraries(versionJson, libraryPaths, out, report);
     }
 
     /**
@@ -1436,9 +1466,9 @@ public final class LoaderMain {
     }
 
     private static JarInjectionTargetRegistry mojmapIndex(
-            Path hostJar, Path mappings, Path mojmap, List<Path> libraries, PrintStream out,
+            Path hostJar, Path mappings, Path mojmap, Libraries libraries, PrintStream out,
             dev.unimute.preflight.host.HostMemberProjection projection) throws IOException {
-        List<Path> kept = deduplicatedLibraries(hostJar, libraries, out::println);
+        List<Path> kept = deduplicatedLibraries(hostJar, libraries.jars(), out::println);
         List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
         sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(hostJar));
         for (Path library : kept) {
@@ -1446,10 +1476,12 @@ public final class LoaderMain {
         }
         dev.unimute.preflight.host.HostNameMappings mojmapSide =
                 dev.unimute.preflight.host.HostNameMappings.fromProguardText("mojmap", mojmap);
-        JarInjectionTargetRegistry registry =
-                JarInjectionTargetRegistry.fromClientSources(sources, mojmapSide, projection);
+        // 清单声明几条 / 解析几条一起交进去：只传 jar 清单时这份索引永远只能说 INCOMPLETE，
+        // 而 coverage 不完整时「这个类本版本确实没有」就永远归不到模组——那条归因路径会一直是死的。
+        JarInjectionTargetRegistry registry = JarInjectionTargetRegistry.fromClientSources(
+                sources, mojmapSide, projection, libraries.inventoryOrNull());
         out.println("host-index mojmap classes=" + registry.size() + " sources=" + sources.size());
-        reportIndexProvenance(kept, registry.size(), out::println);
+        reportIndexProvenance(kept, registry, out::println);
         return registry;
     }
 
@@ -1509,6 +1541,18 @@ public final class LoaderMain {
      */
     static JarInjectionTargetRegistry intermediaryIndex(
             Path hostJar, Path mappings, List<Path> libraries, Consumer<String> log) throws IOException {
+        return intermediaryIndex(hostJar, mappings, libraries, null, log);
+    }
+
+    /**
+     * 带库清单结论的那一条：调用方把「版本 json 声明几条 / 解析几条」一起交进来。
+     *
+     * <p>不传就是「没拿到清单」——那时索引只能说自己 INCOMPLETE，而 INCOMPLETE 下「这个类本版本
+     * 确实没有」永远不许归给模组。三处调用（启动、接缝、夹具）各按自己手上有的证据选那一条。
+     */
+    static JarInjectionTargetRegistry intermediaryIndex(
+            Path hostJar, Path mappings, List<Path> libraries,
+            JarInjectionTargetRegistry.LibraryInventory inventory, Consumer<String> log) throws IOException {
         List<Path> kept = deduplicatedLibraries(hostJar, libraries, log);
         List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
         sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(hostJar));
@@ -1520,8 +1564,8 @@ public final class LoaderMain {
         // 索引与「这份索引完不完整」必须由同一个出口给出：两者分两处写时，coverage 那一半迟早没人填，
         // 而它一旦没人填，「这个类本版本确实没有」就只能永远记成我们的债。
         JarInjectionTargetRegistry registry =
-                JarInjectionTargetRegistry.fromClientSources(sources, naming, null);
-        reportIndexProvenance(kept, registry.size(), log);
+                JarInjectionTargetRegistry.fromClientSources(sources, naming, null, inventory);
+        reportIndexProvenance(kept, registry, log);
         return registry;
     }
 
@@ -1554,10 +1598,23 @@ public final class LoaderMain {
      * 它**不含制品自己的类**：制品源由转换与预检那一路补，索引这一层不替它答，所以本行不许被读成
      * 「整个加载集都看全了」。
      */
-    private static void reportIndexProvenance(List<Path> libraries, int indexed, Consumer<String> log) {
-        log.accept("host-index coverage=HOST_COMPLETE libs=" + libraries.size()
-                + " source=" + (libraries.isEmpty() ? "client-jar" : "client-jar+libraries")
-                + " provenance=none indexed=" + indexed);
+    /**
+     * 索引建源自证：只印索引里**真有**的那几样。
+     *
+     * <p>这一行此前写死 {@code coverage=HOST_COMPLETE provenance=none}：既没读索引算出的覆盖度，也没读建源证明，
+     * 而读的人会把它当证据——「我们凭什么说某个类不存在」的答案就变成了常量。现在印库清单（声明/解析）、
+     * 建源、建源证明与实际条目数。覆盖度这一档要索引自己答（成组不完整时它还会按类降级），
+     * 由 L3 给出访问器后再印；在这里自己推一遍就是第二份判据，两份迟早不同。
+     */
+    private static void reportIndexProvenance(
+            List<Path> libraries, JarInjectionTargetRegistry registry, Consumer<String> log) {
+        JarInjectionTargetRegistry.LibraryInventory inventory = registry.libraryInventory().orElse(null);
+        JarInjectionTargetRegistry.IndexProvenance provenance = registry.indexProvenance();
+        log.accept("host-index libs=" + libraries.size()
+                + " inventory=" + (inventory == null ? "none" : inventory.declared() + "/" + inventory.resolved())
+                + " source=" + provenance.source()
+                + " provenance=" + provenance.provenance()
+                + " indexed=" + registry.size());
     }
 
     /**

@@ -64,6 +64,25 @@ public final class HostEvents {
      * </ul>
      * 把「宿主没接上」「我们给的东西不全」与「模组自己炸了」混成一栏，会让缺口被算成模组缺陷——那是误杀。
      */
+    /**
+     * 构造不出事件对象时的那一次派发：**一个监听器都不调**，全部记「荷载不全」。
+     *
+     * <p>为什么不是「递一个标记串」。模组的监听器形参是 {@code ServerStartingEvent} 这类具体类，
+     * 递一个 {@code String} 过去，模组第一行 {@code event.getServer()} 就会 {@code ClassCastException}/
+     * {@code NoSuchMethodError}——那是我们编的事实，而且崩溃栈会把这一帧指给我们。同理也不许造一个
+     * 「能跑但没有行为」的占位服务端：模组会在那上面做真实操作，炸在离根因十万八千里的地方。
+     *
+     * <p>三结局因此是：做了（{@code delivered} +1）/ 不能做（{@code incomplete} 逐条 + 摘要打印）/
+     * 做了一部分（同一次派发里两者都有）。「递个假对象让它自己崩」不是合法结局。
+     */
+    public Dispatch skip(EventKind kind, String reason) {
+        List<Incomplete> incomplete = new ArrayList<>();
+        for (Subscription subscription : subscriptions.getOrDefault(kind, Set.of())) {
+            incomplete.add(new Incomplete(subscription, reason));
+        }
+        return new Dispatch(List.of(), List.of(), List.of(), incomplete);
+    }
+
     public record Dispatch(
             List<Subscription> delivered,
             List<Subscription> unresolved,

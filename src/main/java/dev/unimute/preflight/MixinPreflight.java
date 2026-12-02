@@ -79,6 +79,43 @@ public final class MixinPreflight {
     private record HostTarget(String hostClass, String hostMember) {}
 
     /**
+     * 一次解析认为这个目标该落到哪几档插槽上：{@code Resolved} 一档，{@code Multiple} <b>每条命中一档</b>。
+     *
+     * <p>为什么按命中身份记而不是按声明原文记：裸名选择器（{@code method = "tick"}）在上游是「所有同名成员
+     * 全部注入」，而原文只有一个字符串——拿它当插槽键，命中几条、落在哪些成员上，全都不见了。多命中在报表上
+     * 会缩成一档，玩家少了几处注入而日志里没有任何一行说明。这里是那条语义唯一的落点。
+     */
+    private record SlotIdentity(String hostClass, String hostMember) {}
+
+    /**
+     * 一条注入目标在「被跳过」与「解析结果」两张表里共用的身份：同一个公式只写一次。
+     *
+     * <p>取 {@code className + target + origin} 三元组而不是只取目标：同一个目标可以有两条来源
+     * （两个 Mixin 类各打一次），只按目标记会把其中一条的解析结果覆盖掉。
+     */
+    private static String targetKey(String mixinClass, String target, UmIr.Origin origin) {
+        return mixinClass + "|" + target + "|" + origin.path() + "|" + origin.pointer();
+    }
+
+    /**
+     * 一次解析命中的插槽身份：{@code Resolved} 一档，{@code Multiple} 每条命中一档。
+     *
+     * <p>裸名多命中在上游是「全部注入」，所以这里必须展开——把命中数压成一档，玩家少几处注入而日志里
+     * 只有一行「已承载」。命中身份用 {@code name+descriptor}：只留名字的话，同名的两个重载又会并回一档。
+     */
+    private static List<SlotIdentity> slotIdentities(
+            HostTarget host, InjectionTargetRegistry.Resolution resolution) {
+        if (resolution instanceof InjectionTargetRegistry.Resolution.Multiple multiple) {
+            List<SlotIdentity> identities = new ArrayList<>(multiple.count());
+            for (InjectionTargetRegistry.Resolution.Member member : multiple.matches()) {
+                identities.add(new SlotIdentity(host.hostClass(), member.name() + member.descriptor()));
+            }
+            return List.copyOf(identities);
+        }
+        return List.of(new SlotIdentity(host.hostClass(), host.hostMember()));
+    }
+
+    /**
      * 把一条注入目标翻到宿主命名空间。<b>类与成员都翻</b>，且两处落点（解析与插槽键）共用这一份，
      * 不各写一份：两份翻译一旦分叉，预检说「成员存在」而静态计划按另一个名字记插槽，冲突判定就会漏。
      */
@@ -245,20 +282,22 @@ public final class MixinPreflight {
 
         List<LoadRefusal> refusals = new ArrayList<>();
         List<OptionalMixinInapplicable> optional = new ArrayList<>();
+        // 解析结果只取一次：插槽键用它、归因也用它。第二次 resolve 就有了两个入口，两个入口迟早各说各话。
+        Map<String, List<SlotIdentity>> slots = new LinkedHashMap<>();
         for (UmIr.Mod mod : applicable) {
-            collectUnresolvedTargets(mod, hostSide, registry, refusals, optional, sideSkipped);
+            collectUnresolvedTargets(mod, hostSide, registry, refusals, optional, sideSkipped, slots);
         }
         refusals.sort(Comparator.comparing(LoadRefusal::code).thenComparing(LoadRefusal::subject));
         if (!refusals.isEmpty()) {
             return new Result.Refused(List.copyOf(refusals));
         }
 
-        List<LoadRefusal> conflicts = detectConflicts(applicable, hostSide, registry);
+        List<LoadRefusal> conflicts = detectConflicts(applicable, hostSide, registry, slots);
         conflicts.sort(Comparator.comparing(LoadRefusal::detail));
         if (!conflicts.isEmpty()) {
             return new Result.Refused(List.copyOf(conflicts));
         }
-        return new Result.Accepted(buildPlan(applicable, optional, sideSkipped, hostSide));
+        return new Result.Accepted(buildPlan(applicable, optional, sideSkipped, hostSide, slots));
     }
 
     /** 侧别不兼容的模组：逐条记下它的注入目标，供静态计划解释“为什么这条注入没有生效”。 */
@@ -308,7 +347,8 @@ public final class MixinPreflight {
             InjectionTargetRegistry registry,
             List<LoadRefusal> refusals,
             List<OptionalMixinInapplicable> optional,
-            List<SideInapplicable> sideSkipped) {
+            List<SideInapplicable> sideSkipped,
+            Map<String, List<SlotIdentity>> slots) {
         for (UmIr.MixinConfig config : mod.mixins()) {
             for (UmIr.MixinClass mixinClass : config.mixins()) {
                 if (!mixinClass.side().appliesTo(hostSide)) {
@@ -326,6 +366,10 @@ public final class MixinPreflight {
                     // 裸名选择器命中多条时上游就是全部注入，把它当成歧义拒绝等于删掉玩家本来该有的几处注入。
                     // 命中几条由注册表的自证行如实印出（那一条在实现侧），预检不替它数、也不替它挑。
                     if (!(resolution instanceof InjectionTargetRegistry.Resolution.Unresolved unresolved)) {
+                        // 成功的那一半必须留下**命中身份**：`Multiple` 在这里就展开成每条命中一档，
+                        // 否则下游拿到的还是那一个裸名原文，命中几条全丢——「全部注入」变成「随缘注入一条」。
+                        slots.put(targetKey(mixinClass.className(), target.targetClass() + "#" + target.member(),
+                                target.origin()), slotIdentities(host, resolution));
                         continue;
                     }
                     // 畸形选择器不进「可选/必须有」这条判定：`(I)V`、`tick(`、`tick()Vgarbage` 是模组把字写坏了，
@@ -508,8 +552,9 @@ public final class MixinPreflight {
     }
 
     private List<LoadRefusal> detectConflicts(
-            List<UmIr.Mod> mods, UmIr.Side hostSide, InjectionTargetRegistry registry) {
-        Map<String, List<SlotClaim>> claims = buildPlan(mods, hostSide).bySlot();
+            List<UmIr.Mod> mods, UmIr.Side hostSide, InjectionTargetRegistry registry,
+            Map<String, List<SlotIdentity>> slots) {
+        Map<String, List<SlotClaim>> claims = buildPlan(mods, hostSide, slots).bySlot();
         List<LoadRefusal> refusals = new ArrayList<>();
         for (Map.Entry<String, List<SlotClaim>> slot : new TreeMap<>(claims).entrySet()) {
             List<SlotClaim> exclusive = slot.getValue().stream()
@@ -547,14 +592,15 @@ public final class MixinPreflight {
         for (String modId : modIds) {
             List<UmIr.Mod> alone = mods.stream().filter(mod -> mod.mod().id().equals(modId)).toList();
             List<LoadRefusal> unresolved = new ArrayList<>();
+            Map<String, List<SlotIdentity>> ownSlots = new LinkedHashMap<>();
             for (UmIr.Mod mod : alone) {
                 collectUnresolvedTargets(
-                        mod, hostSide, registry, unresolved, new ArrayList<>(), new ArrayList<>());
+                        mod, hostSide, registry, unresolved, new ArrayList<>(), new ArrayList<>(), ownSlots);
             }
             if (!unresolved.isEmpty()) {
                 return false;
             }
-            Map<String, List<SlotClaim>> ownClaims = buildPlan(alone, hostSide).bySlot();
+            Map<String, List<SlotClaim>> ownClaims = buildPlan(alone, hostSide, ownSlots).bySlot();
             for (List<SlotClaim> slotClaims : ownClaims.values()) {
                 Set<String> ownContenders = new TreeSet<>();
                 for (SlotClaim claim : slotClaims) {
@@ -570,19 +616,19 @@ public final class MixinPreflight {
         return true;
     }
 
-    private Plan buildPlan(List<UmIr.Mod> mods, UmIr.Side hostSide) {
-        return buildPlan(mods, List.of(), List.of(), hostSide);
+    private Plan buildPlan(List<UmIr.Mod> mods, UmIr.Side hostSide, Map<String, List<SlotIdentity>> slots) {
+        return buildPlan(mods, List.of(), List.of(), hostSide, slots);
     }
 
     private Plan buildPlan(
             List<UmIr.Mod> mods,
             List<OptionalMixinInapplicable> optional,
             List<SideInapplicable> sideSkipped,
-            UmIr.Side hostSide) {
+            UmIr.Side hostSide,
+            Map<String, List<SlotIdentity>> slots) {
         Set<String> skipped = new TreeSet<>();
         for (OptionalMixinInapplicable entry : optional) {
-            skipped.add(entry.mixinClass() + "|" + entry.target() + "|" + entry.origin().path() + "|"
-                    + entry.origin().pointer());
+            skipped.add(targetKey(entry.mixinClass(), entry.target(), entry.origin()));
         }
         Map<String, List<SlotClaim>> bySlot = new TreeMap<>();
         for (UmIr.Mod mod : mods) {
@@ -592,23 +638,31 @@ public final class MixinPreflight {
                         continue;
                     }
                     for (UmIr.InjectionTarget target : mixinClass.injectionTargets()) {
-                        if (skipped.contains(mixinClass.className() + "|" + target.targetClass() + "#"
-                                + target.member() + "|" + target.origin().path() + "|" + target.origin().pointer())) {
+                        String key = targetKey(mixinClass.className(),
+                                target.targetClass() + "#" + target.member(), target.origin());
+                        if (skipped.contains(key)) {
                             continue;
                         }
-                        // 插槽键也按宿主命名空间记：两个模组一个写 mojmap、一个写 intermediary 时，
-                        // 只有翻到同一套名字才可能撞在同一个键上——否则真实的 @Overwrite 冲突会静默漏判。
-                        HostTarget host = translated(mixinClass, target);
-                        String key = host.hostClass() + "#" + host.hostMember();
-                        bySlot.computeIfAbsent(key, ignored -> new ArrayList<>())
-                                .add(new SlotClaim(
-                                        mod.mod().id(),
-                                        host.hostClass(),
-                                        host.hostMember(),
-                                        target.strategy(),
-                                        mod.side(),
-                                        target.origin(),
-                                        mixinClass.className()));
+                        // 插槽键按**命中身份**记：两个模组一个写 mojmap、一个写 intermediary 时，只有翻到
+                        // 同一套名字才可能撞在同一个键上——否则真实的 @Overwrite 冲突会静默漏判。
+                        // 解析命中多条时这里展开成多条插槽，一条命中一档（取不到解析结果才退回声明原文那一档）。
+                        List<SlotIdentity> identities = slots.get(key);
+                        if (identities == null) {
+                            HostTarget host = translated(mixinClass, target);
+                            identities = List.of(new SlotIdentity(host.hostClass(), host.hostMember()));
+                        }
+                        for (SlotIdentity identity : identities) {
+                            bySlot.computeIfAbsent(identity.hostClass() + "#" + identity.hostMember(),
+                                            ignored -> new ArrayList<>())
+                                    .add(new SlotClaim(
+                                            mod.mod().id(),
+                                            identity.hostClass(),
+                                            identity.hostMember(),
+                                            target.strategy(),
+                                            mod.side(),
+                                            target.origin(),
+                                            mixinClass.className()));
+                        }
                     }
                 }
             }

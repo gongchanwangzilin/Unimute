@@ -3,6 +3,7 @@ package dev.unimute.preflight.version;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -46,6 +47,9 @@ public final class XVersionMain {
         if (options.containsKey("help")) {
             System.out.println(usage());
             return EXIT_JUDGED;
+        }
+        if (options.containsKey("renames")) {
+            return printRenames(options);
         }
         Path artifact;
         String target;
@@ -141,8 +145,12 @@ public final class XVersionMain {
             }
             options.put(name, args[++index]);
         }
-        for (String name : new String[] {"artifact", "target", "namespace", "tables"}) {
-            boolean absent = !options.containsKey(name) && !options.containsKey("help");
+        boolean listing = options.containsKey("help") || options.containsKey("renames");
+        String[] requiredNames = options.containsKey("renames")
+                ? new String[] {"namespace", "tables"}
+                : new String[] {"artifact", "target", "namespace", "tables"};
+        for (String name : requiredNames) {
+            boolean absent = !options.containsKey(name) && !listing;
             if (absent) {
                 throw new IllegalArgumentException("缺少必填参数 --" + name);
             }
@@ -164,6 +172,47 @@ public final class XVersionMain {
                 "  --target   不透明的版本键（1.20.1 / 1.21.1 / 26.1 …）；由 manifest 的 lineage 定顺序，本入口不解析它",
                 "  --namespace 制品字节码的命名空间（intermediary / mojmap）；格式判定归转换层，这里不猜",
                 "  --tables   版本符号表目录（含 manifest.json）",
-                "  --out      台账 JSON 的落点（可选）");
+                "  --out      台账 JSON 的落点（可选）",
+                "  --renames  <fromVersion>=<toVersion>：只列两张表之间的类名候选关系（改名 / 挪包 / 不判）",
+                "             这一档不判制品，--artifact 与 --target 可以不填");
+    }
+
+    /**
+     * 两张表之间的类名候选关系：{@code --renames 1.21.1=26.3-snapshot-2}。
+     *
+     * <p>为什么单独一档：改名是**版本之间的事实**，与「哪件制品」无关。把它挂在制品判定里，
+     * 每件制品都要重算一遍同一份关系；而且一旦有了制品上下文，读者会以为这个结论依赖那件制品。
+     */
+    private static int printRenames(Map<String, String> options) {
+        String pair = options.get("renames");
+        int split = pair.indexOf('=');
+        if (split <= 0 || split == pair.length() - 1) {
+            return failWith("--renames 要写成 <fromVersion>=<toVersion>，现在是「" + pair + "」");
+        }
+        String from = pair.substring(0, split);
+        String to = pair.substring(split + 1);
+        String namespace = options.get("namespace");
+        Path tables = Path.of(options.get("tables"));
+        SymbolTable fromTable;
+        SymbolTable toTable;
+        try {
+            VersionTables tableSet = VersionTables.load(tables);
+            fromTable = tableSet.table(from, namespace).table();
+            toTable = tableSet.table(to, namespace).table();
+        } catch (TableRejected rejected) {
+            return failWith(rejected.code(), rejected.detail());
+        } catch (IOException error) {
+            return failWith(XVersionCodes.TABLE_REJECTED, "读符号表目录失败：" + tables + "（" + error + "）");
+        }
+        List<Renames.Candidate> candidates = Renames.between(fromTable, toTable);
+        for (Map.Entry<Renames.Evidence, Integer> entry : Renames.tally(candidates).entrySet()) {
+            System.out.println("renames-group evidence=" + entry.getKey() + " count=" + entry.getValue());
+        }
+        for (Renames.Candidate candidate : candidates) {
+            System.out.println("renames-candidate " + Renames.line(candidate));
+        }
+        System.out.println("renames-total from=" + from + " to=" + to + " namespace=" + namespace
+                + " candidates=" + candidates.size());
+        return EXIT_JUDGED;
     }
 }

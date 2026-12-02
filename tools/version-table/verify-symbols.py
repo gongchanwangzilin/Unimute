@@ -118,6 +118,8 @@ def main(argv=None) -> int:
     parser.add_argument("--mapping", help="映射表；省略即 identity（该版本发布的是官方名）")
     parser.add_argument("--sample", type=int, default=100)
     parser.add_argument("--seed", type=int, default=20261202)
+    parser.add_argument("--mutation-check", action="store_true",
+                        help="变异对照：把样本里的第一条改名后重跑，必须查不到——否则这套判据是谁都会过的空转")
     parser.add_argument("--out", type=Path, help="逐条结果写入这个 tsv（可选）")
     args = parser.parse_args(argv)
 
@@ -162,33 +164,37 @@ def main(argv=None) -> int:
     for kind in DETAIL_KINDS:
         sample.extend(rng.sample(by_kind[kind], quota[kind]))
 
-    counts = {"present": 0, "present-via-ancestor": 0, "absent": 0, "not-in-jar": 0}
-    descriptor_refs = {"checked": 0, "missing": 0}
-    supers_mismatch = 0
-    details = []
-    for kind, owner, member, descriptor, super_name, interfaces, _access, _coverage in sample:
-        if kind == "CLASS":
-            outcome = "present" if owner in classes else "absent"
-            parents = list(supers.get(owner, ()))
-            expected = [] if super_name == "-" else [super_name]
-            expected += [] if interfaces == "-" else interfaces.split(",")
-            consistent = sorted(parents) == sorted(expected)
-            if not consistent:
-                supers_mismatch += 1
-            note = "super/interfaces=" + ("match" if consistent else "MISMATCH")
-        else:
-            outcome, where = resolve_member(owner, kind, member, descriptor, declared, supers)
-            note = where
-            for reference in descriptor_class_refs(descriptor):
-                if reference.startswith(("net/minecraft/", "com/mojang/")):
-                    descriptor_refs["checked"] += 1
-                    # 库类型（brigadier、datafixerupper）不在客户端 jar 里，表按 names-only 收了它们的名字；
-                    # 描述符引用能落在「jar ∪ 表的类集合」任意一侧就算解析到。
-                    if reference not in classes and reference not in table_classes:
-                        descriptor_refs["missing"] += 1
-                        note += " missing-type:" + reference
-        counts[outcome] += 1
-        details.append((kind, owner, member, descriptor, outcome, note))
+    def evaluate(items):
+        counts = {"present": 0, "present-via-ancestor": 0, "absent": 0, "not-in-jar": 0}
+        descriptor_refs = {"checked": 0, "missing": 0}
+        supers_mismatch = 0
+        details = []
+        for kind, owner, member, descriptor, super_name, interfaces, _access, _coverage in items:
+            if kind == "CLASS":
+                outcome = "present" if owner in classes else "absent"
+                parents = list(supers.get(owner, ()))
+                expected = [] if super_name == "-" else [super_name]
+                expected += [] if interfaces == "-" else interfaces.split(",")
+                consistent = sorted(parents) == sorted(expected)
+                if not consistent:
+                    supers_mismatch += 1
+                note = "super/interfaces=" + ("match" if consistent else "MISMATCH")
+            else:
+                outcome, where = resolve_member(owner, kind, member, descriptor, declared, supers)
+                note = where
+                for reference in descriptor_class_refs(descriptor):
+                    if reference.startswith(("net/minecraft/", "com/mojang/")):
+                        descriptor_refs["checked"] += 1
+                        # 库类型（brigadier、datafixerupper）不在客户端 jar 里，表按 names-only 收了它们的名字；
+                        # 描述符引用能落在「jar ∪ 表的类集合」任意一侧就算解析到。
+                        if reference not in classes and reference not in table_classes:
+                            descriptor_refs["missing"] += 1
+                            note += " missing-type:" + reference
+            counts[outcome] += 1
+            details.append((kind, owner, member, descriptor, outcome, note))
+        return counts, descriptor_refs, supers_mismatch, details
+
+    counts, descriptor_refs, supers_mismatch, details = evaluate(sample)
 
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -208,8 +214,31 @@ def main(argv=None) -> int:
         "descriptor.type.refs": descriptor_refs,
         "super.interfaces.mismatch": supers_mismatch,
     }
+
+    mutated = None
+    if args.mutation_check:
+        # 变异对照：把样本里的第一条改名后必须**查不到**。只验「都对得上」等于没验——
+        # 一条永远返回 present 的判据在这里也会报 100/100。
+        kind, owner, member, descriptor, super_name, interfaces, access, coverage = sample[0]
+        if kind == "CLASS":
+            mutated = ("CLASS", owner + "__mutation_control", member, descriptor,
+                       super_name, interfaces, access, coverage)
+        else:
+            mutated = (kind, owner, member + "__mutation_control", descriptor,
+                       super_name, interfaces, access, coverage)
+        mutated_counts, _, _, _ = evaluate([mutated])
+        summary["mutation"] = {
+            "kind": kind,
+            "from": owner if kind == "CLASS" else member,
+            "to": owner + "__mutation_control" if kind == "CLASS" else member + "__mutation_control",
+            "counts": mutated_counts,
+            "detected": mutated_counts["absent"] + mutated_counts["not-in-jar"] >= 1,
+        }
+
     print(json.dumps(summary, ensure_ascii=False))
     if counts["absent"] or counts["not-in-jar"] or supers_mismatch or descriptor_refs["missing"]:
+        return 1
+    if args.mutation_check and not summary["mutation"]["detected"]:
         return 1
     return 0
 

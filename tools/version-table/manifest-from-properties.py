@@ -62,11 +62,16 @@ def read_properties_table(properties_path: Path) -> dict:
     if not any(key.endswith(".sha256") for key in source):
         fail(str(properties_path) + " 的 source 里没有任何指纹（*.sha256）")
 
+    members_covered = properties.get("coverage.members", "true") != "false"
     coverage = []
     for part in properties.get("coverage", "").split(","):
         prefix = part.strip()
         if prefix:
-            coverage.append({"prefix": prefix, "members": True})
+            coverage.append({"prefix": prefix, "members": members_covered})
+    if not coverage:
+        # 空前缀是「整个名称空间的类名都在表里、成员一格都没覆盖」的唯一诚实写法：
+        # 混淆版本（没有官方映射）用这一档，判定侧因此只会得到「未核」，拿不到「不存在」。
+        coverage.append({"prefix": "", "members": False})
     if not coverage:
         fail(str(properties_path) + " 没有 coverage=")
 

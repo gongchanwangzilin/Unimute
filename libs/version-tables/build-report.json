@@ -1,0 +1,42 @@
+[
+  {
+    "version": "1.21.7",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 30,
+    "jar.obfuscated_classes": 9454
+  },
+  {
+    "version": "1.21.8",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 30,
+    "jar.obfuscated_classes": 9455
+  },
+  {
+    "version": "1.21.9",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 31,
+    "jar.obfuscated_classes": 9938
+  },
+  {
+    "version": "1.21.10",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 31,
+    "jar.obfuscated_classes": 9938
+  },
+  {
+    "version": "1.21.11",
+    "namespace": "mojmap",
+    "authority": "official",
+    "members": true,
+    "jar.named_classes": 33,
+    "jar.obfuscated_classes": 10258
+  }
+]

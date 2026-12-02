@@ -458,6 +458,18 @@ def main(argv=None):
     ap.add_argument("--libraries-root", help="库 jar 根目录")
     ap.add_argument("--full-prefix", action="append", default=["net/minecraft/", "com/mojang/"],
                     help="成员表也完整的包前缀；其余只收类名（names-only）")
+    ap.add_argument("--names-authority", default="official",
+                    choices=["official", "third-party", "obfuscated", "none"],
+                    help="表里这些名字的权威性：official=该版本官方映射；third-party=社区映射（MCP/yarn），"
+                         "换了版本会与官方名冲突；obfuscated=该版本根本没有映射，名字是 jar 自己的混淆名；"
+                         "none=identity 但没有官方背书")
+    ap.add_argument("--no-members", action="store_true",
+                    help="只收类行：成员级不可判的版本用这一档（表里不写成员行，coverage 逐类 names-only）")
+    ap.add_argument("--client-url", default="-", help="客户端 jar 的官方下载地址（写进自述，任何人可据此复算）")
+    ap.add_argument("--client-sha1", default="-", help="官方公布的客户端 jar sha1（与自算的 sha256 并列）")
+    ap.add_argument("--mappings-url", default="-", help="官方映射表的下载地址")
+    ap.add_argument("--mappings-sha1", default="-", help="官方公布的映射表 sha1")
+    ap.add_argument("--version-url", default="-", help="版本 json 的下载地址（库清单的来源）")
     ap.add_argument("--coverage", action="append", default=None,
                     help="逐条声明「类名完整」的前缀（默认只声明 net/minecraft/）：不在前缀下的类归 UNCOVERED，不是 ABSENT。"
                          "**声明比实物大就是假缺口**：客户端 jar 里 com/mojang/ 只有 blaze3d 那 23 个类，"
@@ -474,7 +486,7 @@ def main(argv=None):
         mapping_format = "proguard" if not open(args.tiny, "rb").readline().startswith(b"tiny\t") else "tiny"
         mapping_format += ":" + str(len(classmap)) + "c/" + str(len(methodmap) + len(fieldmap)) + "m"
 
-    full = tuple(args.full_prefix)
+    full = () if args.no_members else tuple(args.full_prefix)
     member_stats = {}
     if args.rename:
         rows = rename_rows(read_table(args.rename), classmap, methodmap, fieldmap)
@@ -519,6 +531,39 @@ def main(argv=None):
 
     coverage_prefixes = args.coverage if args.coverage else ["net/minecraft/"]
     manifest_path = os.path.join(args.out_dir, "manifest.json")
+    generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    generator_sha = (hashlib.sha256(open(args.generator, "rb").read()).hexdigest()
+                     if os.path.exists(args.generator) else "-")
+    # 自述里的每一项都写成 source.*（同一份值既进 .properties 也进 manifest 的 source），
+    # 因为消费方只把 source 当自由键值表，而额外的头键会被它按「不认识的键」拒掉。
+    source = {
+        "client.jar": source_detail.get("source.jar", source_detail.get("source.table", "-")),
+        "client.classes": str(classes),
+        "client.jar.sha256": hashlib.sha256(open(args.jar, "rb").read()).hexdigest() if args.jar else "-",
+        "client.jar.sha1": args.client_sha1,
+        "client.jar.url": args.client_url,
+        "version.url": args.version_url,
+        "mappings": os.path.basename(args.tiny) if args.tiny else "-",
+        "mappings.sha256": (hashlib.sha256(open(args.tiny, "rb").read()).hexdigest()
+                            if args.tiny else "-"),
+        "mappings.sha1": args.mappings_sha1,
+        "mappings.url": args.mappings_url,
+        "mappings.format": mapping_format,
+        "mappings.note": ("names taken from the jar as-is; this version ships official names"
+                          if mapping_format == "identity" else "names from the mapping table"),
+        "classes.mapped": str(member_stats.get("classes.mapped", -1)),
+        "classes.identity": str(member_stats.get("classes.identity", -1)),
+        "members.mapped": str(member_stats.get("members.mapped", -1)),
+        "members.identity": str(member_stats.get("members.identity", -1)),
+        "libraries.count": str(len(lib_names)),
+        "libraries.absent": str(len(absent_libs)),
+        # 名字的权威性单独一栏：没有官方映射的版本，这里写 obfuscated，命名空间也写成 obf，
+        # 判定侧因此不会把混淆名当官方名用（它要的是 mojmap/intermediary 的表）。
+        "names.authority": args.names_authority,
+        "member.judgeable": "false" if args.no_members else "true",
+        "generated.at": generated_at,
+        "generator.sha256": generator_sha,
+    }
     entry = {
         "version": args.version,
         "namespace": args.namespace,
@@ -527,29 +572,13 @@ def main(argv=None):
         "rows": len(rows),
         "classes": len(class_set),
         "members": sum(1 for r in rows if r[0] != "CLASS"),
-        "coverage": [{"prefix": p, "members": True} for p in coverage_prefixes],
+        "coverage": [{"prefix": p, "members": not args.no_members} for p in coverage_prefixes],
         # 这张表记了 super/interfaces（CLASS 行的第 5、6 列），所以「沿继承链查得到」成立：
         # 缺了它，判定侧只能把「查不到」记成未核，成员级否定一条也出不来。
         "hierarchy": True,
-        "source": {
-            "client.jar": source_detail.get("source.jar", source_detail.get("source.table", "-")),
-            "client.classes": str(classes),
-            "client.jar.sha256": hashlib.sha256(open(args.jar, "rb").read()).hexdigest() if args.jar else "-",
-            "mappings": os.path.basename(args.tiny) if args.tiny else "-",
-            "mappings.sha256": (hashlib.sha256(open(args.tiny, "rb").read()).hexdigest()
-                                if args.tiny else "-"),
-            "mappings.format": mapping_format,
-            "mappings.note": ("names taken from the jar as-is; this version ships official names"
-                              if mapping_format == "identity" else "names from the mapping table"),
-            "classes.mapped": str(member_stats.get("classes.mapped", -1)),
-            "classes.identity": str(member_stats.get("classes.identity", -1)),
-            "members.mapped": str(member_stats.get("members.mapped", -1)),
-            "members.identity": str(member_stats.get("members.identity", -1)),
-            "libraries.count": str(len(lib_names)),
-            "libraries.absent": str(len(absent_libs)),
-        },
+        "source": source,
         "generator": args.generator,
-        "generator.version": "1",
+        "generator.version": generator_sha[:12],
     }
     properties = {
         "table": stem + ".tsv",
@@ -561,24 +590,14 @@ def main(argv=None):
         "classes": str(len(class_set)),
         "members": str(entry["members"]),
         "coverage": ",".join(coverage_prefixes),
+        "coverage.members": "false" if args.no_members else "true",
         "hierarchy": "true",
-        "generated.at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated.at": generated_at,
         "generator": args.generator,
-        "generator.sha256": (hashlib.sha256(open(args.generator, "rb").read()).hexdigest()
-                             if os.path.exists(args.generator) else "-"),
-        "source.client.jar": entry["source"]["client.jar"],
-        "source.client.jar.sha256": entry["source"]["client.jar.sha256"],
-        "source.mappings": entry["source"]["mappings"],
-        "source.mappings.sha256": entry["source"]["mappings.sha256"],
-        "source.mappings.format": mapping_format,
-        "source.mappings.note": entry["source"]["mappings.note"],
-        "source.classes.mapped": entry["source"]["classes.mapped"],
-        "source.classes.identity": entry["source"]["classes.identity"],
-        "source.members.mapped": entry["source"]["members.mapped"],
-        "source.members.identity": entry["source"]["members.identity"],
-        "source.libraries.count": entry["source"]["libraries.count"],
-        "source.libraries.absent": entry["source"]["libraries.absent"],
+        "generator.sha256": generator_sha,
     }
+    for key, value in source.items():
+        properties["source." + key] = value
     props_path = os.path.join(args.out_dir, stem + ".properties")
     with open(props_path, "w", encoding="utf-8", newline="\n") as fh:
         for key, value in properties.items():

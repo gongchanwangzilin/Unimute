@@ -261,7 +261,7 @@ public final class InjectionPlanParser {
     /** 每一条拒绝都登记为能力缺口时才算「全是我们的债」：一条不是，就不能按缺口放行。 */
     private static boolean allCapabilityGaps(List<InjectionRejection> rejections) {
         for (InjectionRejection rejection : rejections) {
-            if (!CapabilityGapCodes.isCapabilityGap(rejection.code())) {
+            if (!CapabilityGapCodes.isCapabilityGap(rejection.code().name())) {
                 return false;
             }
         }

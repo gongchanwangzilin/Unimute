@@ -119,6 +119,14 @@ public final class ModResourceIndex {
     private static void collect(Artifact artifact, List<Entry> resources, List<Entry> data,
             List<String> illegal) {
         String lastName = "<central-directory>";
+        // 一条 zip 至少有一个端点标记：本地文件头 PK\x03\x04、或空包的中央目录 PK\x05\x06。
+        // 两者都没有 = 这堆字节根本不是 zip。**必须自己判**，因为 ZipInputStream 对垃圾字节是宽容的：
+        // getNextEntry() 直接返回 null，既不抛也不报——于是畸形制品被静默当成「空资源包」放行，
+        // 我们的拒绝面就在这里露出一个洞（用例外那条 `Expected Rejected to be thrown` 就是它）。
+        if (!looksLikeZip(artifact.bytes())) {
+            throw new Rejected(Refusals.MOD_ARCHIVE_UNREADABLE, artifact.fileName(), lastName,
+                    "字节里没有 zip 端点标记（PK\\x03\\x04 / PK\\x05\\x06），不是 zip 制品", null);
+        }
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(artifact.bytes()))) {
             for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
                 lastName = entry.getName();
@@ -148,6 +156,21 @@ public final class ModResourceIndex {
      * <p>四条都判：空段、{@code .} / {@code ..} 段、反斜杠、绝对路径（前导斜杠或盘符）。我们从不把条目写到盘上，
      * 所以这份判据不是「防逃逸写到外面」，而是「这条路径在包里没有意义」——真正致命的是下游任何一次落盘。
      */
+    /**
+     * 字节里有没有 zip 端点标记。
+     *
+     * <p>只认标记在前 4 字节的两处：本地文件头（{@code PK\x03\x04}）与空包中央目录（{@code PK\x05\x06}）。
+     * 空包是合法的 zip（{@code ZipOutputStream} 收尾就会写 EOCD），所以不能要求必须有本地文件头。
+     */
+    private static boolean looksLikeZip(byte[] bytes) {
+        if (bytes.length < 4 || bytes[0] != 'P' || bytes[1] != 'K') {
+            return false;
+        }
+        int kind = bytes[2] & 0xff;
+        int sub = bytes[3] & 0xff;
+        return (kind == 0x03 && sub == 0x04) || (kind == 0x05 && sub == 0x06);
+    }
+
     static boolean isIllegalPath(String path) {
         if (path.isEmpty() || path.indexOf('\\') >= 0 || path.startsWith("/")) {
             return true;

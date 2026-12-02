@@ -199,6 +199,9 @@ public final class LoaderMain {
     }
 
     static int run(String[] args, PrintStream out, PrintStream err) throws IOException {
+        // 新的一次启动从这里开始：同一进程里跑第二件制品、或启动器重开时，上一次的报表与禁用清单
+        // 都是别人的事实。清在解析参数之前，任何一条拒绝路径拿到的都是本次的状态。
+        dev.unimute.host.LoadReportHandle.startNewSession();
         boolean execute = false;
         Path mappings = null;
         Path mojmap = null;

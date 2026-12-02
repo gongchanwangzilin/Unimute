@@ -998,8 +998,8 @@ public final class HostRunner implements AutoCloseable {
             Optional<String> undispatched = UndispatchedClientEvents.reason(eventType);
             if (undispatched.isPresent()) {
                 unmapped.add(new UnmappedEventSubscription(
-                        EventRule.CALLBACK_METHOD,
-                        EventRule.CALLBACK_METHOD.field(),
+                        EventRule.UNDISPATCHED,
+                        EventRule.UNDISPATCHED.field(),
                         callback.method() + callback.descriptor(),
                         "回调目标是" + undispatched.get() + " " + eventType
                                 + "，我们按裁定不接管原版渲染，永不派发",
@@ -1092,8 +1092,8 @@ public final class HostRunner implements AutoCloseable {
 
     /**
      * 把类文件扫描的结果变成适配层的声明：真扫过就交一份 {@link RegistryScanResult}，
-     * 其中「认出了但没有执行路径」与「形如注册、规则表没覆盖」两种都产一条
-     * {@link UnmappedRegistryCall}（规则 {@link RegistryRule#CALL_SHAPE}），由
+     * 其中「认出了但没有执行路径」（规则 {@link RegistryRule#KIND}）与「形如注册、规则表没覆盖」
+     * （规则 {@link RegistryRule#CALL_SHAPE}）两种各产一条 {@link UnmappedRegistryCall}，由
      * {@code RegistryBinder} 折成 {@code REGISTRY_UNMAPPED} 缺口——认不出是我们适配面不全，
      * 默认继续加载并留痕，不是拒绝。
      *
@@ -1139,8 +1139,8 @@ public final class HostRunner implements AutoCloseable {
             // 「这个形态没有缺口理由」不是有意跳过，而是它本来就被覆盖了：用 ifPresent 让这条分支不存在，
             // 而不是「取不到就 continue」（那不是同一种事情，写在一起读的人分不清）。
             site.kind().gapReason().ifPresent(reason -> unmapped.add(new UnmappedRegistryCall(
-                    RegistryRule.CALL_SHAPE,
-                    RegistryRule.CALL_SHAPE.field(),
+                    RegistryRule.KIND,
+                    RegistryRule.KIND.field(),
                     site.shape(),
                     reason,
                     site.sourceRef())));

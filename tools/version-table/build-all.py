@@ -216,9 +216,13 @@ def main(argv=None) -> int:
                             "jar.named_classes": named, "jar.obfuscated_classes": other})
 
     manifest_mod = load_module("manifest_from_properties", HERE / "manifest-from-properties.py")
+    alias_args = []
+    for canonical, olds in sorted((sources.get("aliases") or {}).items()):
+        alias_args += ["--alias", canonical + "=" + ",".join(olds)]
     saved_argv = sys.argv
     sys.argv = [str(HERE / "manifest-from-properties.py"),
-                "--tables", str(args.out_dir), "--out-dir", str(args.out_dir), "--lineage"] + lineage
+                "--tables", str(args.out_dir), "--out-dir", str(args.out_dir),
+                "--lineage"] + lineage + alias_args
     try:
         code = manifest_mod.main()
     finally:

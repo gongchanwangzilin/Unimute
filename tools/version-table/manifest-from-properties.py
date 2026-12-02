@@ -102,6 +102,33 @@ def read_properties_table(properties_path: Path) -> dict:
     }
 
 
+def parse_aliases(specs: list[str], lineage: list[str]) -> dict[str, list[str]]:
+    """把 `--alias 规范名=旧名[,旧名…]` 折成 manifest 的 aliases 对象。
+
+    三条拒绝与消费方 `VersionTables.readAliases` 逐条对应：别名只许换名字，不许造出第二个版本——
+    指向的规范名必须在 lineage 里、旧名不许与任何真实版本同名、同一个旧名不许挂在两个规范名下。
+    """
+    aliases: dict[str, list[str]] = {}
+    claimed: dict[str, str] = {}
+    for spec in specs:
+        canonical, _, olds = spec.partition("=")
+        canonical = canonical.strip()
+        if not canonical or not olds.strip():
+            fail("--alias 要写成 规范名=旧名[,旧名…]：" + spec)
+        if canonical not in lineage:
+            fail("--alias 的规范名 " + canonical + " 不在 lineage 里：旧名不能指向一个没有顺序的版本")
+        for old in (name.strip() for name in olds.split(",")):
+            if not old:
+                fail("--alias " + spec + " 里有空旧名")
+            if old in lineage:
+                fail("旧名 " + old + " 本身就是 lineage 里的版本：两个名字都能查表，谁是准的没有来源")
+            if old in claimed:
+                fail("旧名 " + old + " 同时指向 " + claimed[old] + " 与 " + canonical)
+            claimed[old] = canonical
+            aliases.setdefault(canonical, []).append(old)
+    return aliases
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tables", required=True, type=Path, help="含 *.properties 与 *.tsv 的目录")
@@ -110,6 +137,8 @@ def main() -> int:
                         help="另一个已有 manifest.json 的目录（如 from-symtab.py 的产物）")
     parser.add_argument("--lineage", required=True, nargs="+",
                         help="全序：所有表的版本顺序（旧 → 新），原样写进 manifest；不解析版本号")
+    parser.add_argument("--alias", action="append", default=[], metavar="规范名=旧名[,旧名…]",
+                        help="别名（可重复）：同一个版本的第二种写法。只写进 manifest 的 aliases 键，不进 lineage")
     args = parser.parse_args()
 
     tables: dict[str, dict] = {}
@@ -150,6 +179,7 @@ def main() -> int:
     missing = sorted(versioned - set(lineage))
     if missing:
         fail("这些版本有表却不在 --lineage 里：" + ", ".join(missing))
+    aliases = parse_aliases(args.alias, lineage)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for entry in ordered:
@@ -162,8 +192,12 @@ def main() -> int:
         if actual != entry["sha256"]:
             fail(str(target_file) + " 落到 out-dir 之后的 sha256 = " + actual + "，manifest 记的是 " + entry["sha256"])
 
+    document = {"formatVersion": 1, "lineage": lineage}
+    if aliases:
+        document["aliases"] = aliases
+    document["tables"] = ordered
     (args.out_dir / "manifest.json").write_text(
-        json.dumps({"formatVersion": 1, "lineage": lineage, "tables": ordered},
+        json.dumps(document,
                    ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8")
     for entry in ordered:

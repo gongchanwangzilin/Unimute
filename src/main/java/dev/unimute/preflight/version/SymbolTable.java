@@ -1,9 +1,12 @@
 package dev.unimute.preflight.version;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.zip.GZIPInputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -160,7 +163,7 @@ public final class SymbolTable {
         Objects.requireNonNull(identity, "identity");
         Map<String, ClassFacts> classes = new TreeMap<>();
         Map<String, List<MemberFacts>> members = new LinkedHashMap<>();
-        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        List<String> lines = List.of(new String(bytesOf(file), StandardCharsets.UTF_8).split("\n", -1));
         int index = 0;
         for (String line : lines) {
             index++;
@@ -188,6 +191,27 @@ public final class SymbolTable {
             }
         }
         return new SymbolTable(identity, classes, members, coverage);
+    }
+
+    /**
+     * 读一张表文件的字节：`.tsv.gz` 与 `.tsv` 都收（看不清扩展名时按是否 gzip 头判断，两种写法同一份内容）。
+     *
+     * <p>为什么两种都收：一张表十几到二十几兆，压过之后仓库里小一个数量级，而解压一张 21MB 的表只要 0.075 秒；
+     * 但**指纹始终是解压后那份字节的 sha256**——文件名与 manifest 里的 sha256 指的都是内容本身，
+     * 不是压缩产物。所以调用方（含校验的那一处）必须拿这个方法取字节，不要自己对文件算哈希。
+     */
+    static byte[] bytesOf(Path file) throws IOException {
+        byte[] raw = Files.readAllBytes(file);
+        boolean gzip = file.getFileName().toString().endsWith(".gz")
+                || (raw.length >= 2 && (raw[0] & 0xFF) == 0x1F && (raw[1] & 0xFF) == 0x8B);
+        if (!gzip) {
+            return raw;
+        }
+        try (InputStream input = new GZIPInputStream(new java.io.ByteArrayInputStream(raw));
+             ByteArrayOutputStream output = new ByteArrayOutputStream(raw.length * 8)) {
+            input.transferTo(output);
+            return output.toByteArray();
+        }
     }
 
     private static int parseAccess(String text, Path file, int line) {

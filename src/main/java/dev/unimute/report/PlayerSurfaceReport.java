@@ -112,11 +112,33 @@ public final class PlayerSurfaceReport {
             }
             products.add(new Product("gaps", file, summary));
         }
+        if (loadReport.isObject() && root.path("modList").isObject()) {
+            LoadReport report = LoadReport.fromJson(loadReport.toString());
+            List<ModListPage.Disabled> disabled = new ArrayList<>();
+            for (JsonNode entry : root.path("modList").path("disabled")) {
+                disabled.add(new ModListPage.Disabled(
+                        text(entry, "artifact"), text(entry, "by"), text(entry, "reason")));
+            }
+            List<ModListPage.Row> rows = ModListPage.rows(report, disabled);
+            Path file = outputDirectory.resolve(MOD_LIST_FILE);
+            Files.writeString(file, ModListPage.text(rows), StandardCharsets.UTF_8);
+            List<String> summary = new ArrayList<>();
+            summary.add("共 " + rows.size() + " 件，禁用 " + disabled.size() + " 件");
+            for (ModListPage.Row row : rows) {
+                if (row.code() != null) {
+                    summary.add(row.artifact() + " → " + row.code());
+                }
+            }
+            products.add(new Product("mod-list", file, summary));
+        }
         return List.copyOf(products);
     }
 
     /** 缺口那一行的产物文件名：与加载报告并列，玩家与验收脚本都按它找。 */
     public static final String GAP_FILE = "unimute-gaps.txt";
+
+    /** 模组列表的产物文件名。 */
+    public static final String MOD_LIST_FILE = "unimute-mod-list.txt";
 
     private static String text(JsonNode node, String field) {
         JsonNode value = node.path(field);

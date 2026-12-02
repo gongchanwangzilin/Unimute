@@ -8,6 +8,7 @@ import dev.unimute.host.builtin.BootstrapHook;
 import dev.unimute.inject.InjectionEngine;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
+import dev.unimute.report.GapNotice;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -832,6 +833,11 @@ public final class HostLauncher {
         out.accept("abandoned-section artifacts=" + report.artifacts().size() + " lines=" + lines.size());
         for (String line : lines) {
             out.accept("abandoned " + line);
+        }
+        // 玩家那一版：一件一行、人话、自带「还能不能玩」。上面那批是台账（机器可读），
+        // 这一批是屏幕与摘要里给人读的同一件事——两批同源（同一份 LoadReport），不各算一遍。
+        for (GapNotice.Row row : GapNotice.notices(report)) {
+            out.accept("gap-line " + row.line());
         }
     }
 

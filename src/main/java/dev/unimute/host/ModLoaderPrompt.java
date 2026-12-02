@@ -32,7 +32,8 @@ public interface ModLoaderPrompt {
      */
     Optional<LoaderClaims.Format> ask(Question question);
 
-    /** 无人值守的默认实现：永远返回空，不阻塞、不打日志。 */
+    /** 无人值守的默认实现：永远返回空，不阻塞。答不出来这件事由调用方记一行（{@code mod-format unanswered}），
+     * 实现在这里不打日志——它不知道是哪件制品、哪几个候选，打出来的行读的人也用不上。 */
     static ModLoaderPrompt none() {
         return question -> Optional.empty();
     }

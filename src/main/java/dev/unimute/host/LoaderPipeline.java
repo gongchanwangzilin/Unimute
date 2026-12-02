@@ -120,6 +120,14 @@ public final class LoaderPipeline {
     /** 判不出来时问谁。默认「不问」：命令行、无人值守、无界面都靠它，且它绝不阻塞。 */
     private ModLoaderPrompt prompt = ModLoaderPrompt.none();
 
+    /**
+     * 有没有人装过问人的出口。
+     *
+     * <p>「没装出口」与「装了但用户取消」是两种结局：前者是我们没接上（缺口），后者是人的决定。
+     * 不分开的话，生产里永远装不上出口这件事就再也没有一行日志能证明——问不出与没人问长得一模一样。
+     */
+    private boolean promptInstalled;
+
     /** 本次实例的三元组：目录 ↔ 版本 json ↔ 加载器标签。判定链与界面共用这一份，不各自再推一遍。 */
     private InstanceContext instance;
 
@@ -393,6 +401,7 @@ public final class LoaderPipeline {
     public void usePrompt(ModLoaderPrompt prompt) {
         java.util.Objects.requireNonNull(prompt, "prompt");
         this.prompt = prompt;
+        this.promptInstalled = true;
     }
 
     /** 登记本次实例的三元组（启动器解析出来的目录与版本 json）。判定与界面读同一份。 */
@@ -740,6 +749,15 @@ public final class LoaderPipeline {
                 java.util.Optional<LoaderClaims.Format> answered = prompt.ask(question);
                 formatNotes.add(question.line());
                 if (answered.isEmpty()) {
+                    // 问不出来要留痕，而且两种原因不许并成一句：没装出口是我们没接上（缺口），
+                    // 用户取消是人的决定。只写「按现状拒」，前者就永远查不出来。
+                    String unanswered = "mod-format unanswered file=" + jar.fileName()
+                            + " candidates=" + question.candidates()
+                            + " reason=" + (promptInstalled
+                                    ? "装了问人的出口，但用户取消或界面没有作答"
+                                    : "没有装问人的出口（无人值守时就按现状拒）");
+                    System.out.println(unanswered);
+                    formatNotes.add(unanswered);
                     return new Stage.Refused(List.of(refuseAmbiguousMetadata(jar, ambiguous)));
                 }
                 formatNotes.add("来源格式由用户选择: " + answered.get().label() + "（file=" + jar.fileName() + "）");

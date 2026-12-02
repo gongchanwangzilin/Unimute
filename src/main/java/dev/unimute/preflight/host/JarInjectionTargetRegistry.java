@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -1060,7 +1061,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         List<String> srgMatches =
                 srgNames.map(names -> names.officialCandidates(className, srgCandidate)).orElse(List.of());
         if (srgMatches.size() > 1) {
-            return unresolved(refuseSrgAmbiguous(className, memberText, srgMatches));
+            return resolveSrgCandidates(className, memberText, srgMatches, namespace);
         }
         if (srgMatches.isEmpty() && HostSrgMappings.looksSrg(memberText)) {
             return unresolved(refuseSrgNotMapped(className, memberText));
@@ -2522,6 +2523,35 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 viewOf(ViewEvidence.Completeness.INCOMPLETE));
     }
 
+    /**
+     * SRG 名对应多个官方成员：上游语义是「同名全部命中」，所以逐条解析后答 {@link Resolution.Multiple}。
+     *
+     * <p>以前这一档直接按歧义拒绝。那不只是口径不一致：Forge 制品的 refmap 里一个 SRG 名对应多个重载是
+     * 常见形态，我们把整条注入拒了，玩家少几处注入而日志里只剩一行「我们不知道选哪个」——那是**误杀**，
+     * 不是边界。
+     *
+     * <p>只要有一条候选解析不出来，就退回歧义拒绝：那时我们说不出「全部命中」是哪几条，
+     * 把一部分命中说成全部比拒绝更糟（调用方会以为已经全了）。
+     */
+    private Resolution resolveSrgCandidates(
+            String className, String memberText, List<String> candidates, Namespace namespace) {
+        Map<String, Resolution.Member> matches = new LinkedHashMap<>();
+        for (String candidate : candidates) {
+            // 候选已是宿主命名空间的名字，递归不会回到 SRG 分支（looksSrg 为假），也就没有环。
+            Resolution one = resolveIn(className, candidate, namespace);
+            if (!(one instanceof Resolution.Resolved resolved)) {
+                return unresolved(refuseSrgAmbiguous(className, memberText, candidates));
+            }
+            Hit hit = hitOf(resolved.member(), resolved.declaredBy());
+            matches.putIfAbsent(hit.name() + hit.descriptor(), new Resolution.Member(
+                    hit.name(), hit.descriptor(), hit.access()));
+        }
+        return new Resolution.Multiple(className, memberText, new ArrayList<>(matches.values()));
+    }
+
+    /**
+     * SRG 名多候选、但**逐条解析不全**时的拒绝：我们说不出全部命中是哪几条，不拿一部分冒充全部。
+     */
     private LoadRefusal refuseSrgAmbiguous(String className, String member, List<String> candidates) {
         return Refusals.capabilityGap(
                 COMPONENT,
@@ -2531,7 +2561,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className + "#" + member,
                 "SRG 名 \"" + member + "\" 在 " + className + " 里对应 " + candidates.size() + " 个成员: "
                         + String.join("、", candidates)
-                        + "；SRG 表里同一个名字带不同描述符，需要选择器带上描述符才能定落点",
+                        + "；逐个解析时有一条落不下去，说不出「全部命中」是哪几条，因此不按多命中展开",
                 // 候选是从这个类自己的事实表里数出来的：表在手，所以这一档不是视野不足。
                 viewForFactsInHand(className));
     }

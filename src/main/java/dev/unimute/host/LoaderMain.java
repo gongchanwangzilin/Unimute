@@ -1104,7 +1104,7 @@ public final class LoaderMain {
             // 界面注入要用同一个加载器解析游戏类：登记在这里，注入处理器在游戏运行时会读它。
             HostLoaderHandle.set(hostLoader);
             // 别名按**这一份**视图作答（就是实际用于校验的那一份）：宿主类的几种写法在这里合成同一个 Class。
-            hostLoader.hostView(index.hostView());
+            hostLoader.hostView(hostIndex.hostView());
             // 自证：接口注入有没有真的落到类上。`interface-injection=` 数的是我们改了几份字节，
             // 这一行是读者一侧的证据——反射看 class_1799 的接口表里到底有没有 IForgeItemStack。
             out.println(InterfaceInjection.selfProof(hostLoader));

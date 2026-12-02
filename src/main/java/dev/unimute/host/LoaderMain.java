@@ -505,6 +505,18 @@ public final class LoaderMain {
             // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
             // 玩家自己决定要不要冒险，但知情权不能省。
             out.println("REFUSED strict: " + pipeline.unmappedDebts().size() + " 条能力缺口（--strict）");
+            // 开了 strict 的人要的是「到底缺什么」：拒绝之后逐条点名，而不是只给一个总数。
+            // 码取自缺口记录本身（不在这里重拼、也不换成别的码），与宿主那一侧的 refusal 行同一种写法。
+            for (String line : strictRefusalLines(pipeline.conversionGaps())) {
+                out.println(line);
+            }
+            if (pipeline.conversionGaps().isEmpty()) {
+                // 这批欠账只有字符串形态（注入面的整组降级走的是那条）：逐条原文照印，
+                // 宁可多印也不许只给一个数——「说了几条」与「说是哪几条」是两件事。
+                for (String debt : pipeline.unmappedDebts()) {
+                    out.println("refusal STRICT/UNMAPPED_DEBT detail=" + debt);
+                }
+            }
             return EXIT_REFUSED;
         }
         int dumpResult = dumpUnmapped(verdict, dumpUnmapped, out, err);
@@ -1633,6 +1645,22 @@ public final class LoaderMain {
     private static void reportIndexProvenance(
             List<Path> libraries, int indexed, java.util.Optional<LibraryManifest> manifest, Consumer<String> log) {
         log.accept(provenanceLine(libraries, indexed, manifest));
+    }
+
+    /**
+     * 严格模式中止时的逐条拒绝行：码取自缺口记录本身，不在这里重拼。
+     *
+     * <p>为什么不让调用点各拼一份：宿主那一侧（{@code report.gaps()}）与转换这一侧（{@code conversionGaps()}）
+     * 是两批记录，写成两套拼法就会出现「同一个码在这一侧叫 STRICT/X、在那一侧叫 X」——按码聚合的报表
+     * 当场对不上，而这正是 {@code --strict} 唯一要被验收的形式。
+     */
+    static java.util.List<String> strictRefusalLines(java.util.List<LoaderPipeline.ConversionGap> gaps) {
+        java.util.List<String> lines = new ArrayList<>();
+        for (LoaderPipeline.ConversionGap gap : gaps) {
+            lines.add("refusal STRICT/" + gap.code() + " subject=" + gap.modId()
+                    + " detail=" + gap.declaration() + " artifact=" + gap.artifact());
+        }
+        return lines;
     }
 
     /**

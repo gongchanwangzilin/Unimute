@@ -71,6 +71,19 @@ public final class LedgerCodes {
     public static final String HOST_BYTES_INDEX_SKELETON = dev.unimute.failure.LedgerCodes.HOST_BYTES_INDEX_SKELETON;
 
     /**
+     * 拿进来给改写的类字节本身就通不过校验器（栈不平衡、执行会落到方法尾外）。
+     *
+     * <p>与 {@code INJECT_OUTPUT_BYTECODE_INVALID} 是同一处校验器的两个方向：那条的人话是「我们的改写
+     * 让字节通不过校验器」，可当输入本来就不合法时，改写后的字节仍然挂在同一处失败上——读的人会以为是
+     * 加载器改坏了，而真相是这个类交给 JVM 之前就装不上。归因必须分开：输入坏是制品自己的类不合法
+     * （{@code MOD_DEFECT}），输出坏才是我们的改写。
+     *
+     * <p>判据是硬证据：用同一个校验器跑**未改写**的原始类字节，它自己报出来的失败。校验器报「类型取不到」
+     * 时不算这一类——那种情形我们判不了，不说成字节写坏了。
+     */
+    public static final String INJECT_INPUT_BYTECODE_INVALID = dev.unimute.failure.LedgerCodes.INJECT_INPUT_BYTECODE_INVALID;
+
+    /**
      * 校验器判不了这份改写：它拿到的类表里没有这条方法引用到的类型。
      *
      * <p>与 {@code INJECT_OUTPUT_BYTECODE_INVALID} 分开放，理由与 {@link #HOST_BYTES_INDEX_SKELETON} 同一条：

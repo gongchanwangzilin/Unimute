@@ -602,7 +602,7 @@ public final class DependencyGraph {
                     + "，它属于平台自带模块：本加载器还没提供这一块（我方债）");
         }
         if (!sources.allTiers()) {
-            // 这次只递进来「本次装载集合」：第 3 档（制品自带）与第 5 档（垫片）我们根本没看。
+            // 这一次交上来的素材被判成不全：第 3 档（制品自带）与第 5 档（垫片）这次没有参与判定。
             // 在这个前提下说「制品缺依赖」，等于替自己的视野缺口找替罪羊——夹带里明明带着的那一份
             // 会被判成模组缺陷。所以这里换码记我方债，并把「哪两档没看」写进证据行。
             return tiersInvisible(mod, declaration);
@@ -614,10 +614,12 @@ public final class DependencyGraph {
     /**
      * 素材不全时的落空：{@code DEPENDENCY_UNRESOLVABLE}（我们没看全），不是「依赖没装」。
      *
-     * <p>这一条的存在理由只有一个：<b>「查不到」不等于「不存在」</b>。产品当前走
-     * {@link DependencySources#loadedOnly}，那份素材里既没有夹带清单也没有垫片表，于是「六档都不行」
-     * 实际上只是「两档没找」。判成 {@code DEPENDENCY_MISSING} 会把一件自带依赖的正常制品记成模组缺陷，
-     * 而玩家会去找模组作者——两边都输。
+     * <p>这一条的存在理由只有一个：<b>「查不到」不等于「不存在」</b>。它<b>不</b>表示「产品只看了装载集合」——
+     * 装配层已按全档素材调 {@link #resolve(List, DependencySources, java.util.Set, Map)}：夹带清单来自
+     * {@code NestedModules.Collected#bundledByArtifact}、垫片表由宿主给出。它表示的是<b>这一次交上来的素材
+     * 被判成不全</b>（{@link DependencySources#allTiers()} 为 false）。素材不全的已知成因：夹带清单按
+     * 外层制品记键，嵌套载荷自己不在键里，于是含 JiJ 载荷的一批会整批判成不全。
+     * 判成 {@code DEPENDENCY_MISSING} 会把一件自带依赖的正常制品记成模组缺陷，而玩家会去找模组作者——两边都输。
      */
     private LoadRefusal tiersInvisible(LoadedMod mod, UmIr.Dependency declaration) {
         return Refusals.refuse(new FailureClassifier.Draft(
@@ -625,10 +627,14 @@ public final class DependencyGraph {
                 mod.modId() + " -> " + declaration.modId(),
                 "CLS-006",
                 "模组 " + mod.modId() + " 声明必需依赖 " + declaration.modId() + "（范围"
-                        + phraseOf(declaration) + "），我们只在「本次装载集合」里找过：制品自带（JiJ / 夹带）"
-                        + "与我们的垫片这两档这次没有参与判定，所以「找不到」不能当作「它没带」。"
+                        + phraseOf(declaration) + "），我们在「本次装载集合」里没找到它，而这一次交上来的素材"
+                        + "被判成不全：制品自带（JiJ / 夹带）与我们的垫片这两档没有参与判定，"
+                        + "所以「找不到」不能当作「它没带」。"
                         + "这是我们的接线缺口（我方债），不是制品缺依赖；"
-                        + "复核方式：把夹带清单与 shims() 一起构成 DependencySources 再调 resolve(...)",
+                        + "复核方式：素材被判成不全只可能是「有制品没交出夹带清单」，而清单唯一的产出方"
+                        + "（NestedModules.Collected#bundledByArtifact）按外层制品记键、嵌套载荷自己不在键里，"
+                        + "所以含 JiJ 载荷的一批会整批判成不全——先看装配层点名的 missingBundled 是哪几件，"
+                        + "补清单或收窄判定粒度之前，不要把这件记成制品缺依赖",
                 new Attribution.LoaderInternal(
                         "depend/DependencyGraph",
                         "依赖求值必须看全六档：同加载器、制品自带、跨加载器、垫片",

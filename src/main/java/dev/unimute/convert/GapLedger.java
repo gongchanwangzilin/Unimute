@@ -164,15 +164,11 @@ public final class GapLedger {
         if (declaration.startsWith("mixinConfig.injectors.defaultRequire=")) {
             return null;
         }
-        // 访问放宽的命名空间不是 intermediary：宿主索引按 intermediary 建，这份文件里的目标名
-        // 在索引里一条都不存在，整份放宽都应用不上——拒绝而不是降级，降级等于让模组静默少功能。
+        // 访问放宽的命名空间不是 intermediary：宿主索引按 intermediary 建，这份文件的目标名在索引里
+        // 一条都不存在，整份放宽应用不上。这是我们没实现的能力（不是制品违反规范），按能力缺口记账、
+        // 继续加载并在启动摘要里点名；--strict 下同一批缺口升级为拒绝。硬拒会把正常制品判死。
         if (declaration.startsWith("accessWidener.namespace=")) {
-            return null;
-        }
-        if (declaration.equals("injection-selector-without-descriptor")) {
-            // 「没写描述符、又不能用不猜的方式确定成员」是模组写法问题：保持硬拒。
-            // 它与下一条是两件事，不许共用一个码——共用会让该拒的被通配稀释、该放行的被它判死。
-            return null;
+            return CapabilityGapCodes.Code.ACCESS_WIDENER_UNSUPPORTED.code();
         }
         if (declaration.equals("injection-selector-absent")) {
             // 注入注解根本没写 method：我们定位不到落点。上游对这个形态怎么处理是另一件事，

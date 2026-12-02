@@ -45,13 +45,27 @@ import java.util.Optional;
  *
  * <p>装配处调用 {@code FormatPrompt.installOn(pipeline, modsRoot, out)} 一行即可；本类不改
  * {@link LoaderPipeline} 的任何签名。
+ *
+ * <h2>谁能问人，谁不能</h2>
+ *
+ * <p><b>问人的出口只在玩家启动路径上</b>——{@code LoaderMain}（计划 / CLI）与 {@code HostLauncher} 的接缝。
+ * <b>trace 内核不问人</b>：{@code RuntimeKernel} 的契约是「同一输入两次 trace 逐字节相同」
+ * （CLS-018 / CLS-019 / CLS-020），而一次人工选择正好是「同一输入、不同输出」，装上它就把 trace 变成
+ * 非纯函数、把那条条款悄悄废掉。所以那边的歧义按 {@code Refusals.MOD_METADATA_AMBIGUOUS} 拒，
+ * 日志写明「trace 模式不问人」。
+ *
+ * <p>这一句是写给下一手的：类注释若把三处并列成同一件事，照着 javadoc「补齐第三处」的那一补，
+ * 就会把可复现的 trace 换成一次人的点击，而且没有任何用例会红。
  */
 public final class FormatPrompt implements ModLoaderPrompt {
 
     /** 选择文件里的 {@code kind}。仲裁的结论用枚举名，这里用固定串——格式选择不是一条仲裁结论。 */
     public static final String KIND = "MOD_FORMAT";
 
-    /** 把「问一次人」装到一条装配线上。装配处（{@code LoaderMain} / {@code HostLauncher} / {@code RuntimeKernel}）调它。 */
+    /**
+     * 把「问一次人」装到一条装配线上。<b>只给玩家启动路径</b>（{@code LoaderMain} / {@code HostLauncher}）；
+     * {@code RuntimeKernel} 不装——trace 必须同一输入两次逐字节相同，问人会让它不可复现，理由见类注释。
+     */
     public static void installOn(LoaderPipeline pipeline, Path modsRoot, PrintStream out) {
         pipeline.usePrompt(forLaunch(modsRoot, out));
     }

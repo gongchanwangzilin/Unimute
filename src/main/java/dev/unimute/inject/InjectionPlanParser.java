@@ -1,5 +1,6 @@
 package dev.unimute.inject;
 
+import dev.unimute.failure.CapabilityGapCodes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -243,9 +244,28 @@ public final class InjectionPlanParser {
         }
 
         if (plans.isEmpty() && !rejections.isEmpty()) {
+            // 结局只看一件事：这些拒绝**是不是全部**都能记成我们的债。
+            //   全是已登记的能力缺口 ⇒ Accepted 并把这些拒绝整条带进台账（模组其余部分照常加载，
+            //   少掉的那几处在启动摘要里逐条写着原因）；
+            //   只要有一条不是缺口（模组声明不自洽、冲突、依赖不满足）⇒ 整件 Rejected。
+            // 之前一律 Rejected：等于把「我们不认识这种写法」记成「模组写错了」，玩家看到的是加载器报错，
+            // 而模组作者会说他写的是上游合法写法——两边都输。
+            if (allCapabilityGaps(rejections)) {
+                return new InjectionPlanResult.Accepted(List.of(), sortedRejections(rejections), sortedGaps(gaps));
+            }
             return new InjectionPlanResult.Rejected(sortedRejections(rejections));
         }
         return new InjectionPlanResult.Accepted(sortedPlans(plans), sortedRejections(rejections), sortedGaps(gaps));
+    }
+
+    /** 每一条拒绝都登记为能力缺口时才算「全是我们的债」：一条不是，就不能按缺口放行。 */
+    private static boolean allCapabilityGaps(List<InjectionRejection> rejections) {
+        for (InjectionRejection rejection : rejections) {
+            if (!CapabilityGapCodes.isCapabilityGap(rejection.code())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 缺口按码、目标类、声明、选择器排序：结果与字节码里的声明顺序无关。 */

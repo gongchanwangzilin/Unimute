@@ -477,7 +477,8 @@ public final class InjectionEngine {
         Map<String, List<PlannedArg>> argPlansByClass = new TreeMap<>();
 
         for (MixinSource mixin : mixins) {
-            parseMixin(mixin, inventory, targets.translation(), ledger, injectPlansByClass, argPlansByClass);
+            parseMixin(mixin, inventory, targets.translation(), ledger, injectPlansByClass, argPlansByClass,
+                    requiredCount >= 1);
         }
         relocate(injectPlansByClass, hosts, members, mixinBytes, targets.translation(), ledger);
 
@@ -667,7 +668,8 @@ public final class InjectionEngine {
             TargetNameTranslation translation,
             List<LedgerEntry> ledger,
             Map<String, List<InjectionPlan>> injectPlansByClass,
-            Map<String, List<PlannedArg>> argPlansByClass) {
+            Map<String, List<PlannedArg>> argPlansByClass,
+            boolean strict) {
         byte[] bytes = mixin.bytes();
         String mixinClass = mixin.className().replace('/', '.');
 
@@ -699,6 +701,13 @@ public final class InjectionEngine {
         }
 
         InjectionPlanResult parsed = injectParser.parse(bytes, inventory, translation);
+        if (strict && parsed instanceof InjectionPlanResult.Accepted lenient
+                && lenient.plans().isEmpty() && !lenient.rejections().isEmpty()) {
+            // `--strict` 下同一批缺口升级为拒绝，**码不变**：宽松口径的「照常加载、摘要里吵一行」
+            // 是给玩家的知情权，严格口径是给验收的判据，两档说的是同一批事实，只是结局不同。
+            // 一条计划都没有、拒绝却有若干条 = 这个 Mixin 类整类都是我们没做到的形态。
+            parsed = new InjectionPlanResult.Rejected(lenient.rejections());
+        }
         if (parsed instanceof InjectionPlanResult.Rejected rejected) {
             for (InjectionRejection rejection : rejected.rejections()) {
                 ledger.add(parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(),

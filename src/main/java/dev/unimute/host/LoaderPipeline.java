@@ -544,6 +544,14 @@ public final class LoaderPipeline {
      * 判定点只能在这里：只有这一层同时看得到全部制品。
      */
     private Optional<Stage> duplicateModId(List<UmIr.Mod> mods) {
+        // 冲突见证的成员按「制品名#内容哈希前 8 位」命名，不按制品文件名。
+        // 理由：文件名不是身份——同一个 jar 被列两次、或两个不同目录里同名的两件制品，按文件名去重后
+        // 冲突集只剩一个成员，FailureClassifier 判 CONFLICT_SET_TOO_SMALL 并降级成 ATTRIBUTION_UNPROVEN，
+        // 于是「两份不同的制品撞了同一个 id」被记成加载器缺陷。哈希是这两件东西真正的区分点。
+        Map<String, String> shaByArtifact = new LinkedHashMap<>();
+        for (UmIr.Mod mod : mods) {
+            shaByArtifact.putIfAbsent(mod.artifact().fileName(), mod.artifact().sha256());
+        }
         List<ModIdScopes.Collision> collisions = ModIdScopes.classify(ModIdScopes.claimsOf(mods));
         List<ModIdScopes.Collision.Duplicate> duplicates = new ArrayList<>();
         for (ModIdScopes.Collision collision : collisions) {
@@ -562,13 +570,13 @@ public final class LoaderPipeline {
         ModIdScopes.Collision.Duplicate first = duplicates.get(0);
         List<String> sources = new ArrayList<>();
         for (ModIdScopes.Claim claim : first.claims()) {
-            sources.add(claim.describe());
+            sources.add(witnessMember(claim, shaByArtifact));
         }
         // 每一个都打一行：只报第一条会让「本批撞了几个」变成一句话里的数字，查不出其余是哪些 id。
         for (ModIdScopes.Collision.Duplicate duplicate : duplicates) {
             List<String> each = new ArrayList<>();
             for (ModIdScopes.Claim claim : duplicate.claims()) {
-                each.add(claim.describe());
+                each.add(witnessMember(claim, shaByArtifact) + "(" + claim.version() + ")");
             }
             System.out.println("mod-id-scope-duplicate id=" + duplicate.modId()
                     + " sources=" + String.join(",", each));
@@ -580,8 +588,22 @@ public final class LoaderPipeline {
                         + String.join("、", sources)
                         + "；同场加载无法决定谁生效，按冲突类停止加载（不做先到者胜）"
                         + (duplicates.size() > 1 ? "；本批共有 " + duplicates.size() + " 个 id 这样撞了" : ""),
-                first.claims().stream().map(ModIdScopes.Claim::artifact).toList())
+                first.claims().stream()
+                        .map(claim -> witnessMember(claim, shaByArtifact))
+                        .toList())
                 .asRefusal())));
+    }
+
+    /**
+     * 冲突见证里的一个成员：{@code 制品名#哈希前 8 位}。
+     *
+     * <p>哈希取不到时退回裸制品名，并在那一行里带 {@code sha=absent}——宁可少一位，也不编一个哈希出来。
+     * 这个函数是见证成员的唯一写法：判决里的冲突集与打印出来的来源行必须是同一个字符串，
+     * 否则读者按日志里的名字无法复核判决里的成员。
+     */
+    private static String witnessMember(ModIdScopes.Claim claim, Map<String, String> shaByArtifact) {
+        String sha = shaByArtifact.get(claim.artifact());
+        return sha == null ? claim.artifact() + "#sha=absent" : claim.artifact() + "#" + sha.substring(0, 8);
     }
 
     /**

@@ -113,3 +113,18 @@ python tools/version-table/verify-symbols.py --table libs/version-tables/<表>.t
   `~/.capy/work/vt/`（`artifacts/<version>/`、`libs/`），仓库里只留 URL 与校验和。
 - 删除 `~/.capy/work/vt/artifacts` 不会损坏仓库：任何一张表都能用 `sources.json` 里的 URL 重新取回
   同一份字节再生成。
+
+## 加载器版本 → Minecraft 版本（`loader-versions.json`）
+
+模组的依赖声明里给的经常是**加载器**版本区间（`[47,)`、`[21.1,)`），而相容性判定要拿 MC 版本比。
+`loader-versions.json` 是这两套编号之间唯一的对照，规则是**只收官方发布物能直接证明的行**：
+
+| 加载器 | 依据 | 收不收 |
+| --- | --- | --- |
+| Forge | 官方 Maven 的版本串本身就是 `<MC>-<Forge>`（`1.20.1-47.4.29`），区间由已发布端点算出 | 收，每行带一条 metadata 原文 |
+| NeoForge | 官方发布物（`maven.neoforged.net`）取不到时**不写这一档**，把「取不到什么」记在 `sources.neoforge` | 取不到就不收 |
+| fabricloader | 编号与 MC 版本无关（0.15.x 既能带 1.20.1 也能带 1.21.1） | **一条都不收** |
+
+生成：`python tools/version-table/loader-versions.py --out libs/version-tables/loader-versions.json`。
+没有 Forge 发布物的版本（例如 1.13、1.17、1.20.5）在表里是 `forge: null` 加一句原因——
+「Forge 没发布过」与「我们没查」是两件事，表里分开写。

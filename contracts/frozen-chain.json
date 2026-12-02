@@ -2018,5 +2018,15 @@
     "parentCommit" : "",
     "changed" : [ "src/test/java/dev/unimute/host/HostClassAliasTest.java", "src/test/java/dev/unimute/host/IndexCoverageTruthTest.java", "src/test/java/dev/unimute/host/IndexHitReportTest.java", "src/test/java/dev/unimute/host/LoadReportSessionTest.java", "src/test/java/dev/unimute/inject/BrokenInputAttributionTest.java" ],
     "reason" : "批次 3 五条同时落地后的一次重算。新增 5 个、变更 0 个、移除 0 个。五个新增都是这五条带进来的 src/test 文件：src/test/java/dev/unimute/host/LoadReportSessionTest.java（#56 会话边界）、src/test/java/dev/unimute/host/HostClassAliasTest.java（#57 别名接线）、src/test/java/dev/unimute/host/IndexHitReportTest.java（#58 多匹配命中行）、src/test/java/dev/unimute/host/IndexCoverageTruthTest.java（#54 coverage 由清单声明数/解析数算出）、src/test/java/dev/unimute/inject/BrokenInputAttributionTest.java（L4 输入坏 vs 输出坏）。受影响条款 CLS-016（契约冻结门禁）。"
+  }, {
+    "seq" : 201,
+    "version" : "1.2.227",
+    "manifestSha256" : "7812e8928369695366476cebee60adfd6dce97fe6cb0fcccda91a8ba8de5bfde",
+    "anchorSha256" : "39433fa2ec02760f552bf741ef58221a17aae9f678d00cdb6c532a3cc65686f1",
+    "previousEntrySha256" : "08f398a290f3b7228472fe123c9ece901f501a381eef7473847d18a3227a88d0",
+    "commit" : "9571978edc6e84073181189317ab387c70e468a1",
+    "parentCommit" : "",
+    "changed" : [ "src/test/java/dev/unimute/host/LoadReportHandleTest.java", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java", "src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java", "src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" ],
+    "reason" : "批次 4 四条断言改读法后的重算。变更 6 项、新增 0 项、移除 0 项。六个都是 src/test 下已被清单登记的既有文件：src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java、src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java、src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java、src/test/java/dev/unimute/host/LoadReportHandleTest.java、src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java、src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java。产品侧一个字未改，本笔只改断言与注释。受影响条款 CLS-016（契约冻结门禁）。"
   } ]
 }

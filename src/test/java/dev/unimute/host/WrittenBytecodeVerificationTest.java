@@ -42,7 +42,9 @@ import org.objectweb.asm.Type;
  * <p>夹具与真实输入都在仓外：客户端 jar 默认读
  * {@code D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.jar}，可用环境变量
  * {@code UNIMUTE_MC_CLIENT_JAR} 覆盖；映射读 {@code ~/.capy/work/host-jar/maps/}。
- * 输入缺失时这条用例**红着报「未验」**，不跳过——跳过在报告里与「验过了」无法区分。
+ * 输入缺失时这条用例**显式跳过并说明是缺输入**（{@code Assumptions}，消息带「本机缺输入」前缀），
+ * 不判红、也不算通过。判红会让每一轮全量的失败集合里混进一条永远修不掉的项，真正的回归就藏在它后面；
+ * 静默跳过则与「验过了」无法区分——所以跳过必须带那句前缀，读报告的人一眼就能把两者分开。
  */
 class WrittenBytecodeVerificationTest {
 
@@ -53,10 +55,22 @@ class WrittenBytecodeVerificationTest {
     private static final String FAILED_CLASS = "net/minecraft/class_2244";
     private static final String FAILED_METHOD = "method_30836";
 
+    /** 缺输入时显式未验：跳过，并把「缺的是哪一样、去哪儿拿」写进跳过消息。 */
+    private static void requireInputs(String firstName, Path firstPath, String secondName, Path secondPath) {
+        java.util.List<String> missing = new java.util.ArrayList<>();
+        if (!Files.isRegularFile(firstPath)) {
+            missing.add(firstName + "=" + firstPath);
+        }
+        if (!Files.isRegularFile(secondPath)) {
+            missing.add(secondName + "=" + secondPath);
+        }
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                missing.isEmpty(), "本机缺输入：" + missing + "（真实字节校验在缺输入时不判红、也不算通过）");
+    }
+
     @Test
     void realRewriteIsAcceptedAndKeepsArrayDimensions() throws IOException {
-        assertTrue(Files.isRegularFile(CLIENT_JAR), "未验：客户端 jar 不存在 " + CLIENT_JAR);
-        assertTrue(Files.isRegularFile(TINY), "未验：intermediary 映射不存在 " + TINY);
+        requireInputs("客户端 jar", CLIENT_JAR, "intermediary 映射", TINY);
         IntermediaryNames names = IntermediaryNames.load(TINY, CLIENT_JAR);
         RemappedGameClasses game = RemappedGameClasses.prepare(readClasses(CLIENT_JAR), names, java.util.List.of());
 

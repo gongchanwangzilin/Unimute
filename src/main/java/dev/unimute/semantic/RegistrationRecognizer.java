@@ -549,7 +549,7 @@ public final class RegistrationRecognizer {
             return internalNameOf(Type.getType(field.descriptor()));
         }
         if (value instanceof Value.Lambda lambda) {
-            return internalNameOf(Type.getReturnType(Type.getMethodType(lambda.samDescriptor())));
+            return internalNameOf(Type.getReturnType(lambda.samDescriptor()));
         }
         return null;
     }

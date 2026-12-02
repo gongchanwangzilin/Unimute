@@ -72,10 +72,11 @@ shim_in "$CLASSES" || { echo "指定的 classpath 里没有 net/fabricmc/api/Mod
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/classes"
+. "$HERE/lib/platform.sh"
 # javac / jar 都是 Windows 进程：-d 与源码路径都得转成 Windows 形式，否则类会写到一个不存在的位置，
 # 产物只剩描述符——而那份 jar 装进游戏后入口点当然不会有任何输出（失败会伪装成「入口点没跑」）。
-"$JAVA_HOME/bin/javac" --release "$RELEASE" -nowarn -d "$(cygpath -w "$WORK/classes")" -cp "$(cygpath -w "$CLASSES")" \
-    "$(cygpath -w "$HERE/probe-mod/EntryProbe.java")" || {
+"$JAVA_HOME/bin/javac" --release "$RELEASE" -nowarn -d "$(unimute_native_path "$WORK/classes")" -cp "$(unimute_native_path "$CLASSES")" \
+    "$(unimute_native_path "$HERE/probe-mod/EntryProbe.java")" || {
     echo "探针编译失败（classpath=$CLASSES）——javac 是 Windows 进程，源码路径也必须给 Windows 形式" >&2
     exit 1
 }
@@ -84,7 +85,7 @@ cp "$HERE/probe-mod/fabric.mod.json" "$WORK/classes/fabric.mod.json"
 mkdir -p "$OUT_DIR"
 OUT="$OUT_DIR/${MODID}.jar"
 rm -f "$OUT"
-( cd "$WORK/classes" && "$JAVA_HOME/bin/jar" --create --file "$(cygpath -w "$OUT")" \
+( cd "$WORK/classes" && "$JAVA_HOME/bin/jar" --create --file "$(unimute_native_path "$OUT")" \
     --date=2026-01-01T00:00:00Z . >/dev/null ) || { echo "打 jar 失败：$OUT" >&2; exit 1; }
 
 # 产物自证：描述符、入口类、token 三者都在，才谈得上「装进去能验」。

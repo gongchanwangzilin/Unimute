@@ -79,8 +79,9 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq libgl1-mesa-dri libglx-mesa0 mesa-utils
-          install -m 0755 scripts/linux/cygpath-shim.sh /usr/local/bin/cygpath
-          cygpath -w /tmp/probe | grep -qx '/tmp/probe'
+          # 不再安装 cygpath 垫片：需要「原生路径形态」的地方一律走 scripts/lib/platform.sh
+          # 的 unimute_native_path（Windows 换成 java.exe 认的形态，其它平台恒等）。
+          # 装垫片那条路的毛病是**依赖 PATH**——本地跑同一份脚本时它不在，所有路径静默折成空串。
           xvfb-run -a -s "-screen 0 854x480x24" glxinfo -B | tee glx.txt
           grep -qE 'OpenGL core profile version string: [34]\.[0-9]' glx.txt \
             || { echo "NO_GL32_CORE_CONTEXT"; exit 3; }

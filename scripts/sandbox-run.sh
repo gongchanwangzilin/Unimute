@@ -138,8 +138,9 @@ case "$REAL_RUN" in
     *) fail "gameDir 不在沙箱内: $REAL_RUN（沙箱 $REAL_SANDBOX）" ;;
 esac
 
-# 若干路径 → 一条 classpath。每个条目都过 `cygpath -w`：Windows 上换成 java.exe 认的形态，
-# 其它平台上 scripts/linux/cygpath-shim.sh 恒等返回，于是同一份脚本两个平台都能跑。
+# 若干路径 → 一条 classpath。每个条目都过 `unimute_native_path`：Windows 上换成 java.exe 认的形态，
+# 其它平台恒等返回。判据在 scripts/lib/platform.sh，**不依赖 PATH 上装一个 cygpath 垫片**——
+# 那条路只在 CI 的 workflow 里被装过，换个环境就静默把所有路径折成空串。
 classpath() {
     local native=() entry
     for entry in "$@"; do native+=("$(unimute_native_path "$entry")"); done
@@ -180,7 +181,7 @@ elif [ "$SELF_BUILD_ENTRY_JAR" = "1" ]; then
     rm -rf "$STAGE/META-INF"
     (
         cd "$STAGE" || exit 9
-        "$JAVA_HOME/bin/jar" --create --file "$(cygpath -w "$ENTRY_JAR")" --date=2026-01-01T00:00:00Z . >/dev/null
+        "$JAVA_HOME/bin/jar" --create --file "$(unimute_native_path "$ENTRY_JAR")" --date=2026-01-01T00:00:00Z . >/dev/null
     ) || fail "无法从 build/classes + tools 打出入口 jar: $ENTRY_JAR"
     rm -rf "$STAGE"
 else
@@ -206,17 +207,17 @@ TOOLCP="$(classpath "$WORKTREE/build/classes/java/main" ${TOOL_JAR_LIST[@]+"${TO
 # 并且打一行说清楚钉的是谁——两种来源不许在日志里长得一样。
 echo "SANDBOX_JAVA java=$JAVA source=JAVA_HOME"
 BOOT_CMD=("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain run
-    --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$RUN_DIR")"
-    --java "$(cygpath -w "$JAVA")"
-    --entry dev.unimute.boot.UnimuteEntry --entry-jar "$(cygpath -w "$ENTRY_JAR")"
+    --meta "$(unimute_native_path "$META")" --game-dir "$(unimute_native_path "$RUN_DIR")"
+    --java "$(unimute_native_path "$JAVA")"
+    --entry dev.unimute.boot.UnimuteEntry --entry-jar "$(unimute_native_path "$ENTRY_JAR")"
     --timeout "$TIMEOUT" --max-heap "$MAX_HEAP" --metaspace "$METASPACE" --version "$VERSION")
 
 # 映射表与仓库根走 JVM 属性：接缝没有映射表就只剩官方名一条路，按 MAPPINGS_ABSENT 拒绝。
 if [ -n "${UNIMUTE_MAPPINGS:-}" ]; then
     [ -f "$UNIMUTE_MAPPINGS" ] || fail "mappings 文件不存在: $UNIMUTE_MAPPINGS"
-    BOOT_CMD+=(--jvm-arg "-Dunimute.mappings=$(cygpath -w "$UNIMUTE_MAPPINGS")")
+    BOOT_CMD+=(--jvm-arg "-Dunimute.mappings=$(unimute_native_path "$UNIMUTE_MAPPINGS")")
 fi
-BOOT_CMD+=(--jvm-arg "-Dunimute.repoRoot=$(cygpath -w "${UNIMUTE_REPO_ROOT:-$WORKTREE}")")
+BOOT_CMD+=(--jvm-arg "-Dunimute.repoRoot=$(unimute_native_path "${UNIMUTE_REPO_ROOT:-$WORKTREE}")")
 
 # 模组字节的投影表：Forge 制品里的类名是 mojmap（net/minecraft/world/level/Level），宿主只定义 intermediary
 # （class_*），没有这张表 Forge 模组一个都装不上。规矩同 UNIMUTE_MAPPINGS：给了就必须存在且可读，
@@ -233,7 +234,7 @@ if [ "${#MOD_MAPPINGS_LIST[@]}" -gt 0 ]; then
         [ -f "$mod_mappings_table" ] || fail "[MOD_MAPPINGS_INVALID] 第 $mod_mappings_index 张表不是普通文件: $mod_mappings_table"
         [ -r "$mod_mappings_table" ] || fail "[MOD_MAPPINGS_INVALID] 第 $mod_mappings_index 张表读不了: $mod_mappings_table"
         echo "MOD_MAPPINGS table=$mod_mappings_index path=$mod_mappings_table bytes=$(stat -c %s "$mod_mappings_table") sha256=$(sha256sum "$mod_mappings_table" | cut -d' ' -f1)"
-        mod_mappings_joined="$mod_mappings_joined$( [ -n "$mod_mappings_joined" ] && printf '%s' "$MOD_MAPPINGS_SEP" )$(cygpath -w "$mod_mappings_table")"
+        mod_mappings_joined="$mod_mappings_joined$( [ -n "$mod_mappings_joined" ] && printf '%s' "$MOD_MAPPINGS_SEP" )$(unimute_native_path "$mod_mappings_table")"
     done
     BOOT_CMD+=(--jvm-arg "-Dunimute.modMappings=$mod_mappings_joined")
     echo "MOD_MAPPINGS tables=$mod_mappings_index joined=$mod_mappings_joined"
@@ -272,7 +273,7 @@ fi
 
 if [ -n "${UNIMUTE_SPLASH_DUMP:-}" ]; then
     mkdir -p "$UNIMUTE_SPLASH_DUMP"
-    BOOT_CMD+=(--jvm-arg "-Dunimute.splash.dump=$(cygpath -w "$UNIMUTE_SPLASH_DUMP")")
+    BOOT_CMD+=(--jvm-arg "-Dunimute.splash.dump=$(unimute_native_path "$UNIMUTE_SPLASH_DUMP")")
 fi
 
 if [ -n "$QUICKPLAY" ]; then

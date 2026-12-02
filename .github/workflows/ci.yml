@@ -360,33 +360,211 @@ jobs:
             echo "$sha  build/xver-corpus/$label.jar" | sha256sum -c -
           done
 
-      - name: Judge every artifact against both tables
+
+      # 语料里原来手填了 target 与 namespace 两列。这一档让制品**自己**说该打哪张表：
+      # 声明经区间求值定候选版本，字节码的名字形态定命名空间。它不改上面逐件的判定结论
+      # （那三条目标照旧全跑，好与历史对比），只把「该打哪张」这件事从人填变成算出来。
+      - name: What each artifact says about itself
         run: |
           set -uo pipefail
           CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
-          while IFS=$'	' read -r label version loader namespace url sha; do
+          while IFS=$'\t' read -r label version loader namespace url sha; do
             if [ -z "${label:-}" ]; then continue; fi
+            if java -cp "$CP" dev.unimute.preflight.version.XVersionMain \
+                --detect "build/xver-corpus/$label.jar" --tables build/xver-tables-all \
+                > "build/detect-$label.txt"; then
+              echo "detect-exit=0 label=$label"
+            else
+              echo "detect-exit=$? label=$label"
+            fi
+            grep -E "^detect-evidence|^detect-summary" "build/detect-$label.txt" | sed "s/^/[$label] /"
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+
+
+      # 金标：把「制品自己说了什么」钉在仓内，逐字段比对。
+      #
+      # 为什么需要它：上面那档交叉校验比的是「检测结论 vs 语料表里手填的两列」，而手填列是我们过去某次
+      # 人眼判断——**两边一起错就不会响**。金标是独立的第二条参照：上一次核过的结论长什么样，就钉成什么，
+      # 任何字段漂移都会打一行 detect-regressed。
+      #
+      # 变化必须显式更新金标（`--update` 只在人工触发时跑，CI 只跑 --check）：流水线自己改自己的期望值，
+      # 等于没有期望值。语料里新增制品而金标没有它 → golden-missing，一样算红。
+      - name: "Golden: detection output must not drift"
+        run: |
+          set -uo pipefail
+          python3 tools/version-table/detect-golden.py --check --golden tools/version-table/detect-golden.json --detect-dir build
+
+      # 语料表里 target 与 namespace 两列是人眼留档。这一档逐件比对「制品自己说的」与「表里写的」，
+      # **不一致不自动以检测为准**：两边不一致本身就是一条观测（我们过去的判断错、或检测判据错，
+      # 两种都要人看），所以只报，不改上面任何一条结论；红的结论由下一步的判定自己解释自己。
+      # 逐件判定：三条固定目标（跨版本对照，与历史可比）+ 制品自己声明的候选。
+      # 命名空间与候选都来自检测档；检测答 unknown 才退回语料表那一列，并且打一行说明。
+      # 每判一格都记一行 targets-<label>.tsv，分组那一步读它——一格到底判过没判过，只有这一份账。
+      - name: Judge every artifact against the fixed targets and its own declared ones
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          judge_one() {
+            label=$1
+            artifact_version=$2
+            namespace=$3
+            target=$4
+            source=$5
+            out="build/xver-$label-$target.txt"
+            if java -cp "$CP" dev.unimute.preflight.version.XVersionMain --artifact "build/xver-corpus/$label.jar" --target "$target" --namespace "$namespace" --tables build/xver-tables-all --out "build/xver-$label-$target.json" > "$out"; then
+              rc=0
+            else
+              rc=$?
+            fi
+            echo "run-exit=$rc label=$label artifact=$artifact_version target=$target target-source=$source out=$out"
+            printf '%s\t%s\n' "$target" "$source" >> "build/targets-$label.tsv"
+          }
+            while IFS=$'\t' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            : > "build/targets-$label.tsv"
+            line=$(grep -m1 '^detect-summary' "build/detect-$label.txt" || true)
+            detected_namespace=$(printf '%s' "$line" | sed -E 's/.* namespace=([a-zA-Z]+) candidates=.*/\1/' || true)
+            candidates=$(printf '%s' "$line" | sed -E 's/.* candidates=(\[[^]]*\]).*/\1/' || true)
+            candidates=${candidates//[\[\]]/}
+            candidates=${candidates//,/ }
+            case "${detected_namespace:-}" in
+              intermediary|mojmap|srg) ns="$detected_namespace" ;;
+              *) ns="$namespace"; echo "judge-namespace-source label=$label source=tsv fallback=detect-unknown" ;;
+            esac
             for target in 1.20.1 1.21.1 26.3-snapshot-2; do
-              out="build/xver-$label-$target.txt"
-              # 判定中止（没有这张表）也是一种答案，口令要记下来而不是让 shell -e 把整轮打断。
-              if java -cp "$CP" dev.unimute.preflight.version.XVersionMain --artifact "build/xver-corpus/$label.jar" --target "$target" --namespace "$namespace" --tables build/xver-tables-all --out "build/xver-$label-$target.json" > "$out"; then
-                rc=0
-              else
-                rc=$?
-              fi
-              echo "run-exit=$rc label=$label artifact=$version target=$target out=$out"
+              judge_one "$label" "$version" "$ns" "$target" fixed
+            done
+            for target in ${candidates:-}; do
+              case " 1.20.1 1.21.1 26.3-snapshot-2 " in
+                *" $target "*) ;;
+                *) judge_one "$label" "$version" "$ns" "$target" detect ;;
+              esac
             done
           done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+
+
+      # 改名是版本之间的事实，与哪件制品无关：所以它不挂在逐件判定里，单独跑一次。
+      # 这两个版本键换成 lineage 里任意一对都行——四十五个版本的口径下，这一档要能随手补上。
+      - name: Class-name candidates between versions
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          if java -cp "$CP" dev.unimute.preflight.version.XVersionMain \
+              --renames "1.21.1=26.3-snapshot-2" --namespace mojmap --tables build/xver-tables-all > build/renames.txt; then
+            echo "renames-exit=0"
+          else
+            echo "renames-exit=$?"
+          fi
+          grep -E "^renames-group|^renames-total" build/renames.txt
+          head -20 build/renames.txt
+
+      # 语料里原来手填了 target 与 namespace 两列。这一档让制品**自己**说该打哪张表：
+      # 声明经区间求值定候选版本，字节码的名字形态定命名空间。它不改上面逐件的判定结论
+      # （那三条目标照旧全跑，好与历史对比），只把「该打哪张」这件事从人填变成算出来。
+
+      # 语料表里 target 与 namespace 两列是人眼留档。这一档逐件比对「制品自己说的」与「表里写的」，
+      # **不一致不自动以检测为准**：两边不一致本身就是一条观测（我们过去的判断错、或检测判据错，
+      # 两种都要人看），所以只报，不改上面任何一条结论；红的结论由下一步的判定自己解释自己。
+      - name: Cross-check the corpus table against what each artifact says
+        run: |
+          set -uo pipefail
+          agree=0
+          disagree=0
+          while IFS=$'\t' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            line=$(grep -m1 '^detect-summary' "build/detect-$label.txt" || true)
+            if [ -z "${line:-}" ]; then
+              echo "detect-cross-check label=$label verdict=NO-DETECT"
+              disagree=$((disagree + 1))
+              continue
+            fi
+            detected_namespace=$(printf '%s' "$line" | sed -E 's/.* namespace=([a-zA-Z]+) candidates=.*/\1/' || true)
+            detected_candidates=$(printf '%s' "$line" | sed -E 's/.* candidates=(\[[^]]*\]).*/\1/')
+            verdict_version=DISAGREE
+            case "$detected_candidates" in
+              *"$version"*) verdict_version=AGREE ;;
+            esac
+            verdict_namespace=DISAGREE
+            if [ "$detected_namespace" = "$namespace" ]; then
+              verdict_namespace=AGREE
+            fi
+            echo "detect-cross-check label=$label tsv-version=$version tsv-namespace=$namespace detect-candidates=$detected_candidates detect-namespace=$detected_namespace version=$verdict_version namespace=$verdict_namespace"
+            if [ "$verdict_version" = AGREE ] && [ "$verdict_namespace" = AGREE ]; then
+              agree=$((agree + 1))
+            else
+              disagree=$((disagree + 1))
+              echo "::warning::detect-cross-check label=$label 与语料表不一致：表里 $version/$namespace，检测 $detected_candidates/$detected_namespace"
+            fi
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+          echo "detect-cross-check-total agree=$agree disagree=$disagree"
+
+      # 冲突：一件制品的类级引用，有没有**任何一个**候选版本能同时满足。
+      # 与上面逐件判定不同——它不看单一 target，而是把三张表放在一起问「这件制品要的是不是一个不存在的版本」。
+      # 三档结局：NONE / SYMBOL_SPAN（跨版本分裂）/ DECLARED_MISMATCH（声明与符号互相矛盾）；判不了答 UNPROVEN。
+
+      # 冲突：一件制品的类级引用，有没有**任何一个**候选版本能同时满足。
+      # 与上面逐件判定不同——它不看单一 target，而是把三张表放在一起问「这件制品要的是不是一个不存在的版本」。
+      # 三档结局：NONE / SYMBOL_SPAN（跨版本分裂）/ DECLARED_MISMATCH（声明与符号互相矛盾）；判不了答 UNPROVEN。
+      - name: "Conflict: does any single version satisfy this artifact"
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          none=0
+          span=0
+          mismatch=0
+          unproven=0
+          while IFS=$'\t' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            # 命名空间由检测档驱动；它答 unknown（没证据）时才退回语料表那一列，并且要说出来。
+            detected=$(grep -m1 '^detect-summary' "build/detect-$label.txt" | sed -E 's/.* namespace=([a-zA-Z]+) candidates=.*/\1/' || true)
+            case "${detected:-}" in
+              intermediary|mojmap|srg) ns="$detected" ;;
+              *) ns="$namespace"; echo "conflict-namespace-source label=$label source=tsv fallback=detect-unknown" ;;
+            esac
+            out="build/conflict-$label.txt"
+            if java -cp "$CP" dev.unimute.preflight.version.XVersionMain \
+                --conflict "build/xver-corpus/$label.jar" --namespace "$ns" \
+                --tables build/xver-tables-all > "$out"; then
+              echo "conflict-exit=0 label=$label"
+            else
+              echo "conflict-exit=$? label=$label"
+            fi
+            grep -E "^conflict-summary|^conflict-reason|^conflict-witness" "$out" | sed "s/^/[$label] /"
+            kind=$(grep -m1 '^conflict-summary' "$out" | sed -E 's/.* kind=([A-Z_]+) .*/\1/' || true)
+            case "${kind:-}" in
+              NONE) none=$((none + 1)) ;;
+              SYMBOL_SPAN) span=$((span + 1)) ;;
+              DECLARED_MISMATCH) mismatch=$((mismatch + 1)) ;;
+              *) unproven=$((unproven + 1)) ;;
+            esac
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+          echo "conflict-total none=$none symbol_span=$span declared_mismatch=$mismatch unproven=$unproven"
+      # 分组只认 targets-<label>.tsv 那一份账：判过的格子与上面逐件判定一一对应，
+      # 没有第二套清单可以走偏。
+      # 冲突档金标：与检测档同一套规矩（--check 在 CI 跑、--update 只人工触发）。
+      # 钉的是清单而不是「0 冲突」这种恒真断言：satisfyingNone 现在是空数组，将来非空时差异行会点名那几件。
+      - name: "Golden: conflict verdicts must not drift"
+        run: |
+          set -uo pipefail
+          python3 tools/version-table/conflict-golden.py --check --golden tools/version-table/conflict-golden.json --conflict-dir build
+
+      # 金标判据的自测：篡改一个字段它必须红、塞一件金标里没有的制品它必须红。
+      # 「永远绿」与「判据从来没生效」在日志里长得一样，所以负向路径每次都在 CI 上真的跑一遍。
+      - name: "Golden: the drift checks themselves must fire"
+        run: |
+          set -uo pipefail
+          python3 tools/version-table/golden-selftest.py --detect-dir build --conflict-dir build --detect-golden tools/version-table/detect-golden.json --conflict-golden tools/version-table/conflict-golden.json
 
       - name: Group the answers
         run: |
           set -euo pipefail
           specs=()
-          while IFS=$'	' read -r label version loader namespace url sha; do
+            while IFS=$'\t' read -r label version loader namespace url sha; do
             if [ -z "${label:-}" ]; then continue; fi
-            for target in 1.20.1 1.21.1 26.3-snapshot-2; do
+            while IFS=$'	' read -r target source; do
+              if [ -z "${target:-}" ]; then continue; fi
               specs+=("$label:$version:$loader:$target:build/xver-$label-$target.txt")
-            done
+            done < "build/targets-$label.tsv"
           done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
           echo "group-matrix: ${#specs[@]} 份输出"
           python3 tools/version-table/group-matrix.py "${specs[@]}" | tee build/matrix-summary.txt
@@ -402,6 +580,9 @@ jobs:
             build/matrix-summary.txt
             build/xver-tables/manifest.json
             build/xver-tables-all/manifest.json
+            build/renames.txt
+            build/detect-*.txt
+            build/conflict-*.txt
           retention-days: 7
           if-no-files-found: warn
 

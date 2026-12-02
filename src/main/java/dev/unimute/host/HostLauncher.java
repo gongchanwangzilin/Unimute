@@ -5,9 +5,11 @@ import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.LoadReport;
 import dev.unimute.host.builtin.BootstrapHook;
+import dev.unimute.host.packs.PackStackState;
 import dev.unimute.inject.InjectionEngine;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
+import dev.unimute.report.GapNotice;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -289,6 +291,22 @@ public final class HostLauncher {
         for (Path modJar : modJars) {
             jarsByFileName.put(modJar.getFileName().toString(), modJar);
         }
+        // 资源栈的输入就位：被接受的每个制品一份（mod id + 制品名 + jar）。列表顺序即包优先级顺序（靠后者胜），
+        // 与入口点/注册用的是同一个装载序，玩家看到的顺序才不会在「谁盖住谁」与「谁先初始化」之间错位。
+        List<PackStackState.Accepted> packInputs = new ArrayList<>();
+        for (UmIr.Mod mod : planned.mods()) {
+            String fileName = mod.artifact().fileName();
+            Path jar = jarsByFileName.get(fileName);
+            if (jar != null) {
+                packInputs.add(new PackStackState.Accepted(mod.mod().id(), fileName, jar));
+            }
+        }
+        PackStackState.install(packInputs);
+        out.accept("pack-stack input accepted=" + packInputs.size()
+                + " of=" + planned.mods().size()
+                + (packInputs.size() == planned.mods().size()
+                        ? ""
+                        : "（缺 jar 路径的那几件不进资源栈，原因在装配段已逐条记）"));
         // Access Transformer：必须在任何原版类被定义之前就位（模组假设自己的 AT **和 Forge 那批 widening**
         // 都已生效）。Forge 那份是我们随加载器发布的数据资产，parse 从 classpath 读，不碰玩家磁盘上的上游 jar。
         // 装配的自证（files=/classes=/rules=/sources=）由 HostClassLoader 打开时无条件打印——
@@ -821,6 +839,10 @@ public final class HostLauncher {
      * 于是「本次加载我们放弃了什么」这一屏在真实启动里从没出现过——台账算出 1887 条缺口也没人看得见。
      */
     static void reportAbandoned(LoadReport report, Consumer<String> out) {
+        // 缺表时被放过的那几件：按用户口径记缺口、继续加载、逐条打印；--strict 才中止。
+        for (String gap : ModByteProjection.drainHostGaps()) {
+            out.accept(gap);
+        }
         for (LoadReport.Artifact artifact : report.artifacts()) {
             long gaps = artifact.details().stream()
                     .filter(detail -> detail.kind() == LoadReport.Kind.GAP)
@@ -832,6 +854,11 @@ public final class HostLauncher {
         out.accept("abandoned-section artifacts=" + report.artifacts().size() + " lines=" + lines.size());
         for (String line : lines) {
             out.accept("abandoned " + line);
+        }
+        // 玩家那一版：一件一行、人话、自带「还能不能玩」。上面那批是台账（机器可读），
+        // 这一批是屏幕与摘要里给人读的同一件事——两批同源（同一份 LoadReport），不各算一遍。
+        for (GapNotice.Row row : GapNotice.notices(report)) {
+            out.accept("gap-line " + row.line());
         }
     }
 

@@ -140,7 +140,7 @@ public final class HostRunner implements AutoCloseable {
             }
             for (HostEvents.Subscription subscription : events.subscriptions(kind)) {
                 gaps.add(new Gap(
-                        "EVENT_DISPATCH_INCOMPLETE",
+                        HostEvents.GAP_DISPATCH_INCOMPLETE,
                         subscription.modId(),
                         kind.key() + " <- " + subscription.callbackClass() + "#" + subscription.callbackMethod()
                                 + "：本路径没有能触发它的协作对象（玩家实例），订阅记下了但回调不会发生"));
@@ -1354,15 +1354,20 @@ public final class HostRunner implements AutoCloseable {
                 .findFirst()
                 .orElse(null);
         Object event = eventClass == null ? null : newLifecycleEvent(modParent, eventClass);
-        HostEvents.Dispatch dispatch = events.fire(kind, event == null ? marker : event, false);
+        // 事件对象构造不出来时**一个监听器都不调**：标记串或占位对象都不是事件，递过去只会让模组按假前提走。
+        // 跳过的事实由 HostRunner 的缺口出口落成 EVENT_DISPATCH_INCOMPLETE 一行（已登记的缺口码），
+        // 不另造 EVENT_PAYLOAD_UNAVAILABLE：同一件事两个码，报表侧就分不清是哪一种结局。
+        HostEvents.Dispatch dispatch = event == null
+                ? events.skip(kind, "荷载构造不出（" + (eventClass == null ? "这一类没有对应事件类" : eventClass)
+                        + "）：本次派发全部跳过，不向监听器递占位对象")
+                : events.fire(kind, event, true);
         // 派发台账：三种结局各一个数。只印成功那一半，会让「扫到 7 条、派发 0 条」看起来像没事。
         System.out.println("event dispatch kind=" + kind.key()
                 + " delivered=" + dispatch.delivered().size()
                 + " unresolved=" + dispatch.unresolved().size()
                 + " incomplete=" + dispatch.incomplete().size()
                 + " failed=" + dispatch.failures().size()
-                + " payload=" + (event == null ? "marker" : event.getClass().getName())
-                + (event == null ? "（事件类取不到，荷载是标记串）" : "（协作对象为空：荷载不完整）"));
+                + " payload=" + (event == null ? "skipped-payload-unavailable" : event.getClass().getName()));
         for (HostEvents.Subscription delivered : dispatch.delivered()) {
             // 「事件真的到监听者」的唯一凭据：这一行是调用成功之后写的，不是声明的回声。
             System.out.println("event delivered " + delivered.kind().key() + " <- "
@@ -1436,7 +1441,7 @@ public final class HostRunner implements AutoCloseable {
         for (HostEvents.Incomplete incomplete : dispatch.incomplete()) {
             HostEvents.Subscription subscription = incomplete.subscription();
             Gap gap = new Gap(
-                    "EVENT_DISPATCH_INCOMPLETE",
+                    HostEvents.GAP_DISPATCH_INCOMPLETE,
                     subscription.modId(),
                     subscription.kind().key() + " <- " + subscription.callbackClass() + "#"
                             + subscription.callbackMethod() + "：" + incomplete.detail());

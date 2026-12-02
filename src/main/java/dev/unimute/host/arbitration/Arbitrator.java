@@ -155,15 +155,13 @@ public final class Arbitrator {
                 List<ArbitrationArtifact> holders = holdersOf(duplicate, input.artifacts());
                 findings.add(duplicateFinding(duplicate.modId(), holders, input));
                 observations.add("mod-id-duplicate id=" + duplicate.modId() + " artifacts=" + holders.size());
-            } else if (collision instanceof ModIdScopes.Collision.Isolateless isolateless) {
-                List<String> sources = new ArrayList<>();
-                for (ModIdScopes.Claim claim : isolateless.claims()) {
-                    sources.add(claim.describe());
-                }
-                observations.add("mod-id-scope-isolateless id=" + isolateless.modId()
-                        + " parents=" + String.join(",", isolateless.parents())
-                        + " sources=" + String.join(",", sources)
-                        + "：两个父制品各带一份同名库，运行期未隔离；不是制品的问题，不产生冲突结论");
+            } else if (collision instanceof ModIdScopes.Collision.Isolateless) {
+                // 出口只有一个：装载期 {@code LoaderPipeline#reportIsolateless} 产缺口行（与 host-gap 同一族，
+                // 进台账后在启动摘要里逐条打印）。此前这里也记一份完整 observation，于是同一个事实在两处各被
+                // 「处理」一次——两份格式一漂移，读的人会看到两条说法不同的行。
+                // 这里只留一句指向，不复述来源与版本：复述就是第二份判据。
+                observations.add("mod-id-scope-isolateless id=" + collision.modId()
+                        + "：缺口（我方债），明细见启动摘要里的 NESTED_LIBRARY_UNISOLATED 一行");
             } else {
                 throw new IllegalStateException("未登记的作用域碰撞结论 " + collision.getClass().getName()
                         + "（id=" + collision.modId() + "）");

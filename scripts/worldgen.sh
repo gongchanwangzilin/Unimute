@@ -37,19 +37,15 @@ GEN="$SANDBOX/worldgen"
 [ -x "$JAVA" ] || { echo "WORLDGEN_ERROR: 没有 java: $JAVA" >&2; exit 2; }
 [ -d "$WORKTREE/build/classes/java/main" ] || { echo "WORLDGEN_ERROR: 先构建: bash ~/.capy/work/unimute-build.sh $WORKTREE" >&2; exit 2; }
 
-# classpath 的分隔符与路径形态跟着**主机**走（同 scripts/sandbox-run.sh 的同一段）：
-# Windows 用 ';' 且 java.exe 只认 cygpath -w 的形态；Linux/macOS 用 ':'，cygpath 是恒等垫片。
-case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) CLASSPATH_SEP=';' ;;
-    *) CLASSPATH_SEP=':' ;;
-esac
+# classpath 的分隔符与路径形态跟着**主机**走，判据只在 scripts/lib/platform.sh 一处：
+# Windows 用 ';' 且 java.exe 只认 cygpath -w 的形态；Linux/macOS 用 ':'，路径恒等。
+. "$HERE/lib/platform.sh"
+CLASSPATH_SEP=$(unimute_cp_sep)
 
 classpath() {
-    local joined="" entry
-    for entry in "$@"; do
-        joined="$joined${joined:+$CLASSPATH_SEP}$(cygpath -w "$entry")"
-    done
-    printf '%s' "$joined"
+    local native=() entry
+    for entry in "$@"; do native+=("$(unimute_native_path "$entry")"); done
+    unimute_cp "${native[@]}"
 }
 
 TOOL_JAR_LIST=()

@@ -200,6 +200,15 @@ public final class HostIndexCoverageMain {
                                 resolved.projection().name(),
                                 "declaredBy=" + resolved.declaredBy(),
                                 "origin=" + resolved.origin()));
+            } else if (resolution instanceof HostMemberProjection.Resolution.Multiple multiple) {
+                // 裸名命中多个是合法形态：按「解析到了几条」记，判定写成 MULTIPLE，别让它落进 UNRESOLVED 桶。
+                report.memberResolved += multiple.matches().size();
+                List<String> texts = new ArrayList<>();
+                for (HostMemberProjection.Resolution.Resolved hit : multiple.matches()) {
+                    texts.add(hit.member() + " @" + hit.declaredBy());
+                }
+                verdict = String.join(
+                        "\t", List.of("MULTIPLE", attribution.name(), "n=" + multiple.matches().size(), String.join("、", texts), ""));
             } else {
                 HostMemberProjection.Resolution.Unresolved unresolved =
                         (HostMemberProjection.Resolution.Unresolved) resolution;

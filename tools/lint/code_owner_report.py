@@ -50,6 +50,18 @@ Rows come in five classes, each traceable to ``file:line`` and the source line i
    test has ever asserted;
 3. **evidence without output** — a test asserts a code that ``src/main`` cannot produce.
 
+Before the classes, one section answers the question a reader asks first: **will it throw?** A missing
+label only crashes where something looks the label up, and exactly one place does that —
+``RefusalLine.format`` calls ``CodeLabels.require``, which throws on an unregistered code. A code
+reaches it when a ``LoadRefusal`` carries it, and every ``LoadRefusal`` is built from a ``Refusals``
+constant; a ``CapabilityGapCodes`` code travels in a ``CapabilityGap`` whose renderer is the
+non-throwing ``RefusalLine.fields()``. The section therefore splits the unlabelled codes into
+「会抛异常」(carried by a refusal record, with the ``CodeLabels.require`` line that throws) and
+「只缺文案」(printed as text, so the defect is missing player-facing words). It also prints how many
+``RefusalLine.format`` call sites exist today, because a throw point nobody calls is latent, not live —
+and it refuses to print a verdict if a gap code ever appears inside a refusal-record constructor,
+since that would break the criterion above.
+
 Usage::
 
     python tools/lint/code_owner_report.py                # the whole report
@@ -116,6 +128,23 @@ REF = re.compile(
     r"\.([A-Z][A-Z0-9_]{2,})"
 )
 
+# Where a missing label turns into a crash. `RefusalLine.format` is the only thing that calls
+# `CodeLabels.require`, and that call throws on an unregistered code. Whether a given code can reach
+# it is decided by *what carries the code*: a refusal record (`LoadRefusal`, built through
+# `Refusals.refuse`) is what the formatter renders, while a gap code is only concatenated into
+# summary text next to the non-throwing `RefusalLine.fields()`. A row therefore carries two risks:
+# `throw` (no label + carried by a refusal record) and `text` (no label, but printed, never looked up).
+THROWING_LABEL_LOOKUP = re.compile(r"CodeLabels\.require(?:Speakable)?\(")
+THROWING_FORMATTER = re.compile(r"RefusalLine\.format\(")
+TEXT_ONLY_RENDERER = re.compile(r"RefusalLine\.(?:fields|head)\(")
+REFUSAL_RECORD = re.compile(
+    r"new\s+LoadRefusal\(|Refusals\.refuse\(|FailureClassifier\.Draft\(|new\s+Draft\("
+)
+# How far above a production site to look for the record that carries the code. Every refusal here
+# is built inline (`Refusals.refuse(new Draft(CODE, …))`), so the constructor and the code share a
+# short block; the window is wide enough for the argument list, narrow enough to stay on one method.
+RECORD_WINDOW_BACK = 18
+
 # Which side of the blame line each vocabulary puts a code on.
 OUR_SIDE_OWNERS = {"LOADER_DEBT", "LOADER_DEFECT"}
 THEIR_SIDE_OWNERS = {"MOD_DEFECT", "MOD_CONFLICT"}
@@ -154,6 +183,8 @@ class Code:
     gap_at: Optional[Site] = None
     production: List[Site] = field(default_factory=list)
     tests: List[Site] = field(default_factory=list)
+    throw_risk: str = ""
+    throws_at: List[Site] = field(default_factory=list)
 
     @property
     def key(self) -> Tuple[str, str]:
@@ -388,6 +419,61 @@ def collect_references(codes: Dict[Tuple[str, str], Code]) -> int:
     return ambiguous
 
 
+def scan_consumers() -> Dict[str, List[Site]]:
+    """Where a code is looked up (and would throw) versus where it is merely printed as text."""
+    found: Dict[str, List[Site]] = {"require": [], "format": [], "text": []}
+    for path in sorted(PRODUCTION_DIR.rglob("*.java")):
+        lines = read_lines(path)
+        for number, text in enumerate(code_view(lines), start=1):
+            if THROWING_LABEL_LOOKUP.search(text):
+                found["require"].append(site_of(path, lines, number))
+            if THROWING_FORMATTER.search(text):
+                found["format"].append(site_of(path, lines, number))
+            if TEXT_ONLY_RENDERER.search(text):
+                found["text"].append(site_of(path, lines, number))
+    if not found["require"]:
+        raise ReportError(
+            "CodeLabels.require: no call site in src/main — the report cannot tell which "
+            "unlabelled codes would throw"
+        )
+    return found
+
+
+def mark_throw_risk(codes: Iterable[Code], consumers: Dict[str, List[Site]]) -> None:
+    """Tag every unlabelled code with what a missing label does to it: throw, or lose its text.
+
+    The criterion is the vocabulary the code comes from, because that decides its carrier: every
+    ``LoadRefusal`` is built from a ``Refusals`` constant and is what ``RefusalLine.format``
+    renders, so ``require`` throws on it; a gap code travels in a ``CapabilityGap`` whose only
+    renderer is the non-throwing ``RefusalLine.fields()``. The claim is checked, not assumed — a
+    gap code emitted inside a refusal-record constructor contradicts it, and the report then
+    refuses to classify instead of quietly printing the wrong risk.
+    """
+    lines_of: Dict[Path, List[str]] = {}
+
+    def window_of(site: Site) -> str:
+        path = Path(site.path)
+        if path not in lines_of:
+            lines_of[path] = read_lines(path)
+        lines = lines_of[path]
+        return "\n".join(lines[max(0, site.line - 1 - RECORD_WINDOW_BACK) : site.line])
+
+    for code in codes:
+        if not (code.in_scope and code.production and not code.label_owner):
+            continue
+        carried = [site for site in code.production if REFUSAL_RECORD.search(window_of(site))]
+        if code.family == "Refusals":
+            code.throw_risk = "throw"
+            code.throws_at = list(consumers["require"])
+            continue
+        if carried:
+            raise ReportError(
+                f"{code.family}.{code.name}: 缺口码落在拒绝记录构造点内（{carried[0].render()}）——"
+                "「缺口码只拼文字、不经过 require」这条口径被打破，本报告的会抛判定需要重算"
+            )
+        code.throw_risk = "text"
+
+
 def side_of_owner(owner: str) -> str:
     if owner in OUR_SIDE_OWNERS:
         return "ours"
@@ -422,6 +508,8 @@ def row(code: Code, kind: str, reason: str) -> dict:
         "tests": [site.render() for site in code.tests[:6]],
         "productionCount": len(code.production),
         "testCount": len(code.tests),
+        "risk": code.throw_risk,
+        "throwsAt": [site.render() for site in code.throws_at],
     }
 
 
@@ -471,11 +559,22 @@ def rows_gap_registration(codes: Iterable[Code]) -> List[dict]:
 
 def rows_output_without_label(codes: Iterable[Code]) -> List[dict]:
     """An emitted refusal code with no label: `CodeLabels.require` throws on its first emission."""
-    return [
-        row(code, "1c", "拒绝码有产出点，但 CodeLabels 里没有登记——第一次产出时 require() 会抛")
-        for code in codes
-        if code.in_scope and code.production and not code.label_owner
-    ]
+    rows: List[dict] = []
+    for code in codes:
+        if not (code.in_scope and code.production and not code.label_owner):
+            continue
+        if code.throw_risk == "throw":
+            reason = (
+                "拒绝码有产出点，但 CodeLabels 里没有登记——它由拒绝记录（LoadRefusal）承载，"
+                "记录一交给 RefusalLine.format 渲染，CodeLabels.require 就会抛"
+            )
+        else:
+            reason = (
+                "拒绝码有产出点，但 CodeLabels 里没有登记——它只被拼进文字（缺口摘要/启动日志），"
+                "不经过 CodeLabels.require；缺标签的后果是那行没有归属与人话，不会抛"
+            )
+        rows.append(row(code, "1c", reason))
+    return sorted(rows, key=lambda item: (item["risk"] != "throw", item["code"]))
 
 
 def rows_output_without_evidence(codes: Iterable[Code]) -> List[dict]:
@@ -526,6 +625,8 @@ def build_report() -> Tuple[Dict[str, List[dict]], dict]:
             code.capability_gap = True
             code.gap_at = code.declared_at
     collect_references(codes)
+    consumers = scan_consumers()
+    mark_throw_risk(codes.values(), consumers)
 
     ordered = [codes[key] for key in sorted(codes)]
     families: Dict[str, int] = {}
@@ -542,6 +643,9 @@ def build_report() -> Tuple[Dict[str, List[dict]], dict]:
         "withTests": sum(1 for code in ordered if code.tests),
         "unlabelledInScope": sum(1 for code in ordered if code.in_scope and not code.label_owner),
         "unattributed": sum(1 for code in ordered if not code.debt),
+        "consumers": {key: [site.render() for site in sites] for key, sites in consumers.items()},
+        "throwingUnlabelled": sum(1 for code in ordered if code.throw_risk == "throw"),
+        "textOnlyUnlabelled": sum(1 for code in ordered if code.throw_risk and code.throw_risk != "throw"),
     }
     classes = {name: rows(ordered) for name, _title, rows in CLASSES}
     return classes, stats
@@ -558,6 +662,10 @@ def render(rows: Sequence[dict], title: str) -> List[str]:
             f"(owner={item['owner'] or '<未登记>'} bucket={item['bucket'] or '<按 kind>'})"
         )
         out.append(f"    为什么: {item['reason']}")
+        if item["risk"]:
+            out.append(f"    风险: {'会抛异常' if item['risk'] == 'throw' else '只缺文案'}")
+            for site in item["throwsAt"]:
+                out.append(f"    抛点: {site}")
         for key in ("labelAt", "debtAt", "declaredAt"):
             if item[key]:
                 out.append(f"    {key}: {item[key]}")
@@ -569,6 +677,38 @@ def render(rows: Sequence[dict], title: str) -> List[str]:
             out.append(
                 f"    （共 {item['productionCount']} 个产出点 / {item['testCount']} 处断言，只列前 6 条）"
             )
+    return out
+
+
+def render_throw_section(rows: Sequence[dict], consumers: Dict[str, List[str]]) -> List[str]:
+    """The unlabelled codes split by what a missing label actually does to them."""
+    if not rows:
+        return ["会抛异常: 无（没有缺标签的产出码，这一类目前不存在）"]
+    throw = [item for item in rows if item["risk"] == "throw"]
+    text = [item for item in rows if item["risk"] != "throw"]
+    out = [f"会抛异常（缺登记 + 经拒绝记录渲染）: {len(throw)} 条"]
+    if throw:
+        for site in consumers["require"]:
+            out.append(f"  抛点: {site}")
+        wired = len(consumers["format"])
+        if wired:
+            note = f"RefusalLine.format 仓内已被调用 {wired} 处——第一次产出这条码就会抛"
+        else:
+            note = "RefusalLine.format 仓内调用点 0 处——现在还不抛，谁把记录接上格式化器，第一次产出即抛"
+        out.append(f"  接线: {note}")
+        out.append(f"  只拼文字、不抛的那条渲染路径: {len(consumers['text'])} 处 RefusalLine.fields()/head()")
+        for item in throw:
+            out.append("")
+            out.append(f"  {item['code']}  (declaredAt={item['declaredAt'] or '<未找到声明>'})")
+            for site in item["production"]:
+                out.append(f"    产出: {site}")
+    out.append("")
+    out.append(f"只缺文案（缺登记，但只被拼进文字，不经过 CodeLabels.require）: {len(text)} 条")
+    for item in text:
+        out.append("")
+        out.append(f"  {item['code']}  (declaredAt={item['declaredAt'] or '<未找到声明>'})")
+        for site in item["production"]:
+            out.append(f"    产出: {site}")
     return out
 
 
@@ -597,6 +737,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             json.dumps(
                 {
                     "stats": stats,
+                    "willThrow": {
+                        "throw": [item["code"] for item in classes["1c"] if item["risk"] == "throw"],
+                        "textOnly": [item["code"] for item in classes["1c"] if item["risk"] == "text"],
+                        "consumers": stats["consumers"],
+                    },
                     "classes": {name: classes[name] for name in selected},
                 },
                 ensure_ascii=False,
@@ -621,6 +766,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
     )
     print("本报告只报不拦：不接进 CI，退出码恒为 0（除解析失败）。")
+    print("")
+    for line in render_throw_section(classes["1c"], stats["consumers"]):
+        print(line)
     for name, title, _rows in CLASSES:
         if name not in selected:
             continue

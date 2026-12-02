@@ -520,8 +520,10 @@ public final class LoaderMain {
                     yield arbitrationExit;
                 }
                 // 内核必须复用这份索引（按注入层真正收到的宿主类建），不许自己再建一份——
-                // 两份索引分叉过一次，方向是把正常模组判死。
-                RuntimeKernel.Outcome kernel = RuntimeKernel.run(modJars, index, TRACE_TICKS);
+                // 两份索引分叉过一次，方向是把正常模组判死。判决同理：这一次运行只认上面那一次判决，
+                // 内核不再拿一份没有目标类名归位的 pipeline 重判一遍。
+                RuntimeKernel.Outcome kernel =
+                        RuntimeKernel.run(planned, pipeline.unmappedDebts(), modJars, TRACE_TICKS);
                 if (kernel instanceof RuntimeKernel.Outcome.Refused refusedByKernel) {
                     // 内核自己已经判了拒绝时，trace 的 inputs 当然为空——那是拒绝的结果，不是原因。
                     // 在这里拿空 inputs 去套「放行前 trace 必须自洽」的闸门，会把内核的真码换成 TRACE_INVALID，

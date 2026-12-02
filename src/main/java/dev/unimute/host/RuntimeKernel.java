@@ -39,7 +39,6 @@ public final class RuntimeKernel {
         record Refused(List<LoadRefusal> refusals, LoadTrace trace) implements Outcome {}
     }
 
-    private final LoaderPipeline pipeline = new LoaderPipeline();
     private final PhaseMachine machine = new PhaseMachine();
     private final List<LoadTrace.TraceEvent> events = new ArrayList<>();
     private final List<LoadTrace.TickDigest> tickDigests = new ArrayList<>();
@@ -55,7 +54,7 @@ public final class RuntimeKernel {
      * 于是 pipeline 判 Planned 的制品在命令行下被 9 条 MIXIN_TARGET_CLASS_UNRESOLVED 拒绝）。
      */
     public static Outcome run(List<Path> modJars, InjectionTargetRegistry host, int ticks) throws IOException {
-        return new RuntimeKernel().runOn(modJars, host, ticks);
+        return runWithPipeline(new LoaderPipeline(), modJars, host, ticks);
     }
 
     /**
@@ -65,18 +64,40 @@ public final class RuntimeKernel {
      * 的预检，也喂这个内核。测试另有入口时，验的那条路不是跑的那条，绿了也不说明运行期成立。
      */
     public static Outcome run(List<Path> modJars, HostClassView host, int ticks) throws IOException {
-        return new RuntimeKernel().runOn(modJars, ViewTargetRegistry.over(host), ticks);
+        return runWithPipeline(new LoaderPipeline(), modJars, ViewTargetRegistry.over(host), ticks);
+    }
+
+    /**
+     * 判决已经由调用方算出来时走这里：<b>一次运行只有一次判决</b>，内核不再重跑转换与预检。
+     *
+     * <p>为什么必须能这样调用：入口先用自己的 pipeline 算出判决（带目标类名归位、带依赖视野），
+     * 再把「加载了哪些制品」逐行打印给玩家；内核若另建一份 pipeline 重判一次，两份判据的配置未必相同
+     * （投影表、缺口降级轮次），而分叉的方向是把 pipeline 已判放行的正常模组整次拒掉——日志里 PASS 一行、
+     * 判决里 REFUSED 一行，玩家看到的是「加载器自己跟自己打架」。同一次判决贯穿到 trace，才不会各说一套。
+     *
+     * @param unmappedDebts 同一次判决产生的「放弃：…」记录，进 trace 的 DEBT 事件（不由内核另算）
+     */
+    public static Outcome run(
+            LoaderPipeline.Verdict verdict, List<String> unmappedDebts, List<Path> modJars, int ticks) {
+        return new RuntimeKernel().traceRun(verdict, unmappedDebts, LoaderPipeline.ordered(modJars), ticks);
+    }
+
+    private static Outcome runWithPipeline(
+            LoaderPipeline pipeline, List<Path> modJars, InjectionTargetRegistry host, int ticks)
+            throws IOException {
+        List<Path> ordered = LoaderPipeline.ordered(modJars);
+        return new RuntimeKernel().traceRun(pipeline.load(ordered, host), pipeline.unmappedDebts(), ordered, ticks);
     }
 
     /**
      * 驱动一次完整运行。一个内核实例只跑一次：第二次调用会在 DISCOVER 上抛出非法阶段转移，
      * 而不是在已有 trace 上继续追加（那会让两次运行的结果互相污染）。
      */
-    public Outcome runOn(List<Path> modJars, InjectionTargetRegistry host, int ticks) throws IOException {
+    private Outcome traceRun(
+            LoaderPipeline.Verdict verdict, List<String> unmappedDebts, List<Path> ordered, int ticks) {
         if (ticks < 0) {
             throw new IllegalArgumentException("tick 次数不得为负: " + ticks);
         }
-        List<Path> ordered = LoaderPipeline.ordered(modJars);
 
         machine.enter(Phase.DISCOVER);
         for (Path jar : ordered) {
@@ -84,14 +105,15 @@ public final class RuntimeKernel {
         }
 
         machine.enter(Phase.CONVERT);
-        LoaderPipeline.Stage converted = pipeline.convert(ordered);
-        if (converted instanceof LoaderPipeline.Stage.Refused refused) {
+        // 判决由调用方给（或由 runWithPipeline 用同一份 pipeline 算出来），内核只负责按判决推进阶段。
+        // 内核此前自己调 convert()/preflight()，把能力缺口的降级那一圈整个绕过去了——于是「缺口默认继续加载」
+        // 这条对外承诺在 --execute 这条真实启动路径上完全失效：带一个缺口的正常模组会被整次拒绝（exit 1），
+        // 而日志里那几行「放弃」还印得好好的，自述与判决相反。
+        if (verdict instanceof LoaderPipeline.Verdict.Refused refused) {
             return refuse(refused.refusals());
         }
-        if (!(converted instanceof LoaderPipeline.Stage.Converted convertedMods)) {
-            throw new IllegalStateException("CONVERT 阶段返回了未登记的结果类型: " + converted);
-        }
-        List<UmIr.Mod> mods = convertedMods.mods();
+        Accepted accepted = acceptedOf(verdict);
+        List<UmIr.Mod> mods = accepted.mods();
         List<UmIr.Mod> sortedMods = new ArrayList<>(mods);
         sortedMods.sort((left, right) -> left.mod().id().compareTo(right.mod().id()));
         for (UmIr.Mod mod : sortedMods) {
@@ -99,14 +121,22 @@ public final class RuntimeKernel {
         }
 
         machine.enter(Phase.PREFLIGHT);
-        LoaderPipeline.Stage planned = pipeline.preflight(mods, host);
-        if (planned instanceof LoaderPipeline.Stage.Refused refused) {
-            return refuse(refused.refusals());
+        // 逐件被拒的制品（部分放行）：进 trace 的是**制品级事实**，不是「本次运行被拒绝」。
+        // 因此不进 refusals 列表——那份列表的语义是「这次运行停在拒绝上」，TraceValidator 也据此
+        // 要求 trace 停在 CONVERT/PREFLIGHT 并逐条对应 REFUSED 事件；把部分拒绝塞进去，
+        // 一份完整跑到 SHUTDOWN 的 trace 会被自己的校验器判成不自洽，玩家看到的是加载器崩溃。
+        for (LoadRefusal partial : accepted.refusals()) {
+            events.add(new LoadTrace.TraceEvent(
+                    Phase.PREFLIGHT.name(),
+                    "PARTIAL_REFUSED",
+                    partial.code() + "|" + partial.subject()));
         }
-        if (!(planned instanceof LoaderPipeline.Stage.Planned accepted)) {
-            throw new IllegalStateException("PREFLIGHT 阶段返回了未登记的结果类型: " + planned);
+        // 降级记录进 trace：每一条「我们放弃了什么」都来自同一次判决（调用方传进来的那份记录），
+        // 于是「日志说放弃」与「判决说放行」不可能再各说一套。
+        for (String debt : unmappedDebts) {
+            events.add(new LoadTrace.TraceEvent(Phase.PREFLIGHT.name(), "DEBT", debt));
         }
-        List<String> modIds = sortedMods.stream().map(mod -> mod.mod().id()).toList();
+        List<String> modIds = accepted.modIds();
         // 到这里为止放行；下面的阶段不会再产生拒绝，计划一旦冻结就是确定的。
 
         machine.enter(Phase.PLAN);
@@ -226,6 +256,32 @@ public final class RuntimeKernel {
      */
     static String tickDigest(int tick, List<String> dispatchedThisTick) {
         return LoadTrace.sha256("tick=" + tick + "|" + String.join(",", dispatchedThisTick));
+    }
+
+    /**
+     * {@link LoaderPipeline#load} 的两种放行结局在这一点上是同一件事：计划、放行的 UMIR、模组 id。
+     * 差别只有「有没有逐件被拒的制品」，那一份由 {@code refusals()} 单独带走。
+     *
+     * <p>写成一处而不是在两处各解一次：内核只关心「放行了什么」，不关心放行的形状。
+     */
+    private record Accepted(
+            List<String> modIds, MixinPreflight.Plan plan, List<UmIr.Mod> mods, List<LoadRefusal> refusals) {
+
+        private Accepted {
+            modIds = List.copyOf(modIds);
+            mods = List.copyOf(mods);
+            refusals = List.copyOf(refusals);
+        }
+    }
+
+    private static Accepted acceptedOf(LoaderPipeline.Verdict verdict) {
+        if (verdict instanceof LoaderPipeline.Verdict.Planned planned) {
+            return new Accepted(planned.modIds(), planned.plan(), planned.mods(), List.of());
+        }
+        if (verdict instanceof LoaderPipeline.Verdict.PartiallyRefused partial) {
+            return new Accepted(partial.modIds(), partial.plan(), partial.mods(), partial.refusals());
+        }
+        throw new IllegalStateException("放行路径上出现了未登记的判决形态: " + verdict);
     }
 
     /** 把一次拒绝变成可比的运行结果：一条 REFUSED 事件 + 结构化记录，阶段序列停在当前阶段。 */

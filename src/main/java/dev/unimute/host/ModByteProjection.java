@@ -70,32 +70,6 @@ final class ModByteProjection {
      */
     static final String MOD_MAPPINGS_ABSENT = dev.unimute.failure.CapabilityGapCodes.Code.MOD_MAPPINGS_ABSENT.code();
 
-    private static final List<String> MISSING_TABLE_GAPS =
-            java.util.Collections.synchronizedList(new java.util.ArrayList<>());
-
-    /**
-     * 缺表时被放过的那几件，逐条攒起来给启动摘要。
-     *
-     * <p>为什么是「攒下来 + 继续」而不是「抛」：按用户口径，能力缺口默认**带着它继续加载**并逐条打印，
-     * {@code --strict} 才中止。此前这里是 `throw`——一件正常模组因为我们没给表就整件被判死，
-     * 性质是**误杀**，而报表上看起来像「拒绝了它」的一件小事。真实的代价是那件模组在玩家机器上根本不出现。
-     *
-     * <p>代价必须写在明面上：这些类按官方名硬加载，运行期走到那处引用会 {@code NoClassDefFoundError}。
-     * 所以这一行不是安慰，是告知——`--strict` 下它变成拒绝。
-     */
-    static void recordMissingTableGap(String line) {
-        MISSING_TABLE_GAPS.add(line);
-    }
-
-    /** 取走并清空（摘要只用一次；第二次读到空表要能区分「没有」与「已经打印过」）。 */
-    static List<String> drainMissingTableGaps() {
-        synchronized (MISSING_TABLE_GAPS) {
-            List<String> copy = List.copyOf(MISSING_TABLE_GAPS);
-            MISSING_TABLE_GAPS.clear();
-            return copy;
-        }
-    }
-
     /**
      * 投影之后字节里**还剩官方名**：表里没有那一类，名字只能原样留着。
      *
@@ -238,13 +212,23 @@ final class ModByteProjection {
         if (ready.isEmpty()) {
             Optional<String> official = firstOfficialName(classBytes);
             if (official.isPresent()) {
-                // 缺表是**我们的**产出缺失：按用户口径记缺口、继续加载、逐条打印，{@code --strict} 才中止。
-                // 此前这里抛异常，一件正常模组因为我们没给表就整件消失——那是误杀，而报表上只像「拒绝了一件」。
-                recordMissingTableGap("host-gap code=" + MOD_MAPPINGS_ABSENT + " mod=" + modId
-                        + " class=" + binaryName + " official=" + official.get()
-                        + " detail=" + current.detail()
-                        + " consequence=按官方名硬加载，运行期走到那处引用会 NoClassDefFoundError");
-                return classBytes;
+
+                // 缺表不是模组的错（表是我们产出的），但结局是**必然**的：这份字节按官方名硬加载，
+                // 运行期走到那处引用一定 NoClassDefFoundError。既然必然炸，就不许「先加载、等它后面炸」——
+                // 那样报错落在模组身上，玩家只会以为模组坏了。所以在第一次看见这份字节时就带码拒。
+                throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                        COMPONENT,
+                        MOD_MAPPINGS_ABSENT,
+                        CLAUSE,
+                        "host",
+
+                        "模组 " + modId + " 的类 " + binaryName + " 引用按官方名拼的 " + official.get()
+                                + "，而本次启动没有可用的 mod 映射表（" + current.detail()
+                                + "）：按官方名硬加载，运行期走到那处引用必然 NoClassDefFoundError，"
+                                + "所以在这里拒绝并终止，而不是把它留成一条指向模组的运行期崩溃；"
+                                + "缺表是我们这一侧的产出缺失，不是模组的错：用 -D" + SETTING_PROPERTY
+                                + " 或环境变量 " + SETTING_ENVIRONMENT + " 给一张 " + INTERMEDIARY
+                                + " 投影表后重试"));
             }
             return classBytes;
         }

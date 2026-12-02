@@ -64,14 +64,18 @@ def plan(version: str, source: dict) -> dict:
         return {"namespace": "mojmap", "authority": "official", "mapping": True, "members": True}
     named = source["jar.named_classes"]
     other = source["jar.obfuscated_classes"]
-    if named == 0:
+    total = named + other
+    # 两侧都有尾巴：混淆版里仍有几十个类从来不被混淆（含 net/minecraft/client/main/Main），
+    # 去混淆版里也有几百个类根本不在 net/minecraft/ 下（com/mojang、库）。所以用比例而不是「全有/全无」，
+    # 中间那一段（既不像混淆也不像去混淆）一律停：那是我们的判据出了问题，不是版本的问题。
+    share = named / total if total else 0.0
+    if share <= 0.05:
         return {"namespace": "obf", "authority": "obfuscated", "mapping": False, "members": False}
-    # 去混淆的 jar 里仍会有几十个不在包结构里的类（引导/桩），所以判据用「绝大多数」而不是「全部」。
-    if named >= 0.5 * (named + other):
+    if share >= 0.90:
         return {"namespace": "mojmap", "authority": "official", "mapping": False, "members": True}
     raise SystemExit(
-        "%s: 既没有官方映射，jar 里官方名与混淆名混杂（net/minecraft/ %d 个、其余 %d 个）——"
-        "这一档的判据本身不成立，先查清再说，不许猜" % (version, named, other))
+        "%s: 既没有官方映射，jar 的命名形态也不干净（net/minecraft/ %d 个、其余 %d 个，官方名占比 %.1f%%）——"
+        "这一档的判据本身不成立，先查清再说，不许猜" % (version, named, other, share * 100))
 
 
 def main(argv=None) -> int:
@@ -143,6 +147,7 @@ def main(argv=None) -> int:
                 "--out-dir", str(args.out_dir),
                 "--generator", args.generator,
                 "--names-authority", decision["authority"],
+                "--client-name", "%s-client.jar" % version,
                 "--client-url", source["client.url"],
                 "--client-sha1", source["client.sha1"],
                 "--version-url", source["version.url"],

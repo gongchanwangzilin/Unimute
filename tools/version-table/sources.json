@@ -68,7 +68,9 @@
       "mappings.sha1": null,
       "mappings.size": null,
       "javaVersion": 8,
-      "libraries": 45
+      "libraries": 45,
+      "jar.named_classes": 34,
+      "jar.obfuscated_classes": 3986
     },
     "1.13.1": {
       "type": "release",
@@ -82,7 +84,9 @@
       "mappings.sha1": null,
       "mappings.size": null,
       "javaVersion": 8,
-      "libraries": 45
+      "libraries": 45,
+      "jar.named_classes": 34,
+      "jar.obfuscated_classes": 3991
     },
     "1.13.2": {
       "type": "release",
@@ -96,7 +100,9 @@
       "mappings.sha1": null,
       "mappings.size": null,
       "javaVersion": 8,
-      "libraries": 45
+      "libraries": 45,
+      "jar.named_classes": 34,
+      "jar.obfuscated_classes": 3993
     },
     "1.14": {
       "type": "release",
@@ -110,7 +116,9 @@
       "mappings.sha1": null,
       "mappings.size": null,
       "javaVersion": 8,
-      "libraries": 42
+      "libraries": 42,
+      "jar.named_classes": 50,
+      "jar.obfuscated_classes": 4630
     },
     "1.14.1": {
       "type": "release",
@@ -124,7 +132,9 @@
       "mappings.sha1": null,
       "mappings.size": null,
       "javaVersion": 8,
-      "libraries": 42
+      "libraries": 42,
+      "jar.named_classes": 50,
+      "jar.obfuscated_classes": 4637
     },
     "1.14.2": {
       "type": "release",
@@ -138,7 +148,9 @@
       "mappings.sha1": null,
       "mappings.size": null,
       "javaVersion": 8,
-      "libraries": 42
+      "libraries": 42,
+      "jar.named_classes": 50,
+      "jar.obfuscated_classes": 4638
     },
     "1.14.3": {
       "type": "release",
@@ -152,7 +164,9 @@
       "mappings.sha1": null,
       "mappings.size": null,
       "javaVersion": 8,
-      "libraries": 42
+      "libraries": 42,
+      "jar.named_classes": 50,
+      "jar.obfuscated_classes": 4646
     },
     "1.14.4": {
       "type": "release",
@@ -166,7 +180,9 @@
       "mappings.sha1": "6073e4ba6949217eb708c4512be2ccc1850a603f",
       "mappings.size": 4709268,
       "javaVersion": 8,
-      "libraries": 53
+      "libraries": 53,
+      "jar.named_classes": 51,
+      "jar.obfuscated_classes": 4925
     },
     "1.15": {
       "type": "release",
@@ -180,7 +196,9 @@
       "mappings.sha1": "580c412cfa5869318a3a02d6b018a83781bf3ae7",
       "mappings.size": 4963019,
       "javaVersion": 8,
-      "libraries": 57
+      "libraries": 57,
+      "jar.named_classes": 52,
+      "jar.obfuscated_classes": 5078
     },
     "1.15.1": {
       "type": "release",
@@ -194,7 +212,9 @@
       "mappings.sha1": "054ee5085ec49b6d037d10d43c04fd4c9c3b9f4b",
       "mappings.size": 4963044,
       "javaVersion": 8,
-      "libraries": 57
+      "libraries": 57,
+      "jar.named_classes": 52,
+      "jar.obfuscated_classes": 5078
     },
     "1.15.2": {
       "type": "release",
@@ -208,7 +228,9 @@
       "mappings.sha1": "1fbf9f0bc9c326af859b3ccf71c2a8f5edc47ef8",
       "mappings.size": 4972120,
       "javaVersion": 8,
-      "libraries": 57
+      "libraries": 57,
+      "jar.named_classes": 52,
+      "jar.obfuscated_classes": 5084
     },
     "1.16": {
       "type": "release",
@@ -222,7 +244,9 @@
       "mappings.sha1": "9539840a7dbea682b305858fe138bd03ee7823cf",
       "mappings.size": 5632455,
       "javaVersion": 8,
-      "libraries": 57
+      "libraries": 57,
+      "jar.named_classes": 14,
+      "jar.obfuscated_classes": 5449
     },
     "1.16.1": {
       "type": "release",
@@ -236,7 +260,9 @@
       "mappings.sha1": "ddf517a4f6750f4c15189de4e03246ae1f916cf5",
       "mappings.size": 5632455,
       "javaVersion": 8,
-      "libraries": 57
+      "libraries": 57,
+      "jar.named_classes": 14,
+      "jar.obfuscated_classes": 5449
     },
     "1.16.2": {
       "type": "release",
@@ -250,7 +276,9 @@
       "mappings.sha1": "16d12d67cd5341bfc848340f61f3ff6b957537fe",
       "mappings.size": 5722352,
       "javaVersion": 8,
-      "libraries": 57
+      "libraries": 57,
+      "jar.named_classes": 14,
+      "jar.obfuscated_classes": 5412
     },
     "1.16.3": {
       "type": "release",
@@ -264,7 +292,9 @@
       "mappings.sha1": "faac5028fbca3859db970cc4ca041aeec55f6d9d",
       "mappings.size": 5722449,
       "javaVersion": 8,
-      "libraries": 57
+      "libraries": 57,
+      "jar.named_classes": 14,
+      "jar.obfuscated_classes": 5412
     },
     "1.16.4": {
       "type": "release",
@@ -278,7 +308,9 @@
       "mappings.sha1": "0837de813d1a6b67e23da3c520a84e872c8d2f0e",
       "mappings.size": 5746047,
       "javaVersion": 8,
-      "libraries": 57
+      "libraries": 57,
+      "jar.named_classes": 14,
+      "jar.obfuscated_classes": 5431
     },
     "1.16.5": {
       "type": "release",
@@ -292,7 +324,9 @@
       "mappings.sha1": "374c6b789574afbdc901371207155661e0509e17",
       "mappings.size": 5746047,
       "javaVersion": 8,
-      "libraries": 57
+      "libraries": 57,
+      "jar.named_classes": 14,
+      "jar.obfuscated_classes": 5431
     },
     "1.17": {
       "type": "release",
@@ -306,7 +340,9 @@
       "mappings.sha1": "227d16f520848747a59bef6f490ae19dc290a804",
       "mappings.size": 6431705,
       "javaVersion": 16,
-      "libraries": 60
+      "libraries": 60,
+      "jar.named_classes": 17,
+      "jar.obfuscated_classes": 6096
     },
     "1.17.1": {
       "type": "release",
@@ -320,7 +356,9 @@
       "mappings.sha1": "e4d540e0cba05a6097e885dffdf363e621f87d3f",
       "mappings.size": 6437531,
       "javaVersion": 16,
-      "libraries": 60
+      "libraries": 60,
+      "jar.named_classes": 17,
+      "jar.obfuscated_classes": 6096
     },
     "1.18": {
       "type": "release",
@@ -334,7 +372,9 @@
       "mappings.sha1": "e824c89c612c0b9cb438ef739c44726c59bbf679",
       "mappings.size": 6610979,
       "javaVersion": 17,
-      "libraries": 59
+      "libraries": 59,
+      "jar.named_classes": 23,
+      "jar.obfuscated_classes": 6265
     },
     "1.18.1": {
       "type": "release",
@@ -348,7 +388,9 @@
       "mappings.sha1": "99ade839eacf69b8bed88c91bd70ca660aee47bb",
       "mappings.size": 6611464,
       "javaVersion": 17,
-      "libraries": 59
+      "libraries": 59,
+      "jar.named_classes": 23,
+      "jar.obfuscated_classes": 6265
     },
     "1.18.2": {
       "type": "release",
@@ -362,7 +404,9 @@
       "mappings.sha1": "a661c6a55a0600bd391bdbbd6827654c05b2109c",
       "mappings.size": 6716693,
       "javaVersion": 17,
-      "libraries": 60
+      "libraries": 60,
+      "jar.named_classes": 24,
+      "jar.obfuscated_classes": 6375
     },
     "1.19": {
       "type": "release",
@@ -376,7 +420,9 @@
       "mappings.sha1": "150346d1c0b4acec0b4eb7f58b86e3ea1aa730f3",
       "mappings.size": 7123832,
       "javaVersion": 17,
-      "libraries": 88
+      "libraries": 88,
+      "jar.named_classes": 25,
+      "jar.obfuscated_classes": 6710
     },
     "1.19.1": {
       "type": "release",
@@ -390,7 +436,9 @@
       "mappings.sha1": "fc8e22d42c0e4eb1899e2acf7e97eae917e1cb94",
       "mappings.size": 7235104,
       "javaVersion": 17,
-      "libraries": 88
+      "libraries": 88,
+      "jar.named_classes": 25,
+      "jar.obfuscated_classes": 6833
     },
     "1.19.2": {
       "type": "release",
@@ -404,7 +452,9 @@
       "mappings.sha1": "8e8c9be5dc27802caba47053d4fdea328f7f89bd",
       "mappings.size": 7236064,
       "javaVersion": 17,
-      "libraries": 88
+      "libraries": 88,
+      "jar.named_classes": 25,
+      "jar.obfuscated_classes": 6834
     },
     "1.19.3": {
       "type": "release",
@@ -418,7 +468,9 @@
       "mappings.sha1": "42366909cc612e76208d34bf1356f05a88e08a1d",
       "mappings.size": 7574170,
       "javaVersion": 17,
-      "libraries": 89
+      "libraries": 89,
+      "jar.named_classes": 25,
+      "jar.obfuscated_classes": 7110
     },
     "1.19.4": {
       "type": "release",
@@ -432,7 +484,9 @@
       "mappings.sha1": "f14771b764f943c154d3a6fcb47694477e328148",
       "mappings.size": 7844191,
       "javaVersion": 17,
-      "libraries": 88
+      "libraries": 88,
+      "jar.named_classes": 25,
+      "jar.obfuscated_classes": 7306
     },
     "1.20": {
       "type": "release",
@@ -750,7 +804,9 @@
       "mappings.sha1": null,
       "mappings.size": null,
       "javaVersion": 25,
-      "libraries": 107
+      "libraries": 107,
+      "jar.named_classes": 10208,
+      "jar.obfuscated_classes": 474
     },
     "26.1.1": {
       "type": "release",
@@ -764,7 +820,9 @@
       "mappings.sha1": null,
       "mappings.size": null,
       "javaVersion": 25,
-      "libraries": 107
+      "libraries": 107,
+      "jar.named_classes": 10208,
+      "jar.obfuscated_classes": 474
     },
     "26.1.2": {
       "type": "release",
@@ -778,7 +836,9 @@
       "mappings.sha1": null,
       "mappings.size": null,
       "javaVersion": 25,
-      "libraries": 107
+      "libraries": 107,
+      "jar.named_classes": 10208,
+      "jar.obfuscated_classes": 474
     },
     "26.2": {
       "type": "release",
@@ -792,7 +852,9 @@
       "mappings.sha1": null,
       "mappings.size": null,
       "javaVersion": 25,
-      "libraries": 131
+      "libraries": 131,
+      "jar.named_classes": 10372,
+      "jar.obfuscated_classes": 580
     },
     "26.3": {
       "type": "release",
@@ -806,7 +868,9 @@
       "mappings.sha1": null,
       "mappings.size": null,
       "javaVersion": 25,
-      "libraries": 114
+      "libraries": 114,
+      "jar.named_classes": 10737,
+      "jar.obfuscated_classes": 646
     }
   }
 }

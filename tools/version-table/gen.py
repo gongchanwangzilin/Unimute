@@ -465,6 +465,8 @@ def main(argv=None):
                          "none=identity 但没有官方背书")
     ap.add_argument("--no-members", action="store_true",
                     help="只收类行：成员级不可判的版本用这一档（表里不写成员行，coverage 逐类 names-only）")
+    ap.add_argument("--client-name", default="",
+                    help="自述里写的客户端 jar 名（默认取文件基名；下载到同一路径的产物要用版本名区分）")
     ap.add_argument("--client-url", default="-", help="客户端 jar 的官方下载地址（写进自述，任何人可据此复算）")
     ap.add_argument("--client-sha1", default="-", help="官方公布的客户端 jar sha1（与自算的 sha256 并列）")
     ap.add_argument("--mappings-url", default="-", help="官方映射表的下载地址")
@@ -537,7 +539,8 @@ def main(argv=None):
     # 自述里的每一项都写成 source.*（同一份值既进 .properties 也进 manifest 的 source），
     # 因为消费方只把 source 当自由键值表，而额外的头键会被它按「不认识的键」拒掉。
     source = {
-        "client.jar": source_detail.get("source.jar", source_detail.get("source.table", "-")),
+        "client.jar": (args.client_name or os.path.basename(args.jar) if args.jar
+                       else source_detail.get("source.table", "-")),
         "client.classes": str(classes),
         "client.jar.sha256": hashlib.sha256(open(args.jar, "rb").read()).hexdigest() if args.jar else "-",
         "client.jar.sha1": args.client_sha1,
@@ -596,6 +599,8 @@ def main(argv=None):
         "generator": args.generator,
         "generator.sha256": generator_sha,
     }
+    if not properties["coverage"]:
+        del properties["coverage"]
     for key, value in source.items():
         properties["source." + key] = value
     props_path = os.path.join(args.out_dir, stem + ".properties")

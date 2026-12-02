@@ -1,42 +1,58 @@
 [
   {
-    "version": "1.21.7",
-    "namespace": "mojmap",
-    "authority": "official",
-    "members": true,
-    "jar.named_classes": 30,
-    "jar.obfuscated_classes": 9454
+    "version": "1.13",
+    "namespace": "obf",
+    "authority": "obfuscated",
+    "members": false,
+    "jar.named_classes": 34,
+    "jar.obfuscated_classes": 3986
   },
   {
-    "version": "1.21.8",
-    "namespace": "mojmap",
-    "authority": "official",
-    "members": true,
-    "jar.named_classes": 30,
-    "jar.obfuscated_classes": 9455
+    "version": "1.13.1",
+    "namespace": "obf",
+    "authority": "obfuscated",
+    "members": false,
+    "jar.named_classes": 34,
+    "jar.obfuscated_classes": 3991
   },
   {
-    "version": "1.21.9",
-    "namespace": "mojmap",
-    "authority": "official",
-    "members": true,
-    "jar.named_classes": 31,
-    "jar.obfuscated_classes": 9938
+    "version": "1.13.2",
+    "namespace": "obf",
+    "authority": "obfuscated",
+    "members": false,
+    "jar.named_classes": 34,
+    "jar.obfuscated_classes": 3993
   },
   {
-    "version": "1.21.10",
-    "namespace": "mojmap",
-    "authority": "official",
-    "members": true,
-    "jar.named_classes": 31,
-    "jar.obfuscated_classes": 9938
+    "version": "1.14",
+    "namespace": "obf",
+    "authority": "obfuscated",
+    "members": false,
+    "jar.named_classes": 50,
+    "jar.obfuscated_classes": 4630
   },
   {
-    "version": "1.21.11",
-    "namespace": "mojmap",
-    "authority": "official",
-    "members": true,
-    "jar.named_classes": 33,
-    "jar.obfuscated_classes": 10258
+    "version": "1.14.1",
+    "namespace": "obf",
+    "authority": "obfuscated",
+    "members": false,
+    "jar.named_classes": 50,
+    "jar.obfuscated_classes": 4637
+  },
+  {
+    "version": "1.14.2",
+    "namespace": "obf",
+    "authority": "obfuscated",
+    "members": false,
+    "jar.named_classes": 50,
+    "jar.obfuscated_classes": 4638
+  },
+  {
+    "version": "1.14.3",
+    "namespace": "obf",
+    "authority": "obfuscated",
+    "members": false,
+    "jar.named_classes": 50,
+    "jar.obfuscated_classes": 4646
   }
 ]

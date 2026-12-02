@@ -58,7 +58,10 @@ def read_properties_table(properties_path: Path) -> dict:
     if actual != declared:
         fail(table_name + " 的 sha256 = " + actual + "，自述写的是 " + declared)
 
-    source = {key: value for key, value in properties.items() if key.startswith("source.")}
+    # properties 里的键带 `source.` 前缀（它们与 table= / rows= 同一张表），manifest 的 source 是一层对象，
+    # 键要不带前缀——否则自述里会长出 `source.source.client.jar` 这种读起来像笔误的键。
+    source = {key[len("source."):]: value for key, value in properties.items()
+              if key.startswith("source.")}
     if not any(key.endswith(".sha256") for key in source):
         fail(str(properties_path) + " 的 source 里没有任何指纹（*.sha256）")
 
@@ -69,8 +72,10 @@ def read_properties_table(properties_path: Path) -> dict:
         if prefix:
             coverage.append({"prefix": prefix, "members": members_covered})
     if not coverage:
-        # 空前缀是「整个名称空间的类名都在表里、成员一格都没覆盖」的唯一诚实写法：
-        # 混淆版本（没有官方映射）用这一档，判定侧因此只会得到「未核」，拿不到「不存在」。
+        # 空前缀 = 「整个名称空间的类名都在表里、成员一格都没覆盖」。混淆版本（没有官方映射）用这一档，
+        # 判定侧因此只会得到「未核」，拿不到「不存在」。
+        if properties.get("coverage.members") != "false":
+            fail(str(properties_path) + " 没有 coverage=，也不是「成员不覆盖」那一档")
         coverage.append({"prefix": "", "members": False})
     if not coverage:
         fail(str(properties_path) + " 没有 coverage=")

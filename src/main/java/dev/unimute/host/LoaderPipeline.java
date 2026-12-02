@@ -449,15 +449,29 @@ public final class LoaderPipeline {
         List<String> missingBundled = new ArrayList<>();
         List<DependencySources.Candidate> candidates = new ArrayList<>();
         for (UmIr.Mod mod : mods) {
+            String modId = mod.mod().id();
             String fileName = mod.artifact().fileName();
-            // 内嵌模块（JiJ）的文件名是**内层 jar 名**，而 bundledByArtifact 只按外层制品登记：
-            // 它查不到是结构性的，不是素材缺。把它记进 missingBundled 会让整批降级成「第 3 档没看」，
-            // 于是这一批里所有落空的必需依赖都从模组缺陷翻成我方债——条数不变、性质变坏。
-            String innerPath = nestedInnerPath.getOrDefault(fileName + "|" + mod.mod().id(), "");
-            Map<String, String> bundled = bundledByArtifact.get(fileName);
+            // 内嵌模块（JiJ）的 `artifact().fileName()` 是**内层 jar 名**，而 `bundledByArtifact` 与
+            // `nestedInnerPath` 都按**外层制品名**登记：直接拿内层名去查必然落空，于是内嵌载荷被当成
+            // 「外层没交出夹带清单」，整批 `allTiers` 降成 false——这一批所有落空的必需依赖都从模组缺陷
+            // 翻成我方债，条数不变、性质变坏。
+            String innerPath = nestedInnerPath.getOrDefault(fileName + "|" + modId, "");
+            String owner = fileName;
+            if (innerPath.isEmpty()) {
+                // 内层件：按 modId 反查它的外层。键是 `外层!/内层|modId` 那种形态里的「外层|modId」，
+                // 取最后一个 `|` 之前那段为外层名——modId 不含 `|`，所以切法唯一。
+                for (Map.Entry<String, String> entry : nestedInnerPath.entrySet()) {
+                    if (entry.getKey().endsWith("|" + modId)) {
+                        owner = entry.getKey().substring(0, entry.getKey().lastIndexOf('|'));
+                        innerPath = entry.getValue();
+                        break;
+                    }
+                }
+            }
+            Map<String, String> bundled = bundledByArtifact.get(owner);
             if (bundled == null) {
                 // 这一件（外层制品）没留下夹带清单：第 3 档对它没看，整份素材就不算全档可见——那一栏必须
-                // 显式降级，而不是拿「空表」冒充满载。内嵌载荷不算缺（它本来就归在外层那份清单里）。
+                // 显式降级，而不是拿「空表」冒充满载。内嵌载荷不算缺（它归在外层那份清单里）。
                 bundled = Map.of();
                 if (innerPath.isEmpty() && !missingBundled.contains(fileName)) {
                     missingBundled.add(fileName);
@@ -466,7 +480,7 @@ public final class LoaderPipeline {
             candidates.add(new DependencySources.Candidate(
                     fileName,
                     DependencySources.formatOf(mod),
-                    mod.mod().id(),
+                    modId,
                     mod.mod().version(),
                     innerPath,
                     bundled));

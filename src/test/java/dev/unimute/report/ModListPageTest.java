@@ -61,14 +61,15 @@ class ModListPageTest {
     void oneRowPerArtifactWithFormatGapsAndSwitch() {
         List<ModListPage.Row> rows = ModListPage.rows(report(), DISABLED);
         assertEquals(3, rows.size(), "三件制品三行，谁都不许被省掉");
-        assertEquals(List.of("ruby.jar", "cloth.jar", "sodium.jar"),
-                rows.stream().map(ModListPage.Row::artifact).toList(), "顺序跟报告一致（报告已按名字排序）");
-        assertEquals(ModListPage.Format.FABRIC, rows.get(0).format());
-        assertEquals(ModListPage.Format.FORGE, rows.get(1).format(), "Forge 料答 Forge：来源格式按制品自己算");
-        assertEquals(0, rows.get(0).gaps());
-        assertEquals(1, rows.get(1).gaps(), "缺口按明细数，不按「有没有缺口」压成一个布尔");
-        assertNull(rows.get(0).disabled(), "没禁用的那一件不许被写成禁用");
-        assertEquals("已启用", rows.get(0).switchLabel());
+        assertEquals(List.of("cloth.jar", "ruby.jar", "sodium.jar"),
+                rows.stream().map(ModListPage.Row::artifact).toList(),
+                "顺序跟报告一致（LoadReport 自己按制品名排序，本页不再重排）");
+        assertEquals(ModListPage.Format.FORGE, rows.get(0).format(), "Forge 料答 Forge：来源格式按制品自己算");
+        assertEquals(ModListPage.Format.FABRIC, rows.get(1).format());
+        assertEquals(1, rows.get(0).gaps(), "缺口按明细数，不按「有没有缺口」压成一个布尔");
+        assertEquals(0, rows.get(1).gaps());
+        assertNull(rows.get(1).disabled(), "没禁用的那一件不许被写成禁用");
+        assertEquals("已启用", rows.get(1).switchLabel());
     }
 
     @Test

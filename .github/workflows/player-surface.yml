@@ -44,13 +44,15 @@ jobs:
         run: >
           ./gradlew --no-daemon --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
-          compileJava
+          compileJava processResources
 
       # 入口 jar 是玩家机器上真正跑的那一只，也是这里唯一能拿到完整运行时 classpath（含 jackson）的方式：
       # 不额外改 build.gradle，免得为了一个报告入口动全仓的构建契约。
+      # processResources 必须一起跑：入口 jar 的打包闸门会拒绝「源码树有资源、构建输出是空」的产物
+      # （RESOURCES_UNBUILT），那条闸是对的——少了资源的 jar 看起来完全正常。
       - name: Shaded entry jar
         run: |
-          bash scripts/build-mark-ok.sh compileJava
+          bash scripts/build-mark-ok.sh compileJava processResources
           bash scripts/entry-jar.sh
           ls -l dist/
 

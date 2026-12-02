@@ -512,6 +512,25 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
+     * 「这个类不在索引里」这一句的归因**不在本类**，所以这里不做降级改写。
+     *
+     * <p>消费者 {@code MixinPreflight} 拿 {@link #classCoverage(String)} 决定记模组
+     * （{@code MIXIN_REQUIRED_TARGET_UNRESOLVED}）还是记我们（{@code …_NOT_PROVEN_ABSENT}），两档用例见
+     * {@code MixinRequiredTargetAttributionTest#completeIndexBlamesTheMod / #incompleteIndexKeepsTheBlameOnUs}，
+     * 唯一变量就是覆盖率。本类若在这里先把 {@code MIXIN_TARGET_CLASS_UNRESOLVED} 改写成
+     * {@code MIXIN_TARGET_COVERAGE_UNPROVEN}，消费者就再也看不到它该判的那个码——同一件事两处判决，
+     * 而多余的那处只会遮住答案（实测：`assertRequiredCode` 拿到的码与归因表对不上）。
+     *
+     * <p>归因门槛（「覆盖不完整不许归模组」）由消费者按同一格覆盖率执行，这里只负责说清「我扫过的索引里没有它」。
+     */
+    private dev.unimute.failure.ViewEvidence viewForClassAbsence() {
+        return new dev.unimute.failure.ViewEvidence(
+                dev.unimute.failure.ViewEvidence.Completeness.COMPLETE,
+                libraryInventory.map(LibraryInventory::resolved).orElse(-1),
+                indexSource().kind());
+    }
+
+    /**
      * 关于**某个类的成员**的否定，凭据与整命名空间的覆盖度不是同一件事。
      *
      * <p>整命名空间的 {@code coverage} 回答的是「这个版本有没有这个类」——它需要库都并进来才算完整。
@@ -530,21 +549,6 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 dev.unimute.failure.ViewEvidence.Completeness.COMPLETE,
                 libraryInventory.map(LibraryInventory::resolved).orElse(-1),
                 indexSource().kind());
-    }
-
-    /**
-     * 「索引键与选择器的命名空间错位」这一类：映射表认得它、索引里也真有它，只是写法不同。
-     *
-     * <p>这是我们自己的接线问题，不需要任何覆盖度背书——我们的视野里就有这个类。
-     * 拿 {@code coverage} 去降级它，会把一个指得出证据的接线缺陷说成「我们没看清」。
-     */
-    private boolean inIndexUnderAnotherSpelling(String className) {
-        return projection
-                .map(names -> names.namespaceSpellings(className))
-                .orElse(Map.of())
-                .values()
-                .stream()
-                .anyMatch(spelling -> index.facts(spelling).isPresent());
     }
 
     /** 建源自述（建源类型 + provenance 三态）。 */
@@ -1764,7 +1768,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 "宿主字节码索引里没有类 " + className + "（索引共 " + index.classCount() + " 个类），"
                         + "注入目标 " + member + " 无法解析"
                         + classAbsenceReason(className),
-                inIndexUnderAnotherSpelling(className) ? viewForMemberNegative(className) : viewFor(className));
+                viewForClassAbsence());
     }
 
 

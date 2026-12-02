@@ -2076,5 +2076,17 @@
     "changed" : [ "src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java" ],
     "removed" : [ ],
     "reason" : "L1 吃下 main 05ec6c14 之后的一次重算：新增 1 项 src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java（#70 带来）、变更 0 项、移除 0 项。受影响条款：CLS-001（可执行证据）。"
+  }, {
+    "seq" : 206,
+    "version" : "1.2.232",
+    "manifestSha256" : "12b32423a4fc3f9c2781ddd65a14817a3e265d68b1fd6145baaa380f41853684",
+    "anchorSha256" : "44861e2cce97183ce18be2c34a75c73ec1bb75e2913e847c280c3f932bea367f",
+    "previousEntrySha256" : "8162c9390d167ea86ab8880b626f842adf782d228e52c55412d123d9662c20ae",
+    "commit" : "4449dc0b37b3959955e9e972e08e8bc3399a3bfd",
+    "parentCommit" : "f645d451c765aa518adbec238cf7159a550aebc1",
+    "added" : [ "src/test/java/dev/unimute/host/StrictFlagTypoTest.java", "src/test/java/dev/unimute/host/StrictGapRefusalLinesTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/GapLedgerKindTest.java", "src/test/java/dev/unimute/host/LoaderPipelineTest.java", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java", "src/test/java/dev/unimute/host/StrictFlagTypoTest.java", "src/test/java/dev/unimute/host/StrictGapRefusalLinesTest.java" ],
+    "removed" : [ ],
+    "reason" : "L1 批次 6：access widener 三条过期断言跟上口径，并登记 #72 的两个 strict 用例。新增 2 项 src/test/java/dev/unimute/host/StrictFlagTypoTest.java 与 StrictGapRefusalLinesTest.java（#72 带进 main、此前未走冻结），变更 3 项 src/test/java/dev/unimute/convert/GapLedgerKindTest.java、src/test/java/dev/unimute/host/LoaderPipelineTest.java、src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java，移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006。"
   } ]
 }

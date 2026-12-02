@@ -801,6 +801,10 @@ public final class ModsScreen {
                     api.measurer(font),
                     maxWidth);
         } catch (java.io.IOException unreadable) {
+            // 打一行带码的日志：屏幕那行只是"读不出来"，扫描器要的是「这一处报过失败了」。
+            // 与本文件其它打码处一致（193/299 行），也把路径给出来，读日志的人能直接去开门那份文件。
+            System.out.println(HostCodes.UI_LOAD_REPORT_UNREADABLE + ": 禁用清单 " + manifest
+                    + " 读不出来 —— " + unreadable.getMessage() + "（屏幕这一格只能写不可用，不写「没有禁用」）");
             return LoadOutcomeModel.wrap(
                     "Disabled list unreadable (" + HostCodes.UI_LOAD_REPORT_UNREADABLE + "): " + manifest,
                     api.measurer(font),

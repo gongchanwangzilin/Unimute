@@ -34,8 +34,15 @@ import org.objectweb.asm.Opcodes;
  *   <li>{@code @Accessor}/{@code @Invoker} 的行为语义已经由既有映射承载成 {@code ACCESSOR}/{@code INVOKER}
  *       注入目标，本类只补一条成员记载，不重复产出目标；</li>
  *   <li>{@code @Shadow}/{@code @Unique}/{@code @Final}/{@code @Mutable} 不产生注入目标（它们不是注入点），
- *       记载停留在 {@link Enrichment#members()} 的返回值里，供调用方与审计读取——
- *       这一步<b>不做字节码变换</b>，也不伪造一个语义不对的注入目标来「留痕」。</li>
+ *       这一步<b>不做字节码变换</b>，也不伪造一个语义不对的注入目标来「留痕」。其中
+ *       {@code @Shadow}/{@code @Final}/{@code @Mutable} 的事实已经落到 IR 的两栏
+ *       （{@code MixinClass.shadowMembers} / {@code finalMembers}），由三个转换器消费；</li>
+ *   <li><b>成员级 {@code @Unique} 目前没有载体</b>：它说的是「这个成员是 Mixin 私有的，不许并进宿主」，
+ *       UMIR v1 没有对应槽位，{@code shadowMembers} 也不能装它——那一栏的语义是「宿主已有这个成员」，
+ *       装进来会让下游拿它去宿主里找并报 {@code MERGE_SHADOW_MEMBER_ABSENT}（balm 的
+ *       {@code @Accessor @Mutable} 就是这么误报过一次）。所以本条只留在 {@link Enrichment#members()}
+ *       里，<b>当前没有任何产品消费者</b>。它要么补一个 IR 槽位（L3）后接进合并判据，要么补一枚
+ *       「成员级 @Unique 未承载」的缺口码（L1）后进台账；在那之前不许把它当成「已经承载」。</li>
  * </ul>
  *
  * <h2>无描述符选择器</h2>

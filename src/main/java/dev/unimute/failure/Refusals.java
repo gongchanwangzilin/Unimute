@@ -156,6 +156,37 @@ public final class Refusals {
      */
     public static final String MIXIN_DECLARATION_MISSING = "MIXIN_DECLARATION_MISSING";
 
+    /**
+     * 一次事件派发抛出异常，没能走完。
+     *
+     * <p>归 {@code MOD_DEFECT}：监听器是模组写的，它抛了就是它的错。宿主不许把监听器的异常吞掉
+     * （那会让「订阅了但没跑」与「跑了但炸了」在报表里变成同一件事），也不许让它冒到主循环外。
+     *
+     * <p>证据：模组 id + 事件类型 + 首帧。
+     */
+    public static final String EVENT_DISPATCH_FAILED = "EVENT_DISPATCH_FAILED";
+
+    /**
+     * 同一件制品把同一个注册项 id 声明了两遍。
+     *
+     * <p>归 {@code MOD_CONFLICT}：这是「撞车」，只不过撞车双方在同一个 jar 里。与 {@code MOD_ID_DECLARED_TWICE}
+     * 分属两条而不是合并：那个讲的是模组 id，这个讲的是注册表里的条目 id，玩家要改的东西不一样。
+     */
+    public static final String REGISTRY_DUPLICATE = "REGISTRY_DUPLICATE";
+
+    /** 同一个监听器在同一事件类型上被重复订阅。归 {@code MOD_CONFLICT}：重复派发会让副作用跑两遍。 */
+    public static final String EVENT_DUPLICATE_SUBSCRIPTION = "EVENT_DUPLICATE_SUBSCRIPTION";
+
+    /** 同一个客户端钩子点被同一件制品挂了两次。归 {@code MOD_CONFLICT}：与上面同形，撞在钩子表上。 */
+    public static final String CLIENT_DUPLICATE_HOOK = "CLIENT_DUPLICATE_HOOK";
+
+    /**
+     * 制品往注册表的保留命名空间里注册（{@code minecraft:} 这类）。
+     *
+     * <p>归 {@code MOD_CONFLICT}：它占的 id 属于别人（原版），不是我们没实现。
+     */
+    public static final String REGISTRY_NAMESPACE_RESERVED = "REGISTRY_NAMESPACE_RESERVED";
+
     /** 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。 */
     public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
 
@@ -295,6 +326,11 @@ public final class Refusals {
             MOD_ARCHIVE_UNREADABLE,
             MOD_ARCHIVE_PATH_TRAVERSAL,
             MIXIN_DECLARATION_MISSING,
+            EVENT_DISPATCH_FAILED,
+            REGISTRY_DUPLICATE,
+            EVENT_DUPLICATE_SUBSCRIPTION,
+            CLIENT_DUPLICATE_HOOK,
+            REGISTRY_NAMESPACE_RESERVED,
             MIXIN_SLICE_UNSUPPORTED,
             MIXIN_SLOT_EXCLUSIVE_CONFLICT,
             AT_SLICE_ID_UNKNOWN,

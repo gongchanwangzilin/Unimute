@@ -586,7 +586,39 @@ public final class CapabilityGapCodes {
          *
          * <p>处置按缺口口径：记缺口、默认继续加载、{@code --strict} 才中止。
          */
-        UNREGISTERED_DECLARATION_FORM;
+        UNREGISTERED_DECLARATION_FORM,
+        /**
+         * 模组订阅了事件，而那个事件类型我们提供不了（上游那个类在我们这里没有对应物）。
+         *
+         * <p>归<b>我方债</b>：模组的写法是合法的上游语义，是我们没铺到那个类型。处置按缺口口径——
+         * 记一行、继续加载、{@code --strict} 才中止。
+         */
+        EVENT_TYPE_UNSUPPORTED,
+        /**
+         * 派发时要交给监听器的事件对象构造不出来（{@code payload=marker} 那种形态）。
+         *
+         * <p>归<b>我方债</b>：**绝不把标记串当事件对象递过去**——监听器形参是具体类型，模组第一行就会炸，
+         * 而炸点离现场很远。正确处置是这一次派发跳过、记本码、启动摘要逐条打印。
+         *
+         * <p>与拒绝码 {@code EVENT_DISPATCH_FAILED} 分属两栏：那个是监听器自己抛的（模组的事），
+         * 这个是我们连对象都没造出来（我们的事）。
+         */
+        EVENT_PAYLOAD_UNAVAILABLE,
+        /**
+         * 一次事件派发没能走完（部分监听器没被调用）。
+         *
+         * <p>归<b>我方债</b>，但依据待补：{@code host/**} 的产出点目前只有一处，尚未贴出真实产出行
+         * 证明它区分得开「派发中途停下来」与「派发本身就抛了」（后者是 {@code EVENT_DISPATCH_FAILED}）。
+         * 在证据到手之前，它按缺口记账、**不按通过算，也不按模组缺陷算**。
+         */
+        EVENT_DISPATCH_INCOMPLETE,
+        /**
+         * 模组要往某个注册槽里取/放一个值，而那个槽位我们没有对应的注册表。
+         *
+         * <p>归<b>我方债</b>：注册面没铺全是我们的事。与 {@code REGISTRY_SLOT_UNSUPPORTED} 分开记：
+         * 那个是「槽位形态我们不认」，这个是「这个槽位我们根本没有」。
+         */
+        REGISTRY_VALUE_ABSENT;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -687,7 +719,12 @@ public final class CapabilityGapCodes {
             // 2026-12-02：资源包 pack_format 认不认（我方债、不阻断）。
             Code.RESOURCE_PACK_FORMAT_INCOMPATIBLE.code(),
             // 转换期读到没登记过的声明形态：我们没见过，不是模组写坏。
-            Code.UNREGISTERED_DECLARATION_FORM.code());
+            Code.UNREGISTERED_DECLARATION_FORM.code(),
+            // 2026-12-02 第四批：事件面与注册面的四处缺口（UNIM-97 报的「登记与产出分处两地」）。
+            Code.EVENT_TYPE_UNSUPPORTED.code(),
+            Code.EVENT_PAYLOAD_UNAVAILABLE.code(),
+            Code.EVENT_DISPATCH_INCOMPLETE.code(),
+            Code.REGISTRY_VALUE_ABSENT.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。

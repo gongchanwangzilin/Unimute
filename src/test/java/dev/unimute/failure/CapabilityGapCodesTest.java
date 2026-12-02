@@ -108,7 +108,12 @@ class CapabilityGapCodesTest {
             // 多了 MIXIN_TARGETS_UNDECLARED——它已由 NOT_A_CAPABILITY_GAP 移出缺口桶（没声明 targets 是模组的事）。
             "MOD_MAPPINGS_ABSENT",
             // 2026-12-02：转换期读到没登记过的声明形态（把「我们不认识」从 CLS-006 里分出来）。
-            "UNREGISTERED_DECLARATION_FORM");
+            "UNREGISTERED_DECLARATION_FORM",
+            // 2026-12-02 第四批：事件面与注册面的四处缺口。
+            "EVENT_TYPE_UNSUPPORTED",
+            "EVENT_PAYLOAD_UNAVAILABLE",
+            "EVENT_DISPATCH_INCOMPLETE",
+            "REGISTRY_VALUE_ABSENT");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
@@ -131,6 +136,12 @@ class CapabilityGapCodesTest {
     private static final Set<String> HOST_SIDE_GAPS = Set.of(
             "EVENT_LISTENER_UNRESOLVED",
             "CLIENT_HOOK_UNRESOLVED",
+            // 事件面与注册面的四处缺口（2026-12-02 第四批）：认不出事件类型 / 造不出事件对象 /
+            // 派发没走完 / 没有那个注册槽。四条都是「我们没铺到」，不是制品写坏。
+            "EVENT_TYPE_UNSUPPORTED",
+            "EVENT_PAYLOAD_UNAVAILABLE",
+            "EVENT_DISPATCH_INCOMPLETE",
+            "REGISTRY_VALUE_ABSENT",
             "ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED",
             "MIXIN_CLASS_BYTES_ABSENT",
             "REGISTRY_VALUE_CLASS_UNSUPPORTED",

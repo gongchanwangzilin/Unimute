@@ -102,8 +102,7 @@ class RecordImmutabilityTest {
     /** 最小但真实的仓库骨架：契约条款、记录目录、测试目录；freeze 只看这些根。 */
     private static void buildRepository(Path repository) throws IOException {
         Files.createDirectories(repository.resolve("contracts"));
-        ContractFreezer.gitOutput(repository, "init", "-q")
-                .orElseThrow(() -> new IllegalStateException("git init 失败"));
+        git(repository, "init", "-q");
         Files.createDirectories(repository.resolve("schema"));
         Files.createDirectories(repository.resolve("src/test/java/dev/unimute"));
         Files.createDirectories(repository.resolve("records/round2"));
@@ -141,9 +140,20 @@ class RecordImmutabilityTest {
                   "violations": [{"artifactRef": "src/x.java", "clause": "CLS-012", "detail": "样本"}]
                 }
                 """);
-        ContractFreezer.gitOutput(repository, "add", "-A")
-                .orElseThrow(() -> new IllegalStateException("git add 失败"));
-        ContractFreezer.gitOutput(repository, "commit", "-m", "baseline")
-                .orElseThrow(() -> new IllegalStateException("git commit 失败"));
+        git(repository, "add", "-A");
+        git(repository, "commit", "-m", "baseline");
+    }
+
+    /**
+     * 夹具里的 git 调用。失败必须说明是哪条命令、在哪个临时仓库里失败——
+     * 一个没有上下文的 IllegalStateException 只会让人去猜「是不是 gradle 环境坏了」。
+     */
+    private static void git(Path repository, String... arguments) {
+        try {
+            ContractFreezer.gitOutput(repository, arguments);
+        } catch (IllegalStateException failed) {
+            throw new IllegalStateException("临时仓库夹具的 git 命令失败：git "
+                    + String.join(" ", arguments) + "（" + repository + "）", failed);
+        }
     }
 }

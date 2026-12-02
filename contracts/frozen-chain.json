@@ -2008,5 +2008,15 @@
     "parentCommit" : "",
     "changed" : [ "src/test/java/dev/unimute/host/HostNamespaceOwnershipTest.java", "src/test/java/dev/unimute/inject/SliceDispositionSplitTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgAppliedShapeTest.java" ],
     "reason" : "merge main e5481751 之后的第二次重算（批次 1 收口）。数字取自重算器自己上一发的回执（run 46927931209 报「理由写新增 4、实测 2」）：新增 2 项、变更 1 项、移除 0 项。新增 2 项是 main 在 9b79a205 之后带进来、此前未登记的 src/test/java/dev/unimute/inject/SliceDispositionSplitTest.java 与 src/test/java/dev/unimute/inject/arg/ModifyArgAppliedShapeTest.java；变更 1 项是 src/test/java/dev/unimute/host/HostNamespaceOwnershipTest.java。受影响条款 CLS-016（契约冻结门禁）。"
+  }, {
+    "seq" : 200,
+    "version" : "1.2.226",
+    "manifestSha256" : "a99e7ee575f505001413dd76088fe2add2f64c9d93d8763af0a48b3bfed00e04",
+    "anchorSha256" : "79b5182fe7452c481ee5e38ccfb998cd4ba042299a6fe664380bf05dfde7c311",
+    "previousEntrySha256" : "79e3b8e473f45ff36fc78157381eb39e74b0d2f5c06973c9e8615240e6f21eb9",
+    "commit" : "4cc0d34a688f7d122512df6a8b394006cdd9c0fd",
+    "parentCommit" : "",
+    "changed" : [ "src/test/java/dev/unimute/host/HostClassAliasTest.java", "src/test/java/dev/unimute/host/IndexCoverageTruthTest.java", "src/test/java/dev/unimute/host/IndexHitReportTest.java", "src/test/java/dev/unimute/host/LoadReportSessionTest.java", "src/test/java/dev/unimute/inject/BrokenInputAttributionTest.java" ],
+    "reason" : "批次 3 五条同时落地后的一次重算。新增 5 个、变更 0 个、移除 0 个。五个新增都是这五条带进来的 src/test 文件：src/test/java/dev/unimute/host/LoadReportSessionTest.java（#56 会话边界）、src/test/java/dev/unimute/host/HostClassAliasTest.java（#57 别名接线）、src/test/java/dev/unimute/host/IndexHitReportTest.java（#58 多匹配命中行）、src/test/java/dev/unimute/host/IndexCoverageTruthTest.java（#54 coverage 由清单声明数/解析数算出）、src/test/java/dev/unimute/inject/BrokenInputAttributionTest.java（L4 输入坏 vs 输出坏）。受影响条款 CLS-016（契约冻结门禁）。"
   } ]
 }

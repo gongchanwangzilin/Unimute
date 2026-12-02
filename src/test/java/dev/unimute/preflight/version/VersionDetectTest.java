@@ -134,7 +134,28 @@ class VersionDetectTest {
 
         assertEquals("mojmap", detection.namespace());
         assertTrue(detection.evidence().stream().anyMatch(line -> line.startsWith("namespace-signals")
-                        && line.contains("intermediary.class=1") && line.contains("official.class=3")),
+                        && line.contains("mc.class.intermediary=1") && line.contains("mc.class.official=3")),
                 "四格计数要原样写进证据行");
+    }
+
+    /**
+     * 库类的官方名引用不许把 intermediary 制品判成 mojmap。sodium 0.5.13 的 intermediary 件里官方名
+     * 引用 1324 条（几乎全来自 {@code com.mojang.*} 与自带依赖）、{@code class_N} 794 条；按「类名首字母
+     * 大写就算官方名」计数，它会判成 mojmap，然后每一条引用都报「不存在」——一次误判伪装成几十条缺口。
+     */
+    @Test
+    void libraryClassesNamedInOfficialStyleDoNotFlipAnIntermediaryArtifact() throws IOException {
+        Path artifact = FixtureJars.jar(temp.resolve("jars"), "library-noise.jar", Map.of("com/example/Uses",
+                FixtureJars.spec("com/example/Uses")
+                        .call("mc1", new FixtureJars.Call("net/minecraft/class_310", "method_1550", "()V"))
+                        .call("mc2", new FixtureJars.Call("net/minecraft/class_310", "method_1551", "()V"))
+                        .call("lib1", new FixtureJars.Call("com/mojang/blaze3d/GLFW", "init", "()V"))
+                        .call("lib2", new FixtureJars.Call("com/mojang/blaze3d/GLX", "init", "()V"))
+                        .call("lib3", new FixtureJars.Call("it/unimi/dsi/Util", "run", "()V"))
+                        .bytes()), Map.of());
+
+        VersionDetect.Detection detection = VersionDetect.detect(artifact, tables());
+
+        assertEquals("intermediary", detection.namespace());
     }
 }

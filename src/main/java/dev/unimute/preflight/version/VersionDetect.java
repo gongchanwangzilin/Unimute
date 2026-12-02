@@ -75,6 +75,7 @@ public final class VersionDetect {
     private static final Pattern INTERMEDIARY_CLASS = Pattern.compile("^class_\\d+$");
     private static final Pattern SRG_MEMBER = Pattern.compile("^[mf]_\\d+_$");
     private static final Pattern INTERMEDIARY_MEMBER = Pattern.compile("^method_\\d+$|^field_\\d+$");
+    private static final String MINECRAFT_PACKAGE = "net/minecraft/";
 
     /** 描述符条目，顺序固定：证据行与候选表都按这个顺序产出，与压缩包里条目的物理顺序无关。 */
     private static final List<String> DESCRIPTORS =
@@ -202,15 +203,18 @@ public final class VersionDetect {
     }
 
     /**
-     * 命名空间推断：按**字节码里出现的名字形态**计数，取占多数的那一档，并且只数**制品之外的类**。
+     * 命名空间推断：只数 **{@code net/minecraft/} 下的类引用**，按占多数的名字形态判档。
      *
-     * <p>两处口径都是被真语料逼出来的：
+     * <p>三条口径，每条都是被真语料改出来的（matrix 上八件制品的计数在证据行里）：
      *
      * <ol>
-     *   <li><b>占多数，而不是「有一条就赢」</b>：NeoForge 1.21 的制品里常夹着几条 intermediary 名字，
-     *       按「命中即赢」会把一件 mojmap 制品判成 intermediary，后果是每一条引用都报「不存在」；</li>
-     *   <li><b>只数外部类</b>：制品自己的类是人写的名字，把它们算进「官方名」会在 intermediary 制品里
-     *       堆出一大批官方名计数，把结论顶翻。</li>
+     *   <li><b>只数 MC 包的引用</b>：库类才是噪音源。sodium 的 intermediary 件里官方名引用有 1324 条、
+     *       {@code class_N} 只有 794 条——那 1324 条几乎全来自 {@code com.mojang.*} 与自带依赖，
+     *       把「类名首字母大写」当官方名计数，一件 intermediary 制品会被判成 mojmap，然后它每一条
+     *       引用都报「不存在」。收窄到 {@code net/minecraft/} 之后，同一件是 794 比 0；</li>
+     *   <li><b>占多数，而不是「命中即赢」</b>：1.21 的 NeoForge 制品（lithium 0.15.4）里夹着 3 条
+     *       {@code method_N} 残留，命中即赢会把整件判成 intermediary；改判后是 0 比 1620；</li>
+     *   <li><b>制品自己的类不算</b>：它们永远是人写的名字，算进去同样是给官方名刷票。</li>
      * </ol>
      *
      * <p>四格计数全部写进证据行；打平或全零时答 {@code unknown}，不默认成官方名——默认成官方名会让
@@ -223,7 +227,7 @@ public final class VersionDetect {
         int srgMembers = 0;
         for (ArtifactScan.Ref ref : scan.refs()) {
             String owner = ref.owner();
-            if (owner != null && !scan.ownClasses().contains(owner)) {
+            if (owner != null && owner.startsWith(MINECRAFT_PACKAGE) && !scan.ownClasses().contains(owner)) {
                 String simple = owner.substring(owner.lastIndexOf('/') + 1);
                 if (INTERMEDIARY_CLASS.matcher(simple).matches()) {
                     intermediaryClasses++;
@@ -239,12 +243,12 @@ public final class VersionDetect {
                 srgMembers++;
             }
         }
-        evidence.add("namespace-signals intermediary.class=" + intermediaryClasses
-                + " official.class=" + officialClasses
+        evidence.add("namespace-signals mc.class.intermediary=" + intermediaryClasses
+                + " mc.class.official=" + officialClasses
                 + " intermediary.member=" + intermediaryMembers
                 + " srg.member=" + srgMembers
                 + " own.classes=" + scan.ownClasses().size());
-        if (srgMembers > intermediaryMembers && srgMembers > 0) {
+        if (srgMembers > 0 && srgMembers > intermediaryMembers) {
             return "srg";
         }
         if (intermediaryClasses > officialClasses) {
@@ -252,6 +256,12 @@ public final class VersionDetect {
         }
         if (officialClasses > intermediaryClasses) {
             return "mojmap";
+        }
+        if (intermediaryMembers > srgMembers) {
+            return "intermediary";
+        }
+        if (srgMembers > 0) {
+            return "srg";
         }
         return "unknown";
     }
@@ -271,7 +281,8 @@ public final class VersionDetect {
                     DescriptorVersion.loaderDependency(texts.get(name), loader)
                             .ifPresent(dependency -> evidence.add("loader-constraint descriptor=" + name
                                     + " modId=" + dependency.modId() + " versionRange="
-                                    + dependency.versionRange() + "（加载器版本，不是 MC 版本；未换算候选版本）"));
+                                    + dependency.versionRange() + " unmapped=loader-version（加载器版本，不是 MC 版本；"
+                                    + "映射表未提供，不换算候选版本）"));
                 }
             }
         }

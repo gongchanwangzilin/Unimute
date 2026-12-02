@@ -412,6 +412,42 @@ jobs:
             grep -E "^detect-summary" "build/detect-$label.txt" | sed "s/^/[$label] /"
           done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
 
+
+      # 语料表里 target 与 namespace 两列是人眼留档。这一档逐件比对「制品自己说的」与「表里写的」，
+      # **不一致不自动以检测为准**：两边不一致本身就是一条观测（我们过去的判断错、或检测判据错，
+      # 两种都要人看），所以只报，不改上面任何一条结论；红的结论由下一步的判定自己解释自己。
+      - name: Cross-check the corpus table against what each artifact says
+        run: |
+          set -uo pipefail
+          agree=0
+          disagree=0
+          while IFS=$'\t' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            line=$(grep -m1 '^detect-summary' "build/detect-$label.txt" || true)
+            if [ -z "${line:-}" ]; then
+              echo "detect-cross-check label=$label verdict=NO-DETECT"
+              disagree=$((disagree + 1))
+              continue
+            fi
+            detected_namespace=$(printf '%s' "$line" | sed -E 's/.* namespace=([a-zA-Z]+) candidates=.*/\1/')
+            detected_candidates=$(printf '%s' "$line" | sed -E 's/.* candidates=(\[[^]]*\]).*/\1/')
+            verdict_version=DISAGREE
+            case "$detected_candidates" in
+              *"$version"*) verdict_version=AGREE ;;
+            esac
+            verdict_namespace=DISAGREE
+            if [ "$detected_namespace" = "$namespace" ]; then
+              verdict_namespace=AGREE
+            fi
+            echo "detect-cross-check label=$label tsv-version=$version tsv-namespace=$namespace detect-candidates=$detected_candidates detect-namespace=$detected_namespace version=$verdict_version namespace=$verdict_namespace"
+            if [ "$verdict_version" = AGREE ] && [ "$verdict_namespace" = AGREE ]; then
+              agree=$((agree + 1))
+            else
+              disagree=$((disagree + 1))
+              echo "::warning::detect-cross-check label=$label 与语料表不一致：表里 $version/$namespace，检测 $detected_candidates/$detected_namespace"
+            fi
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+          echo "detect-cross-check-total agree=$agree disagree=$disagree"
       - name: Group the answers
         run: |
           set -euo pipefail

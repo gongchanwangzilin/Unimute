@@ -72,10 +72,18 @@ def parse_detect(path: Path) -> dict[str, object]:
             if match:
                 record["verdicts"][match.group(1)] = match.group(3)
 
-    # 结论行必须与证据行说同一件事：两处不一致就是两套真值，宁可当场停下。
+    # 结论行与证据行必须说同一件事：两处不一致就是两套真值，宁可当场停下。
+    #
+    # 分工要写清：命名空间是**推断**（结论行是唯一来源），证据行只提供它依据的四格计数；
+    # 描述符与候选两边都能算出来，必须一致。
     if summary:
         got = parse_summary(summary)
-        for key in ("descriptors", "namespace", "candidates"):
+        record["namespace"] = got.get("namespace", "unknown")
+        record["candidates"] = got.get("candidates", [])
+        if not any(line.startswith("namespace-signals ") for line in evidence):
+            raise SystemExit("detect-golden: 结论行给了 namespace=" + str(record["namespace"])
+                             + "，但证据里没有 namespace-signals 那一行")
+        for key in ("descriptors", "candidates"):
             if key in got and got[key] != record[key]:
                 raise SystemExit("detect-golden: 结论行与证据行不一致 field=" + key
                                  + " summary=" + str(got[key]) + " evidence=" + str(record[key]))

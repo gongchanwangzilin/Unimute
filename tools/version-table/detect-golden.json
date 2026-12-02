@@ -1,0 +1,255 @@
+{
+  "artifacts": {
+    "cloth-config-15.0.140-neoforge-mc1.21.1": {
+      "candidates": [
+        "1.20.1",
+        "1.21.1",
+        "26.3-snapshot-2"
+      ],
+      "descriptors": [
+        "META-INF/neoforge.mods.toml"
+      ],
+      "evidence": [
+        "descriptor=fabric.mod.json: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "descriptor=META-INF/neoforge.mods.toml bytes=538",
+        "declared META-INF/neoforge.mods.toml: 没有 MC 版本键（未声明，不是读不懂）",
+        "descriptor=META-INF/mods.toml: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "loader-constraint descriptor=META-INF/neoforge.mods.toml modId=neoforge versionRange=[21.0.110-beta,) unmapped=loader-version（加载器版本，不是 MC 版本；映射表未提供，不换算候选版本）",
+        "namespace-signals mc.class.intermediary=0 mc.class.official=315 intermediary.member=0 srg.member=0 own.classes=633"
+      ],
+      "loaderConstraints": [
+        "loader-constraint descriptor=META-INF/neoforge.mods.toml modId=neoforge versionRange=[21.0.110-beta,)"
+      ],
+      "namespace": "mojmap",
+      "range": null,
+      "signals": {
+        "intermediary.member": 0,
+        "mc.class.intermediary": 0,
+        "mc.class.official": 315,
+        "own.classes": 633,
+        "srg.member": 0
+      },
+      "verdicts": {}
+    },
+    "create-6.0.8-mc1.20.1": {
+      "candidates": [
+        "1.20.1"
+      ],
+      "descriptors": [
+        "META-INF/mods.toml"
+      ],
+      "evidence": [
+        "descriptor=fabric.mod.json: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "descriptor=META-INF/neoforge.mods.toml: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "descriptor=META-INF/mods.toml bytes=1091",
+        "declared META-INF/mods.toml → [1.20.1]",
+        "loader-constraint descriptor=META-INF/mods.toml modId=forge versionRange=[47.1.3,) unmapped=loader-version（加载器版本，不是 MC 版本；映射表未提供，不换算候选版本）",
+        "namespace-signals mc.class.intermediary=0 mc.class.official=5658 intermediary.member=0 srg.member=6562 own.classes=3888"
+      ],
+      "loaderConstraints": [
+        "loader-constraint descriptor=META-INF/mods.toml modId=forge versionRange=[47.1.3,)"
+      ],
+      "namespace": "srg",
+      "range": "[1.20.1]",
+      "signals": {
+        "intermediary.member": 0,
+        "mc.class.intermediary": 0,
+        "mc.class.official": 5658,
+        "own.classes": 3888,
+        "srg.member": 6562
+      },
+      "verdicts": {
+        "1.20.1": "MATCHES",
+        "1.21.1": "DOES_NOT_MATCH",
+        "26.3-snapshot-2": "DOES_NOT_MATCH"
+      }
+    },
+    "immediatelyfast-1.6.15-neoforge-mc1.21.1": {
+      "candidates": [
+        "1.21.1"
+      ],
+      "descriptors": [
+        "META-INF/neoforge.mods.toml"
+      ],
+      "evidence": [
+        "descriptor=fabric.mod.json: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "descriptor=META-INF/neoforge.mods.toml bytes=744",
+        "declared META-INF/neoforge.mods.toml → [1.21,1.21.1]",
+        "descriptor=META-INF/mods.toml: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "loader-constraint descriptor=META-INF/neoforge.mods.toml modId=neoforge versionRange=[21.0.0,) unmapped=loader-version（加载器版本，不是 MC 版本；映射表未提供，不换算候选版本）",
+        "namespace-signals mc.class.intermediary=0 mc.class.official=138 intermediary.member=0 srg.member=0 own.classes=152"
+      ],
+      "loaderConstraints": [
+        "loader-constraint descriptor=META-INF/neoforge.mods.toml modId=neoforge versionRange=[21.0.0,)"
+      ],
+      "namespace": "mojmap",
+      "range": "[1.21,1.21.1]",
+      "signals": {
+        "intermediary.member": 0,
+        "mc.class.intermediary": 0,
+        "mc.class.official": 138,
+        "own.classes": 152,
+        "srg.member": 0
+      },
+      "verdicts": {
+        "1.20.1": "DOES_NOT_MATCH",
+        "1.21.1": "MATCHES",
+        "26.3-snapshot-2": "DOES_NOT_MATCH"
+      }
+    },
+    "iris-1.7.6-mc1.20.1": {
+      "candidates": [
+        "1.20.1"
+      ],
+      "descriptors": [
+        "fabric.mod.json"
+      ],
+      "evidence": [
+        "descriptor=fabric.mod.json bytes=2306",
+        "declared fabric.mod.json → 1.20.1",
+        "descriptor=META-INF/neoforge.mods.toml: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "descriptor=META-INF/mods.toml: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "namespace-signals mc.class.intermediary=850 mc.class.official=0 intermediary.member=837 srg.member=0 own.classes=1673"
+      ],
+      "loaderConstraints": [],
+      "namespace": "intermediary",
+      "range": "1.20.1",
+      "signals": {
+        "intermediary.member": 837,
+        "mc.class.intermediary": 850,
+        "mc.class.official": 0,
+        "own.classes": 1673,
+        "srg.member": 0
+      },
+      "verdicts": {
+        "1.20.1": "MATCHES",
+        "1.21.1": "DOES_NOT_MATCH",
+        "26.3-snapshot-2": "DOES_NOT_MATCH"
+      }
+    },
+    "lithium-0.15.4-neoforge-mc1.21.1": {
+      "candidates": [
+        "1.21.1"
+      ],
+      "descriptors": [
+        "META-INF/neoforge.mods.toml"
+      ],
+      "evidence": [
+        "descriptor=fabric.mod.json: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "descriptor=META-INF/neoforge.mods.toml bytes=644",
+        "declared META-INF/neoforge.mods.toml → [1.21, 1.21.1]",
+        "descriptor=META-INF/mods.toml: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "namespace-signals mc.class.intermediary=0 mc.class.official=817 intermediary.member=3 srg.member=0 own.classes=610"
+      ],
+      "loaderConstraints": [],
+      "namespace": "mojmap",
+      "range": "[1.21, 1.21.1]",
+      "signals": {
+        "intermediary.member": 3,
+        "mc.class.intermediary": 0,
+        "mc.class.official": 817,
+        "own.classes": 610,
+        "srg.member": 0
+      },
+      "verdicts": {}
+    },
+    "sodium-0.5.13-mc1.20.1": {
+      "candidates": [
+        "1.20.1"
+      ],
+      "descriptors": [
+        "fabric.mod.json"
+      ],
+      "evidence": [
+        "descriptor=fabric.mod.json bytes=3374",
+        "declared fabric.mod.json → 1.20.1",
+        "descriptor=META-INF/neoforge.mods.toml: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "descriptor=META-INF/mods.toml: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "namespace-signals mc.class.intermediary=794 mc.class.official=0 intermediary.member=748 srg.member=0 own.classes=597"
+      ],
+      "loaderConstraints": [],
+      "namespace": "intermediary",
+      "range": "1.20.1",
+      "signals": {
+        "intermediary.member": 748,
+        "mc.class.intermediary": 794,
+        "mc.class.official": 0,
+        "own.classes": 597,
+        "srg.member": 0
+      },
+      "verdicts": {
+        "1.20.1": "MATCHES",
+        "1.21.1": "DOES_NOT_MATCH",
+        "26.3-snapshot-2": "DOES_NOT_MATCH"
+      }
+    },
+    "sodium-0.8.14-neoforge-mc1.21.1": {
+      "candidates": [
+        "1.21.1"
+      ],
+      "descriptors": [
+        "META-INF/neoforge.mods.toml"
+      ],
+      "evidence": [
+        "descriptor=fabric.mod.json: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "descriptor=META-INF/neoforge.mods.toml bytes=1269",
+        "declared META-INF/neoforge.mods.toml → 1.21.1",
+        "descriptor=META-INF/mods.toml: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "loader-constraint descriptor=META-INF/neoforge.mods.toml modId=neoforge versionRange=[21.1.262,) unmapped=loader-version（加载器版本，不是 MC 版本；映射表未提供，不换算候选版本）",
+        "namespace-signals mc.class.intermediary=0 mc.class.official=816 intermediary.member=0 srg.member=0 own.classes=871"
+      ],
+      "loaderConstraints": [
+        "loader-constraint descriptor=META-INF/neoforge.mods.toml modId=neoforge versionRange=[21.1.262,)"
+      ],
+      "namespace": "mojmap",
+      "range": "1.21.1",
+      "signals": {
+        "intermediary.member": 0,
+        "mc.class.intermediary": 0,
+        "mc.class.official": 816,
+        "own.classes": 871,
+        "srg.member": 0
+      },
+      "verdicts": {
+        "1.20.1": "DOES_NOT_MATCH",
+        "1.21.1": "MATCHES",
+        "26.3-snapshot-2": "DOES_NOT_MATCH"
+      }
+    },
+    "touhoulittlemaid-1.5.3-mc1.20.1": {
+      "candidates": [
+        "1.20.1"
+      ],
+      "descriptors": [
+        "META-INF/mods.toml"
+      ],
+      "evidence": [
+        "descriptor=fabric.mod.json: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "descriptor=META-INF/neoforge.mods.toml: 制品里没有这份描述符（该族未声明，不是读不懂）",
+        "descriptor=META-INF/mods.toml bytes=1022",
+        "declared META-INF/mods.toml → [1.20,1.20.2)",
+        "loader-constraint descriptor=META-INF/mods.toml modId=forge versionRange=[46,) unmapped=loader-version（加载器版本，不是 MC 版本；映射表未提供，不换算候选版本）",
+        "namespace-signals mc.class.intermediary=0 mc.class.official=3150 intermediary.member=0 srg.member=3405 own.classes=2344"
+      ],
+      "loaderConstraints": [
+        "loader-constraint descriptor=META-INF/mods.toml modId=forge versionRange=[46,)"
+      ],
+      "namespace": "srg",
+      "range": "[1.20,1.20.2)",
+      "signals": {
+        "intermediary.member": 0,
+        "mc.class.intermediary": 0,
+        "mc.class.official": 3150,
+        "own.classes": 2344,
+        "srg.member": 3405
+      },
+      "verdicts": {
+        "1.20.1": "MATCHES",
+        "1.21.1": "DOES_NOT_MATCH",
+        "26.3-snapshot-2": "DOES_NOT_MATCH"
+      }
+    }
+  },
+  "formatVersion": 1,
+  "note": "检测档金标：由 xver --detect 的真实输出生成，--update 只在人工触发时跑。evidence 一栏是当时的判断依据原文。"
+}

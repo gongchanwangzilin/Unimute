@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.231",
+  "frozenVersion" : "1.2.232",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "L1 吃下 main 05ec6c14 之后的一次重算：新增 1 项 src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java（#70 带来）、变更 0 项、移除 0 项。受影响条款：CLS-001（可执行证据）。",
-    "added" : [ "src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java" ],
-    "changed" : [ ],
+    "reason" : "L1 批次 6：access widener 三条过期断言跟上口径，并登记 #72 的两个 strict 用例。新增 2 项 src/test/java/dev/unimute/host/StrictFlagTypoTest.java 与 StrictGapRefusalLinesTest.java（#72 带进 main、此前未走冻结），变更 3 项 src/test/java/dev/unimute/convert/GapLedgerKindTest.java、src/test/java/dev/unimute/host/LoaderPipelineTest.java、src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java，移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006。",
+    "added" : [ "src/test/java/dev/unimute/host/StrictFlagTypoTest.java", "src/test/java/dev/unimute/host/StrictGapRefusalLinesTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/GapLedgerKindTest.java（1e93cd4eb6043cf5d0ac03eea0504b53a04d29867fe27b925e87409d6a9bf738 → ab218204c33900476dc722eb722f2e81a1bc8da35d77bd1404cc2481a9178f90）", "src/test/java/dev/unimute/host/LoaderPipelineTest.java（96772a0cb4d5310bfc4a79ba6436cf23816532c6f7feeff3177f18b40ebecf4f → 0f726236a7ec5848bcc968310e0d5e440e65bb6d9e13108b6fbfc25832930581）", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java（a1a5358abc8c1d892069fc848043320e002c111f2eccd7b10db7f68dc58cebf2 → 2565988e33a130b424582e85979b992c52130c41a770df38ac2b6fad91f366d3）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1068,6 +1068,11 @@
     "added" : [ "src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "L1 批次 6：access widener 三条过期断言跟上口径，并登记 #72 的两个 strict 用例。新增 2 项 src/test/java/dev/unimute/host/StrictFlagTypoTest.java 与 StrictGapRefusalLinesTest.java（#72 带进 main、此前未走冻结），变更 3 项 src/test/java/dev/unimute/convert/GapLedgerKindTest.java、src/test/java/dev/unimute/host/LoaderPipelineTest.java、src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java，移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006。",
+    "added" : [ "src/test/java/dev/unimute/host/StrictFlagTypoTest.java", "src/test/java/dev/unimute/host/StrictGapRefusalLinesTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/GapLedgerKindTest.java（1e93cd4eb6043cf5d0ac03eea0504b53a04d29867fe27b925e87409d6a9bf738 → ab218204c33900476dc722eb722f2e81a1bc8da35d77bd1404cc2481a9178f90）", "src/test/java/dev/unimute/host/LoaderPipelineTest.java（96772a0cb4d5310bfc4a79ba6436cf23816532c6f7feeff3177f18b40ebecf4f → 0f726236a7ec5848bcc968310e0d5e440e65bb6d9e13108b6fbfc25832930581）", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java（a1a5358abc8c1d892069fc848043320e002c111f2eccd7b10db7f68dc58cebf2 → 2565988e33a130b424582e85979b992c52130c41a770df38ac2b6fad91f366d3）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1139,7 +1144,7 @@
     "src/test/java/dev/unimute/convert/FabricFixtures.java" : [ "tick" ],
     "src/test/java/dev/unimute/convert/FixtureJar.java" : [ ],
     "src/test/java/dev/unimute/convert/GapLedgerBucketBalanceTest.java" : [ "everyInputEntryLandsInExactlyOneBucket", "expandedNestedJarIsAnObservationWhileUnreadableContainerIsADebt", "reconciliationTotalIsCarriedPlusGapsAndCannotDetectADrop", "unparseableRangeNamesOnlyTheUnreadableClauses" ],
-    "src/test/java/dev/unimute/convert/GapLedgerKindTest.java" : [ "gapReasonSaysDebtInsteadOfClaimingAPass", "observationIsAnAbsenceNotADebt", "observationsStayOutOfTheDebtCountButSurviveInTheIr", "registeredCapabilityIsAGapWeOwe", "unregisteredAndUncountableAreBlockedSoTheLoadRefuses" ],
+    "src/test/java/dev/unimute/convert/GapLedgerKindTest.java" : [ "accessWidenerNamespaceIsOurDebtWithItsOwnCodeInsteadOfBlocked", "gapReasonSaysDebtInsteadOfClaimingAPass", "observationIsAnAbsenceNotADebt", "observationsStayOutOfTheDebtCountButSurviveInTheIr", "registeredCapabilityIsAGapWeOwe", "unregisteredAndUncountableAreBlockedSoTheLoadRefuses" ],
     "src/test/java/dev/unimute/convert/InjectionSelectorAbsentTest.java" : [ "injectWithMethodSelectorIsCarriedWithoutExtraUnmapped", "injectWithoutMethodSelectorIsRecordedAsUnmapped" ],
     "src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java" : [ "instanceFamilyDecidesWhenBothSidesCarryCode", "instanceFamilyWithoutCodeFallsBackToByteEvidence", "legacyEntryKeepsTheByteEvidenceConclusion", "unknownSourceNeverDecides" ],
     "src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java" : [ "loserIsNamedNotJustCounted", "singleSubstantiatedCandidateStillEmitsTheStructuredEvidenceLine" ],
@@ -1274,7 +1279,7 @@
     "src/test/java/dev/unimute/host/LoadReportHandleTest.java" : [ "freshSession", "laterReadersShareTheFirstEvaluationInsteadOfRebuildingTheReport" ],
     "src/test/java/dev/unimute/host/LoadReportSessionTest.java" : [ "aNewSessionAlsoForgetsTheDisabledManifestOfThePreviousOne", "aSecondLaunchDoesNotSeeTheFirstLaunchesReport", "withinOneLaunchEveryReaderSharesTheSameEvaluatedReport" ],
     "src/test/java/dev/unimute/host/LoaderMainTest.java" : [ "nonZipArtifactIsRefusedWithACodeInsteadOfBeingPassed", "printsTheModIdsAndSlotsAndExitsZeroWhenTheLoadIsPlanned", "printsTheUsageAndExitsTwoWhenAJarPathDoesNotExist", "printsTheUsageAndExitsTwoWhenNoArgumentIsGiven", "refusesWithTheConcreteCodeAndTheFourBucketTallyWhenTheHostLacksTheTarget", "reportsSkippedOptionalMixinsAfterPass", "zeroModsIsALegalLaunchThatStillPasses" ],
-    "src/test/java/dev/unimute/host/LoaderPipelineTest.java" : [ "bareHostJarCannotProveAbsenceSoTheGapIsRecordedAndTheLoadContinues", "capabilityGapIsRecordedAsOurDebtAndNeverAsAModDefect", "modSideRefusalsDoNotEnterTheGapBucket", "neoforgeSideDeclarationIsUnderstoodInsteadOfBeingAnUnmappedDeclaration", "planningIsDeterministic", "plansAModAgainstARealHostJar", "plansARealNeoForgeModThroughTheNeoForgePath", "plansNeoForgeModDeterministically", "refusesBeforePreflightWhenConversionIsIncomplete", "refusesWhenArtifactCarriesNoLoaderMetadata", "refusesWhenTwoModsFightOverTheSameExclusiveSlot", "stubMetadataIsIgnoredAndTheSubstantiatedLoaderIsChosen" ],
+    "src/test/java/dev/unimute/host/LoaderPipelineTest.java" : [ "accessWidenerIsRecordedAsOurDebtAndStillPlans", "bareHostJarCannotProveAbsenceSoTheGapIsRecordedAndTheLoadContinues", "capabilityGapIsRecordedAsOurDebtAndNeverAsAModDefect", "modSideRefusalsDoNotEnterTheGapBucket", "neoforgeSideDeclarationIsUnderstoodInsteadOfBeingAnUnmappedDeclaration", "planningIsDeterministic", "plansAModAgainstARealHostJar", "plansARealNeoForgeModThroughTheNeoForgePath", "plansNeoForgeModDeterministically", "refusesWhenArtifactCarriesNoLoaderMetadata", "refusesWhenTwoModsFightOverTheSameExclusiveSlot", "stubMetadataIsIgnoredAndTheSubstantiatedLoaderIsChosen" ],
     "src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java" : [ "allArtifactsRefusedStillRefuseWithTheirRecords", "zeroArtifactsPlanZeroModsAndProceed" ],
     "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java" : [ "launchRefusesWithoutMappingsInsteadOfThrowingNullPointer", "loaderItselfGuardsAgainstNullPaths", "refusedAssemblyStillHasAReportSource" ],
     "src/test/java/dev/unimute/host/ModClassLoaderExposureTest.java" : [ "loadedClassNamesIsTheWholeSetAndBytesComeFromTheSameJar", "unreadableArtifactFailsLoudlyInsteadOfReturningAnEmptySet" ],
@@ -1301,6 +1306,8 @@
     "src/test/java/dev/unimute/host/ScreenViewBytesTest.java" : [ "modsScreenExtendsVanillaScreenAndOverridesTheMembersTheGameCalls", "renderForwarderHasNoBranches", "visit", "visitJumpInsn", "visitLookupSwitchInsn", "visitTableSwitchInsn" ],
     "src/test/java/dev/unimute/host/SeamEntrypointRegistrationTest.java" : [ "bump", "clearSession", "closeAll", "equalPendingAndRanPassAndLeaveBothLedgerLines", "hookAbsentIgnitesBeforeMainAndStillBalances", "pendingGreaterThanRanIsRefusedAsLoaderDefect", "registrationHappensBeforeTheGameMainRuns", "reset" ],
     "src/test/java/dev/unimute/host/SignatureMappingTest.java" : [ "anonymousInnerClassKeepsItsParentTypeArgument", "assumeRealJar", "classSignatureAndGenericMethodSignatureSurvive", "dottedInnerClassSignatureIsMapped", "losingASignatureIsRefusedNamingTheClassAndMember", "methodSignatures", "signatureOf", "test", "visit" ],
+    "src/test/java/dev/unimute/host/StrictFlagTypoTest.java" : [ "misspelledStrictWarnsAndStillRunsInTheLooseMode", "oneEditIsANearMissAndTwoEditsAreJustAnArgument", "theCorrectlySpelledFlagIsStillStrictAndIsNotWarnedAbout" ],
+    "src/test/java/dev/unimute/host/StrictGapRefusalLinesTest.java" : [ "noGapsMeansNoLinesInsteadOfAHeaderOnly", "oneLinePerGapAndTheCodeIsTheGapsOwnCode" ],
     "src/test/java/dev/unimute/host/StrictModeGapTest.java" : [ "gapIsReportedAndTheLoadContinuesWithoutStrict", "getCommonSuperClass", "theSameInputIsRefusedUnderStrict" ],
     "src/test/java/dev/unimute/host/SummaryRouteLandingTest.java" : [ "commandLinePathSaysCliAndDone", "gamePathSaysGameAndPending", "numbersStayInFrontOfTheTwoMarkers", "reportFileCarriesTheSameTwoFields", "reportWithoutSurveyDoesNotInventTheTwoFields" ],
     "src/test/java/dev/unimute/host/T1TailsProductionTest.java" : [ "archiveWithTooManyEntriesIsRefusedThroughTheProductionEntry", "assertRefusal", "compressionBombIsRefusedThroughTheProductionEntry", "defaultRequireCountAboveOneIsRefusedAsAnUnsupportedCapability", "defaultRequireZeroAloneLetsAMissingTargetBeSkipped", "detailOf", "escapingEntryPathIsRefusedThroughTheProductionEntry", "fabricDefaultRequireIsCarriedBesideAnExplicitRequired", "malformedSelectorRefusalCarriesNoExceptionClassName", "metadataRootThatIsAnArrayIsRefusedWithTheShapeCode", "minimalMixinConfig", "neoForgeDefaultRequireIsCarriedBesideAnExplicitRequired", "overlongRefusalDetailIsTruncatedWithTheByteCount", "oversizedEntryIsRefusedThroughTheProductionEntry", "paddedOneMebibyteDescriptionPasses", "refusalLine", "unreadableZipContainerIsRefusedWithTheUnreadableCode", "verboseMixinConfigKeyIsIgnoredInsteadOfRefused", "write", "writeFabricMetadata" ],
@@ -1855,7 +1862,7 @@
     "sha256" : "eb736154d41d7c087eb3ebcaa55ca4fdcc82ab9f4d7fcad125c266975abbea57"
   }, {
     "path" : "src/test/java/dev/unimute/convert/GapLedgerKindTest.java",
-    "sha256" : "1e93cd4eb6043cf5d0ac03eea0504b53a04d29867fe27b925e87409d6a9bf738"
+    "sha256" : "ab218204c33900476dc722eb722f2e81a1bc8da35d77bd1404cc2481a9178f90"
   }, {
     "path" : "src/test/java/dev/unimute/convert/InjectionSelectorAbsentTest.java",
     "sha256" : "cfdee5a30cbb544ce5e838876cc4f704349427a1cef06852b133991488bdc387"
@@ -2260,7 +2267,7 @@
     "sha256" : "20c280a65dacda033615c115fa2321bea6cd093ff454e6bec276f7d7d781d96d"
   }, {
     "path" : "src/test/java/dev/unimute/host/LoaderPipelineTest.java",
-    "sha256" : "96772a0cb4d5310bfc4a79ba6436cf23816532c6f7feeff3177f18b40ebecf4f"
+    "sha256" : "0f726236a7ec5848bcc968310e0d5e440e65bb6d9e13108b6fbfc25832930581"
   }, {
     "path" : "src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java",
     "sha256" : "df643f8b8716ad8f007b48ef7fdfec05a8e1a6ae8debc9e12e049489f6091d90"
@@ -2287,7 +2294,7 @@
     "sha256" : "bd48b74ae5cadbdc0a7222f51b050bb1714b12bc05b26c091d1d499276013593"
   }, {
     "path" : "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java",
-    "sha256" : "a1a5358abc8c1d892069fc848043320e002c111f2eccd7b10db7f68dc58cebf2"
+    "sha256" : "2565988e33a130b424582e85979b992c52130c41a770df38ac2b6fad91f366d3"
   }, {
     "path" : "src/test/java/dev/unimute/host/RefusedReportVerdictDerivationTest.java",
     "sha256" : "f8f3d09ceb2d1321c60e1853590ab99e3cd4b8c5d640347a93de0ad9b58505f6"
@@ -2339,6 +2346,12 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/SignatureMappingTest.java",
     "sha256" : "2cfa3ffa0fbedeb031dc4905b02d3cc4d30c54673f630153e9364e8d38279d72"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/StrictFlagTypoTest.java",
+    "sha256" : "a5857fd61eba6b2a18610aeb743ea48737b03da58e68508cec63901003b362d2"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/StrictGapRefusalLinesTest.java",
+    "sha256" : "9c9c18ad7c1609a9b3f93d5ee4b032883bfdc60ec0737590b14a26f535ea947a"
   }, {
     "path" : "src/test/java/dev/unimute/host/StrictModeGapTest.java",
     "sha256" : "a510f780703917943c1a66c3d146a81a80f91bbd8afbfd2dad7de2763599965d"

@@ -161,6 +161,19 @@ public final class LedgerCodes {
     public static final String SLICE_ENDPOINT_NOT_UNIQUE = "SLICE_ENDPOINT_NOT_UNIQUE";
     public static final String SLICE_REVERSED = "SLICE_REVERSED";
     public static final String INJECT_OUTPUT_BYTECODE_INVALID = "INJECT_OUTPUT_BYTECODE_INVALID";
+
+    /**
+     * 目标类的<b>原始字节</b>本身就通不过校验器：栈不平衡、执行会落到方法尾外——改之前就是坏的。
+     *
+     * <p>与 {@link #INJECT_OUTPUT_BYTECODE_INVALID} <b>并列且语义相反</b>，两者不许合成一句：
+     * 那一条说「我们的改写把字节写坏了」，责任在我们；这一条说「我们拿到它的时候它已经坏了」，
+     * 要改的是制品自己的字节。合成一句的后果是同一句「我们把它改坏了」被用在一个相反的事实上——
+     * 玩家会以为是加载器坏了，而实际是制品的问题，且最该修的人（模组作者）永远看不到这条。
+     *
+     * <p>归因 {@code MOD_DEFECT}。判它是哪一档的正面证据是「改写前对输入做过一次校验、那一次就没过」，
+     * 不是「输出校验失败」——后者分不出是谁写坏的。
+     */
+    public static final String INJECT_INPUT_BYTECODE_INVALID = "INJECT_INPUT_BYTECODE_INVALID";
     public static final String INJECT_HANDLER_PARAMETERS_MISMATCH = "INJECT_HANDLER_PARAMETERS_MISMATCH";
     public static final String INJECT_CAPTURE_SLOT_REWRITTEN = "INJECT_CAPTURE_SLOT_REWRITTEN";
     public static final String INJECT_LOCALS_WITHOUT_LVT = "INJECT_LOCALS_WITHOUT_LVT";
@@ -294,6 +307,8 @@ public final class LedgerCodes {
         map.put(SLICE_ENDPOINT_NOT_UNIQUE, "同一个 @Slice 端点在方法里匹配到多处候选，上游取第一条，我们不猜：选哪一条没有依据就拒绝");
         map.put(SLICE_REVERSED, "@Slice 的 from 落在 to 之后，这段范围在方法里不成立");
         map.put(INJECT_OUTPUT_BYTECODE_INVALID, "我们的改写让字节通不过校验器（栈不平衡、执行会落到方法尾外），这条注入被丢弃，类保持原样");
+        map.put(INJECT_INPUT_BYTECODE_INVALID, "目标类的原始字节本身就通不过校验器：这条注入不做，类保持原样——"
+                + "要改的是制品自己的字节，不是我们的改写");
         map.put(INJECT_HANDLER_PARAMETERS_MISMATCH, "@Inject 处理器的形参与注解声明的形状对不上（cancellable、locals、capture 三个维度）");
         map.put(INJECT_CAPTURE_SLOT_REWRITTEN, "capture 声明要抓的局部变量槽在改写过程中被重写了，抓到的不是原作者要的那个值");
         map.put(INJECT_LOCALS_WITHOUT_LVT, "注解要按名字抓局部变量，而目标类没有 LocalVariableTable：名字与槽位对不上");

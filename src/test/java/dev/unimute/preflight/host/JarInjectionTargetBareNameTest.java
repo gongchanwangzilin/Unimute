@@ -124,6 +124,19 @@ class JarInjectionTargetBareNameTest {
         assertTrue(
                 choice.expanded().contains("tick()V") && choice.expanded().contains("tick(I)V"),
                 "两个重载都要在展开表里：实际注入是全部展开: " + choice);
+
+        // 不变式（两条，比注释能扛）：`chosen` 是「保留第一个」的兼容字段，`expanded` 才是权威。
+        // 今天它们由注释分工，而注释不会被检查——哪天有人按 `chosen` 装配计划，裸名多候选就会少注入
+        // N-1 处，症状是 APPLIED 正常、功能静默缺失。所以把这条关系钉成断言：
+        // ① 被选中的那条必须出现在展开表里（否则台账自相矛盾）；
+        // ② 展开条数必须等于候选条数（否则「选过 N 条只展开 M 条」这种事没人发现）。
+        assertTrue(
+                choice.expanded().contains(choice.chosen()),
+                "chosen 必须在 expanded 里：chosen 是兼容字段，expanded 才是要装配的那一列: " + choice);
+        assertEquals(
+                choice.candidates(),
+                choice.expandCount(),
+                "展开条数必须等于候选条数，否则计划与实际注入不是同一个数: " + choice);
     }
 
     @Test

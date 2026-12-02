@@ -94,7 +94,9 @@ class ResourceOverlayTest {
     void aPackFormatMismatchIsAWarningNeverAGate() {
         ResourceOverlay.Report report = ResourceOverlay.report(sources(), 15);
         assertEquals(1, report.warnings().size(), "只提醒一条：玩家包声明 12，本次游戏 15");
-        assertTrue(report.warnings().get(0).contains(ResourceOverlay.CODE_PACK_FORMAT_MISMATCH));
+        assertTrue(report.warnings().get(0).contains(ResourceOverlay.CODE_RESOURCE_PACK_FORMAT_INCOMPATIBLE));
+        assertTrue(report.warnings().get(0).contains("subject=player-pack"),
+                "同一个码两个来源：玩家包与模组包用 subject 区分，不许为它们各造一个码");
         assertTrue(report.warnings().get(0).contains("只提醒、不拦"), "上游只报警，我们也不拦");
         assertFalse(
                 ResourceOverlay.text(report).contains("拒绝"),

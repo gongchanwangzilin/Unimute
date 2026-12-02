@@ -32,8 +32,15 @@ import java.util.TreeSet;
  */
 public final class ResourceOverlay {
 
-    /** 玩家的资源包声明了与本次游戏不同的 {@code pack_format}：主流加载器只报警，我们也只报警。 */
-    public static final String CODE_PACK_FORMAT_MISMATCH = "PACK_FORMAT_MISMATCH";
+    /**
+     * 某个包声明的 {@code pack_format} 与运行版本不符：主流加载器只报警，我们也只报警。
+     *
+     * <p><b>这个码不是本层新定的。</b>同一个概念（包声明格式与运行版本不符）已经有一枚登记过的码
+     * {@code RESOURCE_PACK_FORMAT_INCOMPATIBLE}（UNIM-104 那条，缺口码、不阻断）。两个名字指一件事，
+     * 正是码表要防的病：报表按码聚合时会分成两栏，而它们本来是同一栏。所以这里只引用那个名字，
+     * 由 {@code subject} 区分「模组包 / 玩家资源包」——同一个码，两个来源说清楚就够。
+     */
+    public static final String CODE_RESOURCE_PACK_FORMAT_INCOMPATIBLE = "RESOURCE_PACK_FORMAT_INCOMPATIBLE";
 
     /** 叠放层。枚举顺序就是叠放顺序：后一层的同名文件盖住前一层。 */
     public enum Layer {
@@ -206,11 +213,11 @@ public final class ResourceOverlay {
             }
             contributions.add(new Contribution(
                     source.name(), source.layer(), assets, data, List.copyOf(namespaces)));
-            if (source.layer() == Layer.PLAYER_PACK && expectedPackFormat > 0 && source.packFormat() > 0
-                    && source.packFormat() != expectedPackFormat) {
-                warnings.add("玩家资源包 " + source.name() + " 声明的格式是 " + source.packFormat()
-                        + "，本次游戏接受的是 " + expectedPackFormat + "：按上游口径只提醒、不拦（码 "
-                        + CODE_PACK_FORMAT_MISMATCH + "）");
+            if (expectedPackFormat > 0 && source.packFormat() > 0 && source.packFormat() != expectedPackFormat) {
+                String subject = source.layer() == Layer.PLAYER_PACK ? "player-pack" : "mod-pack";
+                warnings.add("subject=" + subject + " source=" + source.name() + " 声明的格式是 "
+                        + source.packFormat() + "，本次游戏接受的是 " + expectedPackFormat
+                        + "：按上游口径只提醒、不拦（码 " + CODE_RESOURCE_PACK_FORMAT_INCOMPATIBLE + "）");
             }
         }
         List<Collision> collisions = new ArrayList<>();

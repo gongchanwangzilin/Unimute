@@ -44,7 +44,29 @@ public final class LoadReportHandle {
     /** 逐件判决行只打一遍：它们是只读事实，重复打只会把真正那一条淹掉。 */
     private static boolean verdictsReported;
 
+    /** 本次启动的禁用清单路径（{@code mods/unimute-disabled/<stamp>/manifest.json}）；没有禁用过就是空。 */
+    private static volatile Path disabledManifest;
+
     private LoadReportHandle() {}
+
+    /**
+     * 登记本次启动的禁用清单路径。
+     *
+     * <p>为什么由启动侧登记、界面只读：模组屏自己不解析游戏目录（它连 {@code mods} 根都没有），
+     * 而启动侧在装配前就算出了那个根。**界面再自己找一次目录**，就会出现「屏幕说没禁用、
+     * 文件确实移走了」这种两边都自洽的错。
+     *
+     * @param manifest 清单路径；没有禁用过传 {@code Optional.empty()}（不传 null）
+     */
+    public static synchronized void publishDisabledManifest(Optional<Path> manifest) {
+        Objects.requireNonNull(manifest, "manifest（没有禁用过就传 Optional.empty()，不传 null）");
+        disabledManifest = manifest.orElse(null);
+    }
+
+    /** 见 {@link #publishDisabledManifest}。 */
+    public static Optional<Path> disabledManifest() {
+        return Optional.ofNullable(disabledManifest);
+    }
 
     /**
      * 登记本次加载报告的来源；一次启动只允许一次。来源在第一次被读时求值，之后不再求值。
@@ -70,6 +92,7 @@ public final class LoadReportHandle {
         source = null;
         resolved = null;
         verdictsReported = false;
+        disabledManifest = null;
     }
 
     /**

@@ -1,6 +1,7 @@
 package dev.unimute.report;
 
 import dev.unimute.failure.LoadReport;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -140,6 +141,34 @@ public final class ModListPage {
     }
 
     private ModListPage() {}
+
+    /**
+     * 读禁用清单（{@code DisabledMods} 写的那一份），给界面显示「哪几件被禁、被谁禁的」。
+     *
+     * <p>字段名与 {@code host/arbitration/DisabledMods} 的清单逐字一致；那边改了这边必须跟着改，
+     * 所以解析只做一次、只在这里，不散到界面里。
+     *
+     * @throws java.io.IOException 清单读不出来——由调用方决定显示什么，不许当成「没有禁用」
+     */
+    public static List<Disabled> readManifest(Path manifest) throws java.io.IOException {
+        Objects.requireNonNull(manifest, "manifest");
+        com.fasterxml.jackson.databind.JsonNode root = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(java.nio.file.Files.readString(manifest, java.nio.charset.StandardCharsets.UTF_8));
+        List<Disabled> entries = new ArrayList<>();
+        for (com.fasterxml.jackson.databind.JsonNode entry : root.path("entries")) {
+            String artifact = entry.path("artifact").asText("");
+            String reason = entry.path("reason").asText("");
+            if (artifact.isBlank()) {
+                // 空制品名不是「没有这一条」，是清单写坏了：屏幕上要看得见，不能被静默跳过。
+                entries.add(new Disabled(
+                        "(清单这一条没写制品名)", "清单（写坏了）", "这一条缺 artifact 字段，无法对应到文件"));
+                continue;
+            }
+            entries.add(new Disabled(artifact, "你（模组列表里关掉的）",
+                    reason.isBlank() ? "清单里没写原因" : reason));
+        }
+        return List.copyOf(entries);
+    }
 
     /**
      * 从加载报告 + 禁用清单算出逐行。

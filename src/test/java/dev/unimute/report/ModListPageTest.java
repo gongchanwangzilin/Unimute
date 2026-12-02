@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.unimute.failure.LoadReport;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * 模组列表的用例判三件事：<b>一行一件</b>、<b>被谁禁的说得出来</b>、
@@ -88,6 +89,22 @@ class ModListPageTest {
         assertTrue(text.contains("共 3 件，启用 2 件，禁用 1 件"), "汇总按禁用清单计数: " + text);
         assertTrue(text.contains("这是我们的缺陷，不是你的操作错了"), "玩家读到的必须是我们认账");
         assertTrue(text.contains("码 " + ModListPage.CODE_DISABLED_BUT_LOADED), "带码，报表按码聚合");
+    }
+
+    @Test
+    void theDisableManifestIsReadWithoutGuessing(@TempDir java.nio.file.Path directory) throws Exception {
+        java.nio.file.Path manifest = directory.resolve("manifest.json");
+        java.nio.file.Files.writeString(manifest, """
+                {"version": 1, "entries": [
+                  {"artifact": "sodium.jar", "reason": "和 iris 抢渲染", "disposition": "MOVED"},
+                  {"reason": "缺 artifact 字段", "disposition": "MOVED"}
+                ]}
+                """, java.nio.charset.StandardCharsets.UTF_8);
+        List<ModListPage.Disabled> disabled = ModListPage.readManifest(manifest);
+        assertEquals(2, disabled.size(), "两条都要出现：写坏的那一条不许被静默跳过");
+        assertEquals("sodium.jar", disabled.get(0).artifact());
+        assertEquals("和 iris 抢渲染", disabled.get(0).reason());
+        assertTrue(disabled.get(1).artifact().contains("没写制品名"), "缺字段要看得见: " + disabled.get(1).artifact());
     }
 
     @Test

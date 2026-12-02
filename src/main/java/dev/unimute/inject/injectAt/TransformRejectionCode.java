@@ -51,8 +51,19 @@ public enum TransformRejectionCode {
     /**
      * {@code @Slice} 的形态我们不支持：端点种类不能当区间边界（{@code STORE}/{@code LOAD} 之类）。
      * 与解析期同一条码，具体端点与缺失能力写在理由里。
+     *
+     * <p>按处置这一档已是 {@link #MIXIN_SLICE_FORM_UNIMPLEMENTED}（形态合法、我们没实现 = 我们的债）。
+     * 名字留着只为既有按码聚合不断代，产出点已不再写它。
      */
     MIXIN_SLICE_UNSUPPORTED,
+
+    /**
+     * {@code @Slice} 的形态合法、我们读得懂，只是那种端点形态我们没实现——缺口，照常加载。
+     *
+     * <p>与 {@link #MIXIN_SLICE_UNSUPPORTED} 的分界：能不能把端点解析到一条确定指令。解析不到是因为我们的
+     * 求解器不认那种端点（而不是端点点名的不是指令），归我方债；端点本身不是指令、或区间反向，才是模组写坏。
+     */
+    MIXIN_SLICE_FORM_UNIMPLEMENTED,
 
     /** {@code @Slice} 的端点匹配到多条指令而没有收敛：不知道是哪一段就不注入。 */
     SLICE_ENDPOINT_NOT_UNIQUE,

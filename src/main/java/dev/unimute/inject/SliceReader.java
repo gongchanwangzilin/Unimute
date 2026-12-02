@@ -114,8 +114,11 @@ final class SliceReader {
             return Optional.empty();
         }
         if (!ENDPOINT_KINDS.contains(kind.get())) {
-            sink.add(refuse(context, InjectionRejectionCode.MIXIN_SLICE_UNSUPPORTED,
-                    origin + " 端点的种类是 " + kind.get() + "，不能作为区间边界；可用种类为 " + ENDPOINT_KINDS));
+            // 分界线：端点种类本身合法（在注入点词表里）、只是我们没把它做成边界——这是我们的债，
+            // 照常加载、在摘要里吵一行；不是「模组写坏了」，所以不整件拒绝。
+            sink.add(refuse(context, InjectionRejectionCode.MIXIN_SLICE_FORM_UNIMPLEMENTED,
+                    origin + " 端点的种类是 " + kind.get() + "，我们不把它当区间边界实现"
+                            + "（本层已实现的边界种类为 " + ENDPOINT_KINDS + "）；写法合法，缺的是我们的能力"));
             return Optional.empty();
         }
         ArgAt.Specifier specifier = ArgAt.Specifier.DEFAULT;
@@ -129,9 +132,11 @@ final class SliceReader {
             specifier = parsed.get();
         }
         if (at.raw("shift").filter(raw -> raw instanceof AnnotationValue.Enumeration).isPresent()) {
-            sink.add(refuse(context, InjectionRejectionCode.MIXIN_SLICE_UNSUPPORTED,
-                    origin + " 端点带 shift：平移会让区间边界落在一条不属于该端点的指令上，"
-                            + "本层不解释这种语义"));
+            // shift 是上游合法的端点修饰（把边界平移若干条指令）。我们没实现它，属于债；
+            // 但**不能静默忽略**：忽略 shift 等于把边界挪到一条不属于该端点的指令上。
+            sink.add(refuse(context, InjectionRejectionCode.MIXIN_SLICE_FORM_UNIMPLEMENTED,
+                    origin + " 端点带 shift：写法合法，但本层尚未实现平移语义"
+                            + "（忽略它会静默改变区间边界，所以按缺口记、不按模组错误记）"));
             return Optional.empty();
         }
         OptionalInt ordinal = at.number("ordinal").stream().mapToInt(Math::toIntExact).findFirst();

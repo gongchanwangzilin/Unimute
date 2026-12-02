@@ -67,17 +67,28 @@ Usage::
     python tools/lint/code_owner_report.py                # the whole report
     python tools/lint/code_owner_report.py --class 1b     # one class of row (repeatable)
     python tools/lint/code_owner_report.py --json
+    python tools/lint/code_owner_report.py --self-test   # prove the 会抛异常 criterion fires both ways
 
 Exit codes: 0 the report ran (rows or not), 2 the report itself could not read a table — a report
 that cannot parse its own inputs must never print "0 inconsistencies".
+
+``--self-test`` runs the same criterion against synthetic trees (a gap code printed as text, the same
+gap code inside a refusal record, a refusal code inside a refusal record, a tree with no test source)
+and exits 1 when any case disagrees — so "the criterion still holds" is something the repo can check,
+not something the last reader of this file has to believe. A case that cannot run because the tables
+no longer offer an unlabelled code of that family is printed as ``SKIP`` with its reason, never as a
+pass.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import shutil
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
@@ -712,9 +723,197 @@ def render_throw_section(rows: Sequence[dict], consumers: Dict[str, List[str]]) 
     return out
 
 
+def render_wiring_note(consumers: Dict[str, List[str]]) -> str:
+    """The premise a reader needs before the word 「会抛异常」: is the throw point wired yet?"""
+    wired = len(consumers["format"])
+    if wired:
+        return (
+            f"抛点前提: 「会抛异常」= 记录一交给 RefusalLine.format 就抛；format 仓内已被调用 {wired} 处，"
+            "所以这是今天就会发生的事"
+        )
+    return (
+        "抛点前提: 「会抛异常」= 一旦 RefusalLine.format 接线就抛，不是今天就炸——format 仓内调用点 0 处，"
+        "产品现在走 head() + fields() 那条不抛的路"
+    )
+
+
+class SelfTestFailure(Exception):
+    """A self-test case disagreed with the criterion it exists to prove."""
+
+
+def _temp_tree(root: Path, name: str, emitter: Optional[str], with_tests: bool = True) -> Path:
+    """A throwaway tree holding the real failure tables plus one synthetic emitter."""
+    tree = root / name
+    failure = tree / "src/main/java/dev/unimute/failure"
+    failure.mkdir(parents=True)
+    for source in FAILURE_DIR.glob("*.java"):
+        shutil.copy(source, failure / source.name)
+    host = tree / "src/main/java/dev/unimute/host"
+    host.mkdir(parents=True)
+    if emitter is not None:
+        (host / "Emitter.java").write_text(emitter, encoding="utf-8")
+    if with_tests:
+        (tree / "src/test/java").mkdir(parents=True)
+    return tree
+
+
+def _report_in(tree: Path) -> Tuple[Optional[Dict[str, List[dict]]], Optional[str]]:
+    """Run the report against ``tree``: its classes on success, the refusal reason otherwise."""
+    previous = Path.cwd()
+    os.chdir(tree)
+    try:
+        classes, _stats = build_report()
+        return classes, None
+    except ReportError as error:
+        return None, str(error)
+    finally:
+        os.chdir(previous)
+
+
+def _risk_of(classes: Dict[str, List[dict]], name: str) -> str:
+    for item in classes["1c"]:
+        if item["code"] == name:
+            return item["risk"]
+    raise SelfTestFailure(f"{name}: 在临时树里没有出现在类 1c，判据根本没有跑到它身上")
+
+
+def self_test() -> int:
+    """Prove the throw-risk criterion fires both ways, on trees built for exactly that.
+
+    Three of these cases exist because the criterion is a claim about carriers, and a claim no test
+    can falsify is the thing this whole report is about: a gap code printed as text must classify as
+    「只缺文案」, the same gap code inside a refusal record must stop the report instead of being
+    silently filed as text, and a refusal-vocabulary code must classify as 「会抛异常」 with the
+    ``CodeLabels.require`` line named. The fourth case keeps exit 2 alive: a tree the report cannot
+    read must never print a verdict.
+    """
+    repo_root = Path(__file__).resolve().parents[2]
+    previous = Path.cwd()
+    checks: List[str] = []
+    skipped: List[str] = []
+    failures: List[str] = []
+    os.chdir(repo_root)
+    try:
+        try:
+            classes, _stats = build_report()
+        except ReportError as error:
+            failures.append(f"真树上报告自己就跑不出结论：{error}")
+            classes = {"1c": []}
+        rows = classes["1c"]
+        gap_row = next((item for item in rows if item["code"].startswith("CapabilityGapCodes.")), None)
+        refusal_row = next((item for item in rows if item["code"].startswith("Refusals.")), None)
+
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+
+            if gap_row is None:
+                skipped.append("缺口码只缺文案: 当前没有未登记的缺口码（标签补齐了？），这条判据没东西可验")
+            else:
+                gap_name = gap_row["code"].split(".", 1)[1]
+                text_tree = _temp_tree(
+                    root,
+                    "gap-as-text",
+                    "package dev.unimute.host;\n\n"
+                    "import dev.unimute.failure.CapabilityGapCodes;\n\n"
+                    "final class Emitter {\n"
+                    "    String text() {\n"
+                    f'        return "放弃：" + CapabilityGapCodes.Code.{gap_name}.code();\n'
+                    "    }\n"
+                    "}\n",
+                )
+                found, error = _report_in(text_tree)
+                if error is not None:
+                    failures.append(f"缺口码只缺文案: 临时树本该能被读，却报 {error}")
+                elif _risk_of(found, gap_row["code"]) != "text":
+                    failures.append(f"{gap_row['code']}: 只拼文字却被判成会抛")
+                else:
+                    checks.append(f"缺口码只拼文字 → 只缺文案（{gap_row['code']}）")
+
+                record_tree = _temp_tree(
+                    root,
+                    "gap-in-refusal",
+                    "package dev.unimute.host;\n\n"
+                    "import dev.unimute.failure.CapabilityGapCodes;\n"
+                    "import dev.unimute.failure.FailureClassifier;\n"
+                    "import dev.unimute.failure.Refusals;\n\n"
+                    "final class Emitter {\n"
+                    "    Object refusal() {\n"
+                    "        return Refusals.refuse(new FailureClassifier.Draft(\n"
+                    f'                CapabilityGapCodes.Code.{gap_name}.code(), "subject", "CLS-006", "detail"));\n'
+                    "    }\n"
+                    "}\n",
+                )
+                found, error = _report_in(record_tree)
+                if error is None:
+                    failures.append(f"{gap_row['code']}: 缺口码进了拒绝记录，报告却照常出了结论")
+                elif "缺口码落在拒绝记录构造点内" not in error:
+                    failures.append(f"{gap_row['code']}: 报错原因不对（{error}）")
+                else:
+                    checks.append("缺口码进拒绝记录 → 拒绝出结论并说明口径被打破")
+
+            if refusal_row is None:
+                skipped.append("拒绝码会抛异常: 当前没有未登记的拒绝码，这条判据没东西可验")
+            else:
+                refusal_name = refusal_row["code"].split(".", 1)[1]
+                throw_tree = _temp_tree(
+                    root,
+                    "refusal-in-record",
+                    "package dev.unimute.host;\n\n"
+                    "import dev.unimute.failure.FailureClassifier;\n"
+                    "import dev.unimute.failure.Refusals;\n\n"
+                    "final class Emitter {\n"
+                    "    Object refusal() {\n"
+                    "        return Refusals.refuse(new FailureClassifier.Draft(\n"
+                    f'                Refusals.{refusal_name}, "subject", "CLS-006", "detail"));\n'
+                    "    }\n"
+                    "}\n",
+                )
+                found, error = _report_in(throw_tree)
+                if error is not None:
+                    failures.append(f"拒绝码会抛异常: 临时树本该能被读，却报 {error}")
+                elif _risk_of(found, refusal_row["code"]) != "throw":
+                    failures.append(f"{refusal_row['code']}: 由拒绝记录承载却没判成会抛")
+                else:
+                    sites = next(
+                        item["throwsAt"] for item in found["1c"] if item["code"] == refusal_row["code"]
+                    )
+                    if not any("RefusalLine.java:70" in site for site in sites):
+                        failures.append(f"{refusal_row['code']}: 抛点没指到 CodeLabels.require 那一行（{sites}）")
+                    else:
+                        checks.append(f"拒绝码经记录承载 → 会抛异常并给出抛点（{refusal_row['code']}）")
+
+            blind_tree = _temp_tree(root, "no-test-tree", None, with_tests=False)
+            _found, error = _report_in(blind_tree)
+            if error is None or "missing" not in error:
+                failures.append("缺 src/test 的树: 报告没有拒绝，『读不到表』与『没有不一致』又混成一个结果")
+            else:
+                checks.append("缺 src/test 的树 → 报告拒绝出结论（exit 2 那条路）")
+    finally:
+        os.chdir(previous)
+
+    for line in checks:
+        print(f"SELF TEST OK   {line}")
+    for line in skipped:
+        print(f"SELF TEST SKIP {line}")
+    for line in failures:
+        print(f"SELF TEST FAIL {line}")
+    print(
+        f"SELF TEST {len(checks) + len(failures)} cases: {len(checks)} passed, "
+        f"{len(failures)} failed, {len(skipped)} skipped"
+        + (f" — skipped reasons: {'; '.join(skipped)}" if skipped else " — skipped 0, nothing to declare")
+    )
+    return 0 if not failures else 1
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="码的 owner 一致性报告（只报不拦）")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
+    parser.add_argument(
+        "--self-test",
+        dest="self_test",
+        action="store_true",
+        help="prove the 会抛异常 criterion on synthetic trees (exit 1 when a case disagrees)",
+    )
     parser.add_argument(
         "--class",
         dest="classes",
@@ -723,6 +922,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="only this class of row (repeatable)",
     )
     args = parser.parse_args(argv)
+
+    if args.self_test:
+        return self_test()
 
     try:
         classes, stats = build_report()
@@ -766,6 +968,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
     )
     print("本报告只报不拦：不接进 CI，退出码恒为 0（除解析失败）。")
+    print(render_wiring_note(stats["consumers"]))
     print("")
     for line in render_throw_section(classes["1c"], stats["consumers"]):
         print(line)

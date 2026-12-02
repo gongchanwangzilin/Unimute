@@ -130,9 +130,17 @@ class JarInjectionTargetBareNameTest {
         // N-1 处，症状是 APPLIED 正常、功能静默缺失。所以把这条关系钉成断言：
         // ① 被选中的那条必须出现在展开表里（否则台账自相矛盾）；
         // ② 展开条数必须等于候选条数（否则「选过 N 条只展开 M 条」这种事没人发现）。
+        //
+        // ①的比较口径：两栏**故意不同域**——`chosen` 给人读，带 ` @declaredBy`（落点是哪个类）；
+        // `expanded` 是计划面，只有纯 `name+desc`。所以比的是签名那一段，不是整串。
+        // 拿整串去比会让「chosen 是否在 expanded 里」永远为假，而看起来像产品错了。
+        String chosenSignature = choice.chosen().indexOf(' ') < 0
+                ? choice.chosen()
+                : choice.chosen().substring(0, choice.chosen().indexOf(' '));
         assertTrue(
-                choice.expanded().contains(choice.chosen()),
-                "chosen 必须在 expanded 里：chosen 是兼容字段，expanded 才是要装配的那一列: " + choice);
+                choice.expanded().contains(chosenSignature),
+                "被选中的那条（签名部分）必须在 expanded 里：chosen 带 declaredBy 供人读，expanded 才是装配面: "
+                        + choice);
         assertEquals(
                 choice.candidates(),
                 choice.expandCount(),

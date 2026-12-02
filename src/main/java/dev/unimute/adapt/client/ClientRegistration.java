@@ -1,6 +1,5 @@
 package dev.unimute.adapt.client;
 
-import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -33,11 +32,6 @@ public record ClientRegistration(ClientHook hook, String point, String listener,
     /** 规范化描述：{@code <注册点> <锚点> <- <监听器>}。 */
     public String description() {
         return hook.key() + " " + point + " <- " + listener;
-    }
-
-    /** 小写锚点，便于生成不区分大小写的比对键；不参与描述。 */
-    public String pointKey() {
-        return point.toLowerCase(Locale.ROOT);
     }
 
     private static void requireText(String value, String field) {

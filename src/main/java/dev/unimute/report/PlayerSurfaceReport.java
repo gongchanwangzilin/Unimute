@@ -2,6 +2,7 @@ package dev.unimute.report;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.failure.LoadReport;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -92,8 +93,30 @@ public final class PlayerSurfaceReport {
             Path file = crashPage.write(outputDirectory);
             products.add(new Product("crash-page", file, List.of(crashPage.machineLine())));
         }
+        JsonNode loadReport = root.path("loadReport");
+        if (loadReport.isObject()) {
+            LoadReport report = LoadReport.fromJson(loadReport.toString());
+            List<GapNotice.Row> rows = GapNotice.rows(report);
+            List<String> lines = new ArrayList<>();
+            for (GapNotice.Row row : rows) {
+                lines.add(row.line());
+            }
+            Path file = outputDirectory.resolve(GAP_FILE);
+            Files.writeString(file, String.join("\n", lines) + "\n", StandardCharsets.UTF_8);
+            List<String> summary = new ArrayList<>();
+            for (GapNotice.Row notice : GapNotice.notices(report)) {
+                summary.add(notice.line());
+            }
+            if (summary.isEmpty()) {
+                summary.add("本次 " + rows.size() + " 件制品，没有一件带缺口");
+            }
+            products.add(new Product("gaps", file, summary));
+        }
         return List.copyOf(products);
     }
+
+    /** 缺口那一行的产物文件名：与加载报告并列，玩家与验收脚本都按它找。 */
+    public static final String GAP_FILE = "unimute-gaps.txt";
 
     private static String text(JsonNode node, String field) {
         JsonNode value = node.path(field);
@@ -118,19 +141,27 @@ public final class PlayerSurfaceReport {
         return List.copyOf(items);
     }
 
-    /** 命令行：{@code <input.json> <输出目录>}。 */
+    /**
+     * 命令行：{@code <input.json> <输出目录>}。
+     *
+     * <p>两条拒绝都先印一行判决再退出，且 catch 以抛出收尾：这一层的读者是运维与 CI，
+     * 只看到一个退出码而没有码名，等于让他们去猜「是谁拒绝了谁」。
+     */
     public static void main(String[] args) throws IOException {
         if (args.length != 2) {
-            System.err.println("用法: PlayerSurfaceReport <input.json> <输出目录>");
+            System.out.println("SURFACE_REFUSED code=SURFACE_USAGE clause=- subject=arguments"
+                    + " detail=需要两个参数_<input.json>_<输出目录>");
             System.exit(2);
+            return;
         }
         List<Product> products;
         try {
             products = run(Path.of(args[0]), Path.of(args[1]));
         } catch (IllegalArgumentException bad) {
-            System.err.println("输入不合法: " + bad.getMessage());
+            System.out.println("SURFACE_REFUSED code=SURFACE_INPUT clause=- subject=" + args[0]
+                    + " detail=" + bad.getMessage().replace(' ', '_'));
             System.exit(2);
-            return;
+            throw bad;
         }
         for (Product product : products) {
             System.out.println("UNIMUTE_SURFACE product=" + product.name() + " file=" + product.file());

@@ -84,7 +84,7 @@ class CrashPageTest {
                         "  我们放弃了 2 处注入（逐条见加载报告）",
                         "----------------------------------------------------------------",
                         "page=1 outcome=REFUSED code=MIXIN_TARGET_CLASS_UNRESOLVED zone=OUR_DEBT "
-                                + "clause=CLS-005 build=Unimute_dev_(1.20.1)_·_e4147853")
+                                + "clause=CLS-005 build=Unimute_dev_(1.20.1)_·_e4147853"))
                 + "\n";
         assertEquals(expected, new CrashPage(refusalFacts()).text(), "整页逐字一致：这一页是玩家贴出去的唯一产物");
     }

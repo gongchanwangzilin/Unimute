@@ -9,9 +9,11 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
@@ -74,6 +76,10 @@ public final class VersionDetect {
     private static final Pattern SRG_MEMBER = Pattern.compile("^[mf]_\\d+_$");
     private static final Pattern INTERMEDIARY_MEMBER = Pattern.compile("^method_\\d+$|^field_\\d+$");
 
+    /** 描述符条目，顺序固定：证据行与候选表都按这个顺序产出，与压缩包里条目的物理顺序无关。 */
+    private static final List<String> DESCRIPTORS =
+            List.of("fabric.mod.json", "META-INF/neoforge.mods.toml", "META-INF/mods.toml");
+
     private VersionDetect() {}
 
     /**
@@ -132,35 +138,47 @@ public final class VersionDetect {
 
     /** 描述符条目 → 声明里的 MC 区间原文。多份都读，不做「挑一份」的裁决。 */
     private static Map<String, String> declaredRanges(Path artifact, List<String> evidence) throws IOException {
+        Map<String, String> texts = descriptorTexts(artifact);
         Map<String, String> ranges = new LinkedHashMap<>();
-        try (ZipFile jar = new ZipFile(artifact.toFile())) {
-            String fabric = entryText(jar, "fabric.mod.json");
-            if (fabric != null) {
-                evidence.add("descriptor=fabric.mod.json bytes=" + fabric.length());
-                String range = fabricMinecraftRange(fabric);
-                if (range != null) {
-                    ranges.put("fabric.mod.json", range);
-                    evidence.add("declared fabric.mod.json depends.minecraft=" + range);
-                } else {
-                    evidence.add("declared fabric.mod.json: 没有 depends.minecraft（未声明，不是读不懂）");
-                }
-            }
-            for (String name : List.of("META-INF/neoforge.mods.toml", "META-INF/mods.toml")) {
-                String toml = entryText(jar, name);
-                if (toml == null) {
-                    continue;
-                }
-                evidence.add("descriptor=" + name + " bytes=" + toml.length());
-                String range = DescriptorVersion.minecraftRange(toml).orElse(null);
-                if (range != null) {
-                    ranges.put(name, range);
-                    evidence.add("declared " + name + " minecraft=" + range);
-                } else {
-                    evidence.add("declared " + name + ": 没有 minecraft 版本键（未声明，不是读不懂）");
-                }
+        for (String name : DESCRIPTORS) {
+            if (texts.containsKey(name)) {
+                String text = texts.get(name);
+                evidence.add("descriptor=" + name + " bytes=" + text.length());
+                declaredRange(name, text).ifPresentOrElse(
+                        range -> {
+                            ranges.put(name, range);
+                            evidence.add("declared " + name + " → " + range);
+                        },
+                        () -> evidence.add("declared " + name + ": 没有 MC 版本键（未声明，不是读不懂）"));
+            } else {
+                evidence.add("descriptor=" + name + ": 制品里没有这份描述符（该族未声明，不是读不懂）");
             }
         }
         return ranges;
+    }
+
+    /** 制品里的描述符原文：只认 {@link #DESCRIPTORS} 里的名字，按条目名取；缺哪份就是哪份不在，不填默认值。 */
+    private static Map<String, String> descriptorTexts(Path artifact) throws IOException {
+        Map<String, String> texts = new LinkedHashMap<>();
+        try (ZipFile jar = new ZipFile(artifact.toFile())) {
+            for (Enumeration<? extends ZipEntry> entries = jar.entries(); entries.hasMoreElements(); ) {
+                ZipEntry entry = entries.nextElement();
+                if (DESCRIPTORS.contains(entry.getName())) {
+                    try (InputStream stream = jar.getInputStream(entry)) {
+                        texts.put(entry.getName(), new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+                    }
+                }
+            }
+        }
+        return texts;
+    }
+
+    /** 一份描述符里的 MC 区间原文：{@code fabric.mod.json} 取 {@code depends.minecraft}，其余按 TOML 的版本键取。 */
+    private static Optional<String> declaredRange(String name, String text) throws IOException {
+        if ("fabric.mod.json".equals(name)) {
+            return fabricMinecraftRange(text);
+        }
+        return DescriptorVersion.minecraftRange(text);
     }
 
     /**
@@ -168,33 +186,17 @@ public final class VersionDetect {
      *
      * <p>只做「取原文」这件事，不判断语义——语义归 {@link VersionRange}。
      */
-    private static String fabricMinecraftRange(String json) throws IOException {
-        JsonNode root = new ObjectMapper().readTree(json);
-        JsonNode depends = root.path("depends");
-        JsonNode minecraft = depends.get("minecraft");
-        if (minecraft == null) {
-            return null;
-        }
-        if (minecraft.isTextual()) {
-            return minecraft.asText();
-        }
+    private static Optional<String> fabricMinecraftRange(String json) throws IOException {
+        JsonNode minecraft = new ObjectMapper().readTree(json).path("depends").get("minecraft");
         List<String> parts = new ArrayList<>();
-        if (minecraft.isArray()) {
-            for (JsonNode node : minecraft) {
+        Optional.ofNullable(minecraft).ifPresent(node -> {
+            if (node.isArray()) {
+                node.forEach(child -> parts.add(child.asText()));
+            } else if (node.isTextual()) {
                 parts.add(node.asText());
             }
-        }
-        return parts.isEmpty() ? null : String.join(", ", parts);
-    }
-
-    private static String entryText(ZipFile jar, String name) throws IOException {
-        ZipEntry entry = jar.getEntry(name);
-        if (entry == null) {
-            return null;
-        }
-        try (InputStream stream = jar.getInputStream(entry)) {
-            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-        }
+        });
+        return parts.isEmpty() ? Optional.empty() : Optional.of(String.join(", ", parts));
     }
 
     /**

@@ -60,7 +60,6 @@ class CapabilityGapCodesTest {
             "ACCESS_TRANSFORMER_UNRESOLVED",
             "ACCESS_TRANSFORMER_SOURCE_MISSING",
             "MIXIN_DECLARATION_MISSING",
-            "MIXIN_TARGETS_UNDECLARED",
             "EVENT_LISTENER_UNRESOLVED",
             "CLIENT_HOOK_UNRESOLVED",
             "ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED",
@@ -105,17 +104,10 @@ class CapabilityGapCodesTest {
             "HANDLER_COERCION_UNSUPPORTED",
             // 2026-12-02：资源包 pack_format 认不认（我方债、不阻断）。
             "RESOURCE_PACK_FORMAT_INCOMPATIBLE",
-            // 以下是「登记在案但按判据不算我方债」的七个码：它们出现在 CapabilityGapCodes.REGISTERED 里，
-            // 由 NOT_A_CAPABILITY_GAP 移出缺口桶（文本不成形、@Mod 类缺失、依赖元数据读不懂这类模组侧）。
-            // 这张独立清单要镜像的是**登记集合**，不是缺口集合——少列它们，本用例就永远红，
-            // 而红的原因跟「多了一个野码」完全无关（那不是判据想抓的东西）。
-            "MIXIN_TARGET_MEMBER_MALFORMED",
-            "MIXIN_REQUIRED_TARGET_UNRESOLVED",
-            "MIXIN_TARGETS_UNDECLARED",
-            "MIXIN_TARGET_SIGNATURE_MISMATCH",
-            "FORGE_ENTRYPOINT_ABSENT",
-            "NEOFORGE_ENTRYPOINT_ABSENT",
-            "DEPENDENCY_METADATA_INVALID");
+            // 两个方向的漂移各一条（这张清单是镜面，偏哪边都一样红）：
+            // 少了 MOD_MAPPINGS_ABSENT——它在枚举里、也没被 NOT_A_CAPABILITY_GAP 排除，就该在这张清单上；
+            // 多了 MIXIN_TARGETS_UNDECLARED——它已由 NOT_A_CAPABILITY_GAP 移出缺口桶（没声明 targets 是模组的事）。
+            "MOD_MAPPINGS_ABSENT");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(

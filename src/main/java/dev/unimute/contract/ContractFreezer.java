@@ -184,6 +184,11 @@ public final class ContractFreezer {
                     allowedLower.add(path.toLowerCase(java.util.Locale.ROOT));
                 }
             }
+            if (!next.isBlank() && !gitCommitResolvable(repositoryRoot, next)) {
+                // 下一条条目的 commit 解析不到（伪造/历史被改写）：它自己会被判「不在祖先链」，
+                // 这里不再拿它求这一段的改动集合——用解析不到的提交去 rev-list 只会得到「命令没跑成」。
+                continue;
+            }
             for (String touched : filesTouchedBetween(repositoryRoot, commit, next)) {
                 if (coveredByRoots(touched) && !allowedLower.contains(touched.toLowerCase(java.util.Locale.ROOT))) {
                     offenders.add(touched);
@@ -281,7 +286,7 @@ public final class ContractFreezer {
      * <p>所以：**失败不许长得像「空」**。退出码非零时要么抛，要么由调用方显式判态（`merge-base
      * --is-ancestor` 的 1 是「不是祖先」这个真答案，不是错误）。
      */
-    private record GitRun(int exit, String output) {
+    private record GitRun(int status, String output) {
     }
 
     private static GitRun gitRun(Path repositoryRoot, String... arguments) {
@@ -294,8 +299,8 @@ public final class ContractFreezer {
                     .redirectErrorStream(true)
                     .start();
             String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
-            int exit = process.waitFor();
-            return new GitRun(exit, output);
+            int status = process.waitFor();
+            return new GitRun(status, output);
         } catch (IOException error) {
             throw new IllegalStateException("无法执行 git（重算链必须锚定提交历史）: " + command, error);
         } catch (InterruptedException error) {
@@ -307,8 +312,8 @@ public final class ContractFreezer {
     /** git 的输出；<b>非零退出直接抛</b>，绝不再把失败折成空串。 */
     static String gitOutput(Path repositoryRoot, String... arguments) {
         GitRun run = gitRun(repositoryRoot, arguments);
-        if (run.exit() != 0) {
-            throw new IllegalStateException("git 退出码 " + run.exit() + "（" + String.join(" ", arguments)
+        if (run.status() != 0) {
+            throw new IllegalStateException("git 退出码 " + run.status() + "（" + String.join(" ", arguments)
                     + "）——这不是「没有改动」，是命令没跑成。若是浅克隆，freeze job 需要 fetch-depth: 0。输出："
                     + run.output());
         }
@@ -320,15 +325,30 @@ public final class ContractFreezer {
      * 其余非零（128 之类）是命令没跑成，照样抛——浅克隆里它会以 128 出现，那正是必须暴露的形态。
      */
     static boolean gitIsAncestor(Path repositoryRoot, String ancestor, String descendant) {
-        GitRun run = gitRun(repositoryRoot, "merge-base", "--is-ancestor", ancestor, descendant);
-        if (run.exit() == 0) {
-            return true;
-        }
-        if (run.exit() == 1) {
+        if (!gitCommitResolvable(repositoryRoot, ancestor)) {
+            // 伪造的链条目正长这样：commit 字段指向一个根本不存在的对象。**对象不存在就是「不是祖先」
+            // 这个答案本身**，既不能借「命令没跑成」把它升级成异常（那会让伪造检测变成崩溃），
+            // 也不能当祖先放过。两种错法都会把专门抓篡改的这条链变成可伪造的链。
             return false;
         }
-        throw new IllegalStateException("git merge-base --is-ancestor 退出码 " + run.exit() + "（"
+        GitRun run = gitRun(repositoryRoot, "merge-base", "--is-ancestor", ancestor, descendant);
+        if (run.status() == 0) {
+            return true;
+        }
+        if (run.status() == 1) {
+            return false;
+        }
+        throw new IllegalStateException("git merge-base --is-ancestor 退出码 " + run.status() + "（"
                 + ancestor + " → " + descendant + "）——不是「不在祖先链」，是命令没跑成。输出：" + run.output());
+    }
+
+    /**
+     * 这个 revision 能不能解析成一个提交对象。只回答「有没有」，不回答「是不是祖先」——
+     * 两件事分开，是因为「对象不存在」是我们必须当作答案处理的一种正常输入（伪造的链条目），
+     * 而「git 跑不起来」必须抛。混在一起时，前一版把伪造样例变成了崩溃，后一版把崩溃变成了静默放过。
+     */
+    static boolean gitCommitResolvable(Path repositoryRoot, String revision) {
+        return gitRun(repositoryRoot, "rev-parse", "--verify", "--quiet", revision + "^{commit}").status() == 0;
     }
 
     /**
@@ -338,7 +358,7 @@ public final class ContractFreezer {
      */
     static String gitHeadParent(Path repositoryRoot) {
         GitRun parent = gitRun(repositoryRoot, "rev-parse", "HEAD^");
-        if (parent.exit() == 0) {
+        if (parent.status() == 0) {
             return parent.output();
         }
         int commits = Integer.parseInt(gitOutput(repositoryRoot, "rev-list", "--count", "HEAD").lines()
@@ -465,6 +485,10 @@ public final class ContractFreezer {
             }
             Set<String> allowedLower = new TreeSet<>();
             allowed.forEach(path -> allowedLower.add(path.toLowerCase(java.util.Locale.ROOT)));
+            if (!nextCommit.isBlank() && !gitCommitResolvable(repositoryRoot, nextCommit)) {
+                // 下一条条目自己会被判「commit 不在祖先链里」——这一段的改动集合求不出来，也不必求。
+                continue;
+            }
             for (String touched : filesTouchedBetween(repositoryRoot, commit, nextCommit)) {
                 if (!coveredByRoots(touched)) {
                     continue;
@@ -536,9 +560,9 @@ public final class ContractFreezer {
                     .redirectErrorStream(true)
                     .start();
             byte[] bytes = process.getInputStream().readAllBytes();
-            int exit = process.waitFor();
-            if (exit != 0) {
-                throw new IllegalStateException("git 退出码 " + exit + "（" + String.join(" ", arguments)
+            int status = process.waitFor();
+            if (status != 0) {
+                throw new IllegalStateException("git 退出码 " + status + "（" + String.join(" ", arguments)
                         + "）——不是「没有内容」，是命令没跑成。输出："
                         + new String(bytes, StandardCharsets.UTF_8));
             }

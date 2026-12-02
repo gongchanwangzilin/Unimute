@@ -1478,9 +1478,19 @@ def _ends_the_process(java: JavaFile, call: "Call") -> bool:
     or (worse) by abstaining. So the receiver must be `System` or `Runtime` — walked through the
     call chain, since `Runtime.getRuntime().halt(n)` is the common shape — and the call must carry a
     status argument, because neither JVM method has a zero-argument form.
+
+    Keep the receiver test, even when a regex or a name list looks simpler. The cost of widening it
+    back was paid once already: the batch that hit this (UNIM-29, `l1/batch5`) renamed a record
+    accessor `exit()` to `status()` to silence six findings that were not terminations at all —
+    product code bending to a checker. A false positive here does not stay a false positive; it
+    teaches the next author either to rename working code or to hang an `@ExplicitAbstain` on it, and
+    the abstain is meant for forms that cannot be fixed in code. Do not trade that away for a shorter
+    predicate.
     """
+    # A zero-argument `exit()` cannot be the JVM's: both of its forms take the status code.
     if call.args[0] > call.args[1]:
         return False
+    # Receiver, not name: `run.exit()` is an accessor, `System.exit(n)` is the process leaving.
     root = _receiver_root(java, call.index)
     if root == "System":
         return call.name == "exit"

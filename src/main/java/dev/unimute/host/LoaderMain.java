@@ -320,6 +320,18 @@ public final class LoaderMain {
                 execute = true;
                 continue;
             }
+            // 近似拼错必须响一声：`--stric` 一路静默透传的话，玩家以为自己在严格模式里，
+            // 实际用宽松口径跑完了整个加载——「以为开了」比「没开」更贵，而且没有任何行能让人看出来。
+            // 只警告、不改道：未知参数一律照旧透传（`--username`、`--width` 这些是 MC 自己的开关，
+            // 拒绝它们就等于把游戏参数吃掉）。
+            if (argument.startsWith("--")) {
+                for (String known : NEAR_MISS_FLAGS) {
+                    if (nearMiss(argument, known)) {
+                        out.println("未知开关 " + argument + "，已按普通参数透传；你可能是想用 " + known);
+                        break;
+                    }
+                }
+            }
             paths.add(Path.of(argument));
         }
         if (mappingsPending) {
@@ -505,6 +517,18 @@ public final class LoaderMain {
             // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
             // 玩家自己决定要不要冒险，但知情权不能省。
             out.println("REFUSED strict: " + pipeline.unmappedDebts().size() + " 条能力缺口（--strict）");
+            // 开了 strict 的人要的是「到底缺什么」：拒绝之后逐条点名，而不是只给一个总数。
+            // 码取自缺口记录本身（不在这里重拼、也不换成别的码），与宿主那一侧的 refusal 行同一种写法。
+            for (String line : strictRefusalLines(pipeline.conversionGaps())) {
+                out.println(line);
+            }
+            if (pipeline.conversionGaps().isEmpty()) {
+                // 这批欠账只有字符串形态（注入面的整组降级走的是那条）：逐条原文照印，
+                // 宁可多印也不许只给一个数——「说了几条」与「说是哪几条」是两件事。
+                for (String debt : pipeline.unmappedDebts()) {
+                    out.println("refusal STRICT/UNMAPPED_DEBT detail=" + debt);
+                }
+            }
             return EXIT_REFUSED;
         }
         int dumpResult = dumpUnmapped(verdict, dumpUnmapped, out, err);
@@ -950,6 +974,48 @@ public final class LoaderMain {
     static final String DUMP_UNMAPPED_FLAG = "--dump-unmapped";
 
     /**
+     * 一个字符之差（漏写 / 多写 / 替换 / 相邻换位）才算「可能是想输入的开关」；差两个以上就是普通参数。
+     *
+     * <p>为什么不拒绝：这些开关与 MC 自己的参数走同一个循环，判错的代价是把游戏参数吃掉。
+     * 所以这里只回答「要不要提醒」，判决仍然交给调用点——提醒一行、照旧透传。
+     */
+    static boolean nearMiss(String given, String known) {
+        if (given.equals(known) || Math.abs(given.length() - known.length()) > 1) {
+            return false;
+        }
+        int i = 0;
+        int j = 0;
+        int edits = 0;
+        while (i < given.length() && j < known.length()) {
+            if (given.charAt(i) == known.charAt(j)) {
+                i++;
+                j++;
+                continue;
+            }
+            if (++edits > 1) {
+                return false;
+            }
+            if (given.length() > known.length()) {
+                i++;
+                continue;
+            }
+            if (given.length() < known.length()) {
+                j++;
+                continue;
+            }
+            if (i + 1 < given.length() && j + 1 < known.length()
+                    && given.charAt(i) == known.charAt(j + 1) && given.charAt(i + 1) == known.charAt(j)) {
+                i += 2;
+                j += 2;
+                continue;
+            }
+            i++;
+            j++;
+        }
+        return edits + Math.max(given.length() - i, known.length() - j) <= 1;
+    }
+
+    /**
      * 严格模式：默认宽松+响亮（能做多少做多少，每条都说出来），{@code --strict} 下任何「我方债」直接拒绝并停止。
      *
      * <p>玩家自己决定要不要冒险，但知情权不能省——所以默认永不静默，严格模式只是把「说出来」升级成「停下来」。
@@ -969,6 +1035,19 @@ public final class LoaderMain {
 
     /** 从启停清单恢复被移到 .disabled 的模组，恢复完就退出（界面文案承诺过「可从清单恢复」）。 */
     static final String RESTORE_DISABLED_FLAG = "--restore-disabled";
+
+    /**
+     * 参与「近似拼错」比对的开关：只有 loader 级的那几个。
+     *
+     * <p>放在全部开关常量**之后**：静态初始化器不许前向引用（`illegal forward reference`），
+     * 而这张表天生要把它们全列一遍。
+     *
+     * <p>游戏自己的参数（`--username`、`--width`…）不在此列——它们本来就该原样透传，
+     * 拿它们去跟我们的开关算编辑距离只会制造噪声。
+     */
+    private static final List<String> NEAR_MISS_FLAGS = List.of(
+            EXECUTE_FLAG, MAPPINGS_FLAG, LIBRARIES_FLAG, FORGE_INTERFACES_FLAG, MOJMAP_FLAG,
+            DUMP_UNMAPPED_FLAG, STRICT_FLAG, VERSION_FLAG, INJECTION_SURFACE_FLAG, RESTORE_DISABLED_FLAG);
 
     /** 加载器自身的库一律不进运行期父层：它们是输入格式的参考数据，不是运行时主导。 */
     private static final List<String> REFUSED_LIBRARY_PREFIXES =
@@ -1633,6 +1712,22 @@ public final class LoaderMain {
     private static void reportIndexProvenance(
             List<Path> libraries, int indexed, java.util.Optional<LibraryManifest> manifest, Consumer<String> log) {
         log.accept(provenanceLine(libraries, indexed, manifest));
+    }
+
+    /**
+     * 严格模式中止时的逐条拒绝行：码取自缺口记录本身，不在这里重拼。
+     *
+     * <p>为什么不让调用点各拼一份：宿主那一侧（{@code report.gaps()}）与转换这一侧（{@code conversionGaps()}）
+     * 是两批记录，写成两套拼法就会出现「同一个码在这一侧叫 STRICT/X、在那一侧叫 X」——按码聚合的报表
+     * 当场对不上，而这正是 {@code --strict} 唯一要被验收的形式。
+     */
+    static java.util.List<String> strictRefusalLines(java.util.List<LoaderPipeline.ConversionGap> gaps) {
+        java.util.List<String> lines = new ArrayList<>();
+        for (LoaderPipeline.ConversionGap gap : gaps) {
+            lines.add("refusal STRICT/" + gap.code() + " subject=" + gap.modId()
+                    + " detail=" + gap.declaration() + " artifact=" + gap.artifact());
+        }
+        return lines;
     }
 
     /**

@@ -450,12 +450,16 @@ public final class LoaderPipeline {
         List<DependencySources.Candidate> candidates = new ArrayList<>();
         for (UmIr.Mod mod : mods) {
             String fileName = mod.artifact().fileName();
+            // 内嵌模块（JiJ）的文件名是**内层 jar 名**，而 bundledByArtifact 只按外层制品登记：
+            // 它查不到是结构性的，不是素材缺。把它记进 missingBundled 会让整批降级成「第 3 档没看」，
+            // 于是这一批里所有落空的必需依赖都从模组缺陷翻成我方债——条数不变、性质变坏。
+            String innerPath = nestedInnerPath.getOrDefault(fileName + "|" + mod.mod().id(), "");
             Map<String, String> bundled = bundledByArtifact.get(fileName);
             if (bundled == null) {
-                // 这一件没留下夹带清单：第 3 档对它没看，整份素材就不算全档可见——那一栏必须显式降级，
-                // 而不是拿「空表」冒充满载。
+                // 这一件（外层制品）没留下夹带清单：第 3 档对它没看，整份素材就不算全档可见——那一栏必须
+                // 显式降级，而不是拿「空表」冒充满载。内嵌载荷不算缺（它本来就归在外层那份清单里）。
                 bundled = Map.of();
-                if (!missingBundled.contains(fileName)) {
+                if (innerPath.isEmpty() && !missingBundled.contains(fileName)) {
                     missingBundled.add(fileName);
                 }
             }
@@ -464,7 +468,7 @@ public final class LoaderPipeline {
                     DependencySources.formatOf(mod),
                     mod.mod().id(),
                     mod.mod().version(),
-                    nestedInnerPath.getOrDefault(fileName + "|" + mod.mod().id(), ""),
+                    innerPath,
                     bundled));
         }
         boolean allTiers = missingBundled.isEmpty();

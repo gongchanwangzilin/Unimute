@@ -397,7 +397,7 @@ public final class LoaderMain {
             index = JarInjectionTargetRegistry.fromHostJar(hostJar);
         } else {
             Libraries resolved = resolveLibraries(versionJson, libraryPaths, out, false);
-            index = intermediaryIndex(hostJar, mappings, resolved.jars(), resolved.inventory(), out::println);
+            index = intermediaryIndex(hostJar, mappings, resolved.jars(), resolved.inventoryOrNull(), out::println);
         }
         // 名字表自证：alias 表装没装、回答了多少个名字。它与上面那行 provenance 回答的是同一个问题——
         // 「我们凭什么说某个名字不存在」。没装时打 none 而不是 0：0 是「表在但空」。

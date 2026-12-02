@@ -560,9 +560,20 @@ public final class InjectionEngine {
             }
         }
 
+        Map<String, OutputBytecodeVerifier.Failure> brokenInput = new TreeMap<>();
+        OutputBytecodeVerifier verifier = OutputBytecodeVerifier.of(hosts);
+        for (Map.Entry<String, byte[]> entry : transformed.entrySet()) {
+            byte[] original = hosts.get(entry.getKey());
+            if (original == null) {
+                continue;
+            }
+            verifier.verify(original)
+                    .ifPresent(failure -> recordBrokenInput(brokenInput, entry.getKey(), failure));
+        }
+        brokenInput.keySet().forEach(transformed::remove);
+
         Map<String, OutputBytecodeVerifier.Failure> broken = new TreeMap<>();
         Map<String, byte[]> verified = new TreeMap<>();
-        OutputBytecodeVerifier verifier = OutputBytecodeVerifier.of(hosts);
         for (Map.Entry<String, byte[]> entry : transformed.entrySet()) {
             Optional<OutputBytecodeVerifier.Failure> failure = verifier.verify(entry.getValue());
             if (failure.isPresent()) {
@@ -575,7 +586,8 @@ public final class InjectionEngine {
 
         List<LedgerEntry> reclassified = new ArrayList<>();
         for (LedgerEntry entry : ledger) {
-            reclassified.add(refuseBrokenOutput(reclassifyAbsentClass(entry, optionalMixins), broken));
+            reclassified.add(refuseBrokenOutput(
+                    refuseBrokenInput(reclassifyAbsentClass(entry, optionalMixins), brokenInput), broken));
         }
         List<LedgerEntry> stamped = new ArrayList<>();
         for (LedgerEntry entry : reclassified) {
@@ -588,6 +600,46 @@ public final class InjectionEngine {
                 .thenComparing(LedgerEntry::annotation)
                 .thenComparing(LedgerEntry::code));
         return new Outcome(verified, sorted);
+    }
+
+    /**
+     * 记下「这份原始字节本身就通不过校验器」的类。
+     *
+     * <p>只记栈形状一类的失败：校验器报「类型取不到」时我们判不了，判不了不许说成制品写坏了——那是把
+     * 我们的类表缺口算到模组头上，比不判更坏。这种情况原样留给输出那一档走
+     * {@code INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT}，那里的人话是「判不了就不放行」，没有归因给谁。
+     */
+    private static void recordBrokenInput(
+            Map<String, OutputBytecodeVerifier.Failure> brokenInput,
+            String classInternal,
+            OutputBytecodeVerifier.Failure failure) {
+        if (missingTypeOf(failure.describe()).isPresent()) {
+            return;
+        }
+        brokenInput.put(classInternal, failure);
+        brokenInput.put(classInternal.replace('/', '.'), failure);
+    }
+
+    /**
+     * 目标类的<b>原始</b>字节就没过校验器时，这条注入的结局不是「我们改坏了」，而是「这个类装不上」。
+     *
+     * <p>不这么分的话，同一处失败会在两个码之间来回漂：输入本来栈不平，改写后的字节照样挂在同一个方法上，
+     * 输出那一档就会写出「我们的改写让字节通不过校验器」——玩家读到的是加载器的错，而真相是制品自己的类
+     * 在交给 JVM 之前就装不上。归因错一次，玩家去找模组作者，作者会说不是他的问题，两边都输。
+     */
+    private static LedgerEntry refuseBrokenInput(
+            LedgerEntry entry, Map<String, OutputBytecodeVerifier.Failure> brokenInput) {
+        if (entry.status() != Status.APPLIED) {
+            return entry;
+        }
+        OutputBytecodeVerifier.Failure failure = brokenInput.get(entry.targetClass());
+        if (failure == null) {
+            return entry;
+        }
+        return entry.withStatus(Status.REFUSED, LedgerCodes.INJECT_INPUT_BYTECODE_INVALID,
+                "目标类 " + entry.targetClass() + " 的原始字节本身就通不过校验器，不是我们的改写写坏的："
+                        + "这份类在交给 JVM 之前就装不上，我们在这个类上的改写被丢弃、类保持原样；"
+                        + "要改的是制品自己的字节。校验器原文：" + failure.describe());
     }
 
     /**

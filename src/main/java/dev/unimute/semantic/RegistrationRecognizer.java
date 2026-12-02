@@ -154,13 +154,14 @@ public final class RegistrationRecognizer {
             String site = entry.site();
             Map<RegistrationIntent.Slot, RegistrationIntent.Binding> bound = new LinkedHashMap<>();
             for (Map.Entry<RegistrationIntent.Slot, Integer> slot : shape.entry().orderedSlots().entrySet()) {
-                bindValue(slot.getKey(), argument(entry.arguments(), slot.getValue()), site)
+                argument(entry.arguments(), slot.getValue())
+                        .flatMap(value -> bindValue(slot.getKey(), value, site))
                         .ifPresent(binding -> bound.put(slot.getKey(), binding));
             }
             List<Value> carrierArguments = List.of();
-            if (shape.carrier() != null) {
-                Carrier carrier = carrierFor(shape, entry.receiver());
-                if (carrier == null) {
+            if (hasCarrier(shape)) {
+                Optional<Carrier> found = carrierFor(shape, entry.receiver());
+                if (found.isEmpty()) {
                     return new Recognition.Unrecognized(
                             GapKind.UNBOUND_SLOT,
                             "注册点 " + shape.entry().owner() + "#" + shape.entry().name()
@@ -168,9 +169,11 @@ public final class RegistrationRecognizer {
                                     + "），namespace 无处可取，注册表 " + shape.registryKey(),
                             site);
                 }
+                Carrier carrier = found.get();
                 carrierArguments = carrier.arguments();
                 for (Map.Entry<RegistrationIntent.Slot, Integer> slot : shape.carrier().orderedSlots().entrySet()) {
-                    bindValue(slot.getKey(), argument(carrierArguments, slot.getValue()), site)
+                    argument(carrierArguments, slot.getValue())
+                            .flatMap(value -> bindValue(slot.getKey(), value, site))
                             .ifPresent(binding -> bound.put(slot.getKey(), binding));
                 }
             }
@@ -182,7 +185,10 @@ public final class RegistrationRecognizer {
                     return new Recognition.Unrecognized(
                             GapKind.UNBOUND_SLOT,
                             "槽位 " + slot + " 绑不到静态常量；这一格看见的是 "
-                                    + describeValue(argument(source, indexOf(shape, slot))) + "，注册表 " + shape.registryKey(),
+                                    + argument(source, indexOf(shape, slot))
+                                            .map(RegistrationRecognizer::describeValue)
+                                            .orElse("没有实参")
+                                    + "，注册表 " + shape.registryKey(),
                             site);
                 }
             }
@@ -194,10 +200,10 @@ public final class RegistrationRecognizer {
                         site);
             }
             RegistrationIntent.Binding id = bound.get(RegistrationIntent.Slot.ID);
-            String identifier = id != null
-                    ? id.value()
-                    : bound.get(RegistrationIntent.Slot.NAMESPACE).value()
-                            + ":" + bound.get(RegistrationIntent.Slot.PATH).value();
+            String identifier = Optional.ofNullable(id)
+                    .map(RegistrationIntent.Binding::value)
+                    .orElseGet(() -> bound.get(RegistrationIntent.Slot.NAMESPACE).value()
+                            + ":" + bound.get(RegistrationIntent.Slot.PATH).value());
             return new Recognition.Recognized(new RegistrationIntent(
                     shape.registryKey(),
                     identifier,
@@ -207,21 +213,22 @@ public final class RegistrationRecognizer {
                     site));
         }
 
-        private Carrier carrierFor(ShapeProfile.RegistrationShape shape, Value receiver) {
+        /** 这条形状是不是「载体 + 注册点」两段式。 */
+        private boolean hasCarrier(ShapeProfile.RegistrationShape shape) {
+            return Optional.ofNullable(shape.carrier()).isPresent();
+        }
+
+        private Optional<Carrier> carrierFor(ShapeProfile.RegistrationShape shape, Value receiver) {
             if (!(receiver instanceof Value.StaticField field)) {
-                return null;
+                return Optional.empty();
             }
-            Carrier carrier = carriers.get(field.owner() + "." + field.name());
-            if (carrier == null || carrier.shape().carrier() == null) {
-                return null;
-            }
-            ShapeProfile.CallSite wanted = shape.carrier();
-            ShapeProfile.CallSite actual = carrier.shape().carrier();
-            return wanted.owner().equals(actual.owner()) && wanted.name().equals(actual.name()) ? carrier : null;
+            return Optional.ofNullable(carriers.get(field.owner() + "." + field.name()))
+                    .filter(carrier -> carrier.shape().carrier().owner().equals(shape.carrier().owner())
+                            && carrier.shape().carrier().name().equals(shape.carrier().name()));
         }
 
         private Collection<RegistrationIntent.Slot> carrierSlots(ShapeProfile.RegistrationShape shape) {
-            return shape.carrier() == null ? List.of() : shape.carrier().slots().keySet();
+            return Optional.ofNullable(shape.carrier()).map(call -> call.slots().keySet()).orElseGet(List::of);
         }
 
         /** 形状声明过的全部槽位（载体 + 入口），按槽位声明顺序去重。 */
@@ -247,30 +254,24 @@ public final class RegistrationRecognizer {
         }
 
         private Optional<String> valueClass(Map<RegistrationIntent.Slot, RegistrationIntent.Binding> bound) {
-            String fromValue = classNameOf(bound.get(RegistrationIntent.Slot.VALUE));
-            String fromFactory = classNameOf(bound.get(RegistrationIntent.Slot.FACTORY));
-            if (fromValue != null && fromFactory != null && !fromValue.equals(fromFactory)) {
+            Optional<String> fromValue = classNameOf(bound.get(RegistrationIntent.Slot.VALUE));
+            Optional<String> fromFactory = classNameOf(bound.get(RegistrationIntent.Slot.FACTORY));
+            if (fromValue.isPresent() && fromFactory.isPresent() && !fromValue.equals(fromFactory)) {
                 return Optional.empty();
             }
-            return Optional.ofNullable(fromValue != null ? fromValue : fromFactory);
+            return fromValue.isPresent() ? fromValue : fromFactory;
         }
 
         private Optional<RegistrationIntent.Binding> bindValue(
                 RegistrationIntent.Slot slot, Value value, String site) {
-            if (value == null) {
-                return Optional.empty();
-            }
             return switch (slot) {
                 case REGISTRY -> registryConstant(value, site);
                 case ID -> identifierValue(value, site);
                 case NAMESPACE, PATH -> textValue(value, slot, site);
-                case VALUE, FACTORY -> {
-                    String internal = internalNameOf(value);
-                    yield internal == null
-                            ? Optional.empty()
-                            : profile.valueClassName(internal).map(mapped -> new RegistrationIntent.Binding(
-                                    slot, mapped, provenanceOf(value), site));
-                }
+                case VALUE, FACTORY -> internalNameOf(value)
+                        .flatMap(profile::valueClassName)
+                        .map(mapped -> new RegistrationIntent.Binding(
+                                slot, mapped, provenanceOf(value), site));
             };
         }
 
@@ -288,18 +289,20 @@ public final class RegistrationRecognizer {
                 return Optional.of(new RegistrationIntent.Binding(
                         RegistrationIntent.Slot.ID, text.value(), RegistrationIntent.Provenance.LITERAL, site));
             }
-            if (value instanceof Value.StaticField field && field.constant() != null) {
-                return Optional.of(new RegistrationIntent.Binding(
-                        RegistrationIntent.Slot.ID, field.constant(), RegistrationIntent.Provenance.CONSTANT_FIELD, site));
+            if (value instanceof Value.StaticField field) {
+                return Optional.ofNullable(field.constant())
+                        .map(constant -> new RegistrationIntent.Binding(
+                                RegistrationIntent.Slot.ID, constant,
+                                RegistrationIntent.Provenance.CONSTANT_FIELD, site));
             }
             if (value instanceof Value.Constructed constructed) {
                 List<String> parts = new ArrayList<>();
                 for (Value argument : constructed.constructorArgs()) {
-                    String part = constantOf(argument);
-                    if (part == null) {
+                    Optional<String> constant = Optional.ofNullable(constantOf(argument));
+                    if (constant.isEmpty()) {
                         return Optional.empty();
                     }
-                    parts.add(part);
+                    parts.add(constant.get());
                 }
                 if (parts.size() == 1) {
                     return Optional.of(new RegistrationIntent.Binding(
@@ -454,7 +457,13 @@ public final class RegistrationRecognizer {
             @Override
             public void visitInvokeDynamicInsn(String name, String descriptor, Handle bootstrap, Object... args) {
                 site();
-                popArguments(Type.getArgumentTypes(descriptor).length);
+                // lambda 的调用点描述符是 **SAM 的签名**，不是"抓取了多少个值"。
+                // LambdaMetafactory 的 bootstrap 参数固定前三个（SAM 类型、实现句柄、实例化类型），
+                // 之后的每一个才是被捕获的值；按参数个数弹栈会把已入栈的实参当捕获值吃掉。
+                int captured = bootstrap.getOwner().equals("java/lang/invoke/LambdaMetafactory")
+                        ? Math.max(0, args.length - 3)
+                        : Type.getArgumentTypes(descriptor).length;
+                popArguments(captured);
                 stack.push(new Value.Lambda(descriptor));
             }
 
@@ -532,18 +541,18 @@ public final class RegistrationRecognizer {
         return "推不出值（" + ((Value.Unknown) value).why() + "）";
     }
 
-    private static Value argument(List<Value> arguments, int index) {
-        return index < 0 || index >= arguments.size() ? null : arguments.get(index);
+    private static Optional<Value> argument(List<Value> arguments, int index) {
+        return index < 0 || index >= arguments.size() ? Optional.empty() : Optional.of(arguments.get(index));
     }
 
-    /** 一个绑定"是什么类的"：内联构造取类型，lambda 取 SAM 返回类型，静态字段取字段类型。 */
-    private static String classNameOf(RegistrationIntent.Binding binding) {
-        return binding == null ? null : binding.value();
+    /** 一个绑定"是什么类的"：值类名已经过投影表，落成我们的规范名。 */
+    private static Optional<String> classNameOf(RegistrationIntent.Binding binding) {
+        return Optional.ofNullable(binding).map(RegistrationIntent.Binding::value);
     }
 
-    private static String internalNameOf(Value value) {
+    private static Optional<String> internalNameOf(Value value) {
         if (value instanceof Value.Constructed constructed) {
-            return constructed.type();
+            return Optional.of(constructed.type());
         }
         if (value instanceof Value.StaticField field) {
             return internalNameOf(Type.getType(field.descriptor()));
@@ -551,16 +560,16 @@ public final class RegistrationRecognizer {
         if (value instanceof Value.Lambda lambda) {
             return internalNameOf(Type.getReturnType(lambda.samDescriptor()));
         }
-        return null;
+        return Optional.empty();
     }
 
-    private static String internalNameOf(Type type) {
+    private static Optional<String> internalNameOf(Type type) {
         if (type.getSort() == Type.OBJECT) {
-            return type.getInternalName();
+            return Optional.of(type.getInternalName());
         }
         if (type.getSort() == Type.ARRAY) {
             return internalNameOf(type.getElementType());
         }
-        return null;
+        return Optional.empty();
     }
 }

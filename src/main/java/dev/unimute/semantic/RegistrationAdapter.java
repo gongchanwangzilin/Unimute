@@ -48,16 +48,31 @@ public final class RegistrationAdapter {
     /**
      * 把一条意图落进宿主注册表。
      *
-     * @return 宿主注册表的结果；注册表键不在宿主白名单里时为空——那是宿主的能力缺口
-     *         （{@code REGISTRY_SLOT_UNSUPPORTED}），不是模组写错了，调用方必须按缺口记而不是按缺陷记
+     * <p>两种结局都在类型上：{@link Landing.Landed} 带着宿主注册表的判决，
+     * {@link Landing.NoSuchRegistry} 表示宿主根本没有这张表——那是宿主的能力缺口
+     * （{@code REGISTRY_SLOT_UNSUPPORTED}），不是模组写错了，调用方必须按缺口记而不是按缺陷记。
+     * 刻意不用「返回空 = 没这张表」：空值在这里既可能表示缺口，也会在报表上被读成"什么都没发生"。
      */
-    public Optional<HostRegistry.Result> register(HostRegistry registry, String modId, RegistrationIntent intent) {
+    public Landing register(HostRegistry registry, String modId, RegistrationIntent intent) {
         Objects.requireNonNull(registry, "registry");
         Objects.requireNonNull(intent, "intent");
-        RegistryKind kind = RegistryKind.byKey().get(intent.registryKey());
-        if (kind == null) {
-            return Optional.empty();
+        return Optional.ofNullable(RegistryKind.byKey().get(intent.registryKey()))
+                .<Landing>map(kind -> new Landing.Landed(
+                        registry.register(modId, kind, intent.identifier(), intent.valueClass())))
+                .orElseGet(() -> new Landing.NoSuchRegistry(intent.registryKey()));
+    }
+
+    /** 一次重建的结局：落进了哪张表，或者宿主没有这张表。 */
+    public sealed interface Landing {
+
+        /** 宿主注册表给出的判决（落表 / 撞名 / 拒绝）。 */
+        record Landed(HostRegistry.Result result) implements Landing {}
+
+        /** 宿主没有这个注册表键：我们的能力缺口，记缺口不记缺陷。 */
+        record NoSuchRegistry(String registryKey) implements Landing {
+            public NoSuchRegistry {
+                Objects.requireNonNull(registryKey, "landing.registryKey");
+            }
         }
-        return Optional.of(registry.register(modId, kind, intent.identifier(), intent.valueClass()));
     }
 }

@@ -52,11 +52,14 @@ public final class ShapeCatalog {
      */
     public static Optional<ShapeProfile> load(String minecraftVersion, String family) {
         String resource = resourceName(minecraftVersion, family);
-        try (InputStream stream = ShapeCatalog.class.getResourceAsStream(resource)) {
-            if (stream == null) {
-                return Optional.empty();
-            }
-            return Optional.of(parse(MAPPER.readTree(stream), resource));
+        return Optional.ofNullable(ShapeCatalog.class.getResourceAsStream(resource))
+                .map(stream -> read(stream, resource));
+    }
+
+    /** 读一份已经在手上的档案流；读不懂是我们的数据坏了，必须响而不是降级成空档案。 */
+    private static ShapeProfile read(InputStream stream, String resource) {
+        try (InputStream in = stream) {
+            return parse(MAPPER.readTree(in), resource);
         } catch (IOException e) {
             throw new IllegalStateException("形状档案读不进来: " + resource, e);
         }

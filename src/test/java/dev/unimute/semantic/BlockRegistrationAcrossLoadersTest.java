@@ -80,23 +80,29 @@ class BlockRegistrationAcrossLoadersTest {
 
     @Test
     void theSameIntentLandsInTheHostRegistryUnderEachLoader() {
-        HostRegistry registry = new HostRegistry();
         RegistryKind block = RegistryKind.byKey().get("minecraft:block");
 
-        land(registry, "1.20.1", "fabric", FabricBlocks.bytes());
-        land(registry, "1.20.1", "forge", ForgeBlocks.bytes());
-        land(registry, "1.21.1", "neoforge", NeoBlocks.bytes());
-
-        assertEquals(1, registry.size(), "同一条 id 重复落地应被判重，而不是塞进两张表");
-        assertTrue(registry.find(block, MOD_ID + ":" + PATH).isPresent());
+        for (String[] loader : new String[][] {{"1.20.1", "fabric"}, {"1.20.1", "forge"}, {"1.21.1", "neoforge"}}) {
+            HostRegistry registry = new HostRegistry();
+            byte[] fixture = switch (loader[1]) {
+                case "fabric" -> FabricBlocks.bytes();
+                case "forge" -> ForgeBlocks.bytes();
+                default -> NeoBlocks.bytes();
+            };
+            land(registry, loader[0], loader[1], fixture);
+            assertTrue(registry.find(block, MOD_ID + ":" + PATH).isPresent(),
+                    loader[1] + " 的意图没落进宿主注册表");
+            assertEquals(1, registry.size(), loader[1] + " 只该落一条");
+        }
     }
 
     /** 走产品的两个方向：先识别，再交给宿主注册表。 */
     private static void land(HostRegistry registry, String version, String family, byte[] classBytes) {
         RegistrationAdapter adapter = RegistrationAdapter.forVersion(version, family).orElseThrow();
         RegistrationIntent intent = recognized(version, family, classBytes);
-        assertInstanceOf(HostRegistry.Result.Registered.class,
-                adapter.register(registry, MOD_ID, intent).orElseThrow());
+        RegistrationAdapter.Landing landing = adapter.register(registry, MOD_ID, intent);
+        HostRegistry.Result result = assertInstanceOf(RegistrationAdapter.Landing.Landed.class, landing).result();
+        assertInstanceOf(HostRegistry.Result.Registered.class, result);
     }
 
     @Test
@@ -105,10 +111,11 @@ class BlockRegistrationAcrossLoadersTest {
         RegistrationAdapter adapter = RegistrationAdapter.forVersion("1.20.1", "forge").orElseThrow();
         RegistrationIntent intent = recognized("1.20.1", "forge", ForgeBlocks.bytes());
 
-        adapter.register(registry, MOD_ID, intent).orElseThrow();
-        HostRegistry.Result second = adapter.register(registry, MOD_ID, intent).orElseThrow();
+        adapter.register(registry, MOD_ID, intent);
+        RegistrationAdapter.Landing second = adapter.register(registry, MOD_ID, intent);
 
-        assertInstanceOf(HostRegistry.Result.Duplicate.class, second);
+        HostRegistry.Result result = assertInstanceOf(RegistrationAdapter.Landing.Landed.class, second).result();
+        assertInstanceOf(HostRegistry.Result.Duplicate.class, result);
         assertEquals(1, registry.size());
     }
 

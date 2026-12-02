@@ -89,8 +89,8 @@ public final class PackLedger {
         List<String> lines = new ArrayList<>();
         lines.addAll(capped("pack-override", overrideLines));
         lines.addAll(capped("pack-merge", mergeLines));
-        if (!family.isEmpty()) {
-            lines.add("pack-same-family count=" + family.size()
+        if (!familyLines.isEmpty()) {
+            lines.add("pack-same-family count=" + familyLines.size()
                     + "（同 modId 的多份制品，不是跨模组覆盖）");
         }
         lines.addAll(illegalLines);

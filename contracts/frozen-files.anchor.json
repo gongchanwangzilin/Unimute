@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "7812e8928369695366476cebee60adfd6dce97fe6cb0fcccda91a8ba8de5bfde",
+  "sha256" : "5ceddcc4c7496a2c12a846f6650a04b2f2a6b3579777a30a0fe8eedcf57d3c52",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "批次 4 四条断言改读法后的重算。变更 6 项、新增 0 项、移除 0 项。六个都是 src/test 下已被清单登记的既有文件：src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java、src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java、src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java、src/test/java/dev/unimute/host/LoadReportHandleTest.java、src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java、src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java。产品侧一个字未改，本笔只改断言与注释。受影响条款 CLS-016（契约冻结门禁）。",
-  "chainVersion" : "1.2.227"
+  "lastChangeReason" : "L1 重算器修浅克隆与历史改写边界后的一次重算：新增 2 项 src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv 与 1.21.1-intermediary-f7207711.tsv（版本表夹具进冻结收件范围）、变更 1 项 src/main/java/dev/unimute/contract/ContractFreezer.java（gitOutput 失败不再折成空、写端补历史改写边界、链条目补 added/removed）、移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006；重算链与冻结清单自证。",
+  "chainVersion" : "1.2.228"
 }

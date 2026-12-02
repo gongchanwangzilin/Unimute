@@ -2028,5 +2028,17 @@
     "parentCommit" : "",
     "changed" : [ "src/test/java/dev/unimute/host/LoadReportHandleTest.java", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java", "src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java", "src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" ],
     "reason" : "批次 4 四条断言改读法后的重算。变更 6 项、新增 0 项、移除 0 项。六个都是 src/test 下已被清单登记的既有文件：src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java、src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java、src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java、src/test/java/dev/unimute/host/LoadReportHandleTest.java、src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java、src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java。产品侧一个字未改，本笔只改断言与注释。受影响条款 CLS-016（契约冻结门禁）。"
+  }, {
+    "seq" : 202,
+    "version" : "1.2.228",
+    "manifestSha256" : "5ceddcc4c7496a2c12a846f6650a04b2f2a6b3579777a30a0fe8eedcf57d3c52",
+    "anchorSha256" : "6bfabb77098f30c60a725ede9d5af6e533daadc835513a59afc2bf755307e176",
+    "previousEntrySha256" : "a8e080db86a9245070fdcd2efa02d0caaa5370d0b5b4e49841ca4f78248a6f70",
+    "commit" : "b42969ee61a849eea37fa00e8a82c2fbf7e323f2",
+    "parentCommit" : "dbb04fd2dd57e80369a3b63438bdc692c0a682bf",
+    "added" : [ "src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv", "src/test/resources/version-tables/stub/1.21.1-intermediary-f7207711.tsv" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/host/AbsenceDiagnosticProbeTest.java", "src/test/java/dev/unimute/preflight/MixinPreflightMissingTargetAttributionTest.java", "src/test/java/net/minecraft/server/MinecraftServer.java", "src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv", "src/test/resources/version-tables/stub/1.21.1-intermediary-f7207711.tsv" ],
+    "removed" : [ ],
+    "reason" : "L1 重算器修浅克隆与历史改写边界后的一次重算：新增 2 项 src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv 与 1.21.1-intermediary-f7207711.tsv（版本表夹具进冻结收件范围）、变更 1 项 src/main/java/dev/unimute/contract/ContractFreezer.java（gitOutput 失败不再折成空、写端补历史改写边界、链条目补 added/removed）、移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006；重算链与冻结清单自证。"
   } ]
 }

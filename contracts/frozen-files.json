@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.227",
+  "frozenVersion" : "1.2.228",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "批次 4 四条断言改读法后的重算。变更 6 项、新增 0 项、移除 0 项。六个都是 src/test 下已被清单登记的既有文件：src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java、src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java、src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java、src/test/java/dev/unimute/host/LoadReportHandleTest.java、src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java、src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java。产品侧一个字未改，本笔只改断言与注释。受影响条款 CLS-016（契约冻结门禁）。",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/host/LoadReportHandleTest.java（f48a5ee225f4a7ce1871a61618061dfd3304708abbcb6f482991e68d2b4dd031 → 239a146267cf50f3909592ca75cc578832fa744d2aed39c90b5a3910b9a62563）", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java（1fd7b7365474573829c6308e1af320957681c4568603c596de402a8c7f32aa2f → 217a25a4c79c6d749e478c24e63172e550a893d8958627034523ddca58df990a）", "src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java（8cb7d0813ccb2ea8271d8ff21d66065fb55bd1195285008182364eff18d631c7 → 1cf57934d21cf063180f758ff3cb58f13846df150bdfa72a7c7d412b75063def）", "src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java（91dc10bfdd8e7af91e959f0cabffeba8c8c98e6c6d69e8572f9cf0288181d738 → 8e0556d6890b19c78eb2a8edbf4c290863c281a9c2fe47992cfa633b209e0169）", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java（245418a8a13b06ae35b154f0502ee54d4b69c316da1540818fb38164a1eeacb5 → 72989eb440cc791a3dd2437838b66dfe1dfa2a66598f9a64e796a5af52554c7b）", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java（bf3ae54b4d3a081694af11ee5a44bf34afe1371582ab027b26bbc5c6928e19bc → 0118d7af5d600416b3ecf86a2ffa83b568d16f0a48cc58c20da25aab6caa256d）" ],
+    "reason" : "L1 重算器修浅克隆与历史改写边界后的一次重算：新增 2 项 src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv 与 1.21.1-intermediary-f7207711.tsv（版本表夹具进冻结收件范围）、变更 1 项 src/main/java/dev/unimute/contract/ContractFreezer.java（gitOutput 失败不再折成空、写端补历史改写边界、链条目补 added/removed）、移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006；重算链与冻结清单自证。",
+    "added" : [ "src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv", "src/test/resources/version-tables/stub/1.21.1-intermediary-f7207711.tsv" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（cd89c03e65993dd733a3c9b7f0d794777103f8694368dc2f184e105f6f9785f2 → c55da6169245e48e09e56c59e34bf6cc54f9fc5fe828f3218b02dc6f4a65ca1e）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1048,6 +1048,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/host/LoadReportHandleTest.java（f48a5ee225f4a7ce1871a61618061dfd3304708abbcb6f482991e68d2b4dd031 → 239a146267cf50f3909592ca75cc578832fa744d2aed39c90b5a3910b9a62563）", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java（1fd7b7365474573829c6308e1af320957681c4568603c596de402a8c7f32aa2f → 217a25a4c79c6d749e478c24e63172e550a893d8958627034523ddca58df990a）", "src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java（8cb7d0813ccb2ea8271d8ff21d66065fb55bd1195285008182364eff18d631c7 → 1cf57934d21cf063180f758ff3cb58f13846df150bdfa72a7c7d412b75063def）", "src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java（91dc10bfdd8e7af91e959f0cabffeba8c8c98e6c6d69e8572f9cf0288181d738 → 8e0556d6890b19c78eb2a8edbf4c290863c281a9c2fe47992cfa633b209e0169）", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java（245418a8a13b06ae35b154f0502ee54d4b69c316da1540818fb38164a1eeacb5 → 72989eb440cc791a3dd2437838b66dfe1dfa2a66598f9a64e796a5af52554c7b）", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java（bf3ae54b4d3a081694af11ee5a44bf34afe1371582ab027b26bbc5c6928e19bc → 0118d7af5d600416b3ecf86a2ffa83b568d16f0a48cc58c20da25aab6caa256d）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "L1 重算器修浅克隆与历史改写边界后的一次重算：新增 2 项 src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv 与 1.21.1-intermediary-f7207711.tsv（版本表夹具进冻结收件范围）、变更 1 项 src/main/java/dev/unimute/contract/ContractFreezer.java（gitOutput 失败不再折成空、写端补历史改写边界、链条目补 added/removed）、移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006；重算链与冻结清单自证。",
+    "added" : [ "src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv", "src/test/resources/version-tables/stub/1.21.1-intermediary-f7207711.tsv" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（cd89c03e65993dd733a3c9b7f0d794777103f8694368dc2f184e105f6f9785f2 → c55da6169245e48e09e56c59e34bf6cc54f9fc5fe828f3218b02dc6f4a65ca1e）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1615,7 +1620,7 @@
     "sha256" : "7223b26464e498c6775131ccab00f1b2574ca667a576402b0cb78c512f720732"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezer.java",
-    "sha256" : "cd89c03e65993dd733a3c9b7f0d794777103f8694368dc2f184e105f6f9785f2"
+    "sha256" : "c55da6169245e48e09e56c59e34bf6cc54f9fc5fe828f3218b02dc6f4a65ca1e"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
     "sha256" : "61bbce3b228a5ae3253ddcb6ae19cc61d45c09b3c5d27c0fadf0a0792780bd6c"
@@ -2942,6 +2947,12 @@
   }, {
     "path" : "src/test/resources/staticcheck/violations/Violations.java",
     "sha256" : "eaae1c1901c70dee387581aa90116b0881e7a9963551ddf9b056dc43c986bb0c"
+  }, {
+    "path" : "src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv",
+    "sha256" : "ecc68e64b484a8a8a4d7f649bfbc09282b89af2bcbb4558ecdc8b52ac951fba5"
+  }, {
+    "path" : "src/test/resources/version-tables/stub/1.21.1-intermediary-f7207711.tsv",
+    "sha256" : "f720771159b9667033e9af06019fbfa0e596b1e007b17944173221943647e978"
   }, {
     "path" : "src/test/resources/version-tables/stub/manifest.json",
     "sha256" : "66b5214af99a344ee6493a5ede2be85ba0f799946c2903a2c2ba07f3f3bc2d29"

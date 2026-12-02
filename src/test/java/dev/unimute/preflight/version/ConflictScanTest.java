@@ -73,7 +73,8 @@ class ConflictScanTest {
 
         assertEquals(ConflictScan.KIND_NONE, result.kind());
         assertEquals(List.of("1.20.1"), result.satisfying());
-        assertTrue(result.witnesses().isEmpty(), "没有跨版本分裂的类，就没有见证");
+        assertTrue(result.witnesses().isEmpty(), "没有判成冲突，就不列见证");
+        assertEquals(1, result.spanningClasses(), "class_100 在 1.21.1 缺席，但它不构成冲突：有版本能全装下");
     }
 
     /**

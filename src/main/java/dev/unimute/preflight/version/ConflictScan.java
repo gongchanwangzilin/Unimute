@@ -77,10 +77,11 @@ public final class ConflictScan {
      *                            {@link #KIND_DECLARED_MISMATCH} / {@link #KIND_UNPROVEN}
      * @param classesJudged       至少在一个版本里有三态之一的类数
      * @param classesUncovered    所有版本都没覆盖到的类数（它们不进判断，只报数）
+     * @param spanningClasses     跨版本分裂的类数（无论有没有判成冲突都记下来；成不成冲突由 {@code kind} 说）
      */
     public record Result(String artifact, String namespace, List<String> judgedVersions, List<String> satisfying,
             List<Witness> witnesses, List<String> declaredCandidates, String kind, int classesJudged,
-            int classesUncovered) {
+            int classesUncovered, int spanningClasses) {
         public Result {
             judgedVersions = List.copyOf(judgedVersions);
             satisfying = List.copyOf(satisfying);
@@ -127,7 +128,7 @@ public final class ConflictScan {
         }
 
         List<String> satisfying = new ArrayList<>(versions);
-        List<Witness> witnesses = new ArrayList<>();
+        List<Witness> spanning = new ArrayList<>();
         int judged = 0;
         int uncovered = 0;
         for (String className : classes) {
@@ -150,7 +151,7 @@ public final class ConflictScan {
             notSatisfying.removeAll(presentIn);
             satisfying.removeAll(notSatisfying);
             if (!presentIn.isEmpty() && !absentIn.isEmpty()) {
-                witnesses.add(new Witness(className, presentIn, absentIn));
+                spanning.add(new Witness(className, presentIn, absentIn));
             }
         }
 
@@ -161,13 +162,15 @@ public final class ConflictScan {
             kind = declaredCandidates.isEmpty() || intersects(declaredCandidates, satisfying)
                     ? KIND_NONE
                     : KIND_DECLARED_MISMATCH;
-        } else if (!witnesses.isEmpty()) {
+        } else if (!spanning.isEmpty()) {
             kind = KIND_SYMBOL_SPAN;
         } else {
             kind = KIND_UNPROVEN;
         }
-        return new Result(artifact.getFileName().toString(), namespace, versions, satisfying, witnesses,
-                declaredCandidates, kind, judged, uncovered);
+        boolean conflict = KIND_SYMBOL_SPAN.equals(kind) || KIND_DECLARED_MISMATCH.equals(kind);
+        return new Result(artifact.getFileName().toString(), namespace, versions, satisfying,
+                conflict ? List.copyOf(spanning) : List.of(), declaredCandidates, kind, judged, uncovered,
+                spanning.size());
     }
 
     private static boolean intersects(List<String> left, List<String> right) {
@@ -189,6 +192,7 @@ public final class ConflictScan {
                 + " declared=" + result.declaredCandidates()
                 + " classes-judged=" + result.classesJudged()
                 + " classes-uncovered=" + result.classesUncovered()
+                + " spanning-classes=" + result.spanningClasses()
                 + " witnesses=" + result.witnesses().size();
     }
 
@@ -206,7 +210,8 @@ public final class ConflictScan {
     /** 结论为什么是这个结论：一句话，写在汇总行之后，供人复核而不是靠猜。 */
     public static String reason(Result result) {
         return switch (result.kind()) {
-            case KIND_NONE -> "至少一个候选版本能满足全部判过的类：" + result.satisfying();
+            case KIND_NONE -> "至少一个候选版本能满足全部判过的类：" + result.satisfying()
+                    + "（另有 " + result.spanningClasses() + " 个类跨版本分裂，但有版本能全部装下，不构成冲突）";
             case KIND_SYMBOL_SPAN -> "没有任何候选版本能同时满足：制品要的是几个版本的并集（见见证行）";
             case KIND_DECLARED_MISMATCH -> "能用的版本 " + result.satisfying()
                     + " 不在制品自己声明的候选 " + result.declaredCandidates() + " 里";

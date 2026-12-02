@@ -320,6 +320,18 @@ public final class LoaderMain {
                 execute = true;
                 continue;
             }
+            // 近似拼错必须响一声：`--stric` 一路静默透传的话，玩家以为自己在严格模式里，
+            // 实际用宽松口径跑完了整个加载——「以为开了」比「没开」更贵，而且没有任何行能让人看出来。
+            // 只警告、不改道：未知参数一律照旧透传（`--username`、`--width` 这些是 MC 自己的开关，
+            // 拒绝它们就等于把游戏参数吃掉）。
+            if (argument.startsWith("--")) {
+                for (String known : NEAR_MISS_FLAGS) {
+                    if (nearMiss(argument, known)) {
+                        out.println("未知开关 " + argument + "，已按普通参数透传；你可能是想用 " + known);
+                        break;
+                    }
+                }
+            }
             paths.add(Path.of(argument));
         }
         if (mappingsPending) {
@@ -960,6 +972,58 @@ public final class LoaderMain {
      * 它<b>不改变任何判决与退出码</b>，只多一条输出通道。
      */
     static final String DUMP_UNMAPPED_FLAG = "--dump-unmapped";
+
+    /**
+     * 参与「近似拼错」比对的开关：只有 loader 级的那几个。
+     *
+     * <p>游戏自己的参数（`--username`、`--width`…）不在此列——它们本来就该原样透传，
+     * 拿它们去跟我们的开关算编辑距离只会制造噪声。
+     */
+    private static final List<String> NEAR_MISS_FLAGS = List.of(
+            EXECUTE_FLAG, MAPPINGS_FLAG, LIBRARIES_FLAG, FORGE_INTERFACES_FLAG, MOJMAP_FLAG,
+            DUMP_UNMAPPED_FLAG, STRICT_FLAG, VERSION_FLAG, INJECTION_SURFACE_FLAG, RESTORE_DISABLED_FLAG);
+
+    /**
+     * 一个字符之差（漏写 / 多写 / 替换 / 相邻换位）才算「可能是想输入的开关」；差两个以上就是普通参数。
+     *
+     * <p>为什么不拒绝：这些开关与 MC 自己的参数走同一个循环，判错的代价是把游戏参数吃掉。
+     * 所以这里只回答「要不要提醒」，判决仍然交给调用点——提醒一行、照旧透传。
+     */
+    static boolean nearMiss(String given, String known) {
+        if (given.equals(known) || Math.abs(given.length() - known.length()) > 1) {
+            return false;
+        }
+        int i = 0;
+        int j = 0;
+        int edits = 0;
+        while (i < given.length() && j < known.length()) {
+            if (given.charAt(i) == known.charAt(j)) {
+                i++;
+                j++;
+                continue;
+            }
+            if (++edits > 1) {
+                return false;
+            }
+            if (given.length() > known.length()) {
+                i++;
+                continue;
+            }
+            if (given.length() < known.length()) {
+                j++;
+                continue;
+            }
+            if (i + 1 < given.length() && j + 1 < known.length()
+                    && given.charAt(i) == known.charAt(j + 1) && given.charAt(i + 1) == known.charAt(j)) {
+                i += 2;
+                j += 2;
+                continue;
+            }
+            i++;
+            j++;
+        }
+        return edits + Math.max(given.length() - i, known.length() - j) <= 1;
+    }
 
     /**
      * 严格模式：默认宽松+响亮（能做多少做多少，每条都说出来），{@code --strict} 下任何「我方债」直接拒绝并停止。

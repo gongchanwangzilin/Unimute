@@ -182,7 +182,9 @@ public final class InjectionWiring {
                         @Override
                         public org.objectweb.asm.MethodVisitor visitMethod(int access, String name,
                                 String descriptor, String signature, String[] exceptions) {
-                            if (name.equals(call.method()) && descriptor.equals(wanted)) {
+                            // 只比形参：返回类型不在判据里（{@code getMethod} 也不看它），
+                            // 比返回类型会把 {@code CropGrowDispatch#before}（返回 boolean）判成「不存在」。
+                            if (name.equals(call.method()) && descriptor.startsWith(wanted)) {
                                 flags[1] = (access & org.objectweb.asm.Opcodes.ACC_PUBLIC) != 0;
                             }
                             return null;
@@ -227,7 +229,7 @@ public final class InjectionWiring {
                 descriptor.append('L').append(parameter.getName().replace('.', '/')).append(';');
             }
         }
-        return descriptor.append(")V").toString();
+        return descriptor.append(")").toString();
     }
 
     private static char primitiveCode(Class<?> primitive) {

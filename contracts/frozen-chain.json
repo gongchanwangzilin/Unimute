@@ -2028,5 +2028,53 @@
     "parentCommit" : "",
     "changed" : [ "src/test/java/dev/unimute/host/LoadReportHandleTest.java", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java", "src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java", "src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" ],
     "reason" : "批次 4 四条断言改读法后的重算。变更 6 项、新增 0 项、移除 0 项。六个都是 src/test 下已被清单登记的既有文件：src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java、src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java、src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java、src/test/java/dev/unimute/host/LoadReportHandleTest.java、src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java、src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java。产品侧一个字未改，本笔只改断言与注释。受影响条款 CLS-016（契约冻结门禁）。"
+  }, {
+    "seq" : 202,
+    "version" : "1.2.228",
+    "manifestSha256" : "5ceddcc4c7496a2c12a846f6650a04b2f2a6b3579777a30a0fe8eedcf57d3c52",
+    "anchorSha256" : "6bfabb77098f30c60a725ede9d5af6e533daadc835513a59afc2bf755307e176",
+    "previousEntrySha256" : "a8e080db86a9245070fdcd2efa02d0caaa5370d0b5b4e49841ca4f78248a6f70",
+    "commit" : "b42969ee61a849eea37fa00e8a82c2fbf7e323f2",
+    "parentCommit" : "dbb04fd2dd57e80369a3b63438bdc692c0a682bf",
+    "added" : [ "src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv", "src/test/resources/version-tables/stub/1.21.1-intermediary-f7207711.tsv" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/host/AbsenceDiagnosticProbeTest.java", "src/test/java/dev/unimute/preflight/MixinPreflightMissingTargetAttributionTest.java", "src/test/java/net/minecraft/server/MinecraftServer.java", "src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv", "src/test/resources/version-tables/stub/1.21.1-intermediary-f7207711.tsv" ],
+    "removed" : [ ],
+    "reason" : "L1 重算器修浅克隆与历史改写边界后的一次重算：新增 2 项 src/test/resources/version-tables/stub/1.20.1-intermediary-ecc68e64.tsv 与 1.21.1-intermediary-f7207711.tsv（版本表夹具进冻结收件范围）、变更 1 项 src/main/java/dev/unimute/contract/ContractFreezer.java（gitOutput 失败不再折成空、写端补历史改写边界、链条目补 added/removed）、移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006；重算链与冻结清单自证。"
+  }, {
+    "seq" : 203,
+    "version" : "1.2.229",
+    "manifestSha256" : "7db10962a30401134fdf694025322bd569b96fcf1c1e769996feee06b1216c76",
+    "anchorSha256" : "5b72bc4f5f37927ca983f2d5564f1fdfd3f3223dcab10147472a3d633bf368af",
+    "previousEntrySha256" : "7f8dfede1dc5720081de277fade84851ea1a22a8abe64833e983a3eca14c7e66",
+    "commit" : "33eee3cd0f18f519241a92de2314b800fb088e29",
+    "parentCommit" : "27a5e67f4d2206c3a80858206b0ff510f674858a",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/contract/GateSelfProofTest.java", "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java" ],
+    "removed" : [ ],
+    "reason" : "L1 跟住 gitOutput 签名变更后的夹具改动重算：新增 0 项、变更 2 项 src/test/java/dev/unimute/contract/GateSelfProofTest.java 与 src/test/java/dev/unimute/contract/RecordImmutabilityTest.java（六处 git 调用改成带上下文的 git(...) 包装，不动断言）、移除 0 项。受影响条款：CLS-001（可执行证据）。"
+  }, {
+    "seq" : 204,
+    "version" : "1.2.230",
+    "manifestSha256" : "d0f5bb1253ce98072887b04545faf3fc90dd1eb09dd4ce3a7c255a787341c246",
+    "anchorSha256" : "c85be62adee438ad77209de3c82caed4d92f01b2650beb0198aa74e80dc72989",
+    "previousEntrySha256" : "7e8620d2422d34f23cfbd3cb34d93b2bc6d7edf3fac6a675e40a7dcefed931d4",
+    "commit" : "49564c09f1d341b6385c5e3175e7d7cb9ab1d9a9",
+    "parentCommit" : "213b5a68d0864852f4bf7e2d9e14f133f36d90dd",
+    "added" : [ ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" ],
+    "removed" : [ ],
+    "reason" : "L1 修伪造链条目崩溃与 lint 访问器重名后的重算：新增 0 项、变更 2 项 src/main/java/dev/unimute/contract/ContractFreezer.java（gitCommitResolvable 分开「对象不存在」与「命令没跑成」、GitRun 访问器 exit 改名 status）与 src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java（边界字面量 105/112/31 改为 175，跟随边界从 seq 113 挪到 seq 180）、移除 0 项。受影响条款：CLS-001（可执行证据）。"
+  }, {
+    "seq" : 205,
+    "version" : "1.2.231",
+    "manifestSha256" : "e47ac966a25a7aa8feecfa2b5e337b1d638af263ed95c4d28264a40225aca784",
+    "anchorSha256" : "2cdfd2ab963b28a022b62ce25afbe08ba0166c7a3cae4e50cc6cc3ef54e5edfb",
+    "previousEntrySha256" : "a51f2e44274e5d2c9b0b276b346735871fc5c1c2da879d1226bdf40577a9ef42",
+    "commit" : "24a285d3a34f19c8b2c13ecaeee5ed0b2068748a",
+    "parentCommit" : "109c2535d9beea9bc49609850585adac5463343e",
+    "added" : [ "src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java" ],
+    "removed" : [ ],
+    "reason" : "L1 吃下 main 05ec6c14 之后的一次重算：新增 1 项 src/test/java/dev/unimute/depend/DependencyMaterialCompletenessTest.java（#70 带来）、变更 0 项、移除 0 项。受影响条款：CLS-001（可执行证据）。"
   } ]
 }

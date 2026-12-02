@@ -515,7 +515,7 @@ public final class InjectTransform {
             case REVERSED -> TransformRejectionCode.SLICE_REVERSED;
             case ENDPOINT_NOT_UNIQUE -> TransformRejectionCode.SLICE_ENDPOINT_NOT_UNIQUE;
             case ENDPOINT_UNMATCHED -> TransformRejectionCode.SLICE_ENDPOINT_UNMATCHED;
-            case ENDPOINT_UNSUPPORTED -> TransformRejectionCode.MIXIN_SLICE_UNSUPPORTED;
+            case ENDPOINT_UNSUPPORTED -> TransformRejectionCode.MIXIN_SLICE_FORM_UNIMPLEMENTED;
         };
     }
 

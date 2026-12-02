@@ -33,13 +33,18 @@ import java.util.TreeSet;
  *   <li>表文件的 sha256 与自述不一致：拿着过期/被换掉的表在作答；</li>
  *   <li>缺 provenance（覆盖声明、生成者、任一源指纹）：{@code ABSENT} 就没有凭据。</li>
  * </ol>
+ *
+ * <p>{@code aliases} 是唯一一个**不含判定数据**的根键：它只回答「旧名字问你哪一张表」，指向的版本必须在
+ * {@code lineage} 里，别名不许与任何真实版本同名（两个名字都能查表时谁是准的没有来源）。查询时先折成规范名
+ * （{@link #table}、{@link #hasTable}、{@link #hasVersion}），{@link #lineage()} 与 {@link #versions()}
+ * 仍然只报规范名——别名是同一个版本的第二种写法，不是第二个版本。
  */
 public final class VersionTables {
 
     /** 支持的 manifest 格式版本。加一次就说明方言变了，消费方必须显式认识它。 */
     public static final int FORMAT_VERSION = 1;
 
-    private static final Set<String> ROOT_KEYS = Set.of("formatVersion", "lineage", "tables");
+    private static final Set<String> ROOT_KEYS = Set.of("formatVersion", "lineage", "aliases", "tables");
     private static final Set<String> TABLE_KEYS = Set.of(
             "version", "namespace", "path", "sha256", "rows", "classes", "members",
             "coverage", "hierarchy", "source", "generator", "generator.version");
@@ -54,10 +59,12 @@ public final class VersionTables {
 
     private final List<String> lineage;
     private final Map<String, Loaded> tables;
+    private final Map<String, String> aliases;
 
-    private VersionTables(List<String> lineage, Map<String, Loaded> tables) {
+    private VersionTables(List<String> lineage, Map<String, Loaded> tables, Map<String, String> aliases) {
         this.lineage = lineage;
         this.tables = tables;
+        this.aliases = aliases;
     }
 
     /** 版本顺序（旧 → 新），原样来自 manifest。 */
@@ -75,12 +82,14 @@ public final class VersionTables {
         return List.copyOf(seen);
     }
 
-    /** 取一张表；没有就带码拒绝，**绝不回落到最近的版本**。 */
+    /** 取一张表；没有就带码拒绝，**绝不回落到最近的版本**。别名先折成规范名。 */
     public Loaded table(String version, String namespace) {
-        Loaded loaded = tables.get(key(version, namespace));
+        String canonical = canonical(version);
+        Loaded loaded = tables.get(key(canonical, namespace));
         if (loaded == null) {
             throw new TableRejected(XVersionCodes.VERSION_UNSUPPORTED,
-                    "目标 " + version + "/" + namespace + " 没有符号表；已有 "
+                    "目标 " + (canonical.equals(version) ? version : version + "(→" + canonical + ")")
+                            + "/" + namespace + " 没有符号表；已有 "
                             + new TreeSet<>(tables.keySet().stream().map(k -> k.replace('\u0000', '/')).toList()));
         }
         return loaded;
@@ -88,17 +97,23 @@ public final class VersionTables {
 
     /** 这个 (版本, 命名空间) 有没有表——用来把「这版没有表」与「这版只有另一套写法的表」分开报。 */
     public boolean hasTable(String version, String namespace) {
-        return tables.containsKey(key(version, namespace));
+        return tables.containsKey(key(canonical(version), namespace));
     }
 
     /** 这个版本有没有任何命名空间的表（给「这版我们根本没做」与「这版缺这套写法」分开报用）。 */
     public boolean hasVersion(String version) {
+        String canonical = canonical(version);
         for (Loaded loaded : tables.values()) {
-            if (loaded.table().identity().version().equals(version)) {
+            if (loaded.table().identity().version().equals(canonical)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** 旧名字 → 规范名；不是别名就原样返回。 */
+    private String canonical(String version) {
+        return aliases.getOrDefault(version, version);
     }
 
     public static VersionTables load(Path root) throws IOException {
@@ -133,6 +148,7 @@ public final class VersionTables {
         if (lineage.isEmpty()) {
             throw new TableRejected(XVersionCodes.TABLE_REJECTED, "lineage 为空：没有任何版本，顺序也就无从谈起");
         }
+        Map<String, String> aliases = readAliases(manifest, lineage, manifestPath);
         Map<String, Loaded> tables = new LinkedHashMap<>();
         Set<String> tableVersions = new TreeSet<>();
         for (JsonNode node : requireArray(manifest, "tables", manifestPath.toString())) {
@@ -157,7 +173,55 @@ public final class VersionTables {
                         "lineage 声明了版本「" + version + "」，却没有任何一张属于它的表");
             }
         }
-        return new VersionTables(List.copyOf(lineage), Map.copyOf(tables));
+        return new VersionTables(List.copyOf(lineage), Map.copyOf(tables), aliases);
+    }
+
+    /**
+     * 读 {@code aliases}（规范名 → 旧名列表）。缺这个键就是没有别名，不是错误。
+     *
+     * <p>三条拒绝都指向同一件事：**别名只许换名字，不许造出第二个版本**。所以指向的规范名必须在
+     * {@code lineage} 里、别名不许与任何真实版本同名、同一个别名不许挂在两个规范名下。
+     */
+    private static Map<String, String> readAliases(JsonNode manifest, List<String> lineage, Path manifestPath) {
+        JsonNode node = manifest.path("aliases");
+        Map<String, String> aliases = new LinkedHashMap<>();
+        if (!node.isMissingNode()) {
+            if (!node.isObject()) {
+                throw new TableRejected(XVersionCodes.TABLE_REJECTED,
+                        manifestPath + ": aliases 必须是对象（规范名 → 旧名数组）");
+            }
+            var canonicals = node.fieldNames();
+            while (canonicals.hasNext()) {
+                String canonical = canonicals.next();
+                if (!lineage.contains(canonical)) {
+                    throw new TableRejected(XVersionCodes.TABLE_REJECTED,
+                            manifestPath + ": aliases 的键「" + canonical + "」不在 lineage 里：旧名指向一个没有顺序的版本");
+                }
+                JsonNode names = node.get(canonical);
+                if (!names.isArray() || names.isEmpty()) {
+                    throw new TableRejected(XVersionCodes.TABLE_REJECTED,
+                            manifestPath + ": aliases[" + canonical + "] 必须是非空的旧名数组");
+                }
+                for (JsonNode aliasNode : names) {
+                    if (!aliasNode.isTextual() || aliasNode.asText().isBlank()) {
+                        throw new TableRejected(XVersionCodes.TABLE_REJECTED,
+                                manifestPath + ": aliases[" + canonical + "] 里有非字符串或空串");
+                    }
+                    String alias = aliasNode.asText();
+                    if (lineage.contains(alias)) {
+                        throw new TableRejected(XVersionCodes.TABLE_REJECTED,
+                                manifestPath + ": 「" + alias + "」既是 lineage 里的版本、又是 " + canonical
+                                        + " 的别名：两个名字都能查表，谁是准的没有来源");
+                    }
+                    String previous = aliases.put(alias, canonical);
+                    if (previous != null) {
+                        throw new TableRejected(XVersionCodes.TABLE_REJECTED,
+                                manifestPath + ": 旧名「" + alias + "」同时指向 " + previous + " 与 " + canonical);
+                    }
+                }
+            }
+        }
+        return Map.copyOf(aliases);
     }
 
     private static Loaded readTable(Path root, JsonNode node, Path manifestPath) throws IOException {
@@ -179,7 +243,8 @@ public final class VersionTables {
         if (!Files.isRegularFile(file)) {
             throw new TableRejected(XVersionCodes.TABLE_REJECTED, where + ": 表文件不存在 " + path);
         }
-        byte[] bytes = Files.readAllBytes(file);
+        // 表可以是 .tsv 或 .tsv.gz：指纹始终取解压后那份内容（见 SymbolTable#bytesOf）。
+        byte[] bytes = SymbolTable.bytesOf(file);
         String actual = sha256(bytes);
         if (!declared.equals(actual)) {
             throw new TableRejected(XVersionCodes.TABLE_FINGERPRINT_MISMATCH,

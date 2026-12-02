@@ -589,7 +589,10 @@ public final class LoaderPipeline {
         String extra = parents.size() > 2
                 ? " extra=" + (parents.size() - 2) + " " + String.join(",", sources.subList(2, sources.size()))
                 : "";
-        System.out.println(dev.unimute.failure.CapabilityGapCodes.Code.NESTED_LIBRARY_UNISOLATED.code()
+        // 出口只有一个：与 `host-gap` 同一族（{@link ModByteProjection#recordHostGap}），进台账后在启动摘要
+        // 「本次加载我们放弃了什么」里逐条打印。此前这里是裸 println——行是对的，但它只活在日志里，
+        // 报表按码聚合时这一族缺口整批看不见，等于「我们放弃了什么」有一栏永远读不到。
+        ModByteProjection.recordHostGap(dev.unimute.failure.CapabilityGapCodes.Code.NESTED_LIBRARY_UNISOLATED.code()
                 + " id=" + isolateless.modId()
                 + " a=" + (sources.isEmpty() ? "-" : sources.get(0))
                 + " b=" + (sources.size() < 2 ? "-" : sources.get(1))

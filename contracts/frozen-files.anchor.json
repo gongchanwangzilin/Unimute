@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "a99e7ee575f505001413dd76088fe2add2f64c9d93d8763af0a48b3bfed00e04",
+  "sha256" : "7812e8928369695366476cebee60adfd6dce97fe6cb0fcccda91a8ba8de5bfde",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "批次 3 五条同时落地后的一次重算。新增 5 个、变更 0 个、移除 0 个。五个新增都是这五条带进来的 src/test 文件：src/test/java/dev/unimute/host/LoadReportSessionTest.java（#56 会话边界）、src/test/java/dev/unimute/host/HostClassAliasTest.java（#57 别名接线）、src/test/java/dev/unimute/host/IndexHitReportTest.java（#58 多匹配命中行）、src/test/java/dev/unimute/host/IndexCoverageTruthTest.java（#54 coverage 由清单声明数/解析数算出）、src/test/java/dev/unimute/inject/BrokenInputAttributionTest.java（L4 输入坏 vs 输出坏）。受影响条款 CLS-016（契约冻结门禁）。",
-  "chainVersion" : "1.2.226"
+  "lastChangeReason" : "批次 4 四条断言改读法后的重算。变更 6 项、新增 0 项、移除 0 项。六个都是 src/test 下已被清单登记的既有文件：src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java、src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java、src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java、src/test/java/dev/unimute/host/LoadReportHandleTest.java、src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java、src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java。产品侧一个字未改，本笔只改断言与注释。受影响条款 CLS-016（契约冻结门禁）。",
+  "chainVersion" : "1.2.227"
 }

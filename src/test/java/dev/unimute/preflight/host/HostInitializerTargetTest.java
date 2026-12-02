@@ -46,14 +46,21 @@ class HostInitializerTargetTest {
     void constructorWithoutDescriptorTakesTheFirstCandidateAndRecordsTheChoice(@TempDir Path directory) throws IOException {
         JarInjectionTargetRegistry registry = registry(directory);
 
-        InjectionTargetRegistry.Resolution.Resolved resolved = assertInstanceOf(
-                InjectionTargetRegistry.Resolution.Resolved.class,
+        // 多命中：产品答 Multiple（几条、分别是哪几条），台账 `Choice` 里 `expanded` 才是「全部命中」，
+        // `chosen` 只是向后兼容地保留第一个。旧断言拿 `resolved.member() + " @" + resolved.declaredBy()`
+        // 去比 `chosen`，而多命中之后没有单一 declaredBy——那不是产品缺字段，是这条断言隐含了「唯一」。
+        InjectionTargetRegistry.Resolution.Multiple multiple = assertInstanceOf(
+                InjectionTargetRegistry.Resolution.Multiple.class,
                 registry.resolve(OVERLOADED, "<init>"),
-                "多候选时跟随上游取第一条，不再拒绝");
+                "多候选时答 Multiple（全部命中），不再拒绝也不再假装唯一");
+        assertEquals(2, multiple.count(), "两个构造器都要命中：" + multiple);
 
         assertEquals(1, registry.choices().size(), "选过就必须留痕");
         JarInjectionTargetRegistry.Choice choice = registry.choices().get(0);
-        assertEquals(resolved.member() + " @" + resolved.declaredBy(), choice.chosen(), "台账里的那一条必须就是解析结果");
+        assertEquals(2, choice.expandCount(), "展开表要把两个构造器都写出来，否则计划报一处、实际注入两处");
+        assertTrue(
+                choice.chosen().startsWith("<init>("),
+                "chosen 保留第一个命中（向后兼容），形状是「名字+描述符」，不许是别的: " + choice.chosen());
         assertEquals(2, choice.candidates());
         assertEquals(1, choice.skipped().size(), "另一个构造器必须记成「未注入」，不许静默消失");
         assertTrue(

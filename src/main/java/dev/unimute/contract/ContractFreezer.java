@@ -167,7 +167,7 @@ public final class ContractFreezer {
             String next = index + 1 < entries.size() ? entries.get(index + 1).path("commit").asText("") : head;
             Set<String> allowedLower = new TreeSet<>();
             for (int later = index; later < entries.size(); later++) {
-                for (String path : changedOf(entries.get(later))) {
+                for (String path : declaredOf(entries.get(later))) {
                     allowedLower.add(path.toLowerCase(java.util.Locale.ROOT));
                 }
             }
@@ -345,7 +345,7 @@ public final class ContractFreezer {
                         + " 不在 HEAD 的祖先链里——锚点凭空捏造或历史被改写");
                 continue;
             }
-            for (String path : changedOf(entry)) {
+            for (String path : declaredOf(entry)) {
                 problems.addAll(pathHygieneProblems(path));
                 if (isSymlink(repositoryRoot, commit, path)) {
                     problems.add("链条目声明的路径是符号链接（120000），不接受: " + path);
@@ -367,7 +367,7 @@ public final class ContractFreezer {
                     : head;
             Set<String> allowed = new TreeSet<>(SELF_FILES);
             for (int later = index; later < entries.size(); later++) {
-                allowed.addAll(changedOf(entries.get(later)));
+                allowed.addAll(declaredOf(entries.get(later)));
             }
             Set<String> allowedLower = new TreeSet<>();
             allowed.forEach(path -> allowedLower.add(path.toLowerCase(java.util.Locale.ROOT)));
@@ -397,10 +397,24 @@ public final class ContractFreezer {
         return false;
     }
 
-    private static List<String> changedOf(JsonNode entry) {
-        List<String> changed = new ArrayList<>();
-        entry.path("changed").forEach(node -> changed.add(node.asText()));
-        return List.copyOf(changed);
+    /**
+     * 一条链条目**声明过**的冻结路径：{@code added} ∪ {@code changed} ∪ {@code removed}。
+     *
+     * <p>为什么把新增与删除也读进来：本谓词回答的是「这条路径有没有人在链条目里认领过」，
+     * 而「新增一个文件」同样是一次认领——只读 {@code changed} 会让所有**新加**的测试文件
+     * 永远算「没人声明」，于是每加一个用例都要么多写一条假 changed、要么这条链门禁永远红。
+     * 真实形态：seq 197 之后新加的 `src/test/java/com/example/**` 与 `CapabilityGapOwnershipTest`
+     * 全被判成「改动过的文件没有被任何链条目声明」，而它们其实都写在各自链条目的 {@code added} 里。
+     *
+     * <p>写端（{@link #undeclaredTouchedPaths}）与读端（{@link #chainGitProblems}）共用这一个谓词：
+     * 两处各写一份时，重算只认领写端认为该认领的路径，而读端按另一份口径判红——那种红永远修不掉。
+     */
+    private static List<String> declaredOf(JsonNode entry) {
+        List<String> declared = new ArrayList<>();
+        for (String field : List.of("added", "changed", "removed")) {
+            entry.path(field).forEach(node -> declared.add(node.asText()));
+        }
+        return List.copyOf(declared);
     }
 
     /** 锚点提交里某个文件的内容哈希（不存在返回空）。 */

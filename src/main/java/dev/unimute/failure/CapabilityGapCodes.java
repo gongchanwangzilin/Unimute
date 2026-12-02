@@ -224,19 +224,11 @@ public final class CapabilityGapCodes {
          */
         ACCESS_TRANSFORMER_SOURCE_MISSING,
         /**
-         * 制品声明了 Mixin 配置，我们却一个 mixin 类都没承载到：声明面与承载面对账不上。
-         *
-         * <p>这类缺口是「没读到」，不是「读到了不支持」。它必须出码，否则制品会以零声明的样子
-         * 混进 {@code PASS(clean)}——Forge 把 mixin 声明写在 {@code META-INF/MANIFEST.MF} 的
-         * {@code MixinConfigs} 就是这样被整批丢掉的。
-         */
-        MIXIN_DECLARATION_MISSING,
-        /**
          * 注入类收到了，而它自己**没有声明 {@code @Mixin(targets=…)}**。
          *
          * <p>归模组侧：类是它给的、注解是它漏的，与我们看不看得见目标无关。此前这一行挂的是
          * {@link #MIXIN_TARGET_CLASS_UNRESOLVED}（「你想改的类不在我们看到的游戏类里」）——那句话是假的，
-         * 我们明明收到了这个类；也不是 {@link #MIXIN_DECLARATION_MISSING}（那条的意思是一个注入类都
+         * 我们明明收到了这个类；也不是 {@link dev.unimute.failure.Refusals#MIXIN_DECLARATION_MISSING}（那条的意思是一个注入类都
          * 没接到，是我方债）。两条都是错归因，所以单立一条，clause 用 CLS-032（模组声明缺陷不得折成
          * 加载器插槽不完备）。
          */
@@ -566,7 +558,67 @@ public final class CapabilityGapCodes {
          *
          * <p>归属级 {@code scope=artifact}：点得名，是某件制品的某条声明。
          */
-        HANDLER_COERCION_UNSUPPORTED;
+        HANDLER_COERCION_UNSUPPORTED,
+        /**
+         * 制品自带资源包的 {@code pack.mcmeta} 声明了本加载器不认可的 {@code pack_format}。
+         *
+         * <p>归<b>我方债</b>（缺口语义）：声明是合法的、官方的，我们不认这个数字就是没做到。
+         * 按能力缺口处置——<b>记一条缺口、继续加载</b>，不阻断：资源包格式不对只影响那几张贴图/声音，
+         * 把整件制品拒掉等于因为一张贴图让人丢掉整个模组。
+         *
+         * <p>产出点：模组资源包扫描时读到 {@code pack_format} 而它不在本版本认可集合内，
+         * 证据带制品名与声明值原文（{@code resources/<pack>.pack_format=NN}）。
+         *
+         * <p>与拒绝码 {@code MOD_ARCHIVE_PATH_TRAVERSAL} 分属两栏：那个是恶意/畸形输入（模组的事、必须拒），
+         * 这个是格式认不认（我们的事、继续加载并记账）。两类混成一个数，会让「我们的债」藏在「模组的错」后面。
+         */
+        RESOURCE_PACK_FORMAT_INCOMPATIBLE,
+        /**
+         * 转换期读到一条**我们没登记过**的声明形态。
+         *
+         * <p>归<b>我方债</b>：声明可能是合法的新写法，我们只是没见过。原先这类落进 {@code GapLedger#codeOf}
+         * 的兜底分支 {@code return null}，然后走 {@code CLS-006} 硬拒——等于把「我们不认识」说成「模组写坏了」，
+         * 而 {@code CLS-006} 管的是未映射的**声明**，不是我们视野的边界。
+         *
+         * <p>产出点：{@code convert/GapLedger#codeOf} 的兜底分支，{@code subject} 带声明名原文。
+         * 它存在的意义是把「有多少件制品是因为我们没见过的写法被拒的」变成一个**可数的数**——
+         * 这个数此前藏在 {@code CLS-006} 里，报表上根本看不见。
+         *
+         * <p>处置按缺口口径：记缺口、默认继续加载、{@code --strict} 才中止。
+         */
+        UNREGISTERED_DECLARATION_FORM,
+        /**
+         * 模组订阅了事件，而那个事件类型我们提供不了（上游那个类在我们这里没有对应物）。
+         *
+         * <p>归<b>我方债</b>：模组的写法是合法的上游语义，是我们没铺到那个类型。处置按缺口口径——
+         * 记一行、继续加载、{@code --strict} 才中止。
+         */
+        EVENT_TYPE_UNSUPPORTED,
+        /**
+         * 派发时要交给监听器的事件对象构造不出来（{@code payload=marker} 那种形态）。
+         *
+         * <p>归<b>我方债</b>：**绝不把标记串当事件对象递过去**——监听器形参是具体类型，模组第一行就会炸，
+         * 而炸点离现场很远。正确处置是这一次派发跳过、记本码、启动摘要逐条打印。
+         *
+         * <p>与拒绝码 {@code EVENT_DISPATCH_FAILED} 分属两栏：那个是监听器自己抛的（模组的事），
+         * 这个是我们连对象都没造出来（我们的事）。
+         */
+        EVENT_PAYLOAD_UNAVAILABLE,
+        /**
+         * 一次事件派发没能走完（部分监听器没被调用）。
+         *
+         * <p>归<b>我方债</b>，但依据待补：{@code host/**} 的产出点目前只有一处，尚未贴出真实产出行
+         * 证明它区分得开「派发中途停下来」与「派发本身就抛了」（后者是 {@code EVENT_DISPATCH_FAILED}）。
+         * 在证据到手之前，它按缺口记账、**不按通过算，也不按模组缺陷算**。
+         */
+        EVENT_DISPATCH_INCOMPLETE,
+        /**
+         * 模组要往某个注册槽里取/放一个值，而那个槽位我们没有对应的注册表。
+         *
+         * <p>归<b>我方债</b>：注册面没铺全是我们的事。与 {@code REGISTRY_SLOT_UNSUPPORTED} 分开记：
+         * 那个是「槽位形态我们不认」，这个是「这个槽位我们根本没有」。
+         */
+        REGISTRY_VALUE_ABSENT;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -610,7 +662,6 @@ public final class CapabilityGapCodes {
             Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(),
             Code.ACCESS_TRANSFORMER_UNRESOLVED.code(),
             Code.ACCESS_TRANSFORMER_SOURCE_MISSING.code(),
-            Code.MIXIN_DECLARATION_MISSING.code(),
             Code.MIXIN_TARGETS_UNDECLARED.code(),
             Code.REFMAP_DECLARED_BUT_ABSENT.code(),
             Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
@@ -664,7 +715,16 @@ public final class CapabilityGapCodes {
             // 2026-12-01 第三批：宿主级缺口的第一条（scope 见该枚举成员的注释）。
             Code.CAPABILITY_DATA_NOT_PERSISTED.code(),
             Code.ARG_TRANSFORM_UNIMPLEMENTED.code(),
-            Code.HANDLER_COERCION_UNSUPPORTED.code());
+            Code.HANDLER_COERCION_UNSUPPORTED.code(),
+            // 2026-12-02：资源包 pack_format 认不认（我方债、不阻断）。
+            Code.RESOURCE_PACK_FORMAT_INCOMPATIBLE.code(),
+            // 转换期读到没登记过的声明形态：我们没见过，不是模组写坏。
+            Code.UNREGISTERED_DECLARATION_FORM.code(),
+            // 2026-12-02 第四批：事件面与注册面的四处缺口（UNIM-97 报的「登记与产出分处两地」）。
+            Code.EVENT_TYPE_UNSUPPORTED.code(),
+            Code.EVENT_PAYLOAD_UNAVAILABLE.code(),
+            Code.EVENT_DISPATCH_INCOMPLETE.code(),
+            Code.REGISTRY_VALUE_ABSENT.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。

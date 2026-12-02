@@ -83,12 +83,12 @@ final class ModByteProjection {
      * <p>代价必须写在明面上：这些类按官方名硬加载，运行期走到那处引用会 {@code NoClassDefFoundError}。
      * 所以这一行不是安慰，是告知——`--strict` 下它变成拒绝。
      */
-    static void recordMissingTableGap(String line) {
+    static void recordHostGap(String line) {
         MISSING_TABLE_GAPS.add(line);
     }
 
     /** 取走并清空（摘要只用一次；第二次读到空表要能区分「没有」与「已经打印过」）。 */
-    static List<String> drainMissingTableGaps() {
+    static List<String> drainHostGaps() {
         synchronized (MISSING_TABLE_GAPS) {
             List<String> copy = List.copyOf(MISSING_TABLE_GAPS);
             MISSING_TABLE_GAPS.clear();
@@ -240,7 +240,7 @@ final class ModByteProjection {
             if (official.isPresent()) {
                 // 缺表是**我们的**产出缺失：按用户口径记缺口、继续加载、逐条打印，{@code --strict} 才中止。
                 // 此前这里抛异常，一件正常模组因为我们没给表就整件消失——那是误杀，而报表上只像「拒绝了一件」。
-                recordMissingTableGap("host-gap code=" + MOD_MAPPINGS_ABSENT + " mod=" + modId
+                recordHostGap("host-gap code=" + MOD_MAPPINGS_ABSENT + " mod=" + modId
                         + " class=" + binaryName + " official=" + official.get()
                         + " detail=" + current.detail()
                         + " consequence=按官方名硬加载，运行期走到那处引用会 NoClassDefFoundError");

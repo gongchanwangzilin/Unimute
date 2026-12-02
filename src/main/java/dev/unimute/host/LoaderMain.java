@@ -1653,6 +1653,11 @@ public final class LoaderMain {
                     + " declaredBy=" + skipped.declaredBy() + " origin=" + skipped.origin().path() + " "
                     + skipped.origin().pointer());
         }
+        // 计划期攒下的宿主缺口（跨父同名库未隔离等）：与启动摘要同一个台账，谁先读到谁打印，
+        // 这样「只出计划不启动」的那条路上这些行也不会消失——否则同一批制品走两条路径会有两份不同的话。
+        for (String gap : ModByteProjection.drainHostGaps()) {
+            out.println(gap);
+        }
     }
 
     /**
@@ -1664,7 +1669,11 @@ public final class LoaderMain {
         for (LoadRefusal refusal : refusals) {
             out.println("refusal " + refusal);
         }
-        RefusalTally tally = RefusalTally.of(refusals);
+        // 拒绝路径也要把计划期攒的宿主缺口打出来：拒了一部分不等于其余制品的缺口不存在，
+        // 而本条路径不经过 printPlanned，漏了这里那些行就只在台账里躺着。
+        for (String gap : ModByteProjection.drainHostGaps()) {
+            out.println(gap);
+        }        RefusalTally tally = RefusalTally.of(refusals);
         Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
         out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
                 + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)

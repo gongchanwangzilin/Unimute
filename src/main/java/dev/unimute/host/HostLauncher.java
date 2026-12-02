@@ -839,7 +839,7 @@ public final class HostLauncher {
      */
     static void reportAbandoned(LoadReport report, Consumer<String> out) {
         // 缺表时被放过的那几件：按用户口径记缺口、继续加载、逐条打印；--strict 才中止。
-        for (String gap : ModByteProjection.drainMissingTableGaps()) {
+        for (String gap : ModByteProjection.drainHostGaps()) {
             out.accept(gap);
         }
         for (LoadReport.Artifact artifact : report.artifacts()) {

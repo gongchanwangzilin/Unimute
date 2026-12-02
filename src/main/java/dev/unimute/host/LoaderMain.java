@@ -974,16 +974,6 @@ public final class LoaderMain {
     static final String DUMP_UNMAPPED_FLAG = "--dump-unmapped";
 
     /**
-     * 参与「近似拼错」比对的开关：只有 loader 级的那几个。
-     *
-     * <p>游戏自己的参数（`--username`、`--width`…）不在此列——它们本来就该原样透传，
-     * 拿它们去跟我们的开关算编辑距离只会制造噪声。
-     */
-    private static final List<String> NEAR_MISS_FLAGS = List.of(
-            EXECUTE_FLAG, MAPPINGS_FLAG, LIBRARIES_FLAG, FORGE_INTERFACES_FLAG, MOJMAP_FLAG,
-            DUMP_UNMAPPED_FLAG, STRICT_FLAG, VERSION_FLAG, INJECTION_SURFACE_FLAG, RESTORE_DISABLED_FLAG);
-
-    /**
      * 一个字符之差（漏写 / 多写 / 替换 / 相邻换位）才算「可能是想输入的开关」；差两个以上就是普通参数。
      *
      * <p>为什么不拒绝：这些开关与 MC 自己的参数走同一个循环，判错的代价是把游戏参数吃掉。
@@ -1045,6 +1035,19 @@ public final class LoaderMain {
 
     /** 从启停清单恢复被移到 .disabled 的模组，恢复完就退出（界面文案承诺过「可从清单恢复」）。 */
     static final String RESTORE_DISABLED_FLAG = "--restore-disabled";
+
+    /**
+     * 参与「近似拼错」比对的开关：只有 loader 级的那几个。
+     *
+     * <p>放在全部开关常量**之后**：静态初始化器不许前向引用（`illegal forward reference`），
+     * 而这张表天生要把它们全列一遍。
+     *
+     * <p>游戏自己的参数（`--username`、`--width`…）不在此列——它们本来就该原样透传，
+     * 拿它们去跟我们的开关算编辑距离只会制造噪声。
+     */
+    private static final List<String> NEAR_MISS_FLAGS = List.of(
+            EXECUTE_FLAG, MAPPINGS_FLAG, LIBRARIES_FLAG, FORGE_INTERFACES_FLAG, MOJMAP_FLAG,
+            DUMP_UNMAPPED_FLAG, STRICT_FLAG, VERSION_FLAG, INJECTION_SURFACE_FLAG, RESTORE_DISABLED_FLAG);
 
     /** 加载器自身的库一律不进运行期父层：它们是输入格式的参考数据，不是运行时主导。 */
     private static final List<String> REFUSED_LIBRARY_PREFIXES =

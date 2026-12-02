@@ -838,6 +838,10 @@ public final class HostLauncher {
      * 于是「本次加载我们放弃了什么」这一屏在真实启动里从没出现过——台账算出 1887 条缺口也没人看得见。
      */
     static void reportAbandoned(LoadReport report, Consumer<String> out) {
+        // 缺表时被放过的那几件：按用户口径记缺口、继续加载、逐条打印；--strict 才中止。
+        for (String gap : ModByteProjection.drainMissingTableGaps()) {
+            out.accept(gap);
+        }
         for (LoadReport.Artifact artifact : report.artifacts()) {
             long gaps = artifact.details().stream()
                     .filter(detail -> detail.kind() == LoadReport.Kind.GAP)

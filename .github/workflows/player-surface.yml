@@ -61,6 +61,12 @@ jobs:
           set -o pipefail
           java -cp "$(ls dist/*.jar)" dev.unimute.report.PlayerSurfaceReport \
             src/test/resources/player-surface/launch.json out | tee out.log
+          # 产物全文直接进日志：云端判据只认文字，产物躺在 artifact 里而日志里只有摘要的话，
+          # 读日志的人没法复核「这一段到底渲染成了什么」。
+          for f in out/*.txt; do
+            echo "=== $f"
+            cat "$f"
+          done
 
       - name: Summarize into the run log
         run: |

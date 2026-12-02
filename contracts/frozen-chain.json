@@ -2052,5 +2052,17 @@
     "changed" : [ "src/test/java/dev/unimute/contract/GateSelfProofTest.java", "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java" ],
     "removed" : [ ],
     "reason" : "L1 跟住 gitOutput 签名变更后的夹具改动重算：新增 0 项、变更 2 项 src/test/java/dev/unimute/contract/GateSelfProofTest.java 与 src/test/java/dev/unimute/contract/RecordImmutabilityTest.java（六处 git 调用改成带上下文的 git(...) 包装，不动断言）、移除 0 项。受影响条款：CLS-001（可执行证据）。"
+  }, {
+    "seq" : 204,
+    "version" : "1.2.230",
+    "manifestSha256" : "d0f5bb1253ce98072887b04545faf3fc90dd1eb09dd4ce3a7c255a787341c246",
+    "anchorSha256" : "c85be62adee438ad77209de3c82caed4d92f01b2650beb0198aa74e80dc72989",
+    "previousEntrySha256" : "7e8620d2422d34f23cfbd3cb34d93b2bc6d7edf3fac6a675e40a7dcefed931d4",
+    "commit" : "49564c09f1d341b6385c5e3175e7d7cb9ab1d9a9",
+    "parentCommit" : "213b5a68d0864852f4bf7e2d9e14f133f36d90dd",
+    "added" : [ ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" ],
+    "removed" : [ ],
+    "reason" : "L1 修伪造链条目崩溃与 lint 访问器重名后的重算：新增 0 项、变更 2 项 src/main/java/dev/unimute/contract/ContractFreezer.java（gitCommitResolvable 分开「对象不存在」与「命令没跑成」、GitRun 访问器 exit 改名 status）与 src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java（边界字面量 105/112/31 改为 175，跟随边界从 seq 113 挪到 seq 180）、移除 0 项。受影响条款：CLS-001（可执行证据）。"
   } ]
 }

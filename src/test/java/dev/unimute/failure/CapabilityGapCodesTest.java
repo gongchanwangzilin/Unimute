@@ -107,7 +107,9 @@ class CapabilityGapCodesTest {
             // 两个方向的漂移各一条（这张清单是镜面，偏哪边都一样红）：
             // 少了 MOD_MAPPINGS_ABSENT——它在枚举里、也没被 NOT_A_CAPABILITY_GAP 排除，就该在这张清单上；
             // 多了 MIXIN_TARGETS_UNDECLARED——它已由 NOT_A_CAPABILITY_GAP 移出缺口桶（没声明 targets 是模组的事）。
-            "MOD_MAPPINGS_ABSENT");
+            "MOD_MAPPINGS_ABSENT",
+            // 2026-12-02：转换期读到没登记过的声明形态（把「我们不认识」从 CLS-006 里分出来）。
+            "UNREGISTERED_DECLARATION_FORM");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
@@ -122,7 +124,9 @@ class CapabilityGapCodesTest {
             // 本次没有映射表可读：制品里的官方名我们换不过去，是我们少一份输入，不是模组写错。
             // 它一直登记在枚举与 REGISTERED 里、却从没出现在任何家族清单上——家族判据因此红，
             // 而红的话是「缺一个已声明的家族」，与它真正的问题（这条债归哪一栏修）不是一回事。
-            "MOD_MAPPINGS_ABSENT");
+            "MOD_MAPPINGS_ABSENT",
+            // 声明形态没登记过：我们不认识这种写法，归转换侧（不认识的是我们，不是模组）。
+            "UNREGISTERED_DECLARATION_FORM");
 
     /** 宿主侧缺口码族：适配层认不出订阅点/注册形态时用，与插槽解析缺口分开登记。 */
     private static final Set<String> HOST_SIDE_GAPS = Set.of(

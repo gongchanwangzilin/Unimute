@@ -580,7 +580,21 @@ public final class CapabilityGapCodes {
          * <p>与拒绝码 {@code MOD_ARCHIVE_PATH_TRAVERSAL} 分属两栏：那个是恶意/畸形输入（模组的事、必须拒），
          * 这个是格式认不认（我们的事、继续加载并记账）。两类混成一个数，会让「我们的债」藏在「模组的错」后面。
          */
-        RESOURCE_PACK_FORMAT_INCOMPATIBLE;
+        RESOURCE_PACK_FORMAT_INCOMPATIBLE,
+        /**
+         * 转换期读到一条**我们没登记过**的声明形态。
+         *
+         * <p>归<b>我方债</b>：声明可能是合法的新写法，我们只是没见过。原先这类落进 {@code GapLedger#codeOf}
+         * 的兜底分支 {@code return null}，然后走 {@code CLS-006} 硬拒——等于把「我们不认识」说成「模组写坏了」，
+         * 而 {@code CLS-006} 管的是未映射的**声明**，不是我们视野的边界。
+         *
+         * <p>产出点：{@code convert/GapLedger#codeOf} 的兜底分支，{@code subject} 带声明名原文。
+         * 它存在的意义是把「有多少件制品是因为我们没见过的写法被拒的」变成一个**可数的数**——
+         * 这个数此前藏在 {@code CLS-006} 里，报表上根本看不见。
+         *
+         * <p>处置按缺口口径：记缺口、默认继续加载、{@code --strict} 才中止。
+         */
+        UNREGISTERED_DECLARATION_FORM;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -680,7 +694,9 @@ public final class CapabilityGapCodes {
             Code.ARG_TRANSFORM_UNIMPLEMENTED.code(),
             Code.HANDLER_COERCION_UNSUPPORTED.code(),
             // 2026-12-02：资源包 pack_format 认不认（我方债、不阻断）。
-            Code.RESOURCE_PACK_FORMAT_INCOMPATIBLE.code());
+            Code.RESOURCE_PACK_FORMAT_INCOMPATIBLE.code(),
+            // 转换期读到没登记过的声明形态：我们没见过，不是模组写坏。
+            Code.UNREGISTERED_DECLARATION_FORM.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。

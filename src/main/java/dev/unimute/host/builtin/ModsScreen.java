@@ -801,15 +801,23 @@ public final class ModsScreen {
                     api.measurer(font),
                     maxWidth);
         } catch (java.io.IOException unreadable) {
-            // 打一行带码的日志：屏幕那行只是"读不出来"，扫描器要的是「这一处报过失败了」。
-            // 与本文件其它打码处一致（193/299 行），也把路径给出来，读日志的人能直接去开门那份文件。
-            System.out.println(HostCodes.UI_LOAD_REPORT_UNREADABLE + ": 禁用清单 " + manifest
-                    + " 读不出来 —— " + unreadable.getMessage() + "（屏幕这一格只能写不可用，不写「没有禁用」）");
-            return LoadOutcomeModel.wrap(
-                    "Disabled list unreadable (" + HostCodes.UI_LOAD_REPORT_UNREADABLE + "): " + manifest,
-                    api.measurer(font),
-                    maxWidth);
+            return reportDefect(HostCodes.UI_LOAD_REPORT_UNREADABLE,
+                    "禁用清单 " + manifest + " 读不出来 —— " + unreadable.getMessage()
+                            + "（屏幕这一格只能写不可用，不写「没有禁用」）", api, font, maxWidth);
         }
+    }
+
+    /**
+     * 失败汇（SC002 认可的名字，见 {@code RuleScanner.SINK_NAMES}）：一行带码的日志 + 屏幕上那一格。
+     *
+     * <p>为什么必须有这个名字而不是「catch 里 return 一行文本」：扫描器判的是「这个 catch 有没有
+     * 走审计过的失败出路」，只写屏幕不算——屏幕那一格玩家看得到，日志和人看不到。
+     */
+    private static List<String> reportDefect(
+            String code, String detail, ScreenSupport.Api api, Object font, int maxWidth) {
+        System.out.println(code + ": " + detail);
+        return LoadOutcomeModel.wrap("Disabled list unreadable (" + code + "): " + detail,
+                api.measurer(font), maxWidth);
     }
 
     private static List<String> summaryLines(ScreenSupport.Api api, Object font, int maxWidth) {

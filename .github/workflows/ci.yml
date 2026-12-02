@@ -404,7 +404,7 @@ jobs:
               rc=$?
             fi
             echo "run-exit=$rc label=$label artifact=$artifact_version target=$target target-source=$source out=$out"
-            printf '%s\t%s\t%s\n' "$label" "$target" "$source" >> "build/targets-$label.tsv"
+            printf '%s\t%s\n' "$target" "$source" >> "build/targets-$label.tsv"
           }
             while IFS=$'\t' read -r label version loader namespace url sha; do
             if [ -z "${label:-}" ]; then continue; fi

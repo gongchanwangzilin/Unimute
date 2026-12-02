@@ -67,6 +67,8 @@ public final class AttributionTable {
         table.put(Refusals.MOD_ARCHIVE_UNREADABLE, Debt.MOD_DEFECT);
         // 路径穿越：恶意/畸形输入，模组的事，且必须拒绝（不是缺口、不进缺口桶）。
         table.put(Refusals.MOD_ARCHIVE_PATH_TRAVERSAL, Debt.MOD_DEFECT);
+        // 声明了注入配置却一个注入类都没接到：声明面与承载面对账不上，是制品的问题。
+        table.put(Refusals.MIXIN_DECLARATION_MISSING, Debt.MOD_DEFECT);
         table.put(Refusals.DEPENDENCY_CYCLE, Debt.MOD_DEFECT);
         // @At(id=X) 指向不存在的 slice：模组写了一个不存在的名字，与我们的视野无关。
         table.put(Refusals.AT_SLICE_ID_UNKNOWN, Debt.MOD_DEFECT);

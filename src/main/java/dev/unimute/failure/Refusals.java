@@ -143,6 +143,19 @@ public final class Refusals {
      */
     public static final String MOD_ARCHIVE_PATH_TRAVERSAL = "MOD_ARCHIVE_PATH_TRAVERSAL";
 
+    /**
+     * 制品声明了 Mixin 配置，却一个 mixin 类都没承载到：**声明面与承载面对账不上**。
+     *
+     * <p>归 {@code MOD_DEFECT}，不是能力缺口。原先它登记在能力缺口表里（{@code LOADER_DEBT}），
+     * 那是错的：缺口意味着「继续加载、记一行、玩家知情」，而声明残缺的制品被继续加载之后，
+     * 会在运行期以一种没人能归因的方式坏掉——**归属错不是标签问题，是行为问题**。
+     *
+     * <p>证据两栏：声明的配置数 + 实际接到的注入类数。它必须出码，否则制品会以零声明的样子
+     * 混进 {@code PASS(clean)}——Forge 把 mixin 声明写在 {@code META-INF/MANIFEST.MF} 的
+     * {@code MixinConfigs} 就是这样被整批丢掉的。
+     */
+    public static final String MIXIN_DECLARATION_MISSING = "MIXIN_DECLARATION_MISSING";
+
     /** 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。 */
     public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
 
@@ -281,6 +294,7 @@ public final class Refusals {
             ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED,
             MOD_ARCHIVE_UNREADABLE,
             MOD_ARCHIVE_PATH_TRAVERSAL,
+            MIXIN_DECLARATION_MISSING,
             MIXIN_SLICE_UNSUPPORTED,
             MIXIN_SLOT_EXCLUSIVE_CONFLICT,
             AT_SLICE_ID_UNKNOWN,

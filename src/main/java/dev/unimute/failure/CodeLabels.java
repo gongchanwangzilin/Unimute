@@ -509,10 +509,12 @@ public final class CodeLabels {
                 "这个模组的注入类没有写清楚要改哪个类（缺 @Mixin(targets=…)）；这件模组这次没有加载。",
                 "补上 @Mixin(targets = \"<目标类全名>\")，或删掉这个注入类。",
                 "CLS-032"));
+        // 归属从 LOADER_DEBT 改成 MOD_DEFECT：这是「声明与承载对账不上」，模组侧的事。
+        // 文案也改成让玩家能据以找模组作者，而不是等我们「分配债」。
         register(map, new Label(
-                CapabilityGapCodes.Code.MIXIN_DECLARATION_MISSING.code(), Owner.LOADER_DEBT,
-                "这个模组声明了注入配置，我们却一个注入类都没接到；游戏可以继续，它的注入不会生效。",
-                "debt=<待分配>；模组作者无需改动。",
+                Refusals.MIXIN_DECLARATION_MISSING, Owner.MOD_DEFECT,
+                "这个模组声明了注入配置，包里却没有对应的注入类；这件模组这次没有加载。",
+                "确认 jar 里带着 mixin 类与它的配置，或删掉那份配置声明。",
                 "CLS-005"));
 
         // evidence: 重映射表路径 + 包内条目数

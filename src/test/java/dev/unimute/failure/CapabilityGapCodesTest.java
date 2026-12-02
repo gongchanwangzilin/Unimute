@@ -59,7 +59,6 @@ class CapabilityGapCodesTest {
             "ACCESS_TRANSFORMER_UNSUPPORTED",
             "ACCESS_TRANSFORMER_UNRESOLVED",
             "ACCESS_TRANSFORMER_SOURCE_MISSING",
-            "MIXIN_DECLARATION_MISSING",
             "EVENT_LISTENER_UNRESOLVED",
             "CLIENT_HOOK_UNRESOLVED",
             "ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED",
@@ -297,7 +296,6 @@ class CapabilityGapCodesTest {
                             || code.equals("NESTED_JAR_UNSUPPORTED")
                             || code.equals("LANGUAGE_ADAPTER_UNSUPPORTED")
                             || code.equals("ACCESS_TRANSFORMER_UNSUPPORTED")
-                            || code.equals("MIXIN_DECLARATION_MISSING")
                             || INJECT_LAYER_GAPS.contains(code)
                             || SELECTOR_ARBITRATION_GAPS.contains(code)
                             || SLICE_FORM_GAPS.contains(code)

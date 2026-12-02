@@ -224,19 +224,11 @@ public final class CapabilityGapCodes {
          */
         ACCESS_TRANSFORMER_SOURCE_MISSING,
         /**
-         * 制品声明了 Mixin 配置，我们却一个 mixin 类都没承载到：声明面与承载面对账不上。
-         *
-         * <p>这类缺口是「没读到」，不是「读到了不支持」。它必须出码，否则制品会以零声明的样子
-         * 混进 {@code PASS(clean)}——Forge 把 mixin 声明写在 {@code META-INF/MANIFEST.MF} 的
-         * {@code MixinConfigs} 就是这样被整批丢掉的。
-         */
-        MIXIN_DECLARATION_MISSING,
-        /**
          * 注入类收到了，而它自己**没有声明 {@code @Mixin(targets=…)}**。
          *
          * <p>归模组侧：类是它给的、注解是它漏的，与我们看不看得见目标无关。此前这一行挂的是
          * {@link #MIXIN_TARGET_CLASS_UNRESOLVED}（「你想改的类不在我们看到的游戏类里」）——那句话是假的，
-         * 我们明明收到了这个类；也不是 {@link #MIXIN_DECLARATION_MISSING}（那条的意思是一个注入类都
+         * 我们明明收到了这个类；也不是 {@link dev.unimute.failure.Refusals#MIXIN_DECLARATION_MISSING}（那条的意思是一个注入类都
          * 没接到，是我方债）。两条都是错归因，所以单立一条，clause 用 CLS-032（模组声明缺陷不得折成
          * 加载器插槽不完备）。
          */
@@ -638,7 +630,6 @@ public final class CapabilityGapCodes {
             Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(),
             Code.ACCESS_TRANSFORMER_UNRESOLVED.code(),
             Code.ACCESS_TRANSFORMER_SOURCE_MISSING.code(),
-            Code.MIXIN_DECLARATION_MISSING.code(),
             Code.MIXIN_TARGETS_UNDECLARED.code(),
             Code.REFMAP_DECLARED_BUT_ABSENT.code(),
             Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),

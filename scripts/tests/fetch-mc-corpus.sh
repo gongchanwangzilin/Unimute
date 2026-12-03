@@ -64,6 +64,32 @@ for group, filename in specs:
                            "file:///" + disk.replace("\\", "/").lstrip("/"),
                            sha512, sha256, str(size)]))
 
+# tamper=dup：末行重复第 1 行的「组 + 文件名」，url/sha 全不同，**磁盘上不多一件**。
+# 这样件数三处仍然对得上，靠的是解析阶段那一条判据——落到下载阶段就会变成后一份覆盖前一份、
+# 台账里却是两行，消息只能报「件数对不上」，读者拿总数查不出是哪两行。
+if tamper == "dup":
+    payload = b"dup fake artifact\n"
+    disk = os.path.join(root, "files", "dup-elsewhere", specs[0][1])
+    os.makedirs(os.path.dirname(disk), exist_ok=True)
+    with open(disk, "wb") as handle:
+        handle.write(payload)
+    rows.append("\t".join([specs[0][0], specs[0][1],
+                           "file:///" + disk.replace("\\", "/").lstrip("/"),
+                           hashlib.sha512(payload).hexdigest(),
+                           hashlib.sha256(payload).hexdigest(), str(len(payload))]))
+
+# tamper=crossgroup：同名不同组是合法的——落点不同，件数照常相等，不许判成重复。
+if tamper == "crossgroup":
+    payload = b"crossgroup fake artifact\n"
+    disk = os.path.join(root, "files", "extra", specs[0][1])
+    os.makedirs(os.path.dirname(disk), exist_ok=True)
+    with open(disk, "wb") as handle:
+        handle.write(payload)
+    rows.append("\t".join(["extra", specs[0][1],
+                           "file:///" + disk.replace("\\", "/").lstrip("/"),
+                           hashlib.sha512(payload).hexdigest(),
+                           hashlib.sha256(payload).hexdigest(), str(len(payload))]))
+
 with open(os.path.join(root, "manifest.tsv"), "w", encoding="utf-8", newline="\n") as handle:
     handle.write("group\tfilename\turl\tsha512\tsha256\tsize_bytes\n")
     for row in rows:
@@ -175,6 +201,36 @@ else
     fail "目录多一件没有被拒（rc=$RC6）：$(printf '%s' "$OUT6" | tail -1)"
 fi
 rm -f "$INTO/create/extra.jar"
+
+# 5) 同 group 同 filename 两行：必须在**解析阶段**判死并点名两行的行号。
+# 这一条现在靠「件数对不上」也能兜住，但那时消息只有总数，读者查不出是哪两行——
+# 而修点在 manifest。所以正例反例都钉住：同名同组拒、同名不同组放。
+make_fixture dup dup
+OUT8=$(run dup libs-dup)
+RC8=$?
+if [ "$RC8" -eq 3 ] && printf '%s' "$OUT8" | grep -q 'kind=duplicate' \
+        && printf '%s' "$OUT8" | grep -q 'group=create filename=create-1.20.1-6.0.8.jar' \
+        && printf '%s' "$OUT8" | grep -q '第 2 行与第 5 行'; then
+    pass "同名同组两行在解析阶段被拒，点名 group/filename 与两行的行号（rc=3）"
+else
+    fail "同名同组没有被拒（rc=$RC8）：$(printf '%s' "$OUT8" | tail -1)"
+fi
+if [ ! -d "$NATIVE/libs-dup" ]; then
+    pass "解析阶段就停了：一件都没落盘（$NATIVE/libs-dup 不存在）"
+else
+    fail "解析阶段没停，落了 $(find "$NATIVE/libs-dup" -name '*.jar' | wc -l) 件"
+fi
+
+make_fixture crossgroup crossgroup
+OUT9=$(run crossgroup libs-crossgroup)
+RC9=$?
+if [ "$RC9" -eq 0 ] && printf '%s' "$OUT9" | grep -q 'MC_CORPUS ok count=4' \
+        && [ -f "$NATIVE/libs-crossgroup/create/create-1.20.1-6.0.8.jar" ] \
+        && [ -f "$NATIVE/libs-crossgroup/extra/create-1.20.1-6.0.8.jar" ]; then
+    pass "同名不同组是合法形态，照常落地（count=4）"
+else
+    fail "同名不同组被误拒（rc=$RC9）：$(printf '%s' "$OUT9" | tail -1)"
+fi
 
 # 5) 不给 --manifest 时按仓库根找默认那份（`$UNIMUTE_REPO_ROOT/scripts/corpus-1201.tsv`）。
 # 这一条是补上的：默认路径一度是从 `__file__` 推的，而脚本是从 stdin 喂给 python 的，

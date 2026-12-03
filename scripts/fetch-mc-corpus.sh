@@ -24,7 +24,7 @@
 #   bash scripts/fetch-mc-corpus.sh --fingerprint-only          # 只算缓存键（manifest 内容 sha1），不下载
 # 输出：每件一行 `MC_CORPUS_ARTIFACT filename=… group=… path=… sha512=… actual=… sha256=… actual_sha256=… bytes=… state=downloaded|cached check=ok`，
 #       末行 `MC_CORPUS ok count=… ledger=… rows=… fingerprint=… into=…`；
-#       失败 `MC_CORPUS_FAILED kind=fetch|bytes|sha512|sha256|count|manifest|usage …`，退出 3（用法错 2）。
+#       失败 `MC_CORPUS_FAILED kind=fetch|bytes|sha512|sha256|count|manifest|duplicate|usage …`，退出 3（用法错 2）。
 set -uo pipefail
 
 PY=${PYTHON:-python}
@@ -41,6 +41,11 @@ export UNIMUTE_REPO_ROOT
 
 exec "$PY" - "$@" <<'PYTHON'
 import hashlib, os, sys, urllib.request
+
+# 判决行与拒绝理由里带中文，而 Windows 上 python 的 stdout 默认按本地代码页编码——中文一进日志就成乱码，
+# 读者看到的是 `?`，等于这一行没打。CI（Linux）默认 UTF-8 看不出这个问题，所以两边显式钉成 UTF-8。
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 
 REPO_ROOT = os.environ.get("UNIMUTE_REPO_ROOT") or os.getcwd()
 DEFAULT_MANIFEST = os.path.join(REPO_ROOT, "scripts", "corpus-1201.tsv")
@@ -89,13 +94,27 @@ def read_manifest(path):
     if header != HEADER:
         fail("manifest", "%s 的表头是 %s，期望 %s" % (path, header, HEADER))
     rows = []
+    # 落点由「组 + 文件名」唯一决定，所以两行同名 = 同一个路径会被写两遍。
+    # 这一条必须在**解析阶段**判死：等到下载完再比对件数也行，但那时磁盘上只剩后来那份、
+    # 台账里却是两行，消息只能报「件数对不上」——读者拿着总数查不出是哪两行，而修点在 manifest。
+    # 同名同组不是「同一件写两次没关系」：两行的 url/sha 只要有一处不同，落盘的到底是哪一份就说不清了。
+    seen = {}
     for number, line in enumerate(lines[1:], start=2):
         if not line.strip():
             continue
         columns = line.split("\t")
         if len(columns) != len(HEADER):
             fail("manifest", "%s:%d 有 %d 列，期望 %d" % (path, number, len(columns), len(HEADER)))
-        rows.append(dict(zip(HEADER, (value.strip() for value in columns))))
+        row = dict(zip(HEADER, (value.strip() for value in columns)))
+        key = (row["group"], row["filename"])
+        if key in seen:
+            fail("duplicate",
+                 "group=%s filename=%s 在 manifest 里出现两次：第 %d 行与第 %d 行；"
+                 "落点由「组 + 文件名」唯一决定，两行会写同一个路径，件数还会虚报一件——"
+                 "件数是这条用例的分母，先改 %s 再去取件"
+                 % (row["group"], row["filename"], seen[key], number, path))
+        seen[key] = number
+        rows.append(row)
     if not rows:
         fail("manifest", "%s 里一件语料都没有" % path)
     return raw, rows

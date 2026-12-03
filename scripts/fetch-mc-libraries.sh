@@ -32,6 +32,11 @@ command -v "$PY" >/dev/null 2>&1 || { echo "找不到 python（用 PYTHON 指一
 exec "$PY" - "$@" <<'PYTHON'
 import hashlib, json, os, sys, urllib.request
 
+# 判决行与拒绝理由里带中文，而 Windows 上 python 的 stdout 默认按本地代码页编码——中文一进日志就成乱码，
+# 读者看到的是 `?`，等于这一行没打。CI（Linux）默认 UTF-8 看不出这个问题，所以两边显式钉成 UTF-8。
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 USAGE = "用法: fetch-mc-libraries.sh --into <目录> [--version 1.20.1] [--refresh] | --version <v> --fingerprint-only"
 

@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.232",
+  "frozenVersion" : "1.2.233",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "L1 批次 6：access widener 三条过期断言跟上口径，并登记 #72 的两个 strict 用例。新增 2 项 src/test/java/dev/unimute/host/StrictFlagTypoTest.java 与 StrictGapRefusalLinesTest.java（#72 带进 main、此前未走冻结），变更 3 项 src/test/java/dev/unimute/convert/GapLedgerKindTest.java、src/test/java/dev/unimute/host/LoaderPipelineTest.java、src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java，移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006。",
-    "added" : [ "src/test/java/dev/unimute/host/StrictFlagTypoTest.java", "src/test/java/dev/unimute/host/StrictGapRefusalLinesTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/convert/GapLedgerKindTest.java（1e93cd4eb6043cf5d0ac03eea0504b53a04d29867fe27b925e87409d6a9bf738 → ab218204c33900476dc722eb722f2e81a1bc8da35d77bd1404cc2481a9178f90）", "src/test/java/dev/unimute/host/LoaderPipelineTest.java（96772a0cb4d5310bfc4a79ba6436cf23816532c6f7feeff3177f18b40ebecf4f → 0f726236a7ec5848bcc968310e0d5e440e65bb6d9e13108b6fbfc25832930581）", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java（a1a5358abc8c1d892069fc848043320e002c111f2eccd7b10db7f68dc58cebf2 → 2565988e33a130b424582e85979b992c52130c41a770df38ac2b6fad91f366d3）" ],
+    "reason" : "L1 批次 7：identity 类那条用例问错了表，改字面量不动产品。新增 0 项、变更 1 项 src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java（第 72 行 resolveClass(\"aaa\") 改成 resolveClass(RENAMED_CLASS.replace('.','/'))，问派生表的 mojmap 源列而不是另一份 official 表）、移除 0 项。受影响条款：CLS-001（可执行证据）。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java（72fb0398dc86a42104eb3ef67b9d605632493a260427ec92aecea0eac7db422b → 0d273ac0090e92936389e656aae59c4b52eafb9fa5bd05de1e01dcf3d49d2de8）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1072,6 +1072,11 @@
     "reason" : "L1 批次 6：access widener 三条过期断言跟上口径，并登记 #72 的两个 strict 用例。新增 2 项 src/test/java/dev/unimute/host/StrictFlagTypoTest.java 与 StrictGapRefusalLinesTest.java（#72 带进 main、此前未走冻结），变更 3 项 src/test/java/dev/unimute/convert/GapLedgerKindTest.java、src/test/java/dev/unimute/host/LoaderPipelineTest.java、src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java，移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006。",
     "added" : [ "src/test/java/dev/unimute/host/StrictFlagTypoTest.java", "src/test/java/dev/unimute/host/StrictGapRefusalLinesTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/convert/GapLedgerKindTest.java（1e93cd4eb6043cf5d0ac03eea0504b53a04d29867fe27b925e87409d6a9bf738 → ab218204c33900476dc722eb722f2e81a1bc8da35d77bd1404cc2481a9178f90）", "src/test/java/dev/unimute/host/LoaderPipelineTest.java（96772a0cb4d5310bfc4a79ba6436cf23816532c6f7feeff3177f18b40ebecf4f → 0f726236a7ec5848bcc968310e0d5e440e65bb6d9e13108b6fbfc25832930581）", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java（a1a5358abc8c1d892069fc848043320e002c111f2eccd7b10db7f68dc58cebf2 → 2565988e33a130b424582e85979b992c52130c41a770df38ac2b6fad91f366d3）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "L1 批次 7：identity 类那条用例问错了表，改字面量不动产品。新增 0 项、变更 1 项 src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java（第 72 行 resolveClass(\"aaa\") 改成 resolveClass(RENAMED_CLASS.replace('.','/'))，问派生表的 mojmap 源列而不是另一份 official 表）、移除 0 项。受影响条款：CLS-001（可执行证据）。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java（72fb0398dc86a42104eb3ef67b9d605632493a260427ec92aecea0eac7db422b → 0d273ac0090e92936389e656aae59c4b52eafb9fa5bd05de1e01dcf3d49d2de8）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -2711,7 +2716,7 @@
     "sha256" : "1442c56516b5116e8cf17f78efaf5c4491790f2993ecc9ccc18e09ad1ebd1767"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java",
-    "sha256" : "72fb0398dc86a42104eb3ef67b9d605632493a260427ec92aecea0eac7db422b"
+    "sha256" : "0d273ac0090e92936389e656aae59c4b52eafb9fa5bd05de1e01dcf3d49d2de8"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/IndexShadowingTest.java",
     "sha256" : "4d17533b7a63c5a08543969a412a1b87b7507e1beaf2cec67f1905a0975d7882"

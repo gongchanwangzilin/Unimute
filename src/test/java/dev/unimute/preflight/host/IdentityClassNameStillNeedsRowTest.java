@@ -71,7 +71,9 @@ class IdentityClassNameStillNeedsRowTest {
                 "从表里读回来时它必须是「同名」，不是「我们没生成」");
         assertEquals(
                 new HostNameMappings.ClassResolution.Mapped("net/minecraft/class_1"),
-                derived.resolveClass("aaa"));
+                derived.resolveClass(RENAMED_CLASS.replace('.', '/')),
+                "派生表的源列是 mojmap 内部名（com/example/Thing），不是夹具里那份 official→intermediary "
+                        + "表里的 aaa——问 aaa 是问错了表，Absent 如实");
     }
 
     @Test

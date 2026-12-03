@@ -2124,5 +2124,17 @@
     "changed" : [ "src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java" ],
     "removed" : [ ],
     "reason" : "记账 seq 209：PR #91（l5/mixin-bytes-absent-assertion）新增的 src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 L5「MIXIN_CLASS_BYTES_ABSENT 的判据与次序各一条断言」带进分支，从未走过冻结；不动产品代码、不改既有断言。受影响条款：CLS-001（可执行证据）、CLS-006。链的 208 来自 PR #87，本分支已把它合进来。"
+  }, {
+    "seq" : 210,
+    "version" : "1.2.236",
+    "manifestSha256" : "8c84da5f69123d49f5222e1354fd74f2d4d338e71d6644095d1925c6d63bcdc7",
+    "anchorSha256" : "89fd6144f9c22f84be2c434f2d65ced743d4ab7062d11d4c41e99e3076f8ff32",
+    "previousEntrySha256" : "121123c9800b0be907304d3bf99a36e641ebc66a9dd9897b8ab08673f0334385",
+    "commit" : "accb4d39d400a267de03ebaff2a6139a4490aacc",
+    "parentCommit" : "438dbeb1b05897c27ca22c08a5300bc18f74470a",
+    "added" : [ "src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java" ],
+    "removed" : [ ],
+    "reason" : "记账 seq 210：PR #83（l5/arbitration-consumers）新增的 src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 #83「仲裁报告补上 kind 计数、ofFile 标成测试专用镜像」带进分支，从未走过冻结；三条冲突全在 contracts/ 三个门禁文件（两条线各自在链尾写了同号 seq 207），已按「链只许 append」取 main 那侧、旧条目一条未动。受影响条款：CLS-001（可执行证据）。"
   } ]
 }

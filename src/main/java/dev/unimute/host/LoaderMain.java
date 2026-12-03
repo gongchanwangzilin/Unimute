@@ -384,14 +384,11 @@ public final class LoaderMain {
         // 那时玩家已经等了一整轮，而且会以为是我们加载失败。
         LoadTrace reference = null;
         if (diffTracePath != null) {
-            List<String> referenceProblems = new ArrayList<>();
-            java.util.Optional<LoadTrace> read = readTraceReference(diffTracePath, referenceProblems::add);
-            if (read.isEmpty()) {
-                return usage(err, DIFF_TRACE_FLAG + " 指向的文件读不出来: " + diffTracePath + "（"
-                        + String.join(" | ", referenceProblems) + "）");
+            try {
+                reference = readTraceReference(diffTracePath);
+            } catch (UnusableTraceReference unusable) {
+                return refuseUnusableTraceReference(unusable, err);
             }
-            reference = read.orElseThrow(() -> new IllegalStateException(
-                    "读不到参照却不带理由：" + referenceProblems));
         }
         if (versionJson != null && !Files.isRegularFile(versionJson)) {
             return usage(err, "版本 json 不存在或不是普通文件: " + versionJson);
@@ -981,29 +978,39 @@ public final class LoaderMain {
         return EXIT_REFUSED;
     }
 
+    /** {@code --diff-trace} 指向的文件读不出来或不是 trace JSON：**参数错**，不是模组被拒、也不是我们崩了。 */
+    static final class UnusableTraceReference extends RuntimeException {
+        UnusableTraceReference(String reason) {
+            super(reason);
+        }
+    }
+
     /**
      * 读 {@code --diff-trace} 那份参照：接受两种形态——trace 本体，或带 {@code trace} 字段的判决文件（golden 是后者）。
      *
-     * <p>读不出来时**经 {@code problems} 交出一句人话的原因**，不吞：调用方据此以参数错（{@code EXIT_USAGE}=2）停下。
-     * 这条路径不许静默返回空——「文件坏了」与「文件里没有 trace」在读者眼里必须分得开。
+     * <p>读不出来就**抛** {@link UnusableTraceReference}，把「文件坏了」与「不是 trace JSON」分成两句话——
+     * 不返回空、不吞：返回空会把「我们没取到」说成「这份参照本来就没有」，而那两件事在读者眼里正好相反。
      */
-    static java.util.Optional<LoadTrace> readTraceReference(Path path, Consumer<String> problems) {
+    static LoadTrace readTraceReference(Path path) {
         com.fasterxml.jackson.databind.JsonNode read;
         try {
             read = new com.fasterxml.jackson.databind.ObjectMapper()
                     .readTree(Files.readString(path, StandardCharsets.UTF_8));
         } catch (IOException unreadable) {
-            problems.accept("文件读不出来: " + unreadable);
-            return java.util.Optional.empty();
+            throw new UnusableTraceReference("文件读不出来: " + unreadable + "（" + path + "）");
         }
         com.fasterxml.jackson.databind.JsonNode body = read.has("trace") ? read.path("trace") : read;
         try {
-            return java.util.Optional.of(LoadTrace.fromJson(body));
+            return LoadTrace.fromJson(body);
         } catch (RuntimeException malformed) {
-            problems.accept("不是 trace JSON（要一份 trace 本体，或带 trace 字段的判决文件）: "
+            throw new UnusableTraceReference("不是 trace JSON（要一份 trace 本体，或带 trace 字段的判决文件）: "
                     + malformed.getClass().getSimpleName() + ": " + malformed.getMessage());
-            return java.util.Optional.empty();
         }
+    }
+
+    /** 对照文件不可用：一行人话 + 用法出口，退出码取 {@link #EXIT_USAGE}——路径是玩家给的，不是模组的事。 */
+    private static int refuseUnusableTraceReference(UnusableTraceReference unusable, PrintStream err) {
+        return usage(err, DIFF_TRACE_FLAG + " " + unusable.getMessage());
     }
 
     /**

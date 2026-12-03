@@ -664,8 +664,11 @@ public final class LoaderClaims {
         List<Claim> leaders = candidates.stream().filter(claim -> claim.level() == top).toList();
         if (leaders.size() == 1) {
             Claim claim = leaders.get(0);
-            notes.decision(CODE_CLASSIFY_CHOICE + " format=" + claim.format().label() + " by=" + By.EVIDENCE.label()
-                    + " level=" + top + " evidence=" + claim.evidence());
+            if (candidates.size() > 1) {
+                // 只有一个候选时没有「选择」可交代：这一行在那种制品上恒为同义反复。
+                notes.decision(CODE_CLASSIFY_CHOICE + " format=" + claim.format().label() + " by=" + By.EVIDENCE.label()
+                        + " level=" + top + " evidence=" + claim.evidence());
+            }
             if (tag.isPresent() && tag.get().format() != claim.format()) {
                 notes.contradiction(CODE_CLASSIFY_TAG_CONTRADICTS + " format=" + claim.format().label() + " level=" + top
                         + " tag=" + tag.get().format().label() + " tag-text=\"" + tag.get().text()
@@ -745,8 +748,11 @@ public final class LoaderClaims {
             // 决策行也要带上：单候选时「按证据级选了哪个」是噪声，但「我们主动不取某条证据」（占位描述符、
             // 编号冲突）不是噪声——那是玩家要知道的「这次放弃了什么」。丢掉它，那条决策就只活在一次计算里。
             singleNotes.addAll(notes.decisions);
-            // 单候选也要出这一行：最常见的形态以前一条都不出，于是「凭什么算实质化」在摘要上看不到。
-            singleNotes.add(evidenceLine(chosen, claims));
+            // 这一行讲的是「谁输了、输在哪一级」。制品只有一份描述符时没有输家，losers= 恒为 <none>，
+            // 对玩家与开发者都是噪声；有第二份声明（真的或桩）时它才是可复核的信息，必须出。
+            if (claims.size() > 1) {
+                singleNotes.add(evidenceLine(chosen, claims));
+            }
             for (Claim other : claims) {
                 if (!other.equals(chosen)) {
                     singleNotes.add("METADATA_STUB_IGNORED stub=" + other.format().label() + " id=" + other.declaredId()

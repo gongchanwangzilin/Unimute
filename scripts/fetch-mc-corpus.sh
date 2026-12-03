@@ -31,11 +31,19 @@ PY=${PYTHON:-python}
 command -v "$PY" >/dev/null 2>&1 || { PY=python3; }
 command -v "$PY" >/dev/null 2>&1 || { echo "找不到 python（用 PYTHON 指一个）" >&2; exit 2; }
 
+# python 是原生进程，MSYS 的 `/c/...` 它读成 `C:/c/...`；默认 manifest 的落点必须换成该平台的形态。
+# 仓库根从这里传进去，不让 python 去猜：脚本是从 stdin 喂的，`__file__` 是 `<stdin>`，
+# 拿它算「仓库根」会在 CI 上算出上一层目录，而症状是「manifest 不存在」——那是我们指错了，不是清单没有。
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$HERE/.." && pwd)
+UNIMUTE_REPO_ROOT=${UNIMUTE_REPO_ROOT:-$(cygpath -m "$REPO" 2>/dev/null || printf '%s' "$REPO")}
+export UNIMUTE_REPO_ROOT
+
 exec "$PY" - "$@" <<'PYTHON'
 import hashlib, os, sys, urllib.request
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_MANIFEST = os.path.join(os.path.dirname(HERE), "scripts", "corpus-1201.tsv")
+REPO_ROOT = os.environ.get("UNIMUTE_REPO_ROOT") or os.getcwd()
+DEFAULT_MANIFEST = os.path.join(REPO_ROOT, "scripts", "corpus-1201.tsv")
 HEADER = ("group", "filename", "url", "sha512", "sha256", "size_bytes")
 USAGE = ("用法: fetch-mc-corpus.sh --into <目录> [--manifest <tsv>] [--refresh] | "
          "--fingerprint-only [--manifest <tsv>]")

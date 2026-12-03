@@ -1,0 +1,33 @@
+diff --git a/src/main/java/dev/unimute/convert/member/MemberAnnotations.java b/src/main/java/dev/unimute/convert/member/MemberAnnotations.java
+index 940f45d5..bc17e35f 100644
+--- a/src/main/java/dev/unimute/convert/member/MemberAnnotations.java
++++ b/src/main/java/dev/unimute/convert/member/MemberAnnotations.java
+@@ -321,25 +321,13 @@ public final class MemberAnnotations {
+             return descriptor.startsWith("(") ? member + descriptor : member + ":" + descriptor;
+         }
+ 
+-        /** 声明名是不是四类影子成员注解之一（它们有 IR 槽位，因此承载而不是记缺口）。 */
+-        private static boolean isShadowingDeclaration(String declaration) {
+-            for (Kind kind : Kind.values()) {
+-                if (kind.isShadowing() && kind.annotationName().equals(declaration)) {
+-                    return true;
+-                }
+-            }
+-            return false;
+-        }
+-
+         private MixinClassReader.Declared withProvenance(MixinClassReader.Declared declared) {
+             List<MixinClassReader.Unmapped> enriched = new ArrayList<>();
+             for (MixinClassReader.Unmapped item : declared.unmappable()) {
+                 String evidence = provenance.get(provenanceKey(item.declaration(), item.location()));
+-                if (evidence != null && isShadowingDeclaration(item.declaration())) {
+-                    // UMIR 的 MixinClass.shadowMembers 槽位已在 d57861b 提供：这四类成员注解**被承载**，
+-                    // 不再留在未映射清单里，也不再需要把溯源写进理由。
+-                    continue;
+-                }
++                // 成员注解即使已进 IR 的 shadowMembers / finalMembers，这条「制品声明」也必须留在未映射清单里：
++                // 承载的是**事实**（哪个成员是影子成员），拒绝的是**声明本身**（UMIR v1 没有成员声明槽位）。
++                // 两者不是一件事：把它们从清单里删掉，转换就会对一条真实声明放行（记而不放行 -> 静默放行）。
+                 enriched.add(evidence == null
+                         ? item
+                         : new MixinClassReader.Unmapped(item.declaration(), item.location(), item.reason() + evidence));

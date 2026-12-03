@@ -67,10 +67,9 @@ MOD_MAPPINGS_LIST=()
 # classpath 的分隔符跟着**主机**走，不跟着「脚本是在哪个平台上写的」走：
 # Windows 的 java.exe 用 ';'，Linux/macOS 用 ':'。写死 ';' 的后果是 Linux 上整条 classpath
 # 被当成一个路径，报出来是「classpath 里的 jar 不存在」——而真因是脚本只认一个平台。
-case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) CLASSPATH_SEP=';' ;;
-    *) CLASSPATH_SEP=':' ;;
-esac
+# 判据只活在 scripts/lib/platform.sh 一处：六份脚本各写一遍，就会有六份漂法。
+. "$HERE/lib/platform.sh"
+CLASSPATH_SEP=$(unimute_cp_sep)
 MOD_MAPPINGS_SEP=$CLASSPATH_SEP
 if [ -n "${UNIMUTE_MOD_MAPPINGS:-}" ]; then
     IFS="$MOD_MAPPINGS_SEP" read -r -a _mm_from_env <<< "${UNIMUTE_MOD_MAPPINGS}"
@@ -142,11 +141,9 @@ esac
 # 若干路径 → 一条 classpath。每个条目都过 `cygpath -w`：Windows 上换成 java.exe 认的形态，
 # 其它平台上 scripts/linux/cygpath-shim.sh 恒等返回，于是同一份脚本两个平台都能跑。
 classpath() {
-    local joined="" entry
-    for entry in "$@"; do
-        joined="$joined${joined:+$CLASSPATH_SEP}$(cygpath -w "$entry")"
-    done
-    printf '%s' "$joined"
+    local native=() entry
+    for entry in "$@"; do native+=("$(unimute_native_path "$entry")"); done
+    unimute_cp "${native[@]}"
 }
 
 TOOL_JAR_LIST=()

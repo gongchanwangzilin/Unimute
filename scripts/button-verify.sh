@@ -25,33 +25,36 @@ MOD=${MOD:-}
 JAVA_HOME=${JAVA_HOME:-/d/Minecraft/meta/java_versions/mojang-java-runtime-epsilon-windows-x64-b374544c680d}
 GRADLE_CACHE=${GRADLE_CACHE:-C:/Users/Administrator/.gradle/caches/modules-2/files-2.1}
 
-CP="$(cygpath -w "$TREE/build/classes/java/main")"
+HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/lib/platform.sh"
+JAVA=$(unimute_java) || exit 2
+CP="$(unimute_native_path "$TREE/build/classes/java/main")"
 # 库一律取 Gradle 解析出的版本（scripts/runtime-libs.sh），不在脚本里写死版本号、
 # 也不从缓存里随手挑——启动侧拿到 9.7.1 而构建是 9.11.1 时，崩点会落在与模组无关的地方。
 while IFS=$'	' read -r coordinate jar; do
-    [ -n "${jar:-}" ] && CP="$CP;$(cygpath -w "$jar")"
+    [ -n "${jar:-}" ] && CP="$CP$(unimute_cp_sep)$(unimute_native_path "$jar")"
 done < <(bash "$(dirname "$0")/runtime-libs.sh" "$TREE")
 
 if [ "${VERSION_JSON:-1}" = "1" ]; then
     VERSION_JSON_PATH=${VERSION_JSON_PATH:-D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json}
-    args=(--run --mappings "$(cygpath -w "$MAPPINGS")" --version-json "$(cygpath -w "$VERSION_JSON_PATH")" "$HOST_JAR")
+    args=(--run --mappings "$(unimute_native_path "$MAPPINGS")" --version-json "$(unimute_native_path "$VERSION_JSON_PATH")" "$(unimute_native_path "$HOST_JAR")")
 else
-    args=(--run --mappings "$(cygpath -w "$MAPPINGS")" --libraries "$(cygpath -w "$LIBS")" "$HOST_JAR")
+    args=(--run --mappings "$(unimute_native_path "$MAPPINGS")" --libraries "$(unimute_native_path "$LIBS")" "$(unimute_native_path "$HOST_JAR")")
 fi
-[ -n "$MOD" ] && args+=("$(cygpath -w "$MOD")")
+[ -n "$MOD" ] && args+=("$(unimute_native_path "$MOD")")
 
 echo "TREE     : $TREE"
 echo "HOST_JAR : $HOST_JAR"
 echo "库来源   : $([ "${VERSION_JSON:-1}" = "1" ] && echo "版本 json ${VERSION_JSON_PATH:-}" || echo "目录 $LIBS")"
 echo "MOD      : ${MOD:-（零模组；用法判据会拒成 exit=2）}"
-echo "COMMAND  : $JAVA_HOME/bin/java.exe -Dunimute.repoRoot=$TREE -cp <classes;jackson;asm> dev.unimute.host.LoaderMain ${args[*]}"
+echo "COMMAND  : $JAVA -Dunimute.repoRoot=$TREE -cp <classes$(unimute_cp_sep)jackson$(unimute_cp_sep)asm> dev.unimute.host.LoaderMain ${args[*]}"
 
 if [ "${RUN:-0}" != "1" ]; then
     echo "（只打印命令；加 RUN=1 才真跑。这条路不开窗。）"
     exit 0
 fi
 
-"$JAVA_HOME/bin/java.exe" -Dstdout.encoding=UTF-8 -Dunimute.repoRoot="$(cygpath -w "$TREE")" \
+"$JAVA" -Dstdout.encoding=UTF-8 -Dunimute.repoRoot="$(unimute_native_path "$TREE")" \
     -cp "$CP" dev.unimute.host.LoaderMain "${args[@]}" > /tmp/button-verify.out 2>&1
 code=$?
 

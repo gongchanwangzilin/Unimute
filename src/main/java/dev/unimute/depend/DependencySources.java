@@ -94,6 +94,15 @@ public record DependencySources(List<Candidate> candidates, Map<String, String> 
      *
      * <p>它不是「猜」：这个集合就是调用方手里全部的东西，第 3–5 档因此必然不命中。所以这一份素材
      * <b>不是全档可见</b>（{@code allTiers=false}）：拿它判出「找不到」只能说明我们没看那两档。
+     *
+     * <p><b>产品路不走这里</b>：{@code host/LoaderPipeline} 自己装配素材，用三参构造、{@code allTiers =
+     * missingBundled.isEmpty()}——只要夹带清单齐，生产上就是全档可见，那时「找不到」才配记
+     * {@code DEPENDENCY_MISSING}（模组缺依赖）。所以在只给装载集合的素材上，本方法判出的任何「找不到」一律是
+     * 我方债 {@code DEPENDENCY_UNRESOLVABLE}，这不是判据宽松，是「我们没看」不该记成「模组没装」。
+     *
+     * <p>因此 {@link DependencyGraph#evaluate(List)} 属于**测试用的镜像入口**：要验「真缺就是模组缺陷」，必须像产品
+     * 那样交全档素材（两参 {@code new DependencySources(candidates, shims)} 即 {@code allTiers=true}），
+     * 否则用例验的那条路不是运行走的那条。
      */
     public static DependencySources loadedOnly(List<UmIr.Mod> mods) {
         List<Candidate> candidates = new ArrayList<>();

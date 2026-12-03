@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -189,6 +190,8 @@ public final class MemberAnnotations {
         private final String classEntry;
         private final List<MemberAnnotation> members = new ArrayList<>();
         private final Map<String, String> provenance = new LinkedHashMap<>();
+        /** 未映射项的键 → 成员身份（{@code name+descriptor}）：判「这条声明是否已有 IR 槽位承载」，不另立注解名表。 */
+        private final Map<String, String> carriedIdentity = new LinkedHashMap<>();
 
         Collector(String loader, String className, String classEntry) {
             super(Opcodes.ASM9);
@@ -236,7 +239,9 @@ public final class MemberAnnotations {
                 members.add(member);
                 // 与 MixinClassReader 的定位口径逐一对应：方法级未映射项带 "@注解名" 后缀，字段级不带。
                 String unmappedLocation = descriptor.startsWith("(") ? pointer : pointerBase;
-                provenance.put(provenanceKey(kind.annotationName(), unmappedLocation), member.provenance());
+                String key = provenanceKey(kind.annotationName(), unmappedLocation);
+                provenance.put(key, member.provenance());
+                carriedIdentity.put(key, identity(name, descriptor));
                 return;
             }
         }
@@ -247,8 +252,11 @@ public final class MemberAnnotations {
                     .thenComparing(MemberAnnotation::member)
                     .thenComparing(MemberAnnotation::descriptor)
                     .thenComparing(member -> member.origin().pointer()));
-            return new Enrichment(
-                    withProvenance(declared), sorted, shadowMembersOf(sorted), finalMembersOf(sorted));
+            List<String> shadowMembers = shadowMembersOf(sorted);
+            List<String> finalMembers = finalMembersOf(sorted);
+            Set<String> carried = new java.util.LinkedHashSet<>(shadowMembers);
+            carried.addAll(finalMembers);
+            return new Enrichment(withProvenance(declared, carried), sorted, shadowMembers, finalMembers);
         }
 
         /**
@@ -334,13 +342,31 @@ public final class MemberAnnotations {
             return descriptor.startsWith("(") ? member + descriptor : member + ":" + descriptor;
         }
 
-        private MixinClassReader.Declared withProvenance(MixinClassReader.Declared declared) {
+        /**
+         * 已有 IR 槽位承载的声明不进未映射清单；其余原样保留并补四要素溯源。
+         *
+         * <p>判据取自本类自己算出的 {@code shadowMembers}/{@code finalMembers}——那就是承载事实本身，
+         * 不再另立一张注解名表（照名字再判一遍，下次还会有人把它删掉）。
+         *
+         * <p>为什么不能两条通道各记一遍：同一件事既进 {@code MixinClass.shadowMembers} 又进
+         * {@code unmappable}，转换侧就会把一条已经落进 IR 的声明再算成我们的债，而
+         * {@code convert/GapLedger#codeOf} 对成员注解名没有分支，一路落底成
+         * {@code UNMAPPED_DECLARATIONS} 硬拒——正常制品被判成模组缺陷，那是误杀面。
+         *
+         * <p>反方向同样要守住：**没有槽位承载**的声明（成员级 {@code @Unique}、裸名选择器、
+         * v1 未实现的注入注解）一条都不许在这里被吞掉，它们在下面照旧进 {@code unmappable} 并带码拒绝。
+         */
+        private MixinClassReader.Declared withProvenance(
+                MixinClassReader.Declared declared, Set<String> carriedIdentities) {
             List<MixinClassReader.Unmapped> enriched = new ArrayList<>();
             for (MixinClassReader.Unmapped item : declared.unmappable()) {
-                String evidence = provenance.get(provenanceKey(item.declaration(), item.location()));
-                // 成员注解即使已进 IR 的 shadowMembers / finalMembers，这条「制品声明」也必须留在未映射清单里：
-                // 承载的是**事实**（哪个成员是影子成员），拒绝的是**声明本身**（UMIR v1 没有成员声明槽位）。
-                // 两者不是一件事：把它们从清单里删掉，转换就会对一条真实声明放行（记而不放行 -> 静默放行）。
+                String key = provenanceKey(item.declaration(), item.location());
+                String identity = carriedIdentity.get(key);
+                if (identity != null && carriedIdentities.contains(identity)) {
+                    // 这个成员的声明已经落在 shadowMembers / finalMembers 里，同一件事不再记一次。
+                    continue;
+                }
+                String evidence = provenance.get(key);
                 enriched.add(evidence == null
                         ? item
                         : new MixinClassReader.Unmapped(item.declaration(), item.location(), item.reason() + evidence));

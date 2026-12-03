@@ -2100,5 +2100,17 @@
     "changed" : [ "src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java" ],
     "removed" : [ ],
     "reason" : "L1 批次 7：identity 类那条用例问错了表，改字面量不动产品。新增 0 项、变更 1 项 src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java（第 72 行 resolveClass(\"aaa\") 改成 resolveClass(RENAMED_CLASS.replace('.','/'))，问派生表的 mojmap 源列而不是另一份 official 表）、移除 0 项。受影响条款：CLS-001（可执行证据）。"
+  }, {
+    "seq" : 208,
+    "version" : "1.2.234",
+    "manifestSha256" : "db1f5fc3e7e4af28771bc75983c275f278cb57319010e6cf16cb98cb00478c69",
+    "anchorSha256" : "d1ddc23461b40b84c51ade91cf75f07f6277695d80566c2418d698857049e583",
+    "previousEntrySha256" : "95a7abc0de9ede35267d6575761f35b903e977b40e3f4566711de30be7710363",
+    "commit" : "f2f3eb7711aa7a0d1486d1586752ff72afdb051a",
+    "parentCommit" : "5c826e629862ce4ffbc32dc7a1a23c4826e01790",
+    "added" : [ "src/test/java/dev/unimute/host/RefusalCodesComeFromTheRegistryTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/RefusalCodesComeFromTheRegistryTest.java" ],
+    "removed" : [ ],
+    "reason" : "记账 seq 208：PR #87（l5/const-drift-codes）新增的 src/test/java/dev/unimute/host/RefusalCodesComeFromTheRegistryTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 L5「十处产出点改成引用登记表常量」带进分支，从未走过冻结；不动产品代码、不改既有断言。受影响条款：CLS-001（可执行证据）。"
   } ]
 }

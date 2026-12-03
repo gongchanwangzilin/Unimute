@@ -109,7 +109,8 @@ public final class HostEvents {
      * <p>派发台账（{@link Incomplete#code()}）与缺口台账（{@code HostRunner} 的 gap 行）都用这一个常量：
      * 同一件事两处各写一份字面量，迟早一处改了另一处没改，报表按码汇总就分成两个码。
      */
-    public static final String GAP_DISPATCH_INCOMPLETE = "EVENT_DISPATCH_INCOMPLETE";
+    public static final String GAP_DISPATCH_INCOMPLETE =
+            dev.unimute.failure.CapabilityGapCodes.Code.EVENT_DISPATCH_INCOMPLETE.code();
 
     /**
      * 一条「这次派发没做到」的记录。
@@ -196,7 +197,7 @@ public final class HostEvents {
         if (kind == null) {
             return new Result.Rejected(HostFailure.refuseLoaderGap(
                     "host-events",
-                    "EVENT_TYPE_UNSUPPORTED",
+                    dev.unimute.failure.CapabilityGapCodes.Code.EVENT_TYPE_UNSUPPORTED.code(),
                     "CLS-004",
                     modId,
                     "模组 " + modId + " 订阅了宿主没有的事件类型：宿主只有 " + EventKind.byKey().keySet() + " 六种"));
@@ -223,7 +224,7 @@ public final class HostEvents {
         if (kind == null) {
             return new Result.Rejected(HostFailure.refuseLoaderGap(
                     "host-events",
-                    "EVENT_TYPE_UNSUPPORTED",
+                    dev.unimute.failure.CapabilityGapCodes.Code.EVENT_TYPE_UNSUPPORTED.code(),
                     "CLS-004",
                     modId,
                     "模组 " + modId + " 订阅了宿主没有的事件类型：宿主只有 " + EventKind.byKey().keySet() + " 六种"));
@@ -355,7 +356,7 @@ public final class HostEvents {
         }
         failures.add(HostFailure.refuseModDefect(
                 subscription.modId(),
-                "EVENT_DISPATCH_FAILED",
+                dev.unimute.failure.Refusals.EVENT_DISPATCH_FAILED,
                 "CLS-022",
                 detail,
                 List.of("event/" + kind.key() + "#" + listenerLabel)));

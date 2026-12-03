@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "db1f5fc3e7e4af28771bc75983c275f278cb57319010e6cf16cb98cb00478c69",
+  "sha256" : "1276a4498b266d66fa9973f659b15ac8fadc01cff6e9a2943963e9e36fd741f2",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "记账 seq 208：PR #87（l5/const-drift-codes）新增的 src/test/java/dev/unimute/host/RefusalCodesComeFromTheRegistryTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 L5「十处产出点改成引用登记表常量」带进分支，从未走过冻结；不动产品代码、不改既有断言。受影响条款：CLS-001（可执行证据）。",
-  "chainVersion" : "1.2.234"
+  "lastChangeReason" : "记账 seq 209：PR #91（l5/mixin-bytes-absent-assertion）新增的 src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 L5「MIXIN_CLASS_BYTES_ABSENT 的判据与次序各一条断言」带进分支，从未走过冻结；不动产品代码、不改既有断言。受影响条款：CLS-001（可执行证据）、CLS-006。链的 208 来自 PR #87，本分支已把它合进来。",
+  "chainVersion" : "1.2.235"
 }

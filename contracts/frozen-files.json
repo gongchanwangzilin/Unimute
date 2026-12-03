@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.234",
+  "frozenVersion" : "1.2.235",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "记账 seq 208：PR #87（l5/const-drift-codes）新增的 src/test/java/dev/unimute/host/RefusalCodesComeFromTheRegistryTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 L5「十处产出点改成引用登记表常量」带进分支，从未走过冻结；不动产品代码、不改既有断言。受影响条款：CLS-001（可执行证据）。",
-    "added" : [ "src/test/java/dev/unimute/host/RefusalCodesComeFromTheRegistryTest.java" ],
+    "reason" : "记账 seq 209：PR #91（l5/mixin-bytes-absent-assertion）新增的 src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 L5「MIXIN_CLASS_BYTES_ABSENT 的判据与次序各一条断言」带进分支，从未走过冻结；不动产品代码、不改既有断言。受影响条款：CLS-001（可执行证据）、CLS-006。链的 208 来自 PR #87，本分支已把它合进来。",
+    "added" : [ "src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -1083,6 +1083,11 @@
     "added" : [ "src/test/java/dev/unimute/host/RefusalCodesComeFromTheRegistryTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "记账 seq 209：PR #91（l5/mixin-bytes-absent-assertion）新增的 src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 L5「MIXIN_CLASS_BYTES_ABSENT 的判据与次序各一条断言」带进分支，从未走过冻结；不动产品代码、不改既有断言。受影响条款：CLS-001（可执行证据）、CLS-006。链的 208 来自 PR #87，本分支已把它合进来。",
+    "added" : [ "src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1292,6 +1297,7 @@
     "src/test/java/dev/unimute/host/LoaderPipelineTest.java" : [ "accessWidenerIsRecordedAsOurDebtAndStillPlans", "bareHostJarCannotProveAbsenceSoTheGapIsRecordedAndTheLoadContinues", "capabilityGapIsRecordedAsOurDebtAndNeverAsAModDefect", "modSideRefusalsDoNotEnterTheGapBucket", "neoforgeSideDeclarationIsUnderstoodInsteadOfBeingAnUnmappedDeclaration", "planningIsDeterministic", "plansAModAgainstARealHostJar", "plansARealNeoForgeModThroughTheNeoForgePath", "plansNeoForgeModDeterministically", "refusesWhenArtifactCarriesNoLoaderMetadata", "refusesWhenTwoModsFightOverTheSameExclusiveSlot", "stubMetadataIsIgnoredAndTheSubstantiatedLoaderIsChosen" ],
     "src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java" : [ "allArtifactsRefusedStillRefuseWithTheirRecords", "zeroArtifactsPlanZeroModsAndProceed" ],
     "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java" : [ "launchRefusesWithoutMappingsInsteadOfThrowingNullPointer", "loaderItselfGuardsAgainstNullPaths", "refusedAssemblyStillHasAReportSource" ],
+    "src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java" : [ "bytesAbsentIsReportedAsTheRegisteredGapWithClassAndConfig", "conversionRefusesTheSameArtifactFirstSoTheHostGapNeverFires" ],
     "src/test/java/dev/unimute/host/ModClassLoaderExposureTest.java" : [ "loadedClassNamesIsTheWholeSetAndBytesComeFromTheSameJar", "unreadableArtifactFailsLoudlyInsteadOfReturningAnEmptySet" ],
     "src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java" : [ "heightStaysTwentyOnEveryScreenSizeSoItCanNeverBecomeAVerticalBar", "matchesForgeTitleScreenRowSlot", "refusesNonPositiveScreenSizeInsteadOfProducingGeometryOffscreen", "sitsInTheLeftSlotOfTheRowVanillaRealmsOccupies" ],
     "src/test/java/dev/unimute/host/NestedModuleDependencyTest.java" : [ "genuinelyMissingDependencyIsStillRefusedAndNamed", "getCommonSuperClass", "nestedModuleSatisfiesTheOuterModsDependency" ],
@@ -2285,6 +2291,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java",
     "sha256" : "eacd0eb3afaa130281c99c5c4c1c9c681be56d7f362e1fc5bf005df8655eddff"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java",
+    "sha256" : "9ba672e0181dcd0fce1db5cc5788a09852f6a9b8ae5cc4900ef1112f25de8d62"
   }, {
     "path" : "src/test/java/dev/unimute/host/ModClassLoaderExposureTest.java",
     "sha256" : "a8201fccbc03e8a54f730f7b7ecf11811142937b4e04befad407c0b566eafc9a"

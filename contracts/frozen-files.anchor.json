@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "12b32423a4fc3f9c2781ddd65a14817a3e265d68b1fd6145baaa380f41853684",
+  "sha256" : "637097339e9e9b2383948be5a4fcb9edd8b91c2ef63e41ca9e4693767797445e",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "L1 批次 6：access widener 三条过期断言跟上口径，并登记 #72 的两个 strict 用例。新增 2 项 src/test/java/dev/unimute/host/StrictFlagTypoTest.java 与 StrictGapRefusalLinesTest.java（#72 带进 main、此前未走冻结），变更 3 项 src/test/java/dev/unimute/convert/GapLedgerKindTest.java、src/test/java/dev/unimute/host/LoaderPipelineTest.java、src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java，移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006。",
-  "chainVersion" : "1.2.232"
+  "lastChangeReason" : "L1 给 #83 补一次冻结重算：新增 1 项 src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java（L5 新增的记账红，登记进清单与链条目）、变更 0 项、移除 0 项。受影响条款：CLS-001（可执行证据）。",
+  "chainVersion" : "1.2.233"
 }

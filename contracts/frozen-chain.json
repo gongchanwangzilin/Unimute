@@ -2088,5 +2088,17 @@
     "changed" : [ "src/test/java/dev/unimute/convert/GapLedgerKindTest.java", "src/test/java/dev/unimute/host/LoaderPipelineTest.java", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java", "src/test/java/dev/unimute/host/StrictFlagTypoTest.java", "src/test/java/dev/unimute/host/StrictGapRefusalLinesTest.java" ],
     "removed" : [ ],
     "reason" : "L1 批次 6：access widener 三条过期断言跟上口径，并登记 #72 的两个 strict 用例。新增 2 项 src/test/java/dev/unimute/host/StrictFlagTypoTest.java 与 StrictGapRefusalLinesTest.java（#72 带进 main、此前未走冻结），变更 3 项 src/test/java/dev/unimute/convert/GapLedgerKindTest.java、src/test/java/dev/unimute/host/LoaderPipelineTest.java、src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java，移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006。"
+  }, {
+    "seq" : 207,
+    "version" : "1.2.233",
+    "manifestSha256" : "637097339e9e9b2383948be5a4fcb9edd8b91c2ef63e41ca9e4693767797445e",
+    "anchorSha256" : "dfef6ee5e190bb0a4dce3af2221ef83aec9dcdf13242acca335a3900e4cb5441",
+    "previousEntrySha256" : "04a755ec1ced2dcb2a27d3e910ca473889a846f0a51b8dfae299a090b194f080",
+    "commit" : "81e9312b35df4405677891c48dba5c2bb75c5a20",
+    "parentCommit" : "626deeec4ed5a443ec5de5e14adccffc0954be9d",
+    "added" : [ "src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java" ],
+    "removed" : [ ],
+    "reason" : "L1 给 #83 补一次冻结重算：新增 1 项 src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java（L5 新增的记账红，登记进清单与链条目）、变更 0 项、移除 0 项。受影响条款：CLS-001（可执行证据）。"
   } ]
 }

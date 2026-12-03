@@ -251,6 +251,45 @@ stderr 只在崩溃与用法错误时有内容。按退出码+stderr 判「拒�
 另有一条配套判定：**测试里出现过不算产出**。那种账归 `test-only` 那一栏判，不许在 `registered-only`
 里混过去——两栏的处置不一样。
 
+## 可见性只约束 `internal-only` 那句话，不约束 `registered-only`（2026-12-04 实测）
+
+`internal-only` 的判词是「public/protected 成员只被声明文件自己引用：可见性过宽，或外部接线缺失」——
+这句话里有一个**事实前提**：成员确实对外可见。前提不成立时，这条不是缺陷，是错的标签。
+
+`registered-only` 没有这个前提：它讲的是「码登记进表、全仓没有任何产出点」，**包私有/private 的码表
+同样是我们自己的码表**，一样要判。把两条共用一个可见性门槛，就会让 `RegistrySiteScanner#Kind`
+这类包私有码表的六条 HIGH 凭空消失，报表上看起来「债还了」，实际是这条判据不再覆盖它们。
+
+因此实现上分两处：
+
+1. `parse_type` 记录 `public_api`——**本类型及其所有外层类型都 public** 才算对外可见；
+   `enum_const` 继承外层类型的可见性，不再无条件记 `public`。
+2. 形态 1 的门槛只挡 `internal-only` 一侧；`registered-only` 在门槛之前判定，非 public 成员照报。
+
+两个方向都有样本（`selfcheck.py` 的 `fx5`）：
+
+| 样本 | 事实 | 期望 |
+| --- | --- | --- |
+| `ArgTransform#Placement`（private 嵌套枚举）、`MixinMerge#Kind`（private 嵌套枚举） | 只在本文件被 `switch` 到，确实不对外可见 | **不报**（「可见性过宽」不成立） |
+| `PkgCode`（包私有枚举，只登记进表） | 包私有不是免责理由 | **`registered-only/HIGH`** |
+| `Code` 的 `COMPARED` / `IN_SWITCH` / `THROWN` | 别的产品文件里真被比较 / 分支 / 抛出 | **不报** |
+| `Code#SAME_FILE_SWITCH`（public 枚举，只在本文件被 switch） | public 却不被外部消费 | **`internal-only/MED`** |
+| `IClientItemExtensions#FontContext`、`IFluidHandler#FluidAction`、`Constant#Condition` | 接口里的嵌套枚举，**没有 `public` 关键字也是隐式 public** | 仍按垫片 API 记账 |
+
+最后一行是这次踩出来的坑：只看关键字不看外层是不是接口/注解类型，会把这三个垫片枚举常量从
+「垫片 API（由模组消费）」一节里整批抹掉（9 条）。「隐式 public」是 Java 语言规则，不是宽容。
+
+同一棵树 `7b3793b5c` 上用改前/改后两份工具各扫一次，只有一栏变化、无新增：
+
+```
+总计         2907 -> 2878
+internal-only 338 ->  309   （29 条 MED：private/包私有成员上的「可见性过宽」不成立）
+registered-only 11 -> 11    （改前一度掉到 5，是门槛误伤，已修回）
+shim-api     2211 -> 2211
+HIGH（不含 shim-api）117 -> 117
+新增          0
+```
+
 ## 垫片栏（3b）的三条约束（2026-11-30 主导者批）
 
 1. **按路径前缀判**（`net/fabricmc/**`、`net/minecraftforge/**`、`net/neoforged/**`、`org/spongepowered/**`、

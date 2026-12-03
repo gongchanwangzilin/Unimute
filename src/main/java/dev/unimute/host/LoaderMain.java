@@ -74,6 +74,8 @@ public final class LoaderMain {
                          它不提供成员级投影：成员级判定需要 mojmap 与 intermediary 两份映射，命令行目前不传
               --dump-unmapped [<path>] 把未承载声明逐条写出（code/declaration/location/reason，制表符分隔，
                          按 code+location 排序）；省略路径写 stdout。不改变判决与退出码
+              --diff-trace <path> 跑完把现场 trace 与这份对照，打一行 trace-diff：相同，或第一处分叉在哪一节
+                         第几条；对照可以是 trace 本体，也可以是带 trace 字段的判决文件。读不出来按参数错（2）停
               <hostJar>  宿主 jar：注入目标类结构的来源
               --libraries <dir>|<jar> 库来源（目录含子目录，逐层取 .jar）。给了 --version-json 时，
                          它只当「备用查找根」，库清单以版本 json 为准
@@ -216,6 +218,8 @@ public final class LoaderMain {
         boolean librariesPending = false;
         boolean versionPending = false;
         boolean restoreDisabled = false;
+        Path diffTracePath = null;
+        boolean diffTracePending = false;
         Path injectionSurface = null;
         boolean injectionSurfacePending = false;
         Path forgeInterfaces = null;
@@ -271,6 +275,18 @@ public final class LoaderMain {
         if (dumpPending) {
                 dumpUnmapped = Path.of(argument);
                 dumpPending = false;
+                continue;
+            }
+            if (diffTracePending) {
+                diffTracePath = Path.of(argument);
+                diffTracePending = false;
+                continue;
+            }
+            if (DIFF_TRACE_FLAG.equals(argument)) {
+                if (diffTracePath != null || diffTracePending) {
+                    return usage(err, "重复指定了 " + DIFF_TRACE_FLAG + "：它只需要出现一次");
+                }
+                diffTracePending = true;
                 continue;
             }
             if (STRICT_FLAG.equals(argument)) {
@@ -359,6 +375,22 @@ public final class LoaderMain {
             // 省略路径是合法用法：清单写 stdout。
             dumpPending = false;
             dumpUnmapped = Path.of("-");
+        }
+        if (diffTracePending) {
+            return usage(err, DIFF_TRACE_FLAG + " 缺少对照 trace 的文件路径");
+        }
+        // 对照的那份**在跑之前读**：文件坏了要立刻以参数错停下，而不是跑完一次加载才说「对照读不出来」——
+        // 那时玩家已经等了一整轮，而且会以为是我们加载失败。
+        LoadTrace reference = null;
+        if (diffTracePath != null) {
+            List<String> referenceProblems = new ArrayList<>();
+            java.util.Optional<LoadTrace> read = readTraceReference(diffTracePath, referenceProblems::add);
+            if (read.isEmpty()) {
+                return usage(err, DIFF_TRACE_FLAG + " 指向的文件读不出来: " + diffTracePath + "（"
+                        + String.join(" | ", referenceProblems) + "）");
+            }
+            reference = read.orElseThrow(() -> new IllegalStateException(
+                    "读不到参照却不带理由：" + referenceProblems));
         }
         if (versionJson != null && !Files.isRegularFile(versionJson)) {
             return usage(err, "版本 json 不存在或不是普通文件: " + versionJson);
@@ -581,6 +613,11 @@ public final class LoaderMain {
                 RefusalTally tally = RefusalTally.of(List.of(), planned.plan().skipped());
                 out.println("skipped=" + tally.skipped());
                 out.println("traceFingerprint: " + trace.fingerprint());
+                if (reference != null) {
+                    // 判决由 TraceDiffer 做，这里只把结果说成一行：相同，或第一处分叉在哪一节第几条、两边各是什么。
+                    // 两份 trace 来自哪两个 sha 也一起印——「同输入」这句话要有凭据，否则比的是两件说不清的东西。
+                    out.println(diffLine(diffTracePath, reference, trace));
+                }
                 if (execute) {
                     // Forge 的 interface injection：给原版类补 implements IForge*（接口上是 default，方法体不写）。
                     // 表随加载器发布在 classpath 上（带产物指纹），必须在加载器建起来之前装好：
@@ -597,12 +634,18 @@ public final class LoaderMain {
             }
             case LoaderPipeline.Verdict.Refused refused -> {
                 printRefused(refused, out);
+                if (reference != null) {
+                    out.println(DIFF_TRACE_FLAG + " skipped: 本次运行是拒绝，没有可比的 trace（拒绝记录见上）");
+                }
                 yield EXIT_REFUSED;
             }
             case LoaderPipeline.Verdict.PartiallyRefused partial -> {
                 // 首行判决仍只有两个值：有任意制品被拒 → REFUSED。逐件明细行已经在本方法前面逐条打过，
                 // 真相在那里；组级的「部分放行」不进通过率，通过率永远按制品算。
                 printRefused(partial.refusals(), partial.modIds(), out);
+                if (reference != null) {
+                    out.println(DIFF_TRACE_FLAG + " skipped: 本次运行是拒绝，没有可比的 trace（拒绝记录见上）");
+                }
                 yield EXIT_REFUSED;
             }
         };
@@ -937,6 +980,50 @@ public final class LoaderMain {
         return EXIT_REFUSED;
     }
 
+    /**
+     * 读 {@code --diff-trace} 那份参照：接受两种形态——trace 本体，或带 {@code trace} 字段的判决文件（golden 是后者）。
+     *
+     * <p>读不出来时**经 {@code problems} 交出一句人话的原因**，不吞：调用方据此以参数错（{@code EXIT_USAGE}=2）停下。
+     * 这条路径不许静默返回空——「文件坏了」与「文件里没有 trace」在读者眼里必须分得开。
+     */
+    static java.util.Optional<LoadTrace> readTraceReference(Path path, Consumer<String> problems) {
+        com.fasterxml.jackson.databind.JsonNode read;
+        try {
+            read = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(Files.readString(path, StandardCharsets.UTF_8));
+        } catch (IOException unreadable) {
+            problems.accept("文件读不出来: " + unreadable);
+            return java.util.Optional.empty();
+        }
+        com.fasterxml.jackson.databind.JsonNode body = read.has("trace") ? read.path("trace") : read;
+        try {
+            return java.util.Optional.of(LoadTrace.fromJson(body));
+        } catch (RuntimeException malformed) {
+            problems.accept("不是 trace JSON（要一份 trace 本体，或带 trace 字段的判决文件）: "
+                    + malformed.getClass().getSimpleName() + ": " + malformed.getMessage());
+            return java.util.Optional.empty();
+        }
+    }
+
+    /**
+     * 一行对照结论：相同，或第一处分叉在哪一节、第几条、两边各是什么。
+     *
+     * <p>两侧的 trace 指纹一起印：「同输入」这句话要有凭据，否则读者分不清比的是哪两份东西。
+     * {@code index} 在这里印成 1 起（与 {@code TraceDiffer.Divergence#describe} 同一种数法），
+     * 免得同一处引用在日志里出现两种序号。
+     */
+    static String diffLine(Path referencePath, LoadTrace reference, LoadTrace fresh) {
+        String head = "trace-diff against=" + referencePath.getFileName()
+                + " reference=" + reference.fingerprint() + " fresh=" + fresh.fingerprint();
+        java.util.Optional<TraceDiffer.Divergence> divergence = TraceDiffer.firstDivergence(reference, fresh);
+        if (divergence.isEmpty()) {
+            return head + " identical";
+        }
+        TraceDiffer.Divergence first = divergence.orElseThrow();
+        return head + " divergent section=" + first.section() + " index=" + (first.index() + 1)
+                + " expected=" + first.expected() + " actual=" + first.actual();
+    }
+
     private static int usage(PrintStream err, String problem) {
         err.println("错误: " + problem);
         err.print(USAGE);
@@ -1023,6 +1110,18 @@ public final class LoaderMain {
     static final String STRICT_FLAG = "--strict";
 
     /**
+     * trace 对照：{@code --diff-trace <文件>}，跑完把现场 trace 与盘上那份比对。
+     *
+     * <p>为什么要有这一面：{@code TraceDiffer} 是 CLS-021 的判据（同输入必有同 trace；不同要指出第一处分叉），
+     * 而它此前**只有测试能调**——偏偏误杀分析最需要它的就是人（同一批制品、两次运行、第一次分叉在哪）。
+     * 这不是第二份比对逻辑：命令行只把两份 trace 交给同一个 {@code TraceDiffer}，判决仍由它做。
+     *
+     * <p>为什么读不出来算参数错（{@code EXIT_USAGE}=2）而不是拒绝（1）或崩溃（3）：路径是玩家给的，
+     * 文件坏了不是模组的事、也不是我们的装配崩了。三种结局里这一条走「不能做并说清为什么」。
+     */
+    static final String DIFF_TRACE_FLAG = "--diff-trace";
+
+    /**
      * 版本 json：按它列出的 maven 坐标挑库，而不是把 {@code libraries/} 整棵树扫进来。
      *
      * <p>整棵树里同一个库有多个版本（实测 authlib 有 4 个），随便挑一个就是
@@ -1047,7 +1146,8 @@ public final class LoaderMain {
      */
     private static final List<String> NEAR_MISS_FLAGS = List.of(
             EXECUTE_FLAG, MAPPINGS_FLAG, LIBRARIES_FLAG, FORGE_INTERFACES_FLAG, MOJMAP_FLAG,
-            DUMP_UNMAPPED_FLAG, STRICT_FLAG, VERSION_FLAG, INJECTION_SURFACE_FLAG, RESTORE_DISABLED_FLAG);
+            DUMP_UNMAPPED_FLAG, STRICT_FLAG, DIFF_TRACE_FLAG, VERSION_FLAG, INJECTION_SURFACE_FLAG,
+            RESTORE_DISABLED_FLAG);
 
     /** 加载器自身的库一律不进运行期父层：它们是输入格式的参考数据，不是运行时主导。 */
     private static final List<String> REFUSED_LIBRARY_PREFIXES =

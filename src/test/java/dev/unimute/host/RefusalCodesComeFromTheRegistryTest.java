@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.adapt.client.ClientBinder;
 import dev.unimute.adapt.client.ClientScanResult;
+import dev.unimute.adapt.event.EventKind;
 import dev.unimute.adapt.registry.RegistryKind;
 import dev.unimute.failure.CapabilityGapCodes;
 import java.util.List;

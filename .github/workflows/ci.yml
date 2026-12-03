@@ -60,7 +60,13 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.full_build != ''
     runs-on: ubuntu-latest
     steps:
+      # 必须取全历史：ContractIntegrityTest#chainIsAnchoredToGitHistory 与 ChainRewriteBoundaryTest
+      # 用 `git merge-base --is-ancestor` 逐条核链条目的锚点提交，而 checkout 默认 fetch-depth=1
+      # 只带一个提交——于是豁免边界之后的每条都被判成「锚点不在 HEAD 的祖先链里」，
+      # 红灯看着像历史被改写，其实是我们没给 git 对象。
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK
         uses: actions/setup-java@v4
@@ -103,6 +109,14 @@ jobs:
         run: |
           python3 tools/lint/scan.py --self-test
           python3 tools/lint/scan.py src/main/java
+
+      # 两份门共用的输入：库类归属门禁要三份真库（brigadier / datafixerupper / authlib），
+      # 语料基线门禁要 45 件 1.20.1 制品。两者都从公开的不可变来源取（Mojang manifest / Modrinth
+      # 版本 URL），不从本机 `D:/Minecraft/**` 或 r13 语料复制任何东西。
+      # 定义只有一份：`.github/actions/mc-inputs`——build 与 probe 两个作业都调它，
+      # 免得「build 上绿、probe 上红」变成某处漏了一步。
+      - name: CI inputs (Mojang libraries + 1.20.1 corpus)
+        uses: ./.github/actions/mc-inputs
 
       - name: Test
         if: always()
@@ -162,7 +176,17 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests == '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == ''
     runs-on: ubuntu-latest
     steps:
+      # 必须与 build job 一样取全历史：`freezeContract` 的写端要按段算出「谁改过什么」，
+      # 那一步是 `git rev-list <条目提交>..HEAD`，浅克隆里 from 侧不存在，git 直接报
+      # `Invalid revision range`，`gitOutput` 取到空串 → 每段的「被改动文件」都是空集。
+      # 于是写入器只能声明清单哈希差分看得到的路径，凡不是「可冻结文件的内容变化」的改动
+      # （删除一个从未登记的类、新增一份 .tsv 夹具）永远不会被任何条目认领，而读端在
+      # 全历史的 checkout 里照样报红 —— 三条链用例的红就是这么来的。
+      # 后果之二：浅克隆里 `git rev-parse HEAD^` 失败，链条目 parentCommit 一直写成空串
+      # （seq 196–201 实看六条全空），那是这处在跑的证据，不是可选字段。
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK
         uses: actions/setup-java@v4
@@ -613,6 +637,11 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             gradle-${{ runner.os }}-
+
+      # probe 跑的是同一条产品路，输入必须与 build 一模一样——否则「在 build 上绿、在 probe 上红」
+      # 的差异不是代码，是这一步没接。
+      - name: CI inputs (Mojang libraries + 1.20.1 corpus)
+        uses: ./.github/actions/mc-inputs
 
       # --info：断言消息与夹具路径都在这个级别；没有它，一条「期望 A 实际 B」看不出
       # 是夹具写错了还是投影丢了东西。失败不提前退出，报告要完整。

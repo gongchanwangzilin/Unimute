@@ -176,7 +176,21 @@ else
 fi
 rm -f "$INTO/create/extra.jar"
 
-# 5) 指纹只算 manifest 内容。
+# 5) 不给 --manifest 时按仓库根找默认那份（`$UNIMUTE_REPO_ROOT/scripts/corpus-1201.tsv`）。
+# 这一条是补上的：默认路径一度是从 `__file__` 推的，而脚本是从 stdin 喂给 python 的，
+# `__file__` 是 `<stdin>`——推出来的落点在 CI 上指到上一层目录，症状是「manifest 不存在」，
+# 读起来像清单坏了，其实是我们指错了。所以夹具侧伪造一份仓库根，把这条路径钉住。
+mkdir -p "$NATIVE/fakeroot/scripts"
+cp "$NATIVE/good/manifest.tsv" "$NATIVE/fakeroot/scripts/corpus-1201.tsv"
+OUT5b=$(UNIMUTE_REPO_ROOT="$NATIVE/fakeroot" bash "$SCRIPT" --into "$NATIVE/libs-default" 2>&1)
+RC5b=$?
+if [ "$RC5b" -eq 0 ] && printf '%s' "$OUT5b" | grep -q 'MC_CORPUS ok count=3'         && [ -f "$NATIVE/libs-default/create/create-1.20.1-6.0.8.jar" ]; then
+    pass "不给 --manifest 时从 \$UNIMUTE_REPO_ROOT 的 scripts/corpus-1201.tsv 读默认清单"
+else
+    fail "默认清单没读对（rc=$RC5b）：$(printf '%s' "$OUT5b" | tail -1)"
+fi
+
+# 6) 指纹只算 manifest 内容。
 FP=$(bash "$SCRIPT" --manifest "$NATIVE/good/manifest.tsv" --fingerprint-only 2>&1)
 if printf '%s' "$FP" | grep -q '^[0-9a-f]\{40\}$'; then
     pass "指纹是 manifest 内容的 sha1：$FP"
@@ -184,7 +198,7 @@ else
     fail "没有打出 40 位 hex 指纹：$FP"
 fi
 
-# 6) 用法错。
+# 7) 用法错。
 OUT7=$(bash "$SCRIPT" --manifest "$NATIVE/good/manifest.tsv" 2>&1)
 RC7=$?
 if [ "$RC7" -eq 2 ]; then

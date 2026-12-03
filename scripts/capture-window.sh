@@ -9,6 +9,18 @@
 # 而是主界面已经接手之后的那一帧（splash_closed 早已发生）。
 set -uo pipefail
 
+HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/lib/platform.sh"
+# 这一条是**真·平台能力缺失**，不是我们偷懒：窗口像素要 PrintWindow(PW_RENDERFULLCONTENT)
+# 从 Windows 桌面合成器里取，Linux 上对应的是 X11/Wayland 的另一套 API，我们没实现。
+# 但「没实现」不许表现为 `powershell: command not found` —— 那会把「这个平台没有这个能力」
+# 读成「脚本坏了」。所以这里显式停，并说清替代路径（Linux 判据走文字日志，见 sandbox-evidence.sh）。
+if [ "$(unimute_platform)" != "windows" ]; then
+    echo "CAPTURE_UNSUPPORTED platform=$(unimute_platform)：窗口像素抓取只实现了 Windows（PrintWindow）。" >&2
+    echo "  Linux 一侧的判据不用截图：文字日志的 E1–E4a 见 scripts/sandbox-evidence.sh --machine cloud。" >&2
+    exit 2
+fi
+
 OUT=${1:?用法: capture-window.sh <输出.png> [等到的主菜单标记]}
 MARKER=${2:-"Realms Notification Availability checker"}
 LOG=${LOG:-$HOME/.capy/work/mc-sandbox/out/pcl2-launch.log}

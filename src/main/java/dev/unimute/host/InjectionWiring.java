@@ -336,9 +336,9 @@ public final class InjectionWiring {
                     byte[] bytes = artifact.get().bytesOf(mixin.classEntry()).orElse(null);
                     if (bytes == null) {
                         gaps.add(new HostRunner.Gap(
-                                "MIXIN_CLASS_BYTES_ABSENT",
+                                dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_CLASS_BYTES_ABSENT.code(),
                                 mod.mod().id(),
-                                mixin.className() + " @ " + mixin.classEntry()));
+                                mixin.className() + " @ " + mixin.classEntry() + " config=" + config.configId()));
                         continue;
                     }
                     mixins.add(new InjectionEngine.MixinSource(mixin.className(), bytes));

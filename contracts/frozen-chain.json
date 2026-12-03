@@ -2091,14 +2091,38 @@
   }, {
     "seq" : 207,
     "version" : "1.2.233",
-    "manifestSha256" : "637097339e9e9b2383948be5a4fcb9edd8b91c2ef63e41ca9e4693767797445e",
-    "anchorSha256" : "dfef6ee5e190bb0a4dce3af2221ef83aec9dcdf13242acca335a3900e4cb5441",
+    "manifestSha256" : "f9221ed68ff53a1ad863bf80400e567631a1bf845406f29bebd3a5331a278121",
+    "anchorSha256" : "d6c1ad5adf9c59b4084813d7b85f14df3942009c09c40875d0f2d76e7452df60",
     "previousEntrySha256" : "04a755ec1ced2dcb2a27d3e910ca473889a846f0a51b8dfae299a090b194f080",
-    "commit" : "81e9312b35df4405677891c48dba5c2bb75c5a20",
-    "parentCommit" : "626deeec4ed5a443ec5de5e14adccffc0954be9d",
-    "added" : [ "src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java" ],
+    "commit" : "4bf86be142ac87ad21b54e0b73fadec9e5d64eb7",
+    "parentCommit" : "018e651654fff0a6e5b694948b984c89bfaaee3c",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java" ],
     "removed" : [ ],
-    "reason" : "L1 给 #83 补一次冻结重算：新增 1 项 src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java（L5 新增的记账红，登记进清单与链条目）、变更 0 项、移除 0 项。受影响条款：CLS-001（可执行证据）。"
+    "reason" : "L1 批次 7：identity 类那条用例问错了表，改字面量不动产品。新增 0 项、变更 1 项 src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java（第 72 行 resolveClass(\"aaa\") 改成 resolveClass(RENAMED_CLASS.replace('.','/'))，问派生表的 mojmap 源列而不是另一份 official 表）、移除 0 项。受影响条款：CLS-001（可执行证据）。"
+  }, {
+    "seq" : 208,
+    "version" : "1.2.234",
+    "manifestSha256" : "db1f5fc3e7e4af28771bc75983c275f278cb57319010e6cf16cb98cb00478c69",
+    "anchorSha256" : "d1ddc23461b40b84c51ade91cf75f07f6277695d80566c2418d698857049e583",
+    "previousEntrySha256" : "95a7abc0de9ede35267d6575761f35b903e977b40e3f4566711de30be7710363",
+    "commit" : "f2f3eb7711aa7a0d1486d1586752ff72afdb051a",
+    "parentCommit" : "5c826e629862ce4ffbc32dc7a1a23c4826e01790",
+    "added" : [ "src/test/java/dev/unimute/host/RefusalCodesComeFromTheRegistryTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/RefusalCodesComeFromTheRegistryTest.java" ],
+    "removed" : [ ],
+    "reason" : "记账 seq 208：PR #87（l5/const-drift-codes）新增的 src/test/java/dev/unimute/host/RefusalCodesComeFromTheRegistryTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 L5「十处产出点改成引用登记表常量」带进分支，从未走过冻结；不动产品代码、不改既有断言。受影响条款：CLS-001（可执行证据）。"
+  }, {
+    "seq" : 209,
+    "version" : "1.2.235",
+    "manifestSha256" : "1276a4498b266d66fa9973f659b15ac8fadc01cff6e9a2943963e9e36fd741f2",
+    "anchorSha256" : "20eb9e7eab77cd0e3cd5943e737c35ac3163f77624f74357e9e1c4917ecf217e",
+    "previousEntrySha256" : "3c878e2e2102958802261940379fdbc56d557cb781aa9ad7f33b3e23e89b74a0",
+    "commit" : "924bd06fe458ead76ad66316739fef9a99691743",
+    "parentCommit" : "ece2298ca2f83a10768165c9fa9557c121dde798",
+    "added" : [ "src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java" ],
+    "removed" : [ ],
+    "reason" : "记账 seq 209：PR #91（l5/mixin-bytes-absent-assertion）新增的 src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 L5「MIXIN_CLASS_BYTES_ABSENT 的判据与次序各一条断言」带进分支，从未走过冻结；不动产品代码、不改既有断言。受影响条款：CLS-001（可执行证据）、CLS-006。链的 208 来自 PR #87，本分支已把它合进来。"
   } ]
 }

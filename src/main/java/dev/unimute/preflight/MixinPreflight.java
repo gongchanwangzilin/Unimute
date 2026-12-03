@@ -404,7 +404,15 @@ public final class MixinPreflight {
                         String detail = unresolved.refusal().detail()
                                 + "；目标 " + target.targetClass() + "#" + target.member()
                                 + " 声明于 " + target.origin().path() + " " + target.origin().pointer()
-                                + "，策略 " + target.strategy() + "，required=true"
+                                // 触发原因必须按**实际**那一条写：`required=false` 的 `@Overwrite`
+                                // 也进这一档，而它拒的理由是「整块方法体没有落点」，不是「模组要求必须有」。
+                                // 无条件写 required=true 会让玩家去改一个本来就是 false 的键，改完照旧拒——
+                                // 自述与事实不一致，比少一句话伤得更重。
+                                + "，" + (config.required()
+                                        ? "策略 " + target.strategy() + "，required=true"
+                                        : "策略 " + target.strategy()
+                                                + "，required=false：这条拒不是因为模组要求必须注入，"
+                                                + "而是它换的是目标方法的整块方法体，目标成员不存在就没有落地的地方")
                                 + "（具体解析码 " + innerCode + "）";
                         InjectionTargetRegistry.CoverageEvidence evidence =
                                 registry.coverageEvidence(target.targetClass());

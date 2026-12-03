@@ -568,7 +568,7 @@ public final class NeoForgeConverter {
             }
             if (annotated.isEmpty()) {
                 refuseModDefect(
-                        "NEOFORGE_ENTRYPOINT_ABSENT",
+                        dev.unimute.failure.CapabilityGapCodes.Code.NEOFORGE_ENTRYPOINT_ABSENT.code(),
                         "扫描了 " + scanned + " 个类条目（共 " + jar.entryNames().size()
                                 + " 个条目；META-INF/ 下的模块描述符与多版本目录不参与扫描）都没有找到带 @"
                                 + MOD_ANNOTATION_NAME + " 的类；NeoForge 的模组入口就是这个注解的类，缺失时没有可加载的入口点",

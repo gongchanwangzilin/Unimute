@@ -1,5 +1,6 @@
 package dev.unimute.failure;
 
+import dev.unimute.report.Buckets;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -72,16 +73,18 @@ public final class CodeLabels {
      * 一条标签。
      *
      * @param code   稳定码名，必须与产出点引用的常量逐字一致
-     * @param owner  归属，决定指路的形状
+     * @param owner  归属，决定指路的形状；{@link Optional#empty()} 表示这个码<b>按定义</b>算不出归属
+     *               （同一个码会在两档之间落），此时真归属只由产出点的
+     *               {@link FailureClassifier#ownerOf(Attribution)} 给出，本表不折第二份
      * @param player 给玩家的一句话（≤ {@value #PLAYER_LIMIT} 字，不含码、不含类名）
      * @param fix    给对方的下一步；按 {@code owner} 有固定形状，见 {@link RefusalLine}
      * @param clause 条款号；环境类与事件类没有条款时写 {@code "-"}
      */
-    public record Label(String code, Owner owner, String player, String fix, String clause) {
+    public record Label(String code, Optional<Owner> owner, String player, String fix, String clause) {
         public Label {
             requireText(code, "label.code");
             if (owner == null) {
-                throw new IllegalArgumentException("标签必须带归属: " + code);
+                throw new IllegalArgumentException("标签必须带归属槽位，算不出归属时写 Optional.empty(): " + code);
             }
             requireText(player, "label.player");
             if (player.length() > PLAYER_LIMIT) {
@@ -91,6 +94,14 @@ public final class CodeLabels {
             requireSpeakable(player, code);
             requireText(fix, "label.fix");
             requireText(clause, "label.clause");
+        }
+
+        /**
+         * 收 {@link Owner} 的次构造：表里绝大多数码的归属是确定的，登记时不必为它包一层
+         * {@link Optional}。算不出归属的那几条用 {@link Optional#empty()} 的那个构造。
+         */
+        public Label(String code, Owner owner, String player, String fix, String clause) {
+            this(code, Optional.of(owner), player, fix, clause);
         }
     }
 
@@ -780,6 +791,43 @@ public final class CodeLabels {
         Label label = code == null ? null : TABLE.get(code);
         if (label == null) {
             throw new CodeLabelMissing(String.valueOf(code));
+        }
+        return label;
+    }
+
+    /**
+     * 取标签，并与产出点算出的归属对账：<b>归属的唯一来源是产出点的 {@link Attribution}</b>，
+     * 本表里那一栏只用来交叉校验，不一致就以错记，不许拿表值当真。
+     *
+     * <p>三抛，各自对应一种记账错误：
+     *
+     * <ol>
+     *   <li>没拿到 {@code attribution}：产出点漏传，不是「没有归属」；</li>
+     *   <li>产出点算不出归属：{@code attribution} 本身不完整，责任人算不出来；</li>
+     *   <li>表值与产出点值不同：同一件事在两处各说一套，读的人会按错的那一套去修。</li>
+     * </ol>
+     *
+     * <p>表里 {@code owner} 为空的那一档不校验——那些码按定义会在两档之间落，标签正文已经把两档都写出来了。
+     *
+     * @throws IllegalArgumentException 上面三种情形之一
+     */
+    public static Label require(String code, Attribution attribution) {
+        Label label = require(code);
+        if (attribution == null) {
+            throw new IllegalArgumentException(
+                    "码 " + code + " 的产出点没有传 attribution：归属不许由码表折，必须由产出点算");
+        }
+        Optional<Owner> derived = FailureClassifier.ownerOf(attribution);
+        if (derived.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "码 " + code + " 的产出点算不出归属：attribution 本身不完整（" + attribution + "）");
+        }
+        if (label.owner().isPresent() && label.owner().get() != derived.get()) {
+            Owner registered = label.owner().get();
+            Owner computed = derived.get();
+            throw new IllegalArgumentException("码 " + code + " 的归属两处不一致：表里写 " + registered
+                    + "（" + Buckets.zoneOf(registered).name() + "）、产出点算出 " + computed
+                    + "（" + Buckets.zoneOf(computed).name() + "）；归属只认产出点，表值留着只会让读的人按错的那一套修");
         }
         return label;
     }

@@ -109,6 +109,32 @@ public final class FailureClassifier {
     }
 
     /**
+     * 归属的唯一来源：由产出点手上的 {@link Attribution} 算出「这一条算谁的」。
+     *
+     * <p>为什么收在这里：{@link CodeLabels} 那张「码 → 单一 owner」的表把同一个码的两档
+     * （素材不全=我方债、六档真落空=模组）压成一档，填哪一档都有一半是假话。真归属只有产出点知道，
+     * 所以码表不再自己折一份，{@link CodeLabels.Label#owner()} 空着的那几档一律走这里。
+     *
+     * <p>折法与 {@link #classifyDetailed} 同一条：残余原因先判（{@link ResidualReason} 有任何一项成立
+     * 即 `LOADER_DEBT`），其余按 {@link Attribution#kind()} 一一对应。
+     *
+     * @throws NullPointerException {@code attribution} 为 null——那是调用方漏传，不是「没有归属」
+     */
+    public static Optional<CodeLabels.Owner> ownerOf(Attribution attribution) {
+        if (attribution == null) {
+            throw new NullPointerException("归属判定必须拿到 attribution：调用方漏传，不是「没有归属」");
+        }
+        if (residualReasonOf(attribution).isPresent()) {
+            return Optional.of(CodeLabels.Owner.LOADER_DEBT);
+        }
+        return switch (attribution.kind()) {
+            case LOADER_DEFECT -> Optional.of(CodeLabels.Owner.LOADER_DEFECT);
+            case MOD_DEFECT -> Optional.of(CodeLabels.Owner.MOD_DEFECT);
+            case MOD_CONFLICT -> Optional.of(CodeLabels.Owner.MOD_CONFLICT);
+        };
+    }
+
+    /**
      * 证据不足以定责时报出缺失的证明；返回空表示该证据形态足以定责。
      *
      * <p>同一个 Draft 可能同时缺多项证明，此时按"最根本的一项"报出：先能不能复现，

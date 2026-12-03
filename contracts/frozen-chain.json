@@ -2088,5 +2088,17 @@
     "changed" : [ "src/test/java/dev/unimute/convert/GapLedgerKindTest.java", "src/test/java/dev/unimute/host/LoaderPipelineTest.java", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java", "src/test/java/dev/unimute/host/StrictFlagTypoTest.java", "src/test/java/dev/unimute/host/StrictGapRefusalLinesTest.java" ],
     "removed" : [ ],
     "reason" : "L1 批次 6：access widener 三条过期断言跟上口径，并登记 #72 的两个 strict 用例。新增 2 项 src/test/java/dev/unimute/host/StrictFlagTypoTest.java 与 StrictGapRefusalLinesTest.java（#72 带进 main、此前未走冻结），变更 3 项 src/test/java/dev/unimute/convert/GapLedgerKindTest.java、src/test/java/dev/unimute/host/LoaderPipelineTest.java、src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java，移除 0 项。受影响条款：CLS-001（可执行证据）、CLS-006。"
+  }, {
+    "seq" : 207,
+    "version" : "1.2.233",
+    "manifestSha256" : "f9221ed68ff53a1ad863bf80400e567631a1bf845406f29bebd3a5331a278121",
+    "anchorSha256" : "d6c1ad5adf9c59b4084813d7b85f14df3942009c09c40875d0f2d76e7452df60",
+    "previousEntrySha256" : "04a755ec1ced2dcb2a27d3e910ca473889a846f0a51b8dfae299a090b194f080",
+    "commit" : "4bf86be142ac87ad21b54e0b73fadec9e5d64eb7",
+    "parentCommit" : "018e651654fff0a6e5b694948b984c89bfaaee3c",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java" ],
+    "removed" : [ ],
+    "reason" : "L1 批次 7：identity 类那条用例问错了表，改字面量不动产品。新增 0 项、变更 1 项 src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java（第 72 行 resolveClass(\"aaa\") 改成 resolveClass(RENAMED_CLASS.replace('.','/'))，问派生表的 mojmap 源列而不是另一份 official 表）、移除 0 项。受影响条款：CLS-001（可执行证据）。"
   } ]
 }

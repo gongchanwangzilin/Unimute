@@ -19,9 +19,8 @@ import java.util.Set;
  *
  * <p>{@code UNMAPPED_DECLARATIONS} 不再构成整件拒绝之后，最大的风险从「误杀」变成「静悄悄放过去」：
  * 一条声明既没承载、也没进台账，制品看起来就是干净的。本类只做一件事——把每条未承载声明按
- * {@link CapabilityGapCodes} 里**已登记**的码分流，未登记的码不许临时编一个（{@link CapabilityGap} 构造时就会拒）。
- * 形态**不认得**的那一档现在由 {@code UNREGISTERED_DECLARATION_FORM} 接住并记成我方债（继续加载、响亮、
- * {@code --strict} 才中止）；只有「形态认得、制品自己写坏」的才继续走硬拒绝，宁可拒绝也不编造台账。
+ * {@link CapabilityGapCodes} 里**已登记**的码分流，未登记的码不许临时编一个（{@link CapabilityGap} 构造时就会拒），
+ * 因此这类声明继续走硬拒绝，宁可拒绝也不编造台账。
  *
  * <h2>两处「会失败」的检查，以及一处不是检查的合计</h2>
  *
@@ -64,8 +63,7 @@ public final class GapLedger {
      * <ul>
      *   <li>{@link #GAP}：我们没承载一条制品<b>声明过</b>的东西，码已登记。本件制品按 REFUSED（我方债）计，
      *       不进通过率的分子；默认运行行为仍然继续加载，把「放弃了什么」打进启动摘要，{@code --strict} 才中止。</li>
-     *   <li>{@link #BLOCKED}：形态认得、但这条声明本身就是制品写坏的（语法坏、上游语义我们判不了），
-     *       归模组的 MOD_DEFECT——拒绝加载。**认得但没实现**的形态不在此列，那种有码、进 {@link #GAP}。</li>
+     *   <li>{@link #BLOCKED}：连已登记的码都挂不上，等于我们既没承载也说不清为什么——拒绝加载。</li>
      *   <li>{@link #OBSERVATION}：制品<b>没有声明</b>，我们只是把观察记下来（如未声明 minecraft 版本）。
      *       既不是承载也不是丢声明，不计入判决，也不进对账分母。</li>
      * </ul>
@@ -156,11 +154,7 @@ public final class GapLedger {
     }
 
     /**
-     * 声明名 → 已登记的能力缺口码。
-     *
-     * <p>返回 {@code null} 只剩一种情形：**形态认得、但它是制品写坏的声明或上游语义我们判不了**（语法坏、
-     * 计数要求无等价表达这类），那种归模组、走硬拒。形态**不认得**的一律由末尾的
-     * {@code UNREGISTERED_DECLARATION_FORM} 兜住——不认识的是我们，不是模组。
+     * 声明名 → 已登记的能力缺口码；没有已登记的码就返回 {@code null}（继续硬拒绝，不编码）。
      *
      * @param metadataKeys 产出点声明过「这是元数据键」的那一批；命中即 {@code METADATA_KEY_UNSUPPORTED}
      */
@@ -251,14 +245,7 @@ public final class GapLedger {
         if (metadataKeys.contains(declaration)) {
             return CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code();
         }
-        // 走到这里说明：转换期读到一条声明形态，上面每一条分支都不认得它。三种结局按主导者裁定分开——
-        // 形态认得且解析成功 → 不进任何桶，照常承载；形态认得但语法坏 → 上面那几个 `return null` 分支，
-        // 归模组的 MOD_DEFECT 硬拒（现状不动）；**形态不认得** → 本码，归我方债（不认识的是我们，不是模组
-        // 写坏了），默认继续加载、启动摘要逐条写「放弃了什么」，`--strict` 才中止。
-        // 曾经这里 `return null`，于是「我们不认识这种声明」被记成 CLS-006 的 `UNMAPPED_DECLARATIONS` 硬拒，
-        // 与 `UNREGISTERED_DECLARATION_FORM` 的 javadoc 说的正好相反——那是最贵的一类假归因：
-        // 玩家会去找模组作者，而作者在自己的加载器上跑得好好的。
-        return CapabilityGapCodes.Code.UNREGISTERED_DECLARATION_FORM.code();
+        return null;
     }
 
     /**

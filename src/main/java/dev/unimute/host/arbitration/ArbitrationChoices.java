@@ -41,7 +41,20 @@ public final class ArbitrationChoices {
     /** 当前文件版本。读老版本时按「没有记录」处理，并留一行说明。 */
     public static final int VERSION = 1;
 
-    /** 一条选择。{@code chose} 是 {@code a}/{@code b}/…/{@code it}/{@code gameplay}/{@code none}。 */
+    /**
+     * 一条选择。{@code chose} 是 {@code a}/{@code b}/…/{@code it}/{@code gameplay}/{@code none}。
+     *
+     * <h2>两个清单为什么要一起记</h2>
+     *
+     * <p>{@code disabledArtifacts} 是<b>文件名</b>，玩家能照它去目录里找；{@code disabledModIds} 是这些文件
+     * 在<b>仲裁那一刻</b>声明过的 modId，计划阶段判「Y 的必需依赖被玩家禁了」要靠它。只记文件名不够：
+     * 被禁的那件已经不在装载集合里，计划阶段没有「文件名 → 它声明了哪几个 modId」的映射，
+     * 于是那份判据只能永远吃空集——「定义了但从不产出」换一个位置复发。
+     *
+     * <p>对应关系在写盘那一刻手里就有（{@code ArbitrationArtifact#members()}），所以由写入方
+     * （{@code LaunchArbitration#decide}）保证「禁用了 K 件 ⇒ 这 K 件声明的全部 modId 都在」，取不到就抛。
+     * 这层判定不放进这里：旧格式的文件本来就没有这一栏，序列化器要能逐字节照读，不许因为它缺就崩。
+     */
     public record Choice(
             String fingerprint,
             String kind,
@@ -50,7 +63,8 @@ public final class ArbitrationChoices {
             String label,
             String rulesFingerprint,
             String decidedAt,
-            List<String> disabledArtifacts) {
+            List<String> disabledArtifacts,
+            List<String> disabledModIds) {
         public Choice {
             if (fingerprint == null || fingerprint.isBlank()) {
                 throw new IllegalArgumentException("choice.fingerprint 不得为空");
@@ -59,6 +73,25 @@ public final class ArbitrationChoices {
                 throw new IllegalArgumentException("choice.chose 不得为空");
             }
             disabledArtifacts = List.copyOf(disabledArtifacts);
+            disabledModIds = List.copyOf(disabledModIds);
+        }
+
+        /**
+         * 旧格式（盘上没有 {@code disabledModIds} 这一栏）的便捷构造：禁用集合读成空。
+         *
+         * <p>留着它是为了让只关心「选了哪边」的构件用例不必每次编两个清单；写盘走这条路会得到一份
+         * 缺这一栏的记录，读回来时按「旧格式」留一行 note——不是静默，也不是新写的形态。
+         */
+        public Choice(
+                String fingerprint,
+                String kind,
+                String subject,
+                String chose,
+                String label,
+                String rulesFingerprint,
+                String decidedAt,
+                List<String> disabledArtifacts) {
+            this(fingerprint, kind, subject, chose, label, rulesFingerprint, decidedAt, disabledArtifacts, List.of());
         }
     }
 
@@ -141,6 +174,14 @@ public final class ArbitrationChoices {
             }
             List<String> disabled = new ArrayList<>();
             node.path("disabled").forEach(entry -> disabled.add(entry.asText()));
+            List<String> disabledModIds = new ArrayList<>();
+            node.path("disabledModIds").forEach(entry -> disabledModIds.add(entry.asText()));
+            if (!disabled.isEmpty() && !node.has("disabledModIds")) {
+                // 旧格式（本版本之前写的没有这一栏）：禁用集合读成空，但要留痕——「旧文件」缺这一栏
+                // 与「我们写了个空集」是两种形态，前者要印一行，后者是写入方的事（那边写不全就抛）。
+                problems.add("choices note disabledModIds 缺（本版本新增），本次按空集 path=" + file
+                        + " fingerprint=" + fingerprint);
+            }
             choices.add(new Choice(
                     fingerprint,
                     node.path("kind").asText(""),
@@ -149,7 +190,8 @@ public final class ArbitrationChoices {
                     node.path("label").asText(""),
                     node.path("rulesFingerprint").asText(""),
                     node.path("decidedAt").asText(""),
-                    disabled));
+                    disabled,
+                    disabledModIds));
         }
         choices.sort(Comparator.comparing(Choice::fingerprint));
         return new Loaded(choices, problems);
@@ -184,6 +226,8 @@ public final class ArbitrationChoices {
             node.put("decidedAt", entry.decidedAt());
             ArrayNode disabled = node.putArray("disabled");
             entry.disabledArtifacts().forEach(disabled::add);
+            ArrayNode disabledModIds = node.putArray("disabledModIds");
+            entry.disabledModIds().forEach(disabledModIds::add);
         }
         Files.createDirectories(file.getParent());
         Path temp = file.resolveSibling(file.getFileName() + ".tmp");
@@ -214,6 +258,22 @@ public final class ArbitrationChoices {
     /** 用「现在」造一条选择，{@code decidedAt} 取 UTC ISO-8601（报告里能直接和日志对齐）。 */
     public static Choice decide(
             ArbitrationFinding finding, String chose, String label, List<String> disabledArtifacts, Instant at) {
+        return decide(finding, chose, label, disabledArtifacts, List.of(), at);
+    }
+
+    /**
+     * 记一条选择，连「被禁的件声明了哪几个 modId」一起记。
+     *
+     * <p>{@code disabledModIds} 由写入方在手里有 {@code ArbitrationArtifact#members()} 的那一刻填：
+     * 计划阶段读回它才能判「Y 的必需依赖被玩家禁了」，否则那份判据只能吃空集。
+     */
+    public static Choice decide(
+            ArbitrationFinding finding,
+            String chose,
+            String label,
+            List<String> disabledArtifacts,
+            List<String> disabledModIds,
+            Instant at) {
         return new Choice(
                 finding.fingerprint(),
                 finding.kind().name(),
@@ -222,6 +282,7 @@ public final class ArbitrationChoices {
                 label,
                 "",
                 at.toString(),
-                disabledArtifacts);
+                disabledArtifacts,
+                disabledModIds);
     }
 }

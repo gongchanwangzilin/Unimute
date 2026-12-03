@@ -1374,7 +1374,9 @@ public final class HostRunner implements AutoCloseable {
         Object event = eventClass == null ? null : newLifecycleEvent(modParent, eventClass);
         // 事件对象构造不出来时**一个监听器都不调**：标记串或占位对象都不是事件，递过去只会让模组按假前提走。
         // 跳过的事实由 HostRunner 的缺口出口落成 EVENT_DISPATCH_INCOMPLETE 一行（已登记的缺口码），
-        // 不另造 EVENT_PAYLOAD_UNAVAILABLE：同一件事两个码，报表侧就分不清是哪一种结局。
+        // detail 里写明「荷载构造不出：哪一类没有对应事件类 / 哪个类构造时抛了什么」。
+        // 一次派发只有一个结局码：同一件事挂两枚码，报表按码聚合时就会把它算成两种结局，
+        // 读者分不清「根本没派发」与「派发了但监听器没落地」——那是两个不同的排查方向。
         HostEvents.Dispatch dispatch = event == null
                 ? events.skip(kind, "荷载构造不出（" + (eventClass == null ? "这一类没有对应事件类" : eventClass)
                         + "）：本次派发全部跳过，不向监听器递占位对象")

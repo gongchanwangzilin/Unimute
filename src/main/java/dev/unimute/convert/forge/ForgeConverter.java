@@ -810,7 +810,7 @@ public final class ForgeConverter {
                 UmIr.Identity only = identities.get(0);
                 if (annotated.isEmpty()) {
                     refuseModDefect(
-                            "FORGE_ENTRYPOINT_ABSENT",
+                            dev.unimute.failure.CapabilityGapCodes.Code.FORGE_ENTRYPOINT_ABSENT.code(),
                             "扫描了 " + scannedClassEntries + " 个类条目（共 " + jar.entryNames().size()
                                     + " 个条目；META-INF/ 下的模块描述符与多版本目录不参与扫描）都没有找到带 @"
                                     + ForgeModClass.MOD_ANNOTATION_NAME + " 的类；Forge 的模组入口就是这个注解的类，"

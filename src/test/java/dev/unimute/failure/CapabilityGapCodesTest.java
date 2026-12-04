@@ -113,7 +113,9 @@ class CapabilityGapCodesTest {
             "EVENT_TYPE_UNSUPPORTED",
             "EVENT_PAYLOAD_UNAVAILABLE",
             "EVENT_DISPATCH_INCOMPLETE",
-            "REGISTRY_VALUE_ABSENT");
+            "REGISTRY_VALUE_ABSENT",
+            // 2026-12-04：宿主装配阶段补静态成员那一路未接（XKX-83）。
+            "STATIC_MEMBER_PATCH_UNAVAILABLE");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
@@ -214,7 +216,10 @@ class CapabilityGapCodesTest {
      * 其余各族的码默认制品级。合成一栏会让「点得名的制品债」与「点不出的宿主债」进同一个计数，
      * 而前者的补救是补该模组的承载、后者是补我们自己的容器。
      */
-    private static final Set<String> HOST_LEVEL_GAPS = Set.of("CAPABILITY_DATA_NOT_PERSISTED");
+    private static final Set<String> HOST_LEVEL_GAPS = Set.of(
+            "CAPABILITY_DATA_NOT_PERSISTED",
+            // 往原版类补静态成员那一路未接（XKX-83）：产出点在 HostClassLoader 装配时，点不出制品。
+            "STATIC_MEMBER_PATCH_UNAVAILABLE");
 
     /**
      * 参数变换缺口码族：{@code @ModifyArg}/{@code @ModifyArgs} 这类「落点找到了、改写没有」。

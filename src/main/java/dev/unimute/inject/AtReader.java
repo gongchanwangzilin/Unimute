@@ -53,9 +53,10 @@ final class AtReader {
             // 所以这条声明不注入（缺口），同一类的其余声明照常加载。
             gaps.add(new SelectorGap(LedgerCodes.AT_ELEMENT_UNSUPPORTED, context.mixinClass(),
                     context.handlerMember(), context.soleTargetOrEmpty(), describeDesc(desc.get()),
-                    origin + " 写了 desc=@Desc(...)：上游 0.8.5 的 @At.desc 是正式元素（Desc 带 owner/value/ret/"
-                            + "args/min/max），它把注入点收窄到某个具体成员。我们没实现这一维，"
-                            + "丢掉这个约束会把落点放大到同族全部指令上，所以这条声明不注入，"
+                    origin + " 的 at.desc（上游 0.8.5 元素）本骨架未实现，该声明不注入："
+                            + "Desc 带 owner/value/ret/args/min/max，它把注入点收窄到某个具体成员；"
+                            + "丢掉这个约束会把落点放大到同族全部指令上，字节码会被改在没人要求的位置，"
+                            + "而日志里一切正常。这是我们没实现这一维，不是模组写错了键；"
                             + "同一类的其余声明照常加载"));
             return Optional.empty();
         }

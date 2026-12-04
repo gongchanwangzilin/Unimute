@@ -57,6 +57,11 @@ class AtDescGapTest {
         SelectorGap gap = accepted.gaps().get(0);
         assertEquals("onDesc()V", gap.handlerMember());
         assertTrue(gap.selector().contains("ping"), gap.selector());
+        // 复用 AT_ELEMENT_UNSUPPORTED（新起一枚码要走 L1 登记）就必须在 detail 里点名是哪一维：
+        // 按码聚合时 desc 混进「未解释元素」那一堆，读的人分不出「我们没实现 at.desc」与
+        // 「模组写了个我们不认识的键」——这两件事的归属完全不同。
+        assertTrue(gap.reason().contains("at.desc（上游 0.8.5 元素）本骨架未实现"),
+                "缺口理由必须点名 at.desc 这一维: " + gap.reason());
         assertEquals(1, accepted.plans().size(), accepted.plans().toString());
     }
 
@@ -81,7 +86,8 @@ class AtDescGapTest {
 
         assertEquals(List.of(ArgGapCode.AT_ELEMENT_UNSUPPORTED),
                 accepted.gaps().stream().map(ArgGap::code).toList(), accepted.gaps().toString());
-        assertTrue(accepted.gaps().get(0).reason().contains("desc"), accepted.gaps().get(0).reason());
+        assertTrue(accepted.gaps().get(0).reason().contains("at.desc（上游 0.8.5 元素）本骨架未实现"),
+                "缺口理由必须点名 at.desc 这一维: " + accepted.gaps().get(0).reason());
         assertEquals(1, accepted.plans().size(), accepted.plans().toString());
     }
 

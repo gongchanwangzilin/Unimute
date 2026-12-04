@@ -59,9 +59,12 @@ class EntrypointContextLoaderTest {
 
         ClassLoader outerContext = Thread.currentThread().getContextClassLoader();
         try (ModClassLoader loader = ModClassLoader.open(MOD_ID, jar, getClass().getClassLoader())) {
+            String expectedContext = String.valueOf(loader);
             new EntrypointInvoker(new NoArguments()).invoke(loader, MOD_ID, entrypoint);
 
-            assertEquals("mod:" + MOD_ID, System.getProperty(TcclProbeMod.LOADER_PROPERTY),
+            // ClassLoader 的 toString 默认是「类名@哈希」，不是构造时给的名字——判据按同一对象的 toString 比，
+            // 才不会把「换了实现类改名」当成行为变化。
+            assertEquals(expectedContext, System.getProperty(TcclProbeMod.LOADER_PROPERTY),
                     "入口点执行期间 TCCL 必须是该模组自己的加载器（宿主加载器看不到模组 jar）");
             assertEquals("found", System.getProperty(TcclProbeMod.RESOURCE_PROPERTY),
                     "模组用 TCCL 读自己 jar 里的 fabric.mod.json 必须读得到——读不到就是「它看不见自己」");

@@ -161,6 +161,9 @@ public final class LaunchArbitration {
             String rulesFingerprint,
             List<ArbitrationArtifact> artifacts,
             Instant now) {
+        // 两个清单同一次落盘：文件名给玩家去目录里找，modId 给计划阶段判「Y 的依赖被禁了」。
+        // 对应关系此刻就在手上（artifacts 是仲裁那一份制品表），取不到就是我们的归属逻辑算错，写盘前抛。
+        List<String> disabledModIds = disabledModIdsOf(artifacts, decision.disabledArtifacts());
         ArbitrationChoices.Choice choice = new ArbitrationChoices.Choice(
                 decision.fingerprint(),
                 decision.kind().name(),
@@ -169,7 +172,8 @@ public final class LaunchArbitration {
                 decision.label(),
                 rulesFingerprint,
                 now.toString(),
-                decision.disabledArtifacts());
+                decision.disabledArtifacts(),
+                disabledModIds);
         try {
             ArbitrationChoices.record(inputs.choicesFile(), choice);
         } catch (IOException failed) {
@@ -187,6 +191,41 @@ public final class LaunchArbitration {
                             disabled, sha, decision.kind().name() + "/" + decision.chose())));
         }
         return new Applied(finding, choice, DisabledMods.disable(inputs.modsRoot(), requests, now));
+    }
+
+    /**
+     * 被禁用的那些制品声明了哪几个 modId：对应关系只在仲裁这一刻成立（文件搬走之后，
+     * 装载集合里就没有它了），所以必须在这里取、随选择一起落盘。
+     *
+     * <p><b>取不到就抛</b>：这一步手里有 {@code artifacts}，一个 modId 都查不到只可能是我们自己的
+     * 归属逻辑算错，不是模组没声明。写一份缺这一栏的记录，等于让计划阶段的判据永远吃空集——
+     * 「有产出点、永不产出」那一栏，比一次带码拒绝贵得多。
+     *
+     * <p>排序去重：写盘内容不许随声明顺序或线程调度漂移（同一发两次运行给同一份文件）。
+     */
+    private static List<String> disabledModIdsOf(
+            List<ArbitrationArtifact> artifacts, List<String> disabledArtifacts) {
+        if (disabledArtifacts.isEmpty()) {
+            return List.of();
+        }
+        java.util.TreeSet<String> ids = new java.util.TreeSet<>();
+        for (String artifact : disabledArtifacts) {
+            List<String> modIds = new ArrayList<>();
+            for (ArbitrationArtifact candidate : artifacts) {
+                if (candidate.fileName().equals(artifact)) {
+                    candidate.members().forEach(member -> modIds.add(member.modId()));
+                    break;
+                }
+            }
+            if (modIds.isEmpty()) {
+                throw new IllegalStateException(
+                        "被禁用的制品 " + artifact + " 在本次仲裁的制品表里一个 modId 都查不到："
+                                + "写盘那一刻手里有 members()，取不到只可能是我们自己的归属逻辑算错，不是模组没声明"
+                                + "——这一条不写进选择文件，计划阶段就只能把它记成「依赖没装」");
+            }
+            ids.addAll(modIds);
+        }
+        return List.copyOf(ids);
     }
 
     /** 一键恢复：把上一次移出去的文件搬回来。 */

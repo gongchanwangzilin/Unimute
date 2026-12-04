@@ -21,7 +21,9 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 
 /**
@@ -507,6 +509,38 @@ public final class LoaderMain {
                 + (hostProjection == null ? " source=absent（没有 --mojmap：目标类名不做命名空间归位）"
                         : " source=host-index"));
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
+        // 冲突仲裁是决策阶段，必须排在计划与逐件判决行之前：命中已存选择时 `DisabledMods.disable(...)`
+        // 会真把被禁的件移出 mods 根，而上面这份计划是按**移出之前**的集合算的。照旧把仲裁放在装载前一步，
+        // 日志会写着 `applied … moved=1`，这一次运行却仍把刚移出去的那件转换、预检、注册——自述与事实相反。
+        // `--dump-unmapped` 是只读观测：不仲裁、不动文件，否则观测改的是事实本身。
+        ChoiceArbitration arbitration = ChoiceArbitration.none();
+        if (dumpUnmapped == null) {
+            arbitration = arbitrate(verdict, modJars, injectionSurface, out);
+            if (arbitration.exit() != null) {
+                return arbitration.exit();
+            }
+            if (arbitration.removedAnything()) {
+                // 重建，不修补：被禁的那件可能是别人的必需依赖，从旧计划里删几行会留下
+                // 「计划里没有它、引用它的声明还在」这种半加载形态。按存活集合把整条链重跑一遍，
+                // 缺口与依赖求值才与这一次真正装载的集合一致。
+                Set<String> gone = new TreeSet<>();
+                arbitration.disabled().forEach(row -> gone.add(row.artifact()));
+                arbitration.cascades().forEach(cascade -> gone.add(cascade.artifact()));
+                List<Path> surviving = new ArrayList<>();
+                for (Path jar : modJars) {
+                    if (!gone.contains(jar.getFileName().toString())) {
+                        surviving.add(jar);
+                    }
+                }
+                modJars = surviving;
+                pipeline = new LoaderPipeline();
+                if (hostProjection != null) {
+                    pipeline.useTargetProjection(dev.unimute.convert.TargetProjection.of(
+                            hostProjection, dev.unimute.preflight.host.MappingProfile.minecraft1201()));
+                }
+                verdict = pipeline.load(modJars, index);
+            }
+        }
         // 依赖求值的视野：每条依赖落在哪一档、素材覆盖到第几档。判决行只说「谁缺依赖」，
         // 这一行说「我们是带着第几档的视野说这句话的」——两者缺一个，读者分不出误杀与真缺口。
         for (String note : pipeline.dependencyNotes()) {
@@ -543,6 +577,33 @@ public final class LoaderMain {
                     + " refused=" + outcome.refusals().size()
                     + " file=" + outcome.artifact());
         }
+        // 玩家选择的两种行，各一次，谁也不折进「模组冲突」那一栏：
+        // 被移出的件写「被玩家选择禁用」（它没进这次装载集合，逐件行里必须有它一次，否则读者以为它被静默丢了）；
+        // 依赖它的那件单独 REFUSED——玩家已明说不要被禁的那件，我们能决定的是「依赖它的这件也进不了」。
+        // 两者都不进我方债：一个是我们照玩家的话做了，另一个是玩家的话让这件够不着。
+        for (DisabledRow row : arbitration.disabled()) {
+            out.println("artifact mod=" + String.join(",", row.modIds())
+                    + " gaps=0 refused=0 file=" + row.artifact()
+                    + " disabled-by-choice=true reason=玩家选择（指纹 " + row.fingerprint() + "）后已移出 mods 根");
+        }
+        for (Cascade cascade : arbitration.cascades()) {
+            out.println("REFUSED " + cascade.artifact() + " " + dev.unimute.failure.RefusalLine.fields()
+                    .code(dev.unimute.failure.Refusals.DISABLED_BY_CHOICE_DEPENDENCY_MISSING)
+                    .subject(cascade.modId())
+                    .reason("它需要的 " + cascade.requiresModId() + " 被你在上一次启动的选择里禁掉了；"
+                            + "把那一件放回 mods 根、或改选另一边即可装载")
+                    .detail("mod=" + cascade.modId() + " requires=" + cascade.requiresModId()
+                            + " disabled-artifact=" + cascade.disabledArtifact() + " choice=" + cascade.fingerprint()
+                            + "；这不是模组缺陷，也不是我们没实现——解除该选择即可装载")
+                    .render());
+            out.println("artifact mod=" + cascade.modId() + " gaps=0 refused=1 file=" + cascade.artifact());
+        }
+        if (arbitration.removedAnything()) {
+            // 「moved=1 之后到底装了几件」必须有一行说清：没有这一行，玩家读不出这一次少了什么。
+            out.println("arbitration plan artifacts=" + modJars.size()
+                    + " disabled-by-choice=" + arbitration.disabled().size()
+                    + " refused-by-choice=" + arbitration.cascades().size());
+        }
         if (strict && !pipeline.unmappedDebts().isEmpty()) {
             // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
             // 玩家自己决定要不要冒险，但知情权不能省。
@@ -567,12 +628,9 @@ public final class LoaderMain {
         }
         return switch (verdict) {
             case LoaderPipeline.Verdict.Planned planned -> {
-                // 冲突仲裁的位置是钉死的：转换与依赖求值之后（verdict 已经算出来）、装载之前
-                // （RuntimeKernel 还没起）。拦下就到此为止，绝不「先跑起来再说」。
-                Integer arbitrationExit = arbitrate(planned, modJars, injectionSurface, out);
-                if (arbitrationExit != null) {
-                    yield arbitrationExit;
-                }
+                // 冲突仲裁的位置是钉死的：转换与依赖求值之后、装载之前（RuntimeKernel 还没起），
+                // 但它在上面就跟着判决一起做完了——命中已存选择时被禁的件会被移出 mods 根，
+                // 那时候按**存活集合**重建过一次计划。这里拿到的 `planned` 就是重建之后的那一份。
                 // 内核必须复用这份索引（按注入层真正收到的宿主类建），不许自己再建一份——
                 // 两份索引分叉过一次，方向是把正常模组判死。判决同理：这一次运行只认上面那一次判决，
                 // 内核不再拿一份没有目标类名归位的 pipeline 重判一遍。
@@ -743,9 +801,14 @@ public final class LoaderMain {
      *
      * @return 需要中止时的退出码；放行时为空
      */
-    private static Integer arbitrate(
-            LoaderPipeline.Verdict.Planned planned, List<Path> modJars, Path injectionSurface, PrintStream out)
+    private static ChoiceArbitration arbitrate(
+            LoaderPipeline.Verdict verdict, List<Path> modJars, Path injectionSurface, PrintStream out)
             throws IOException {
+        if (!(verdict instanceof LoaderPipeline.Verdict.Planned planned)) {
+            // 整件拒绝 / 部分拒绝在自己的分支里把理由印全；这里不仲裁、不动文件——
+            // 没有计划的时候，「谁和谁抢同一个插槽」这件事情本来就不存在。
+            return ChoiceArbitration.none();
+        }
         Map<String, Path> byFileName = new TreeMap<>();
         for (Path jar : modJars) {
             byFileName.put(jar.getFileName().toString(), jar);
@@ -777,8 +840,10 @@ public final class LoaderMain {
         for (String line : dev.unimute.host.arbitration.LaunchArbitration.reportLines(prepared)) {
             out.println("arbitration " + line);
         }
+        List<DisabledRow> disabled = new ArrayList<>();
         if (!prepared.blocked()) {
-            return null;
+            collectApplied(prepared.applied(), artifacts, disabled);
+            return new ChoiceArbitration(null, List.copyOf(disabled), cascadesOf(artifacts, disabled));
         }
         // 无法选择的结论（全局影响这一类）不能问「选哪边」，只能拒绝并把理由印全。
         for (dev.unimute.host.arbitration.ArbitrationFinding finding : prepared.result().blockingFindings()) {
@@ -787,7 +852,7 @@ public final class LoaderMain {
                         .subject(finding.subject())
                         .reason("这条结论没有可选项（不是玩家能选的冲突）")
                         .detail(finding.logLine()).render());
-                return EXIT_REFUSED;
+                return new ChoiceArbitration(EXIT_REFUSED, List.of(), List.of());
             }
         }
         // 规则指纹与 prepare 用的是同一份文件：缺文件时 fingerprint 为空串、problems 记下原因，
@@ -812,7 +877,7 @@ public final class LoaderMain {
                         .reason("有冲突需要玩家裁决，但当前没有可用的选择界面（无头启动或界面未装上）；"
                                 + "我们不替你挑边")
                         .detail(finding.logLine()).render());
-                return EXIT_REFUSED;
+                return new ChoiceArbitration(EXIT_REFUSED, List.of(), List.of());
             }
             dev.unimute.host.arbitration.LaunchChoiceModel model =
                     new dev.unimute.host.arbitration.LaunchChoiceModel(finding);
@@ -822,7 +887,7 @@ public final class LoaderMain {
                         .subject(finding.subject())
                         .reason("玩家关窗或没有选择；我们不替你挑边")
                         .detail(finding.logLine()).render());
-                return EXIT_REFUSED;
+                return new ChoiceArbitration(EXIT_REFUSED, List.of(), List.of());
             }
             model.selectOption(picked);
             dev.unimute.host.arbitration.LaunchArbitration.Applied applied =
@@ -831,8 +896,107 @@ public final class LoaderMain {
                             java.time.Instant.now());
             out.println("arbitration applied subject=" + applied.finding().subject()
                     + " chose=" + applied.choice().chose() + " " + applied.outcome().summaryLine());
+            collectApplied(List.of(applied), artifacts, disabled);
         }
-        return null;
+        return new ChoiceArbitration(null, List.copyOf(disabled), cascadesOf(artifacts, disabled));
+    }
+
+    /**
+     * 仲裁这一步的产出：能继续时给「谁被移出、谁因此够不着」，不能继续时给退出码。
+     *
+     * <p>为什么不在仲裁里就把计划改掉：移文件是「改事实」，重建计划要按**移出之后**的集合把
+     * 转换 / 依赖求值 / 预检整条链重跑一遍——那份重建属于装配，不属于仲裁的判定。
+     *
+     * <p>三样分开写（退出码 / 移出的件 / 连带的件），因为它们在报告里各有各的行与归属：
+     * 移出的件是「玩家做过决定」，连带的件是「玩家决定之后够不着」，两者都不进我方债。
+     */
+    private record ChoiceArbitration(Integer exit, List<DisabledRow> disabled, List<Cascade> cascades) {
+
+        static ChoiceArbitration none() {
+            return new ChoiceArbitration(null, List.of(), List.of());
+        }
+
+        boolean removedAnything() {
+            return !disabled.isEmpty() || !cascades.isEmpty();
+        }
+    }
+
+    /** 一件被玩家选择移出 mods 根的制品：文件名、字节指纹、它声明了哪几个模组、以及是哪条选择移的。 */
+    private record DisabledRow(String artifact, String sha256, List<String> modIds, String fingerprint) {}
+
+    /**
+     * 玩家禁掉的件是另一件的必需依赖：依赖它的那件单独拒（码 {@code DISABLED_BY_CHOICE_DEPENDENCY_MISSING}），
+     * 不是整批停——玩家已经明说不要被禁的那件，我们能决定的是「依赖它的这件也进不了运行期」，
+     * 其余照常装载。归因是冲突，不是模组缺陷，也不是我们没实现。
+     */
+    private record Cascade(String artifact, String modId, String requiresModId, String disabledArtifact,
+            String fingerprint) {}
+
+    /** 把一次自动应用里**真的移走了**的件记下来：跳过的（嵌套件、字节不符）由仲裁自己的 note 行说清。 */
+    private static void collectApplied(
+            List<dev.unimute.host.arbitration.LaunchArbitration.Applied> applied,
+            List<dev.unimute.host.arbitration.ArbitrationArtifact> artifacts,
+            List<DisabledRow> into) {
+        for (dev.unimute.host.arbitration.LaunchArbitration.Applied one : applied) {
+            for (dev.unimute.host.arbitration.DisabledMods.Entry entry : one.outcome().entries()) {
+                if (!entry.moved()) {
+                    continue;
+                }
+                into.add(new DisabledRow(
+                        entry.artifact(), entry.sha256(), modIdsOf(artifacts, entry.artifact()),
+                        one.choice().fingerprint()));
+            }
+        }
+    }
+
+    /** 被移出的制品声明了哪几个模组：连带判定要按 id 走，不按文件名走。 */
+    private static List<String> modIdsOf(
+            List<dev.unimute.host.arbitration.ArbitrationArtifact> artifacts, String artifact) {
+        for (dev.unimute.host.arbitration.ArbitrationArtifact candidate : artifacts) {
+            if (candidate.fileName().equals(artifact)) {
+                List<String> ids = new ArrayList<>();
+                candidate.members().forEach(member -> ids.add(member.modId()));
+                return List.copyOf(ids);
+            }
+        }
+        return List.of();
+    }
+
+    /**
+     * 谁因为玩家的选择够不着：剩下那些制品的 {@code REQUIRED} 指向被移出的模组的 declares，
+     * 这一件单独拒。顺序取制品的固定排序与成员的声明序，两次运行印出来一致。
+     */
+    private static List<Cascade> cascadesOf(
+            List<dev.unimute.host.arbitration.ArbitrationArtifact> artifacts, List<DisabledRow> disabled) {
+        if (disabled.isEmpty()) {
+            return List.of();
+        }
+        Map<String, DisabledRow> byModId = new TreeMap<>();
+        for (DisabledRow row : disabled) {
+            for (String modId : row.modIds()) {
+                byModId.put(modId, row);
+            }
+        }
+        List<Cascade> cascades = new ArrayList<>();
+        for (dev.unimute.host.arbitration.ArbitrationArtifact artifact : artifacts) {
+            boolean removed = false;
+            for (DisabledRow row : disabled) {
+                removed = removed || row.artifact().equals(artifact.fileName());
+            }
+            if (removed) {
+                continue;
+            }
+            for (dev.unimute.host.arbitration.ArbitrationArtifact.Member member : artifact.members()) {
+                for (String requires : member.requires()) {
+                    DisabledRow disabledRow = byModId.get(requires);
+                    if (disabledRow != null) {
+                        cascades.add(new Cascade(artifact.fileName(), member.modId(), requires,
+                                disabledRow.artifact(), disabledRow.fingerprint()));
+                    }
+                }
+            }
+        }
+        return List.copyOf(cascades);
     }
 
     private static int dumpUnmapped(

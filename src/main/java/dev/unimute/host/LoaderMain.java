@@ -1287,6 +1287,14 @@ public final class LoaderMain {
         for (String line : injection.ledgerLines()) {
             out.println(line);
         }
+        // 缺席与内置站点各占一节，排在模组行之后：两者都不占制品的判决账。
+        // 为什么分节而不并进模组行：那个行形被冻结用例钉着（每行 `injection `、含 REFUSED 的行数 == refused()）。
+        for (String line : injection.absentLines()) {
+            out.println(line);
+        }
+        for (String line : injection.builtinSites()) {
+            out.println(line);
+        }
         for (HostRunner.Gap gap : injection.gaps()) {
             out.println(gap.line());
         }

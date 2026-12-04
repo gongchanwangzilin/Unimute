@@ -110,7 +110,7 @@ def package_prefix(internal_name):
             return prefix
     for prefix in UNLISTED_PREFIXES:
         if dotted == prefix or dotted.startswith(prefix + "."):
-            return "__unlisted__:" + prefix
+            return prefix
     return "dev.unimute"
 
 
@@ -155,7 +155,7 @@ def walk(text, expected):
             index += 1
             emit(current, "-", current, "build/classes/java/main/%s.class" % current)
             counters["classes"] += 1
-            if package_prefix(current).startswith("__unlisted__:"):
+            if current.replace("/", ".").startswith(UNLISTED_PREFIXES):
                 counters["unlisted"] += 1
             pending = None
             continue

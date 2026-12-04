@@ -244,9 +244,19 @@ class ReturnValueCallbackTest {
         return out;
     }
 
+    /**
+     * 读处理器写下的静态字段。处理器会被**合入宿主**（调用点的 owner 是宿主），所以字段可能在宿主那一份里，
+     * 也可能还留在 Mixin 类上——两处都试，找不到才算错。
+     */
     private static Object statics(ClassLoader loader, String field) throws Exception {
-        loader.loadClass(MIXINS);
-        return loader.loadClass(MIXINS).getField(field).get(null);
+        for (String owner : List.of(HOST, MIXINS)) {
+            try {
+                return loader.loadClass(owner).getField(field).get(null);
+            } catch (NoSuchFieldException absent) {
+                continue;
+            }
+        }
+        throw new AssertionError("宿主与 Mixin 类上都没有字段 " + field);
     }
 
     @Test
@@ -321,8 +331,8 @@ class ReturnValueCallbackTest {
                 "构造回调前必须把暂存槽读回来（ILOAD）：" + flag);
 
         List<String> nothing = instructionsOf(bytes, "nothing", "()V");
-        assertTrue(nothing.stream().anyMatch(step -> step.contains("CALL 184 " + MIXINS_INTERNAL + ".onNothing")),
-                "void 站点的处理器必须真的被调用: " + nothing);
+        assertTrue(nothing.stream().anyMatch(step -> step.startsWith("CALL 184 ") && step.contains(".onNothing(")),
+                "void 站点的处理器必须真的被调用（owner 可能是宿主——处理器会合入宿主）: " + nothing);
     }
 
     /** 子优先的装载器：夹具类自己定义，其余（shim 等）交回测试类加载器。 */

@@ -93,11 +93,10 @@ public final class PackMount {
      * @return 不可变的新表：{@code available} 的条目在前、{@code ours} 在后（靠后者胜）
      */
     static Map<String, class_3288> merge(Map<String, class_3288> available, Map<String, class_3288> ours) {
-        Map<String, class_3288> combined = new LinkedHashMap<>(available);
-        combined.putAll(ours);
+        Map<String, class_3288> combined = PackMerge.merge(available, ours);
         PackStackState.record("pack-stack packs=" + ours.size() + " mods=" + ours.size()
                 + " order=unimute:" + String.join(",", ours.keySet()), PackStackState.lines());
-        return Collections.unmodifiableMap(combined);
+        return combined;
     }
 
     /**

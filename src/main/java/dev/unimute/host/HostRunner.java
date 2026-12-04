@@ -1278,7 +1278,31 @@ public final class HostRunner implements AutoCloseable {
     private static List<Gap> siteGaps(String modId, ModDeclarations declared) {
         RegistrySiteScanner.Scan sites = declared.sites();
         if (sites.scannedSites()) {
-            return List.of();
+            // 「认出来了、但我们没有执行路径」的站点必须逐条点名：摘要里那格 blocked 数就是按这些站点算的，
+            // 只报 blocked=1 而不点名，读者拿到的只是「有缺口」四个字，复查的人无从下手——那正是
+            // 「静默少做」在报表侧的形态（数字说有债，台账里找不到是哪一笔）。
+            //
+            // 声明面已经把这批形态交成 UnmappedRegistryCall 时（SCANNED_PARTIAL 那条路），绑定层会逐条记一次；
+            // 这里按（形态, 位置）去重，同一个事实不进两栏。
+            java.util.Set<String> alreadyNamed = new java.util.HashSet<>();
+            for (RegistryScanResult scan : declared.registry()) {
+                for (UnmappedRegistryCall call : scan.unmapped()) {
+                    alreadyNamed.add(call.shape() + "@" + call.sourceRef());
+                }
+            }
+            List<Gap> named = new ArrayList<>();
+            for (RegistrySiteScanner.Site site : sites.matched()) {
+                if (alreadyNamed.contains(site.shape() + "@" + site.sourceRef())) {
+                    continue;
+                }
+                site.kind().gapReason().ifPresent(reason -> named.add(RegistryBridge.gap(
+                        CapabilityGapCodes.Code.REGISTRY_UNMAPPED.code(),
+                        modId,
+                        site.shape() + "（" + site.sourceRef() + "）",
+                        "registry-scan",
+                        reason)));
+            }
+            return List.copyOf(named);
         }
         // 「没扫过」有两种来处，必须分开：**声明本来就不是从类字节扫出来的**（源码级声明、L2 读回的
         // 声明面）时，没有扫描面是我们的路径选择，不是「类都在嵌套 jar 里」这个事实。把后者盖到前者头上，

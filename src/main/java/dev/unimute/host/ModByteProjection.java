@@ -559,10 +559,20 @@ final class ModByteProjection {
     }
 
     /**
-     * 检查表头并回答「源命名空间确实是第一列」。
+     * 检查表头并回答「这张表描述哪两个命名空间」。
+     *
+     * <p><b>角色按列数取，不按格位钉死</b>：命名空间列表从 {@code 0} 那一段起到行尾，<b>源 = 第一个、
+     * 目标 = 最后一个</b>；中间列（三列表里的 {@code mojmap}）是桥接列，不参与角色判定。
+     * 按格位读的代价是实测过的：{@code tiny 2 0 official mojmap intermediary} 的第 4/5 格是
+     * {@code official}/{@code mojmap}，于是「源 official → 目标 mojmap」被判成认不出的角色、带码拒，
+     * 症状出现在装配期（{@code INTERNAL_DEFECT}，零模组也一样崩），离这里很远。
+     *
+     * <p><b>这与 {@code MappingNamespaces#officialColumnOf} 是两个判据，不许合并</b>：那边答「这份表能不能
+     * 用来把 official 名重写成目标名」（整份重写的入口，只收第一列字面 official 的三列表）；这里答「这份表
+     * 描述哪两个命名空间」（投影、拼写、第四跳三种角色共用）。合并就会退回上面那个 bug。
      *
      * <p>为什么只认列序而不自己反转方向：反转要重写整张表（成员描述符是官方写法，反向查会拿错描述符去匹配），
-     * 那是第二个产出方，不是消费方该做的事。列序不对就带码拒，并在消息里写清我们期望的头。
+     * 那是第二个产出方，不是消费方该做的事。角色认不出来就带码拒，并在消息里原样贴出表头。
      */
     static TableFile requireHeader(Path path) {
         List<String> lines;
@@ -594,7 +604,7 @@ final class ModByteProjection {
                     MOD_MAPPINGS_ABSENT,
                     CLAUSE,
                     "host",
-                    + header.replace('\t', '|') + "，命名空间列表=" + namespaces
+                    "mod 映射表的角色认不出来：" + path + " 的表头是 " + header.replace('\t', '|')
                             + "，解析成 源=" + (source.isEmpty() ? "?" : source)
                             + " 目标=" + (target.isEmpty() ? "?" : target)
                             + "，命名空间列表=" + namespaces

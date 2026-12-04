@@ -9,6 +9,8 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
@@ -19,13 +21,33 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
- * donor 的成员描述符必须投到 intermediary：表按 intermediary 描述符找成员，投不过去就是
- * {@code CLIENT_RENDER_TYPE_PATCH_ABSENT}。正例证明投过去能对上，反例证明查不到的类型会被点名而不是静默留在描述符里。
+ * donor 的成员必须按「源类 + 名字 + 完整描述符」取（同名重载是常态），描述符要投到 intermediary，
+ * 而「接口有一条、宿主类要另一条」只允许走一条窄合成规则：目标 = 接口条去掉首参、首参是宿主类或它的 state。
  */
 class ForgePatchDonorMemberProjectionTest {
 
+    private static final String SIX_ARG = "(Lnet/minecraft/world/level/block/state/BlockState;"
+            + "Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/util/RandomSource;"
+            + "Lnet/minecraft/core/BlockPos;II)I";
+
+    private static final String FIVE_ARG = "(Lnet/minecraft/world/level/LevelReader;"
+            + "Lnet/minecraft/util/RandomSource;Lnet/minecraft/core/BlockPos;II)I";
+
+    private static final String SIX_ARG_INTERMEDIARY = "(Lnet/minecraft/class_2680;Lnet/minecraft/class_4538;"
+            + "Lnet/minecraft/class_5819;Lnet/minecraft/class_2338;II)I";
+
+    private static final String FIVE_ARG_INTERMEDIARY =
+            "(Lnet/minecraft/class_4538;Lnet/minecraft/class_5819;Lnet/minecraft/class_2338;II)I";
+
+    private static final String BLOCK = "net/minecraftforge/common/extensions/IForgeBlock";
+
+    /** 故意不列 `net/minecraft/world/level/Level`：反例要用它触发「查不到的类型必须点名」。 */
     private static final String MOJMAP_TINY = "tiny\t2\t0\tmojmap\tintermediary\n"
-            + "c\tnet/minecraft/world/level/block/state/BlockState\tnet/minecraft/class_2680\n";
+            + "c\tnet/minecraft/world/level/block/state/BlockState\tnet/minecraft/class_2680\n"
+            + "c\tnet/minecraft/world/level/LevelReader\tnet/minecraft/class_4538\n"
+            + "c\tnet/minecraft/util/RandomSource\tnet/minecraft/class_5819\n"
+            + "c\tnet/minecraft/core/BlockPos\tnet/minecraft/class_2338\n"
+            + "c\tnet/minecraft/world/item/ItemStack\tnet/minecraft/class_1799\n";
 
     /** 表里至少要有一行类：空表会被 fromTinyV2 判成「没有任何类行」而不是「没有可映射的成员」。 */
     private static final String SRG_TINY = "tiny\t2\t0\tsrg\tintermediary\n"
@@ -33,9 +55,90 @@ class ForgePatchDonorMemberProjectionTest {
 
     @Test
     void memberDescriptorIsProjectedToIntermediary(@TempDir Path directory) throws IOException {
-        Path source = sourceJar(directory.resolve("forge.jar"), "Lnet/minecraft/world/level/block/state/BlockState;");
-        Path out = directory.resolve("donors.jar");
+        Map<String, String[]> classes = new LinkedHashMap<>();
+        classes.put(BLOCK, new String[] {"getExpDrop" + SIX_ARG});
+        Path out = run(directory, sourceJar(directory.resolve("forge.jar"), classes));
 
+        String block = bytes(out, "dev/unimute/patch/donor/BlockPatchDonor.class");
+        assertTrue(block.contains(SIX_ARG_INTERMEDIARY), "Block 的 donor 必须是 6 参 intermediary 描述符");
+        assertFalse(block.contains("BlockState;"), "donor 的描述符不许留着 mojmap 形态");
+
+        String base = bytes(out, "dev/unimute/patch/donor/BlockStateBasePatchDonor.class");
+        assertTrue(base.contains(FIVE_ARG_INTERMEDIARY), "BlockStateBase 要的是 5 参版");
+        assertTrue(base.contains(BLOCK), "合成的 5 参版必须委托到接口那条，类里看不到接口名就是没委托");
+        assertTrue(base.indexOf('\u00b9') >= 0, "委托必须是指向接口的 INVOKEINTERFACE");
+
+        String map = text(out, ForgePatchDonorMain.MAP_ENTRY);
+        assertTrue(
+                map.lines().anyMatch(line -> line.startsWith("dev/unimute/patch/donor/BrainPatchDonor\tMISSING\t")),
+                "取不到的源必须在清单里显式写 MISSING，不许省略: " + map);
+
+        String provenance = text(out, ForgePatchDonorMain.PROVENANCE_ENTRY);
+        assertTrue(provenance.contains("synthesized=1"), "合成必须留痕: " + provenance);
+        assertTrue(provenance.contains("rule=" + ForgePatchDonorMain.SYNTHESIS_RULE), provenance);
+        assertTrue(provenance.contains("source=" + BLOCK + "#getExpDrop" + SIX_ARG), provenance);
+    }
+
+    @Test
+    void overloadWithTheSameNameIsSelectedByItsDescriptor(@TempDir Path directory) throws IOException {
+        Map<String, String[]> classes = new LinkedHashMap<>();
+        classes.put(BLOCK, new String[] {"getExpDrop" + FIVE_ARG, "getExpDrop" + SIX_ARG});
+        Path out = run(directory, sourceJar(directory.resolve("forge.jar"), classes));
+
+        String donor = bytes(out, "dev/unimute/patch/donor/BlockPatchDonor.class");
+        assertTrue(donor.contains(SIX_ARG_INTERMEDIARY), "表要 6 参版，取到的必须是 6 参版");
+        assertFalse(donor.contains(FIVE_ARG_INTERMEDIARY), "同名的 5 参版不许混进来当 Block 的 donor");
+    }
+
+    @Test
+    void mojmapTypeThatTheTableDoesNotKnowIsNamedNotSilentlyKept(@TempDir Path directory) throws IOException {
+        Map<String, String[]> classes = new LinkedHashMap<>();
+        classes.put(
+                "net/minecraftforge/common/extensions/IForgeItem",
+                new String[] {"getEntityLifespan(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;)I"});
+
+        IllegalStateException thrown = assertThrows(
+                IllegalStateException.class, () -> run(directory, sourceJar(directory.resolve("forge.jar"), classes)));
+
+        assertTrue(
+                thrown.getMessage().contains("net/minecraft/world/level/Level"),
+                "查不到的类型必须被点名，实际消息: " + thrown.getMessage());
+    }
+
+    @Test
+    void targetThatIsNotTheInterfaceMemberMinusItsFirstParameterIsRefused() {
+        IllegalStateException thrown = assertThrows(
+                IllegalStateException.class,
+                () -> ForgePatchDonorMain.requireDropSelfRule(new ForgePatchDonorMain.Target(
+                        BLOCK,
+                        "getExpDrop",
+                        SIX_ARG,
+                        "(Lnet/minecraft/util/RandomSource;Lnet/minecraft/core/BlockPos;II)I",
+                        "net/minecraft/world/level/block/Block",
+                        null,
+                        "BlockPatchDonor")));
+
+        assertTrue(thrown.getMessage().contains("SHAPE_MISMATCH"), thrown.getMessage());
+    }
+
+    @Test
+    void firstParameterThatIsNeitherHostNorItsStateIsRefused() {
+        IllegalStateException thrown = assertThrows(
+                IllegalStateException.class,
+                () -> ForgePatchDonorMain.requireDropSelfRule(new ForgePatchDonorMain.Target(
+                        BLOCK,
+                        "getExpDrop",
+                        SIX_ARG,
+                        FIVE_ARG,
+                        "net/minecraft/world/item/Item",
+                        null,
+                        "BlockPatchDonor")));
+
+        assertTrue(thrown.getMessage().contains("SHAPE_MISMATCH"), thrown.getMessage());
+    }
+
+    private static Path run(Path directory, Path source) throws IOException {
+        Path out = directory.resolve("donors.jar");
         ForgePatchDonorMain.main(new String[] {
             tiny(directory, "mojmap.tiny", MOJMAP_TINY).toString(),
             tiny(directory, "srg.tiny", SRG_TINY).toString(),
@@ -43,50 +146,25 @@ class ForgePatchDonorMemberProjectionTest {
             "--source",
             source.toString()
         });
-
-        try (JarFile jar = new JarFile(out.toFile())) {
-            byte[] donor = jar.getInputStream(jar.getEntry("dev/unimute/patch/donor/BlockPatchDonor.class"))
-                    .readAllBytes();
-            String constantPool = new String(donor, StandardCharsets.ISO_8859_1);
-            assertTrue(
-                    constantPool.contains("Lnet/minecraft/class_2680;"),
-                    "donor 的描述符必须是 intermediary，实际字节里找不到 class_2680" + constantPool);
-            assertFalse(
-                    constantPool.contains("Lnet/minecraft/world/level/block/state/BlockState;"),
-                    "donor 的描述符不许留着 mojmap 形态");
-
-            String map = new String(
-                    jar.getInputStream(jar.getEntry(ForgePatchDonorMain.MAP_ENTRY)).readAllBytes(),
-                    StandardCharsets.UTF_8);
-            String row = map.lines()
-                    .filter(line -> line.startsWith("dev/unimute/patch/donor/BlockPatchDonor\t"))
-                    .findFirst()
-                    .orElseThrow(() -> new AssertionError("清单里没有 BlockPatchDonor 这一行: " + map));
-            assertTrue(row.endsWith(".class\tnet/minecraftforge/common/extensions/IForgeBlock"), row);
-            assertFalse(row.contains("MISSING"), row);
-            assertTrue(
-                    map.lines().anyMatch(line -> line.startsWith("dev/unimute/patch/donor/BrainPatchDonor\tMISSING\t")),
-                    "取不到的源必须在清单里显式写 MISSING，不许省略: " + map);
-        }
+        return out;
     }
 
-    @Test
-    void mojmapTypeThatTheTableDoesNotKnowIsNamedNotSilentlyKept(@TempDir Path directory) throws IOException {
-        Path source = sourceJar(directory.resolve("forge.jar"), "Lnet/minecraft/world/level/Level;");
+    private static String bytes(Path jar, String entry) throws IOException {
+        return read(jar, entry, StandardCharsets.ISO_8859_1);
+    }
 
-        IllegalStateException thrown = assertThrows(
-                IllegalStateException.class,
-                () -> ForgePatchDonorMain.main(new String[] {
-                    tiny(directory, "mojmap.tiny", MOJMAP_TINY).toString(),
-                    tiny(directory, "srg.tiny", SRG_TINY).toString(),
-                    directory.resolve("donors.jar").toString(),
-                    "--source",
-                    source.toString()
-                }));
+    private static String text(Path jar, String entry) throws IOException {
+        return read(jar, entry, StandardCharsets.UTF_8);
+    }
 
-        assertTrue(
-                thrown.getMessage().contains("net/minecraft/world/level/Level"),
-                "查不到的类型必须被点名，实际消息: " + thrown.getMessage());
+    private static String read(Path jar, String entry, java.nio.charset.Charset charset) throws IOException {
+        try (JarFile file = new JarFile(jar.toFile())) {
+            JarEntry found = file.getJarEntry(entry);
+            if (found == null) {
+                throw new AssertionError("产物里没有 " + entry);
+            }
+            return new String(file.getInputStream(found).readAllBytes(), charset);
+        }
     }
 
     private static Path tiny(Path directory, String name, String text) throws IOException {
@@ -95,24 +173,38 @@ class ForgePatchDonorMemberProjectionTest {
         return file;
     }
 
-    /** 一个只有 IForgeBlock#getExpDrop 的 Forge 形态 jar；描述符参数由调用方决定，用来区分投得到与投不到。 */
-    private static Path sourceJar(Path file, String parameterType) throws IOException {
-        ClassWriter writer = new ClassWriter(0);
-        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE, "net/minecraftforge/common/extensions/IForgeBlock", null, "java/lang/Object", null);
-        MethodVisitor method = writer.visitMethod(
-                Opcodes.ACC_PUBLIC, "getExpDrop", "(" + parameterType + ")I", null, null);
-        method.visitCode();
-        method.visitInsn(Opcodes.ICONST_0);
-        method.visitInsn(Opcodes.IRETURN);
-        method.visitMaxs(1, 2);
-        method.visitEnd();
-        writer.visitEnd();
-
+    /** 每个类名给一组 `名字+描述符`，方法体只返回 0；用来摆出同名重载这种真实形态。 */
+    private static Path sourceJar(Path file, Map<String, String[]> classes) throws IOException {
         try (OutputStream out = Files.newOutputStream(file);
                 JarOutputStream jar = new JarOutputStream(out)) {
-            jar.putNextEntry(new JarEntry("net/minecraftforge/common/extensions/IForgeBlock.class"));
-            jar.write(writer.toByteArray());
-            jar.closeEntry();
+            for (Map.Entry<String, String[]> entry : classes.entrySet()) {
+                ClassWriter writer = new ClassWriter(0);
+                writer.visit(
+                        Opcodes.V17,
+                        Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE,
+                        entry.getKey(),
+                        null,
+                        "java/lang/Object",
+                        null);
+                for (String nameAndDescriptor : entry.getValue()) {
+                    int split = nameAndDescriptor.indexOf('(');
+                    MethodVisitor method = writer.visitMethod(
+                            Opcodes.ACC_PUBLIC,
+                            nameAndDescriptor.substring(0, split),
+                            nameAndDescriptor.substring(split),
+                            null,
+                            null);
+                    method.visitCode();
+                    method.visitInsn(Opcodes.ICONST_0);
+                    method.visitInsn(Opcodes.IRETURN);
+                    method.visitMaxs(1, 1);
+                    method.visitEnd();
+                }
+                writer.visitEnd();
+                jar.putNextEntry(new JarEntry(entry.getKey() + ".class"));
+                jar.write(writer.toByteArray());
+                jar.closeEntry();
+            }
         }
         return file;
     }

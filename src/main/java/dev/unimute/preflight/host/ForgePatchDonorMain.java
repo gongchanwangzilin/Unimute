@@ -55,13 +55,33 @@ public final class ForgePatchDonorMain {
 
     /** 需要的五个 donor 条目（一源可出两标签），按 **mojmap 类名 + 源侧成员名** 点名（输入 jar 里的写法，不是 intermediary）。 */
     private static final List<Target> TARGETS = List.of(
-            new Target("net/minecraft/world/entity/ai/Brain", "copyFromBuilder", "BrainPatchDonor"),
+            new Target("net/minecraft/world/entity/ai/Brain", "copyFromBuilder",
+                    "(Lnet/minecraftforge/common/util/BrainBuilder;)V",
+                    "(Lnet/minecraftforge/common/util/BrainBuilder;)V",
+                    "net/minecraft/world/entity/ai/Brain", null, "BrainPatchDonor"),
             new Target("net/minecraft/world/level/storage/PlayerDataStorage", "getPlayerDataFolder",
-                    "PlayerDataStoragePatchDonor"),
-            new Target("net/minecraftforge/common/extensions/IForgeItem", "getEntityLifespan", "ItemPatchDonor"),
-            new Target("net/minecraftforge/common/extensions/IForgeBlock", "getExpDrop", "BlockPatchDonor"),
+                    "()Ljava/io/File;", "()Ljava/io/File;",
+                    "net/minecraft/world/level/storage/PlayerDataStorage", null, "PlayerDataStoragePatchDonor"),
+            new Target("net/minecraftforge/common/extensions/IForgeItem", "getEntityLifespan",
+                    "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;)I",
+                    "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;)I",
+                    "net/minecraft/world/item/Item", null, "ItemPatchDonor"),
             new Target("net/minecraftforge/common/extensions/IForgeBlock", "getExpDrop",
-                    "BlockStateBasePatchDonor"));
+                    SIX_ARG_GET_EXP_DROP, SIX_ARG_GET_EXP_DROP,
+                    "net/minecraft/world/level/block/Block", null, "BlockPatchDonor"),
+            new Target("net/minecraftforge/common/extensions/IForgeBlock", "getExpDrop",
+                    SIX_ARG_GET_EXP_DROP, FIVE_ARG_GET_EXP_DROP,
+                    "net/minecraft/world/level/block/state/BlockBehaviour$BlockStateBase",
+                    "net/minecraft/world/level/block/state/BlockState", "BlockStateBasePatchDonor"));
+
+    private static final String SIX_ARG_GET_EXP_DROP = "("
+            + "Lnet/minecraft/world/level/block/state/BlockState;"
+            + "Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/util/RandomSource;"
+            + "Lnet/minecraft/core/BlockPos;II)I";
+
+    private static final String FIVE_ARG_GET_EXP_DROP = "("
+            + "Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/util/RandomSource;"
+            + "Lnet/minecraft/core/BlockPos;II)I";
 
     /** donor 条目名 = 前缀 + 标签 + ".class"；标签与 ForgeVanillaPatchTable 的 donorClass 逐字一致。 */
     static final String DONOR_PREFIX = "dev/unimute/patch/donor/";
@@ -69,9 +89,29 @@ public final class ForgePatchDonorMain {
     /** 名字的唯一来源：标签 / 条目名 / 源类三列，取不到的源写一行 MISSING。 */
     static final String MAP_ENTRY = "META-INF/unimute-patch-donors.map";
 
-    private record Target(String sourceClass, String sourceMember, String donorLabel) {
+    /**
+     * 按「源类 + 成员名 + 完整描述符」点名：同名重载是常态，按名字或参数个数取会静默取错那一条
+     * （BlockStateBase 要 5 参版、Block 要 6 参版，两条同名同源不同形）。
+     *
+     * <p>{@code sourceDescriptor} 是接口那条真实存在的成员；{@code targetDescriptor} 是表要落在宿主类上的形状。
+     * 两者不同时只允许一种合成规则：{@code targetDescriptor} = 接口条去掉首参，且首参类型是宿主类或它的 state 类型
+     * （Forge 在运行时对 vanilla 做的就是这件事，我们把它显式化并留痕）。不满足就抛，不做「差不多就合」。
+     */
+    record Target(
+            String sourceClass,
+            String sourceMember,
+            String sourceDescriptor,
+            String targetDescriptor,
+            String hostClass,
+            String hostState,
+            String donorLabel) {
+
         String donorClass() {
             return DONOR_PREFIX + donorLabel;
+        }
+
+        boolean synthesized() {
+            return !sourceDescriptor.equals(targetDescriptor);
         }
     }
 
@@ -158,6 +198,8 @@ public final class ForgePatchDonorMain {
             String sha256,
             int mappedNames,
             int identityNames,
+            int synthesized,
+            Map<String, String> synthesizedNotes,
             String sourceJarSha256,
             String srgTableSha256) {
         Map<String, List<String>> members() {
@@ -172,7 +214,9 @@ public final class ForgePatchDonorMain {
             throws IOException {
         Map<String, Kept> kept = new LinkedHashMap<>();
         Map<String, String> missing = new LinkedHashMap<>();
+        Map<String, String> synthesizedNotes = new LinkedHashMap<>();
         int mapped = 0;
+        int synthesized = 0;
         int identity = 0;
         Map<String, byte[]> entries = new LinkedHashMap<>();
         for (Path source : sources) {
@@ -208,7 +252,8 @@ public final class ForgePatchDonorMain {
                         @Override
                         public org.objectweb.asm.MethodVisitor visitMethod(
                                 int access, String name, String descriptor, String signature, String[] exceptions) {
-                            if (!target.sourceMember().equals(name)) {
+                            if (!target.sourceMember().equals(name)
+                                    || !target.sourceDescriptor().equals(descriptor)) {
                                 return null;
                             }
                             sawTarget[0] = true;
@@ -232,7 +277,8 @@ public final class ForgePatchDonorMain {
                     ClassReader.EXPAND_FRAMES);
             if (!sawTarget[0]) {
                 throw new IllegalStateException("输入 jar 的 " + target.sourceClass() + " 里没有成员 "
-                        + target.sourceMember() + "，donor 不能凭空造一个");
+                        + target.sourceMember() + target.sourceDescriptor()
+                        + "（只有描述符逐字相同的那一条才算，同名重载不算），donor 不能凭空造一个");
             }
             mapped += descMapped[0];
             identity += descIdentity[0];
@@ -243,7 +289,18 @@ public final class ForgePatchDonorMain {
                             + target.sourceClass() + "#" + target.sourceMember() + " → " + name);
                 }
             }
-            kept.put(donorClass, new Kept(donorClass, writer.toByteArray(), List.copyOf(names)));
+            byte[] donorBytes = writer.toByteArray();
+            if (target.synthesized()) {
+                donorBytes = synthesizeDelegation(donorBytes, target, remapper);
+                names.clear();
+                names.add(target.sourceMember() + remapper.mapMethodDesc(target.targetDescriptor()));
+                synthesized++;
+                synthesizedNotes.put(
+                        donorClass,
+                        "delegation source=" + target.sourceClass() + "#" + target.sourceMember()
+                                + target.sourceDescriptor() + " rule=" + SYNTHESIS_RULE);
+            }
+            kept.put(donorClass, new Kept(donorClass, donorBytes, List.copyOf(names)));
         }
         if (!remapper.unmappedMojmapTypes().isEmpty()) {
             throw new IllegalStateException("donor 描述符里有 mojmap 类型在映射表里查不到，绝不静默放过："
@@ -255,6 +312,8 @@ public final class ForgePatchDonorMain {
                 digest(kept),
                 mapped,
                 identity,
+                synthesized,
+                synthesizedNotes,
                 sha256(sources.get(0)),
                 sha256(srgToIntermediary));
     }
@@ -306,6 +365,89 @@ public final class ForgePatchDonorMain {
         }
     }
 
+
+    /** 合成规则的唯一编号：只允许「目标 = 接口条去掉首参，首参是宿主类或它的 state 类型」。 */
+    static final String SYNTHESIS_RULE = "delegation-drop-self";
+
+    /**
+     * 把「接口那条成员」显式化成宿主类上要的那条重载：this.<接口>.<name>(this, 其余参数…)。
+     * 只做直委托，不返回默认值、不填空实现——合成出来的东西必须能被执行，不能是占位。
+     */
+    private static byte[] synthesizeDelegation(byte[] base, Target target, DonorRemapper remapper) {
+        requireDropSelfRule(target);
+        String owner = remapper.map(target.sourceClass());
+        String interfaceDescriptor = remapper.mapMethodDesc(target.sourceDescriptor());
+        String targetDescriptor = remapper.mapMethodDesc(target.targetDescriptor());
+        ClassReader reader = new ClassReader(base);
+        ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        reader.accept(writer, 0);
+        org.objectweb.asm.MethodVisitor method = writer.visitMethod(
+                org.objectweb.asm.Opcodes.ACC_PUBLIC,
+                target.sourceMember(),
+                targetDescriptor,
+                null,
+                null);
+        method.visitCode();
+        method.visitVarInsn(org.objectweb.asm.Opcodes.ALOAD, 0);
+        method.visitVarInsn(org.objectweb.asm.Opcodes.ALOAD, 0);
+        int slot = 1;
+        for (String type : parameterTypes(targetDescriptor)) {
+            method.visitVarInsn(
+                    type.startsWith("L") ? org.objectweb.asm.Opcodes.ALOAD : org.objectweb.asm.Opcodes.ILOAD, slot);
+            slot++;
+        }
+        method.visitMethodInsn(
+                org.objectweb.asm.Opcodes.INVOKEINTERFACE,
+                owner,
+                target.sourceMember(),
+                interfaceDescriptor,
+                true);
+        method.visitInsn(org.objectweb.asm.Opcodes.IRETURN);
+        method.visitMaxs(0, 0);
+        method.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /** 规则很窄，不满足就抛：接口条去掉首参必须逐字等于目标条，首参必须是宿主类或它的 state 类型。 */
+    static void requireDropSelfRule(Target target) {
+        List<String> interfaceParameters = parameterTypes(target.sourceDescriptor());
+        List<String> targetParameters = parameterTypes(target.targetDescriptor());
+        if (interfaceParameters.isEmpty()
+                || !interfaceParameters.subList(1, interfaceParameters.size()).equals(targetParameters)) {
+            throw new IllegalStateException(
+                    "SHAPE_MISMATCH: 目标描述符与接口描述符不是「只差首参」的关系，拒绝合成 " + target.sourceClass()
+                            + "#" + target.sourceMember() + " " + target.sourceDescriptor() + " → "
+                            + target.targetDescriptor());
+        }
+        String firstInternal = interfaceParameters.get(0);
+        firstInternal = firstInternal.substring(1, firstInternal.length() - 1);
+        boolean isHost = firstInternal.equals(target.hostClass());
+        boolean isState = target.hostState() != null && firstInternal.equals(target.hostState());
+        if (!isHost && !isState) {
+            throw new IllegalStateException(
+                    "SHAPE_MISMATCH: 接口成员的首参是 " + interfaceParameters.get(0) + "，既不是宿主类 "
+                            + target.hostClass() + " 也不是它的 state 类型 " + target.hostState() + "，拒绝合成");
+        }
+    }
+
+    private static List<String> parameterTypes(String descriptor) {
+        List<String> types = new ArrayList<>();
+        int index = 1;
+        while (index < descriptor.length() && descriptor.charAt(index) != ')') {
+            char symbol = descriptor.charAt(index);
+            if (symbol == 'L') {
+                int end = descriptor.indexOf(';', index);
+                types.add(descriptor.substring(index, end + 1));
+                index = end + 1;
+            } else {
+                types.add(String.valueOf(symbol));
+                index++;
+            }
+        }
+        return types;
+    }
+
     /** 清单正文：每行三列，缺源也必须有一行，否则消费方分不清「没这一行」和「生成时没取到」。 */
     static String mapText(Projection projection) {
         StringBuilder text = new StringBuilder();
@@ -335,6 +477,13 @@ public final class ForgePatchDonorMain {
         text.append("classes=").append(projection.classes().size()).append('\n');
         text.append("member.descriptors.mapped=").append(projection.mappedNames()).append('\n');
         text.append("member.descriptors.identity=").append(projection.identityNames()).append('\n');
+        text.append("synthesized=").append(projection.synthesized()).append('\n');
+        projection.synthesizedNotes()
+                .forEach((donor, note) -> text.append("synthesized.")
+                        .append(donor)
+                        .append('=')
+                        .append(note)
+                        .append('\n'));
         return text.toString();
     }
 

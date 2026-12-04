@@ -146,6 +146,37 @@ class InjectionWiringBuiltinSectionTest {
                 "单列节不许挂制品判决的词汇：它会印在每一次运行上，干净件的 stdout 不许出现 REFUSED: " + sites);
     }
 
+    /**
+     * 内置注入源被拒时，**不许给模组那一栏的计数垫高**。
+     *
+     * <p>这条钉的是 2026-12-04 查实的那条假绿：宿主 jar 里没有内置钩子的目标类时，40 个钩子全部
+     * {@code TARGET_CLASS_ABSENT}，此前它们与模组共用一个 {@code refused} 计数，于是
+     * {@code applied.refused() >= 1} 在任何模组一行 REFUSED 都没有的情况下也会绿——两条用例因此
+     * 报了多年的「这条模组的注解被拒了」，而模组那行一直是缺席。挪出去之后「内置被拒」与「模组被拒」
+     * 是两个值：前者只出现在 {@code builtin-sites} 那一节，后者才进 {@code injection } 台账与计数。
+     */
+    @Test
+    void builtinRefusalsNeverInflateTheModColumn(@TempDir Path directory) throws Exception {
+        InjectionWiring.Applied applied = InjectionWiring.apply(
+                List.of(noMixinMod()), Map.of(CLOTH_CONFIG_FILE, plainJar(directory)),
+                HostClassLoader.readClasses(bareHostJar(directory)));
+
+        assertEquals(0, applied.refused(),
+                "内置钩子要不到目标类是**我们门面的事**，不是这件制品的拒绝: " + applied.ledgerLines());
+        assertEquals(0, applied.applied() + applied.located() + applied.absent(),
+                "这件制品一个 mixin 配置都没有，模组那一栏必须三个桶全空: " + applied.ledgerLines()
+                        + " / " + applied.absentLines());
+        assertEquals(List.of(), applied.ledger(), "结构化台账里不许有模组的行，更不许有内置源的行");
+        assertEquals(List.of(), detailLines(applied), "模组那一栏一条判决行都不许有: " + applied.ledgerLines());
+        assertTrue(applied.ledgerLines().stream().noneMatch(line -> line.contains("REFUSED")),
+                "内置源被拒不许出现在 `injection ` 台账里: " + applied.ledgerLines());
+
+        List<String> sites = siteLines(applied);
+        assertTrue(sites.size() > 1, "内置站点照旧逐条写出来——挪出去的是归属，不是事实: " + sites);
+        assertTrue(sites.stream().allMatch(line -> line.contains("state=absent")),
+                "这个宿主 jar 里没有内置钩子的目标类，每一条都该记 absent 并在码位上说明原因: " + sites);
+    }
+
     // ---------------------------------------------------------------- fixtures
 
     /** 台账里的注入明细行：以 {@code injection } 开头但不是类表自证行与成员翻译自证行。 */
@@ -169,6 +200,12 @@ class InjectionWiringBuiltinSectionTest {
 
     private static List<String> siteLines(InjectionWiring.Applied applied) {
         return applied.builtinSites().stream().filter(line -> line.startsWith("builtin-site ")).toList();
+    }
+
+    /** 只有模组自己要打的那个类、没有任何内置钩子目标类的宿主 jar：内置站点因此全部缺席。 */
+    private static Path bareHostJar(Path directory) throws IOException {
+        return jar(directory.resolve("bare-host.jar"), Map.of(
+                HOST_INTERNAL + ".class", widgetClass(HOST_INTERNAL, "original")));
     }
 
     private static Path hostJar(Path directory) throws IOException {

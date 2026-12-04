@@ -3,6 +3,7 @@ package dev.unimute.host;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.inject.InjectionEngine;
 import dev.unimute.ir.UmIr;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -85,7 +86,22 @@ class HostInjectionWiringTest {
                 List.of(mod), Map.of("probemod.jar", modJar), HostClassLoader.readClasses(hostJar));
 
         assertEquals(0, applied.applied(), "这条注解本层不实现，不能被算成已应用");
-        assertTrue(applied.refused() >= 1, "不支持的注入注解必须以 REFUSED 进台账: " + applied.ledgerLines());
+        // 断言落在**这件制品自己那一行**上：聚合计数（refused() >= 1）分不清「模组的注解被拒」与
+        // 「内置钩子要不到宿主类」——后者每次都产生 40 条 TARGET_CLASS_ABSENT，足以把任何 `>= 1` 顶绿。
+        List<InjectionEngine.LedgerEntry> own = applied.ledger().stream()
+                .filter(entry -> "com.example.mixin.ProbeMixin".equals(entry.mixinClass()))
+                .toList();
+        assertEquals(1, own.size(), "夹具只声明了一条注入注解，台账里只该有它自己那一行: " + applied.ledgerLines());
+        assertEquals(
+                InjectionEngine.Status.REFUSED,
+                own.get(0).status(),
+                "require=1（上游：至少匹配一处）而注入点零匹配，这条必须以 REFUSED 进台账: " + applied.ledgerLines());
+        assertTrue(
+                applied.ledgerLines().stream()
+                        .anyMatch(line -> line.contains("REFUSED")
+                                && line.contains("com.example.mixin.ProbeMixin")
+                                && line.contains("net.example.HostWidget#marker()Ljava/lang/String;")),
+                "REFUSED 那一行必须点名这件制品自己的 mixin 与目标: " + applied.ledgerLines());
         assertEquals(
                 applied.refused(),
                 applied.ledgerLines().stream().filter(line -> line.contains("REFUSED")).count(),
@@ -147,6 +163,11 @@ class HostInjectionWiringTest {
         AnnotationVisitor modifyConstant =
                 handler.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/ModifyConstant;", false);
         modifyConstant.visit("method", "marker()Ljava/lang/String;");
+        // require=1 是上游的「至少匹配一处」：零匹配即失败，于是这条注解**真的**落到 REFUSED。
+        // 不写 require 时上游缺省 0（没有计数要求，零匹配不报错），那条零匹配只算缺席——用它来验
+        // 「不支持的注解必须以 REFUSED 进台账」，验的是另一件事，而且这条断言此前一直是被内置钩子的
+        // TARGET_CLASS_ABSENT 行垫绿的（2026-12-04 查实）。
+        modifyConstant.visit("require", 1);
         modifyConstant.visitEnd();
         handler.visitCode();
         handler.visitInsn(Opcodes.RETURN);

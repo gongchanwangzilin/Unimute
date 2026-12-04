@@ -242,8 +242,16 @@ public final class InjectionEngine {
      * <p>没有逐类下界的老调用点用两参构造，等价于填 0（上游缺省就是 0），与
      * {@code apply(List, Targets)} 语义一致。
      */
-    public record MixinSource(String className, byte[] bytes, int defaultRequire) {
+    public record MixinSource(String className, byte[] bytes, int defaultRequire, boolean boundDeclared) {
 
+        /**
+         * <b>下界缺失与下界为 0 是两个事实</b>：前者是我们的接线错（某份配置忘了填），后者是上游语义
+         * （这条配置不要求任何注入点）。把前者当后者，就是静默少做——而这正是我们刚花两笔挖出来的那处缺陷的形态。
+         *
+         * <p>所以「有没有显式给出」本身记成一个事实（{@link #boundDeclared()}），由
+         * {@link #applyPerSource(List, Targets)} 逐个核对：缺了就抛，说清是哪一份 source、缺什么。
+         * 两参构造保留给旧入口与测试，但它造出来的 source 进不了逐份入口。
+         */
         public MixinSource {
             Objects.requireNonNull(className, "mixinSource.className");
             Objects.requireNonNull(bytes, "mixinSource.bytes");
@@ -258,9 +266,19 @@ public final class InjectionEngine {
             bytes = bytes.clone();
         }
 
-        /** 兼容入口：不带逐类下界时按 0 处理（与 {@code apply(List, Targets)} 同一语义）。 */
+        /** 显式给出下界：进逐份入口的唯一合法形态。 */
+        public MixinSource(String className, byte[] bytes, int defaultRequire) {
+            this(className, bytes, defaultRequire, true);
+        }
+
+        /** 兼容入口：不带逐类下界时按 0 处理（与 {@code apply(List, Targets)} 同一语义），不满足逐份入口的要求。 */
         public MixinSource(String className, byte[] bytes) {
-            this(className, bytes, 0);
+            this(className, bytes, 0, false);
+        }
+
+        /** 显式给出的下界；没给出就是空——调用方必须自己决定「缺失」怎么办，不许当 0 用。 */
+        public java.util.OptionalInt declaredDefaultRequire() {
+            return boundDeclared ? java.util.OptionalInt.of(defaultRequire) : java.util.OptionalInt.empty();
         }
 
         @Override
@@ -351,7 +369,7 @@ public final class InjectionEngine {
      * @param hostClasses 宿主类字节码；键可以是内部名（{@code net/minecraft/client/Minecraft}）或点分名
      */
     public static Outcome apply(List<MixinSource> mixins, Map<String, byte[]> hostClasses) {
-        return SHARED.run(mixins, Targets.ofHosts(hostClasses), null, DEFAULT_REQUIRE);
+        return SHARED.run(mixins, Targets.ofHosts(hostClasses), null, mixin -> DEFAULT_REQUIRE);
     }
 
     /**
@@ -482,7 +500,15 @@ public final class InjectionEngine {
      * 由 {@code PerSourceRequireBoundTest} 钉住——「测试走 A、产品走 B」那种分流不许再出现。
      */
     public static Outcome applyPerSource(List<MixinSource> mixins, Targets targets) {
-        return SHARED.run(mixins, targets, null, MixinSource::defaultRequire);
+        return SHARED.run(mixins, targets, null, mixin -> {
+            if (!mixin.boundDeclared()) {
+                throw new IllegalArgumentException("mixin " + mixin.className()
+                        + " 没有给出下界（defaultRequire）：下界缺失与下界为 0 是两个事实——前者是我们的接线错，"
+                        + "后者是上游语义「这条配置不要求任何注入点」。把前者当后者，就是静默少做。"
+                        + "逐份入口要求每份配置显式给出，缺了就在这里停下");
+            }
+            return mixin.defaultRequire();
+        });
     }
 
     /** 带宿主 loader 交付的入口：{@code sink} 在解析任何计划之前先收到 {@link Targets#hostLoader()}。 */

@@ -2,6 +2,7 @@ package dev.unimute.inject;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.inject.injectAt.TransformFixtures;
@@ -118,5 +119,18 @@ class RequireCountRefusalTest {
                 "同输入走逐份入口与全局入口，码序列必须一致: perSource=" + perSource.ledger()
                         + " global=" + global.ledger());
         assertEquals(global.complete(), perSource.complete(), "两条路的判决必须一致");
+    }
+
+    @Test
+    void perSourceEntranceRefusesASourceWithoutADeclaredBound() {
+        InjectionEngine.MixinSource undeclared =
+                new InjectionEngine.MixinSource(MIXIN, source(null, 0).bytes());
+
+        IllegalArgumentException thrown = assertThrows(
+                IllegalArgumentException.class,
+                () -> InjectionEngine.applyPerSource(List.of(undeclared), targets(1)),
+                "没给出下界的 source 进逐份入口必须停下：下界缺失是我们的接线错，不是「不要求」");
+
+        assertTrue(thrown.getMessage().contains(MIXIN), "要指名是哪一份 source 缺下界: " + thrown.getMessage());
     }
 }

@@ -90,7 +90,8 @@ class RefusalTallyTest {
     void skippedOptionalMixinsAreCountedOutsideEveryBucket() {
         RefusalTally tally = RefusalTally.of(List.of(modDefect()), 2);
 
-        assertEquals(2, tally.skipped(), "跳过的 required=false 注入必须独立计数");
+        assertEquals(2, tally.planSkipped(), "计划级跳过（required=false 且目标类不在）必须独立计数");
+        assertEquals(0, tally.injectionPointSkipped(), "两参重载只填计划级，注入点级必须是 0，不许把两者折在一起");
         assertEquals(1, tally.total(), "skipped 不得计入拒绝总数");
         assertEquals(1, tally.count(RefusalTally.Bucket.MOD_DEFECT));
         assertEquals(0, tally.count(RefusalTally.Bucket.CAPABILITY_GAP));

@@ -53,14 +53,27 @@ public final class ForgePatchDonorMain {
 
     public static final String FORMAT = "unimute-patch-donors/1";
 
-    /** 需要的四个成员，按 **mojmap 类名 + 源侧成员名** 点名（输入 jar 里的写法，不是 intermediary）。 */
+    /** 需要的五个 donor 条目（一源可出两标签），按 **mojmap 类名 + 源侧成员名** 点名（输入 jar 里的写法，不是 intermediary）。 */
     private static final List<Target> TARGETS = List.of(
-            new Target("net/minecraft/world/entity/ai/Brain", "copyFromBuilder"),
-            new Target("net/minecraft/world/level/storage/PlayerDataStorage", "getPlayerDataFolder"),
-            new Target("net/minecraftforge/common/extensions/IForgeItem", "getEntityLifespan"),
-            new Target("net/minecraftforge/common/extensions/IForgeBlock", "getExpDrop"));
+            new Target("net/minecraft/world/entity/ai/Brain", "copyFromBuilder", "BrainPatchDonor"),
+            new Target("net/minecraft/world/level/storage/PlayerDataStorage", "getPlayerDataFolder",
+                    "PlayerDataStoragePatchDonor"),
+            new Target("net/minecraftforge/common/extensions/IForgeItem", "getEntityLifespan", "ItemPatchDonor"),
+            new Target("net/minecraftforge/common/extensions/IForgeBlock", "getExpDrop", "BlockPatchDonor"),
+            new Target("net/minecraftforge/common/extensions/IForgeBlock", "getExpDrop",
+                    "BlockStateBasePatchDonor"));
 
-    private record Target(String sourceClass, String sourceMember) {}
+    /** donor 条目名 = 前缀 + 标签 + ".class"；标签与 ForgeVanillaPatchTable 的 donorClass 逐字一致。 */
+    static final String DONOR_PREFIX = "dev/unimute/patch/donor/";
+
+    /** 名字的唯一来源：标签 / 条目名 / 源类三列，取不到的源写一行 MISSING。 */
+    static final String MAP_ENTRY = "META-INF/unimute-patch-donors.map";
+
+    private record Target(String sourceClass, String sourceMember, String donorLabel) {
+        String donorClass() {
+            return DONOR_PREFIX + donorLabel;
+        }
+    }
 
     private ForgePatchDonorMain() {}
 
@@ -141,6 +154,7 @@ public final class ForgePatchDonorMain {
 
     private record Projection(
             Map<String, Kept> classes,
+            Map<String, String> missing,
             String sha256,
             int mappedNames,
             int identityNames,
@@ -157,6 +171,7 @@ public final class ForgePatchDonorMain {
             List<Path> sources, Path srgToIntermediary, HostNameMappings classes, HostNameMappings members)
             throws IOException {
         Map<String, Kept> kept = new LinkedHashMap<>();
+        Map<String, String> missing = new LinkedHashMap<>();
         int mapped = 0;
         int identity = 0;
         Map<String, byte[]> entries = new LinkedHashMap<>();
@@ -167,15 +182,21 @@ public final class ForgePatchDonorMain {
         for (Target target : TARGETS) {
             byte[] source = entries.get(target.sourceClass() + ".class");
             if (source == null) {
-                throw new IllegalStateException("输入 jar 里没有 " + target.sourceClass() + "，donor 无法生成");
+                missing.put(target.donorClass(), "source-absent");
+                continue;
             }
-            String mappedName = classes.classNameOrSame(target.sourceClass());
+            String donorClass = target.donorClass();
             List<String> names = new ArrayList<>();
             ClassWriter writer = new ClassWriter(0);
             ClassReader reader = new ClassReader(source);
             boolean[] sawTarget = {false};
             reader.accept(
                     new ClassRemapper(writer, remapper) {
+                        @Override
+                        public String map(String internalName) {
+                            return donorClass;
+                        }
+
                         @Override
                         public org.objectweb.asm.MethodVisitor visitMethod(
                                 int access, String name, String descriptor, String signature, String[] exceptions) {
@@ -209,10 +230,11 @@ public final class ForgePatchDonorMain {
                                     + "（带 SRG 名的 donor 在我们宿主里查不到这个成员）");
                 }
             }
-            kept.put(mappedName, new Kept(mappedName, writer.toByteArray(), List.copyOf(names)));
+            kept.put(donorClass, new Kept(donorClass, writer.toByteArray(), List.copyOf(names)));
         }
         return new Projection(
                 kept,
+                missing,
                 digest(kept),
                 mapped,
                 identity,
@@ -243,6 +265,9 @@ public final class ForgePatchDonorMain {
                 jar.write(kept.bytes());
                 jar.closeEntry();
             }
+            jar.putNextEntry(new JarEntry(MAP_ENTRY));
+            jar.write(mapText(projection).getBytes(StandardCharsets.UTF_8));
+            jar.closeEntry();
             jar.putNextEntry(new ZipEntry(PROVENANCE_ENTRY));
             jar.write(provenanceText(projection).getBytes(StandardCharsets.UTF_8));
             jar.closeEntry();
@@ -264,12 +289,31 @@ public final class ForgePatchDonorMain {
         }
     }
 
+    /** 清单正文：每行三列，缺源也必须有一行，否则消费方分不清「没这一行」和「生成时没取到」。 */
+    static String mapText(Projection projection) {
+        StringBuilder text = new StringBuilder();
+        for (Target target : TARGETS) {
+            String donor = target.donorClass();
+            text.append(donor).append('\t');
+            if (projection.classes().containsKey(donor)) {
+                text.append(donor).append(".class\t").append(target.sourceClass()).append('\n');
+            } else {
+                text.append("MISSING\t").append(target.sourceClass()).append(" reason=")
+                        .append(projection.missing().getOrDefault(donor, "source-absent")).append('\n');
+            }
+        }
+        return text.toString();
+    }
+
     private static String provenanceText(Projection projection) {
         StringBuilder text = new StringBuilder();
         text.append("format=").append(FORMAT).append('\n');
         text.append("source.forge.jar.sha256=").append(projection.sourceJarSha256()).append('\n');
         text.append("source.srg-intermediary.sha256=").append(projection.srgTableSha256()).append('\n');
         text.append("generator=").append(ForgePatchDonorMain.class.getName()).append('\n');
+        text.append("rows=").append(TARGETS.size()).append('\n');
+        text.append("complete=").append(projection.classes().size()).append('\n');
+        text.append("missing=").append(projection.missing().size()).append('\n');
         text.append("generator.class.sha256=").append(generatorFingerprint()).append('\n');
         text.append("classes=").append(projection.classes().size()).append('\n');
         text.append("member.names.mapped=").append(projection.mappedNames()).append('\n');

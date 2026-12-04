@@ -110,6 +110,12 @@ class InjectionWiringBuiltinSectionTest {
         List<String> absent = applied.absentLines();
         assertEquals(1, absent.size(), "缺席单列一节，一条一处: " + absent);
         assertTrue(absent.get(0).startsWith("absent "), "缺席的行前缀是 `absent `: " + absent.get(0));
+        // 逐字钉住这一行：判据靠的是这一行能被读出来，不是「有一条大约长这样的行」。
+        assertEquals(
+                "absent com.example.mixin.ProbeMixin ModifyConstant"
+                        + " net.example.HostWidget#marker()Ljava/lang/String; at=CONSTANT owner=HOST",
+                absent.get(0),
+                "缺席行的原文：目标、注入点、声明者三样都在，且没有状态词重复、没有拒绝码");
         assertTrue(absent.get(0).contains("net.example.HostWidget#marker()Ljava/lang/String;"),
                 "缺席那一行要写清是哪一处目标: " + absent.get(0));
         assertFalse(absent.get(0).contains("REFUSED"), "缺席不是拒绝，不许挂这个词: " + absent.get(0));

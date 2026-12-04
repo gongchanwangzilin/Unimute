@@ -59,15 +59,21 @@ class RequireSourceInLedgerTest {
                         Map.of()));
     }
 
-    private static String refusedDetail(InjectionEngine.Outcome outcome) {
-        List<InjectionEngine.LedgerEntry> refused = outcome.of(InjectionEngine.Status.REFUSED);
-        assertEquals(1, refused.size(), outcome.ledger().toString());
-        return refused.get(0).detail();
+    /**
+     * 计数不足那一行的 detail。台账里同时还有一条 {@code INJECTION_CLASS_ROLLED_BACK}（已匹配却因同类另一条
+     * 不满足要求而整类回退），两条都是 REFUSED，所以按码挑，不按条数挑。
+     */
+    private static String countRefusalDetail(InjectionEngine.Outcome outcome) {
+        List<InjectionEngine.LedgerEntry> refusals = outcome.of(InjectionEngine.Status.REFUSED).stream()
+                .filter(entry -> "MIXIN_REQUIRE_COUNT_UNMET".equals(entry.code()))
+                .toList();
+        assertEquals(1, refusals.size(), outcome.ledger().toString());
+        return refusals.get(0).detail();
     }
 
     @Test
     void annotationRequireSaysItsBoundCameFromTheAnnotation() {
-        String detail = refusedDetail(apply(2, 0, 1));
+        String detail = countRefusalDetail(apply(2, 0, 1));
 
         assertTrue(detail.contains("require=2"), detail);
         assertTrue(detail.contains("matched=1"), detail);
@@ -76,7 +82,7 @@ class RequireSourceInLedgerTest {
 
     @Test
     void configBoundSaysWhichConfigValueItCameFrom() {
-        String detail = refusedDetail(apply(null, 2, 1));
+        String detail = countRefusalDetail(apply(null, 2, 1));
 
         assertTrue(detail.contains("require=2"), detail);
         assertTrue(detail.contains("matched=1"), detail);

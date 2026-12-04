@@ -136,8 +136,12 @@ public final class SrgMapping {
 
     /** 显式配置指向 {@code mojmap-srg-*.tiny} 时，配套的那张表必须是同目录下唯一的一份 {@code srg-intermediary-*}。 */
     private static Path siblingSrgIntermediary(Path mojmapSrg) throws IOException {
-        Path directory = mojmapSrg.toAbsolutePath().getParent();
-        return firstMatching(directory, "srg-intermediary-", ".tiny")
+        Path absolute = mojmapSrg.toAbsolutePath();
+        if (absolute.getParent() == null) {
+            throw new IOException("显式指定的映射表 " + mojmapSrg
+                    + " 没有父目录：算不出它旁边那张 srg-intermediary-*.tiny");
+        }
+        return firstMatching(absolute.getParent(), "srg-intermediary-", ".tiny")
                 .orElseThrow(() -> new IOException("显式指定的 " + mojmapSrg
                         + " 是 mojmap→srg 表，但它旁边没有 srg-intermediary-*.tiny：两表合成链需要那一半"));
     }
@@ -221,7 +225,7 @@ public final class SrgMapping {
 
     /** 目录里第一份「前缀 + 后缀」的普通文件（按路径排序，结果与线程调度无关）。 */
     private static Optional<Path> firstMatching(Path directory, String prefix, String suffix) {
-        if (directory == null || !Files.isDirectory(directory)) {
+        if (!Files.isDirectory(directory)) {
             return Optional.empty();
         }
         try (java.util.stream.Stream<Path> files = Files.list(directory)) {
@@ -240,17 +244,11 @@ public final class SrgMapping {
 
     /** tiny v2 的命名空间两列（首行 {@code tiny\t2\t0\t<源>\t<目标>}）；不是 tiny 就是空。 */
     static Optional<List<String>> tinyNamespaces(Path file) throws IOException {
-        try (java.io.BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            String header = reader.readLine();
-            if (header == null) {
-                return Optional.empty();
-            }
-            String[] parts = header.split("\t");
-            if (parts.length < 5 || !"tiny".equals(parts[0])) {
-                return Optional.empty();
-            }
-            return Optional.of(List.of(parts[3], parts[4]));
-        }
+        return Files.readAllLines(file, StandardCharsets.UTF_8).stream()
+                .findFirst()
+                .map(header -> header.split("\t", -1))
+                .filter(parts -> parts.length >= 5 && "tiny".equals(parts[0]))
+                .map(parts -> List.of(parts[3], parts[4]));
     }
 
     /**
@@ -281,21 +279,20 @@ public final class SrgMapping {
     }
 
     private static void readMojmapSrg(Path file, java.util.Set<String> covered) throws IOException {
-        String currentClass = null;
-        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        java.util.Optional<String> currentClass = java.util.Optional.empty();
+        for (int index = 0; index < lines.size(); index++) {
+            String line = lines.get(index);
             if (line.isBlank() || line.startsWith("tiny")) {
                 continue;
             }
             String[] parts = line.split("\t", -1);
             if ("c".equals(parts[0])) {
-                currentClass = parts[1];
+                currentClass = java.util.Optional.of(parts[1]);
                 continue;
             }
-            if (parts.length < 5 || currentClass == null) {
-                continue;
-            }
-            if ("f".equals(parts[1]) || "m".equals(parts[1])) {
-                covered.add(currentClass + ' ' + parts[4]);
+            if (parts.length >= 5 && ("f".equals(parts[1]) || "m".equals(parts[1]))) {
+                covered.add(requireOwningClass(currentClass, file, index) + ' ' + parts[4]);
             }
         }
     }
@@ -303,29 +300,35 @@ public final class SrgMapping {
     private static TinyChain readSrgIntermediary(Path file, java.util.Set<String> covered) throws IOException {
         Map<String, String> intermediaryClassBySrgClass = new HashMap<>(1 << 13);
         Map<String, List<TinyRow>> rowsBySrgMember = new HashMap<>(1 << 16);
-        String currentClass = null;
-        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        java.util.Optional<String> currentClass = java.util.Optional.empty();
+        for (int index = 0; index < lines.size(); index++) {
+            String line = lines.get(index);
             if (line.isBlank() || line.startsWith("tiny")) {
                 continue;
             }
             String[] parts = line.split("\t", -1);
             if ("c".equals(parts[0])) {
-                currentClass = parts[1];
+                currentClass = java.util.Optional.of(parts[1]);
                 if (!parts[1].equals(parts[2])) {
                     intermediaryClassBySrgClass.put(parts[1], parts[2]);
                 }
                 continue;
             }
-            if (parts.length < 5 || currentClass == null) {
-                continue;
-            }
-            if (("f".equals(parts[1]) || "m".equals(parts[1]))) {
+            if (parts.length >= 5 && ("f".equals(parts[1]) || "m".equals(parts[1]))) {
+                requireOwningClass(currentClass, file, index);
                 rowsBySrgMember
                         .computeIfAbsent(parts[3], name -> new ArrayList<>(1))
                         .add(new TinyRow(parts[1].charAt(0), parts[2], parts[4]));
             }
         }
         return new TinyChain(intermediaryClassBySrgClass, rowsBySrgMember, covered);
+    }
+
+    /** 成员行出现在任何类行之前是**坏表**（不是空表）：与 TSRG 那条同一口径，显式失败。 */
+    private static String requireOwningClass(java.util.Optional<String> currentClass, Path file, int index) {
+        return currentClass.orElseThrow(() -> new IllegalStateException(
+                "映射表 " + file + " 第 " + (index + 1) + " 行是成员行，但它前面没有任何类行：表结构不成立，按坏表拒绝"));
     }
 
     /**
@@ -465,24 +468,15 @@ public final class SrgMapping {
             if (!covered.contains(mojmapClass + ' ' + name)) {
                 return Optional.empty();
             }
-            List<TinyRow> rows = rowsBySrgMember.get(name);
-            if (rows == null) {
-                return Optional.empty();
-            }
             char kind = field ? 'f' : 'm';
-            TinyRow chosen = null;
-            for (TinyRow row : rows) {
-                if (row.kind() != kind) {
-                    continue;
-                }
-                if (chosen != null) {
-                    return Optional.empty();
-                }
-                chosen = row;
-            }
-            if (chosen == null) {
+            List<TinyRow> candidates = rowsBySrgMember.getOrDefault(name, List.of()).stream()
+                    .filter(row -> row.kind() == kind)
+                    .toList();
+            if (candidates.size() != 1) {
+                // 0 条 = 查不到；多条 = 同名不猜。两种都没有答案，交给调用方记缺口。
                 return Optional.empty();
             }
+            TinyRow chosen = candidates.get(0);
             String descriptor = translateDescriptor(chosen.descriptor());
             return Optional.of(field
                     ? chosen.intermediaryName() + ':' + descriptor

@@ -75,11 +75,6 @@ public final class MemberAnnotations {
             return descriptor;
         }
 
-        /** 是否是「影子成员」注解：描述成员相对宿主的身份，转换期承载而不是记缺口。 */
-        public boolean isShadowing() {
-            return this == SHADOW || this == UNIQUE || this == FINAL || this == MUTABLE;
-        }
-
         /** 注解简单名，与 {@link MixinClassReader.Unmapped#declaration()} 的取值同一口径。 */
         public String annotationName() {
             String simple = descriptor.substring(descriptor.lastIndexOf('/') + 1);

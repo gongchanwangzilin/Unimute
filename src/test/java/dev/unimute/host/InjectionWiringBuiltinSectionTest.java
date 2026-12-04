@@ -113,6 +113,10 @@ class InjectionWiringBuiltinSectionTest {
         assertTrue(
                 sites.stream().noneMatch(line -> line.contains("com.example.mixin")),
                 "单列节里不许混进模组自己的 Mixin: " + sites);
+        assertTrue(sites.stream().allMatch(line -> line.contains("state=")),
+                "单列节的每一行都要自报落地状态（applied / located / absent）: " + sites);
+        assertTrue(sites.stream().noneMatch(line -> line.contains("REFUSED")),
+                "单列节不许挂制品判决的词汇：它会印在每一次运行上，干净件的 stdout 不许出现 REFUSED: " + sites);
     }
 
     // ---------------------------------------------------------------- fixtures
@@ -133,11 +137,11 @@ class InjectionWiringBuiltinSectionTest {
     }
 
     private static List<String> headersOf(InjectionWiring.Applied applied) {
-        return applied.ledgerLines().stream().filter(line -> line.startsWith("builtin-sites ")).toList();
+        return applied.builtinSites().stream().filter(line -> line.startsWith("builtin-sites ")).toList();
     }
 
     private static List<String> siteLines(InjectionWiring.Applied applied) {
-        return applied.ledgerLines().stream().filter(line -> line.startsWith("builtin-site ")).toList();
+        return applied.builtinSites().stream().filter(line -> line.startsWith("builtin-site ")).toList();
     }
 
     private static Path hostJar(Path directory) throws IOException {

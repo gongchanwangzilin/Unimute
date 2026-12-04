@@ -1287,6 +1287,11 @@ public final class LoaderMain {
         for (String line : injection.ledgerLines()) {
             out.println(line);
         }
+        // 内置站点单列一节，排在模组行之后：它属于「我们自己的门面」，不占任何制品的账。
+        // 与模组行分开的理由见 {@link InjectionWiring.Applied} 的记录说明：行形被冻结用例钉着。
+        for (String line : injection.builtinSites()) {
+            out.println(line);
+        }
         for (HostRunner.Gap gap : injection.gaps()) {
             out.println(gap.line());
         }

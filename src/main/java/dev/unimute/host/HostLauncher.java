@@ -331,6 +331,12 @@ public final class HostLauncher {
                 planned.mods(), jarsByFileName, classTable, HostTypeAssignability.of(index));
         HostClassLoader.reportNamespaceOwnership(out);
         reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), out);
+        // 内置站点单列一节，排在模组行之后：它属于「我们自己的门面」，不占任何制品的账。
+        // 为什么不放进 {@link #reportInjection}：那四段的条数是冻结用例钉着的（2 + ledgerLines + gaps），
+        // 多一段就会让「摘要说了什么」的既有断言假红——归到哪一栏是产品口径，不该顺手改摘要的形状。
+        for (String line : injection.builtinSites()) {
+            out.accept(line);
+        }
 
         // 看门狗：打开客户端 jar 这一段——它是整个引导链里最可能卡住的一段（几万条类级行 + AT 解析）。
         WatchdogHooks.stage("STAGE_CLIENT_JAR",

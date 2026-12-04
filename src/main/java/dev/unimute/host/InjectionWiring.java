@@ -56,15 +56,20 @@ public final class InjectionWiring {
      * 所以不解析字符串。
      *
      * <p><b>内置注入源不在任何一件模组的账上。</b>{@code ledger} 与三态计数只装模组自己字节码里的注解；
-     * 宿主自有的站点（{@code BUILTIN_HOOK_CLASSES}）走 {@code ledgerLines} 里的 {@code builtin-sites}
-     * 单列一节，一次运行一份，不进制品的 injection 行、不进 {@code carried}、不进 {@code gaps}。
-     * 混在一起时，一件零 mixin 配置的制品（clothing-config 那类 248 条条目、0 个 mixin 配置）会报出
+     * 宿主自有的站点（{@code BUILTIN_HOOK_CLASSES}）走 {@code builtinSites} 单列一节，一次运行一份，
+     * 不进制品的 injection 行、不进 {@code carried}、不进 {@code gaps}。
+     * 混在一起时，一件零 mixin 配置的制品（cloth-config 那类 248 条条目、0 个 mixin 配置）会报出
      * 40 条 {@code APPLIED}，而那条数字与它自己的字节码没有任何关系——读者会把我们垫片面的成绩算成模组的，
      * 反过来也分不清「模组少了哪条注入」与「我们自己的钩子没装上」。
+     *
+     * <p><b>单列节为什么单独一个字段，而不是塞进 {@code ledgerLines}：</b>{@code ledgerLines} 的行形被冻结用例
+     * 钉着——每行都以 {@code injection } 开头，且「含 {@code REFUSED} 的行数」必须恰好等于 {@code refused()}。
+     * 内置站点一旦混进去，两条都当场破：前缀不是 {@code injection }，那些 {@code status=REFUSED} 的行又被算进模组的账。
      */
     public record Applied(
             Map<String, byte[]> transformedClasses,
             List<String> ledgerLines,
+            List<String> builtinSites,
             List<InjectionEngine.LedgerEntry> ledger,
             int applied,
             int located,
@@ -79,6 +84,7 @@ public final class InjectionWiring {
             }
             transformedClasses = Map.copyOf(copy);
             ledgerLines = List.copyOf(ledgerLines);
+            builtinSites = List.copyOf(builtinSites);
             ledger = List.copyOf(ledger);
             gaps = List.copyOf(gaps);
             if (bootstrapHook == null) {
@@ -505,16 +511,20 @@ public final class InjectionWiring {
         lines.add(HostNamespaceTranslation.memberProjectionLine());
         // 分栏点：引擎一次跑完两种来源，这里按「这条台账属于谁」切开，**不重跑引擎**——
         // 重跑会把同一处宿主类改两次，而分栏只是报表归属，不是第二遍变换。
-        List<InjectionEngine.LedgerEntry> builtinSites = new ArrayList<>();
+        List<InjectionEngine.LedgerEntry> builtinSources = new ArrayList<>();
         List<InjectionEngine.LedgerEntry> carried = new ArrayList<>();
         for (InjectionEngine.LedgerEntry entry : outcome.ledger()) {
-            (builtinSource(entry) ? builtinSites : carried).add(entry);
+            if (builtinSource(entry)) {
+                builtinSources.add(entry);
+            } else {
+                carried.add(absentAsRefused(entry));
+            }
         }
         for (InjectionEngine.LedgerEntry entry : carried) {
             lines.add("injection " + entry.describe());
         }
-        // 内置那一节排在模组行之后：它是一节，不是一行；插在中间会让「模组的 injection 行连成一片」这条读法断开。
-        lines.addAll(builtinSection(builtinSites));
+        // 内置那一节走**另一个字段**（{@link #builtinSection}）：`ledgerLines` 的行形被冻结用例钉着，
+        // 每行都得是 `injection <described>`，且「含 REFUSED 的行数 == refused()」。混进去两条都破。
         // 三态计数只数模组那一份：`Applied.summary()` 是走 `carried + gaps == declarations` 那条对账的
         // 一侧，垫片站点挪走后必须一起挪出去，否则「一件零 mixin 配置的制品 applied=0」这条事实
         // 会在这里被自己的计数推翻。
@@ -522,14 +532,37 @@ public final class InjectionWiring {
         return new Applied(
                 new TreeMap<>(outcome.transformedClasses()),
                 lines,
+                builtinSection(builtinSources),
                 carried,
                 modOutcome.of(InjectionEngine.Status.APPLIED).size(),
                 modOutcome.of(InjectionEngine.Status.LOCATED).size(),
                 modOutcome.of(InjectionEngine.Status.REFUSED).size(),
                 gaps,
                 // ② 的落地状态读的是**全量**台账：`BootstrapHook` 本来就是内置源，切开之后它只在
-                // `builtinSites` 那一半里——拿 `carried` 去问会永远回 NOT_LEDGERED，把「装上了」判成「没进管线」。
+                // `builtinSources` 那一半里——拿 `carried` 去问会永远回 NOT_LEDGERED，把「装上了」判成「没进管线」。
                 hookStatusOf(outcome.ledger()));
+    }
+
+    /**
+     * 缺席不是第四种状态：{@code SKIPPED}（目标类由平台提供 / {@code required=false} / 零匹配宽容放行）
+     * 在台账里按**拒绝**记账，理由开头写「缺席」，码保留（没有码时补
+     * {@link dev.unimute.failure.LedgerCodes#INJECTION_ZERO_MATCH_TOLERATED}）。
+     *
+     * <p>为什么必须折：{@code declared == carried + refused} 这条对账的右边只有两项。多一档 {@code SKIPPED}
+     * 的后果是等式闭不上——报表上「缺席一条」既不算拒绝也不算生效，读的人得自己去数第四栏；
+     * 而「玩家少了一处功能」这件事就夹在那个缝里，看起来哪儿都不欠。
+     */
+    private static InjectionEngine.LedgerEntry absentAsRefused(InjectionEngine.LedgerEntry entry) {
+        if (entry.status() != InjectionEngine.Status.SKIPPED) {
+            return entry;
+        }
+        String code = entry.code().isEmpty()
+                ? dev.unimute.failure.LedgerCodes.INJECTION_ZERO_MATCH_TOLERATED
+                : entry.code();
+        String detail = entry.detail().isBlank()
+                ? "缺席：目标不在宿主里，按上游语义放行"
+                : "缺席：" + entry.detail();
+        return entry.withStatus(InjectionEngine.Status.REFUSED, code, detail);
     }
 
     /** 这条台账行是不是宿主自有注入源写的。 */
@@ -542,14 +575,20 @@ public final class InjectionWiring {
      *
      * <pre>
      * builtin-sites sites=40 sources=14 unplanned=0 targets=12 target-classes=net.minecraft.class_412,… source=BUILTIN scope=builtin
-     * builtin-site target=net.minecraft.class_412#method_25402 status=APPLIED mixin=dev.unimute.host.builtin.TitleScreenHook
+     * builtin-site target=net.minecraft.class_412#method_25402 state=applied mixin=dev.unimute.host.builtin.TitleScreenHook
      * </pre>
      *
      * <p>为什么要有这一节，而不是把它们从模组行里删掉了事：内置站点是真的装了、真的改了宿主字节，
      * 少报它们就是静默少算。挪出去的只是**归属**，不是事实——{@code sites} / {@code sources} /
      * {@code targets} 与目标类清单写在同一行，读者不用去别处凑。
      *
-     * <p>一条计划都没生成的注入源也在这里点名（{@code status=UNPLANNED} + {@link #NO_PLAN}）：
+     * <p><b>这一行不用制品判决的词汇（{@code APPLIED}/{@code REFUSED}），是因为它会印在每一次运行上。</b>
+     * 干净件的 stdout 不许出现 {@code REFUSED}（冻结用例钉着的口径：看到这个词就是「这轮拒绝了什么」），
+     * 而内置钩子在测试与多数宿主里本来就缺席——照抄状态名会让每一次干净运行都带着 {@code REFUSED}，
+     * 按词裁剪的脚本会把我们的门面缺席读成制品被拒。所以这里只答三档：{@code applied} / {@code located} /
+     * {@code absent}，缺席的原因靠 {@code code=} 说（那一栏才是给开发者的证据）。
+     *
+     * <p>一条计划都没生成的注入源也在这里点名（{@code state=absent} + {@link #NO_PLAN}）：
      * 这种形态比「被拒」更隐蔽，它连一行台账都没有，日志里干干净净。它**不进 {@code gaps}**——
      * 内置钩子是我们的门面，不是模组的声明，把它记成制品的缺口就是把我们自己的债算到模组头上；
      * {@code --strict} 照常打印这一节，但这一节不参与拒绝。
@@ -576,16 +615,24 @@ public final class InjectionWiring {
                 + " source=BUILTIN scope=builtin");
         for (InjectionEngine.LedgerEntry entry : entries) {
             lines.add("builtin-site target=" + targetOf(entry)
-                    + " status=" + entry.status().name()
+                    + " state=" + stateOf(entry)
                     + " mixin=" + entry.mixinClass()
                     + (entry.annotation().isEmpty() ? "" : " annotation=" + entry.annotation())
                     + (entry.code().isEmpty() ? "" : " code=" + entry.code()));
         }
         for (String builtin : unplanned) {
-            lines.add("builtin-site target=- status=UNPLANNED mixin=" + builtin + " code=" + NO_PLAN
-                    + "（这个注入源一条计划都没生成）");
+            lines.add("builtin-site target=- state=absent mixin=" + builtin + " code=" + NO_PLAN);
         }
         return List.copyOf(lines);
+    }
+
+    /** 内置站点落地到哪一步：装上了、定位到了没改、还是缺席（缺席的原因在 {@code code=}）。 */
+    private static String stateOf(InjectionEngine.LedgerEntry entry) {
+        return switch (entry.status()) {
+            case APPLIED -> "applied";
+            case LOCATED -> "located";
+            default -> "absent";
+        };
     }
 
     /** 台账行指向的「类#成员」；配置级条目没有目标类，写 {@code -} 而不是留空——空字会读成「我们没取到」。 */

@@ -261,6 +261,14 @@ public final class HostMemberProjection {
                     mojmapSide.remapDescriptor(entry.descriptor()),
                     entry.kind());
             if (intermediaryName.isEmpty()) {
+                // 仓里存在两种 intermediary 表形态：产品路喂 `mojmap -> intermediary`（ns0 = mojmap，上面那次查得到），
+                // 合成/历史表喂 `official -> intermediary`（ns0 = official，键就是 official 坐标）。
+                // 两种形态对同一份事实必须给出同一结论，所以查不到时按原坐标再查一次——这是同一条判据的第二种输入，
+                // 不是第二套判据；命中的写进下面同一张 forward 表，不另开分支。
+                intermediaryName =
+                        intermediarySide.mappedMember(entry.owner(), entry.name(), entry.descriptor(), entry.kind());
+            }
+            if (intermediaryName.isEmpty()) {
                 unjoined++;
                 String owner = mojmapSide.classNameOrSame(entry.owner());
                 String text = entry.kind() == HostNameMappings.MemberKind.FIELD

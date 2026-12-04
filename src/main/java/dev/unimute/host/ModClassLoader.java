@@ -492,6 +492,43 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
      * <p>{@code jar:} URL 仍然保留在这个加载器的 URL 列表里，那是给<b>资源</b>用的（{@code getResource}）；
      * 类定义的这条路不再产生任何操作系统句柄。
      */
+    /**
+     * 父层与本层都说「没有」时，**把父层的理由带上**。
+     *
+     * <p>标准 {@code URLClassLoader} 的次序是「父层 → 本层」，两层都失败时抛的是本层那句 CNFE，
+     * 父层那句（往往才是真因：它点名缺的是哪个类、属于哪一层）被丢掉。真机形态：
+     * {@code NoClassDefFoundError: net/minecraftforge/fml/config/IConfigSpec} 的 cause 只写着
+     * 「模组 solmaid 的类集合里没有 …」，读的人无从知道**宿主那一层为什么不答**——而那才是要修的地方。
+     *
+     * <p>这里把父层的理由并进消息（并作为 suppressed 保留原异常对象），一条日志就能分辨
+     * 「模组没带、宿主也没有」与「宿主自己的超类型缺了」。
+     */
+    @Override
+    protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+        Class<?> loaded = findLoadedClass(name);
+        if (loaded == null) {
+            try {
+                loaded = getParent().loadClass(name);
+            } catch (ClassNotFoundException parentAbsent) {
+                try {
+                    loaded = findClass(name);
+                } catch (ClassNotFoundException ownAbsent) {
+                    // 父层那句往往才是真因（它点名缺的是哪个类、属于哪一层）：并进消息、原异常留在 suppressed 里。
+                    // suppressed 必须挂在**最终抛出去的那一个**上：挂在 cause 上等于链断在半路，
+                    // 读者拿到的仍是一段文字而不是可继续追的异常对象。
+                    ClassNotFoundException combined = new ClassNotFoundException(
+                            ownAbsent.getMessage() + "；父加载器的理由：" + parentAbsent.getMessage(), ownAbsent);
+                    combined.addSuppressed(parentAbsent);
+                    throw combined;
+                }
+            }
+        }
+        if (resolve) {
+            resolveClass(loaded);
+        }
+        return loaded;
+    }
+
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
         String internal = name.replace('.', '/');

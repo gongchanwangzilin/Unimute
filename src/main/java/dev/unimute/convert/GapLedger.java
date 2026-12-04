@@ -63,7 +63,9 @@ public final class GapLedger {
      * <ul>
      *   <li>{@link #GAP}：我们没承载一条制品<b>声明过</b>的东西，码已登记。本件制品按 REFUSED（我方债）计，
      *       不进通过率的分子；默认运行行为仍然继续加载，把「放弃了什么」打进启动摘要，{@code --strict} 才中止。</li>
-     *   <li>{@link #BLOCKED}：连已登记的码都挂不上，等于我们既没承载也说不清为什么——拒绝加载。</li>
+     *   <li>{@link #BLOCKED}：我们<b>故意</b>不给码、要硬拒绝的那两条声明（{@code defaultRequire=…} 与
+     *       {@code injection-selector-absent}）。别的新声明名走不到这里：{@link #codeOf} 会抛，
+     *       而不是把「忘了登记码」悄悄记成一次拒绝。</li>
      *   <li>{@link #OBSERVATION}：制品<b>没有声明</b>，我们只是把观察记下来（如未声明 minecraft 版本）。
      *       既不是承载也不是丢声明，不计入判决，也不进对账分母。</li>
      * </ul>
@@ -154,7 +156,19 @@ public final class GapLedger {
     }
 
     /**
-     * 声明名 → 已登记的能力缺口码；没有已登记的码就返回 {@code null}（继续硬拒绝，不编码）。
+     * 声明名 → 已登记的能力缺口码。
+     *
+     * <h2>三种结局，一种都不许含糊</h2>
+     *
+     * <ol>
+     *   <li><b>有码</b>：登记过的能力缺口，进台账、继续加载（{@code GAP}）；
+     *   <li><b>故意无码</b>：只有两条——{@code mixinConfig.injectors.defaultRequire=…} 与
+     *       {@code injection-selector-absent}，它们有各自的理由要<b>硬拒绝</b>而不是记成债（见下），
+     *       返回 {@code null}（{@code BLOCKED}）；
+     *   <li><b>既没码也不在故意清单里</b>：<b>抛</b>。这条兜底以前返回 {@code null}，于是新写一个产出点
+     *       却忘了登记码时，那条声明会静默变成「一条没有码的拒绝」——按码聚合的报表里那一格直接消失，
+     *       而代码里没有任何一行会红。判据漏一个名字的代价，是这一栏的数永远对不上。
+     * </ol>
      *
      * @param metadataKeys 产出点声明过「这是元数据键」的那一批；命中即 {@code METADATA_KEY_UNSUPPORTED}
      */
@@ -250,7 +264,10 @@ public final class GapLedger {
         if (metadataKeys.contains(declaration)) {
             return CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code();
         }
-        return null;
+        throw new IllegalStateException("未承载声明 \"" + declaration
+                + "\" 既没有已登记的能力缺口码，也不在「故意无码、硬拒绝」的两条清单里"
+                + "（mixinConfig.injectors.defaultRequire=… / injection-selector-absent）："
+                + "产出点必须给它登记码，或者显式写进那两条；静默返回 null 会让这条拒绝在按码聚合时凭空消失");
     }
 
     /**

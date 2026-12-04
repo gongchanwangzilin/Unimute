@@ -85,8 +85,9 @@ import java.util.regex.Pattern;
  *       {@code [[accessTransformers]]} 的 {@code ACCESS_TRANSFORMER_UNSUPPORTED}、{@code [[mods]]} 未知键与
  *       {@code schemaVersion=}/{@code environment=} 一类元数据键的 {@code METADATA_KEY_UNSUPPORTED}）——
  *       那是「我们没实现」，台账逐条点名、判决 PARTIALLY_EFFECTIVE，{@code --strict} 才中止；</li>
- *   <li><b>整件拒绝</b>：没有已登记码的声明（{@code codeOf} 返回 null）或分桶判为 BLOCKED（{@code CLS-006}），
- *       理由里写清「我们没实现，不是制品缺陷」；</li>
+ *   <li><b>整件拒绝</b>：故意无码的那两条声明（{@code defaultRequire=…} / {@code injection-selector-absent}）
+ *       或分桶判为 BLOCKED（{@code CLS-006}），理由里写清「我们没实现，不是制品缺陷」；
+ *       其余没登记码的声明名会让 {@code codeOf} 抛——那是产出点的账没记，不是制品的错；</li>
  *   <li><b>只留痕</b>：制品没声明的键（观测），进 {@code notes}，不进缺口桶——把「没声明」记成缺口等于
  *       给每个正常模组造一条假债。</li>
  * </ul>

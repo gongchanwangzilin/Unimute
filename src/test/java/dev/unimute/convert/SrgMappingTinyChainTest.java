@@ -47,7 +47,7 @@ class SrgMappingTinyChainTest {
             "\tf\tZ\tf_92062_\tfield_1842",
             "\tm\t(Lnet/minecraft/src/C_1193_;)V\tm_5773_\tmethod_5773",
             "c\tnet/minecraft/src/C_1193_\tnet/minecraft/class_1297",
-            "\tm\t()V\tm_6075_\tmethod_5773");
+            "\tm\t()V\tm_6075_\tmethod_15401");
 
     @Test
     void fieldAndMethodProjectIntoTheRuntimeNamespace(@TempDir Path directory) throws IOException {
@@ -63,7 +63,7 @@ class SrgMappingTinyChainTest {
                 "方法：描述符里的类名也要从 srg 翻到 intermediary，否则索引按 name+descriptor 查不中");
         assertEquals(
                 Optional.of("field_1842:Z"),
-                mapping.projectMember("net.minecraft.client.Options", "f_92062__F"),
+                mapping.projectMember("net.minecraft.client.Options", "f_92062_F"),
                 "MCP 的「SRG + 类型后缀」写法（f_92940_F）要先剥后缀再查");
     }
 
@@ -96,7 +96,9 @@ class SrgMappingTinyChainTest {
     @Test
     void tablesWithWrongNamespacesAreRejected(@TempDir Path directory) throws IOException {
         Path swapped = directory.resolve("swapped.tiny");
-        Files.writeString(swapped, SRG_INTERMEDIARY, StandardCharsets.UTF_8);
+        Files.writeString(swapped, String.join("\n",
+                "tiny\t2\t0\tmojmap\tintermediary",
+                "c\tnet/minecraft/src/C_1193_\tnet/minecraft/class_1297"), StandardCharsets.UTF_8);
         Path mojmapSrg = write(directory, "mojmap-srg-test.tiny", MOJMAP_SRG);
 
         IOException refused = assertThrows(

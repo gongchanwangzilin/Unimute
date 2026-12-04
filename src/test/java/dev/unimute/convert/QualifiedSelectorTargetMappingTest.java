@@ -132,13 +132,18 @@ class QualifiedSelectorTargetMappingTest {
                 .getBytes(StandardCharsets.UTF_8);
     }
 
-    /** 同一张表，但只有成员条目、没有类级条目：owner 必须原样保留。 */
+    /**
+     * 同一张表，但这一条成员的类级条目不在（只有另一条方法有成员映射）：owner 必须原样保留。
+     *
+     * <p>唯一变量就是「class 级条目在不在」，所以这里不写 {@code tick} 的成员条目——写了它会改成员名，
+     * 那条差异会混进这条用例想证明的那一件事里。
+     */
     private static byte[] refmapWithoutClassEntry() {
         return """
                 {
                   "mappings": {
                     "com/example/mixin/OwnerQualifiedMixin": {
-                      "tick()V": "Lnet/minecraft/class_1297;method_5773()V"
+                      "other()V": "Lnet/minecraft/class_1297;method_1()V"
                     }
                   }
                 }

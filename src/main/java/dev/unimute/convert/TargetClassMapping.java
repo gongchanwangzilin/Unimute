@@ -15,7 +15,7 @@ package dev.unimute.convert;
  * <p>顺序固定：refmap 优先（它是制品自己那一版的事实），投影表只在 refmap 没有这一条时接手；
  * 两层都落空就保持原文——「我们换不出来」不是「目标不存在」，结局留给预检按缺口报。
  */
-final class TargetClassMapping {
+public final class TargetClassMapping {
 
     private TargetClassMapping() {}
 
@@ -25,7 +25,7 @@ final class TargetClassMapping {
      * @param mixinClass 混合类的点分名（refmap 类级条目的键就是它）
      * @param rawTarget  注解里写的目标类名（点分或斜杠，含 {@code $} 内嵌类）
      */
-    static String toRuntime(RefMap refMap, TargetProjection projection, String mixinClass, String rawTarget) {
+    public static String toRuntime(RefMap refMap, TargetProjection projection, String mixinClass, String rawTarget) {
         String mapped = refMap.renameClass(mixinClass, rawTarget);
         return projection.toRuntime(mapped).map(projected -> projected.replace('/', '.')).orElse(mapped);
     }

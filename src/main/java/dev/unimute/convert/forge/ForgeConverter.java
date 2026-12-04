@@ -15,6 +15,7 @@ import dev.unimute.convert.RefMap;
 import dev.unimute.convert.member.MemberAnnotations;
 import dev.unimute.convert.SourceJar;
 import dev.unimute.convert.SrgMapping;
+import dev.unimute.convert.TargetClassMapping;
 import dev.unimute.convert.TargetVersion;
 import dev.unimute.depend.DependencyMappingResult;
 import dev.unimute.depend.ForgeModsToml;

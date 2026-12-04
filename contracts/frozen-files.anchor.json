@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "1d09e9b9de940555f10de1f3f0a503193a652c13fd5535bf79f4bf8c9e22971f",
+  "sha256" : "021da9030011a8a8c0e85e58b02cde7ca031bc49d6deaa06533f45888ac9d158",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-028：新增 src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java（三条产出点的真实制品用例 + 四段渲染）；同批的 src/main/java/dev/unimute/failure/CodeLabels.java 不在冻结根内（冻结根只有 contract/**、src/test 与 schema 等），故不计入变更",
-  "chainVersion" : "1.2.242"
+  "lastChangeReason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-006：新增 src/test/java/dev/unimute/inject/ConstantDiscriminatorSplitTest.java（@ModifyConstant 缺判别式的两条路径分栏），从 #102 的旧树 cherry-pick 到 2f9c226c 之上",
+  "chainVersion" : "1.2.243"
 }

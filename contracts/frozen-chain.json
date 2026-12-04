@@ -2208,5 +2208,17 @@
     "changed" : [ "src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java" ],
     "removed" : [ ],
     "reason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-028：新增 src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java（三条产出点的真实制品用例 + 四段渲染）；同批的 src/main/java/dev/unimute/failure/CodeLabels.java 不在冻结根内（冻结根只有 contract/**、src/test 与 schema 等），故不计入变更"
+  }, {
+    "seq" : 217,
+    "version" : "1.2.243",
+    "manifestSha256" : "021da9030011a8a8c0e85e58b02cde7ca031bc49d6deaa06533f45888ac9d158",
+    "anchorSha256" : "d1fe3f6992e37a06e1009710ad77d8df94c4de8fe77058285c2b4c72fdf6d36c",
+    "previousEntrySha256" : "0c25201343a1d29969f2b65f0997bc6cd6449e16473f332530be702fe43362fd",
+    "commit" : "fb3177cb3a9cc3520807fa254d175253badcc0c4",
+    "parentCommit" : "57ff90d684a514288381e3ca135c1497cf6e7889",
+    "added" : [ "src/test/java/dev/unimute/inject/ConstantDiscriminatorSplitTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/inject/ConstantDiscriminatorSplitTest.java" ],
+    "removed" : [ ],
+    "reason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-006：新增 src/test/java/dev/unimute/inject/ConstantDiscriminatorSplitTest.java（@ModifyConstant 缺判别式的两条路径分栏），从 #102 的旧树 cherry-pick 到 2f9c226c 之上"
   } ]
 }

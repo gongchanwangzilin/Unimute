@@ -6,13 +6,6 @@ group = 'dev.unimute'
 version = '0.1.0'
 
 repositories {
-    // 2026-12-04：`Compile and static check` 拿到过 `Received status code 429 from server:
-    // Too Many Requests`（`org.junit:junit-bom:6.1.3`）——是我们同一分钟内多个 run 一起打
-    // Maven Central 打出来的，不是坐标错。镜像排在前面先扛这层流量，`mavenCentral()` 留作回退：
-    // 镜像缺件时下一个仓库照样能取到，而坐标一个没改。
-    maven {
-        url = 'https://maven.aliyun.com/repository/public'
-    }
     mavenCentral()
     // 核心件的上游实现只在这里：tiny-remapper / mapping-io / Fabric 维护的 Mixin 构建。
     maven {

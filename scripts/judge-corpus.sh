@@ -220,31 +220,49 @@ if [ "$MODE" = batch ] || [ "$MODE" = both ]; then
   bseconds=$(( $(date +%s) - started ))
   echo "batch exit=$brc seconds=$bseconds"
   blog="$OUT/logs/batch.stdout"
-  # 逐件行：`PASS <file> mods=…` / `REFUSED <file> …code=…`；缺口按 `artifact … gaps=N … file=<file>` 归件。
-  while IFS=$'\t' read -r file verdict code; do
+
+  # 码 → 桶：**从同一份日志的 `refusal BUCKET/CODE` 原文里取**，不自己编映射表
+  # （编一张就会漏掉 `MOD_ID_DUPLICATE` 这种，把它算成我方债——它明明属于四类非我方里的「模组重名」）。
+  CODE2BUCKET="$OUT/logs/batch.codes"
+  sed -n 's/^refusal \([A-Z_]*\)\/\([A-Za-z0-9_]*\).*/\2	\1/p' "$blog" | sort -u > "$CODE2BUCKET"
+  # 模组 id → 制品文件：`artifact mod=a,b file=F`；缺口按 `DEBT … 模组=x` 归件。
+  MOD2FILE="$OUT/logs/batch.mods"
+  awk '/^artifact /{ f=""; for (i=1;i<=NF;i++) if ($i ~ /^file=/) { sub(/^file=/,"",$i); f=$i } if (f=="") next;
+        for (i=1;i<=NF;i++) if ($i ~ /^mod=/ && $i !~ /^mod=-$/) { sub(/^mod=/,"",$i); n=split($i,ids,","); for (j=1;j<=n;j++) print ids[j] "\t" f } }' \
+    "$blog" | sort -u > "$MOD2FILE"
+  # 每件的缺口条数：一个制品可能带多个 mod，取它名下所有 mod 的 DEBT 之和。
+  DEBTCOUNT="$OUT/logs/batch.debts"
+  awk -v mapfile="$MOD2FILE" 'BEGIN { while ((getline line < mapfile) > 0) { split(line, p, "\t"); m2f[p[1]] = p[2] } }
+    /^DEBT /{ for (i=1;i<=NF;i++) if ($i ~ /^模组=/) { sub(/^模组=/,"",$i); if ($i in m2f) c[m2f[$i]]++ } }
+    END { for (f in c) printf "%s\t%s\n", f, c[f] }' "$blog" | sort > "$DEBTCOUNT"
+
+  while IFS= read -r file; do
     [ -n "$file" ] || continue
-    gaps=$(awk -v want="$file" -F' ' '/^artifact /{ f=""; g="-1"; for (i=1;i<=NF;i++) { if ($i ~ /^gaps=/) { sub(/^gaps=/,"",$i); g=$i } if ($i ~ /^file=/) { sub(/^file=/,"",$i); f=$i } } if (f==want && g>=0) print g }' "$blog" | tail -n1)
-    [ -n "${gaps:-}" ] || gaps=0
+    # 制品名里有 `+`、`.`、`(` 这类字符：用**固定串**匹配，不能用正则（`+` 在 ERE 里是量词，
+    # 名字里带 `+` 的制品会全部匹配不到，于是被记成 NOT_RUN —— 那是「没跑起来」的假象）。
+    verdict=$(grep -m1 -F "PASS $file " "$blog" || true)
+    [ -n "$verdict" ] || verdict=$(grep -m1 -F "REFUSED $file " "$blog" || true)
+    code=""
+    [ -n "$verdict" ] && code=$(printf '%s' "$verdict" | sed -n 's/.*code=\([A-Za-z0-9_]*\).*/\1/p')
     bucket=""
-    # `REFUSED <file> code=…` 那行不带桶，所以批跑这一栏由**码所属家族**推：
-    # 依赖族（缺依赖/解析不了/版本不满足）是 MOD_DEFECT，冲突族是 MOD_CONFLICT，其余按我方能力缺口。
-    # 权威的桶在 single 那份里（`refusal BUCKET/CODE` 原文）；批跑这一份只用来算通过率。
-    case "$code" in
-      "") bucket="" ;;
-      MOD_ID_CONFLICT|MOD_DUPLICATE|MOD_CONFLICT*) bucket=MOD_CONFLICT ;;
-      DEPENDENCY_MISSING|DEPENDENCY_UNRESOLVABLE|DEPENDENCY_CYCLE|MOD_VERSION_UNSATISFIED|DEPENDENCY_RANGE_BAD) bucket=MOD_DEFECT ;;
-      *) bucket=CAPABILITY_GAP ;;
-    esac
+    if [ -n "$code" ]; then bucket=$(awk -F'\t' -v want="$code" '$1==want {print $2; exit}' "$CODE2BUCKET"); fi
+    gaps=$(awk -F'\t' -v want="$file" '$1==want {print $2; exit}' "$DEBTCOUNT")
+    [ -n "${gaps:-}" ] || gaps=0
+    from_summary=$(awk -v want="$file" '/^artifact /{ f=""; g="-1"; for (i=1;i<=NF;i++) { if ($i ~ /^gaps=/) { sub(/^gaps=/,"",$i); g=$i } if ($i ~ /^file=/) { sub(/^file=/,"",$i); f=$i } } if (f==want && g>=0) print g }' "$blog" | tail -n1)
+    if [ -n "${from_summary:-}" ] && [ "$from_summary" -gt "$gaps" ] 2>/dev/null; then gaps=$from_summary; fi
     klass=$(classify "$verdict" "$bucket" "$code" "$gaps")
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-      "$file" "$klass" "$verdict" "${bucket:-}" "${code:-}" "$gaps" "$brc" "$bseconds" >> "$BSUMMARY"
-  done < <(
-    awk '/^PASS /{ printf "%s\tPASS %s mods=%s\t\n", $2, $2, $3; next }
-         /^REFUSED [^ ]+ /{ code=""; for (i=1;i<=NF;i++) if ($i ~ /^code=/) { sub(/^code=/,"",$i); code=$i } printf "%s\tREFUSED\t%s\n", $2, code; next }
-         /^REFUSED$/{ printf "(batch)\tREFUSED\t\n" }' "$blog"
-  )
+      "$file" "$klass" "${verdict:-<none>}" "${bucket:-}" "${code:-}" "$gaps" "$brc" "$bseconds" >> "$BSUMMARY"
+  done < <(awk '/^PASS /{print $2} /^REFUSED [^ ]+ /{ if ($2 !~ /^code=/) print $2 }' "$blog" | sort -u)
+
+  # 整批级拒绝（**没有点名制品**的那些）才单列一行；已经按制品记过的，不再补一行假的。
+  if grep -qE '^REFUSED$' "$blog" && ! grep -qE '^REFUSED [^ ]+ ' "$blog"; then
+    printf '(batch)\tREFUSED_OURS\tREFUSED\t\t\t%s\t%s\n' 0 "$brc" >> "$BSUMMARY"
+  fi
   if [ "$(wc -l < "$BSUMMARY")" -le 1 ]; then
-    echo "JUDGE_CORPUS_FAILED kind=batch-no-verdict exit=$brc"; tail -n 20 "$blog"; exit 3
+    echo "JUDGE_CORPUS_FAILED kind=batch-no-verdict exit=$brc"
+    tail -n 20 "$blog"
+    exit 3
   fi
   summarize "$BSUMMARY" "判定面读数（batch：整批一次装载，依赖闭包在集合里；未注入、未进世界）" > "$OUT/table-batch.txt"
   awk -F'\t' 'NR>1 { printf "%-58s %-24s %-34s gaps=%s\n", $1, $2, $5, $6 }' "$BSUMMARY" >> "$OUT/table-batch.txt"

@@ -116,8 +116,8 @@ public final class ForgePatchDonorMain {
         for (Map.Entry<String, List<String>> kept : projection.members().entrySet()) {
             System.out.println("members." + kept.getKey() + "=" + String.join(",", kept.getValue()));
         }
-        System.out.println("member.names.mapped=" + projection.mappedNames());
-        System.out.println("member.names.identity=" + projection.identityNames());
+        System.out.println("member.descriptors.mapped=" + projection.mappedNames());
+        System.out.println("member.descriptors.identity=" + projection.identityNames());
         if (alias != null) {
             Files.copy(jar, alias, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             if (!sha256(alias).equals(sha)) {
@@ -190,6 +190,8 @@ public final class ForgePatchDonorMain {
             ClassWriter writer = new ClassWriter(0);
             ClassReader reader = new ClassReader(source);
             boolean[] sawTarget = {false};
+            int[] descMapped = {0};
+            int[] descIdentity = {0};
             reader.accept(
                     new ClassRemapper(writer, remapper) {
                         @Override
@@ -210,7 +212,13 @@ public final class ForgePatchDonorMain {
                                 return null;
                             }
                             sawTarget[0] = true;
-                            names.add(remapper.mapMethodName(reader.getClassName(), name, descriptor) + descriptor);
+                            String projected = remapper.mapMethodDesc(descriptor);
+                            if (projected.equals(descriptor)) {
+                                descIdentity[0]++;
+                            } else {
+                                descMapped[0]++;
+                            }
+                            names.add(remapper.mapMethodName(reader.getClassName(), name, projected) + projected);
                             return super.visitMethod(access, name, descriptor, signature, exceptions);
                         }
 
@@ -226,14 +234,13 @@ public final class ForgePatchDonorMain {
                 throw new IllegalStateException("输入 jar 的 " + target.sourceClass() + " 里没有成员 "
                         + target.sourceMember() + "，donor 不能凭空造一个");
             }
+            mapped += descMapped[0];
+            identity += descIdentity[0];
             for (String name : names) {
-                switch (MemberTier.tierOf(target.sourceMember(), name.substring(0, name.indexOf('(')))) {
-                    case MAPPED -> mapped++;
-                    case IDENTITY -> identity++;
-                    case UNMAPPED_SRG -> throw new IllegalStateException(
-                            "成员名仍是 SRG 形态，说明 srg→intermediary 表里没有它：" + target.sourceClass() + "#"
-                                    + target.sourceMember() + " → " + name
-                                    + "（带 SRG 名的 donor 在我们宿主里查不到这个成员）");
+                if (MemberTier.tierOf(target.sourceMember(), name.substring(0, name.indexOf('(')))
+                        == MemberTier.UNMAPPED_SRG) {
+                    throw new IllegalStateException("成员名仍是 SRG 形态，donor 在宿主里查不到这个成员："
+                            + target.sourceClass() + "#" + target.sourceMember() + " → " + name);
                 }
             }
             kept.put(donorClass, new Kept(donorClass, writer.toByteArray(), List.copyOf(names)));
@@ -322,8 +329,8 @@ public final class ForgePatchDonorMain {
         text.append("missing=").append(projection.missing().size()).append('\n');
         text.append("generator.class.sha256=").append(generatorFingerprint()).append('\n');
         text.append("classes=").append(projection.classes().size()).append('\n');
-        text.append("member.names.mapped=").append(projection.mappedNames()).append('\n');
-        text.append("member.names.identity=").append(projection.identityNames()).append('\n');
+        text.append("member.descriptors.mapped=").append(projection.mappedNames()).append('\n');
+        text.append("member.descriptors.identity=").append(projection.identityNames()).append('\n');
         return text.toString();
     }
 

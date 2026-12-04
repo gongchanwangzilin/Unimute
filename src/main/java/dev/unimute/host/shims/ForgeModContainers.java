@@ -88,7 +88,7 @@ public final class ForgeModContainers {
      */
     public static net.minecraftforge.forgespi.language.IModInfo info(
             String modId, String displayName, String namespace, String version) {
-        return new ModInfoView(modId, displayName,
+        return new ModInfoView(modId, displayName, namespace,
                 new org.apache.maven.artifact.versioning.DefaultArtifactVersion(version));
     }
 

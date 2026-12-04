@@ -86,7 +86,7 @@ class ServerLifecycleHooksShapeTest {
         final List<String> utf8Constants = new ArrayList<>();
 
         private Shape(byte[] raw) {
-            int position = 10;
+            int position = 8;
             int poolCount = u2(raw, position);
             position += 2;
             String[] utf8 = new String[poolCount];

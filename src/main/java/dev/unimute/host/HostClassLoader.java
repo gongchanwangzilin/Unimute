@@ -263,7 +263,8 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 + " trigger=任何一次存档重载——世界保存再载入后挂在物品/方块实体上的能力全部消失"
                 + "（不是上游格式兼容问题，是我们没有写出点）；载入已有 Forge 存档读不回是同一件事的附带后果"
                 + " code=" + HostLauncher.CAPABILITY_PERSISTENCE_GAP + " mod=host");
-        reportStaticMemberPatchUnavailable();
+        // 静态成员补丁那一条不在这里报：报「装不上」是装配点（HostPatches.install）的决定，
+        // 而装载器的构造发生在装配之前——在这里报会把「后来装上了」也印成缺口。
     }
 
     /**
@@ -853,15 +854,21 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     }
 
     /**
-     * 「往原版类里补静态成员」这条路没接：记一条门面缺口，进启动摘要「本次加载我们放弃了什么」。
+     * 「往原版类里补静态成员」这条路这次没装上：记一条门面缺口，进启动摘要「本次加载我们放弃了什么」。
      *
-     * <p>为什么每次启动都记：判据是**机制层的事实**（{@code StaticMemberPatch.install} 零调用点、
-     * 零实现），不是「这个模组恰好需要它」。按需才报会漏掉最坏的那种——模组撞 {@code NoSuchMethodError}
-     * 时报错指向它自己，而我们的日志里什么都没有。
+     * <p><b>判据已经从「机制没接」改成「表里有几行、donor 在不在」</b>：机制与装配点都已就位
+     * （{@code host/patch/HostPatches} → {@code ForgePatchMembers} → 补丁表），剩下的缺口是
+     * **donor 产物没随分发发布**，所以这次一个成员也补不上。报的是这个事实，不是「代码没写」。
+     *
+     * <p>为什么每次启动都记：判据是机制层的事实（表里有 N 行要补），不是「这个模组恰好需要它」。
+     * 按需才报会漏掉最坏的那种——模组撞 {@code NoSuchMethodError} 时报错指向它自己，
+     * 而我们的日志里什么都没有。
      */
-    static void reportStaticMemberPatchUnavailable() {
+    public static void reportStaticMemberPatchUnavailable() {
+        int tableRows = dev.unimute.inject.patch.ForgeVanillaPatchTable.entries().size();
         HostBridge.recordGap(HostLauncher.STATIC_MEMBER_PATCH_UNAVAILABLE, "static-member-patch",
-                "往原版类里补静态成员这条路还没接（StaticMemberPatch.install 零调用点、零实现）："
+                "往原版类里补静态成员：补丁表里有 " + tableRows + " 行要补，但本次分发没带 donor 产物"
+                        + "（META-INF/unimute-patch-donors.properties 不在），装配点因此什么都没装。"
                         + "上游补在原版类上的成员（class_4696#getRenderLayers 这类）一个都不会长出来，"
                         + "需要它们的模组会在链接期撞 NoSuchMethodError，而报错指向模组自己",
                 HostBridge.ATTRIBUTION_OURS);

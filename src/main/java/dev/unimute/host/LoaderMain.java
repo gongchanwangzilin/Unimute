@@ -1288,6 +1288,8 @@ public final class LoaderMain {
         AccessTransformers accessTransformers =
                 AccessTransformers.parse(new java.util.ArrayList<>(new java.util.LinkedHashSet<>(jarsByFileName.values())));
         HostClassLoader.installAccessTransformers(accessTransformers);
+        // 往原版类里补成员：与接缝同一个装配点、同一个时机（任何原版类被定义之前）。
+        dev.unimute.host.patch.HostPatches.install();
         // Forge 的 interface injection：给原版类补 implements IForge*（方法体不写，接口上是 default）。
         // 表由 L3 从补丁 jar 与 vanilla jar 的 implements 差集反推；没给表时启动摘要打 table=absent，
         // 不静默跳过——否则模组撞到的 NoSuchMethodError 会被读成它自己的问题。

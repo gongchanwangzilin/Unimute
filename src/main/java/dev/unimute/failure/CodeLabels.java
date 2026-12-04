@@ -625,6 +625,12 @@ public final class CodeLabels {
                 "这批模组的字节我们没有可用的映射表做投影，一部分名字对不上；游戏可以继续，但对不上的部分不会生效。",
                 "装好映射表再启动即可；模组作者不用改。",
                 "CLS-006"));
+        // evidence: 表的 sha + 头部原文 + 我们要的那一列
+        register(map, new Label(
+                CapabilityGapCodes.Code.MAPPING_NAMESPACE_COLUMN_ABSENT.code(), Owner.LOADER_DEBT,
+                "这张映射表里没有我们要的那一列名字，这次名字换不过来；游戏可以继续，但换不过去的部分不会生效。",
+                "debt=<待分配>；模组作者无需改动。",
+                "CLS-006"));
 
         // evidence: 键名 + 描述符路径
         register(map, new Label(

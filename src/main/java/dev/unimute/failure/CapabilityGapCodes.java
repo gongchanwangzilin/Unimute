@@ -368,6 +368,21 @@ public final class CapabilityGapCodes {
          * 「本次放弃了什么」里，否则「我们没投影」看起来和「模组装载成功」一模一样。
          */
         MOD_MAPPINGS_ABSENT,
+        /**
+         * 映射表<b>在</b>，但表里没有我们要的那一列命名空间：这次投影做不了。
+         *
+         * <p><b>为什么必须与 {@link #MOD_MAPPINGS_ABSENT} 分开</b>：那一枚说的是「一张表都没有」，
+         * 这一枚说的是「表在、列不在」。两者对玩家的下一步不同——前者是补一张表，后者是换一份
+         * 带那一列的表（或扩这一份），而报表按码聚合时并成一个数就分不出是哪一种。
+         * 真实形态：Tiny v2 的头部命名空间列表里没有目标那一列，tsrg2 的头部也没有。
+         *
+         * <p>归<b>我方债</b>：表是我们的产出，列也是我们决定的；模组作者无需改动。
+         *
+         * <p>产出点在采集这一事实的那一侧（{@code preflight/host/HostNameMappings} 读 Tiny v2 / tsrg2
+         * 头部时发现缺列），由宿主侧拿本码替换掉裸异常，带证据（表的 sha、头部原文、要的那一列）。
+         * 落在这一侧之前，本码只登记、无产出点。
+         */
+        MAPPING_NAMESPACE_COLUMN_ABSENT,
         /** 元数据里可识别但 v1 无语义的键（custom / showAsResourcePack / modproperties / ordering 等）。 */
         METADATA_KEY_UNSUPPORTED,
         /** 制品没有声明它面向的 MC 版本：不拒，但必须留痕，否则「为哪个版本写的」无从追溯。 */
@@ -697,6 +712,7 @@ public final class CapabilityGapCodes {
             Code.CLIENT_UNMAPPED.code(),
             Code.MOD_CLASS_UNRESOLVED.code(),
             Code.MOD_MAPPINGS_ABSENT.code(),
+            Code.MAPPING_NAMESPACE_COLUMN_ABSENT.code(),
             Code.METADATA_KEY_UNSUPPORTED.code(),
             Code.MC_VERSION_UNDECLARED.code(),
             Code.DEPENDENCY_RANGE_UNPARSEABLE.code(),

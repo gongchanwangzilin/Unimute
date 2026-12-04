@@ -108,6 +108,7 @@ class CapabilityGapCodesTest {
             // 少了 MOD_MAPPINGS_ABSENT——它在枚举里、也没被 NOT_A_CAPABILITY_GAP 排除，就该在这张清单上；
             // 多了 MIXIN_TARGETS_UNDECLARED——它已由 NOT_A_CAPABILITY_GAP 移出缺口桶（没声明 targets 是模组的事）。
             "MOD_MAPPINGS_ABSENT",
+            "MAPPING_NAMESPACE_COLUMN_ABSENT",
             // 2026-12-02：转换期读到没登记过的声明形态（把「我们不认识」从 CLS-006 里分出来）。
             "UNREGISTERED_DECLARATION_FORM",
             // 2026-12-02 第四批：事件面与注册面的四处缺口。
@@ -132,6 +133,8 @@ class CapabilityGapCodesTest {
             // 它一直登记在枚举与 REGISTERED 里、却从没出现在任何家族清单上——家族判据因此红，
             // 而红的话是「缺一个已声明的家族」，与它真正的问题（这条债归哪一栏修）不是一回事。
             "MOD_MAPPINGS_ABSENT",
+            // 「表在、列不在」与「一张表都没有」是两个事实：前者换一份带那一列的表，后者补一张表。
+            "MAPPING_NAMESPACE_COLUMN_ABSENT",
             // 声明形态没登记过：我们不认识这种写法，归转换侧（不认识的是我们，不是模组）。
             "UNREGISTERED_DECLARATION_FORM");
 

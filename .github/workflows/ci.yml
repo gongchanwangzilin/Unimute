@@ -180,7 +180,7 @@ jobs:
 
   # 手动触发：本机不能跑 gradle，契约重新冻结只能在 runner 上做，产物交回由人提交。
   freeze:
-    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests == '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests == '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == '' && inputs.completeness == ''
     runs-on: ubuntu-latest
     steps:
       # 必须与 build job 一样取全历史：`freezeContract` 的写端要按段算出「谁改过什么」，

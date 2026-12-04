@@ -51,6 +51,21 @@ class PackMergeDoesNotMutateUpstreamTest {
     }
 
     @Test
+    void theHandlerWritesTheMergedMapBackIntoCancellation() {
+        Map upstream = readOnlyVanilla();
+        Recording callback = new Recording(upstream);
+
+        new PackRepositoryHook().unimuteMergePacks(callback);
+
+        assertEquals(1, callback.sets,
+                "handler 必须 setReturnValue 恰好一次：不回写等于没做，上游用的还是它自己那张表");
+        assertNotSame(upstream, callback.getReturnValue(),
+                "回写的必须是合并后的新表，不是上游那张: " + callback.getReturnValue());
+        assertTrue(callback.getReturnValue().containsKey("vanilla"),
+                "回写的表里原版包还在: " + callback.getReturnValue());
+    }
+
+    @Test
     void aNullReturnValueRecordsTheGapAndSetsNothing() {
         Recording callback = new Recording(null);
 

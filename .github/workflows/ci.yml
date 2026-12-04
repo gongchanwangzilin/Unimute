@@ -88,6 +88,7 @@ jobs:
       # 所以编译之前先按清单钉的 sha256 现场取一次原始字节、重算、核字节与 sha256——
       # 核不过就不许往下走，否则「表不在」会以「测试红了」的样子出现。
       - name: Mojang inputs (1.20.1 mojmap table)
+        if: always()
         run: >
           bash scripts/fetch-mojang-inputs.sh
           --require 1.20.1/mojmap
@@ -151,7 +152,12 @@ jobs:
       # 版本 URL），不从本机 `D:/Minecraft/**` 或 r13 语料复制任何东西。
       # 定义只有一份：`.github/actions/mc-inputs`——build 与 probe 两个作业都调它，
       # 免得「build 上绿、probe 上红」变成某处漏了一步。
+      # `if: always()` 不是可选的：默认的 `success()` 会在编译一红时把这一步**跳过**，于是
+      # `Test`（always）里那些要语料/库的用例只看到「台账缺失」，读起来像「语料没下载」——
+      # 而语料本来拿得到。实测：47446171139 那发 step 11 skipped、`Corpus1201ProductionPathTest`
+      # 报缺台账。同一形态在 `Give the runner a git identity` 的注释里已经记过一次。
       - name: CI inputs (Mojang libraries + 1.20.1 corpus)
+        if: always()
         uses: ./.github/actions/mc-inputs
 
       # 第二处调用（幂等）：`--require` 与上面那处相同 ⇒ 已取到的走 `state=cached`，不会再下载；
@@ -510,6 +516,7 @@ jobs:
           --out-dir build/xver-tables
 
       - name: Fetch the pinned real artifacts
+        if: always()
         run: |
           set -euo pipefail
           mkdir -p build/xver-artifacts
@@ -591,6 +598,7 @@ jobs:
       # 结局必须归类：`state=built|cached|tracked`（做了）/ `kind=recipe-pending lane=…`（来源钉住、重算链未接）/
       # `kind=no-recipe`（我们连来源都说不清 ⇒ 停下问，不许带码红过去）。
       - name: Mojang inputs (every table this matrix needs)
+        if: always()
         run: >
           bash scripts/fetch-mojang-inputs.sh
           --require 1.20.1/mojmap,1.20.1/srg,1.21.1/mojmap,26.3-snapshot-2/mojmap
@@ -616,6 +624,7 @@ jobs:
           done
 
       - name: Fetch the pinned corpus
+        if: always()
         run: |
           set -euo pipefail
           mkdir -p build/xver-corpus
@@ -879,6 +888,7 @@ jobs:
       # probe 跑的是同一条产品路，输入必须与 build 一模一样——否则「在 build 上绿、在 probe 上红」
       # 的差异不是代码，是这一步没接。
       - name: CI inputs (Mojang libraries + 1.20.1 corpus)
+        if: always()
         uses: ./.github/actions/mc-inputs
 
       # --info：断言消息与夹具路径都在这个级别；没有它，一条「期望 A 实际 B」看不出
@@ -940,6 +950,7 @@ jobs:
           compileJava staticCheck
 
       - name: Fetch artifacts and verify every hash
+        if: always()
         env:
           MIXED_ARTIFACTS: ${{ inputs.mixed_artifacts }}
         run: |
@@ -977,6 +988,7 @@ jobs:
           echo "COVERED ${{ inputs.mixed_label }}"
 
       - name: Fetch client jar and mappings (fail loudly if either is unreachable)
+        if: always()
         run: |
           set -euo pipefail
           mkdir -p mixed/host
@@ -992,6 +1004,7 @@ jobs:
       # 残缺视野上不许判「目标不存在」，于是它会抛（run 46709349383 就是这么停的）。
       # 那次抛是对的——它把「job 少给了库」和「混排失败」区分开了。
       - name: Fetch every 1.20.1 library jar from the version manifest
+        if: always()
         run: |
           set -euo pipefail
           mkdir -p mixed/libs

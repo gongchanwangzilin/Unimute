@@ -27,8 +27,13 @@ import org.apache.maven.artifact.versioning.ArtifactVersion;
  */
 public final class ModInfoView implements IModInfo {
 
-    /** 未实现成员抛出的理由前缀；按它聚合就能数出「元数据面还差哪些」。 */
-    private static final String UNIMPLEMENTED = "MODINFO_UNIMPLEMENTED ";
+    /**
+     * 未实现成员抛出的理由前缀；按它聚合就能数出「元数据面还差哪些」。
+     *
+     * <p>码串只在 {@code failure/LedgerCodes} 定义一次（L1 栏），这里引用它并补一个空格当消息前缀——
+     * 本栏只负责产出点，不另立一份字面量。
+     */
+    private static final String UNIMPLEMENTED = dev.unimute.failure.LedgerCodes.MODINFO_UNIMPLEMENTED + " ";
 
     private final String modId;
     private final String displayName;

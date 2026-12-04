@@ -207,7 +207,8 @@ class IModInfoSurfaceTest {
     private static void assertUnimplemented(Runnable call, String member) {
         UnsupportedOperationException failure = assertThrows(UnsupportedOperationException.class, call::run);
         assertNotNull(failure.getMessage());
-        assertTrue(failure.getMessage().startsWith("MODINFO_UNIMPLEMENTED"), "必须带码，便于按码聚合: " + failure.getMessage());
+        assertTrue(failure.getMessage().startsWith(dev.unimute.failure.LedgerCodes.MODINFO_UNIMPLEMENTED),
+                "必须带登记过的那条码，便于按码聚合: " + failure.getMessage());
         assertTrue(failure.getMessage().contains("IModInfo#" + member), "要点名哪个成员: " + failure.getMessage());
         assertTrue(failure.getMessage().contains("：") || failure.getMessage().contains(": "),
                 "要写清缺哪类元数据: " + failure.getMessage());

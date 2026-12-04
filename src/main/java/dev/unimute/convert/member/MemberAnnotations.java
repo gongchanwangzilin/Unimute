@@ -131,6 +131,16 @@ public final class MemberAnnotations {
 
     private static final Map<String, Kind> KIND_BY_DESCRIPTOR = byDescriptor();
 
+    /**
+     * 成员注解在未映射清单里的稳定键：与 {@link MixinClassReader} 的产出点同源，一处定义两处用。
+     *
+     * <p>成员级 {@code @Unique} 走 {@link MixinClassReader#MEMBER_UNIQUE_DECLARATION}，其余用注解简单名——
+     * 类级 {@code @Unique}（{@code MixinClassReader} 的类级分流）仍然用简单名，它有自己的码。
+     */
+    static String unmappedDeclaration(Kind kind) {
+        return kind == Kind.UNIQUE ? MixinClassReader.MEMBER_UNIQUE_DECLARATION : kind.annotationName();
+    }
+
     /** 注解描述符 → 成员级注解种类；不是这六个之一返回 {@code null}（包外同名注解没有 Mixin 语义）。 */
     public static Kind kindOf(String annotationDescriptor) {
         return KIND_BY_DESCRIPTOR.get(annotationDescriptor);
@@ -279,7 +289,7 @@ public final class MemberAnnotations {
                 members.add(member);
                 // 与 MixinClassReader 的定位口径逐一对应：方法级未映射项带 "@注解名" 后缀，字段级不带。
                 String unmappedLocation = descriptor.startsWith("(") ? pointer : pointerBase;
-                provenance.put(provenanceKey(kind.annotationName(), unmappedLocation), member.provenance());
+                provenance.put(provenanceKey(unmappedDeclaration(kind), unmappedLocation), member.provenance());
                 return;
             }
         }

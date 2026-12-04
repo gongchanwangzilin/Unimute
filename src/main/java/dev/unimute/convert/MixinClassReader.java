@@ -86,6 +86,15 @@ public final class MixinClassReader {
 
     private static final String ENV_TYPE = "Lnet/fabricmc/api/EnvType;";
 
+    /**
+     * 成员级 {@code @Unique} 在未映射清单里的稳定键。
+     *
+     * <p>与类级 {@code @Unique} 分开是判据要求，不是命名癖：两者是两件事、两枚码
+     * （类级 {@code UNIQUE_CLASS_LEVEL_UNSUPPORTED}、成员级 {@code UNIQUE_MEMBER_UNSUPPORTED}），
+     * 共用一个键的话报表按码聚合时分不出「模组给整类起了私有名字」与「模组有个私有成员」。
+     */
+    static final String MEMBER_UNIQUE_DECLARATION = "mixinMember.unique";
+
     private static final String SLICE = "Lorg/spongepowered/asm/mixin/injection/Slice;";
 
     private static final String AT = "Lorg/spongepowered/asm/mixin/injection/At;";
@@ -419,7 +428,7 @@ public final class MixinClassReader {
                         continue;
                     }
                     unmappable.add(new Unmapped(
-                            kind.annotationName(),
+                            MemberAnnotations.unmappedDeclaration(kind),
                             annotationLocation(kind),
                             "成员级 @" + kind.annotationName() + "（" + level + "）：" + kind.semantics()
                                     + "；UMIR v1 没有装这条事实的槽，按能力缺口记我方债、继续加载，"

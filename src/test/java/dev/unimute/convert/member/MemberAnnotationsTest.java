@@ -84,10 +84,10 @@ class MemberAnnotationsTest {
         // 只剩没有载体的 @Unique：@Shadow/@Final/@Mutable 的事实已经落进 shadowMembers / finalMembers，
         // 再记一条未映射声明就是同一件事记两遍，而清单非空即 CLS-006——重复记账会把正常制品判死。
         assertEquals(
-                Set.of("Unique"),
+                Set.of("mixinMember.unique"),
                 residual.keySet(),
-                () -> "已承载的成员注解不许再进未映射清单，只剩没有载体的 @Unique: " + residual.keySet());
-        MixinClassReader.Unmapped unique = residual.get("Unique");
+                () -> "已承载的成员注解不许再进未映射清单，只剩没有载体的成员级 @Unique: " + residual.keySet());
+        MixinClassReader.Unmapped unique = residual.get("mixinMember.unique");
         assertTrue(
                 unique.reason().contains("；成员 flag 描述符 Z"),
                 () -> "没有载体的成员注解必须在理由里指到成员与描述符，读者才能独立复核: " + unique.reason());
@@ -174,13 +174,13 @@ class MemberAnnotationsTest {
                 converted.ir().unmappedDeclarations().isEmpty(),
                 () -> "缺口不进 unmappedDeclarations，否则按 CLS-006 拒绝: " + converted.ir().unmappedDeclarations());
         List<CapabilityGap> uniqueGaps = converted.gaps().stream()
-                .filter(gap -> gap.declaration().equals("Unique"))
+                .filter(gap -> gap.declaration().equals("mixinMember.unique"))
                 .toList();
         assertEquals(1, uniqueGaps.size(), () -> "没有载体的 @Unique 必须逐条进缺口台账: " + converted.gaps());
         assertEquals(
-                CapabilityGapCodes.Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(),
+                CapabilityGapCodes.Code.UNIQUE_MEMBER_UNSUPPORTED.code(),
                 uniqueGaps.get(0).code(),
-                "成员级 @Unique 目前借类级码；L1 登记成员级专用码后这一行与该码一起改指新码");
+                "成员级 @Unique 必须用成员级那枚码（类级那枚只管类级）");
         assertTrue(
                 uniqueGaps.get(0).reason().contains("成员 flag 描述符 Z"),
                 () -> "缺口理由必须带成员级溯源: " + uniqueGaps.get(0).reason());

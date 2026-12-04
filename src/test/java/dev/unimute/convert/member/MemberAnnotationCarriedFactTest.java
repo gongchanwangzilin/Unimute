@@ -109,7 +109,10 @@ class MemberAnnotationCarriedFactTest {
         MemberAnnotations.Enrichment enrichment = MemberAnnotations.enrich("FABRIC", MIXIN_CLASS, MIXIN_ENTRY, bytes);
         List<MixinClassReader.Unmapped> unmapped = enrichment.declared().unmappable();
         assertEquals(1, unmapped.size(), () -> "成员级 @Unique 只记一条，不重复记账: " + unmapped);
-        assertEquals("Unique", unmapped.get(0).declaration(), "声明名必须与台账的稳定键一致");
+        assertEquals(
+                "mixinMember.unique",
+                unmapped.get(0).declaration(),
+                "声明键必须与类级 @Unique 分开：这两件事各有各的码");
         assertEquals(MIXIN_CLASS + "#flag", unmapped.get(0).location(), "字段级条目的位置不带注解后缀");
         assertTrue(
                 unmapped.get(0).reason().contains("；成员 flag 描述符 Z"),
@@ -125,12 +128,11 @@ class MemberAnnotationCarriedFactTest {
                 "@Unique 是能力缺口，不是整件拒绝");
         assertTrue(converted.ir().unmappedDeclarations().isEmpty(), "缺口不进 unmappedDeclarations，否则按 CLS-006 拒绝");
         assertEquals(1, converted.gaps().size(), () -> "缺口必须逐条点名: " + converted.gaps());
-        // 借的是类级码：L1 登记成员级专用码后，这一行与该码一起改指新码（一格台账里不该有两种形态）。
         assertEquals(
-                CapabilityGapCodes.Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(),
+                CapabilityGapCodes.Code.UNIQUE_MEMBER_UNSUPPORTED.code(),
                 converted.gaps().get(0).code(),
-                "缺口码必须已登记，裸串会被聚合表算成「其它」");
-        assertEquals("Unique", converted.gaps().get(0).declaration());
+                "成员级 @Unique 必须用成员级那枚码；借用类级码会让报表分不出两种形态");
+        assertEquals("mixinMember.unique", converted.gaps().get(0).declaration());
     }
 
     /**

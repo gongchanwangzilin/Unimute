@@ -22,8 +22,8 @@
 #
 # 用法见 scripts/fetch-mojang-inputs.sh。列以单个制表符分隔。
 #path	sha256	bytes	source
-libs/patch-donors/forge-patch-donors-1.20.1-06a41f90.jar	06a41f903e84f32b79861acc2b7006200b9974fb2a2fbcba5bd88b3e97220231	4573	keep:derive:ForgePatchDonorMain
-libs/patch-donors/forge-patch-donors-1.20.1-06a41f90.properties	1a722b68cea57dd218bfeec81cf9e8b6ede55e29e8323d4db872d2d7fdb1dea8	663	keep:derive:ForgePatchDonorMain
+libs/patch-donors/forge-patch-donors-1.20.1-8248bd42.jar	8248bd42b9428b7384bc5f6269de7c39ac5bb35420217f74ede1f8e95eeb3b08	4464	keep:derive:ForgePatchDonorMain
+libs/patch-donors/forge-patch-donors-1.20.1-8248bd42.properties	00713b1d8735da9d1b3496418ce966a736e5fbb63d0f0af9f024a7188b7ab59d	675	keep:derive:ForgePatchDonorMain
 libs/version-tables/1.13-obf-128ab3bd.tsv.gz	1dda0b29bf3c0eb68c16c0b07135c549a7bf217e5cd3822976c6fb79458231a7	125116	piston-meta:1.13/gen.py
 libs/version-tables/1.13.1-obf-e11c658e.tsv.gz	69353212af2adf95d1a1e5612bc6c918f0bec620cece763848f2f7a2c3c00fb2	125347	piston-meta:1.13.1/gen.py
 libs/version-tables/1.13.2-obf-80eff153.tsv.gz	5cd8c61b07ef4a06e9745d1d639a74b9c79916e3da5b0f89fa426f88f3089320	125360	piston-meta:1.13.2/gen.py

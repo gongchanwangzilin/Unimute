@@ -95,8 +95,14 @@ class T1TailsProductionTest {
         Captured captured = runLoaderMain(host.toString(), mod.toString());
 
         assertRefusal(captured, "ARTIFACT_ENTRY_TOO_LARGE");
-        assertTrue(captured.out().contains("tally CAPABILITY_GAP=0 LOADER_DEFECT=1 MOD_DEFECT=0"),
-                "配额拒绝必须落进加载器缺陷桶（CLS-027），不是制品缺陷: " + captured.out());
+        // 逐字段核对，不用整串相等：真实行的桶比这条用例写的时候多了两栏（LOADER_SELF_DEFECT、MOD_CONFLICT），
+        // 整串相等会把「多了一个桶」报成「这条拒绝归错桶」。要钉的是**每一个桶各是几**，不是字符串长什么样。
+        assertTallyField(captured.out(), "CAPABILITY_GAP", 0);
+        assertTallyField(captured.out(), "LOADER_SELF_DEFECT", 0);
+        assertTallyField(captured.out(), "LOADER_DEFECT", 1);
+        assertTallyField(captured.out(), "MOD_DEFECT", 0);
+        assertTallyField(captured.out(), "MOD_CONFLICT", 0);
+        assertTallyField(captured.out(), "total", 1);
     }
 
     /** b2：条目路径逃逸制品根目录。 */
@@ -229,22 +235,35 @@ class T1TailsProductionTest {
                 () -> "NeoForge 路径也必须承载 defaultRequire: " + captured.out());
     }
 
-    /** a2 的值证明：{@code defaultRequire: 0} 单独在场时，目标缺失必须被跳过而不是拒绝。 */
+    /**
+     * a2 的值证明：{@code defaultRequire: 0} 单独在场时，**目标存在、注入点零匹配**必须被跳过而不是拒绝。
+     *
+     * <p>夹具必须让「目标存在」成立，否则这条用例测的不是它自己那个分支：宿主里有
+     * {@code MinecraftClient}（类与 {@code tick()V} 都在），而混合类指向的调用点
+     * {@code MinecraftClient#render()V} 在那个方法体里一处都没有——零匹配。用空宿主时，跳过原因是
+     * 「目标类整个不在」，那是另一条判据（{@code required} 的缺席语义），与 {@code defaultRequire=0}
+     * 的零匹配宽容毫无关系。<b>一条测不到自己那个分支的用例，等于这个位置一直没有检查。</b>
+     */
     @Test
     void defaultRequireZeroAloneLetsAMissingTargetBeSkipped(@TempDir Path directory) throws IOException {
-        Path host = emptyHostJar(directory.resolve("host"));
+        Path host = hostJar(directory.resolve("host"));
         Map<String, byte[]> entries = fabricEntries("""
                 {
                   "package": "com.example.mixin",
-                  "mixins": ["ExampleMixin"],
+                  "mixins": ["AbsentCallMixin"],
                   "injectors": {"defaultRequire": 0}
                 }
                 """);
+        // 换掉那个 @Overwrite 的样本：@Overwrite 没有「零匹配」这一档，它要的就是目标方法本身。
+        entries.remove("com/example/mixin/ExampleMixin.class");
+        entries.put("com/example/mixin/AbsentCallMixin.class",
+                ModJarBuilder.classBytes("com.example.mixin.AbsentCallMixin"));
         Path mod = ModJarBuilder.write(directory.resolve("mods"), "default-require-zero.jar", entries);
 
         Captured captured = runLoaderMain(host.toString(), mod.toString());
 
-        assertEquals(LoaderMain.EXIT_PLANNED, captured.exitCode(), () -> "defaultRequire=0 必须被承载: " + captured.out());
+        assertEquals(LoaderMain.EXIT_PLANNED, captured.exitCode(),
+                () -> "defaultRequire=0 时零匹配必须放行: " + captured.out());
         assertTrue(captured.out().contains("skipped=1"), captured.out());
     }
 
@@ -405,6 +424,31 @@ class T1TailsProductionTest {
         return marker < 0 ? "" : refusalLine.substring(marker + " detail=".length());
     }
 
+    /** {@code tally} 行原文（没有就空串）：分桶断言一律以它为准，不在整份 stdout 里做子串匹配。 */
+    private static String tallyLine(String out) {
+        for (String line : out.split("\\R")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("tally ")) {
+                return trimmed;
+            }
+        }
+        return "";
+    }
+
+    /**
+     * 逐字段核对一个桶。
+     *
+     * <p>为什么不用整串相等：这条拒绝行的桶数会随报表增长（{@code LOADER_SELF_DEFECT}、{@code MOD_CONFLICT}
+     * 都是后加的），整串相等会把「多了一个桶」报成「归错桶」，读的人得先去数一遍才知道坏在哪一栏。
+     * 钉住每一个桶各是几，新增一栏不会让这条用例假红，也不会让它放过真正的错桶。
+     */
+    private static void assertTallyField(String out, String field, int expected) {
+        String tally = tallyLine(out);
+        assertFalse(tally.isEmpty(), "拒绝必须带分桶计数行: " + out);
+        assertTrue(tally.contains(" " + field + "=" + expected),
+                "tally 的 " + field + " 应为 " + expected + "，实际是: " + tally);
+    }
+
     private static String minimalMixinConfig() {
         return """
                 {
@@ -457,12 +501,6 @@ class T1TailsProductionTest {
         Map<String, byte[]> entries = new LinkedHashMap<>();
         entries.put(HOST_ENTRY, ModJarBuilder.classBytes("net.minecraft.client.MinecraftClient"));
         return ModJarBuilder.write(directory, "host.jar", entries);
-    }
-
-    /** 空宿主：任何注入目标都解析不到，用来证明 required 的取值真的生效。 */
-    private static Path emptyHostJar(Path directory) throws IOException {
-        Files.createDirectories(directory);
-        return ModJarBuilder.write(directory, "host-empty.jar", Map.of());
     }
 
     /** {@code @Mixin(MinecraftClient.class)} + {@code @Inject(method = "tick(")}：描述符被截断的选择器。 */

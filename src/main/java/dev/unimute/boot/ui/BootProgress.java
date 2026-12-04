@@ -192,8 +192,11 @@ public final class BootProgress implements AutoCloseable {
     }
 
     static BootProgress open(String version, Path gameDirectory, PrintStream out) {
-        if (GraphicsEnvironment.isHeadless()) {
-            out.println("UNIMUTE_PROGRESS headless=1 version=" + version);
+        // 「无头」的判据只有一处（`HeadlessMode`）：无屏幕，或命令行要了 `--headless`。
+        // 只看 `isHeadless()` 会让「有桌面 + 跑自动化」这一种也开窗口，然后等它的 120 秒硬上限。
+        if (dev.unimute.boot.HeadlessMode.active()) {
+            out.println("UNIMUTE_PROGRESS headless=1 source=" + dev.unimute.boot.HeadlessMode.source()
+                    + " version=" + version);
             return headless(out);
         }
         try {

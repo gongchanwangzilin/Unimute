@@ -377,13 +377,17 @@ def main(argv):
         pairs = []
         for row in pending:
             recipe = row["source"]
-            if recipe == "generated":
-                # 没有下载来源 ⇒ 不是「我们从 Mojang 取的」，是本仓 gen.py 生成的派生表。
-                # 这一档**保留跟踪**、只核 sha256：删它等于删掉唯一一份可复算的产物。
-                # 所以它不进重算队列，也不许以「取不到」的样子失败。
+            if recipe == "generated" or recipe.startswith("keep:"):
+                # 复现不了、但必须留的两档：
+                #   `generated`     没有下载来源，是本仓 gen.py 生成的派生表；
+                #   `keep:derive:…` 重算链（Java 入口 + compose）还没接，而且 CI 实测它们不在时
+                #                   `build.gradle` 的 `:verifyMapSnapshots` 直接把整条构建红掉。
+                # 两档都**保留跟踪**、只核 sha256，不进重算队列，也不许以「取不到」的样子失败。
                 tracked.append(row)
-                print("MOJANG_INPUT path=%s state=tracked reason=清单标 generated（无下载来源，由本仓 gen.py 生成）"
-                      % row["path"], flush=True)
+                print("MOJANG_INPUT path=%s state=tracked reason=%s"
+                      % (row["path"], "清单标 generated（无下载来源，由本仓 gen.py 生成）"
+                         if recipe == "generated" else "清单标 keep（重算链未接，删了会让构建红）"),
+                      flush=True)
                 continue
             if recipe.startswith("piston-meta:") and recipe.endswith("/gen.py"):
                 version = recipe[len("piston-meta:"):][:-len("/gen.py")]

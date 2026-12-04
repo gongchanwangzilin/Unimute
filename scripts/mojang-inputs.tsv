@@ -10,8 +10,8 @@
 #   forge-mcp:...                 来源另钉一档：Forge 的 MCP 数据（joined.tsrg），不在 Mojang manifest 里。
 #                                 钉法与核对见下面那行的 URL 与 sha256。重算链（Java 入口 + compose-mapping）
 #                                 还没接进取数脚本 ⇒ 需要它时以 `kind=recipe-pending lane=forge-mcp` 响亮失败。
-#   derive:...                    由上面几份合成的映射表（compose-mapping.py / Java 入口）。
-#                                 `derive:<生产者>` 写在第四列，输入钉在伴生自述里。
+#   keep:derive:...               复现不了、但必须留：`libs/maps/**` 四张映射表。重算链是 Java 入口 + compose，
+#                                 取数脚本还没接；且 CI 实测它们不在时 `:verifyMapSnapshots` 直接把构建红掉。
 #   no-recipe                     清单里没归类 ⇒ 清单本身坏了，取数脚本按 `kind=no-recipe` 响亮失败、停下问。
 #   generated                     我们**复现不了、但必须留**的：没有下载来源，是本仓 gen.py 生成的派生表。
 #                                 这一档保留跟踪、取数脚本只核 sha256 —— 删它等于删掉唯一一份可复算的产物。
@@ -72,7 +72,7 @@ libs/version-tables/26.1.2-mojmap-d6dd03b2.tsv.gz	662aabc1147736455e7df01a949944
 libs/version-tables/26.2-mojmap-29072678.tsv.gz	d9be2e964eb6edbf88dc11e8e80ab9ad8c6be775df44346815c650a2c93eb3e8	1745266	piston-meta:26.2/gen.py
 libs/version-tables/26.3-mojmap-e102f17a.tsv.gz	f7bdb594ef97b4c149d7df33d870015a802dc55479b5d6e23f9e781bf90fba8f	1809951	piston-meta:26.3/gen.py
 libs/version-tables/26.3-snapshot-2-mojmap-43673019.tsv.gz	5b0ab0fbe754825ee9307cd6a1b7f69177f3767ac68f2118bdca8fc7fdc94e24	1759122	generated
-libs/maps/mojmap-intermediary-a577a487.tiny	a577a487b2e5d317ae4822db658b5a01bff10de43173e803d686ea6dad140fec	6000223	derive:MojmapIntermediaryTableMain
-libs/maps/mojmap-srg-780bea7c.tiny	780bea7c8ea83bc11fe3f61bf89627b8dfd9d52c7820ab0648c555c1c8772658	7885187	derive:MojmapSrgTableMain
-libs/maps/official-srg-1ad74819.tiny	1ad74819bb7101491d38b6b6d889d56e3f6ddb3c844c01ea14d1e0b6396c060b	2906288	derive:compose-mapping.py
-libs/maps/srg-intermediary-a11f5271.tiny	a11f52716d44b9df3153cd1f539579cd5b71f4604c15f51c456b49d034a92d49	4555146	derive:SrgIntermediaryTableMain
+libs/maps/mojmap-intermediary-a577a487.tiny	a577a487b2e5d317ae4822db658b5a01bff10de43173e803d686ea6dad140fec	6000223	keep:derive:MojmapIntermediaryTableMain
+libs/maps/mojmap-srg-780bea7c.tiny	780bea7c8ea83bc11fe3f61bf89627b8dfd9d52c7820ab0648c555c1c8772658	7885187	keep:derive:MojmapSrgTableMain
+libs/maps/official-srg-1ad74819.tiny	1ad74819bb7101491d38b6b6d889d56e3f6ddb3c844c01ea14d1e0b6396c060b	2906288	keep:derive:compose-mapping.py
+libs/maps/srg-intermediary-a11f5271.tiny	a11f52716d44b9df3153cd1f539579cd5b71f4604c15f51c456b49d034a92d49	4555146	keep:derive:SrgIntermediaryTableMain

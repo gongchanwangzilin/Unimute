@@ -142,7 +142,7 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
 
     /** 在游戏总线上派发 {@code AttachCapabilitiesEvent}，把监听者挂上来的提供者收进容器。 */
     protected final void gatherCapabilities() {
-        gatherCapabilities(null);
+        gatherCapabilities((ICapabilityProvider) null);
     }
 
     /**
@@ -197,7 +197,7 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
         }
         gathering = true;
         try {
-            gatherCapabilities(null);
+            gatherCapabilities((ICapabilityProvider) null);
         } finally {
             gathering = false;
         }

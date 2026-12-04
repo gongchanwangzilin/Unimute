@@ -462,15 +462,18 @@ public final class SrgMapping {
             int colon = normalized.indexOf(':');
             int paren = normalized.indexOf('(');
             boolean field = colon > 0 && (paren < 0 || colon < paren);
+            boolean method = !field && paren > 0;
             String name = field
                     ? normalized.substring(0, colon)
-                    : (paren > 0 ? normalized.substring(0, paren) : normalized);
+                    : (method ? normalized.substring(0, paren) : normalized);
             if (!covered.contains(mojmapClass + ' ' + name)) {
                 return Optional.empty();
             }
-            char kind = field ? 'f' : 'm';
+            // 带描述符的按「那一种成员」查；裸名字（{@code f_92940_F} 剥掉类型后缀之后就是它）两种都看，
+            // 仍然只接受唯一候选——写的是字段名还是方法名，这里不猜。
+            char expectedKind = field ? 'f' : (method ? 'm' : 0);
             List<TinyRow> candidates = rowsBySrgMember.getOrDefault(name, List.of()).stream()
-                    .filter(row -> row.kind() == kind)
+                    .filter(row -> expectedKind == 0 || row.kind() == expectedKind)
                     .toList();
             if (candidates.size() != 1) {
                 // 0 条 = 查不到；多条 = 同名不猜。两种都没有答案，交给调用方记缺口。
@@ -478,7 +481,7 @@ public final class SrgMapping {
             }
             TinyRow chosen = candidates.get(0);
             String descriptor = translateDescriptor(chosen.descriptor());
-            return Optional.of(field
+            return Optional.of(chosen.kind() == 'f'
                     ? chosen.intermediaryName() + ':' + descriptor
                     : chosen.intermediaryName() + descriptor);
         }

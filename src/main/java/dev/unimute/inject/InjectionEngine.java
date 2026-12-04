@@ -462,6 +462,14 @@ public final class InjectionEngine {
         ABSENT
     }
 
+    /**
+     * 兼容入口：等价于 {@code apply(mixins, targets, 0, false)}（下界取上游缺省 0，不启用严格模式）。
+     *
+     * <p>与带 {@code strict} 的入口是**同一条路**，只差两个数：本入口把「下界」固定成 {@code DEFAULT_REQUIRE}、
+     * 把「严格」固定成 {@code false}。产品侧玩家开了 {@code --strict} 时必须走带 {@code strict} 的那个，
+     * 由 {@code InjectionEngineEntryEquivalenceTest} 钉住「同一输入两个入口同结论」——留便捷入口可以，
+     * 留出一条结论不同的路不行。
+     */
     public static Outcome apply(List<MixinSource> mixins, Targets targets) {
         return SHARED.run(mixins, targets, null, mixin -> DEFAULT_REQUIRE, false);
     }
@@ -477,7 +485,9 @@ public final class InjectionEngine {
      * injection point … is not considered an error condition」。所以 0 的含义是<b>没有计数要求</b>：
      * 零匹配不算失败，只落一行台账（{@link Status#SKIPPED}），玩家少的功能仍然看得见。
      *
-     * <p>严格模式不需要单独开关：调用方在 {@code --strict} 下传 1 即可，判据只有这一个数。
+     * <p><b>本签名不带严格模式</b>：它等价于 {@code apply(mixins, targets, requiredCount, false)}。严格模式是
+     * 另一个形参（见 {@code apply(List, Targets, int, boolean)}）——{@code requiredCount} 说的是「这份配置要求
+     * 至少几处匹配」，不是「不许有任何能力缺口」，拿它当严格开关是两个判据共用同一个数。
      *
      * <p>为什么必须在注入侧强制：模组要求两处、我们只落了一处、却没有任何码报出来，就是静默少做。
      * 数字传下来了不比对，等于没传。
@@ -485,6 +495,9 @@ public final class InjectionEngine {
     public static Outcome apply(List<MixinSource> mixins, Targets targets, int requiredCount) {
         return apply(mixins, targets, requiredCount, false);
     }
+
+    // 上面这条是不带严格模式的兼容签名：判据与带 strict 的那条完全一致（它直接委派过去），
+    // 等价性由 InjectionEngineEntryEquivalenceTest 钉住。
 
     /**
      * 同上，并显式给出严格模式：{@code true} 时**任何能力缺口都升级成拒绝并停止**（见 {@link #applyPerSource(List, Targets, boolean)}）。
@@ -508,6 +521,12 @@ public final class InjectionEngine {
      *
      * <p>与 {@code apply(List, Targets, int)} 的关系：同输入（每份都填同一个数）必须同结论，
      * 由 {@code PerSourceRequireBoundTest} 钉住——「测试走 A、产品走 B」那种分流不许再出现。
+     */
+    /**
+     * 兼容入口：等价于 {@code applyPerSource(mixins, targets, false)}（不启用严格模式）。
+     *
+     * <p>逐份下界的判据不在这里另写一份：本签名只把 strict 固定成 {@code false} 就委派过去，
+     * 输入相同时两个入口必须同结论（{@code InjectionEngineEntryEquivalenceTest}）。
      */
     public static Outcome applyPerSource(List<MixinSource> mixins, Targets targets) {
         return applyPerSource(mixins, targets, false);

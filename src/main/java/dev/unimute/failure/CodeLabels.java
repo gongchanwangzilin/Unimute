@@ -1,5 +1,6 @@
 package dev.unimute.failure;
 
+import dev.unimute.report.Buckets;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -72,16 +73,18 @@ public final class CodeLabels {
      * 一条标签。
      *
      * @param code   稳定码名，必须与产出点引用的常量逐字一致
-     * @param owner  归属，决定指路的形状
+     * @param owner  归属，决定指路的形状；{@link Optional#empty()} 表示这个码<b>按定义</b>算不出归属
+     *               （同一个码会在两档之间落），此时真归属只由产出点的
+     *               {@link FailureClassifier#ownerOf(Attribution)} 给出，本表不折第二份
      * @param player 给玩家的一句话（≤ {@value #PLAYER_LIMIT} 字，不含码、不含类名）
      * @param fix    给对方的下一步；按 {@code owner} 有固定形状，见 {@link RefusalLine}
      * @param clause 条款号；环境类与事件类没有条款时写 {@code "-"}
      */
-    public record Label(String code, Owner owner, String player, String fix, String clause) {
+    public record Label(String code, Optional<Owner> owner, String player, String fix, String clause) {
         public Label {
             requireText(code, "label.code");
             if (owner == null) {
-                throw new IllegalArgumentException("标签必须带归属: " + code);
+                throw new IllegalArgumentException("标签必须带归属槽位，算不出归属时写 Optional.empty(): " + code);
             }
             requireText(player, "label.player");
             if (player.length() > PLAYER_LIMIT) {
@@ -91,6 +94,14 @@ public final class CodeLabels {
             requireSpeakable(player, code);
             requireText(fix, "label.fix");
             requireText(clause, "label.clause");
+        }
+
+        /**
+         * 收 {@link Owner} 的次构造：表里绝大多数码的归属是确定的，登记时不必为它包一层
+         * {@link Optional}。算不出归属的那几条用 {@link Optional#empty()} 的那个构造。
+         */
+        public Label(String code, Owner owner, String player, String fix, String clause) {
+            this(code, Optional.of(owner), player, fix, clause);
         }
     }
 
@@ -132,6 +143,24 @@ public final class CodeLabels {
                 "这个模组声称自己是另一个模组，会和真正的那个冲突。去掉其中一个再启动。",
                 "去掉声称方或被冒充方其中之一；两边 id 见证据段。",
                 "CLS-001"));
+        // 「两边撞在同一格」三兄弟：注册项 / 事件订阅 / 客户端钩子各一条。
+        // 三者同族同出口（都从 Refusals.refuse 出去、都带 CLAUSE 记 CLS-022），所以文案同一形状：
+        // 撞在哪一格、后果是互相顶掉、玩家去掉重复的那一处。
+        register(map, new Label(
+                Refusals.REGISTRY_DUPLICATE, Owner.MOD_CONFLICT,
+                "这个模组把同一个注册项声明了两遍，两处互相顶掉，这次装载停在这里。",
+                "去掉重复的那一处注册声明；注册表、完整 id 与两处位置见证据段。",
+                "CLS-022"));
+        register(map, new Label(
+                Refusals.EVENT_DUPLICATE_SUBSCRIPTION, Owner.MOD_CONFLICT,
+                "这个模组把同一个监听器订阅了同一类事件两遍，那回调会跑两次，这次装载停在这里。",
+                "去掉重复的那一条订阅；事件类型、监听器与两处声明位置见证据段。",
+                "CLS-022"));
+        register(map, new Label(
+                Refusals.CLIENT_DUPLICATE_HOOK, Owner.MOD_CONFLICT,
+                "这个模组在同一个客户端钩子上挂了两条监听器，两条互相盖掉，这次装载停在这里。",
+                "去掉重复的那一条钩子登记；钩子点与两处来源见证据段。",
+                "CLS-022"));
 
         // ── 模组缺陷：作者要改，玩家只能等或换版本 ──────────────────────────────
         register(map, new Label(
@@ -190,6 +219,25 @@ public final class CodeLabels {
                 "这些模组互相依赖成环，排不出加载顺序，装不上。",
                 "去掉环上的一个依赖声明（环上的 id 序列见证据段）。",
                 "CLS-002"));
+
+        // ── 两档之间的码：owner 为空 ─────────────────────────────────────────────
+        // 同一个码按定义会在两档之间落，表里填哪一档都有一半是假话，所以这里留 Optional.empty()：
+        //   素材不全（DependencyGraph.java:626 tiersInvisible）= 我们没看清夹带清单 = 算我们；
+        //   六档真落空（DependencyGraph.java:651 unresolvable）= 包里确实缺这个依赖 = 模组缺陷。
+        // 真归属只由产出点的 FailureClassifier.ownerOf(Attribution) 算，本表不折第二份。
+        // 「算我们」那一档落的是 LOADER_DEFECT（tiersInvisible 传 reproducibleWithoutAnyMod=true），
+        // 不是 LOADER_DEBT —— 债是「没做、继续加载」，这条是「我们的判据前提不成立」，两件事；
+        // 文案因此不许写死「我方债」，只写「归我们」。
+        // 空 owner 的码必须进 empty 白名单（CodeLabelRequireTest 断言白名单恰等于这一条）：
+        // 白名单是「按定义算不出归属」的登记处，不是「懒得填」的口袋。
+        register(map, new Label(
+                Refusals.DEPENDENCY_UNRESOLVABLE, Optional.empty(),
+                "这个模组声明的某个必需依赖没有装上：可能我们没看清它自带的夹带清单，也可能包里真的缺它。",
+                "素材不全时算我们这边：debt=<待分配>，模组作者无需改动，把游戏目录里的报告交给我们，"
+                        + "先看装配层点名的 missingBundled 是哪几件；六档真落空时算模组那边："
+                        + "核对这个依赖是否装好，或换成声明了兼容范围的版本。"
+                        + "两处判定见 DependencyGraph.java:626（素材不全）与 DependencyGraph.java:651（真落空）。",
+                "CLS-006"));
 
         // ── 我方债：玩家什么都不用做 ───────────────────────────────────────────
         register(map, new Label(
@@ -780,6 +828,43 @@ public final class CodeLabels {
         Label label = code == null ? null : TABLE.get(code);
         if (label == null) {
             throw new CodeLabelMissing(String.valueOf(code));
+        }
+        return label;
+    }
+
+    /**
+     * 取标签，并与产出点算出的归属对账：<b>归属的唯一来源是产出点的 {@link Attribution}</b>，
+     * 本表里那一栏只用来交叉校验，不一致就以错记，不许拿表值当真。
+     *
+     * <p>三抛，各自对应一种记账错误：
+     *
+     * <ol>
+     *   <li>没拿到 {@code attribution}：产出点漏传，不是「没有归属」；</li>
+     *   <li>产出点算不出归属：{@code attribution} 本身不完整，责任人算不出来；</li>
+     *   <li>表值与产出点值不同：同一件事在两处各说一套，读的人会按错的那一套去修。</li>
+     * </ol>
+     *
+     * <p>表里 {@code owner} 为空的那一档不校验——那些码按定义会在两档之间落，标签正文已经把两档都写出来了。
+     *
+     * @throws IllegalArgumentException 上面三种情形之一
+     */
+    public static Label require(String code, Attribution attribution) {
+        Label label = require(code);
+        if (attribution == null) {
+            throw new IllegalArgumentException(
+                    "码 " + code + " 的产出点没有传 attribution：归属不许由码表折，必须由产出点算");
+        }
+        Optional<Owner> derived = FailureClassifier.ownerOf(attribution);
+        if (derived.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "码 " + code + " 的产出点算不出归属：attribution 本身不完整（" + attribution + "）");
+        }
+        if (label.owner().isPresent() && label.owner().get() != derived.get()) {
+            Owner registered = label.owner().get();
+            Owner computed = derived.get();
+            throw new IllegalArgumentException("码 " + code + " 的归属两处不一致：表里写 " + registered
+                    + "（" + Buckets.zoneOf(registered).name() + "）、产出点算出 " + computed
+                    + "（" + Buckets.zoneOf(computed).name() + "）；归属只认产出点，表值留着只会让读的人按错的那一套修");
         }
         return label;
     }

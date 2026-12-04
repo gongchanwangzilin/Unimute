@@ -11,14 +11,20 @@ import java.util.Optional;
  * <h2>为什么要有这张表</h2>
  *
  * <p>仓里有三个选择器解析器（本包的 {@link SelectorResolver}、{@code inject/SelectorParser}、
- * {@code inject/…/ArgInjectionParser}）和至少两个消费站点（{@code preflight/host/JarInjectionTargetRegistry}、
- * {@code host/ViewTargetRegistry}）。三处各写一份形态判据、两个消费点各写一份处置判据，就是漂移的温床。
+ * {@code inject/…/ArgInjectionParser}）。形态判据只由 {@link SelectorResolver#parse} 出一份，本表在它之上给出
+ * <b>期望与处置</b>；处置判据的消费者目前只有两处——{@code inject/SelectorParser} 与
+ * {@code inject/…/ArgInjectionParser}（{@link #dispositionOf} 判合法/畸形/缺口，{@link #classOf} 写进理由）。
+ * 三处各写一份形态判据、消费方各写一份处置判据，就是漂移的温床。
  * 今天的实例就发生过两次，而且都发生在**两步之间**而不是每步之内：
  *
  * <ul>
  *   <li>裸 {@code *} 与 {@code name+} 在解析这一侧被当成畸形（上游是合法的通配量词）；</li>
  *   <li>{@code name*} 解析对了，消费点仍按「语法不成立」硬拒——同一个写法，解析器说合法、消费方说畸形。</li>
  * </ul>
+ *
+ * <p>两个注册表<b>不是</b>本表的消费者，别在注释里把它们算进来：{@code preflight/host/JarInjectionTargetRegistry}
+ * 与 {@code host/ViewTargetRegistry} 各自直接吃 {@link SelectorResolver#parse} 的形态结果（前者把通配多命中、
+ * 正则落成自己的拒绝记录，后者只回答视图落点）。它们要是也来问处置，同一件事就有了两处判据。
  *
  * <p>所以期望只有一份，就是 {@link #rows()}；每一行同时钉住<b>形态</b>与<b>处置</b>。
  * 与它不一致的一方就是漂了，判它漂的用例必须**逐行**比，而不是只验几个代表。

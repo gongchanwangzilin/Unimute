@@ -5,8 +5,14 @@ import dev.unimute.inject.patch.ClassPatchAppender;
 import dev.unimute.inject.patch.ForgeVanillaPatchTable;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Properties;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -28,20 +34,32 @@ import java.util.function.Function;
  *       而 {@link StaticMemberPatch#apply} 会把它判成「声明了却没补上」；两处判据要给出同一个结论，不许一处静默。</li>
  * </ul>
  *
- * <p><b>donor 从哪来</b>：查找函数由调用方给（测试里给合成字节；产品里读随入口 jar 发布的资源）。
- * 键就是表里 {@code Entry.donorClass()} 的形态（{@code dev/unimute/patch/donor/…}，带前缀、不是平铺），
- * 资源名在它后面补 {@code .class}——键的形态由表定，这里不另立一套。
+ * <p><b>donor 从哪来 / 名字从哪来</b>：字节随入口 jar 发布；**名字只认产物自己的名表**
+ * {@link #DONOR_MAP}（{@code 标签<TAB>条目名<TAB>来源类}），不按「标签 + {@code .class}」猜。
+ * 猜错时的症状与「这一行本来不用补」一模一样，而两者的修法完全不同：一个是分发漏了条目（我们的缺陷），
+ * 一个是表里多了一行（表的问题）。
  */
 public final class ForgePatchMembers implements StaticMemberPatch {
 
     /** donor 产物的 provenance 清单：它在，说明本次分发**带了** donor；不在说明没生成。 */
     static final String DONOR_PROVENANCE = "META-INF/unimute-patch-donors.properties";
 
+    /**
+     * donor 条目的名字表（{@code 标签<TAB>条目名<TAB>来源类}）：**名字的唯一来源**。
+     *
+     * <p>为什么要有它：标签（= {@code Entry.donorClass()}）与条目名在产物里可以是两个形态，
+     * 谁在产物里写了哪个名字，只有产物自己说得清。
+     */
+    static final String DONOR_MAP = "META-INF/unimute-patch-donors.map";
+
+    /** provenance 必须齐的四项：缺任何一项，消费方分不清「产物就是这么生成的」与「我们读错了半份」。 */
+    static final List<String> REQUIRED_PROVENANCE_KEYS = List.of(
+            "format", "source.forge.jar.sha256", "source.srg-intermediary.sha256", "generator.class.sha256");
 
     private final Function<String, byte[]> donors;
 
     /**
-     * @param donors 内部名（{@code Entry.donorClass()} 的形态，带 {@code dev/unimute/patch/donor/} 前缀）→ 字节；
+     * @param donors 标签（{@code Entry.donorClass()} 的形态，带 {@code dev/unimute/patch/donor/} 前缀）→ 字节；
      *               取不到**必须返回 {@code null}**，不许抛、不许给空数组（空数组会让追加器报「成员找不到」，
      *               而真正的原因是「来源没装配进来」——两件事的处置不同）
      */
@@ -79,7 +97,7 @@ public final class ForgePatchMembers implements StaticMemberPatch {
     }
 
     /**
-     * 从入口 jar 的资源里取 donor。
+     * 从入口 jar 的资源里取 donor，名字取自 {@link #DONOR_MAP}。
      *
      * <p><b>取不到一律抛，不返回 null。</b>能走到这里的前提是 {@link #donorsBundled()} 为真：
      * provenance 说这次带了 donor，而表里那一行的条目却没有——那是**分发缺了条目**（我们自己的缺陷），
@@ -87,19 +105,121 @@ public final class ForgePatchMembers implements StaticMemberPatch {
      * 「来源类没装配进来」的拒绝，两者听起来一样、修法完全不同。
      */
     public static Function<String, byte[]> bundledDonors() {
-        return internalName -> {
-            String resource = internalName.endsWith(".class") ? internalName : internalName + ".class";
-            try (InputStream in = ForgePatchMembers.class.getResourceAsStream(resource)) {
-                if (in == null) {
-                    throw new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT + ": 入口 jar 里有 donor 的 provenance 清单"
-                            + "（" + DONOR_PROVENANCE + "），却没有表里那一行要的条目 " + resource
-                            + "——分发漏了条目，不是「这一行不用补」");
-                }
-                return in.readAllBytes();
-            } catch (IOException unreadable) {
-                throw new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT + ": 读不动 donor 条目 " + resource
-                        + "（provenance 说它有，字节却取不出来）", unreadable);
+        validateProvenance(readProvenance());
+        Map<String, String> map = parseDonorMap(readText(DONOR_MAP));
+        List<String> problems = coverageProblems(map);
+        if (!problems.isEmpty()) {
+            throw new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT
+                    + ": donor 名表 " + DONOR_MAP + " 没有覆盖补丁表里这些行：" + String.join(", ", problems)
+                    + "——provenance 说本次带了 donor，缺的那几行会在模型定义期少成员，"
+                    + "而症状是模组撞 NoSuchMethodError（我们自己的分发缺陷，不是模组写错）");
+        }
+        return lookupFrom(map, ForgePatchMembers::readResource);
+    }
+
+    /**
+     * 解析名表。<b>空行与 {@code #} 开头的行跳过</b>；列数不是 3 的行直接抛，不静默丢——
+     * 半份名表比没有名表更糟，它会让人以为某几行「本来就不用补」。
+     *
+     * @param text {@code 标签<TAB>条目名<TAB>来源类} 的全文
+     * @return 标签 → 条目名，顺序与文件一致
+     */
+    static Map<String, String> parseDonorMap(String text) {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (String raw : text.split("\\R")) {
+            String line = raw.strip();
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
             }
+            String[] columns = line.split("\t");
+            if (columns.length != 3) {
+                throw new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT + ": donor 名表 " + DONOR_MAP
+                        + " 的行格式必须是「标签<TAB>条目名<TAB>来源类」，实际 " + columns.length + " 列：" + line);
+            }
+            String previous = map.put(columns[0], columns[1]);
+            if (previous != null && !previous.equals(columns[1])) {
+                throw new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT + ": donor 名表里 " + columns[0]
+                        + " 被写了两个不同的条目名（" + previous + " 与 " + columns[1] + "）：名字必须唯一");
+            }
+        }
+        return map;
+    }
+
+    /** 补丁表里每一行的 {@code donorClass()} 都必须在名表里出现。返回缺的那些，顺序与表一致。 */
+    static List<String> coverageProblems(Map<String, String> map) {
+        List<String> problems = new ArrayList<>();
+        for (ForgeVanillaPatchTable.Entry entry : ForgeVanillaPatchTable.entries()) {
+            if (!map.containsKey(entry.donorClass())) {
+                problems.add(entry.targetClass() + "@" + entry.donorClass());
+            }
+        }
+        return problems;
+    }
+
+    /**
+     * 按名表把标签翻成条目名再取字节。
+     *
+     * @param map      标签 → 条目名
+     * @param resource 条目名 → 字节；产品路径由 {@link #readResource} 读 classpath
+     */
+    static Function<String, byte[]> lookupFrom(Map<String, String> map, Function<String, byte[]> resource) {
+        return label -> {
+            String entry = map.get(label);
+            if (entry == null) {
+                throw new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT + ": 补丁表要的 donor " + label
+                        + " 不在名表 " + DONOR_MAP + " 里——覆盖检查应当在装配前就拦住，这里再兜一次是为了"
+                        + "不让「名表事后被改小」变成运行期的 NoSuchMethodError");
+            }
+            return resource.apply(entry);
         };
+    }
+
+    /** provenance 四项必须齐且非空。缺项直接抛：半份 provenance 无法分辨「产物就这么生成」与「我们读错」。 */
+    static void validateProvenance(Properties provenance) {
+        List<String> missing = new ArrayList<>();
+        for (String key : REQUIRED_PROVENANCE_KEYS) {
+            String value = provenance.getProperty(key);
+            if (value == null || value.isBlank()) {
+                missing.add(key);
+            }
+        }
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT + ": donor provenance " + DONOR_PROVENANCE
+                    + " 缺项 " + String.join(", ", missing)
+                    + "——缺项时我们说不清这批 donor 是哪次生成的，等于拿一份来历不明的补丁去改原版类");
+        }
+    }
+
+    private static Properties readProvenance() {
+        Properties properties = new Properties();
+        try (InputStream in = open(DONOR_PROVENANCE)) {
+            properties.load(in);
+        } catch (IOException unreadable) {
+            throw new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT + ": 读不动 donor provenance "
+                    + DONOR_PROVENANCE, unreadable);
+        }
+        return properties;
+    }
+
+    private static String readText(String resource) {
+        return new String(readResource(resource), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] readResource(String resource) {
+        try (InputStream in = open(resource)) {
+            return in.readAllBytes();
+        } catch (IOException unreadable) {
+            throw new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT + ": 读不动 donor 资源 " + resource
+                    + "（名表/清单说它有，字节却取不出来）", unreadable);
+        }
+    }
+
+    private static InputStream open(String resource) {
+        InputStream in = ForgePatchMembers.class.getResourceAsStream(resource);
+        if (in == null) {
+            throw new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT + ": 入口 jar 里没有 " + resource
+                    + "——provenance 说本次带了 donor，这个条目却不在（分发漏了条目，不是「这一行不用补」）");
+        }
+        return in;
     }
 }

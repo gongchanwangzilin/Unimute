@@ -696,6 +696,11 @@ public final class LoaderMain {
             notApplicable.add("模组 " + gap.modId() + " 的注入目标 " + gap.declaration()
                     + " 不在宿主里，跳过（" + gap.code() + "）");
         }
+        // 宿主门面那一栏（AT 成员定位不到、界面/启动画面建不起来、事件永不派发）：不属于任何一件制品，
+        // 所以不按模组分行。文本取 {@link HostBridge.FacadeGap#line()}，与接缝摘要印的是同一份。
+        for (HostBridge.FacadeGap gap : HostBridge.gaps()) {
+            debt.add("宿主门面 " + gap.line());
+        }
         // 这句话的判据是**派发台账**，不是「订阅非空」：订阅登记了、也真的派发过了，就不许说「收不到回调」。
         // 反过来说，「有回读但无决策」在这里正好是该死的形态——读数必须决定这句话说不说。
         if (!report.subscribed().isEmpty()) {

@@ -138,8 +138,9 @@ public final class ModsButton {
     /** 缺口的唯一出口：一行码 + 人话 + 首帧，进 {@link HostBridge} 的台账并打到 stdout。 */
     private static void refuseButtonBuild(Throwable failed) {
         String detail = humanOf(failed);
-        HostBridge.recordGap(HostCodes.UI_BUTTON_BUILD_FAILED, detail);
-        System.out.println(HostCodes.UI_BUTTON_BUILD_FAILED + ": " + detail);
+        HostBridge.FacadeGap gap = HostBridge.recordGap(HostCodes.UI_BUTTON_BUILD_FAILED, "TitleScreen mods 按钮",
+                detail, HostBridge.ATTRIBUTION_OURS);
+        System.out.println(gap.line());
     }
 
     /** 人话：把「哪个类哪个成员没找到」与首帧一起写出来，读的人不必猜。 */

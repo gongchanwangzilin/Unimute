@@ -214,9 +214,10 @@ final class AccessTransformers {
         byte[] index;
         try (InputStream input = loader.getResourceAsStream(BUNDLED_INDEX)) {
             if (input == null) {
-                HostBridge.recordGap(SOURCE_MISSING, "随加载器发布的 Forge AT 数据资产没读到（" + BUNDLED_INDEX
+                HostBridge.recordGap(SOURCE_MISSING, "at-asset-" + BUNDLED_INDEX, "随加载器发布的 Forge AT 数据资产没读到（" + BUNDLED_INDEX
                         + "，加载器 " + loader + "）：本次 AT 只剩模组自己声明的 " + modRules
-                        + " 条，Forge 面 widening（457 条）不会生效——那批模组会 IllegalAccessError，而报错指向模组");
+                        + " 条，Forge 面 widening（457 条）不会生效——那批模组会 IllegalAccessError，而报错指向模组",
+                        HostBridge.ATTRIBUTION_OURS);
                 return;
             }
             index = input.readAllBytes();
@@ -233,8 +234,9 @@ final class AccessTransformers {
             byte[] content;
             try (InputStream input = loader.getResourceAsStream(resource)) {
                 if (input == null) {
-                    HostBridge.recordGap(SOURCE_MISSING, "AT 清单点名的文件不在 classpath 上：" + resource
-                            + "（清单在，文件缺——入口 jar 只打了 classes、漏了 resources 就是这个形状）");
+                    HostBridge.recordGap(SOURCE_MISSING, resource, "AT 清单点名的文件不在 classpath 上：" + resource
+                            + "（清单在，文件缺——入口 jar 只打了 classes、漏了 resources 就是这个形状）",
+                            HostBridge.ATTRIBUTION_OURS);
                     continue;
                 }
                 content = input.readAllBytes();
@@ -331,7 +333,8 @@ final class AccessTransformers {
             }
             String[] parts = stripped.split("\\s+");
             if (parts.length < 2) {
-                HostBridge.recordGap(UNRESOLVED, "AT 行语法不认识（来自 " + source + "）：" + stripped);
+                HostBridge.recordGap(UNRESOLVED, source, "AT 行语法不认识（来自 " + source + "）：" + stripped,
+                        HostBridge.ATTRIBUTION_OURS);
                 continue;
             }
             String access = parts[0];
@@ -339,9 +342,10 @@ final class AccessTransformers {
             Optional<String> intermediaryClass = bridge.flatMap(index -> index.intermediaryClassOf(officialClass));
             if (intermediaryClass.isEmpty()) {
                 skipped[0]++;
-                HostBridge.recordGap(UNRESOLVED, "AT 目标类定位不到：" + stripped + "（来自 " + source
+                HostBridge.recordGap(UNRESOLVED, officialClass, "AT 目标类定位不到：" + stripped + "（来自 " + source
                         + "，官方类名 " + officialClass + "；" + (bridge.isEmpty()
-                                ? "本次启动没有映射表" : "投影表里没有这一行") + "）");
+                                ? "本次启动没有映射表" : "投影表里没有这一行") + "）",
+                        HostBridge.ATTRIBUTION_OURS);
                 continue;
             }
             String target = intermediaryClass.get();
@@ -393,8 +397,8 @@ final class AccessTransformers {
         String translated = method ? bridge.methodName(name) : bridge.fieldName(name);
         if (translated.isEmpty()) {
             skipped[1]++;
-            HostBridge.recordGap(UNRESOLVED, "AT 成员定位不到：" + raw + "（" + (method ? "方法" : "字段")
-                    + " " + name + "）");
+            HostBridge.recordGap(UNRESOLVED, name, "AT 成员定位不到：" + raw + "（" + (method ? "方法" : "字段")
+                    + " " + name + "）", HostBridge.ATTRIBUTION_OURS);
             return java.util.Optional.empty();
         }
         return java.util.Optional.of(new Rule(translated, "", method, head.access(), head.finalMode(), raw));
@@ -421,7 +425,8 @@ final class AccessTransformers {
         }
         if (!level.equals("public") && !level.equals("protected") && !level.equals("private")
                 && !level.equals("default")) {
-            HostBridge.recordGap(UNRESOLVED, "AT 修饰符不认识：" + raw + "（修饰符 " + token + "）");
+            HostBridge.recordGap(UNRESOLVED, token, "AT 修饰符不认识：" + raw + "（修饰符 " + token + "）",
+                    HostBridge.ATTRIBUTION_OURS);
             return java.util.Optional.empty();
         }
         return java.util.Optional.of(new Rule("", "", false, level, finalMode, raw));

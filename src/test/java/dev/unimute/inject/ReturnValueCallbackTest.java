@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -191,7 +192,7 @@ class ReturnValueCallbackTest {
         inject.visitEnd();
     }
 
-    private static Class<?> loadTransformed() throws Exception {
+    private static byte[] transformedHost() {
         InjectionEngine.Outcome outcome = InjectionEngine.apply(
                 List.of(new InjectionEngine.MixinSource(MIXINS, mixins(), 0)),
                 new InjectionEngine.Targets(Map.of(HOST_INTERNAL, host()), Map.of(), null)
@@ -200,8 +201,47 @@ class ReturnValueCallbackTest {
         assertTrue(outcome.of(InjectionEngine.Status.REFUSED).isEmpty(), outcome.ledger().toString());
         byte[] transformed = outcome.transformedClasses().get(HOST_INTERNAL);
         assertNotNull(transformed, "宿主字节必须被改写: " + outcome.ledger());
-        return new FixtureLoader(Map.of(HOST_INTERNAL, transformed, MIXINS_INTERNAL, mixins()))
+        return transformed;
+    }
+
+    private static Class<?> loadTransformed() throws Exception {
+        return new FixtureLoader(Map.of(HOST_INTERNAL, transformedHost(), MIXINS_INTERNAL, mixins()))
                 .loadClass(HOST, true);
+    }
+
+    /** 某个方法里的写指令原文：`NEW` / `INVOKE` / `xSTORE` / `xLOAD`，用来让红自己说出「两参还是三参」。 */
+    private static List<String> instructionsOf(byte[] bytes, String method, String descriptor) {
+        List<String> out = new ArrayList<>();
+        new org.objectweb.asm.ClassReader(bytes).accept(new org.objectweb.asm.ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] thrown) {
+                if (!name.equals(method) || !desc.equals(descriptor)) {
+                    return null;
+                }
+                return new MethodVisitor(Opcodes.ASM9) {
+                    @Override
+                    public void visitInsn(int opcode) {
+                        out.add("INSN " + opcode);
+                    }
+
+                    @Override
+                    public void visitVarInsn(int opcode, int var) {
+                        out.add("VAR " + opcode + " slot=" + var);
+                    }
+
+                    @Override
+                    public void visitTypeInsn(int opcode, String type) {
+                        out.add("TYPE " + opcode + " " + type);
+                    }
+
+                    @Override
+                    public void visitMethodInsn(int opcode, String owner, String name, String desc, boolean itf) {
+                        out.add("CALL " + opcode + " " + owner + "." + name + desc);
+                    }
+                };
+            }
+        }, 0);
+        return out;
     }
 
     private static Object statics(ClassLoader loader, String field) throws Exception {
@@ -261,6 +301,28 @@ class ReturnValueCallbackTest {
 
         Throwable cause = thrown.getCause();
         assertInstanceOf(RuntimeException.class, cause, "cancel 不可取消的注入必须抛，而不是静默替换: " + cause);
+    }
+
+    /**
+     * 字节自证：RETURN 站点的回调必须用**三参构造**，且原值确实经过一次 store/load；void 站点必须见到
+     * {@code CallbackInfo} 与处理器调用。红的时候这条会直接把两参还是三参、有没有发射，印在失败消息里。
+     */
+    @Test
+    void emittedCallbackShapeIsVisibleInTheBytes() {
+        byte[] bytes = transformedHost();
+
+        List<String> flag = instructionsOf(bytes, "flag", "()Z");
+        assertTrue(flag.contains("CALL 183 org/spongepowered/asm/mixin/injection/callback/"
+                        + "CallbackInfoReturnable.<init>(Ljava/lang/String;ZZ)V"),
+                "RETURN 站点必须用三参构造（l 是两个布尔之一），实际: " + flag);
+        assertTrue(flag.stream().anyMatch(step -> step.startsWith("VAR 54 ")),
+                "原返回值必须先存进暂存槽（ISTORE）：" + flag);
+        assertTrue(flag.stream().anyMatch(step -> step.startsWith("VAR 21 ")),
+                "构造回调前必须把暂存槽读回来（ILOAD）：" + flag);
+
+        List<String> nothing = instructionsOf(bytes, "nothing", "()V");
+        assertTrue(nothing.stream().anyMatch(step -> step.contains("CALL 184 " + MIXINS_INTERNAL + ".onNothing")),
+                "void 站点的处理器必须真的被调用: " + nothing);
     }
 
     /** 子优先的装载器：夹具类自己定义，其余（shim 等）交回测试类加载器。 */

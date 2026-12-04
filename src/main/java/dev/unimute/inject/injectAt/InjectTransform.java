@@ -1012,7 +1012,7 @@ public final class InjectTransform {
             if (planned == null) {
                 return plain;
             }
-            return new InjectingMethodVisitor(plain, planned, locals.getOrDefault(name + descriptor, 0));
+            return new InjectingMethodVisitor(plain, planned, locals.getOrDefault(name + descriptor, 0), descriptor);
         }
     }
 
@@ -1033,10 +1033,15 @@ public final class InjectTransform {
         /** 当前正在访问的指令操作码；非指令访问时为 -1。 */
         private int currentOpcode = -1;
 
-        private InjectingMethodVisitor(MethodVisitor delegate, List<PlannedSite> planned, int firstFreeSlot) {
+        /** 被注入方法自己的返回类型：**从方法描述符取**，不从当前指令猜。 */
+        private final Type returnType;
+
+        private InjectingMethodVisitor(
+                MethodVisitor delegate, List<PlannedSite> planned, int firstFreeSlot, String descriptor) {
             super(Opcodes.ASM9, delegate);
             this.ciSlot = firstFreeSlot;
             this.valueSlot = firstFreeSlot + 1;
+            this.returnType = Type.getReturnType(descriptor);
             boolean needsReceiver = false;
             for (PlannedSite site : planned) {
                 byIndex.computeIfAbsent(site.instructionIndex(), unused -> new ArrayList<>()).add(site);
@@ -1087,8 +1092,11 @@ public final class InjectTransform {
             // 落在 xRETURN 之前、且方法有返回值时，原返回值此刻就在操作数栈顶。**先把它下栈**：
             // 不存就造不了回调（NEW/DUP 会把它压在下面），而造出来的 CallbackInfoReturnable 读到的
             // 只能是 null/0——这就是第五轮 PackMount.reorder 拿到 null 的直接原因。
-            Type returned = site.returnable() ? returnedType(site) : Type.VOID_TYPE;
-            boolean carriesValue = returned.getSort() != Type.VOID && isValueReturnOpcode(currentOpcode);
+            Type returned = site.returnable() ? returnType : Type.VOID_TYPE;
+            // 「值在栈上」由**落点种类**决定，不由当前指令猜：{@code @At("RETURN")} 的落点就在 xRETURN 之前，
+            // 此刻栈顶就是返回值；{@code TAIL} 只有真的落在 xRETURN 前才带值。
+            boolean carriesValue = site.returnable() && returned.getSort() != Type.VOID
+                    && takesValueFromStack(site);
             if (carriesValue) {
                 mv.visitVarInsn(storeOpcode(returned), valueSlot);
             }
@@ -1142,10 +1150,10 @@ public final class InjectTransform {
             }
         }
 
-        /** 落点成员的**真实**返回类型：从目标方法描述符取，不从处理器描述符猜。 */
-        private static Type returnedType(PlannedSite site) {
-            String member = site.site().member();
-            return Type.getReturnType(member.substring(member.indexOf('(')));
+        /** 这条落点在执行到它那一刻，栈顶是不是返回值：{@code RETURN} 恒是，{@code TAIL} 只在真落在 xRETURN 前时是。 */
+        private boolean takesValueFromStack(PlannedSite site) {
+            return site.site().atKind() == AtKind.RETURN
+                    || (site.site().atKind() == AtKind.TAIL && isValueReturnOpcode(currentOpcode));
         }
 
         /** 只有带值的 xRETURN 才需要先下栈；void 的 RETURN 与其它指令都不需要。 */
@@ -1201,7 +1209,6 @@ public final class InjectTransform {
          * 从 {@code Object} 通道拆箱会让 {@code (Z)} 这类原语的零值语义出错，还会多一次装箱。
          */
         private void emitReturnFromCallbackInfo(PlannedSite site, String ciClass) {
-            Type returnType = returnedType(site);
             if (returnType.getSort() == Type.VOID) {
                 mv.visitInsn(Opcodes.RETURN);
                 return;

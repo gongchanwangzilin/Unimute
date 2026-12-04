@@ -2160,5 +2160,17 @@
     "changed" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java" ],
     "removed" : [ ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/HostCodesTest.java：待接清单删去 LOADER_SELF_CLASS_UNREACHABLE 一条（该码已有产出点 src/main/java/dev/unimute/host/LoaderPipeline.java 的 selfClassUnreachable），清单 10 条降为 9 条，涉及 CLS-005"
+  }, {
+    "seq" : 213,
+    "version" : "1.2.239",
+    "manifestSha256" : "9d031ffc70d85c7574e55a553311354e01e60787cf8ad75b22edec8be9c7fe55",
+    "anchorSha256" : "fb13a1d5f0173e29ae0d51bac529f82ffcbb9d1e90ad765eb72b6132fd050c91",
+    "previousEntrySha256" : "f6b3f732e22a46c24ca208f105c521c782f05afdd673986a8c1ccea5d634ea01",
+    "commit" : "0165e82b83d727ba3c6c9dd11910c1f8f3a6e09d",
+    "parentCommit" : "0a0e0e811267b60c124efb87bbebdb842dfc081f",
+    "added" : [ ],
+    "changed" : [ "build.gradle" ],
+    "removed" : [ ],
+    "reason" : "新增 0 项、变更 0 项、移除 0 项，涉及 CLS-005：把 origin/main 并进本分支之后重算一次，让末端链条目认领 main 上碰过 build.gradle 的提交（净变化为零，清单哈希不变），否则链校验会报第 212 条之后存在未声明的冻结路径"
   } ]
 }

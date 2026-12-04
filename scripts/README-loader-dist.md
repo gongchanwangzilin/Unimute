@@ -129,3 +129,14 @@ unzip -p unimute-loader.jar META-INF/MANIFEST.MF | grep -i class-path           
 
 所以「`unzip -l … | grep -c org/spongepowered/asm/` > 0」**不能**当作「引擎在产物里」的证据——
 这正是「一个数代替一句断言」的那类坑。
+
+## 已知不一致（留痕，不追）
+
+`implementation('org.spongepowered:mixin:0.8.5')` 声明在 `build.gradle` 里，却**不在
+`printRuntimeClasspath` 的图里**（加 `jackson-annotations:2.23` 之后消失的；同一个 job 的
+`Shaded entry jar` 读同一个 task 仍看得到它）。**运行期零引用**（产品里对引擎只有 javadoc 命中），
+所以现在不影响任何路径；**未定因**，暂不追。
+
+判据留给以后：哪天真把上游 mixin 引擎当依赖用，这条会以运行期
+`NoClassDefFoundError: org/spongepowered/asm/mixin/transformer/MixinTransformer` 的形状出现——
+看到它先回来读这一节，不要从头查「dist 里有没有引擎」。

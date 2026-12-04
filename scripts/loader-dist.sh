@@ -2,7 +2,9 @@
 # 打一份**可分发但不装载**的加载器：IDE 那边要「对一件制品拿到判决」，却不想先装一遍。
 #
 # 产出（`build/loader-dist/`，CI 里作为 artifact `loader-dist` 上传）：
-#   unimute-loader.jar     可执行，主类 `dev.unimute.host.LoaderMain`
+#   unimute-loader.jar     可执行，主类 `dev.unimute.host.LoaderMain`；内含 `dev/unimute/patch/donor/*.class`
+#                          与 `META-INF/unimute-patch-donors.{map,properties}`（原相对路径，供
+#                          `host/patch/ForgePatchMembers` 按内部名取字节）
 #   classpath.txt          一条命令能直接用的完整 classpath，**每行一个路径**（数据，不是脚本）
 #   lib/*.jar              宿主运行时依赖（jackson / asm / tiny-remapper / mapping-io 等）
 #   official-mojmap-intermediary-<sha8>.tiny   `--mappings` 用的映射表（official → mojmap → intermediary 三列）
@@ -48,7 +50,123 @@ if [ -d "$RESOURCES" ]; then
 fi
 jar "${JAR_ARGS[@]}" || fail "jar" "jar 打包失败"
 
-# 2. 运行时依赖：拿 gradle 已经解析好的那条 classpath，逐个拷进 lib/。
+# 2. donor 条目：Forge 补丁 donor 的**全部条目按原相对路径**解进上面这只 jar。
+#
+#    为什么必须进这只 jar：产品消费者 `host/patch/ForgePatchMembers` 用 `Class#getResourceAsStream`
+#    按内部名（`dev/unimute/patch/donor/<X>PatchDonor` + `.class`）取字节，并用
+#    `META-INF/unimute-patch-donors.properties` 在不在判「本次分发带没带 donor」
+#    （`HostPatches#install` 那条 `donors=absent` 分支）。donor 不进 jar，补丁表里那 5 行成员
+#    一个都长不出来，产品路径只能一路打 unavailable，而模组撞的是 `NoSuchMethodError`。
+#
+#    不重命名、不扁平化：键的形态由表定（`Entry.donorClass()`，带 `dev/unimute/patch/donor/` 前缀）。
+#    换个位置放就等于换键——「donor 都在、一个都取不到」，而这种失败在 jar 里看不出来。
+#
+#    冲突即停、不覆盖：入口 jar 里已有同名条目时退出 3。同 FQN 两份定义谁活下来取决于 jar 内顺序，
+#    症状落在第一次调用它的模组头上。宁可不发这一份，也不发一份有两个定义的分发。
+#
+#    哪一份：只认 `scripts/mojang-inputs.tsv` 里 `keep:derive:ForgePatchDonorMain` 那一行，并核 sha256。
+#    字节必须与 pin 说的是同一份，否则 jar 里那行 provenance 描述的就不是它。
+bundle_donor_entries() {
+  local jarfile=$1 path want_sha sha pinned count listing entry existing existing_count index
+  pinned=$(awk -F'\t' '$1 ~ /^libs\/patch-donors\/.*\.jar$/ && $4 ~ /^keep:derive:ForgePatchDonorMain$/ {printf "%s\t%s\n", $1, $2}' "$REPO/scripts/mojang-inputs.tsv")
+  count=$(printf '%s' "$pinned" | grep -c . || true)
+  [ "$count" = "1" ] || fail "donor-manifest" "scripts/mojang-inputs.tsv 里 donor jar 的行数=$count（期望恰好 1），定不了打哪一份"
+  path=$(printf '%s' "$pinned" | cut -f1)
+  want_sha=$(printf '%s' "$pinned" | cut -f2)
+  local donor_jar="$REPO/$path"
+  [ -f "$donor_jar" ] || fail "donor-missing" "$path 不在（先跑 scripts/fetch-mojang-inputs.sh 按清单取数）"
+  sha=$(sha256sum "$donor_jar" | cut -d' ' -f1)
+  [ "$sha" = "$want_sha" ] || fail "donor-pin-mismatch" "$path 实际 sha256=$sha，清单钉的是 $want_sha"
+
+  listing=$(unzip -Z1 "$donor_jar" 2>/dev/null) || fail "donor-list" "读不出 $path 的条目表（unzip -Z1 失败）"
+  local -a donor_entries=()
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    case "$entry" in
+      */) continue ;;
+      /*|../*|*/../*) fail "donor-entry-unsafe" "$path 里有越界条目：$entry" ;;
+    esac
+    donor_entries+=("$entry")
+  done <<< "$listing"
+  [ "${#donor_entries[@]}" -gt 0 ] || fail "donor-empty" "$path 一个文件条目都没有"
+
+  # provenance 必须跟着进来：它不在，`donorsBundled()` 会说「没带 donor」，装配点照样什么都不装——
+  # 条目进了 jar 却没人读，比没进更难查。
+  local has_provenance=0
+  for entry in "${donor_entries[@]}"; do
+    [ "$entry" = "META-INF/unimute-patch-donors.properties" ] && has_provenance=1
+  done
+  [ "$has_provenance" = 1 ] || fail "donor-no-provenance" "$path 里没有 META-INF/unimute-patch-donors.properties"
+
+  # 解之前先把入口 jar 的条目表列出来逐条比：同名就是两份定义，不是「覆盖一下」。
+  existing=$(unzip -Z1 "$jarfile" 2>/dev/null) || fail "entry-list" "读不出 $(basename "$jarfile") 的条目表（unzip -Z1 失败）"
+  existing_count=$(printf '%s' "$existing" | grep -c . || true)
+  local -a conflicts=()
+  for entry in "${donor_entries[@]}"; do
+    case $'\n'"$existing"$'\n' in
+      *$'\n'"$entry"$'\n'*) conflicts+=("$entry") ;;
+    esac
+  done
+  if [ "${#conflicts[@]}" -gt 0 ]; then
+    for entry in "${conflicts[@]}"; do
+      echo "  LOADER_DIST_DONOR conflict entry=$entry" >&2
+    done
+    fail "donor-conflict" "entry=${conflicts[0]} count=${#conflicts[@]} entry-jar-entries=$existing_count"
+  fi
+
+  local stage
+  stage=$(mktemp -d 2>/dev/null) || fail "donor-stage" "建不出暂存目录（mktemp -d 失败）"
+  unzip -q -o "$donor_jar" -d "$stage" >/dev/null 2>&1 \
+    || { rm -rf "$stage"; fail "donor-extract" "把 $path 解开到暂存目录失败"; }
+  # 每个条目成一组 `-C dir file`：`-C` 只作用在紧跟的那一个文件上，一条 `-C` 后面挂一串名字，
+  # 第二个起会按当前目录解析（实测 jar 25.0.1：`-C stage a b` 报 `b: 没找到该文件或目录`、退出 1）。
+  # 只加文件条目、不加目录条目：`-C stage .` 会连 `dev/`、`META-INF/` 这些目录项一起写进来，jar 的形态就变了。
+  # `jar` 是 Java 工具，不认 Git Bash 的 `/c/...` 与 `/tmp/...`（实测 `IOException: 系统找不到指定的路径`，
+  # 抛在 `createTempFileInSameDirectoryAs`）。有 `cygpath` 就换成原生形态，Linux/CI 上没有它，原样用。
+  # unzip / sha256sum 两种形态都认，所以只转给 `jar` 的那两个参数。
+  local jar_native stage_native
+  if command -v cygpath >/dev/null 2>&1; then
+    jar_native=$(cygpath -w "$jarfile")
+    stage_native=$(cygpath -w "$stage")
+  else
+    jar_native=$jarfile
+    stage_native=$stage
+  fi
+  local -a jar_args=(--update --file "$jar_native")
+  for entry in "${donor_entries[@]}"; do
+    jar_args+=(-C "$stage_native" "$entry")
+  done
+  jar "${jar_args[@]}" || { rm -rf "$stage"; fail "donor-jar" "把 ${#donor_entries[@]} 个 donor 条目写进 $(basename "$jarfile") 失败"; }
+  rm -rf "$stage"
+
+  # 回读核对：写完从 jar 里重新列一遍、并读出 provenance。「jar --update 说自己成功了」不算数——
+  # 今天已经踩过两次「产物说成功、读它的那一方一个字节没变」。
+  local after missing=0
+  after=$(unzip -Z1 "$jarfile" 2>/dev/null) || fail "donor-readback" "写完读不回 $(basename "$jarfile") 的条目表"
+  for entry in "${donor_entries[@]}"; do
+    case $'\n'"$after"$'\n' in
+      *$'\n'"$entry"$'\n'*) : ;;
+      *) echo "  LOADER_DIST_DONOR missing entry=$entry" >&2; missing=$((missing + 1)) ;;
+    esac
+  done
+  [ "$missing" -eq 0 ] || fail "donor-readback" "写进去之后从入口 jar 读不回 $missing 个条目"
+
+  local prov prov_keys
+  prov=$(unzip -p "$jarfile" META-INF/unimute-patch-donors.properties 2>/dev/null | tr -d '\r') \
+    || fail "donor-provenance" "入口 jar 里的 provenance 读不出来"
+  prov_keys=$(printf '%s\n' "$prov" | grep -E '^(rows|complete|missing)=' | paste -sd, -)
+  [ -n "$prov_keys" ] || fail "donor-provenance" "入口 jar 里的 provenance 读不到 rows/complete/missing：$(printf '%s' "$prov" | tr '\n' ' ')"
+
+  echo "LOADER_DIST_DONOR entries=${#donor_entries[@]} entry-jar-entries.before=$existing_count conflicts=0 donor=$(basename "$path") donor.sha256=$sha provenance=$prov_keys"
+  index=0
+  for entry in "${donor_entries[@]}"; do
+    index=$((index + 1))
+    echo "  LOADER_DIST_DONOR entry=$index/${#donor_entries[@]} path=$entry"
+  done
+}
+bundle_donor_entries "$OUT/unimute-loader.jar"
+
+# 3. 运行时依赖：拿 gradle 已经解析好的那条 classpath，逐个拷进 lib/。
 #    不猜构件集合（写死一定漏，漏了的表现是运行期 NoClassDefFoundError）。
 RAW_STDOUT=$(./gradlew -q --no-daemon printRuntimeClasspath 2>/dev/null)
 [ -n "${RAW_STDOUT// /}" ] || fail "classpath" "printRuntimeClasspath 没给出任何东西"
@@ -98,7 +216,7 @@ done
 [ "$copied" -gt 0 ] || fail "classpath" "从 printRuntimeClasspath 里一个依赖都没拷到"
 echo "LOADER_DIST_DEPS copied=$copied skipped_dirs=$skipped_dirs names=$(printf '%s\n' ${COPIED_NAMES[@]+"${COPIED_NAMES[@]}"} | sort | paste -sd, -)"
 
-# 3. classpath.txt：每行一个路径，第一行是 jar 自己。路径相对 dist 目录，粘到哪儿都一致。
+# 4. classpath.txt：每行一个路径，第一行是 jar 自己。路径相对 dist 目录，粘到哪儿都一致。
 {
   echo "unimute-loader.jar"
   for lib in "$OUT"/lib/*.jar; do
@@ -106,7 +224,7 @@ echo "LOADER_DIST_DEPS copied=$copied skipped_dirs=$skipped_dirs names=$(printf 
   done
 } > "$OUT/classpath.txt"
 
-# 4. 映射表按**内容**寻址：文件名自带 sha8，清单里再写一遍完整 sha256。
+# 5. 映射表按**内容**寻址：文件名自带 sha8，清单里再写一遍完整 sha256。
 cp "$MAPS" "$OUT/" || fail "copy-mappings" "拷 $MAPS 失败"
 MAP_NAME=$(basename "$MAPS")
 MAP_SHA=$(sha256sum "$OUT/$MAP_NAME" | cut -d' ' -f1)
@@ -117,14 +235,14 @@ PINNED=$(awk -F'\t' -v want="libs/maps/$MAP_NAME" '$1 == want {print $2}' "$REPO
 [ -n "$PINNED" ] || fail "not-pinned" "scripts/mojang-inputs.tsv 里没有 libs/maps/$MAP_NAME 这一行"
 [ "$PINNED" = "$MAP_SHA" ] || fail "pin-mismatch" "$MAP_NAME 的实际 sha256=$MAP_SHA，清单钉的是 $PINNED"
 
-# 5. README：三行，第一行是「先取数」。
+# 6. README：三行，第一行是「先取数」。
 cat > "$OUT/README.txt" <<'README'
 先用 `bash scripts/fetch-mojang-inputs.sh --require 1.20.1/mojmap` 取 Mojang 输入：版本表与客户端字节都已移出版本控制，不先取数会红在「找不到表」，那个红看起来像加载器坏了，其实只是缺输入。
 判一件制品：`java -cp "unimute-loader.jar:lib/*" dev.unimute.host.LoaderMain --mappings <本目录的绝对路径>/official-mojmap-intermediary-<sha8>.tiny <1.20.1 的 client.jar 绝对路径> <模组 jar 绝对路径>`（默认只判不装载；`--run` 才真执行；`--dump-unmapped` 落逐条未承载声明）。**映射表与制品的路径一律给绝对路径**：经 `BootMain` 启动时子 JVM 的工作目录是 gameDir，相对路径会在那里解析，报出来是 `MAPPINGS_UNREADABLE`——那不是缺表，是路径没解析对。
 判决与退出码：stdout 首行 `PASS` 或 `REFUSED`，其下逐条 `kind/code/clause/subject/detail`，末行是四桶与 `total`；退出码 0 = 计划通过、1 = 拒绝加载、2 = 参数错、3 = 加载器自身崩溃（stderr 有 `ERROR` 行）——**stdout 里没有判决行就是没跑起来，不是被拒绝**。
 README
 
-# 6. 构建戳：写进 jar 根目录的 `unimute-build.properties`，`BuildStamp` 从那里读（与
+# 7. 构建戳：写进 jar 根目录的 `unimute-build.properties`，`BuildStamp` 从那里读（与
 #    `scripts/entry-jar.sh` 写的是同一个资源名与同一套键）。不写的话启动日志只能报
 #    `UNIMUTE_BUILD build=unknown source=absent`——那对第三方构建是诚实的降级，但**我们自己打出来的
 #    产物不该落进那一档**：两个相隔若干提交的 dist 会长得一模一样，谁都无法回答「你看的是哪一版」。

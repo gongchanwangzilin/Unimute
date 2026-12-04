@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "a5dfd9076e8717f3051d999e833935e1d10f012cea539a916b3d371e73ca0702",
+  "sha256" : "021da9030011a8a8c0e85e58b02cde7ca031bc49d6deaa06533f45888ac9d158",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 1 项、变更 2 项、移除 0 项，涉及 CLS-024：新增 src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java；变更 src/test/java/dev/unimute/host/HostInjectionWiringTest.java（断言改绑到模组自己那一行，并新增「本层不实现的注入点类型必须带自己的码被拒」一条）与 src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java（改绑同一判据；内置垫片行单列之后它不再被 builtin 的 TARGET_CLASS_ABSENT 垫高）",
+  "lastChangeReason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-006：新增 src/test/java/dev/unimute/inject/ConstantDiscriminatorSplitTest.java（@ModifyConstant 缺判别式的两条路径分栏），从 #102 的旧树 cherry-pick 到 2f9c226c 之上",
   "chainVersion" : "1.2.243"
 }

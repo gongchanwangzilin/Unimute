@@ -51,9 +51,16 @@ jar "${JAR_ARGS[@]}" || fail "jar" "jar 打包失败"
 RAW_CP=$(./gradlew -q --no-daemon printRuntimeClasspath 2>/dev/null | tail -n1)
 [ -n "$RAW_CP" ] || fail "classpath" "printRuntimeClasspath 没给出任何东西"
 copied=0
+skipped_dirs=0
 while IFS= read -r entry; do
   [ -n "$entry" ] || continue
-  [ -f "$entry" ] || fail "classpath-entry" "classpath 里的 $entry 不是文件"
+  # `printRuntimeClasspath` 的头一项是我们自己的 `build/classes/java/main`（目录）——那些类已经在
+  # `unimute-loader.jar` 里了，目录不进 `lib/`。这里只许跳过**目录**：真正缺文件仍按 classpath-entry 失败。
+  if [ -d "$entry" ]; then
+    skipped_dirs=$((skipped_dirs + 1))
+    continue
+  fi
+  [ -f "$entry" ] || fail "classpath-entry" "classpath 里的 $entry 既不是文件也不是目录"
   cp "$entry" "$OUT/lib/" || fail "copy" "拷 $entry 失败"
   copied=$((copied + 1))
 done < <(printf '%s' "$RAW_CP" | tr ';' ':' | tr ':' '\n')
@@ -85,4 +92,4 @@ cat > "$OUT/README.txt" <<'README'
 判决与退出码：stdout 首行 `PASS` 或 `REFUSED`，其下逐条 `kind/code/clause/subject/detail`，末行是四桶与 `total`；退出码 0 = 计划通过、1 = 拒绝加载、2 = 参数错、3 = 加载器自身崩溃（stderr 有 `ERROR` 行）——**stdout 里没有判决行就是没跑起来，不是被拒绝**。
 README
 
-echo "LOADER_DIST ok out=$OUT jar=$(sha256sum "$OUT/unimute-loader.jar" | cut -d' ' -f1) deps=$copied mappings=$MAP_NAME mappings.sha256=$MAP_SHA classpath.entries=$((copied + 1))"
+echo "LOADER_DIST ok out=$OUT jar=$(sha256sum "$OUT/unimute-loader.jar" | cut -d' ' -f1) deps=$copied skipped_dirs=$skipped_dirs mappings=$MAP_NAME mappings.sha256=$MAP_SHA classpath.entries=$((copied + 1))"

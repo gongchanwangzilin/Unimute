@@ -263,6 +263,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 + " trigger=任何一次存档重载——世界保存再载入后挂在物品/方块实体上的能力全部消失"
                 + "（不是上游格式兼容问题，是我们没有写出点）；载入已有 Forge 存档读不回是同一件事的附带后果"
                 + " code=" + HostLauncher.CAPABILITY_PERSISTENCE_GAP + " mod=host");
+        reportStaticMemberPatchUnavailable();
     }
 
     /**
@@ -849,6 +850,21 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_SUPER_UNRESOLVED
                     + ": 宿主加载器里取不到 " + internal + "（换上去只会在第一次实例化时炸）", absent);
         }
+    }
+
+    /**
+     * 「往原版类里补静态成员」这条路没接：记一条门面缺口，进启动摘要「本次加载我们放弃了什么」。
+     *
+     * <p>为什么每次启动都记：判据是**机制层的事实**（{@code StaticMemberPatch.install} 零调用点、
+     * 零实现），不是「这个模组恰好需要它」。按需才报会漏掉最坏的那种——模组撞 {@code NoSuchMethodError}
+     * 时报错指向它自己，而我们的日志里什么都没有。
+     */
+    static void reportStaticMemberPatchUnavailable() {
+        HostBridge.recordGap(HostLauncher.STATIC_MEMBER_PATCH_UNAVAILABLE, "static-member-patch",
+                "往原版类里补静态成员这条路还没接（StaticMemberPatch.install 零调用点、零实现）："
+                        + "上游补在原版类上的成员（class_4696#getRenderLayers 这类）一个都不会长出来，"
+                        + "需要它们的模组会在链接期撞 NoSuchMethodError，而报错指向模组自己",
+                HostBridge.ATTRIBUTION_OURS);
     }
 
     @Override

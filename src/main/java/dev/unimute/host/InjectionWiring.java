@@ -646,7 +646,7 @@ public final class InjectionWiring {
      * 内置注入源的单列节：一次运行一份，形如
      *
      * <pre>
-     * builtin-sites sites=40 sources=14 unplanned=0 targets=12 target-classes=net.minecraft.class_412,… source=BUILTIN scope=builtin
+     * builtin-sites applied=12 located=0 absent=28 sites=40 sources=14 no-plan=0 targets=12 target-classes=net.minecraft.class_412,… source=BUILTIN scope=builtin
      * builtin-site target=net.minecraft.class_412#method_25402 state=applied mixin=dev.unimute.host.builtin.TitleScreenHook
      * </pre>
      *
@@ -664,6 +664,12 @@ public final class InjectionWiring {
      * 这种形态比「被拒」更隐蔽，它连一行台账都没有，日志里干干净净。它**不进 {@code gaps}**——
      * 内置钩子是我们的门面，不是模组的声明，把它记成制品的缺口就是把我们自己的债算到模组头上；
      * {@code --strict} 照常打印这一节，但这一节不参与拒绝。
+     *
+     * <p><b>不进 {@code gaps} 不等于债消失，所以节头上留一个 {@code no-plan=N}。</b>{@code gaps} 的作用域是
+     * 「这件制品身上我们没做到的声明」，它决定制品判不判 {@code PARTIALLY_EFFECTIVE}；内置钩子缺席与玩家
+     * 装了什么模组无关，40 条一起进 {@code gaps} 会把每一件制品都判成部分生效，分母当场报废。但
+     * 「{@code gaps} 清零」很容易被读成「我们没债了」，而真相是债换了地方——所以这个聚合数留在节头上，
+     * 且只有这一个名字（同一个数两个名字，早晚有一处不同步）。
      */
     private static List<String> builtinSection(List<InjectionEngine.LedgerEntry> entries) {
         java.util.Set<String> targets = new java.util.TreeSet<>();
@@ -694,7 +700,7 @@ public final class InjectionWiring {
                 + " absent=" + absent
                 + " sites=" + entries.size()
                 + " sources=" + BUILTIN_HOOK_CLASSES.size()
-                + " unplanned=" + unplanned.size()
+                + " no-plan=" + unplanned.size()
                 + " targets=" + targets.size()
                 + " target-classes=" + (targets.isEmpty() ? "-" : String.join(",", targets))
                 + " source=BUILTIN scope=builtin");

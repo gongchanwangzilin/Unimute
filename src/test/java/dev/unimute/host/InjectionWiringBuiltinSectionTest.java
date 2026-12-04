@@ -75,7 +75,7 @@ class InjectionWiringBuiltinSectionTest {
         assertTrue(
                 headers.get(0).matches(
                         "builtin-sites applied=\\d+ located=\\d+ absent=\\d+ sites=\\d+ sources=\\d+"
-                                + " unplanned=\\d+ targets=\\d+ target-classes=\\S+ source=BUILTIN scope=builtin"),
+                                + " no-plan=\\d+ targets=\\d+ target-classes=\\S+ source=BUILTIN scope=builtin"),
                 "单列节的头必须写清站点数、来源数与目标类，并按 scope=builtin 标注: " + headers.get(0));
         assertTrue(siteLines(applied).stream().allMatch(line -> line.contains("mixin=" + BUILTIN_PREFIX)),
                 "单列节的每一行都要点名来源（哪个内置注入源）: " + siteLines(applied));

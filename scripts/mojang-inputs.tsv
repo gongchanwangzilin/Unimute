@@ -74,6 +74,6 @@ libs/version-tables/26.3-mojmap-e102f17a.tsv.gz	f7bdb594ef97b4c149d7df33d870015a
 libs/version-tables/26.3-snapshot-2-mojmap-43673019.tsv.gz	5b0ab0fbe754825ee9307cd6a1b7f69177f3767ac68f2118bdca8fc7fdc94e24	1759122	generated
 libs/maps/mojmap-intermediary-a577a487.tiny	a577a487b2e5d317ae4822db658b5a01bff10de43173e803d686ea6dad140fec	6000223	keep:derive:MojmapIntermediaryTableMain
 libs/maps/mojmap-srg-780bea7c.tiny	780bea7c8ea83bc11fe3f61bf89627b8dfd9d52c7820ab0648c555c1c8772658	7885187	keep:derive:MojmapSrgTableMain
-libs/maps/official-mojmap-intermediary-cd742029.tiny	cd74202999c5fcd8dee14b338dd966c0dcf5edd18e89e6ea83feac4482dd8d97	671027	keep:derive:compose-mapping.py
+libs/maps/official-mojmap-intermediary-d725f882.tiny	d725f882fa627d7353354fe208ba577b11edb6dd306a3f5c1f9c22b96f010176	3919815	keep:derive:compose-mapping.py
 libs/maps/official-srg-1ad74819.tiny	1ad74819bb7101491d38b6b6d889d56e3f6ddb3c844c01ea14d1e0b6396c060b	2906288	keep:derive:compose-mapping.py
 libs/maps/srg-intermediary-a11f5271.tiny	a11f52716d44b9df3153cd1f539579cd5b71f4604c15f51c456b49d034a92d49	4555146	keep:derive:SrgIntermediaryTableMain

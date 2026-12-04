@@ -3,6 +3,7 @@ package dev.unimute.host;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -108,7 +109,7 @@ class IModInfoSurfaceTest {
     @Test
     void answersTheFourThingsWeReallyKnow() {
         ModInfoView info = new ModInfoView("touhoulittlemaid", "Touhou Little Maid", "touhoulittlemaid",
-                new DefaultArtifactVersion("1.5.3"));
+                new DefaultArtifactVersion("1.5.3"), java.util.List.of());
         assertEquals("touhoulittlemaid", info.getModId());
         assertEquals("Touhou Little Maid", info.getDisplayName());
         assertEquals("touhoulittlemaid", info.getNamespace());
@@ -117,10 +118,9 @@ class IModInfoSurfaceTest {
 
     @Test
     void everythingElseThrowsWithItsOwnCodeAndMemberName() {
-        ModInfoView info = new ModInfoView("maid", "Maid", "maid", new DefaultArtifactVersion("1.0"));
+        ModInfoView info = new ModInfoView("maid", "Maid", "maid", new DefaultArtifactVersion("1.0"), java.util.List.of());
         assertUnimplemented(() -> info.getOwningFile(), "getOwningFile");
         assertUnimplemented(() -> info.getDescription(), "getDescription");
-        assertUnimplemented(() -> info.getDependencies(), "getDependencies");
         assertUnimplemented(() -> info.getForgeFeatures(), "getForgeFeatures");
         assertUnimplemented(() -> info.getModProperties(), "getModProperties");
         assertUnimplemented(() -> info.getUpdateURL(), "getUpdateURL");
@@ -128,6 +128,80 @@ class IModInfoSurfaceTest {
         assertUnimplemented(() -> info.getLogoFile(), "getLogoFile");
         assertUnimplemented(() -> info.getLogoBlur(), "getLogoBlur");
         assertUnimplemented(() -> info.getConfig(), "getConfig");
+    }
+
+    @Test
+    void dependenciesAreRealValuesFromTheConversionProduct() {
+        ModInfoView info = new ModInfoView("meadow", "Meadow", "meadow",
+                new DefaultArtifactVersion("1.3.0"), java.util.List.of(
+                        new ModVersionViewForTest("minecraft", "[1.20.1,1.21)", true),
+                        new ModVersionViewForTest("forge", "[47,)", false)));
+        java.util.List<? extends IModInfo.ModVersion> dependencies = info.getDependencies();
+        assertEquals(2, dependencies.size(), "依赖表是转换产物的真值，不是空的");
+        assertEquals("minecraft", dependencies.get(0).getModId());
+        assertTrue(dependencies.get(0).isMandatory(), "REQUIRED 就是强制依赖");
+        assertFalse(dependencies.get(1).isMandatory(), "非 REQUIRED 不强制");
+        assertSame(info, dependencies.get(0).getOwner(), "每条依赖的 owner 必须是这个模组本身");
+        assertTrue(dependencies.get(0).getVersionRange().containsVersion(new DefaultArtifactVersion("1.20.4")));
+        assertFalse(dependencies.get(0).getVersionRange().containsVersion(new DefaultArtifactVersion("1.21")));
+    }
+
+    /** 只为这条用例存在的最小依赖：本用例验证的是 getDependencies 的真值与 owner，不验依赖自身的抛出面。 */
+    private static final class ModVersionViewForTest implements IModInfo.ModVersion {
+        private final String modId;
+        private final String spec;
+        private final boolean mandatory;
+        private IModInfo owner;
+
+        ModVersionViewForTest(String modId, String spec, boolean mandatory) {
+            this.modId = modId;
+            this.spec = spec;
+            this.mandatory = mandatory;
+        }
+
+        @Override
+        public String getModId() {
+            return modId;
+        }
+
+        @Override
+        public VersionRange getVersionRange() {
+            try {
+                return VersionRange.createFromVersionSpec(spec);
+            } catch (org.apache.maven.artifact.versioning.InvalidVersionSpecificationException failure) {
+                throw new IllegalStateException(failure);
+            }
+        }
+
+        @Override
+        public boolean isMandatory() {
+            return mandatory;
+        }
+
+        @Override
+        public IModInfo.Ordering getOrdering() {
+            return IModInfo.Ordering.NONE;
+        }
+
+        @Override
+        public IModInfo.DependencySide getSide() {
+            return IModInfo.DependencySide.BOTH;
+        }
+
+        @Override
+        public void setOwner(IModInfo owner) {
+            this.owner = owner;
+        }
+
+        @Override
+        public IModInfo getOwner() {
+            return owner;
+        }
+
+        @Override
+        public java.util.Optional<java.net.URL> getReferralURL() {
+            return java.util.Optional.empty();
+        }
     }
 
     private static void assertUnimplemented(Runnable call, String member) {
@@ -157,7 +231,7 @@ class IModInfoSurfaceTest {
 
     @Test
     void displayVersionIsMavenSemantic() {
-        ModInfoView info = new ModInfoView("mod", "Mod", "mod", new DefaultArtifactVersion("2.0.1-beta"));
+        ModInfoView info = new ModInfoView("mod", "Mod", "mod", new DefaultArtifactVersion("2.0.1-beta"), java.util.List.of());
         ArtifactVersion version = info.getVersion();
         assertEquals("2.0.1-beta", version.toString());
         assertEquals(0, version.compareTo(new DefaultArtifactVersion("2.0.1-beta")),

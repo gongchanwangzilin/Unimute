@@ -51,13 +51,16 @@ final class AtReader {
             // 声明 Desc desc() default @Desc("")）。它把注入点收窄到某个具体成员；我们没实现这一维，
             // 丢掉这个约束会把落点放大到同族全部指令上——字节码被改在没人要求的位置，而日志里一切正常。
             // 所以这条声明不注入（缺口），同一类的其余声明照常加载。
-            gaps.add(new SelectorGap(LedgerCodes.AT_ELEMENT_UNSUPPORTED, context.mixinClass(),
-                    context.handlerMember(), context.soleTargetOrEmpty(), describeDesc(desc.get()),
-                    origin + " 的 at.desc（上游 0.8.5 元素）本骨架未实现，该声明不注入："
-                            + "Desc 带 owner/value/ret/args/min/max，它把注入点收窄到某个具体成员；"
-                            + "丢掉这个约束会把落点放大到同族全部指令上，字节码会被改在没人要求的位置，"
-                            + "而日志里一切正常。这是我们没实现这一维，不是模组写错了键；"
-                            + "同一类的其余声明照常加载"));
+            // 每个目标类一行：台账的 owner 是从目标类算出来的，拼成 "A,B" 会让这一行谁也归不上。
+            for (String target : context.targetClasses()) {
+                gaps.add(new SelectorGap(LedgerCodes.AT_ELEMENT_UNSUPPORTED, context.mixinClass(),
+                        context.handlerMember(), target, describeDesc(desc.get()),
+                        origin + " 的 at.desc（上游 0.8.5 元素）本骨架未实现，该声明不注入："
+                                + "Desc 带 owner/value/ret/args/min/max，它把注入点收窄到某个具体成员；"
+                                + "丢掉这个约束会把落点放大到同族全部指令上，字节码会被改在没人要求的位置，"
+                                + "而日志里一切正常。这是我们没实现这一维，不是模组写错了键；"
+                                + "同一类的其余声明照常加载"));
+            }
             return Optional.empty();
         }
         for (String name : at.names()) {

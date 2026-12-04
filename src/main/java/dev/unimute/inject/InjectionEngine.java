@@ -469,6 +469,10 @@ public final class InjectionEngine {
      * 把「严格」固定成 {@code false}。产品侧玩家开了 {@code --strict} 时必须走带 {@code strict} 的那个，
      * 由 {@code InjectionEngineEntryEquivalenceTest} 钉住「同一输入两个入口同结论」——留便捷入口可以，
      * 留出一条结论不同的路不行。
+     *
+     * <p><b>兼容/测试镜像入口</b>：仓内产品装配点（{@code host/InjectionWiring}）只调 {@code applyPerSource}
+     * 一系，本签名在产品里没有调用点；留它是为了测试与既有调用方，判据必须与产品走的那条一致，
+     * 不许另写一份。
      */
     public static Outcome apply(List<MixinSource> mixins, Targets targets) {
         return SHARED.run(mixins, targets, null, mixin -> DEFAULT_REQUIRE, false);
@@ -491,6 +495,10 @@ public final class InjectionEngine {
      *
      * <p>为什么必须在注入侧强制：模组要求两处、我们只落了一处、却没有任何码报出来，就是静默少做。
      * 数字传下来了不比对，等于没传。
+     *
+     * <p><b>兼容/测试镜像入口</b>：仓内产品装配点（{@code host/InjectionWiring}）只调 {@code applyPerSource}
+     * 一系，本签名在产品里没有调用点；留它是为了测试与既有调用方，判据必须与产品走的那条一致，
+     * 不许另写一份。
      */
     public static Outcome apply(List<MixinSource> mixins, Targets targets, int requiredCount) {
         return apply(mixins, targets, requiredCount, false);
@@ -551,7 +559,13 @@ public final class InjectionEngine {
         }, strict);
     }
 
-    /** 带宿主 loader 交付的入口：{@code sink} 在解析任何计划之前先收到 {@link Targets#hostLoader()}。 */
+    /**
+     * 带宿主 loader 交付的入口：{@code sink} 在解析任何计划之前先收到 {@link Targets#hostLoader()}。
+     *
+     * <p><b>兼容/测试镜像入口</b>：仓内产品装配点（{@code host/InjectionWiring}）只调 {@code applyPerSource}
+     * 一系，本签名在产品里没有调用点；留它是为了测试与既有调用方，判据必须与产品走的那条一致，
+     * 不许另写一份。
+     */
     public static Outcome apply(List<MixinSource> mixins, Targets targets, HostLoaderSink sink) {
         Objects.requireNonNull(targets, "targets");
         return SHARED.run(mixins, targets, sink, mixin -> DEFAULT_REQUIRE, false);

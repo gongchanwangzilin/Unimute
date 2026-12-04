@@ -43,10 +43,12 @@ class ServerLifecycleHooksShapeTest {
     @Test
     void everyLifecycleHookUpstreamHasIsDeclaredWithItsRealBehaviour() throws IOException {
         Shape shape = Shape.read(INTERNAL);
+        // 集合里存的是「名字+完整描述符（含返回类型）」，所以这里只能按前缀比，返回类型由下面逐条断言。
         for (String hook : List.of("handleServerAboutToStart", "handleServerStarting", "handleServerStarted",
                 "handleServerStopping", "handleServerStopped")) {
-            assertTrue(shape.methods.contains(hook + "(" + SERVER_DESC + ")"),
-                    "生命周期钩子缺描述符: " + hook + "(" + SERVER_DESC + ")，实际: " + shape.methods);
+            String prefix = hook + "(" + SERVER_DESC + ")";
+            assertTrue(shape.methods.stream().anyMatch(name -> name.startsWith(prefix)),
+                    "生命周期钩子缺描述符: " + prefix + "，实际: " + shape.methods);
         }
         assertTrue(shape.methods.contains("handleServerAboutToStart(" + SERVER_DESC + ")Z"), "上游返回 boolean");
         assertTrue(shape.methods.contains("handleServerStarting(" + SERVER_DESC + ")Z"), "上游返回 boolean");

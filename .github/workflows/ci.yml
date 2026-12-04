@@ -93,7 +93,14 @@ jobs:
 
       # runner 上没有 git 身份，于是任何「在临时仓里提交」的用例都以 "git commit 失败" 结束——
       # 那个红与产品无关，却和真实缺陷混在同一张清单里。修环境，不修改测试。
+      #
+      # `if: always()` 不能省：`Compile and static check` 一红（`staticCheck` 就在那一步里），
+      # 不带条件的 step 会被跳过；而下面 `Test` 与 `Uniform lint scan` 都写着 `if: always()`、照样跑，
+      # 于是任何在临时仓里 `git commit` 的用例都撞 `Author identity unknown`。
+      # 同一 job 里两步的跳过条件不对称，红就被放大——`#100` 那发 10 条新增红里 7 条是这么来的
+      # （`GateSelfProofTest`×4 + `RecordImmutabilityTest`×3），不是产品缺陷，是这一步没跑。
       - name: Give the runner a git identity
+        if: always()
         run: |
           git config --global user.name "unimute-ci"
           git config --global user.email "unimute-ci@example.invalid"

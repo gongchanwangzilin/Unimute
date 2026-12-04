@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.235",
+  "frozenVersion" : "1.2.236",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "记账 seq 209：PR #91（l5/mixin-bytes-absent-assertion）新增的 src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 L5「MIXIN_CLASS_BYTES_ABSENT 的判据与次序各一条断言」带进分支，从未走过冻结；不动产品代码、不改既有断言。受影响条款：CLS-001（可执行证据）、CLS-006。链的 208 来自 PR #87，本分支已把它合进来。",
-    "added" : [ "src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java" ],
+    "reason" : "记账 seq 210：PR #83（l5/arbitration-consumers）新增的 src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 #83「仲裁报告补上 kind 计数、ofFile 标成测试专用镜像」带进分支，从未走过冻结；三条冲突全在 contracts/ 三个门禁文件（两条线各自在链尾写了同号 seq 207），已按「链只许 append」取 main 那侧、旧条目一条未动。受影响条款：CLS-001（可执行证据）。",
+    "added" : [ "src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -1088,6 +1088,11 @@
     "added" : [ "src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "记账 seq 210：PR #83（l5/arbitration-consumers）新增的 src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 #83「仲裁报告补上 kind 计数、ofFile 标成测试专用镜像」带进分支，从未走过冻结；三条冲突全在 contracts/ 三个门禁文件（两条线各自在链尾写了同号 seq 207），已按「链只许 append」取 main 那侧、旧条目一条未动。受影响条款：CLS-001（可执行证据）。",
+    "added" : [ "src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1334,6 +1339,7 @@
     "src/test/java/dev/unimute/host/UnsupportedShimBoundaryTest.java" : [ "askingForTheTweakerFailsWithTheClassName", "assumeRealJars", "launchWrapperShimsAreNotServed" ],
     "src/test/java/dev/unimute/host/ViewTargetCoverageUnprovenTest.java" : [ "machineReadablePrefixIsStable", "uncoveredClassKeepsTheRequestedName", "uncoveredClassSaysHowMuchWeCoveredAndWhyWeCannotDecide" ],
     "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java" : [ "arrayElementOpcodeMismatchIsRejectedWithCodeAndLocation", "methodDescriptor", "realRewriteIsAcceptedAndKeepsArrayDimensions", "requireInputs", "validMultiDimensionalArrayLoadIsAccepted" ],
+    "src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java" : [ "mirrorAndProductEntryAgreeOnTheSameInput", "nestedFlagComesFromTheFileNameOnBothEntries" ],
     "src/test/java/dev/unimute/host/arbitration/ArbitrationChoicesTest.java" : [ "corruptFileThrowsWithARepairInstruction", "decideCapturesTheChosenSideAndDisabledSet", "fingerprintSensitivity", "missingFileIsAnEmptyChoiceSetNotAnError", "recordThenReloadFindsTheChoice", "recordingTheSameFingerprintReplacesInsteadOfAppending", "unknownVersionIsReportedAndIgnored" ],
     "src/test/java/dev/unimute/host/arbitration/ArbitratorTest.java" : [ "absentLedgerAndSurfacesAreRecordedNotGuessed", "coexistHintOnlyWarns", "declaredBreaksIsAChoiceWithAuthorEvidence", "dependencyKindProducesNoConflictFinding", "dependencyRefusalBecomesBlockedWithoutFakeChoice", "exclusiveFamilyBlocksUntilChosenAndListsEachSide", "fingerprintsAreStableAndSideSensitive", "globalImpactBelowThresholdIsSilent", "globalImpactFiresOverThresholdAndSkipsVendoredLibraries", "oneJarDeclaringTwoModsIsNotADuplicate", "reportLinesCarryCountsAndObservations", "sameModIdFromTwoJarsIsConflict" ],
     "src/test/java/dev/unimute/host/arbitration/CompatFamiliesTest.java" : [ "conflictWithoutExclusiveIsRejected", "fingerprintChangesWhenMembersChange", "missingTableIsAnObservationNotEmptyRules", "realRulesTableSplitsThreeKinds", "ruleNeedsAtLeastOneMember" ],
@@ -2402,6 +2408,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java",
     "sha256" : "217a25a4c79c6d749e478c24e63172e550a893d8958627034523ddca58df990a"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java",
+    "sha256" : "90c20a8e768ae5c3e9b9f65b0a1d3e37a320025e8084ea1c972adb68a7145187"
   }, {
     "path" : "src/test/java/dev/unimute/host/arbitration/ArbitrationChoicesTest.java",
     "sha256" : "a29a0f94fd42b3f14c6b5b05ab9293fa17c24b22d1a959a3c9060f79c6a9c506"

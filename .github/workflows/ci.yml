@@ -778,3 +778,69 @@ jobs:
           echo "MODS_LINE $(grep -c '^mods=' mixed/plan.log || true)"
           grep -E '^(PASS|REFUSED|refusal)' mixed/plan.log || echo "NO_DECISION_LINE"
           exit "$code"
+
+  # 服务端提交署名闸门：只判**本次的事件区间**里有没有 `Co-authored-by: … capy-ai[bot]`，不扫全历史。
+  #
+  # 为什么必须放在服务端（2026-12-04 实测）：这台设备上的 `git commit` 会自己往正文末尾加那个 trailer
+  # （临时仓里一个钩子都没有，照样被注入）；`git commit-tree` 不走钩子；`gh pr merge` 的 merge commit
+  # 在 GitHub 侧生成；共享仓的 `commit-msg` 钩子做的是**剥离**，只在共享仓里生效。
+  # 所以「本地钩子」这道防线在两条路上同时不成立，署名在共享仓之外一定会进历史。
+  #
+  # 三种事件都必须落到一个判决行（OK / 逐条 TRAILER + FAIL / kind=… release=none），**没有「跳过」这一档**：
+  #   pull_request      → base.sha..head.sha
+  #   push              → before..sha（before 全零 = 新分支 → ROOT <sha>，只判一条）
+  #   workflow_dispatch → ROOT <sha>（只判被派的那一条，照实写 range=ROOT..）
+  commit-trailer:
+    runs-on: ubuntu-latest
+    steps:
+      # base 必须真的在对象库里：fetch-depth=1 时 `git rev-parse <base>` 解析不到 →
+      # kind=rev-unresolved。那看起来像「没判成」，实际是我们没给 git 对象。
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Derive the range from the event
+        id: range
+        run: |
+          set -euo pipefail
+          zero='0000000000000000000000000000000000000000'
+          base=''
+          head=''
+          case "${{ github.event_name }}" in
+            pull_request)
+              base='${{ github.event.pull_request.base.sha }}'
+              head='${{ github.event.pull_request.head.sha }}'
+              ;;
+            push)
+              before='${{ github.event.before }}'
+              head='${{ github.sha }}'
+              if [ -z "$before" ] || [ "$before" = "$zero" ]; then
+                base=ROOT
+              else
+                base="$before"
+              fi
+              ;;
+            *)
+              # workflow_dispatch（以及任何其它事件）：只判被派的那一条
+              base=ROOT
+              head='${{ github.sha }}'
+              ;;
+          esac
+          if [ "$base" = ROOT ]; then
+            label="ROOT..${head}"
+          else
+            label="${base}..${head}"
+          fi
+          echo "base=${base}" >> "$GITHUB_OUTPUT"
+          echo "head=${head}" >> "$GITHUB_OUTPUT"
+          echo "label=${label}" >> "$GITHUB_OUTPUT"
+
+      # 两个输入面分开跑、不在同一档里混：夹具只走 --render（不读日志），日志只走 --check（不造提交）。
+      - name: Offline cases (fixtures only)
+        run: bash scripts/tests/check-commit-trailers.sh --render
+
+      - name: Offline cases (logs only)
+        run: bash scripts/tests/check-commit-trailers.sh --check
+
+      - name: Check commit trailers for ${{ steps.range.outputs.label }}
+        run: bash scripts/check-commit-trailers.sh '${{ steps.range.outputs.base }}' '${{ steps.range.outputs.head }}'

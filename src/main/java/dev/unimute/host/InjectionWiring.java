@@ -51,9 +51,16 @@ public final class InjectionWiring {
     /**
      * 变换后的宿主字节 + 台账 + 三态计数 + 缺口 + ② 的落地状态。
      *
-     * <p>台账存两份、各有用处：{@code ledgerLines} 是打给人看的成品行（含 {@code source=BUILTIN} 标记），
-     * {@code ledger} 是同一个台账的结构化本体，供 {@link LoadReportWriter} 按模组分行装配报表——
-     * 从成品行反解字段会在措辞一改时静默失配，所以不解析字符串。
+     * <p>台账存两份、各有用处：{@code ledgerLines} 是打给人看的成品行，{@code ledger} 是同一个台账的
+     * 结构化本体，供 {@link LoadReportWriter} 按模组分行装配报表——从成品行反解字段会在措辞一改时静默失配，
+     * 所以不解析字符串。
+     *
+     * <p><b>内置注入源不在任何一件模组的账上。</b>{@code ledger} 与三态计数只装模组自己字节码里的注解；
+     * 宿主自有的站点（{@code BUILTIN_HOOK_CLASSES}）走 {@code ledgerLines} 里的 {@code builtin-sites}
+     * 单列一节，一次运行一份，不进制品的 injection 行、不进 {@code carried}、不进 {@code gaps}。
+     * 混在一起时，一件零 mixin 配置的制品（clothing-config 那类 248 条条目、0 个 mixin 配置）会报出
+     * 40 条 {@code APPLIED}，而那条数字与它自己的字节码没有任何关系——读者会把我们垫片面的成绩算成模组的，
+     * 反过来也分不清「模组少了哪条注入」与「我们自己的钩子没装上」。
      */
     public record Applied(
             Map<String, byte[]> transformedClasses,
@@ -89,7 +96,10 @@ public final class InjectionWiring {
             return Map.copyOf(copy);
         }
 
-        /** 三态分开的一行计数，直接进加载报告。 */
+        /**
+         * 三态分开的一行计数，直接进加载报告。**只数模组自己的注解**：内置站点在那份单列节里，
+         * 把它们的计数折进这一行就会让一件没有 mixin 配置的制品看起来也有注入生效。
+         */
         public String summary() {
             return "injection applied=" + applied + " located=" + located + " refused=" + refused
                     + " classes=" + transformedClasses.size();
@@ -493,34 +503,99 @@ public final class InjectionWiring {
         // 成员翻译的自证行：请求多少次、翻出多少条。没有这一行时，「接线没生效」与「接了但一条也没命中」
         // 在日志里长得一样——两者要做的下一件事完全不同。
         lines.add(HostNamespaceTranslation.memberProjectionLine());
+        // 分栏点：引擎一次跑完两种来源，这里按「这条台账属于谁」切开，**不重跑引擎**——
+        // 重跑会把同一处宿主类改两次，而分栏只是报表归属，不是第二遍变换。
+        List<InjectionEngine.LedgerEntry> builtinSites = new ArrayList<>();
+        List<InjectionEngine.LedgerEntry> carried = new ArrayList<>();
         for (InjectionEngine.LedgerEntry entry : outcome.ledger()) {
-            String described = entry.describe();
-            // 归属由引擎按目标类算（owner=HOST|MOD），来源只有我们知道：宿主的自建注入标 BUILTIN。
-            lines.add("injection " + described + (builtinSource(entry) ? " source=BUILTIN" : ""));
+            (builtinSource(entry) ? builtinSites : carried).add(entry);
         }
-        // 台账里一行都没有的注入源，比「被拒」更隐蔽：它连计划都没生成，日志里干干净净。
-        // 正因为干净，必须显式点名——「某个钩子没生效」与「某个钩子不存在」在日志里必须长得不一样。
-        for (String builtin : BUILTIN_HOOK_CLASSES) {
-            if (outcome.ledger().stream().noneMatch(entry -> builtin.equals(entry.mixinClass()))) {
-                lines.add("injection UNPLANNED mixin=" + builtin
-                        + " code=" + NO_PLAN + "（这个注入源一条计划都没生成）");
-                gaps.add(new HostRunner.Gap(NO_PLAN, "host", builtin));
-            }
+        for (InjectionEngine.LedgerEntry entry : carried) {
+            lines.add("injection " + entry.describe());
         }
+        // 内置那一节排在模组行之后：它是一节，不是一行；插在中间会让「模组的 injection 行连成一片」这条读法断开。
+        lines.addAll(builtinSection(builtinSites));
+        // 三态计数只数模组那一份：`Applied.summary()` 是走 `carried + gaps == declarations` 那条对账的
+        // 一侧，垫片站点挪走后必须一起挪出去，否则「一件零 mixin 配置的制品 applied=0」这条事实
+        // 会在这里被自己的计数推翻。
+        InjectionEngine.Outcome modOutcome = new InjectionEngine.Outcome(outcome.transformedClasses(), carried);
         return new Applied(
                 new TreeMap<>(outcome.transformedClasses()),
                 lines,
-                outcome.ledger(),
-                outcome.of(InjectionEngine.Status.APPLIED).size(),
-                outcome.of(InjectionEngine.Status.LOCATED).size(),
-                outcome.of(InjectionEngine.Status.REFUSED).size(),
+                carried,
+                modOutcome.of(InjectionEngine.Status.APPLIED).size(),
+                modOutcome.of(InjectionEngine.Status.LOCATED).size(),
+                modOutcome.of(InjectionEngine.Status.REFUSED).size(),
                 gaps,
+                // ② 的落地状态读的是**全量**台账：`BootstrapHook` 本来就是内置源，切开之后它只在
+                // `builtinSites` 那一半里——拿 `carried` 去问会永远回 NOT_LEDGERED，把「装上了」判成「没进管线」。
                 hookStatusOf(outcome.ledger()));
     }
 
     /** 这条台账行是不是宿主自有注入源写的。 */
     private static boolean builtinSource(InjectionEngine.LedgerEntry entry) {
         return BUILTIN_HOOK_CLASSES.contains(entry.mixinClass());
+    }
+
+    /**
+     * 内置注入源的单列节：一次运行一份，形如
+     *
+     * <pre>
+     * builtin-sites sites=40 sources=14 unplanned=0 targets=12 target-classes=net.minecraft.class_412,… source=BUILTIN scope=builtin
+     * builtin-site target=net.minecraft.class_412#method_25402 status=APPLIED mixin=dev.unimute.host.builtin.TitleScreenHook
+     * </pre>
+     *
+     * <p>为什么要有这一节，而不是把它们从模组行里删掉了事：内置站点是真的装了、真的改了宿主字节，
+     * 少报它们就是静默少算。挪出去的只是**归属**，不是事实——{@code sites} / {@code sources} /
+     * {@code targets} 与目标类清单写在同一行，读者不用去别处凑。
+     *
+     * <p>一条计划都没生成的注入源也在这里点名（{@code status=UNPLANNED} + {@link #NO_PLAN}）：
+     * 这种形态比「被拒」更隐蔽，它连一行台账都没有，日志里干干净净。它**不进 {@code gaps}**——
+     * 内置钩子是我们的门面，不是模组的声明，把它记成制品的缺口就是把我们自己的债算到模组头上；
+     * {@code --strict} 照常打印这一节，但这一节不参与拒绝。
+     */
+    private static List<String> builtinSection(List<InjectionEngine.LedgerEntry> entries) {
+        java.util.Set<String> targets = new java.util.TreeSet<>();
+        for (InjectionEngine.LedgerEntry entry : entries) {
+            if (!entry.targetClass().isEmpty()) {
+                targets.add(entry.targetClass());
+            }
+        }
+        List<String> unplanned = new ArrayList<>();
+        for (String builtin : BUILTIN_HOOK_CLASSES) {
+            if (entries.stream().noneMatch(entry -> builtin.equals(entry.mixinClass()))) {
+                unplanned.add(builtin);
+            }
+        }
+        List<String> lines = new ArrayList<>();
+        lines.add("builtin-sites sites=" + entries.size()
+                + " sources=" + BUILTIN_HOOK_CLASSES.size()
+                + " unplanned=" + unplanned.size()
+                + " targets=" + targets.size()
+                + " target-classes=" + (targets.isEmpty() ? "-" : String.join(",", targets))
+                + " source=BUILTIN scope=builtin");
+        for (InjectionEngine.LedgerEntry entry : entries) {
+            lines.add("builtin-site target=" + targetOf(entry)
+                    + " status=" + entry.status().name()
+                    + " mixin=" + entry.mixinClass()
+                    + (entry.annotation().isEmpty() ? "" : " annotation=" + entry.annotation())
+                    + (entry.code().isEmpty() ? "" : " code=" + entry.code()));
+        }
+        for (String builtin : unplanned) {
+            lines.add("builtin-site target=- status=UNPLANNED mixin=" + builtin + " code=" + NO_PLAN
+                    + "（这个注入源一条计划都没生成）");
+        }
+        return List.copyOf(lines);
+    }
+
+    /** 台账行指向的「类#成员」；配置级条目没有目标类，写 {@code -} 而不是留空——空字会读成「我们没取到」。 */
+    private static String targetOf(InjectionEngine.LedgerEntry entry) {
+        if (entry.targetClass().isEmpty()) {
+            return "-";
+        }
+        return entry.targetMember().isEmpty()
+                ? entry.targetClass()
+                : entry.targetClass() + "#" + entry.targetMember();
     }
 
     /**

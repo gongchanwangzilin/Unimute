@@ -1886,6 +1886,8 @@ public final class InjectionEngine {
             case SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_SELECTOR_WITHOUT_DESCRIPTOR;
             case AT_TARGET_SHAPE_UNIMPLEMENTED -> LedgerCodes.ARG_AT_TARGET_SHAPE_UNIMPLEMENTED;
             case AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_AT_TARGET_WITHOUT_DESCRIPTOR;
+            // @At 上的 desc=@Desc(...)：与选择器缺口同族（放弃这条声明、其余照常），但缺的是另一维。
+            case AT_ELEMENT_UNSUPPORTED -> LedgerCodes.AT_ELEMENT_UNSUPPORTED;
             // 「目标类名所在的命名空间我们没覆盖」在报表里归到视野未覆盖那一档（我方债），
             // 但台账理由里保留 TARGET_NOT_INDEXED 这个更具体的事实，审计时才数得清是「覆盖不全」还是别的。
             case TARGET_NOT_INDEXED -> dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code();

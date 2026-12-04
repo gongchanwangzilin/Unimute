@@ -1,5 +1,6 @@
 package dev.unimute.inject;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,7 +35,8 @@ final class AtReader {
             String annotationName,
             AnnotationElements annotation,
             Set<AtKind> supportedKinds,
-            List<InjectionRejection> sink) {
+            List<InjectionRejection> sink,
+            List<SelectorGap> gaps) {
         String origin = "@" + annotationName + " 的 at";
         Optional<AnnotationElements> nested = annotation.nested("at");
         if (nested.isEmpty()) {
@@ -43,7 +45,27 @@ final class AtReader {
             return Optional.empty();
         }
         AnnotationElements at = nested.get();
+        Optional<AnnotationElements> desc = at.nested("desc");
+        if (desc.isPresent() && carriesDescriptor(desc.get())) {
+            // 上游 0.8.5 的 @At.desc 是正式元素（org.spongepowered.asm.mixin.injection.Desc，At.java:48
+            // 声明 Desc desc() default @Desc("")）。它把注入点收窄到某个具体成员；我们没实现这一维，
+            // 丢掉这个约束会把落点放大到同族全部指令上——字节码被改在没人要求的位置，而日志里一切正常。
+            // 所以这条声明不注入（缺口），同一类的其余声明照常加载。
+            gaps.add(new SelectorGap(LedgerCodes.AT_ELEMENT_UNSUPPORTED, context.mixinClass(),
+                    context.handlerMember(), context.soleTargetOrEmpty(), describeDesc(desc.get()),
+                    origin + " 的 at.desc（上游 0.8.5 元素）本骨架未实现，该声明不注入："
+                            + "Desc 带 owner/value/ret/args/min/max，它把注入点收窄到某个具体成员；"
+                            + "丢掉这个约束会把落点放大到同族全部指令上，字节码会被改在没人要求的位置，"
+                            + "而日志里一切正常。这是我们没实现这一维，不是模组写错了键；"
+                            + "同一类的其余声明照常加载"));
+            return Optional.empty();
+        }
         for (String name : at.names()) {
+            if ("desc".equals(name)) {
+                // 走到这里说明 desc 写的是缺省值（@Desc("")），与不写等价：它不构成筛选条件，
+                // 也不是我们没解释的元素。
+                continue;
+            }
             if ("id".equals(name)) {
                 // 上游：未知 id 静默退化成「整个方法」（MethodSlices:81-83 + InjectorTarget:147-160）。
                 // 我们不这么做：范围放大 = 静默错做，见 InjectionRejectionCode#AT_SLICE_ID_UNKNOWN。
@@ -260,5 +282,24 @@ final class AtReader {
             ParseContext context, InjectionRejectionCode code, String reason) {
         return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason,
                 context.soleTargetOrEmpty());
+    }
+
+    /** {@code desc} 是否真的写了筛选条件：缺省 {@code @Desc("")} 与不写等价。 */
+    private static boolean carriesDescriptor(AnnotationElements desc) {
+        for (String name : desc.names()) {
+            if (!"value".equals(name) || !desc.atom("value").orElse("").isBlank()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** {@code desc} 的原文（写了哪些成员就列哪些），进台账的选择器一栏。 */
+    private static String describeDesc(AnnotationElements desc) {
+        List<String> parts = new ArrayList<>();
+        for (String name : desc.names()) {
+            parts.add(name + "=" + desc.atom(name).orElse(""));
+        }
+        return "@Desc(" + String.join(", ", parts) + ")";
     }
 }

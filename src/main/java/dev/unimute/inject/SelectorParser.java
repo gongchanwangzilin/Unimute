@@ -61,9 +61,10 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             rejections.add(refuse(context, InjectionRejectionCode.SELECTOR_MISSING,
                     "@" + annotationName() + " 缺少 method 选择器，无法确定注入目标"));
         }
+        List<SelectorGap> gaps = new ArrayList<>();
         Optional<InjectionPoint> at = annotation.nested("at").isEmpty() && defaultAt().isPresent()
                 ? defaultAt()
-                : AtReader.read(context, annotationName(), annotation, atKinds, rejections);
+                : AtReader.read(context, annotationName(), annotation, atKinds, rejections, gaps);
         int rejectionsBeforeSlice = rejections.size();
         Optional<dev.unimute.inject.arg.Slice> slice =
                 SliceReader.read(context, annotationName(), annotation, rejections);
@@ -73,7 +74,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
         if (slice.isEmpty() && annotation.raw("slice").isPresent()) {
             // raw 而不是 nested：slice 写成数组时 nested 读不到（@Inject.slice 在上游是 Slice[]），
             // 只看 nested 会把「写了 slice 但没承载」当成「没写 slice」，计划照建、注入范围悄悄放大。
-            return new AnnotationParse(List.of(), rejections);
+            return new AnnotationParse(List.of(), rejections, gaps);
         }
         OptionalInt require = intElement(context, annotation, "require", rejections);
         OptionalInt expect = intElement(context, annotation, "expect", rejections);
@@ -84,26 +85,25 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             // 按「不确定就拒绝」处理，不把它当成「没有上限」糊过去。
             rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
                     "allow=" + allow.getAsInt() + " 是负数：上游只把 -1 当作「没有上限」"));
-            return new AnnotationParse(List.of(), rejections);
+            return new AnnotationParse(List.of(), rejections, gaps);
         }
         if (!require.isEmpty() && require.getAsInt() < 0) {
             rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
                     "require=" + require.getAsInt() + " 是负数：上游只用非负整数表示「至少要几处匹配」，负值没有定义"));
-            return new AnnotationParse(List.of(), rejections);
+            return new AnnotationParse(List.of(), rejections, gaps);
         }
         if (!expect.isEmpty() && expect.getAsInt() < 0) {
             rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
                     "expect=" + expect.getAsInt() + " 是负数：它断言「这里应该有几次匹配」，负值没有定义"));
-            return new AnnotationParse(List.of(), rejections);
+            return new AnnotationParse(List.of(), rejections, gaps);
         }
         List<InjectionPlan> plans = new ArrayList<>();
-        List<SelectorGap> gaps = new ArrayList<>();
         LocalsCapture locals = localsOf(context, annotation, rejections);
         if (!rejections.isEmpty()) {
             // 已经有一条拒绝就不许再建计划：拒绝里至少有一条是「选哪一个」的判据（未解释的元素 index/name/
             // ordinal、@At 写坏的种类），照常建计划等于按默认落点改一个别的东西——同一条记录上既有拒绝又有
             // APPLIED，字节码却是没被要求的那一份。其余声明照常承载，整类是否 Rejected 由 InjectionPlanParser 判。
-            return new AnnotationParse(List.of(), rejections);
+            return new AnnotationParse(List.of(), rejections, gaps);
         }
         for (String selector : selectors) {
             Optional<Member> member = Member.parse(selector);

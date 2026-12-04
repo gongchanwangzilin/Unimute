@@ -113,7 +113,8 @@ class InjectionWiringBuiltinSectionTest {
         // 逐字钉住这一行：判据靠的是这一行能被读出来，不是「有一条大约长这样的行」。
         assertEquals(
                 "absent com.example.mixin.ProbeMixin ModifyConstant"
-                        + " net.example.HostWidget#marker()Ljava/lang/String; at=CONSTANT owner=HOST",
+                        + " net.example.HostWidget#marker()Ljava/lang/String; at=CONSTANT owner=HOST"
+                        + " reason=AT_TARGET_ABSENT_IN_METHOD",
                 absent.get(0),
                 "缺席行的原文：目标、注入点、声明者三样都在，且没有状态词重复、没有拒绝码");
         assertTrue(absent.get(0).contains("net.example.HostWidget#marker()Ljava/lang/String;"),
@@ -121,8 +122,18 @@ class InjectionWiringBuiltinSectionTest {
         assertFalse(absent.get(0).contains("REFUSED"), "缺席不是拒绝，不许挂这个词: " + absent.get(0));
         assertFalse(absent.get(0).contains("APPLIED"), "缺席也没生效，不许挂这个词: " + absent.get(0));
         assertFalse(absent.get(0).contains("code="),
-                "缺席不带拒绝码：零匹配本来就没有码，借一个拒绝码出来就是把「模组没要」说成「模组写错」: "
-                        + absent.get(0));
+                "缺席不带拒绝码：code= 在所有日志里一直是拒绝码的位置，往说明行挂同一个键，"
+                        + "读的人必然把「模组没要」读成「模组写错」: " + absent.get(0));
+        assertTrue(absent.get(0).contains("reason=AT_TARGET_ABSENT_IN_METHOD"),
+                "零匹配的原因必须印出来（键是 reason=）：目标在、注入点一处都没找着: " + absent.get(0));
+        assertEquals(
+                "AT_TARGET_ABSENT_IN_METHOD",
+                applied.ledger().stream()
+                        .filter(entry -> entry.status() == dev.unimute.inject.InjectionEngine.Status.SKIPPED)
+                        .findFirst()
+                        .orElseThrow(() -> new AssertionError("缺席条目必须在结构化台账里: " + applied.ledger()))
+                        .code(),
+                "行里那个 reason= 必须就是台账这一条自己的原因码，不许另算一份");
 
         assertTrue(
                 applied.ledger().stream().noneMatch(entry -> entry.mixinClass().startsWith(BUILTIN_PREFIX)),

@@ -58,11 +58,16 @@ public final class PackMount {
     /**
      * 把我们的包并进 {@code discoverAvailable()} 的返回值。
      *
-     * <p>返回值为 null 时不猜：那是上游换了实现，我们什么都不加并留一行话，而不是往 null 上写。
+     * <p>返回值为 null 时不猜、也不往 null 上写，只陈述我们这一侧看到的事实：**这是我们自己的缺口**——
+     * 注入的 RETURN 回调里 {@code CallbackInfoReturnable} 没有带进原返回值（见 {@code inject/**} 的 RETURN
+     * 回调与本类调用方 {@code dev.unimute.host.builtin.PackRepositoryHook}），调用方因此读到 null。
+     * 与上游实现无关，不要据此去查上游版本。
      */
     public static void mergeInto(Map<String, class_3288> available) {
         if (available == null) {
-            System.out.println("pack-stack merged=0 reason=discoverAvailable 返回 null（上游形态变了，本次不挂包）");
+            System.out.println("pack-stack merged=0 reason=discoverAvailable 返回 null"
+                    + " detail=我们注入的 RETURN 回调没有把原返回值写进 CallbackInfoReturnable（见 inject/**），"
+                    + "调用方因此读到 null；与上游实现无关，本次不挂包");
             return;
         }
         Map<String, class_3288> ours = packs();

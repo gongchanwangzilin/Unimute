@@ -20,12 +20,13 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ModClassLoaderAbsenceReasonTest {
 
-    private static final String PROBE = "com/example/absent/Probe";
+    /** 用仓库里真实存在的夹具类填制品（它的名字与条目名一致，装上就不需要别的依赖）。 */
+    private static final String PROBE = "com/example/mod/ExampleMod";
 
     @Test
     void bothLayersReasonsSurviveInOneCry(@TempDir Path directory) throws Exception {
         Path jar = ModJarBuilder.write(directory, "absentmod.jar", Map.of(
-                PROBE + ".class", ModJarBuilder.classBytes(PROBE)));
+                "com/example/mod/ExampleMod.class", ModJarBuilder.classBytes("com.example.mod.ExampleMod")));
         ClassLoader parent = new ClassLoader(null) {
             @Override
             protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {

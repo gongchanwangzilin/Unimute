@@ -510,23 +510,20 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
             try {
                 loaded = getParent().loadClass(name);
             } catch (ClassNotFoundException parentAbsent) {
-                loaded = ownOrReport(name, parentAbsent);
+                try {
+                    loaded = findClass(name);
+                } catch (ClassNotFoundException ownAbsent) {
+                    // 父层那句往往才是真因（它点名缺的是哪个类、属于哪一层）：并进消息、原异常留在 suppressed 里。
+                    ownAbsent.addSuppressed(parentAbsent);
+                    throw new ClassNotFoundException(
+                            ownAbsent.getMessage() + "；父加载器的理由：" + parentAbsent.getMessage(), ownAbsent);
+                }
             }
         }
         if (resolve) {
             resolveClass(loaded);
         }
         return loaded;
-    }
-
-    private Class<?> ownOrReport(String name, ClassNotFoundException parentAbsent) throws ClassNotFoundException {
-        try {
-            return findClass(name);
-        } catch (ClassNotFoundException ownAbsent) {
-            ownAbsent.addSuppressed(parentAbsent);
-            throw new ClassNotFoundException(
-                    ownAbsent.getMessage() + "；父加载器的理由：" + parentAbsent.getMessage(), ownAbsent);
-        }
     }
 
     @Override

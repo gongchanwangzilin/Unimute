@@ -2172,5 +2172,41 @@
     "changed" : [ "build.gradle" ],
     "removed" : [ ],
     "reason" : "新增 0 项、变更 0 项、移除 0 项，涉及 CLS-005：把 origin/main 并进本分支之后重算一次，让末端链条目认领 main 上碰过 build.gradle 的提交（净变化为零，清单哈希不变），否则链校验会报第 212 条之后存在未声明的冻结路径"
+  }, {
+    "seq" : 214,
+    "version" : "1.2.240",
+    "manifestSha256" : "78ea5715ab79ae0c55640d4430734132b3c73faec96cdd9bb886102c82ac7109",
+    "anchorSha256" : "1b8e0d018176997a88015577e1bc00bb36d5ab5dd9468a51ea95ce873576ae3f",
+    "previousEntrySha256" : "564096da375d240329ea7f10e7440b21e5c5125c5841ba16a953ddfecadad6c1",
+    "commit" : "5f5cef0dacb3bc80d665214022305e7e1b94a547",
+    "parentCommit" : "f6fec2abb9f066080bdae1b77e3b2b8c36884c2e",
+    "added" : [ "src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java" ],
+    "removed" : [ ],
+    "reason" : "新增 1 项、变更 1 项、移除 0 项，涉及 CLS-024：新增 src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java（链条目改动集合的两条用例），变更 src/main/java/dev/unimute/contract/ContractFreezer.java（filesTouchedBetween 改按 --ancestry-path 取祖先链上的那一段）"
+  }, {
+    "seq" : 215,
+    "version" : "1.2.241",
+    "manifestSha256" : "a501627c071f730b47cbbcc87376e8f9f03d7321eb284af0af198a6411d79a01",
+    "anchorSha256" : "fc7a881a7f5fb27004442182769d7a1c93e8e9cd8baf63043abd8dddb759130a",
+    "previousEntrySha256" : "ef497029ddfe782ce362294a123fcfb1572609be410c182c237902458adc361e",
+    "commit" : "13b631efb21cb463093b5699f94eb1c66270a927",
+    "parentCommit" : "adf0950592f48530eb983280544e2dd34639ef91",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java" ],
+    "removed" : [ ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项，涉及 CLS-024：src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java 的夹具改按真实形态摆放（链条目锚在 freeze 那一刻的 HEAD，清单提交在其后），上一版把锚点放在 baseline，分段里混进了旁支提交"
+  }, {
+    "seq" : 216,
+    "version" : "1.2.242",
+    "manifestSha256" : "1d09e9b9de940555f10de1f3f0a503193a652c13fd5535bf79f4bf8c9e22971f",
+    "anchorSha256" : "7e9ab060908e92604e7dc63242c1ec9be3e4c6bb42f6c11e0031571f9c5faecf",
+    "previousEntrySha256" : "a8fa1a2af696359acb169bac836e8853da6478ecaf50d593a563e84ecc32b497",
+    "commit" : "f97bfb1b9a89e3be5bb184ece6fe43027504281a",
+    "parentCommit" : "39620b89d63bdcf97b65a6b0287b182a74070e25",
+    "added" : [ "src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java" ],
+    "removed" : [ ],
+    "reason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-028：新增 src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java（三条产出点的真实制品用例 + 四段渲染）；同批的 src/main/java/dev/unimute/failure/CodeLabels.java 不在冻结根内（冻结根只有 contract/**、src/test 与 schema 等），故不计入变更"
   } ]
 }

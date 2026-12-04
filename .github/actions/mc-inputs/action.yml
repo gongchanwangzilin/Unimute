@@ -1,8 +1,9 @@
 # CI 输入的唯一定义处：三份 Mojang 库 + 45 件 1.20.1 语料，一份 cache。
 #
-# 为什么是一个 composite action 而不是两处 YAML：`full_build=1`（build 作业）与
-# `tests=<完整类名>`（probe 作业）都要跑同一批用例，输入必须**一模一样**。抄两份，
+# 为什么是一个 composite action 而不是两处 YAML：`build`（编译 + staticCheck + 全量测试）
+# 与 `probe`（点名的一条或几条）都要跑同一批用例，输入必须**一模一样**。抄两份，
 # 迟早出现「build 上绿、probe 上红」，而差异不是代码、是某一处漏了一步。
+# （`build` 自 2026-12-04 起在 `workflow_dispatch` 上也跑，不再有 `full_build` 开关。）
 #
 # 为什么恢复与保存分开：`actions/cache@v4` 只在作业成功时保存，而这棵树现在还挂着已知红，
 # 合起来用的话缓存永远不会落盘、每次都要重下（实测第一发与重跑都是 `Cache not found`）。

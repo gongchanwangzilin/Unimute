@@ -710,7 +710,9 @@ final class AccessTransformers {
             String descriptor, boolean method) {
         for (Rule rule : rules) {
             if (coversMember(rule, name, descriptor, method)) {
-                matches.computeIfAbsent(rule, unused -> new ArrayList<>()).add(descriptor);
+                // 记「名字+描述符」而不是只记描述符：行里 `members=()V,(I)V` 读不出是哪个成员，
+                // 而这一行的用处正是让人看出「被一起改窄的是哪几条」。
+                matches.computeIfAbsent(rule, unused -> new ArrayList<>()).add(name + descriptor);
             }
         }
     }

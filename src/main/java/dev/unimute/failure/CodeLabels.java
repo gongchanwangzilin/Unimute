@@ -143,6 +143,24 @@ public final class CodeLabels {
                 "这个模组声称自己是另一个模组，会和真正的那个冲突。去掉其中一个再启动。",
                 "去掉声称方或被冒充方其中之一；两边 id 见证据段。",
                 "CLS-001"));
+        // 「两边撞在同一格」三兄弟：注册项 / 事件订阅 / 客户端钩子各一条。
+        // 三者同族同出口（都从 Refusals.refuse 出去、都带 CLAUSE 记 CLS-022），所以文案同一形状：
+        // 撞在哪一格、后果是互相顶掉、玩家去掉重复的那一处。
+        register(map, new Label(
+                Refusals.REGISTRY_DUPLICATE, Owner.MOD_CONFLICT,
+                "这个模组把同一个注册项声明了两遍，两处互相顶掉，这次装载停在这里。",
+                "去掉重复的那一处注册声明；注册表、完整 id 与两处位置见证据段。",
+                "CLS-022"));
+        register(map, new Label(
+                Refusals.EVENT_DUPLICATE_SUBSCRIPTION, Owner.MOD_CONFLICT,
+                "这个模组把同一个监听器订阅了同一类事件两遍，那回调会跑两次，这次装载停在这里。",
+                "去掉重复的那一条订阅；事件类型、监听器与两处声明位置见证据段。",
+                "CLS-022"));
+        register(map, new Label(
+                Refusals.CLIENT_DUPLICATE_HOOK, Owner.MOD_CONFLICT,
+                "这个模组在同一个客户端钩子上挂了两条监听器，两条互相盖掉，这次装载停在这里。",
+                "去掉重复的那一条钩子登记；钩子点与两处来源见证据段。",
+                "CLS-022"));
 
         // ── 模组缺陷：作者要改，玩家只能等或换版本 ──────────────────────────────
         register(map, new Label(
@@ -201,6 +219,25 @@ public final class CodeLabels {
                 "这些模组互相依赖成环，排不出加载顺序，装不上。",
                 "去掉环上的一个依赖声明（环上的 id 序列见证据段）。",
                 "CLS-002"));
+
+        // ── 两档之间的码：owner 为空 ─────────────────────────────────────────────
+        // 同一个码按定义会在两档之间落，表里填哪一档都有一半是假话，所以这里留 Optional.empty()：
+        //   素材不全（DependencyGraph.java:626 tiersInvisible）= 我们没看清夹带清单 = 算我们；
+        //   六档真落空（DependencyGraph.java:651 unresolvable）= 包里确实缺这个依赖 = 模组缺陷。
+        // 真归属只由产出点的 FailureClassifier.ownerOf(Attribution) 算，本表不折第二份。
+        // 「算我们」那一档落的是 LOADER_DEFECT（tiersInvisible 传 reproducibleWithoutAnyMod=true），
+        // 不是 LOADER_DEBT —— 债是「没做、继续加载」，这条是「我们的判据前提不成立」，两件事；
+        // 文案因此不许写死「我方债」，只写「归我们」。
+        // 空 owner 的码必须进 empty 白名单（CodeLabelRequireTest 断言白名单恰等于这一条）：
+        // 白名单是「按定义算不出归属」的登记处，不是「懒得填」的口袋。
+        register(map, new Label(
+                Refusals.DEPENDENCY_UNRESOLVABLE, Optional.empty(),
+                "这个模组声明的某个必需依赖没有装上：可能我们没看清它自带的夹带清单，也可能包里真的缺它。",
+                "素材不全时算我们这边：debt=<待分配>，模组作者无需改动，把游戏目录里的报告交给我们，"
+                        + "先看装配层点名的 missingBundled 是哪几件；六档真落空时算模组那边："
+                        + "核对这个依赖是否装好，或换成声明了兼容范围的版本。"
+                        + "两处判定见 DependencyGraph.java:626（素材不全）与 DependencyGraph.java:651（真落空）。",
+                "CLS-006"));
 
         // ── 我方债：玩家什么都不用做 ───────────────────────────────────────────
         register(map, new Label(

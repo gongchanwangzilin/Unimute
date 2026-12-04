@@ -69,6 +69,12 @@ class AtZeroMatchSkippedTest {
         assertTrue(
                 skipped.get(0).detail().contains("一处都没匹配"),
                 "跳过行要写清为什么: " + skipped.get(0).detail());
+        // 判决面与声明面必须在**同一行**里都读得出来：声明了哪一类注解（Inject），实际是什么结局（SKIPPED）。
+        // 只印声明面的行，会被读日志的人当成「这一处做了」。
+        String line = skipped.get(0).describe();
+        assertTrue(line.startsWith("SKIPPED "), "台账行首是判决面: " + line);
+        assertTrue(line.contains(" Inject "), "同一行里要写清声明的是哪一类注解: " + line);
+        assertTrue(line.contains("code=AT_TARGET_ABSENT_IN_METHOD"), "同一行里要写出没做的原因: " + line);
     }
 
     @Test

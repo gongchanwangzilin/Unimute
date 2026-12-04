@@ -1,0 +1,54 @@
+# Gradle 依赖缓存的**唯一**恢复入口。
+#
+# 为什么恢复与保存分成两个 action：`actions/cache@v4` 合起来用只在作业成功时保存，
+# 而这棵树现在挂着 38 条已知红 —— `build` 作业从来没成功过，于是缓存一次都没落盘，
+# 每个作业每次都全量解析依赖，同一分钟内多个 run 一起打 Maven Central，2026-12-04 那一发
+# `Compile and static check` 拿到的是 `Received status code 429 from server: Too Many Requests`
+# （`org.junit:junit-bom:6.1.3`）。红不是代码红，是我们把上游打疼了。
+#
+# 为什么 key 里带 `build.gradle` / `settings.gradle` / 包装器属性：依赖变了 key 才变，
+# 否则恢复回来的是上一次的依赖面，`Could not find` 会以「编译错」的样子出现。
+#
+# 为什么保存只有一个地方（见 `gradle-cache-save`）：`build` 在 push / pull_request /
+# workflow_dispatch 上都跑，它是唯一稳定的保存方；六处各存一份同一个 key，先到者赢、后到者只打警告，
+# 读起来像「存了」，实际存了几次没人说得清。
+name: gradle-cache
+description: 恢复 Gradle 依赖缓存（key 由输入文件的哈希算出），并把 key 交给唯一的保存方
+
+outputs:
+  key:
+    description: 本次使用的缓存键；`gradle-cache-save` 必须用同一个
+    value: ${{ steps.key.outputs.value }}
+  cache-hit:
+    description: 'true = 命中同一个键（不是 restore-keys 的近似命中）'
+    value: ${{ steps.restore.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    # `hashFiles` 在 composite action 里不一定拿得到工作区，所以哈希在 bash 里算：
+    # 同样的四个文件、同样的顺序，任何平台上的结果都一样。
+    - name: Key
+      id: key
+      shell: bash
+      run: |
+        set -euo pipefail
+        digest=$(
+          { cat gradle/wrapper/gradle-wrapper.properties 2>/dev/null || true
+            cat build.gradle 2>/dev/null || true
+            cat settings.gradle 2>/dev/null || true
+            cat gradle.properties 2>/dev/null || true
+          } | sha256sum | cut -d' ' -f1 | cut -c1-32
+        )
+        echo "value=gradle-${RUNNER_OS}-$digest" >> "$GITHUB_OUTPUT"
+
+    - name: Restore
+      id: restore
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: ${{ steps.key.outputs.value }}
+        restore-keys: |
+          gradle-${{ runner.os }}-

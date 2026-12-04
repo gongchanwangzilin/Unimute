@@ -77,20 +77,18 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # 依赖缓存的恢复点只有一个定义：`.github/actions/gradle-cache`（算 key + 恢复，把 key 交出来）。
+      # 保存只在 `build` 作业的最后一步（`gradle-cache-save`）：六处各存一份同一个 key，
+      # 先到者赢、后到者只打警告，读起来像存了，实际存了几次没人说得清。
       - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
+        id: gradle-cache
+        uses: ./.github/actions/gradle-cache
 
       - name: Compile and static check
         id: build
         run: >
-          ./gradlew --no-daemon --max-workers=2
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           compileJava compileTestJava staticCheck
 
@@ -131,7 +129,8 @@ jobs:
       - name: Test
         if: always()
         run: >
-          ./gradlew --no-daemon --max-workers=2
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           test --continue
 
@@ -181,6 +180,15 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # 依赖缓存唯一的保存点。`if: always()` 不能省：这棵树挂着 38 条已知红，作业整体 fail 是常态，
+      # 而「红了 → 不存 → 下次更冷 → 更容易 429 → 更红」那个循环正是上一发 429 来路。
+      # `steps.gradle-cache.outputs.cache-hit` 为真时不用再存 —— 同一个 key 存第二次只会打警告。
+      - name: Save Gradle cache
+        if: always() && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/gradle-cache-save
+        with:
+          key: ${{ steps.gradle-cache.outputs.key }}
+
   # 手动触发：本机不能跑 gradle，契约重新冻结只能在 runner 上做，产物交回由人提交。
   #
   # 没有理由就不跑（2026-12-04）：`freezeContract` 缺理由时的结局是 `REFUSED/USAGE`，
@@ -209,19 +217,17 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # 依赖缓存的恢复点只有一个定义：`.github/actions/gradle-cache`（算 key + 恢复，把 key 交出来）。
+      # 保存只在 `build` 作业的最后一步（`gradle-cache-save`）：六处各存一份同一个 key，
+      # 先到者赢、后到者只打警告，读起来像存了，实际存了几次没人说得清。
       - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
+        id: gradle-cache
+        uses: ./.github/actions/gradle-cache
 
       - name: Freeze contract
         run: >
-          ./gradlew --no-daemon --max-workers=2
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           freezeContract
           -PcontractChangeReason="$CONTRACT_CHANGE_REASON"
@@ -251,19 +257,17 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # 依赖缓存的恢复点只有一个定义：`.github/actions/gradle-cache`（算 key + 恢复，把 key 交出来）。
+      # 保存只在 `build` 作业的最后一步（`gradle-cache-save`）：六处各存一份同一个 key，
+      # 先到者赢、后到者只打警告，读起来像存了，实际存了几次没人说得清。
       - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
+        id: gradle-cache
+        uses: ./.github/actions/gradle-cache
 
       - name: Compile
         run: >
-          ./gradlew --no-daemon --max-workers=2
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           compileJava
 
@@ -326,19 +330,17 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # 依赖缓存的恢复点只有一个定义：`.github/actions/gradle-cache`（算 key + 恢复，把 key 交出来）。
+      # 保存只在 `build` 作业的最后一步（`gradle-cache-save`）：六处各存一份同一个 key，
+      # 先到者赢、后到者只打警告，读起来像存了，实际存了几次没人说得清。
       - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
+        id: gradle-cache
+        uses: ./.github/actions/gradle-cache
 
       - name: Compile
         run: >
-          ./gradlew --no-daemon --max-workers=2
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           compileJava
 
@@ -643,15 +645,12 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # 依赖缓存的恢复点只有一个定义：`.github/actions/gradle-cache`（算 key + 恢复，把 key 交出来）。
+      # 保存只在 `build` 作业的最后一步（`gradle-cache-save`）：六处各存一份同一个 key，
+      # 先到者赢、后到者只打警告，读起来像存了，实际存了几次没人说得清。
       - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
+        id: gradle-cache
+        uses: ./.github/actions/gradle-cache
 
       # probe 跑的是同一条产品路，输入必须与 build 一模一样——否则「在 build 上绿、在 probe 上红」
       # 的差异不是代码，是这一步没接。
@@ -665,7 +664,8 @@ jobs:
       # 派这个 job 的人要的是判定，不是不挡路；不挡路的形态另有一个 job。
       - name: Run the named tests
         run: >
-          ./gradlew --no-daemon --max-workers=2
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           test --tests "${{ inputs.tests }}" --info
 
@@ -701,19 +701,17 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # 依赖缓存的恢复点只有一个定义：`.github/actions/gradle-cache`（算 key + 恢复，把 key 交出来）。
+      # 保存只在 `build` 作业的最后一步（`gradle-cache-save`）：六处各存一份同一个 key，
+      # 先到者赢、后到者只打警告，读起来像存了，实际存了几次没人说得清。
       - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
+        id: gradle-cache
+        uses: ./.github/actions/gradle-cache
 
       - name: Compile
         run: >
-          ./gradlew --no-daemon --max-workers=2
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           compileJava staticCheck
 

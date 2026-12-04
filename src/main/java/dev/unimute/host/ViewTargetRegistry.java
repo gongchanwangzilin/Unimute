@@ -3,6 +3,7 @@ package dev.unimute.host;
 import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
+import dev.unimute.failure.ViewEvidence;
 import dev.unimute.preflight.InjectionTargetRegistry;
 import dev.unimute.preflight.host.HostClassView;
 import dev.unimute.preflight.selector.SelectorResolver;
@@ -32,11 +33,19 @@ import java.util.Set;
  *   <li>{@code Absent} / {@code MemberAbsent} → {@link CapabilityGapCodes.Code#MIXIN_TARGET_CLASS_UNRESOLVED}
  *       / {@link CapabilityGapCodes.Code#MIXIN_TARGET_MEMBER_UNRESOLVED}：视野完整时的正面否定；</li>
  *   <li>{@code Uncovered} → 我们答不了，这一档<b>不许</b>写成「不存在」。
- *       <p><b>临时借用码 {@link CapabilityGapCodes.Code#MIXIN_TARGET_INHERITED_UNSUPPORTED}，待换码。</b>
- *       该码的本意是「继承来的形态我们不支持」，与「我们没覆盖到」不是一件事；共用会让报表按码聚合时
- *       把「视野没到」数成「继承不支持」。专用码 {@code MIXIN_TARGET_COVERAGE_UNPROVEN} 归 L1 码表，
- *       落地后此处三档换成它，别留着过夜。</li>
+ *       类级用 {@link CapabilityGapCodes.Code#MIXIN_TARGET_COVERAGE_UNPROVEN}、成员级用
+ *       {@link CapabilityGapCodes.Code#MIXIN_TARGET_MEMBER_NOT_PROVEN}（两档分开：类级没覆盖与成员链没探查到
+ *       是两种债，修法不同，并成一个数就看不出该修哪一处）。此前这里临时借 {@code MIXIN_TARGET_INHERITED_UNSUPPORTED}，
+ *       那个码说的是「继承来的形态我们不支持」，与本条归因方向相反。</li>
  * </ul>
+ *
+ * <h2>否定记谁的债，由视野证据决定，不由本类决定</h2>
+ *
+ * <p>前两档说的「正面否定」只在<b>视野完整</b>时才成立。所以本类把 {@link ViewEvidence} 收成构造参数、
+ * 一路带进 {@link Refusals#capabilityGap}：视野完整时 {@code MIXIN_TARGET_CLASS_UNRESOLVED} /
+ * {@code MIXIN_TARGET_MEMBER_UNRESOLVED} 记模组的债；视野不完整时换成对侧码并留 {@code degraded-from=}。
+ * <b>证据不许在这里默认为空</b>——一旦默认 {@link ViewEvidence#unknown()}，这两条码就再也升不到模组那一栏，
+ * 「模组的目标不存在」这件事从报表里消失，只剩我们凭空多出来的债。
  */
 final class ViewTargetRegistry implements InjectionTargetRegistry {
 
@@ -46,12 +55,24 @@ final class ViewTargetRegistry implements InjectionTargetRegistry {
 
     private final HostClassView view;
 
-    private ViewTargetRegistry(HostClassView view) {
+    /** 本次加载对宿主内容看过多少：本类产的两条否定码记谁的债，全看这一份证据。 */
+    private final ViewEvidence evidence;
+
+    private ViewTargetRegistry(HostClassView view, ViewEvidence evidence) {
         this.view = view;
+        this.evidence = evidence;
     }
 
-    static ViewTargetRegistry over(HostClassView view) {
-        return new ViewTargetRegistry(Objects.requireNonNull(view, "类视图不得为空：空视图必须显式建成 Uncovered"));
+    /**
+     * 收视图与视野证据建注册表。
+     *
+     * <p>证据是必填参数，**不给默认值**：默认 {@link ViewEvidence#unknown()} 会让下面那两个否定码永远停在
+     * 「我们没证」那一栏，而调用方其实可能拿着完整的索引——那种默认不是省事，是把模组的事改记成我们的债。
+     */
+    static ViewTargetRegistry over(HostClassView view, ViewEvidence evidence) {
+        return new ViewTargetRegistry(
+                Objects.requireNonNull(view, "类视图不得为空：空视图必须显式建成 Uncovered"),
+                Objects.requireNonNull(evidence, "视野证据不得为空：判不了就显式传 ViewEvidence.unknown()"));
     }
 
     /**
@@ -174,15 +195,25 @@ final class ViewTargetRegistry implements InjectionTargetRegistry {
      * 成员链没探查到是两种债，修法不同，不许并成一个数。
      */
     private Resolution coverageUnproven(String subject, String kind, String what, String reason, String consequence) {
-        return unresolved(CapabilityGapCodes.Code.MIXIN_TARGET_INHERITED_UNSUPPORTED, subject,
+        CapabilityGapCodes.Code code = "CLASS_UNPROVEN".equals(kind)
+                ? CapabilityGapCodes.Code.MIXIN_TARGET_COVERAGE_UNPROVEN
+                : CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_NOT_PROVEN;
+        return unresolved(code, subject,
                 "coverage=" + kind + " 被查名字=" + what + " 视图类数=" + view.internalNames().size()
                         + " 原因=" + reason + "；" + consequence
                         + "——无法区分「它不存在」与「我们没索引到这个名字」，所以按我方视野不足记，"
                         + "不按模组缺陷记");
     }
 
-    private static Resolution unresolved(CapabilityGapCodes.Code code, String subject, String detail) {
-        LoadRefusal refusal = Refusals.capabilityGap(COMPONENT, INVARIANT, CLAUSE, code.code(), subject, detail);
+    /**
+     * 本类唯一一条拒绝产出点：归因由 {@link Refusals} 按 {@link #evidence} 分派，本类不再自己判「算谁的债」。
+     *
+     * <p>此前这里走的是不带证据的重载，等于「我们没表态」——于是 {@code MIXIN_TARGET_CLASS_UNRESOLVED} /
+     * {@code MIXIN_TARGET_MEMBER_UNRESOLVED} 即使在视野完整时也被降成对方码，两条码在产品里一次都产不出来。
+     */
+    private Resolution unresolved(CapabilityGapCodes.Code code, String subject, String detail) {
+        LoadRefusal refusal =
+                Refusals.capabilityGap(COMPONENT, INVARIANT, CLAUSE, code.code(), subject, detail, evidence);
         return new Resolution.Unresolved(refusal);
     }
 }

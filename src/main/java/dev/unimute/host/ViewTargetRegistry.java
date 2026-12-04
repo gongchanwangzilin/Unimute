@@ -12,7 +12,18 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 把 {@link HostClassView} 接成 {@link InjectionTargetRegistry}：同一份视图，既喂注入引擎，也喂 trace 内核。
+ * <b>测试专用镜像：产品路径不构造本类（{@code LoaderMain} 走 {@code JarInjectionTargetRegistry}），
+ * 本类存在的唯一理由是可把覆盖证据做成可调参数。</b>把 {@link HostClassView} 接成 {@link InjectionTargetRegistry}：
+ * 同一份视图，既喂注入引擎，也喂 trace 内核。
+ *
+ * <p><b>它为什么留着而不是换掉。</b>换到产品那一个注册表上零收益、有回归风险；而「产品走 A、测试走 B」
+ * 这条账的正确修法是对账断言，不是删掉镜像——删掉只是把差异藏起来。对账在
+ * {@code ViewTargetMirrorTest}：同一份宿主 jar、同一个目标，两侧必须给出同一码、同一归因。
+ *
+ * <p>与产品那两个注册表的分工要写清，免得后来者拿它当产品面：
+ * {@code JarInjectionTargetRegistry} 的「类不在索引里」这一句<b>只报码、不改归因</b>，由消费者
+ * （{@code MixinPreflight}）按覆盖率决定记模组还是记我们；本类则把那份决定收在自己身上（{@code Refusals}
+ * 按 {@link ViewEvidence} 分派）。两侧在 COMPLETE 输入上结论一致，差别只在「谁来判」。
  *
  * <h2>为什么要有这一层</h2>
  *

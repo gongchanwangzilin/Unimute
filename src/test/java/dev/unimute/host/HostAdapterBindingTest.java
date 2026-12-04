@@ -103,8 +103,15 @@ class HostAdapterBindingTest {
         assertEquals(FailureKind.LOADER_DEFECT, refusal.kind(), "白名单是我们划的能力边界，不是模组的错");
     }
 
+    /**
+     * 认不出的注册调用**不许静默跳过**：不拒绝、注册表零落项，但缺口台账里必须有一行点名它。
+     *
+     * <p>为什么不再是拒绝：能力缺口是我们的债，口径是「缺口放行 + 响亮」（`AdaptGapNotRefusalTest` 断的是
+     * 另一面：不拒绝且模组仍然绑定）。当时没有缺口通道，拒绝是唯一响亮的结局；现在响亮的方式变了、意图没变——
+     * **不许静默**。两条用例各断一面，谁都不许删：只剩「有缺口」那条会退化成「永远有缺口」。
+     */
     @Test
-    void unmappedRegistryCallRefusesInsteadOfBeingSkipped() {
+    void unmappedRegistryCallIsRecordedAsAGapAndNothingIsRegistered() {
         HostRegistry registry = new HostRegistry();
         RegistryScanResult incomplete = new RegistryScanResult(
                 List.of(),
@@ -118,7 +125,12 @@ class HostAdapterBindingTest {
         RegistryBinder.Applied applied = RegistryBinder.bind(registry, Map.of("probemod", List.of(incomplete)));
 
         assertEquals(0, registry.size(), "有未映射声明时不得部分落表");
-        assertEquals("REGISTRY_UNMAPPED", single(applied.failures()).code());
+        assertTrue(applied.failures().isEmpty(), "能力缺口不是拒绝，写成拒绝等于把我的债算成模组的罪: "
+                + applied.failures());
+        assertEquals(1, applied.gaps().size(), "缺口必须逐条留痕: " + applied.gaps());
+        assertEquals("REGISTRY_UNMAPPED", applied.gaps().get(0).code());
+        assertTrue(applied.gaps().get(0).declaration().contains("ModItems.java:20"),
+                "缺口行要点名是哪一个调用（来源位置），否则复查的人无从下手: " + applied.gaps().get(0).line());
     }
 
     @Test
@@ -196,13 +208,14 @@ class HostAdapterBindingTest {
     void unknownClientHookPointIsACapabilityGap() {
         ClientHooks hooks = ClientHooks.headless(
                 (modId, listener) -> new HostEvents.Resolution.Unresolved("测试桩：没有客户端监听器"));
-        ClientHooks.Result rejected = hooks.bind("probemod", ClientHook.TICK, "MIDDLE_OF_TICK", "Hooks::onTick");
+        ClientHooks.Result recorded = hooks.bind("probemod", ClientHook.TICK, "MIDDLE_OF_TICK", "Hooks::onTick");
 
-        LoadRefusal refusal = assertInstanceOf(ClientHooks.Result.Rejected.class, rejected)
-                .failure()
-                .asRefusal();
-        assertEquals("CLIENT_HOOK_UNSUPPORTED", refusal.code());
-        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
+        // 用例名就是判据：不认识的锚点是**能力缺口**（我方债、放行、留痕），不是拒绝。
+        // 断言曾经写成 Rejected + CLIENT_HOOK_UNSUPPORTED，那是缺口通道出现之前的形态，产品已改成 Gap。
+        HostRunner.Gap gap = assertInstanceOf(ClientHooks.Result.Gap.class, recorded).gap();
+        assertEquals("CLIENT_HOOK_UNSUPPORTED", gap.code());
+        assertTrue(gap.declaration().contains("MIDDLE_OF_TICK"),
+                "缺口行要点名是哪个锚点，否则读的人只知道「有个钩子没接上」: " + gap.line());
     }
 
     private static List<String> describe(RegistryBinder.Applied applied) {

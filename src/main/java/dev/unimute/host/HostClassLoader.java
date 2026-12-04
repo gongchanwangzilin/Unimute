@@ -6,6 +6,9 @@ import dev.unimute.preflight.host.HostClassView;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import java.security.CodeSource;
+import java.security.ProtectionDomain;
+import java.security.cert.Certificate;
 import java.io.InputStream;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
@@ -65,11 +68,17 @@ import java.util.zip.ZipFile;
  *       同一个名字就有两个 Class（真机 {@code org/slf4j/MarkerFactory}）。父层给不出才失败。</li>
  * </ol>
  *
- * <p>另有一条不变量让 signer 问题在源头消失：本加载器<b>只定义自己读出来的字节</b>
- * （{@code defineClass(name, bytes)} 不带 {@code CodeSource}），因此本加载器定义的任何类都不归属任何
- * jar 位置、证书数为 0、{@code getSigners()} 恒为 {@code null}；它一次都不让 {@code URLClassLoader}
- * 从 jar URL 自己 define——那条路会把类挂到 jar 位置上，签名 jar 上那份 {@code CodeSource} 就是证书。
- * 证书集为空时 {@code ClassLoader.checkCerts} 没有可比对的东西，那个 {@code SecurityException} 无从产生。
+ * <p>另有一条不变量让 signer 问题在源头消失：本加载器<b>只定义自己读出来的字节</b>，一次都不让
+ * {@code URLClassLoader} 从 jar URL 自己 define——那条路会把类挂到 jar 位置上，签名 jar 上那份
+ * {@code CodeSource} 就是证书。我们自己 define 时挂的是一份**有位置、无证书**的域
+ * （{@code new CodeSource(位置, (Certificate[]) null)}）：证书集恒为 {@code null}，
+ * {@code getSigners()} 与 {@code getCertificates()} 都是 {@code null}，于是 {@code ClassLoader.checkCerts}
+ * 没有可比对的东西，那个 {@code SecurityException} 无从产生。
+ *
+ * <p><b>为什么必须给位置</b>：位置为 null 时，模组读
+ * {@code Minecraft.class.getProtectionDomain().getCodeSource().getLocation()} 会在自己的入口点里
+ * 撞 {@code NullPointerException}（与 {@link ModClassLoader} 里那段同一个病）。位置取的是本加载器
+ * 服务的那份 jar（重映射路径下就是原版客户端 jar，宿主 jar 路径下就是宿主 jar）。
  *
  * <p>能力边界（写出来而不是藏着）：变换后的宿主字节码里若有对**模组侧 handler 类**的引用，
  * 本加载器看不见那些类——那是下一层的联合加载问题，不在本轮的字节使用路径上。
@@ -212,6 +221,9 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     /** 独占包里那些只存在于库 jar 的类的字节（{@code com.mojang.brigadier} 这类），由我们自己读、自己定义。 */
     private final Map<String, byte[]> libraryClasses;
     private final Path jarPath;
+
+    /** 本加载器定义的所有类共用的域：位置是本加载器服务的 jar，证书恒为 {@code null}。见类头那条不变量。 */
+    private final ProtectionDomain protectionDomain;
     /**
      * 宿主类视图（一份条目答三套写法）：用来把「同一份类以另一个名字被问到」接成同一个 Class。
      *
@@ -245,6 +257,8 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         this.transformed = copy;
         this.libraryClasses = new TreeMap<>(libraryClasses);
         this.jarPath = hostJar;
+        this.protectionDomain = new ProtectionDomain(
+                new CodeSource(hostJar.toUri().toURL(), (Certificate[]) null), null);
         reportHeldBridgeNames(hostJar);
         // 装配自证：无条件打印，`files=0` 也打。没有这一行时「AT 读了 0 个文件」与「装配根本没被调用」
         // 在日志里长得一模一样，而两者的修法完全不同（前者是数据没发出去，后者是接线漏了）。
@@ -525,7 +539,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             }
             // 这条入口同样是我们写字节、我们定义：与 findClass 那条一样先过写回校验。
             WrittenBytecodeVerification.requireValid(binaryName, bytecode);
-            Class<?> defined = defineClass(binaryName, bytecode, 0, bytecode.length);
+            Class<?> defined = defineClass(binaryName, bytecode, 0, bytecode.length, protectionDomain);
             definedDigests.put(binaryName, digestOf(bytecode));
             return defined;
         }
@@ -917,7 +931,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 // 会在运行期变成一句指回模组的 NoSuchMethodError，所以在这里带码拒绝。
                 game.requireNoResidue(name, bytes);
             }
-            return defineClass(name, bytes, 0, bytes.length);
+            return defineClass(name, bytes, 0, bytes.length, protectionDomain);
         }
         // 别名：视图说这个名字以另一套写法存在时，把那一份类**同一个对象**交回去。
         // 不许按请求名再定义一份——两份 Class 身份会让 instanceof、注入身份与反射三处静默分叉。

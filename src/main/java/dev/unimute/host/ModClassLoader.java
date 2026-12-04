@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
+import java.security.CodeSource;
+import java.security.ProtectionDomain;
+import java.security.cert.Certificate;
 import java.util.List;
 import java.util.Objects;
 
@@ -47,6 +50,21 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
     private final String sourceLoader;
 
     private final Path jar;
+
+    /**
+     * 本加载器定义的所有类都挂这一份域：**有位置、无证书**。
+     *
+     * <p><b>为什么非挂不可。</b>不挂域时 JVM 给类一个「位置为 null」的 {@code CodeSource}，
+     * 而「读自己 jar 在哪」是生态里的常见写法
+     * （{@code getProtectionDomain().getCodeSource().getLocation()} 找同目录的配置/资源/附属 jar）。
+     * 那一行在入口点第一次执行时就是 {@code NullPointerException: Cannot invoke "java.net.URL.toString()"
+     * because the return value of "java.security.CodeSource.getLocation()" is null}——
+     * 报错指向模组，而事实是我们没给它位置。
+     *
+     * <p>证书一律 {@code null}（不是空数组）：{@code getCertificates()} 因此是 {@code null}，
+     * {@code getSigners()} 也是 {@code null}，与 {@link HostClassLoader} 那条「不做签名语义」的口径一致。
+     */
+    private final ProtectionDomain protectionDomain;
     /** 这个加载器服务哪些类、每类字节是什么：**唯一一份**，由 {@link LoadClassSet} 持有。 */
     private final LoadClassSet classes;
 
@@ -57,6 +75,8 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         this.sourceLoader = sourceLoader;
         this.jar = jar;
         this.classes = classes;
+        this.protectionDomain = new ProtectionDomain(
+                new CodeSource(jar.toUri().toURL(), (Certificate[]) null), null);
     }
 
     /**
@@ -499,7 +519,7 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
                 : projected;
         // 重映射之后、写出去之前过一遍校验：这是我们自己改写的字节，坏了是我们的账。
         WrittenBytecodeVerification.requireValid(name, bytecode);
-        return defineClass(name, bytecode, 0, bytecode.length);
+        return defineClass(name, bytecode, 0, bytecode.length, protectionDomain);
     }
 
     /**
@@ -517,7 +537,7 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
                 return already;
             }
             try {
-                return defineClass(binaryName, bytecode, 0, bytecode.length);
+                return defineClass(binaryName, bytecode, 0, bytecode.length, protectionDomain);
             } catch (LinkageError broken) {
                 throw new HostFailureException(HostFailure.refuseModDefect(
                         modId,

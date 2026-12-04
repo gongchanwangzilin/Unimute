@@ -1291,8 +1291,10 @@ public final class LoaderMain {
         ModByteProjection.useIndexAliasesFromJar(hostJar);
         // 类型层级端口接的是本次加载真正在用的那份索引（{@code index()} 而不是另建一份）：
         // {@code @Coerce} 的宽返回靠它判「真能赋值 / 确知不能 / 查不到」，三态一一对应、不许折。
+        // 玩家的 --strict 原样交给注入装配：引擎按这一个布尔决定「缺口记一行继续」还是「带同一个码拒绝」。
+        // 不在这里折成 defaultRequire：那是模组的声明，与玩家要不要冒险是两件事。
         InjectionWiring.Applied injection = InjectionWiring.apply(
-                mods, jarsByFileName, classTable, HostTypeAssignability.of(hostIndex));
+                mods, jarsByFileName, classTable, HostTypeAssignability.of(hostIndex), strict);
         out.println(injection.summary());
         // 注入点级的跳过数直接取注入台账（`Applied.absent()` 就是台账里 SKIPPED 那一栏），装配层不重算第二份：
         // 两处各数一遍，迟早出现同一次跳过在两个数里各记一次。计划级那个数早已在判决行印出（`skipped.plan=`），

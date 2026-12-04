@@ -192,7 +192,27 @@ public final class HostLauncher {
             List<Path> libraries,
             List<Path> modJars)
             throws LaunchRefused, IOException {
-        launch(gameArgs, hostJar, mappings, libraries, modJars, System.out::println);
+        launch(gameArgs, hostJar, mappings, libraries, modJars, false, System.out::println);
+    }
+
+    /**
+     * 接缝本体，并带上玩家的严格模式（{@code --strict}）。
+     *
+     * <p><b>为什么这个布尔必须由接缝的调用方（引导层）给，而不是宿主自己判。</b>严格与否是玩家的选择：
+     * 「这份配置要求至少几处匹配」（{@code defaultRequire}）是模组的声明，跟玩家要不要冒险是两件事。
+     * 宿主从别的数去推，就等于替玩家做了决定——而结局是整件被拒，日志里只会写「缺口」，写不出「谁开的严格模式」。
+     *
+     * @param strict 玩家的 {@code --strict}；{@code false} 是默认（缺口逐条打印、继续加载）
+     */
+    public static void launch(
+            List<String> gameArgs,
+            Path hostJar,
+            Path mappings,
+            List<Path> libraries,
+            List<Path> modJars,
+            boolean strict)
+            throws LaunchRefused, IOException {
+        launch(gameArgs, hostJar, mappings, libraries, modJars, strict, System.out::println);
     }
 
     /**
@@ -208,6 +228,21 @@ public final class HostLauncher {
             Path mappings,
             List<Path> libraries,
             List<Path> modJars,
+            Consumer<String> out)
+            throws LaunchRefused, IOException {
+        launch(gameArgs, hostJar, mappings, libraries, modJars, false, out);
+    }
+
+    /**
+     * 同上，并显式给出严格模式；报告落点与 {@code strict} 都是参数，夹具因此能在不起游戏的情况下验传递。
+     */
+    static void launch(
+            List<String> gameArgs,
+            Path hostJar,
+            Path mappings,
+            List<Path> libraries,
+            List<Path> modJars,
+            boolean strict,
             Consumer<String> out)
             throws LaunchRefused, IOException {
         // 报告来源在**装配之前**登记：任何一条拒绝路径都要能报告。放在注入与绑定之后是错的——
@@ -327,8 +362,9 @@ public final class HostLauncher {
         ModByteProjection.useIndexAliasesFromJar(hostJar);
         // 类型层级端口接本次启动真正在用的那份索引：{@code @Coerce} 的宽返回靠它判三态，
         // 没有它就永远落 UNKNOWN（我方债），有它才能在确知可赋值时补 CHECKCAST。
+        // 玩家的 --strict 原样往下传：宿主不解释它，引擎按这一个布尔定结局（缺口继续记 vs 带同一个码拒绝）。
         InjectionWiring.Applied injection = InjectionWiring.apply(
-                planned.mods(), jarsByFileName, classTable, HostTypeAssignability.of(index));
+                planned.mods(), jarsByFileName, classTable, HostTypeAssignability.of(index), strict);
         HostClassLoader.reportNamespaceOwnership(out);
         reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), out);
         // 缺席与内置站点各占一节，排在模组行之后：两者都不占制品的判决账。

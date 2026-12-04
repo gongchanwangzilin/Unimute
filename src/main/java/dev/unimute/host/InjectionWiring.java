@@ -326,7 +326,7 @@ public final class InjectionWiring {
      */
     public static Applied apply(List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, Map<String, byte[]> hostClasses)
             throws IOException {
-        return apply(mods, jarsByFileName, hostClasses, TypeAssignability.NONE);
+        return apply(mods, jarsByFileName, hostClasses, TypeAssignability.NONE, false);
     }
 
     /**
@@ -340,6 +340,23 @@ public final class InjectionWiring {
      */
     public static Applied apply(List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, Map<String, byte[]> hostClasses,
             TypeAssignability types) throws IOException {
+        return apply(mods, jarsByFileName, hostClasses, types, false);
+    }
+
+    /**
+     * 同一段装配，并显式给出严格模式：{@code strict} 就是玩家的 {@code --strict}，**原样往下传**。
+     *
+     * <p><b>为什么必须由调用方递进来，不能在装配层从别处推。}</b>「这份配置要求至少几处匹配」（{@code defaultRequire}）
+     * 与「不许有任何能力缺口」（{@code --strict}）是两件事：前者是模组的声明，后者是玩家的选择。用一个数推另一个，
+     * 就会出现「模组写了 require=1，于是我们替他开了严格模式」——玩家没点头，模组也没这个意思，而结局是整件被拒。
+     *
+     * <p>严格档的结局见 {@link InjectionEngine#applyPerSource(List, InjectionEngine.Targets, boolean)}：
+     * 形态合法而没承载的声明带**同一个码**变成拒绝，不换码——两档说的是同一批事实，只有结局不同。
+     *
+     * @param strict 玩家的 {@code --strict}；{@code false} 是默认（缺口记一行、继续加载，玩家知情）
+     */
+    public static Applied apply(List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, Map<String, byte[]> hostClasses,
+            TypeAssignability types, boolean strict) throws IOException {
         Objects.requireNonNull(mods, "mods");
         Objects.requireNonNull(types, "types");
         Objects.requireNonNull(jarsByFileName, "jarsByFileName");
@@ -405,7 +422,7 @@ public final class InjectionWiring {
             }
         }
         // 同一段装配：并表、翻译、引擎调用、台账行全在 applyForBatch 里，这里只把制品读取阶段的缺口并回去。
-        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types);
+        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types, strict);
         List<HostRunner.Gap> allGaps = new ArrayList<>(batch.gaps());
         allGaps.addAll(gaps);
         return new Applied(batch.transformedClasses(), batch.ledgerLines(), batch.absentLines(), batch.builtinSites(),
@@ -486,7 +503,7 @@ public final class InjectionWiring {
      */
     public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             List<ArtifactClasses> artifacts) throws IOException {
-        return applyForBatch(mixins, hostClasses, artifacts, Map.of());
+        return applyForBatch(mixins, hostClasses, artifacts, Map.of(), Map.of(), TypeAssignability.NONE, false);
     }
 
     /**
@@ -500,7 +517,7 @@ public final class InjectionWiring {
      */
     public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps) throws IOException {
-        return applyForBatch(mixins, hostClasses, artifacts, refMaps, Map.of(), TypeAssignability.NONE);
+        return applyForBatch(mixins, hostClasses, artifacts, refMaps, Map.of(), TypeAssignability.NONE, false);
     }
 
     /**
@@ -521,6 +538,18 @@ public final class InjectionWiring {
     public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps,
             Map<String, String> modByMixin, TypeAssignability types) throws IOException {
+        return applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types, false);
+    }
+
+    /**
+     * 同一段装配，再带玩家的严格模式；{@code strict} 原样交给注入引擎，**不在这里另行解释**。
+     *
+     * <p>这一层只做一件事：把 {@link #apply} 递下来的那个布尔接到引擎上。装配层若自己判「要不要严格」，
+     * 就会出现两个判据（玩家的选择 + 装配层的推断），而日志里只剩一个结局，谁也说不清是哪一条生效的。
+     */
+    public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
+            List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps,
+            Map<String, String> modByMixin, TypeAssignability types, boolean strict) throws IOException {
         Objects.requireNonNull(mixins, "mixins");
         Objects.requireNonNull(hostClasses, "hostClasses");
         Objects.requireNonNull(artifacts, "artifacts");
@@ -545,7 +574,7 @@ public final class InjectionWiring {
         }
         all.addAll(mixins);
         return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>(), refMaps,
-                modByMixin, types);
+                modByMixin, types, strict);
     }
 
     /**
@@ -555,7 +584,7 @@ public final class InjectionWiring {
     private static Applied run(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             Map<String, byte[]> modClasses, List<String> classTableNotes, int artifactsRead,
             List<HostRunner.Gap> gaps, Map<String, dev.unimute.convert.RefMap> refMaps,
-            Map<String, String> modByMixin, TypeAssignability types) {
+            Map<String, String> modByMixin, TypeAssignability types, boolean strict) {
         // 注入目标名一律过同一套翻译：我们自己的内置钩子写的是 intermediary 名，而 Forge 族的宿主索引是
         // mojmap 名（UNIM-70：5 个钩子在 mojmap 路径上 TARGET_CLASS_ABSENT 25 条）。翻译只在「宿主类表里
         // 有没有这个名字」上判，不改变任何包对模组的可见性。
@@ -564,10 +593,14 @@ public final class InjectionWiring {
         // 引擎内部把下界写死成 DEFAULT_REQUIRE=0，于是「@Inject(require = N) 要求的注入处数没找到」
         // 在产品路上永远不会失败——模组少了功能，日志里什么都没有。下界是逐个配置取下来的，
         // 不是一次装配一个数：折成一个数就是拿一份配置的 require 去判另一份的注入点。
+        // 严格模式是**玩家的选择**，由调用方一路递到这里，不在这里从任何别的数推。此前引擎把
+        // `defaultRequire >= 1` 当成「不许有缺口」，于是模组写一句 require=1 就等于替玩家开了严格模式——
+        // 玩家没点头、模组也没这个意思，结局却是整件被拒。现在两个判据分开：下界管计数，strict 管结局。
         InjectionEngine.Outcome outcome = InjectionEngine.applyPerSource(mixins,
                 new InjectionEngine.Targets(hostClasses, modClasses, null)
                         .withTranslation(HostNamespaceTranslation.forHost(hostClasses, refMaps))
-                        .withTypeAssignability(types));
+                        .withTypeAssignability(types),
+                strict);
         List<String> lines = new ArrayList<>();
         // 自证行：两张表各多少类、读了几件制品。0 也照打——「表没装配上」与「装配了但没类」必须区分得开。
         // 行首必须是 `injection `：台账是**一种语法**的若干行（`injection <kind> <描述>`），报表按这个前缀切分，
@@ -576,7 +609,8 @@ public final class InjectionWiring {
         // （`injection-class-table 7436 (host=7436 libraries=0)`），同一个 kind 两个数，按 kind 聚合的读者会拿到
         // 互相矛盾的 7436 与 host=7436/mod=224 并存。所以这张表的自证叫 source-tables。
         lines.add("injection source-tables host=" + hostClasses.size() + " mod=" + modClasses.size()
-                + " artifacts=" + artifactsRead + " duplicates=" + classTableNotes.size());
+                + " artifacts=" + artifactsRead + " duplicates=" + classTableNotes.size()
+                + " strict=" + strict);
         lines.addAll(classTableNotes);
         // 成员翻译的自证行：请求多少次、翻出多少条。没有这一行时，「接线没生效」与「接了但一条也没命中」
         // 在日志里长得一样——两者要做的下一件事完全不同。

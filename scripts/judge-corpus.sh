@@ -1,0 +1,298 @@
+#!/usr/bin/env bash
+# 对一批真实制品跑 `LoaderMain`（**只判不装载**），产出机器可读 + 人可读两份读数。
+#
+# 两种跑法，读数分开出（它们回答的是两个不同的问题）：
+#   single  逐件独立进程、独立 run 目录 —— 「这一件单独装时判成什么」
+#   batch   全部制品一次装载 —— 「整批装在一起时判成什么」。必需依赖的缺失在单件跑法里是**结构性的**
+#           （依赖就在语料里、只是不在这一件的集合里），所以通过率只认 batch 那一份；single 那份用来
+#           定位「哪一件单独就不行」。
+#
+# 口径（写进产物抬头，不许混）：
+#   这是「**判定面**」——转换 + 预检 + 静态计划，**未注入、未进世界、未启动 MC**。它不是运行分。
+#   PASS        判决 PASS 且 gaps=0（干净件，进分子）
+#   PARTIAL     判决 PASS 但 gaps>0 —— 进了运行期却缺东西：按既定规矩记 **REFUSED（我方债）**，不进分子
+#   REFUSED_*   判决 REFUSED：按拒绝桶分「我方债 / 非我方（冲突、不正常依赖）」
+#   NOT_RUN     stdout 里没有判决行 —— 记「**没跑起来**」，绝不许记成「被拒绝」
+#
+# 用法：
+#   bash scripts/judge-corpus.sh --corpus <语料目录> --dist <dist 目录> --libraries <库根>
+#        [--version-json <json>] [--host <client.jar>] [--mappings <tiny>] [--out <产物目录>]
+#        [--timeout 180] [--batch-timeout 1800] [--mode single|batch|both]
+#
+# 输出（<out> 下）：summary.tsv / codes.tsv / table.txt（single），summary-batch.tsv /
+#   codes-batch.tsv / table-batch.txt（batch），README.txt（口径 + 输入指纹），logs/（每份 stdout / stderr）
+set -uo pipefail
+
+USAGE="用法: judge-corpus.sh --corpus <dir> --dist <dir> --libraries <dir> [--version-json <json>] [--host <client.jar>] [--mappings <tiny>] [--out <dir>] [--timeout <秒>] [--batch-timeout <秒>] [--mode single|batch|both]"
+CORPUS=""; DIST=""; LIBRARIES=""; VERSION_JSON=""; HOST=""; MAPPINGS=""
+OUT="build/judge-reports"; LIMIT=180; BATCH_LIMIT=1800; MODE=both
+
+fail() { echo "JUDGE_CORPUS_FAILED kind=$1 $2" >&2; exit 3; }
+
+# 逐件跑的时候会 `cd` 进各自的 run 目录：所有输入路径必须先变成绝对路径，否则相对路径在那里解析不到，
+# 症状是 `Could not find or load main class dev.unimute.host.LoaderMain` —— 那读起来像「jar 坏了」，
+# 实际是命令行写错了。这一条踩过一次（45 件全 NOT_RUN、stdout 0 行）。
+abspath() {
+  case "$1" in
+    /*) printf '%s' "$1" ;;
+    [A-Za-z]:*) printf '%s' "$1" ;;
+    *) base=$(cd "$(dirname "$1")" 2>/dev/null && pwd) || return 1
+       printf '%s/%s' "$base" "$(basename "$1")" ;;
+  esac
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --corpus) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; CORPUS=$2; shift 2 ;;
+    --dist) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; DIST=$2; shift 2 ;;
+    --libraries) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; LIBRARIES=$2; shift 2 ;;
+    --version-json) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; VERSION_JSON=$2; shift 2 ;;
+    --host) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; HOST=$2; shift 2 ;;
+    --mappings) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; MAPPINGS=$2; shift 2 ;;
+    --out) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; OUT=$2; shift 2 ;;
+    --timeout) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; LIMIT=$2; shift 2 ;;
+    --batch-timeout) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; BATCH_LIMIT=$2; shift 2 ;;
+    --mode) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; MODE=$2; shift 2 ;;
+    -h|--help) echo "$USAGE"; exit 2 ;;
+    *) echo "$USAGE"; exit 2 ;;
+  esac
+done
+
+case "$MODE" in single|batch|both) : ;; *) echo "$USAGE" >&2; exit 2 ;; esac
+
+CORPUS=$(abspath "$CORPUS") || fail "path-unresolved" "corpus=$CORPUS（目录不存在，绝对化失败）"
+DIST=$(abspath "$DIST") || fail "path-unresolved" "dist=$DIST"
+LIBRARIES=$(abspath "$LIBRARIES") || fail "path-unresolved" "libraries=$LIBRARIES"
+HOST=$(abspath "$HOST") || fail "path-unresolved" "host=$HOST"
+if [ -n "$MAPPINGS" ]; then MAPPINGS=$(abspath "$MAPPINGS") || fail "path-unresolved" "mappings=$MAPPINGS"; fi
+if [ -n "$VERSION_JSON" ]; then VERSION_JSON=$(abspath "$VERSION_JSON") || fail "path-unresolved" "version-json=$VERSION_JSON"; fi
+
+[ -d "$CORPUS" ] || fail "corpus-absent" "语料目录不存在：$CORPUS"
+[ -f "$DIST/unimute-loader.jar" ] || fail "dist-absent" "$DIST 下没有 unimute-loader.jar"
+[ -f "$DIST/classpath.txt" ] || fail "dist-absent" "$DIST 下没有 classpath.txt"
+[ -d "$LIBRARIES" ] || fail "libraries-absent" "库根不存在：$LIBRARIES"
+[ -f "$HOST" ] || fail "meta-absent" "宿主 jar 取不到：$HOST"
+if [ -z "$MAPPINGS" ] || [ ! -f "$MAPPINGS" ]; then fail "meta-absent" "映射表取不到：${MAPPINGS:-<未给>}"; fi
+if [ -n "$VERSION_JSON" ] && [ ! -f "$VERSION_JSON" ]; then
+  fail "meta-absent" "版本 json 取不到：$VERSION_JSON"
+fi
+
+# classpath：dist 的 classpath.txt 是**相对 dist 目录**的一行一路径，逐条接成绝对路径；
+# 分隔符跟平台走（Windows 用 ';'）。
+CP_SEP=':'
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) CP_SEP=';' ;; esac
+CP=""
+while IFS= read -r entry; do
+  [ -n "$entry" ] || continue
+  case "$entry" in /*|[A-Za-z]:*) resolved=$entry ;; *) resolved="$DIST/$entry" ;; esac
+  CP=${CP:+$CP$CP_SEP}$resolved
+done < "$DIST/classpath.txt"
+CP="$CP$CP_SEP$(find "$LIBRARIES" -name '*.jar' | sort | paste -sd"$CP_SEP" -)"
+
+ARGS=(--mappings "$MAPPINGS" --libraries "$LIBRARIES")
+[ -n "$VERSION_JSON" ] && ARGS+=(--version-json "$VERSION_JSON")
+
+rm -rf "$OUT"; mkdir -p "$OUT/logs" "$OUT/runs"
+
+ARTIFACTS=$(find "$CORPUS" -type f -name '*.jar' | sort)
+COUNT=$(printf '%s\n' "$ARTIFACTS" | grep -c . || true)
+[ "$COUNT" -gt 0 ] || fail "corpus-empty" "$CORPUS 下没有 jar"
+
+# 先自证这条 classpath 起得来：无参数跑 LoaderMain 必须**退出 2（参数错）**。不是 2 就说明这条
+# classpath 压根找不到主类（实测形态：45 件全 NOT_RUN、每份 stdout 0 行、stderr 只有
+# `Could not find or load main class`）——那是环境错，不是「全部被拒」。
+java -cp "$CP" dev.unimute.host.LoaderMain > "$OUT/logs/selfcheck.stdout" 2> "$OUT/logs/selfcheck.stderr"
+selfcheck_rc=$?
+echo "classpath-selfcheck exit=$selfcheck_rc (期望 2 = 参数错)"
+if [ "$selfcheck_rc" != "2" ]; then
+  echo "JUDGE_CORPUS_FAILED kind=classpath-unresolved exit=$selfcheck_rc detail=$(head -n1 "$OUT/logs/selfcheck.stderr")"
+  exit 3
+fi
+
+# 拒绝桶与码：`refusal BUCKET/CODE …` 优先，其次判决行上的 `code=…`；空码按 class 单列，不并格。
+classify() { # $1 verdict-line(或空) $2 bucket $3 code $4 gaps
+  local verdict=$1 bucket=$2 code=$3 gaps=$4
+  case "$verdict" in
+    "") printf 'NOT_RUN' ;;
+    PASS*)
+      if [ "${gaps:-0}" -gt 0 ] 2>/dev/null; then printf 'PARTIAL'; else printf 'PASS'; fi ;;
+    *)
+      case "$bucket" in
+        MOD_CONFLICT) printf 'REFUSED_MOD_CONFLICT' ;;
+        MOD_DEFECT)
+          case "$code" in
+            DEPENDENCY_MISSING|DEPENDENCY_UNRESOLVABLE|DEPENDENCY_CYCLE|MOD_VERSION_UNSATISFIED|DEPENDENCY_RANGE_BAD)
+              printf 'REFUSED_MOD_DEPENDENCY' ;;
+            *) printf 'REFUSED_MOD_DEFECT' ;;
+          esac ;;
+        *) printf 'REFUSED_OURS' ;;
+      esac ;;
+  esac
+}
+
+# 一个日志里的「缺口条数」：`DEBT ` 每行一条（单件跑法没有 `artifact … gaps=N` 汇总行，只有这个）。
+gaps_of_log() {
+  local file=$1 summary debts
+  summary=$(grep -m1 '^artifact ' "$file" 2>/dev/null | sed -n 's/.*gaps=\([0-9]\+\).*/\1/p')
+  debts=$(grep -c '^DEBT ' "$file" 2>/dev/null || true)
+  [ -n "${debts:-}" ] || debts=0
+  [ -n "${summary:-}" ] || summary=0
+  if [ "$summary" -gt "$debts" ] 2>/dev/null; then printf '%s' "$summary"; else printf '%s' "$debts"; fi
+}
+
+first_code_of_log() {
+  local file=$1 value
+  value=$(grep -m1 -E '^refusal ' "$file" 2>/dev/null | sed -n 's/^refusal [A-Z_]*\/\([A-Za-z0-9_]*\).*/\1/p')
+  printf '%s' "$value"
+}
+
+first_bucket_of_log() {
+  local file=$1 value
+  value=$(grep -m1 -E '^refusal ' "$file" 2>/dev/null | sed -n 's/^refusal \([A-Z_]*\)\/.*/\1/p')
+  printf '%s' "$value"
+}
+
+summarize() { # $1 summary.tsv $2 标题
+  local summary=$1 title=$2
+  awk -F'\t' -v title="$title" 'NR>1 { total++; klass[$2]++ }
+    END {
+      printf "%s\n", title
+      printf "口径：PASS 只给 gaps=0 的干净件；PARTIAL（gaps>0）记 REFUSED（我方债），不进分子；\n"
+      printf "      REFUSED_MOD_* = 四类非我方问题（模组冲突 / 重名 / 重复模组 / 不正常依赖）；\n"
+      printf "      NOT_RUN = stdout 里没有判决行，记「没跑起来」，不是「被拒绝」。\n"
+      printf "total=%d\n", total
+      split("PASS PARTIAL REFUSED_OURS REFUSED_MOD_CONFLICT REFUSED_MOD_DEPENDENCY REFUSED_MOD_DEFECT NOT_RUN", order, " ")
+      for (i in order) printf "  %-24s %d\n", order[i], klass[order[i]]
+    }' "$summary"
+}
+
+aggregate_codes() { # $1 summary.tsv $2 codes.tsv
+  awk -F'\t' 'NR>1 { key=$5; if (key=="") key="(none:" $2 ")"; bucket=$4; if (bucket=="") bucket="-"; c[key"\t"bucket]++; files[key"\t"bucket]=files[key"\t"bucket]","$1 }
+    END { print "code\tbucket\tcount\tartifacts"; for (k in c) { n=split(k,parts,"\t"); printf "%s\t%s\t%d\t%s\n", parts[1], parts[2], c[k], substr(files[k],2) } }' \
+    "$1" | { read -r header; echo "$header"; sort -t$'\t' -k3,3nr; } > "$2"
+}
+
+# ---------- single：逐件独立进程 ----------
+if [ "$MODE" = single ] || [ "$MODE" = both ]; then
+  SUMMARY="$OUT/summary.tsv"
+  printf 'artifact\tclass\tverdict\tbucket\tfirst-code\tgaps\texit\tseconds\n' > "$SUMMARY"
+  judged=0
+  while IFS= read -r jar; do
+    [ -n "$jar" ] || continue
+    name=$(basename "$jar")
+    rundir="$OUT/runs/$name"
+    mkdir -p "$rundir"
+    started=$(date +%s)
+    ( cd "$rundir" || exit 3; timeout "$LIMIT" java -cp "$CP" dev.unimute.host.LoaderMain "${ARGS[@]}" "$HOST" "$jar" ) \
+      > "$OUT/logs/$name.stdout" 2> "$OUT/logs/$name.stderr"
+    rc=$?
+    seconds=$(( $(date +%s) - started ))
+    judged=$((judged + 1))
+    log="$OUT/logs/$name.stdout"
+    verdict=$(grep -m1 -E '^(PASS|REFUSED)' "$log" || true)
+    gaps=$(gaps_of_log "$log")
+    bucket=""; code=""
+    if [ -n "$verdict" ]; then
+      bucket=$(first_bucket_of_log "$log"); code=$(first_code_of_log "$log")
+      if [ -z "$code" ]; then code=$(printf '%s' "$verdict" | sed -n 's/.*code=\([A-Za-z0-9_]*\).*/\1/p'); fi
+    fi
+    klass=$(classify "$verdict" "$bucket" "$code" "$gaps")
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+      "$name" "$klass" "${verdict:-<none>}" "${bucket:-}" "${code:-}" "$gaps" "$rc" "$seconds" >> "$SUMMARY"
+    echo "[single $judged/$COUNT] artifact=$name class=$klass gaps=$gaps rc=$rc first=${code:-none}"
+  done <<< "$ARTIFACTS"
+
+  summarize "$SUMMARY" "判定面读数（single：逐件独立进程；转化 + 预检 + 静态计划，未注入、未进世界）" > "$OUT/table.txt"
+  awk -F'\t' 'NR>1 { printf "%-58s %-24s %-34s gaps=%s exit=%s\n", $1, $2, $5, $6, $7 }' "$SUMMARY" >> "$OUT/table.txt"
+  aggregate_codes "$SUMMARY" "$OUT/codes.tsv"
+fi
+
+# ---------- batch：整批一次装载（依赖闭包也在集合里，通过率只认这一份） ----------
+if [ "$MODE" = batch ] || [ "$MODE" = both ]; then
+  BSUMMARY="$OUT/summary-batch.tsv"
+  printf 'artifact\tclass\tverdict\tbucket\tfirst-code\tgaps\texit\tseconds\n' > "$BSUMMARY"
+  mkdir -p "$OUT/runs/batch"
+  started=$(date +%s)
+  # shellcheck disable=SC2086
+  ( cd "$OUT/runs/batch" || exit 3; timeout "$BATCH_LIMIT" java -cp "$CP" dev.unimute.host.LoaderMain "${ARGS[@]}" "$HOST" $ARTIFACTS ) \
+    > "$OUT/logs/batch.stdout" 2> "$OUT/logs/batch.stderr"
+  brc=$?
+  bseconds=$(( $(date +%s) - started ))
+  echo "batch exit=$brc seconds=$bseconds"
+  blog="$OUT/logs/batch.stdout"
+
+  # 码 → 桶：**从同一份日志的 `refusal BUCKET/CODE` 原文里取**，不自己编映射表
+  # （编一张就会漏掉 `MOD_ID_DUPLICATE` 这种，把它算成我方债——它明明属于四类非我方里的「模组重名」）。
+  CODE2BUCKET="$OUT/logs/batch.codes"
+  sed -n 's/^refusal \([A-Z_]*\)\/\([A-Za-z0-9_]*\).*/\2	\1/p' "$blog" | sort -u > "$CODE2BUCKET"
+  # 模组 id → 制品文件：`artifact mod=a,b file=F`；缺口按 `DEBT … 模组=x` 归件。
+  MOD2FILE="$OUT/logs/batch.mods"
+  awk '/^artifact /{ f=""; for (i=1;i<=NF;i++) if ($i ~ /^file=/) { sub(/^file=/,"",$i); f=$i } if (f=="") next;
+        for (i=1;i<=NF;i++) if ($i ~ /^mod=/ && $i !~ /^mod=-$/) { sub(/^mod=/,"",$i); n=split($i,ids,","); for (j=1;j<=n;j++) print ids[j] "\t" f } }' \
+    "$blog" | sort -u > "$MOD2FILE"
+  # 每件的缺口条数：一个制品可能带多个 mod，取它名下所有 mod 的 DEBT 之和。
+  DEBTCOUNT="$OUT/logs/batch.debts"
+  awk -v mapfile="$MOD2FILE" 'BEGIN { while ((getline line < mapfile) > 0) { split(line, p, "\t"); m2f[p[1]] = p[2] } }
+    /^DEBT /{ for (i=1;i<=NF;i++) if ($i ~ /^模组=/) { sub(/^模组=/,"",$i); if ($i in m2f) c[m2f[$i]]++ } }
+    END { for (f in c) printf "%s\t%s\n", f, c[f] }' "$blog" | sort > "$DEBTCOUNT"
+
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    # 制品名里有 `+`、`.`、`(` 这类字符：用**固定串**匹配，不能用正则（`+` 在 ERE 里是量词，
+    # 名字里带 `+` 的制品会全部匹配不到，于是被记成 NOT_RUN —— 那是「没跑起来」的假象）。
+    verdict=$(grep -m1 -F "PASS $file " "$blog" || true)
+    [ -n "$verdict" ] || verdict=$(grep -m1 -F "REFUSED $file " "$blog" || true)
+    code=""
+    [ -n "$verdict" ] && code=$(printf '%s' "$verdict" | sed -n 's/.*code=\([A-Za-z0-9_]*\).*/\1/p')
+    bucket=""
+    if [ -n "$code" ]; then bucket=$(awk -F'\t' -v want="$code" '$1==want {print $2; exit}' "$CODE2BUCKET"); fi
+    gaps=$(awk -F'\t' -v want="$file" '$1==want {print $2; exit}' "$DEBTCOUNT")
+    [ -n "${gaps:-}" ] || gaps=0
+    from_summary=$(awk -v want="$file" '/^artifact /{ f=""; g="-1"; for (i=1;i<=NF;i++) { if ($i ~ /^gaps=/) { sub(/^gaps=/,"",$i); g=$i } if ($i ~ /^file=/) { sub(/^file=/,"",$i); f=$i } } if (f==want && g>=0) print g }' "$blog" | tail -n1)
+    if [ -n "${from_summary:-}" ] && [ "$from_summary" -gt "$gaps" ] 2>/dev/null; then gaps=$from_summary; fi
+    klass=$(classify "$verdict" "$bucket" "$code" "$gaps")
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+      "$file" "$klass" "${verdict:-<none>}" "${bucket:-}" "${code:-}" "$gaps" "$brc" "$bseconds" >> "$BSUMMARY"
+  done < <(awk '/^PASS /{print $2} /^REFUSED [^ ]+ /{ if ($2 !~ /^code=/) print $2 }' "$blog" | sort -u)
+
+  # 整批级拒绝（**没有点名制品**的那些）才单列一行；已经按制品记过的，不再补一行假的。
+  if grep -qE '^REFUSED$' "$blog" && ! grep -qE '^REFUSED [^ ]+ ' "$blog"; then
+    printf '(batch)\tREFUSED_OURS\tREFUSED\t\t\t%s\t%s\n' 0 "$brc" >> "$BSUMMARY"
+  fi
+  if [ "$(wc -l < "$BSUMMARY")" -le 1 ]; then
+    echo "JUDGE_CORPUS_FAILED kind=batch-no-verdict exit=$brc"
+    tail -n 20 "$blog"
+    exit 3
+  fi
+  summarize "$BSUMMARY" "判定面读数（batch：整批一次装载，依赖闭包在集合里；未注入、未进世界）" > "$OUT/table-batch.txt"
+  awk -F'\t' 'NR>1 { printf "%-58s %-24s %-34s gaps=%s\n", $1, $2, $5, $6 }' "$BSUMMARY" >> "$OUT/table-batch.txt"
+  aggregate_codes "$BSUMMARY" "$OUT/codes-batch.tsv"
+fi
+
+# 全部没有判决行 = 这一批**一件都没跑起来**（不是「全部被拒」）。分布与真结论一模一样，必须响亮失败。
+for summary in "$OUT/summary.tsv" "$OUT/summary-batch.tsv"; do
+  [ -f "$summary" ] || continue
+  total_rows=$(( $(wc -l < "$summary") - 1 ))
+  not_run=$(awk -F'\t' 'NR>1 && $2=="NOT_RUN"' "$summary" | wc -l | tr -d ' ')
+  if [ "$total_rows" -gt 0 ] && [ "$not_run" = "$total_rows" ]; then
+    echo "JUDGE_CORPUS_FAILED kind=all-not-run summary=$(basename "$summary") rows=$total_rows"
+    exit 3
+  fi
+done
+
+{
+  echo "判定面读数：对真实制品跑 LoaderMain（只判不装载）。这不是运行分。"
+  echo "口径：PASS = 判决 PASS 且 gaps=0；PARTIAL（gaps>0）记 REFUSED（我方债）不进分子；"
+  echo "      REFUSED_MOD_* = 四类非我方问题（模组冲突 / 重名 / 重复模组 / 不正常依赖）；"
+  echo "      NOT_RUN = stdout 里没有判决行，记「没跑起来」，不是「被拒绝」。"
+  echo "single = 逐件独立集合；batch = 整批一次装载（依赖闭包在内，通过率只认这一份）。"
+  echo "corpus=$CORPUS"
+  echo "dist.jar=$(sha256sum "$DIST/unimute-loader.jar" | cut -d' ' -f1)"
+  echo "host=$(sha256sum "$HOST" | cut -d' ' -f1)"
+  echo "mappings=$(sha256sum "$MAPPINGS" | cut -d' ' -f1)"
+  if [ -n "$VERSION_JSON" ]; then echo "version-json=$(sha256sum "$VERSION_JSON" | cut -d' ' -f1)"; fi
+  echo "libraries.jar=$(find "$LIBRARIES" -name '*.jar' | wc -l | tr -d ' ')"
+  echo "artifacts=$COUNT"
+} > "$OUT/README.txt"
+
+echo "JUDGE_CORPUS ok artifacts=$COUNT mode=$MODE out=$OUT"

@@ -795,6 +795,11 @@ jobs:
     steps:
       # base 必须真的在对象库里：fetch-depth=1 时 `git rev-parse <base>` 解析不到 →
       # kind=rev-unresolved。那看起来像「没判成」，实际是我们没给 git 对象。
+      #
+      # 这台设备上的 clone 就是**浅的**：`git rev-parse --is-shallow-repository` = true，
+      # graft 点在 `b3f3c451`（first-parent 只到 `1f884ea3 Initial commit`，此刻在 main 上量到
+      # 789 条）。所以本 job 输出的 `commits=N` 是**本 clone 可见范围的下界**，不是全量；
+      # 拿它当分母、或拿它跟另一份清单比总数，都会把「我们看得少」算成「提交少」。
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

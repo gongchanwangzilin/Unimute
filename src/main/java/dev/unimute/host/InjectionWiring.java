@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.LedgerCodes;
 import dev.unimute.inject.InjectionEngine;
 import dev.unimute.inject.TypeAssignability;
 import dev.unimute.ir.UmIr;
@@ -51,6 +52,10 @@ public final class InjectionWiring {
     /**
      * 变换后的宿主字节 + 台账 + 三态计数 + 缺口 + ② 的落地状态。
      *
+     * <p>{@code applied} 拆成 {@code appliedBuiltin} / {@code appliedMod} 两栏：前者是宿主自有注入源
+     * （每次启动都跑、与任何模组声明无关），后者才是模组 mixin 真正落地的那部分。合成一栏时，
+     * 「16 件制品 × 34 条内置源」会显示成 544 条的进步，而模组侧可能只有 9 条。
+     *
      * <p>台账存两份、各有用处：{@code ledgerLines} 是打给人看的成品行（含 {@code source=BUILTIN} 标记），
      * {@code ledger} 是同一个台账的结构化本体，供 {@link LoadReportWriter} 按模组分行装配报表——
      * 从成品行反解字段会在措辞一改时静默失配，所以不解析字符串。
@@ -60,6 +65,8 @@ public final class InjectionWiring {
             List<String> ledgerLines,
             List<InjectionEngine.LedgerEntry> ledger,
             int applied,
+            int appliedBuiltin,
+            int appliedMod,
             int located,
             int refused,
             List<HostRunner.Gap> gaps,
@@ -78,6 +85,30 @@ public final class InjectionWiring {
                 throw new IllegalArgumentException(
                         "Applied.bootstrapHook 不得为 null：钩子装没装上必须是显式事实，不能用缺席表达");
             }
+            if (appliedBuiltin < 0 || appliedMod < 0 || appliedBuiltin + appliedMod != applied) {
+                throw new IllegalStateException("applied 必须正好等于两栏之和：applied=" + applied
+                        + " appliedBuiltin=" + appliedBuiltin + " appliedMod=" + appliedMod
+                        + "（这条不变式是「两栏不许互相顶替」的唯一执行点：宿主自有的注入源每次启动都跑，"
+                        + "把它算进模组那一栏，报表上就会出现一条模组根本不该有的进步曲线）");
+            }
+        }
+
+        /**
+         * 两栏来源行：{@code source=BUILTIN} 是宿主自有注入源（每次启动都跑，与模组无关），
+         * {@code source=MOD} 是模组 mixin 真正落地的那部分。
+         *
+         * <p>为什么要拆：宿主自有的 34 条注入源乘上 16 件制品就是 544 条 {@code applied}，
+         * 而落在模组 mixin 上的可能只有 9 条。合成一栏时那个 544 量的只是「几件制品走到了注入层」，
+         * 不是注入质量——每一轮它都会涨，于是每轮都显示一条假的进步曲线。
+         */
+        public String appliedSourceLine() {
+            return appliedSourceLine(appliedBuiltin, appliedMod);
+        }
+
+        /** 两栏来源行的唯一格式：行首必须是 {@code injection }，与台账行同一个解析器。 */
+        static String appliedSourceLine(int builtin, int mod) {
+            return "injection applied-source source=BUILTIN n=" + builtin + " source=MOD n=" + mod
+                    + " total=" + (builtin + mod);
         }
 
         @Override
@@ -310,6 +341,9 @@ public final class InjectionWiring {
         // 注解字符串的对照：每个混合类所在配置声明的 refmap。读的是制品**自己**的那份文件，
         // 不是我们另算的一张表——refmap 是制品构建期写下的，它说的才是「这个名字指哪一格」。
         Map<String, dev.unimute.convert.RefMap> refMaps = new LinkedHashMap<>();
+        // mixin 类 → 模组 id：台账只说「哪条声明落在哪个类上」，模组身份只有这一层知道。
+        // 缺口要归到具体模组就得在这里建一次对照——注入引擎不认识制品，回溯归属只能靠这张表。
+        Map<String, String> modByMixin = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
             java.util.Optional<ArtifactSources.Source> artifact =
                     ArtifactSources.resolve(jarsByFileName, mod.artifact().fileName());
@@ -342,15 +376,17 @@ public final class InjectionWiring {
                         continue;
                     }
                     mixins.add(new InjectionEngine.MixinSource(mixin.className(), bytes));
+                    modByMixin.put(mixin.className(), mod.mod().id());
                 }
             }
         }
         // 同一段装配：并表、翻译、引擎调用、台账行全在 applyForBatch 里，这里只把制品读取阶段的缺口并回去。
-        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps, types);
+        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types);
         List<HostRunner.Gap> allGaps = new ArrayList<>(batch.gaps());
         allGaps.addAll(gaps);
         return new Applied(batch.transformedClasses(), batch.ledgerLines(), batch.ledger(), batch.applied(),
-                batch.located(), batch.refused(), allGaps, batch.bootstrapHook());
+                batch.appliedBuiltin(), batch.appliedMod(), batch.located(), batch.refused(), allGaps,
+                batch.bootstrapHook());
     }
 
     /**
@@ -435,17 +471,32 @@ public final class InjectionWiring {
      */
     public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps) throws IOException {
-        return applyForBatch(mixins, hostClasses, artifacts, refMaps, TypeAssignability.NONE);
+        return applyForBatch(mixins, hostClasses, artifacts, refMaps, Map.of(), TypeAssignability.NONE);
     }
 
-    /** 同一段装配，多带类型层级查询端口（{@code @Coerce} 的宽判断靠它）。 */
+    /**
+     * 同一段装配，再带一张「混合类 → 模组 id」的对照与一条类型层级查询端口。
+     *
+     * <p>为什么这条对照要在装配这一层：台账行只带混合类名与目标类，模组身份只有调用方（{@link #apply}）
+     * 知道。缺口写成 {@code mod=<id>} 才算「债归谁」，归不出来时也不许就近归给第一个模组——那会把我们的
+     * 缺口记到某个模组头上，玩家会去找模组作者，作者会说不是他的问题。
+     *
+     * <p>为什么层级端口也在这里：{@code @Coerce} 的宽返回要判「目标类型能不能赋给处理器声明的类型」，
+     * 而层级数据只有宿主索引有。不接线时端口是 {@link TypeAssignability#NONE}——每个宽判断都落
+     * {@code UNKNOWN}（我方债），不会静默放宽，但也永远做不出 {@code YES} 的那一次补 {@code CHECKCAST}。
+     *
+     * @param modByMixin 混合类（与 {@link InjectionEngine.MixinSource#className()} 同形）→ 模组 id；
+     *        没有对照时传空表，缺口行会显式写 {@code owner=unresolved}
+     * @param types 类型层级端口；没有索引时传 {@link TypeAssignability#NONE}，含义是「我们不知道」而不是「不可能」
+     */
     public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps,
-            TypeAssignability types) throws IOException {
+            Map<String, String> modByMixin, TypeAssignability types) throws IOException {
         Objects.requireNonNull(mixins, "mixins");
         Objects.requireNonNull(hostClasses, "hostClasses");
         Objects.requireNonNull(artifacts, "artifacts");
         Objects.requireNonNull(refMaps, "refMaps");
+        Objects.requireNonNull(modByMixin, "modByMixin");
         Objects.requireNonNull(types, "types");
         Map<String, byte[]> modClasses = new TreeMap<>();
         List<String> classTableNotes = new ArrayList<>();
@@ -464,7 +515,8 @@ public final class InjectionWiring {
             all.add(new InjectionEngine.MixinSource(builtin, builtinHookBytes(builtin)));
         }
         all.addAll(mixins);
-        return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>(), refMaps, types);
+        return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>(), refMaps,
+                modByMixin, types);
     }
 
     /**
@@ -473,7 +525,8 @@ public final class InjectionWiring {
      */
     private static Applied run(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             Map<String, byte[]> modClasses, List<String> classTableNotes, int artifactsRead,
-            List<HostRunner.Gap> gaps, Map<String, dev.unimute.convert.RefMap> refMaps, TypeAssignability types) {
+            List<HostRunner.Gap> gaps, Map<String, dev.unimute.convert.RefMap> refMaps,
+            Map<String, String> modByMixin, TypeAssignability types) {
         // 注入目标名一律过同一套翻译：我们自己的内置钩子写的是 intermediary 名，而 Forge 族的宿主索引是
         // mojmap 名（UNIM-70：5 个钩子在 mojmap 路径上 TARGET_CLASS_ABSENT 25 条）。翻译只在「宿主类表里
         // 有没有这个名字」上判，不改变任何包对模组的可见性。
@@ -484,10 +537,12 @@ public final class InjectionWiring {
                         .withTypeAssignability(types));
         List<String> lines = new ArrayList<>();
         // 自证行：两张表各多少类、读了几件制品。0 也照打——「表没装配上」与「装配了但没类」必须区分得开。
-        // 前缀统一写成 `injection `：台账是**一种语法**的若干行（injection <kind> <描述>），
-        // 混进一行 `injection-class-table host=…` 会让「每行都以 injection 开头」这条解析约定当场失效——
-        // 报表侧按行首切分时，那一行会被读成「不认识的类别」而不是「一张表的自证」。
-        lines.add("injection class-table host=" + hostClasses.size() + " mod=" + modClasses.size()
+        // 行首必须是 `injection `：台账是**一种语法**的若干行（`injection <kind> <描述>`），报表按这个前缀切分，
+        // 少一个空格那行就被读成「不认识的类别」而不是「一张表的自证」。
+        // 但 kind 不能叫 class-table：HostLauncher.reportInjection 在同一份报告里已经用那个名字打「整张表的规模」
+        // （`injection-class-table 7436 (host=7436 libraries=0)`），同一个 kind 两个数，按 kind 聚合的读者会拿到
+        // 互相矛盾的 7436 与 host=7436/mod=224 并存。所以这张表的自证叫 source-tables。
+        lines.add("injection source-tables host=" + hostClasses.size() + " mod=" + modClasses.size()
                 + " artifacts=" + artifactsRead + " duplicates=" + classTableNotes.size());
         lines.addAll(classTableNotes);
         // 成员翻译的自证行：请求多少次、翻出多少条。没有这一行时，「接线没生效」与「接了但一条也没命中」
@@ -496,8 +551,18 @@ public final class InjectionWiring {
         for (InjectionEngine.LedgerEntry entry : outcome.ledger()) {
             String described = entry.describe();
             // 归属由引擎按目标类算（owner=HOST|MOD），来源只有我们知道：宿主的自建注入标 BUILTIN。
-            lines.add("injection " + described + (builtinSource(entry) ? " source=BUILTIN" : ""));
+            // 两栏各有名字：只给 BUILTIN 打标时，「没有这个标记」既可能是模组 mixin、也可能是标记没生效，
+            // 报表按行聚合就分不出这两种。加了 source=MOD 之后，每一行都能自证归属。
+            lines.add("injection " + described + (builtinSource(entry) ? " source=BUILTIN" : " source=MOD"));
+            if (LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED.equals(entry.code())) {
+                // 「定位到了却没落」是债，不是通过：这条注入点真的存在，只是我们没有对应的字节码改写。
+                // 引擎只报台账（它不认识制品），「算不算债、债归谁」由装配层判——这一行就是那个判断点。
+                gaps.add(argumentTransformGap(entry, modByMixin));
+            }
         }
+        int appliedBuiltin = countApplied(outcome.ledger(), true);
+        int appliedMod = countApplied(outcome.ledger(), false);
+        lines.add(Applied.appliedSourceLine(appliedBuiltin, appliedMod));
         // 台账里一行都没有的注入源，比「被拒」更隐蔽：它连计划都没生成，日志里干干净净。
         // 正因为干净，必须显式点名——「某个钩子没生效」与「某个钩子不存在」在日志里必须长得不一样。
         for (String builtin : BUILTIN_HOOK_CLASSES) {
@@ -512,10 +577,62 @@ public final class InjectionWiring {
                 lines,
                 outcome.ledger(),
                 outcome.of(InjectionEngine.Status.APPLIED).size(),
+                appliedBuiltin,
+                appliedMod,
                 outcome.of(InjectionEngine.Status.LOCATED).size(),
                 outcome.of(InjectionEngine.Status.REFUSED).size(),
                 gaps,
                 hookStatusOf(outcome.ledger()));
+    }
+
+    /**
+     * {@code applied} 按来源分栏计数：{@code builtin=true} 数宿主自有注入源，{@code false} 数模组 mixin。
+     *
+     * <p>判据只有 {@link #BUILTIN_HOOK_CLASSES} 一份，与台账行上那个 {@code source=BUILTIN} 标记同源——
+     * 两处判据各写一份，迟早在某一行上分叉（行上标 BUILTIN、计数进 MOD），而报表只看得到计数。
+     */
+    private static int countApplied(List<InjectionEngine.LedgerEntry> ledger, boolean builtin) {
+        int count = 0;
+        for (InjectionEngine.LedgerEntry entry : ledger) {
+            if (entry.status() != InjectionEngine.Status.APPLIED) {
+                continue;
+            }
+            if (builtinSource(entry) == builtin) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * 「注入点定位到了、字节码没落」的一条债：{@code scope=artifact}，一对一条台账行。
+     *
+     * <p>不产这条缺口的后果很具体：带 {@code @ModifyArgs} 一类声明的制品，台账上明明有一行
+     * 「定位到了却没落」，却仍被算成 clean 通过——缺口是债，不是通过。
+     */
+    private static HostRunner.Gap argumentTransformGap(InjectionEngine.LedgerEntry entry,
+            Map<String, String> modByMixin) {
+        String owner = modByMixin.get(entry.mixinClass());
+        StringBuilder declaration = new StringBuilder("scope=artifact ")
+                .append(entry.mixinClass())
+                .append(" -> ")
+                .append(entry.targetClass());
+        if (!entry.targetMember().isEmpty()) {
+            declaration.append('#').append(entry.targetMember());
+        }
+        if (!entry.at().isEmpty()) {
+            declaration.append(" at=").append(entry.at());
+        }
+        declaration.append(" —— 注入点已定位，但没有对应的字节码改写（")
+                .append(LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED)
+                .append("）：这是我们的债，不是通过");
+        if (owner == null || owner.isBlank()) {
+            // 评测 harness 走 applyForBatch 时不带对照：显式写「归不出来」，不就近归给任何模组。
+            declaration.append("；owner=unresolved（本段装配没拿到 mixin→模组 对照）");
+            return new HostRunner.Gap(LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED, entry.mixinClass(),
+                    declaration.toString());
+        }
+        return new HostRunner.Gap(LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED, owner, declaration.toString());
     }
 
     /** 这条台账行是不是宿主自有注入源写的。 */

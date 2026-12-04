@@ -1,9 +1,9 @@
 {
-  "frozenVersion" : "1.2.237",
+  "frozenVersion" : "1.2.239",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-016 契约冻结门禁、CLS-024 门禁必须能自证：链锚定提交历史。三条链登记 208/209/210 已随 #87/#91/#83 合入 main 99779a78，本次重算：新增 0，变更 0，移除 0；旧条目 1..210 与任何 previousEntrySha256 一条不重算，自证文件 contracts/frozen-chain.json 随重算更新。",
+    "reason" : "新增 0 项、变更 0 项、移除 0 项，涉及 CLS-005：把 origin/main 并进本分支之后重算一次，让末端链条目认领 main 上碰过 build.gradle 的提交（净变化为零，清单哈希不变），否则链校验会报第 212 条之后存在未声明的冻结路径",
     "added" : [ ],
     "changed" : [ ],
     "removed" : [ ]
@@ -1098,6 +1098,16 @@
     "added" : [ ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/HostCodesTest.java：待接清单删去 LOADER_SELF_CLASS_UNREACHABLE 一条（该码已有产出点 src/main/java/dev/unimute/host/LoaderPipeline.java 的 selfClassUnreachable），清单 10 条降为 9 条，涉及 CLS-005",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java（a600cf87f637176e64cfa19fdc53cfb56899f618e7423d7c5965bec2c3577ad3 → dd272d5084094f207c6dab56ce61c41c80293918561547fd35d3337825098116）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 0 项、移除 0 项，涉及 CLS-005：把 origin/main 并进本分支之后重算一次，让末端链条目认领 main 上碰过 build.gradle 的提交（净变化为零，清单哈希不变），否则链校验会报第 212 条之后存在未声明的冻结路径",
+    "added" : [ ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -2136,7 +2146,7 @@
     "sha256" : "2d75b4b3b97f6c027674a3561acc39fbbd3b9fe7addb3cee10e605c116588ec6"
   }, {
     "path" : "src/test/java/dev/unimute/failure/HostCodesTest.java",
-    "sha256" : "a600cf87f637176e64cfa19fdc53cfb56899f618e7423d7c5965bec2c3577ad3"
+    "sha256" : "dd272d5084094f207c6dab56ce61c41c80293918561547fd35d3337825098116"
   }, {
     "path" : "src/test/java/dev/unimute/failure/LoadReportIdentityTest.java",
     "sha256" : "f8874aa72a9e549d169c0f70d53c3e9adea08d970dc87a0a4cc4282a12e919a4"

@@ -1,7 +1,5 @@
 package dev.unimute.host.patch;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.inject.patch.ClassPatchAppender;
@@ -63,9 +61,9 @@ class DonorMemberShapeTest {
 
         ForgePatchMembers members = new ForgePatchMembers(
                 label -> label.equals(row.donorClass()) ? donor : null);
-        String mismatch = members.shapeMismatch(row.targetClass());
-
-        assertNotNull(mismatch, "名字在、描述符不一致时不许报成「没有这个成员」");
+        java.util.Optional<String> result = members.shapeMismatch(row.targetClass());
+        assertTrue(result.isPresent(), "名字在、描述符不一致时不许报成「没有这个成员」");
+        String mismatch = result.get();
         assertTrue(mismatch.contains(wanted.descriptor()), "必须带补丁表要的那个描述符: " + mismatch);
         assertTrue(mismatch.contains("(II)I"), "必须带 donor 里同名成员的那个描述符: " + mismatch);
         assertTrue(mismatch.contains(wanted.name()), "要点名是哪个成员: " + mismatch);
@@ -79,7 +77,7 @@ class DonorMemberShapeTest {
 
         ForgePatchMembers members = new ForgePatchMembers(
                 label -> label.equals(row.donorClass()) ? donor : null);
-        assertNull(members.shapeMismatch(row.targetClass()),
+        assertTrue(members.shapeMismatch(row.targetClass()).isEmpty(),
                 "真没有这个成员时不许报成形态不符——那会把「查分发」误导成「查投影」");
     }
 
@@ -87,7 +85,7 @@ class DonorMemberShapeTest {
     void missingDonorBytesAreNotBlamedOnTheShape() {
         ForgeVanillaPatchTable.Entry row = anyRow();
         ForgePatchMembers members = new ForgePatchMembers(label -> null);
-        assertNull(members.shapeMismatch(row.targetClass()),
+        assertTrue(members.shapeMismatch(row.targetClass()).isEmpty(),
                 "donor 没装配进来是另一件事，不许混进形态不符");
     }
 

@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.function.Function;
@@ -104,9 +105,9 @@ public final class ForgePatchMembers implements StaticMemberPatch {
             // 「donor 里没有这个成员」与「donor 里有同名成员、描述符对不上」是两件事，修法也两样：
             // 前者查分发，后者查命名空间投影。追加器只按（名字+描述符）查，查不到就一律报「没有」，
             // 所以这里拿 donor 字节再判一次，把形态不符单独报出来并带上两个描述符原文。
-            String mismatch = shapeMismatch(internalName);
-            if (mismatch != null) {
-                throw new IllegalStateException(DONOR_MEMBER_SHAPE_MISMATCH + ": " + mismatch
+            Optional<String> mismatch = shapeMismatch(internalName);
+            if (mismatch.isPresent()) {
+                throw new IllegalStateException(DONOR_MEMBER_SHAPE_MISMATCH + ": " + mismatch.get()
                         + "；这不是「donor 里没有」，是同一个成员在两套命名空间下的形态不同");
             }
         }
@@ -116,44 +117,41 @@ public final class ForgePatchMembers implements StaticMemberPatch {
     /**
      * 目标类的补丁成员里，有没有「donor 有同名成员、描述符却不一致」的。
      *
-     * @return 一行说明（点名成员与两个描述符原文）；没有这种情况时返回 {@code null}——那时缺的就是真的没有，
-     *         仍按 {@code CLIENT_RENDER_TYPE_PATCH_ABSENT} 报
+     * @return 一行说明（点名成员与两个描述符原文）；空表示缺的就是真的没有，那时仍按
+     *         {@code CLIENT_RENDER_TYPE_PATCH_ABSENT} 报
      */
-    String shapeMismatch(String targetInternalName) {
-        List<ForgeVanillaPatchTable.Entry> rows = new ArrayList<>();
-        for (ForgeVanillaPatchTable.Entry entry : ForgeVanillaPatchTable.entries()) {
-            if (entry.targetClass().equals(targetInternalName)) {
-                rows.add(entry);
-            }
-        }
-        if (rows.isEmpty()) {
-            return null;
-        }
+    Optional<String> shapeMismatch(String targetInternalName) {
         List<String> findings = new ArrayList<>();
-        for (ForgeVanillaPatchTable.Entry row : rows) {
-            byte[] donorBytes = donors.apply(row.donorClass());
-            if (donorBytes == null) {
-                // donor 没装配进来是另一件事（摘要会说），这里不把它说成形态不符。
-                return null;
+        for (ForgeVanillaPatchTable.Entry row : ForgeVanillaPatchTable.entries()) {
+            if (!row.targetClass().equals(targetInternalName)) {
+                continue;
             }
-            Map<String, String> donorMembers = memberDescriptors(donorBytes);
-            for (ClassPatchAppender.Member member : row.members()) {
-                String wanted = member.name() + member.descriptor();
-                if (donorMembers.containsKey(member.name() + member.descriptor())) {
+            // donor 没装配进来是另一件事（摘要会说）：那一行没有字节可查，直接不参与形态诊断。
+            // 用 Optional 链而不是 null 守卫，是为了让「这一行没有字节」在结构上就不产生一条默认返回值。
+            Optional.ofNullable(donors.apply(row.donorClass()))
+                    .ifPresent(donorBytes -> collectShapeFindings(findings, targetInternalName, row, donorBytes));
+        }
+        return findings.isEmpty() ? Optional.empty() : Optional.of(String.join("；", findings));
+    }
+
+    private static void collectShapeFindings(
+            List<String> findings, String targetInternalName, ForgeVanillaPatchTable.Entry row, byte[] donorBytes) {
+        Map<String, String> donorMembers = memberDescriptors(donorBytes);
+        for (ClassPatchAppender.Member member : row.members()) {
+            String wanted = member.name() + member.descriptor();
+            if (donorMembers.containsKey(member.name() + member.descriptor())) {
+                continue;
+            }
+            for (Map.Entry<String, String> declared : donorMembers.entrySet()) {
+                if (!declared.getKey().equals(member.name())) {
                     continue;
                 }
-                for (Map.Entry<String, String> declared : donorMembers.entrySet()) {
-                    if (!declared.getKey().equals(member.name())) {
-                        continue;
-                    }
-                    findings.add(targetInternalName + "#" + member.name()
-                            + "：补丁表要 " + member.descriptor()
-                            + "；donor " + row.donorClass() + " 里同名成员是 " + declared.getValue()
-                            + "（要的是 " + wanted + "）");
-                }
+                findings.add(targetInternalName + "#" + member.name()
+                        + "：补丁表要 " + member.descriptor()
+                        + "；donor " + row.donorClass() + " 里同名成员是 " + declared.getValue()
+                        + "（要的是 " + wanted + "）");
             }
         }
-        return findings.isEmpty() ? null : String.join("；", findings);
     }
 
     /** donor 类的成员名 → 描述符（方法与字段同表；同一名字可以有多个描述符时保留全部用逗号并起来）。 */

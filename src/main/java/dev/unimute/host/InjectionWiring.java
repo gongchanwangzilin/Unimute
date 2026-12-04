@@ -537,7 +537,11 @@ public final class InjectionWiring {
         List<String> absentLines = new ArrayList<>();
         for (InjectionEngine.LedgerEntry entry : modLedger) {
             if (entry.status() == InjectionEngine.Status.SKIPPED) {
-                absentLines.add("absent " + entry.describe());
+                // `describe()` 本来就以状态名开头，前缀已经说了「缺席」，那个 `SKIPPED ` 再留一次就是同一句话说两遍。
+                String described = entry.describe();
+                absentLines.add("absent " + (described.startsWith(SKIPPED_NAME)
+                        ? described.substring(SKIPPED_NAME.length())
+                        : described));
             }
         }
         // 计数只数模组那一份：`Applied.summary()` 是走 `declared == carried + refused + absent` 那条对账的
@@ -559,6 +563,9 @@ public final class InjectionWiring {
                 // `builtinSources` 那一半里——拿 `modLedger` 去问会永远回 NOT_LEDGERED，把「装上了」判成「没进管线」。
                 hookStatusOf(outcome.ledger()));
     }
+
+    /** {@code describe()} 开头那个状态词：缺席行要把它摘掉，前缀已经是「缺席」。 */
+    private static final String SKIPPED_NAME = InjectionEngine.Status.SKIPPED.name() + " ";
 
     /** 这条台账行是不是宿主自有注入源写的。 */
     private static boolean builtinSource(InjectionEngine.LedgerEntry entry) {

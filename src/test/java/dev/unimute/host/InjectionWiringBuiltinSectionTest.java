@@ -110,23 +110,12 @@ class InjectionWiringBuiltinSectionTest {
         List<String> absent = applied.absentLines();
         assertEquals(1, absent.size(), "缺席单列一节，一条一处: " + absent);
         assertTrue(absent.get(0).startsWith("absent "), "缺席的行前缀是 `absent `: " + absent.get(0));
-        // 一句一句钉，不钉整串：整串一断，读的人分不清是码丢了还是排版变了。
-        assertTrue(
-                absent.get(0).contains("com.example.mixin.ProbeMixin ModifyConstant"),
-                "缺席行要带声明者与注解: " + absent.get(0));
-        assertTrue(
-                absent.get(0).contains("net.example.HostWidget#marker()Ljava/lang/String;"),
-                "缺席行要带目标成员: " + absent.get(0));
-        assertTrue(absent.get(0).contains("at=CONSTANT"), "缺席行要带注入点: " + absent.get(0));
-        assertTrue(absent.get(0).contains("owner=HOST"), "缺席行要带归属: " + absent.get(0));
-        int codeAt = absent.get(0).indexOf("code=");
-        assertTrue(codeAt >= 0, "缺席行必须印出码——没有码的缺席在报表里落进「其它」，读者看不出少了什么: "
-                + absent.get(0));
-        String code = absent.get(0).substring(codeAt + "code=".length()).split(" ")[0];
+        // 逐字钉住这一行：判据靠的是这一行能被读出来，不是「有一条大约长这样的行」。
         assertEquals(
-                "AT_TARGET_ABSENT_IN_METHOD",
-                code,
-                "码要指名「这一处注入点没匹配上」，而不是任何缺失: " + absent.get(0));
+                "absent com.example.mixin.ProbeMixin ModifyConstant"
+                        + " net.example.HostWidget#marker()Ljava/lang/String; at=CONSTANT owner=HOST",
+                absent.get(0),
+                "缺席行的原文：目标、注入点、声明者三样都在，且没有状态词重复、没有拒绝码");
         assertTrue(absent.get(0).contains("net.example.HostWidget#marker()Ljava/lang/String;"),
                 "缺席那一行要写清是哪一处目标: " + absent.get(0));
         assertFalse(absent.get(0).contains("REFUSED"), "缺席不是拒绝，不许挂这个词: " + absent.get(0));

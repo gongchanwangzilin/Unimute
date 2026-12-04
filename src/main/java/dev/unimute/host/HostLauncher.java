@@ -926,6 +926,19 @@ public final class HostLauncher {
         for (String line : lines) {
             out.accept("abandoned " + line);
         }
+        // 宿主门面那一栏：AT 成员定位不到、界面/启动画面建不起来、事件永不派发这些带码事实。
+        // 它们不属于任何一件制品（是我们自己的装配面），所以不并进上面按制品分行的那一段。
+        // 文本只有一个来源：{@link HostBridge.FacadeGap#line()}——即时那一行与这里印的是同一份。
+        // 0 条也照打 `none`：静默与「没有缺口」在日志里长得一模一样，而这两件事的下一步完全不同。
+        List<HostBridge.FacadeGap> facadeGaps = HostBridge.gaps();
+        out.accept("abandoned-host gaps=" + facadeGaps.size());
+        if (facadeGaps.isEmpty()) {
+            out.accept("abandoned-host none（宿主门面本次没有缺口：AT、界面、事件派发面上没有「我们没做到」的事）");
+        } else {
+            for (HostBridge.FacadeGap gap : facadeGaps) {
+                out.accept("abandoned-host " + gap.line());
+            }
+        }
         // 玩家那一版：一件一行、人话、自带「还能不能玩」。上面那批是台账（机器可读），
         // 这一批是屏幕与摘要里给人读的同一件事——两批同源（同一份 LoadReport），不各算一遍。
         for (GapNotice.Row row : GapNotice.notices(report)) {

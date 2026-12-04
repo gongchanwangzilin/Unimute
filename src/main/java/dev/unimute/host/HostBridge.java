@@ -54,8 +54,37 @@ public final class HostBridge {
     private static List<String> registeredLines = List.of();
     private static List<String> subscribedLines = List.of();
     private static List<String> tickLines = List.of();
+    /** 归因：这一条是我们没做到（缺功能是我们的债，不是模组写错）。 */
+    public static final String ATTRIBUTION_OURS = "我方未做到";
+
+    /** 归因：证据不足以判断是谁的问题——写「未归因」，不许猜一个。 */
+    public static final String ATTRIBUTION_UNATTRIBUTED = "未归因";
+
+    /**
+     * 一条宿主门面缺口：码 + 主体 + 人话 + 归因，四段一个不少。
+     *
+     * <p>为什么要有主体与归因两栏而不是一条自由文本：读的人第一句问的是「哪个类 / 哪个界面」，
+     * 第二句问的是「这是你们没做到还是模组写错」。自由文本里这两件事经常只剩一件，于是
+     * 「少了一个按钮」会被读成「模组有问题」。{@link #line()} 是**唯一的文本形态**：即时日志与
+     * 启动摘要用的是同一份，不各拼一套措辞。
+     */
+    public record FacadeGap(String code, String subject, String detail, String attribution) {
+
+        public FacadeGap {
+            Objects.requireNonNull(code, "gap.code");
+            Objects.requireNonNull(subject, "gap.subject");
+            Objects.requireNonNull(detail, "gap.detail");
+            Objects.requireNonNull(attribution, "gap.attribution");
+        }
+
+        /** 一行：{@code 码 subject=主体 attribution=归因：人话}。 */
+        public String line() {
+            return code + " subject=" + subject + " attribution=" + attribution + "：" + detail;
+        }
+    }
+
     /** 宿主自己的界面/门面建不起来时的缺口：与注册/订阅/tick 同一套台账口径，逐条带码。 */
-    private static List<String> gapLines = List.of();
+    private static List<FacadeGap> gapLines = List.of();
 
     private HostBridge() {}
 
@@ -257,16 +286,27 @@ public final class HostBridge {
      *
      * <p>调用点在我们自己的注入处理器里——那里的失败不许把游戏打死，但也不许无声无息。
      */
-    public static void recordGap(String code, String detail) {
-        Objects.requireNonNull(code, "code");
-        Objects.requireNonNull(detail, "detail");
-        List<String> lines = new ArrayList<>(gapLines);
-        lines.add(code + ": " + detail);
+    public static FacadeGap recordGap(String code, String subject, String detail, String attribution) {
+        FacadeGap gap = new FacadeGap(code, subject, detail, attribution);
+        List<FacadeGap> lines = new ArrayList<>(gapLines);
+        lines.add(gap);
         gapLines = List.copyOf(lines);
+        return gap;
     }
 
-    /** 本次运行记下的门面缺口（顺序与记录顺序一致）。 */
-    public static List<String> gaps() {
+    /** 归因不明的缺口：证据不足就写「未归因」，不许猜一个更顺耳的。 */
+    public static FacadeGap recordGap(String code, String subject, String detail) {
+        return recordGap(code, subject, detail, ATTRIBUTION_UNATTRIBUTED);
+    }
+
+    /**
+     * 本次运行记下的门面缺口（顺序与记录顺序一致）。
+     *
+     * <p><b>谁在读。</b>{@code HostLauncher.reportAbandoned}——启动摘要「本次加载我们放弃了什么」那一节，
+     * 逐条打印 {@link FacadeGap#line()}。此前这里没有任何读者：AT 的成员定位不到、界面建不起来那批
+     * 带码事实全落进这个列表再没人看，等于「定义了却没人消费」的藏账。
+     */
+    public static List<FacadeGap> gaps() {
         return gapLines;
     }
 

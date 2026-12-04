@@ -221,7 +221,7 @@ public final class ModsScreen {
         String code = codeOf(detail);
         lastOpenedRows = -1;
         lastUnavailableCode = code;
-        dev.unimute.host.HostBridge.recordGap(code, detail);
+        dev.unimute.host.HostBridge.recordGap(code, "Mods 屏", detail, dev.unimute.host.HostBridge.ATTRIBUTION_OURS);
         System.out.println(UNAVAILABLE_LEDGER + " code=" + code + " detail=" + detail);
     }
 

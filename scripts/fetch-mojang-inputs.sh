@@ -199,19 +199,43 @@ def prepare_sources(version, entry, options):
           % (version, fetched, jar, mappings), flush=True)
 
 
-def build_version(version, options):
-    """按 sources.json 的登记重算这个版本的表：驱动 tools/version-table/build-all.py。"""
-    command = [sys.executable, os.path.join(ROOT, "tools", "version-table", "build-all.py"),
-               "--sources", options["sources"],
-               "--artifacts", options["artifacts"],
+def build_table(version, namespace, entry, options):
+    """按 sources.json 的登记重算**一张表**：直接驱动 tools/version-table/gen.py。
+
+    为什么不是 `build-all.py`：它算完表之后还会顺手重组整份 `manifest.json`，而那一档要求
+    out-dir 里凑齐整条 lineage；我们的 out-dir 只有本次要的那几张表，于是它红在一句
+    `manifest-from-properties: --alias 的规范名 26.1 不在 lineage 里`——**表已经算对了、sha 也逐字节相同**，
+    红的是收尾那一步。取数只需要表，`manifest.json` 是本仓自己维护的，不该在这里被重写。
+    """
+    room = os.path.join(options["artifacts"], version)
+    command = [sys.executable, os.path.join(ROOT, "tools", "version-table", "gen.py"),
+               "--version", version, "--namespace", namespace,
+               "--jar", os.path.join(room, "client.jar"),
+               "--version-json", os.path.join(room, "version.json"),
                "--libraries-root", options["libraries_root"],
                "--out-dir", options["out_dir"],
-               "--versions", version]
-    print("MOJANG_BUILD version=%s command=%s" % (version, " ".join(command)), flush=True)
+               "--generator", "tools/version-table/gen.py",
+               "--client-name", "%s-client.jar" % version,
+               "--client-url", entry["client.url"],
+               "--client-sha1", entry["client.sha1"],
+               "--version-url", entry["version.url"]]
+    if namespace == "mojmap":
+        if not entry.get("mappings.url"):
+            fail("recipe-pending", "version=%s reason=sources.json 里没有 mappings.url，算不出 mojmap 表" % version)
+        command += ["--names-authority", "official",
+                    "--tiny", os.path.join(room, "client-mappings.txt"),
+                    "--mappings-url", entry["mappings.url"],
+                    "--mappings-sha1", entry["mappings.sha1"]]
+    elif namespace == "obf":
+        command += ["--names-authority", "obfuscated", "--no-members", "--coverage", ""]
+    else:
+        fail("recipe-pending", "version=%s namespace=%s reason=gen.py 能直接算的只有 mojmap / obf 两档"
+             % (version, namespace))
+    print("MOJANG_BUILD version=%s namespace=%s command=%s" % (version, namespace, " ".join(command)), flush=True)
     finished = subprocess.run(command, cwd=ROOT)
     if finished.returncode != 0:
-        fail("generator", "version=%s exit=%d command=%s"
-             % (version, finished.returncode, " ".join(command)))
+        fail("generator", "version=%s namespace=%s exit=%d command=%s"
+             % (version, namespace, finished.returncode, " ".join(command)))
 
 
 def near_misses(row):
@@ -331,6 +355,7 @@ def main(argv):
             else:
                 pending.append(row)
         versions = []
+        pairs = []
         for row in pending:
             recipe = row["source"]
             if recipe == "generated":
@@ -348,8 +373,12 @@ def main(argv):
                                     % (row["path"], version))
                     skipped.add(row["path"])
                     continue
+                base = os.path.basename(row["path"])[:-len(".tsv.gz")]
+                namespace = base[len(version) + 1:].rsplit("-", 1)[0]
                 if version not in versions:
                     versions.append(version)
+                if (version, namespace) not in pairs:
+                    pairs.append((version, namespace))
             elif recipe.startswith("forge-mcp:"):
                 # 来源钉死在这一行：`forge-mcp:<url>#<entry>=<sha256>[#<重算链>]`。
                 # 每发都真的取一次、抠出来按 sha256 核一次——「URL 与 sha256 写在表里」不算证据，
@@ -375,7 +404,8 @@ def main(argv):
                 skipped.add(row["path"])
         for version in versions:
             prepare_sources(version, sources["versions"][version], options)
-            build_version(version, options)
+        for version, namespace in pairs:
+            build_table(version, namespace, sources["versions"][version], options)
         for row in pending:
             if row["path"] in skipped:
                 continue

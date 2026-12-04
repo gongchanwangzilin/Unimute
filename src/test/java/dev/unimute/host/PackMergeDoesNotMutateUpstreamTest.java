@@ -13,6 +13,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -31,33 +32,23 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 class PackMergeDoesNotMutateUpstreamTest {
 
     @Test
-    void mergedReturnsANewMapAndLeavesTheUpstreamOneUntouched() {
+    void mergeReturnsANewMapAndLeavesTheUpstreamOneUntouched() {
         Map upstream = readOnlyVanilla();
+        Map ours = new LinkedHashMap();
+        ours.put("unimute/s5probe", null);
 
-        Map merged = PackMount.merged(upstream);
+        Map merged = PackMount.merge(upstream, ours);
 
         assertNotSame(upstream, merged, "必须是一张新表：往上游那张 ImmutableMap 里写会当场炸");
-        assertTrue(merged.containsKey("vanilla"), "原版包必须还在（原版在前）: " + merged.keySet());
+        assertTrue(merged.containsKey("vanilla"), "原版包必须还在: " + merged.keySet());
+        assertTrue(merged.containsKey("unimute/s5probe"), "我们的包必须在: " + merged.keySet());
+        assertEquals(List.copyOf(merged.keySet()), List.of("vanilla", "unimute/s5probe"),
+                "顺序必须钉死：原版在前、我们的包在后（FallbackResourceManager 从末尾往前取，靠后者胜）");
         assertEquals(1, upstream.size(), "入参一格都不许变: " + upstream);
         assertThrows(UnsupportedOperationException.class, () -> upstream.put("anything", null),
                 "上游那张表本来就不可写——这正是我们必须返回新表的原因");
         assertThrows(UnsupportedOperationException.class, () -> merged.put("anything", null),
-                "我们把合并结果也交成不可变视图：谁再往里写，当场响，而不是等下一轮启动才发现顺序没生效");
-    }
-
-    @Test
-    void theHandlerWritesTheMergedMapBackIntoCancellation() {
-        Map upstream = readOnlyVanilla();
-        Recording callback = new Recording(upstream);
-
-        new PackRepositoryHook().unimuteMergePacks(callback);
-
-        assertEquals(1, callback.sets,
-                "handler 必须 setReturnValue 一次：不回写等于没做，上游用的还是它自己那张表");
-        assertNotSame(upstream, callback.getReturnValue(),
-                "回写的必须是合并后的新表，不是上游那张: " + callback.getReturnValue());
-        assertTrue(callback.getReturnValue().containsKey("vanilla"),
-                "回写的表里原版包还在: " + callback.getReturnValue());
+                "合并结果也交成不可变视图：谁再往里写，当场响，而不是等下一轮启动才发现顺序没生效");
     }
 
     @Test

@@ -78,7 +78,21 @@ public final class PackMount {
                     + "调用方因此读到 null；与上游实现无关，本次不挂包");
             return null;
         }
-        Map<String, class_3288> ours = packs();
+        return merge(available, packs());
+    }
+
+    /**
+     * 合并本身，两个入参都由调用方给：**纯函数，不碰上游那张表，也不碰我们的包表**。
+     *
+     * <p>为什么把它单列出来：{@link #packs()} 会去构造 {@code class_3288}（运行期客户端 jar 里的类型），
+     * 于是「合并语义」在用例里根本没法验——测试源集没有那份 jar。合并的判据（原版在前、我们的包在后、
+     * 返回新表、不改入参、不可写）与「包从哪来」是两件事，分开写才不会因为取包那一步把这一层挡住。
+     *
+     * @param available 上游 {@code discoverAvailable()} 的返回值
+     * @param ours      我们自己的包（{@link #packs()} 的结果）
+     * @return 不可变的新表：{@code available} 的条目在前、{@code ours} 在后（靠后者胜）
+     */
+    static Map<String, class_3288> merge(Map<String, class_3288> available, Map<String, class_3288> ours) {
         Map<String, class_3288> combined = new LinkedHashMap<>(available);
         combined.putAll(ours);
         PackStackState.record("pack-stack packs=" + ours.size() + " mods=" + ours.size()

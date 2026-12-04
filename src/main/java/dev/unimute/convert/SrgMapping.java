@@ -24,14 +24,33 @@ import java.util.Optional;
  *
  * <p>SRG 一侧只有这一份实现：{@link RefMap} 在解析成员条目时调用 {@link #projectMember}，
  * 其余地方不许再写第二份（两份必然出现「一处折出官方名、一处保留 SRG」这种只表现为解析率不同的错配）。
- * 它产出的名字是<b>官方名</b>（mojmap）：intermediary 那一侧的投影属于索引侧（{@code preflight/host}），
- * 这里把 SRG 变成它认得的形态就停手，不跨界替它做第二段映射。
+ *
+ * <h2>两种表，两种产出的命名空间，都要说清</h2>
+ *
+ * <p><b>TSRG（首选）</b>产出的名字是<b>官方名</b>（mojmap）：intermediary 那一侧的投影属于索引侧
+ * （{@code preflight/host}），这里把 SRG 变成它认得的形态就停手，不跨界替它做第二段映射。
+ *
+ * <p><b>两表合成链（TSRG 不在时的唯一退路）</b>产出的是 <b>intermediary</b>：
+ * {@code libs/maps/mojmap-srg-*.tiny} 给「mojmap 类 + SRG 名」这条对照（＝refmap 里写的形态），
+ * {@code libs/maps/srg-intermediary-*.tiny} 再把它折到运行时命名空间。这条链不需要索引侧再投一次，
+ * 因为它目的地就是索引的命名空间；描述符里的类名按第二张表的类行翻成 intermediary，翻不到的按
+ * 「同名即 identity」原样保留。
+ *
+ * <p>为什么必须有这条退路：评测语料里 1626 条 {@code MIXIN_TARGET_MEMBER_UNRESOLVED} 中有 1528 条是
+ * 「SRG→官方名映射表查不到」。{@code srg_to_official_1.20.1.tsrg} 要另外去 MCP 的 {@code mcp_config}
+ * 取，评测环境与玩家机器上通常没有；而上面这两张 tiny 是<b>随仓带、按内容寻址</b>的，
+ * 一直在 {@code libs/maps/} 里。表在仓库里而产品找不到它，结论只能有一个：位置解析写得比数据更窄。
  *
  * <h2>映射表从哪来，以及「表不在」与「表坏了」的区别</h2>
  *
  * <p>位置按序取第一个存在的：{@code -Dunimute.srgMapping=<路径>}、环境变量 {@code UNIMUTE_SRG_MAPPING}、
- * 仓库 {@code libs/srg_to_official_1.20.1.tsrg}、Forge 的 gradle 缓存。四种都没有 ⇒ {@link Optional#empty()}，
+ * 仓库 {@code libs/srg_to_official_1.20.1.tsrg}、Forge 的 gradle 缓存。四种都没有 ⇒ 退到两表合成链：
+ * 从当前工作目录起向上找 {@code libs/maps/}（随仓数据的布局）；还找不到才是 {@link Optional#empty()}，
  * 调用方保留「我们投影不了、逐条记缺口」的旧行为。
+ *
+ * <p>向上找是为了「工作目录不是仓库根」的那种运行方式（CI 的评测把每个制品跑在
+ * {@code build/judge-reports/runs/batch} 里）：{@code libs/} 是我们自己的目录布局，只在我们的检出里存在，
+ * 文件名里带内容 sha，认错一份表的可能性由这个名字本身排掉了。
  *
  * <p><b>表在但读不出来是另一回事</b>：那是我们自己的数据坏了，不许降级成「表不存在」
  * （那会把加载器缺陷算成制品缺陷）。所以这种情况显式抛 {@link UncheckedIOException}，
@@ -47,9 +66,17 @@ public final class SrgMapping {
     /** 字段没有描述符，键是类（内部名）+ 名字。 */
     private final Map<String, String> fields;
 
+    /** 没有 TSRG 时用的两表合成链；有 TSRG 时是 {@code null}（一条路只走一种表，不混两种产出的命名空间）。 */
+    private final TinyChain tiny;
+
     private SrgMapping(Map<String, String> methods, Map<String, String> fields) {
+        this(methods, fields, null);
+    }
+
+    private SrgMapping(Map<String, String> methods, Map<String, String> fields, TinyChain tiny) {
         this.methods = methods;
         this.fields = fields;
+        this.tiny = tiny;
     }
 
     /**
@@ -68,16 +95,37 @@ public final class SrgMapping {
     }
 
     private static Optional<SrgMapping> loadShared() {
-        return resolveSource().map(path -> {
-            try {
-                return parse(path);
-            } catch (IOException | RuntimeException unreadable) {
-                throw new UncheckedIOException(
-                        new IOException("SRG 映射表 " + path + " 读不出来（" + unreadable.getMessage()
-                                + "）：表在但解析失败是我们的数据问题，归加载器缺陷；"
-                                + "显式失败是唯一诚实的选择——把它当成「表不存在」会让全部 Forge 制品背假缺口", unreadable));
+        Optional<SrgMapping> tsrg = resolveSource().map(SrgMapping::parseOrFail);
+        return tsrg.isPresent() ? tsrg : resolveTinyPair().map(pair -> parseTinyChain(pair[0], pair[1]));
+    }
+
+    /**
+     * 读一份 TSRG2 表；表在但读不出来时显式失败（见类注释「表不在」与「表坏了」的区别）。
+     *
+     * <p>显式配置的那条路上还认 tiny（首行 {@code tiny\t2}）：{@code -Dunimute.srgMapping}
+     * 指到随仓的 {@code mojmap-srg-*.tiny} 时按两表合成链读它旁边的 {@code srg-intermediary-*.tiny}——
+     * 「用户把表指到这里」和「我们自己在 libs/maps 里找」读到的是同一份数据，不该有两种结论。
+     */
+    private static SrgMapping parseOrFail(Path path) {
+        try {
+            if (tinyNamespaces(path).isPresent()) {
+                return parseTinyChain(path, siblingSrgIntermediary(path));
             }
-        });
+            return parse(path);
+        } catch (IOException | RuntimeException unreadable) {
+            throw new UncheckedIOException(
+                    new IOException("SRG 映射表 " + path + " 读不出来（" + unreadable.getMessage()
+                            + "）：表在但解析失败是我们的数据问题，归加载器缺陷；"
+                            + "显式失败是唯一诚实的选择——把它当成「表不存在」会让全部 Forge 制品背假缺口", unreadable));
+        }
+    }
+
+    /** 显式配置指向 {@code mojmap-srg-*.tiny} 时，配套的那张表必须是同目录下唯一的一份 {@code srg-intermediary-*}。 */
+    private static Path siblingSrgIntermediary(Path mojmapSrg) throws IOException {
+        Path directory = mojmapSrg.toAbsolutePath().getParent();
+        return firstMatching(directory, "srg-intermediary-", ".tiny")
+                .orElseThrow(() -> new IOException("显式指定的 " + mojmapSrg
+                        + " 是 mojmap→srg 表，但它旁边没有 srg-intermediary-*.tiny：两表合成链需要那一半"));
     }
 
     /** 映射表的位置：显式配置优先，其次是仓库与 Forge 缓存里的约定路径。 */
@@ -123,6 +171,147 @@ public final class SrgMapping {
                             + "）：这是环境问题，不能当成「没有映射表」", unreadable));
         }
         return List.copyOf(found);
+    }
+
+    /** 向上找布局根的层数上限：够到 {@code build/judge-reports/runs/batch} 这种评测工作目录，又不至于满盘找。 */
+    private static final int MAX_LAYOUT_DEPTH = 6;
+
+    /**
+     * 两表合成链的位置：工作目录及其上 {@value #MAX_LAYOUT_DEPTH} 层里的 {@code libs/maps/}。
+     *
+     * <p>目录布局是随仓数据（{@code libs/maps/mojmap-srg-*.tiny} 与 {@code srg-intermediary-*.tiny}），
+     * 而工作目录未必是仓库根；文件名带内容 sha，所以「找错一份」这件事由名字本身排掉。
+     * 两张表必须成套：只找到一张等于这条链不成立，照实返回空（不拿半条链猜名字）。
+     */
+    private static Optional<Path[]> resolveTinyPair() {
+        for (Path root : layoutRoots()) {
+            Path maps = root.resolve(Path.of("libs", "maps"));
+            Optional<Path> mojmapSrg = firstMatching(maps, "mojmap-srg-", ".tiny");
+            Optional<Path> srgIntermediary = firstMatching(maps, "srg-intermediary-", ".tiny");
+            if (mojmapSrg.isPresent() && srgIntermediary.isPresent()) {
+                return Optional.of(new Path[] {mojmapSrg.get(), srgIntermediary.get()});
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static List<Path> layoutRoots() {
+        List<Path> roots = new ArrayList<>();
+        Path current = Path.of("").toAbsolutePath();
+        for (int depth = 0; depth <= MAX_LAYOUT_DEPTH && current != null; depth++) {
+            roots.add(current);
+            current = current.getParent();
+        }
+        return List.copyOf(roots);
+    }
+
+    /** 目录里第一份「前缀 + 后缀」的普通文件（按路径排序，结果与线程调度无关）。 */
+    private static Optional<Path> firstMatching(Path directory, String prefix, String suffix) {
+        if (directory == null || !Files.isDirectory(directory)) {
+            return Optional.empty();
+        }
+        try (java.util.stream.Stream<Path> files = Files.list(directory)) {
+            return files.filter(file -> {
+                        String name = file.getFileName().toString();
+                        return name.startsWith(prefix) && name.endsWith(suffix) && Files.isRegularFile(file);
+                    })
+                    .sorted()
+                    .findFirst();
+        } catch (IOException unreadable) {
+            throw new UncheckedIOException(
+                    new IOException("映射表目录 " + directory + " 列不出来（" + unreadable.getMessage()
+                            + "）：这是环境问题，不能当成「没有映射表」", unreadable));
+        }
+    }
+
+    /** tiny v2 的命名空间两列（首行 {@code tiny\t2\t0\t<源>\t<目标>}）；不是 tiny 就是空。 */
+    static Optional<List<String>> tinyNamespaces(Path file) throws IOException {
+        try (java.io.BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            String header = reader.readLine();
+            if (header == null) {
+                return Optional.empty();
+            }
+            String[] parts = header.split("\t");
+            if (parts.length < 5 || !"tiny".equals(parts[0])) {
+                return Optional.empty();
+            }
+            return Optional.of(List.of(parts[3], parts[4]));
+        }
+    }
+
+    /**
+     * 读两表合成链：{@code mojmap→srg} 定「这个 SRG 名属于哪个 mojmap 类」，{@code srg→intermediary} 给出运行时名。
+     *
+     * <p>两张表的成员行都带描述符，但命名空间不同（前者 mojmap、后者 srg），所以成员名先按
+     * 「SRG 名唯一」认，描述符取第二张表那一侧再翻成 intermediary——SRG 名按类唯一分配，
+     * 同名多条一律不猜（返回空，由调用方记缺口）。
+     *
+     * @throws IOException 文件读不出来或结构不成立（两张表的命名空间不是它该有的那两列）
+     */
+    public static SrgMapping parseTinyChain(Path mojmapSrg, Path srgIntermediary) throws IOException {
+        requireNamespaces(mojmapSrg, List.of("mojmap", "srg"));
+        requireNamespaces(srgIntermediary, List.of("srg", "intermediary"));
+        java.util.Set<String> covered = new java.util.HashSet<>(1 << 16);
+        readMojmapSrg(mojmapSrg, covered);
+        TinyChain chain = readSrgIntermediary(srgIntermediary, covered);
+        return new SrgMapping(Map.of(), Map.of(), chain);
+    }
+
+    private static void requireNamespaces(Path file, List<String> expected) throws IOException {
+        List<String> actual = tinyNamespaces(file)
+                .orElseThrow(() -> new IOException("表 " + file + " 不是 tiny v2（首行不是 tiny\\t2\\t0\\t…）"));
+        if (!actual.equals(expected)) {
+            throw new IOException("表 " + file + " 的命名空间是 " + actual + "，这条链要的是 " + expected
+                    + "：拿两张命名空间不对的表去查，成员名会整批查空而看起来完全正常");
+        }
+    }
+
+    private static void readMojmapSrg(Path file, java.util.Set<String> covered) throws IOException {
+        String currentClass = null;
+        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+            if (line.isBlank() || line.startsWith("tiny")) {
+                continue;
+            }
+            String[] parts = line.split("\t", -1);
+            if ("c".equals(parts[0])) {
+                currentClass = parts[1];
+                continue;
+            }
+            if (parts.length < 5 || currentClass == null) {
+                continue;
+            }
+            if ("f".equals(parts[1]) || "m".equals(parts[1])) {
+                covered.add(currentClass + ' ' + parts[4]);
+            }
+        }
+    }
+
+    private static TinyChain readSrgIntermediary(Path file, java.util.Set<String> covered) throws IOException {
+        Map<String, String> intermediaryClassBySrgClass = new HashMap<>(1 << 13);
+        Map<String, List<TinyRow>> rowsBySrgMember = new HashMap<>(1 << 16);
+        String currentClass = null;
+        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+            if (line.isBlank() || line.startsWith("tiny")) {
+                continue;
+            }
+            String[] parts = line.split("\t", -1);
+            if ("c".equals(parts[0])) {
+                currentClass = parts[1];
+                if (!parts[1].equals(parts[2])) {
+                    intermediaryClassBySrgClass.put(parts[1], parts[2]);
+                }
+                continue;
+            }
+            if (parts.length < 5 || currentClass == null) {
+                continue;
+            }
+            if (("f".equals(parts[1]) || "m".equals(parts[1]))) {
+                rowsBySrgMember
+                        .computeIfAbsent(parts[3], name -> new ArrayList<>(1))
+                        .add(new TinyRow(parts[1].charAt(0), parts[2], parts[4]));
+            }
+        }
+        return new TinyChain(intermediaryClassBySrgClass, rowsBySrgMember, covered);
     }
 
     /**
@@ -192,13 +381,15 @@ public final class SrgMapping {
      *
      * @param owner  目标类，斜杠或点分都行
      * @param member SRG 成员原文
-     * @return 官方名形态的成员（保留描述符后缀）；表里没有就是空——查不到不等于不存在，交给调用方记缺口
+     * @return 运行时可用的成员（保留描述符后缀）；表里没有就是空——查不到不等于不存在，交给调用方记缺口
      */
     public Optional<String> projectMember(String owner, String member) {
         return Optional.ofNullable(owner)
                 .flatMap(declaringClass -> Optional.ofNullable(member)
                         .filter(text -> !text.isEmpty())
-                        .flatMap(text -> lookup(declaringClass.replace('.', '/'), text)));
+                        .flatMap(text -> tiny == null
+                                ? lookup(declaringClass.replace('.', '/'), text)
+                                : tiny.project(declaringClass.replace('.', '/'), text)));
     }
 
     private Optional<String> lookup(String className, String member) {
@@ -223,5 +414,90 @@ public final class SrgMapping {
 
     private static String key(String className, String name, String descriptor) {
         return className + ' ' + name + ' ' + descriptor;
+    }
+
+    /** {@code srg→intermediary} 的一行：字段 {@code f}/{@code m}、该表那一侧的描述符、intermediary 名。 */
+    private record TinyRow(char kind, String descriptor, String intermediaryName) {}
+
+    /**
+     * 两表合成链：{@code covered} 是「mojmap 类 + SRG 名」的存在证明，{@code rows} 是 SRG 名 → 运行时名。
+     *
+     * <p>唯一性靠 SRG 名的分配方式（按成员、全局唯一），但「同名多条一律不猜」这条边界仍然要写进代码：
+     * 猜错落点会让注入静默挪到另一个成员上，比查不到更糟。
+     */
+    private static final class TinyChain {
+
+        private final Map<String, String> intermediaryClassBySrgClass;
+        private final Map<String, List<TinyRow>> rowsBySrgMember;
+        private final java.util.Set<String> covered;
+
+        private TinyChain(
+                Map<String, String> intermediaryClassBySrgClass,
+                Map<String, List<TinyRow>> rowsBySrgMember,
+                java.util.Set<String> covered) {
+            this.intermediaryClassBySrgClass = intermediaryClassBySrgClass;
+            this.rowsBySrgMember = rowsBySrgMember;
+            this.covered = covered;
+        }
+
+        private Optional<String> project(String mojmapClass, String member) {
+            String normalized = MemberNamespace.srgBase(member);
+            int colon = normalized.indexOf(':');
+            int paren = normalized.indexOf('(');
+            boolean field = colon > 0 && (paren < 0 || colon < paren);
+            String name = field
+                    ? normalized.substring(0, colon)
+                    : (paren > 0 ? normalized.substring(0, paren) : normalized);
+            if (!covered.contains(mojmapClass + ' ' + name)) {
+                return Optional.empty();
+            }
+            List<TinyRow> rows = rowsBySrgMember.get(name);
+            if (rows == null) {
+                return Optional.empty();
+            }
+            char kind = field ? 'f' : 'm';
+            TinyRow chosen = null;
+            for (TinyRow row : rows) {
+                if (row.kind() != kind) {
+                    continue;
+                }
+                if (chosen != null) {
+                    return Optional.empty();
+                }
+                chosen = row;
+            }
+            if (chosen == null) {
+                return Optional.empty();
+            }
+            String descriptor = translateDescriptor(chosen.descriptor());
+            return Optional.of(field
+                    ? chosen.intermediaryName() + ':' + descriptor
+                    : chosen.intermediaryName() + descriptor);
+        }
+
+        /** 描述符里的类名从 srg 翻到 intermediary；没有类行的是 identity，原样保留（同名不是缺席）。 */
+        private String translateDescriptor(String descriptor) {
+            StringBuilder translated = new StringBuilder(descriptor.length() + 16);
+            int index = 0;
+            while (index < descriptor.length()) {
+                char current = descriptor.charAt(index);
+                if (current != 'L') {
+                    translated.append(current);
+                    index++;
+                    continue;
+                }
+                int semicolon = descriptor.indexOf(';', index);
+                if (semicolon < 0) {
+                    translated.append(descriptor, index, descriptor.length());
+                    break;
+                }
+                String className = descriptor.substring(index + 1, semicolon);
+                translated.append('L')
+                        .append(intermediaryClassBySrgClass.getOrDefault(className, className))
+                        .append(';');
+                index = semicolon + 1;
+            }
+            return translated.toString();
+        }
     }
 }

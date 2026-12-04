@@ -370,7 +370,7 @@ final class ModByteProjection {
      * 会被改成 srg 拼写，而运行期宿主里的类名是 intermediary——于是每一处引用都解析不到，
      * 报错文本还指向模组。
      */
-    private enum Role {
+    enum Role {
         /** 投影表：源 -> intermediary，参与模组类名与成员名投影。 */
         PROJECTION("投影"),
         /** 拼写表：源 -> srg，只用于把描述符翻成 srg 拼写，不参与投影。 */
@@ -386,7 +386,7 @@ final class ModByteProjection {
     }
 
     /** 一张表文件的读法结论：路径、角色、解析好的表。表头认不出角色时不会有这个对象（那时直接拒）。 */
-    private record TableFile(Path path, Role role, HostNameMappings table) {}
+    record TableFile(Path path, Role role, HostNameMappings table) {}
 
     private static Loaded load() {
         String setting = setting();
@@ -484,6 +484,39 @@ final class ModByteProjection {
      *
      * <p>表坏了就带码拒，不带着半张表继续加载：半张表会让一部分类翻过去、一部分不翻，症状散在运行期。
      */
+    /**
+     * 表头第二段（{@code tiny 2 0}）之后的命名空间列表，顺便当校验点。
+     *
+     * <p>三种坏形态一律带码拒并把实际表头原样贴进诊断：列数不足两个、有空白列名、有重复列名。
+     * 这三种都不是「我们不认识这个版本」，而是「这份表说不清自己描述哪两个命名空间」——
+     * 静默挑一个会把后面每一步都建立在猜上。
+     */
+    private static List<String> namespaceList(Path path, String header) {
+        String[] cells = header.split("\t", -1);
+        boolean tinyV2 = cells.length >= 5 && TINY_HEADER.equals(cells[0]) && TINY_VERSION.equals(cells[1]);
+        if (!tinyV2) {
+            return List.of();
+        }
+        List<String> namespaces = new ArrayList<>();
+        for (int index = 3; index < cells.length; index++) {
+            namespaces.add(cells[index]);
+        }
+        String problem = namespaces.size() < 2 ? "命名空间少于两个"
+                : namespaces.stream().anyMatch(String::isBlank) ? "有空白列名"
+                        : new java.util.HashSet<>(namespaces).size() < namespaces.size() ? "有重复列名" : "";
+        if (!problem.isEmpty()) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    MOD_MAPPINGS_ABSENT,
+                    CLAUSE,
+                    "host",
+                    "mod 映射表的表头用不了（" + problem + "）：" + path + " 的表头是 "
+                            + header.replace('\t', '|') + "，命名空间列表=" + namespaces
+                            + "（tiny 2 的头形如 tiny 2 0 源 桥接… 目标：源是第一个、目标是最后一个）"));
+        }
+        return List.copyOf(namespaces);
+    }
+
     private static HostNameMappings parseTable(Path path, Role role) {
         String namespace = switch (role) {
             case PROJECTION -> INTERMEDIARY;
@@ -526,12 +559,22 @@ final class ModByteProjection {
     }
 
     /**
-     * 检查表头并回答「源命名空间确实是第一列」。
+     * 检查表头并回答「这张表描述哪两个命名空间」。
+     *
+     * <p><b>角色按列数取，不按格位钉死</b>：命名空间列表从 {@code 0} 那一段起到行尾，<b>源 = 第一个、
+     * 目标 = 最后一个</b>；中间列（三列表里的 {@code mojmap}）是桥接列，不参与角色判定。
+     * 按格位读的代价是实测过的：{@code tiny 2 0 official mojmap intermediary} 的第 4/5 格是
+     * {@code official}/{@code mojmap}，于是「源 official → 目标 mojmap」被判成认不出的角色、带码拒，
+     * 症状出现在装配期（{@code INTERNAL_DEFECT}，零模组也一样崩），离这里很远。
+     *
+     * <p><b>这与 {@code MappingNamespaces#officialColumnOf} 是两个判据，不许合并</b>：那边答「这份表能不能
+     * 用来把 official 名重写成目标名」（整份重写的入口，只收第一列字面 official 的三列表）；这里答「这份表
+     * 描述哪两个命名空间」（投影、拼写、第四跳三种角色共用）。合并就会退回上面那个 bug。
      *
      * <p>为什么只认列序而不自己反转方向：反转要重写整张表（成员描述符是官方写法，反向查会拿错描述符去匹配），
-     * 那是第二个产出方，不是消费方该做的事。列序不对就带码拒，并在消息里写清我们期望的头。
+     * 那是第二个产出方，不是消费方该做的事。角色认不出来就带码拒，并在消息里原样贴出表头。
      */
-    private static TableFile requireHeader(Path path) {
+    static TableFile requireHeader(Path path) {
         List<String> lines;
         try {
             lines = Files.readAllLines(path, StandardCharsets.UTF_8);
@@ -544,14 +587,11 @@ final class ModByteProjection {
                     "mod 映射表读不出来：" + path + " → " + unreadable));
         }
         String header = lines.isEmpty() ? "" : lines.get(0);
-        String[] namespaces = header.split("\t");
-        boolean tinyV2 = namespaces.length >= 5 && TINY_HEADER.equals(namespaces[0])
-                && TINY_VERSION.equals(namespaces[1]);
-        String source = tinyV2 ? namespaces[3] : "";
-        String target = tinyV2 ? namespaces[4] : "";
-        // 源在第 3 个字段、目标在第 4 个（tiny 2 的表头是 `tiny 2 0 <源> <目标>`）。方向读错了会把名字
-        // 映射成另一套，而那种错启动时不表现——所以只认这两种写法，别的一律拒。
-        Optional<Role> role = tinyV2 && !source.equals(target)
+        List<String> namespaces = namespaceList(path, header);
+        String source = namespaces.isEmpty() ? "" : namespaces.get(0);
+        String target = namespaces.size() < 2 ? "" : namespaces.get(namespaces.size() - 1);
+        // 方向读错了会把名字映射成另一套，而那种错启动时不表现——所以只认这三种角色，别的一律拒。
+        Optional<Role> role = !source.isEmpty() && !source.equals(target)
                 ? (INTERMEDIARY.equals(target) ? Optional.of(Role.PROJECTION)
                         : SRG.equals(target) ? Optional.of(Role.SPELLING)
                                 : SRG.equals(source) && OBF.equals(target) ? Optional.of(Role.MEMBER_OBF)
@@ -567,7 +607,8 @@ final class ModByteProjection {
                     "mod 映射表的角色认不出来：" + path + " 的表头是 " + header.replace('\t', '|')
                             + "，解析成 源=" + (source.isEmpty() ? "?" : source)
                             + " 目标=" + (target.isEmpty() ? "?" : target)
-                            + "。我们认两种角色——投影表（目标必须是 " + INTERMEDIARY + "，形如 "
+                            + "，命名空间列表=" + namespaces
+                            + "。我们认三种角色——投影表（目标必须是 " + INTERMEDIARY + "，形如 "
                             + TINY_HEADER + "\t" + TINY_VERSION + "\t0\tmojmap\t" + INTERMEDIARY
                             + " 或 …\t" + SRG + "\t" + INTERMEDIARY + "），拼写表（目标必须是 " + SRG
                             + "，形如 …\tmojmap\t" + SRG + "，只用于 desc-srg 那一格），"

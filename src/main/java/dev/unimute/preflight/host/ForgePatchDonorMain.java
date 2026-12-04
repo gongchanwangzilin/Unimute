@@ -178,7 +178,7 @@ public final class ForgePatchDonorMain {
         for (Path source : sources) {
             readEntries(source).forEach(entries::putIfAbsent);
         }
-        Remapper remapper = new DonorRemapper(classes, members);
+        DonorRemapper remapper = new DonorRemapper(classes, members);
         for (Target target : TARGETS) {
             byte[] source = entries.get(target.sourceClass() + ".class");
             if (source == null) {
@@ -244,6 +244,10 @@ public final class ForgePatchDonorMain {
                 }
             }
             kept.put(donorClass, new Kept(donorClass, writer.toByteArray(), List.copyOf(names)));
+        }
+        if (!remapper.unmappedMojmapTypes().isEmpty()) {
+            throw new IllegalStateException("donor 描述符里有 mojmap 类型在映射表里查不到，绝不静默放过："
+                    + String.join(", ", remapper.unmappedMojmapTypes()));
         }
         return new Projection(
                 kept,
@@ -401,9 +405,23 @@ public final class ForgePatchDonorMain {
             this.members = members;
         }
 
+        /** 查不到的 mojmap 类型：不能静默留在描述符里，否则产物只在运行期才炸。 */
+        private final java.util.Set<String> unmappedMojmapTypes = new java.util.LinkedHashSet<>();
+
+        java.util.Set<String> unmappedMojmapTypes() {
+            return unmappedMojmapTypes;
+        }
+
         @Override
         public String map(String internalName) {
-            return classes.classNameOrSame(internalName);
+            String mapped = classes.classNameOrSame(internalName);
+            if (mapped.equals(internalName)
+                    && internalName.startsWith("net/minecraft/")
+                    && !internalName.startsWith("net/minecraftforge/")
+                    && !internalName.contains("/class_")) {
+                unmappedMojmapTypes.add(internalName);
+            }
+            return mapped;
         }
 
         @Override

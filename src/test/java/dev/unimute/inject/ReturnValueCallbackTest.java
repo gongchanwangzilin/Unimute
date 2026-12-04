@@ -6,8 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.List;
@@ -75,31 +73,6 @@ class ReturnValueCallbackTest {
         method(writer, "nothing", "()V", visitor -> visitor.visitInsn(Opcodes.RETURN));
         writer.visitEnd();
         return writer.toByteArray();
-    }
-
-    /**
-     * 宿主 + 回调类字节。改写后的字节要过校验器，而校验器的类表就是这张 map：少了
-     * {@code CallbackInfo(Returnable)} 它会判「类型取不到」从而拒绝整次改写
-     * （{@code INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT}）——那是**我们没喂类表**，不是改写写坏。
-     */
-    private static Map<String, byte[]> hostsWithCallbacks() throws IOException {
-        Map<String, byte[]> hosts = new TreeMap<>();
-        hosts.put(HOST_INTERNAL, host());
-        for (String name : List.of(
-                "org/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable",
-                "org/spongepowered/asm/mixin/injection/callback/CallbackInfo")) {
-            byte[] bytes = bytesOf(name);
-            if (bytes != null) {
-                hosts.put(name, bytes);
-            }
-        }
-        return hosts;
-    }
-
-    private static byte[] bytesOf(String internalName) throws IOException {
-        try (InputStream stream = ReturnValueCallbackTest.class.getResourceAsStream("/" + internalName + ".class")) {
-            return stream == null ? null : stream.readAllBytes();
-        }
     }
 
     private static void method(ClassWriter writer, String name, String descriptor, Body body) {
@@ -217,7 +190,9 @@ class ReturnValueCallbackTest {
     private static Class<?> loadTransformed() throws Exception {
         InjectionEngine.Outcome outcome = InjectionEngine.apply(
                 List.of(new InjectionEngine.MixinSource(MIXINS, mixins(), 0)),
-                new InjectionEngine.Targets(hostsWithCallbacks(), Map.of()));
+                new InjectionEngine.Targets(Map.of(HOST_INTERNAL, host()), Map.of(), null)
+                        .withTranslation(TargetNameTranslation.IDENTITY)
+                        .withTypeAssignability(TypeAssignability.NONE));
         assertTrue(outcome.of(InjectionEngine.Status.REFUSED).isEmpty(), outcome.ledger().toString());
         byte[] transformed = outcome.transformedClasses().get(HOST_INTERNAL);
         assertNotNull(transformed, "宿主字节必须被改写: " + outcome.ledger());

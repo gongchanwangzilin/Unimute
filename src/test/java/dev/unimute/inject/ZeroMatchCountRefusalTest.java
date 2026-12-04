@@ -43,7 +43,9 @@ class ZeroMatchCountRefusalTest {
                                 elements -> elements.selectors("run()V").at("INVOKE", SINK_CALL))
                         .build(),
                 defaultRequire);
-        return InjectionEngine.apply(
+        // 走逐份入口：apply(List, Targets) 用全局 DEFAULT_REQUIRE 0，MixinSource 上写的下界在那条路上不生效，
+        // 用它测配置级下界等于测了个不存在的路径。
+        return InjectionEngine.applyPerSource(
                 List.of(mixin),
                 new InjectionEngine.Targets(
                         Map.of(
@@ -84,7 +86,7 @@ class ZeroMatchCountRefusalTest {
     /**
      * 这条判据最容易被后人放宽的一格：只把「理由全是 {@code AT_TARGET_ABSENT_IN_METHOD}」的落空改判成计数不足。
      *
-     * <p>选择器指的是目标类里不存在的方法时，理由是这个更具体的事实（{@code TARGET_METHOD_ABSENT_IN_CLASS}），
+     * <p>选择器指的是目标类里不存在的方法时，解析期就按这个更具体的事实拒（台账码 {@code TARGET_MEMBER_UNRESOLVED}），
      * 计数下界再大也不许把它改判成 {@code MIXIN_REQUIRE_COUNT_UNMET}——那是拿「计数不足」掩盖「目标根本没解析到」，
      * 读日志的人会去调 {@code require}，而真正该查的是选择器。
      */
@@ -102,7 +104,7 @@ class ZeroMatchCountRefusalTest {
                                 elements -> elements.selectors("absent()V").at("HEAD"))
                         .build(),
                 2);
-        InjectionEngine.Outcome outcome = InjectionEngine.apply(
+        InjectionEngine.Outcome outcome = InjectionEngine.applyPerSource(
                 List.of(mixin),
                 new InjectionEngine.Targets(
                         Map.of(
@@ -113,7 +115,7 @@ class ZeroMatchCountRefusalTest {
 
         List<InjectionEngine.LedgerEntry> refused = outcome.of(InjectionEngine.Status.REFUSED);
         assertEquals(1, refused.size(), outcome.ledger().toString());
-        assertEquals("TARGET_METHOD_ABSENT_IN_CLASS", refused.get(0).code(),
+        assertEquals("TARGET_MEMBER_UNRESOLVED", refused.get(0).code(),
                 "落空原因是「方法不存在」时不许改判成计数不足: " + outcome.ledger());
     }
 }

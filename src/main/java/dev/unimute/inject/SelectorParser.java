@@ -124,7 +124,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                     continue;
                 }
                 if (disposition == SelectorShapes.Disposition.GAP) {
-                    gaps.add(shapeGap(context, selector));
+                    gaps.addAll(shapeGaps(context, selector));
                     continue;
                 }
                 if (SelectorShapes.classOf(selector) == SelectorShapes.Shape.BARE_NAME) {
@@ -298,12 +298,17 @@ abstract class SelectorParser implements InjectionAnnotationParser {
     }
 
     /** 量词/正则形态（{@link SelectorShapes.Disposition#GAP}）：合法，但我们只解释精确选择器与裸名。 */
-    private SelectorGap shapeGap(ParseContext context, String selector) {
-        return new SelectorGap(LedgerCodes.SELECTOR_SHAPE_UNIMPLEMENTED, context.mixinClass(),
-                context.handlerMember(), context.soleTargetOrEmpty(), selector,
-                "@" + annotationName() + " 的选择器 " + selector + " 是 " + SelectorShapes.classOf(selector)
-                        + " 形态：上游按量词/正则匹配全部成员，本骨架只解释精确选择器与裸名，"
-                        + "因此这条声明不注入，同一类的其余声明照常加载");
+    private List<SelectorGap> shapeGaps(ParseContext context, String selector) {
+        List<SelectorGap> out = new ArrayList<>();
+        // 每个目标类一行：`owner` 是从目标类算出来的，拼成 "A,B" 会让这一行谁也归不上。
+        for (String target : context.targetClasses()) {
+            out.add(new SelectorGap(LedgerCodes.SELECTOR_SHAPE_UNIMPLEMENTED, context.mixinClass(),
+                    context.handlerMember(), target, selector,
+                    "@" + annotationName() + " 的选择器 " + selector + " 是 " + SelectorShapes.classOf(selector)
+                            + " 形态：上游按量词/正则匹配全部成员，本骨架只解释精确选择器与裸名，"
+                            + "因此这条声明不注入，同一类的其余声明照常加载"));
+        }
+        return out;
     }
 
     /** 把 {@code "<init>"}/{@code "<clinit>"} 展开成清单里真实存在的每一个描述符。 */

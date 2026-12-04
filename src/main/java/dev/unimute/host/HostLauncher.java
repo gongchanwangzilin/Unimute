@@ -123,6 +123,21 @@ public final class HostLauncher {
      */
     public static final String CAPABILITY_PERSISTENCE_GAP =
             dev.unimute.failure.CapabilityGapCodes.Code.CAPABILITY_DATA_NOT_PERSISTED.code();
+
+    /**
+     * 「往原版类里补静态成员」这条路我们还没接：机制在（{@link StaticMemberPatch}），接线不在。
+     *
+     * <p>证据形态：{@code StaticMemberPatch.install(...)} 在产品里零调用点、全仓零实现，于是
+     * {@code Installed.byClass} 永远是空表——上游补在原版类上的那些成员（{@code class_4696#getRenderLayers}
+     * 这类）一个都不会长出来，需要它们的模组在链接期撞 {@code NoSuchMethodError}，而报错指向模组自己。
+     *
+     * <p>这不是死代码而是能力缺口：它必须出现在启动摘要「本次加载我们放弃了什么」里，否则
+     * 「我们没做到」与「模组写错了」在日志上完全同形。接线（扫描声明 → 生成字节 → 装表）另立一件。
+     *
+     * <p><b>码的登记状态：待 L1 登记。</b>本常量在宿主侧先落地（产出点与登记分处两地是暂时的），
+     * 已作为需求报给 L1；不许因为「码表里还没有」就不打这一行——那正是藏账。
+     */
+    public static final String STATIC_MEMBER_PATCH_UNAVAILABLE = "STATIC_MEMBER_PATCH_UNAVAILABLE";
     /**
      * 登记了 N 个入口点、只执行了 M 个（N≠M）：接缝自己掉了执行，证据写清两个数与差在哪几条。
      *
@@ -356,7 +371,7 @@ public final class HostLauncher {
                 AccessTransformers.parse(List.copyOf(jarsByFileName.values())));
         // 身份来源自证：我们答的版本读的是哪一份契约。`absent` 也要打——那时模组问版本会在它自己那一步抛，
         // 而日志里先有一行说明「我们连自己的身份声明都没找到」，比事后从栈里猜便宜得多。
-        out.accept("loader-identity source=" + dev.unimute.host.shims.LoaderIdentity.where());
+        out.accept(identitySelfEvidence());
         // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
         // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
         ModByteProjection.useIndexAliasesFromJar(hostJar);
@@ -894,6 +909,19 @@ public final class HostLauncher {
         for (HostRunner.Gap gap : injection.gaps()) {
             out.accept(gap.line());
         }
+    }
+
+    /**
+     * 身份作答的自证行：**我们答哪些 id**、版本表从哪来。
+     *
+     * <p>为什么要印 id 清单而不只印来源：加载器身份查询（{@code Platform.isForge()}/{@code Loader.isModLoaded()}
+     * 那一族）由我们作答，而「我们认得哪几个身份」是一个可被模组问出来的面——只印 {@code source=} 时，
+     * 读日志的人知道表从哪来，却不知道我们答不答 {@code neoforge}。契约里多一个 id、少一个 id，
+     * 在这里必须看得见。这一行也是 {@code dev.unimute.host.shims.LoaderIdentity#identities()} 的唯一读者。
+     */
+    static String identitySelfEvidence() {
+        return "loader-identity source=" + dev.unimute.host.shims.LoaderIdentity.where()
+                + " identities=" + String.join(",", dev.unimute.host.shims.LoaderIdentity.identities());
     }
 
     /**

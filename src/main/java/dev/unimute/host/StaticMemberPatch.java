@@ -79,10 +79,16 @@ public interface StaticMemberPatch {
         }
         Installed.byClass = Map.copyOf(byClass);
         Installed.applied.clear();
+        // 装配自证：几个目标类、每个类由哪份补丁负责。只报个数时，「补的是哪几个类」要靠人去读字节——
+        // 而这一行的用处正是让人一眼看出「这次哪些原版类会长出成员」，以及哪一份补丁在负责它们。
+        // 0 也照打：`targets=0` 与「装配点根本没被调用」在日志里是两件事，必须分得开。
         System.out.println("static-member-patches targets=" + Installed.byClass.size()
                 + (Installed.byClass.isEmpty()
                         ? "（本次启动没有装配任何静态成员补丁：上游补丁的成员一个都不会长出来）"
-                        : ""));
+                        : " list=" + String.join(",", targets().stream()
+                                .map(internal -> internal + "@"
+                                        + Installed.byClass.get(internal).getClass().getName())
+                                .toList())));
     }
 
     /** 接口字段是 {@code static final}，可变状态放这个持有者里：装载点是静态的，与 AT 同一时机。 */
@@ -132,7 +138,12 @@ public interface StaticMemberPatch {
         return patched;
     }
 
-    /** 摘要行用：哪些类会在这场启动里被补（按内部名排序，键是唯一真值）。 */
+    /**
+     * 哪些类会在这场启动里被补（按内部名排序，键是唯一真值）。
+     *
+     * <p>读者是 {@link #install} 的装配自证行 {@code static-member-patches … list=…}：
+     * 只报个数时，「补的是哪几个类」得靠人去读字节才知道。
+     */
     static List<String> targets() {
         List<String> names = new ArrayList<>(Installed.byClass.keySet());
         names.sort(String::compareTo);

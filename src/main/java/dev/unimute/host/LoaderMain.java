@@ -1974,7 +1974,7 @@ public final class LoaderMain {
                     .thenComparing(claim -> claim.origin().path())
                     .thenComparing(claim -> claim.origin().pointer()));
             for (MixinPreflight.SlotClaim claim : claims) {
-                out.println("slot " + slot.getKey() + " mod=" + claim.modId() + " strategy=" + claim.strategy()
+                out.println("slot " + slot.getKey() + " mod=" + claim.modId() + " declared=" + claim.strategy()
                         + " declaredAt=" + claim.origin().path() + " " + claim.origin().pointer());
             }
         }

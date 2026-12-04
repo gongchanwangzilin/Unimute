@@ -64,6 +64,12 @@ head -n1 /tmp/judge.txt | grep -qE '^(PASS|REFUSED)' \
 `client.jar` 来自 `scripts/fetch-mojang-inputs.sh --require 1.20.1/mojmap`（同一次取数会落到
 `build/mojang-inputs/artifacts/1.20.1/`）。**不先取数会红在「找不到表」，那个红看起来像加载器坏了。**
 
+## 路径一律给绝对路径
+
+`--mappings`、客户端 jar、模组 jar 三处的路径都写**绝对**路径。经 `BootMain` 启动时子 JVM 的工作目录是
+gameDir（不是你现在这个 shell 的 cwd），相对路径会在那边解析，于是报 `MAPPINGS_UNREADABLE`——
+**那不是缺表，是路径没解析对**（实测：`Dunimute.mappings=loader-dist2\mojmap-intermediary-a577a487.tiny，但这个文件读不到`）。
+
 ## 想连 `--dump-unmapped` 一起验（判决之外的唯一用途）
 
 ```bash

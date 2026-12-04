@@ -1296,6 +1296,10 @@ public final class LoaderMain {
         ModByteProjection.useIndexAliasesFromJar(hostJar);
         // 类型层级端口接的是本次加载真正在用的那份索引（{@code index()} 而不是另建一份）：
         // {@code @Coerce} 的宽返回靠它判「真能赋值 / 确知不能 / 查不到」，三态一一对应、不许折。
+        // 玩家开关的**最后一跳**要自己出声：这一行说的就是这个值从哪来、往下传的是什么。
+        // 没有它时，「玩家开了严格模式」与「装配层收到了严格模式」在日志上分不开——今天已经在
+        // 「defaultRequire 推 strict」「两参 applyPerSource」两处踩过同一形态。
+        out.println("loader-strict strict=" + strict + " source=" + (strict ? "command-line" : "default"));
         // 玩家的 --strict 原样交给注入装配：引擎按这一个布尔决定「缺口记一行继续」还是「带同一个码拒绝」。
         // 不在这里折成 defaultRequire：那是模组的声明，与玩家要不要冒险是两件事。
         InjectionWiring.Applied injection = InjectionWiring.apply(

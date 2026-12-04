@@ -148,11 +148,58 @@ public final class ForgePatchMembers implements StaticMemberPatch {
                     continue;
                 }
                 findings.add(targetInternalName + "#" + member.name()
-                        + "：补丁表要 " + member.descriptor()
-                        + "；donor " + row.donorClass() + " 里同名成员是 " + declared.getValue()
-                        + "（要的是 " + wanted + "）");
+                        + "：期望=" + member.descriptor()
+                        + " 实际=" + declared.getValue()
+                        + "（donor " + row.donorClass() + "，要的是 " + wanted + "）"
+                        + " → " + attributionOf(member.descriptor(), declared.getValue()));
             }
         }
+    }
+
+    /**
+     * 描述符不一致时的**归因**：按形态判，不按一句话套。
+     *
+     * <p>真机第十一轮：两个描述符都已经是 intermediary（{@code class_2680}/{@code class_4538}），差别是
+     * <b>参数个数</b>（5 参 vs 6 参）——那是「同名不同重载，生成端取了另一条」，不是命名空间问题。
+     * 当时消息一律写「两套命名空间下形态不同」，读的人会去改投影，而该改的是取重载那一步。
+     *
+     * @param expected 补丁表要的描述符
+     * @param actual   donor 里同名成员的那个描述符
+     * @return 一句归因；参数个数相同 → 命名空间拼写；参数个数不同 → 重载选错；字段类形参 → 类型不一致
+     */
+    static String attributionOf(String expected, String actual) {
+        boolean expectedIsMethod = expected.startsWith("(");
+        boolean actualIsMethod = actual.startsWith("(");
+        if (!expectedIsMethod || !actualIsMethod) {
+            return "同名成员类型不一致（字段/返回值形态不同，不是命名空间问题）";
+        }
+        int expectedParameters = parameterCount(expected);
+        int actualParameters = parameterCount(actual);
+        if (expectedParameters != actualParameters) {
+            return "同名不同重载（参数个数 实际=" + actualParameters + " 期望=" + expectedParameters
+                    + "）：生成端可能取了另一条重载，不是命名空间未投影";
+        }
+        return "命名空间未投影（参数个数相同，同一位置上的类名拼写不同）";
+    }
+
+    /** 方法描述符的形参个数（{@code <init>} 那种 {@code (…)V} 同样适用）。 */
+    static int parameterCount(String methodDescriptor) {
+        int count = 0;
+        int index = 1;
+        while (index < methodDescriptor.length() && methodDescriptor.charAt(index) != ')') {
+            char character = methodDescriptor.charAt(index);
+            if (character == '[') {
+                index++;
+                continue;
+            }
+            if (character == 'L') {
+                index = methodDescriptor.indexOf(';', index) + 1;
+            } else {
+                index++;
+            }
+            count++;
+        }
+        return count;
     }
 
     /** donor 类的成员名 → 描述符（方法与字段同表；同一名字可以有多个描述符时保留全部用逗号并起来）。 */

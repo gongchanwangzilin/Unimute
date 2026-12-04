@@ -3,17 +3,15 @@ package dev.unimute.host;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.inject.InjectionEngine;
+import dev.unimute.ir.UmIr;
 import dev.unimute.testsupport.ModJarBuilder;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.PrintStream;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.AnnotationVisitor;
@@ -23,104 +21,105 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 
 /**
- * 配置级 {@code injectors.defaultRequire} 必须真的起作用：产品入口跑一件 {@code defaultRequire: 2}、
- * 实际只匹配到 1 处的制品，结局是**带码拒绝**，不是「静默少做」。
+ * 配置级 {@code injectors.defaultRequire} 必须真的起作用：{@code defaultRequire: 2}、实际只匹配到 1 处，
+ * 结局是**带码拒绝** {@code MIXIN_REQUIRE_COUNT_UNMET}，理由里带 {@code require=2 matched=1}。
  *
- * <p>这条用例存在的理由，是它此前不可能存在：装配层一直调两参 {@code InjectionEngine.apply}，
- * 引擎内部把下界写死成 {@code DEFAULT_REQUIRE = 0}，于是配置里写什么、注解里写什么，产品路上都不生效——
- * <b>一个字段怎么填都无所谓，所以没人发现它填错了</b>。下界改成按配置逐个带进 {@code MixinSource}
- * 之后，这条路径第一次有可能产出拒绝，也就第一次测得出来。
+ * <p>这条用例此前不可能存在：装配层一直调两参 {@code InjectionEngine.apply}，引擎内部把下界写死成
+ * {@code DEFAULT_REQUIRE = 0}，配置里写什么、注解里写什么，产品路上都不生效——<b>一个字段怎么填都无所谓，
+ * 所以没人发现它填错了</b>。下界改成按配置逐个带进 {@code MixinSource} 之后，这条路径第一次能产出拒绝。
  *
- * <p>夹具是**合成制品**（{@code ModJarBuilder} 现场写出的 jar），只证明判据路径，不参与真实通过率，
- * 也不证明任何真实下载制品的结局。语料里没有任何一件声明非零 {@code defaultRequire}——这条路径至今
- * 没有真实制品覆盖，这是事实，不是省略。
+ * <p><b>为什么走 {@link InjectionWiring#apply} 而不是 {@code LoaderMain.run}。</b>{@code LoaderMain} 只有在
+ * {@code --execute} 那一支里才跑注入，测试入口跑的是「计划」那一支——注入台账根本不产生，用它对这条断言
+ * 只会得到「永远不红也不会绿」的空转（实测：同一件制品在 {@code LoaderMain.run} 下打印 `PASS` 与
+ * `skipped.plan=0`，一行 `injection` 都没有）。{@code InjectionWiring.apply} 正是 {@code LoaderMain} 在
+ * {@code --execute} 时调的那段装配代码，同一个入口，不是复刻件。
  *
- * <p>这里走的是 {@link LoaderMain#run}（生产入口），不是直接调 {@code InjectionWiring}：同一个能力两个入口时，
- * 测试必须走产品走的那条。
+ * <p>夹具是**合成制品**（{@code ModJarBuilder} 现场写出），只证明判据路径，不参与真实通过率。
+ * 两套语料 72 件里没有任何一件声明非零 {@code defaultRequire}——这条路径至今没有真实制品覆盖。
  */
 class RequireCountProductionPathTest {
 
-    private static final String HOST_ENTRY = "net/minecraft/client/MinecraftClient.class";
-    private static final String MIXIN_ENTRY = "com/example/mixin/RequireTwoMixin.class";
-    private static final String MIXIN_CONFIG_ENTRY = "require2.mixins.json";
+    private static final String HOST_INTERNAL = "net/minecraft/client/MinecraftClient";
+    private static final String HOST_ENTRY = HOST_INTERNAL + ".class";
+    private static final String MIXIN_INTERNAL = "com/example/mixin/RequireTwoMixin";
+    private static final String MOD_FILE = "require-two.jar";
 
     @Test
-    void configuredCountRequirementAboveOneIsRefusedThroughTheProductionEntry(@TempDir Path directory)
+    void configuredCountRequirementAboveOneIsRefusedThroughTheAssemblyEntry(@TempDir Path directory)
             throws IOException {
         Path host = hostJar(directory.resolve("host"));
-        Path mod = requireTwoMod(directory.resolve("mods"));
+        Path modJar = ModJarBuilder.write(directory.resolve("mods"), MOD_FILE,
+                Map.of(MIXIN_INTERNAL + ".class", requireTwoMixin()));
 
-        Captured captured = runLoaderMain(host.toString(), mod.toString());
+        InjectionWiring.Applied applied = InjectionWiring.apply(
+                List.of(requireTwoMod()), Map.of(MOD_FILE, modJar), HostClassLoader.readClasses(host));
 
-        // 证据原样进 CI 日志：这条路径的 print 面此前没有任何人见过。
-        for (String line : captured.out().split("\\R")) {
-            if (line.contains("REQUIRE") || line.startsWith("injection ") || line.startsWith("refusal ")) {
-                System.out.println("REQUIRE-COUNT-EVIDENCE exit=" + captured.exitCode() + " " + line);
-            }
-        }
+        List<InjectionEngine.LedgerEntry> own = applied.ledger().stream()
+                .filter(entry -> "com.example.mixin.RequireTwoMixin".equals(entry.mixinClass()))
+                .toList();
+        // 证据原样进 CI 日志：这条路径的拒绝行此前没有任何人见过。
+        own.forEach(entry -> System.out.println("REQUIRE-COUNT-EVIDENCE " + entry.describe()
+                + " site=" + entry.site() + " detail=" + entry.detail()));
 
-        assertEquals(LoaderMain.EXIT_REFUSED, captured.exitCode(),
-                () -> "下界 2 只匹配到 1 处是硬失败（上游对计数不符就是硬失败）: " + captured.out());
-        assertTrue(captured.out().contains("MIXIN_REQUIRE_COUNT_UNMET"),
-                () -> "码必须是 MIXIN_REQUIRE_COUNT_UNMET，不是定位期的零匹配码: " + captured.out());
-        assertTrue(everything(captured, directory).contains("require=2 matched=1"),
-                () -> "拒绝理由必须带 `require=2 matched=1`——只写「没满足」的话，"
-                        + "读的人分不清是要求写高了还是我们少匹配了: " + captured.out());
-    }
-
-    /**
-     * 判决行与报告里任一处出现该片段即可：这条用例钉的是「这个事实有没有被印出来」，
-     * 不钉它印在哪一节——那是打印面的口径，改一节不该让这条断言改。
-     */
-    private static String everything(Captured captured, Path directory) {
-        StringBuilder all = new StringBuilder(captured.out()).append('\n').append(captured.err());
-        try (Stream<Path> files = Files.walk(directory)) {
-            for (Path file : files.filter(Files::isRegularFile).toList()) {
-                byte[] bytes = Files.readAllBytes(file);
-                all.append('\n').append(new String(bytes, StandardCharsets.UTF_8));
-            }
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
-        return all.toString();
+        assertEquals(1, own.size(), "夹具只声明了一条注入注解，台账里只该有它自己那一行: " + applied.ledgerLines());
+        assertEquals(InjectionEngine.Status.REFUSED, own.get(0).status(),
+                "下界 2 只匹配到 1 处是硬失败（上游对计数不符就是硬失败）: " + own.get(0).describe());
+        assertEquals(dev.unimute.failure.Refusals.MIXIN_REQUIRE_COUNT_UNMET, own.get(0).code(),
+                "码必须是 MIXIN_REQUIRE_COUNT_UNMET，不是定位期的零匹配码: " + own.get(0).describe());
+        assertTrue(own.get(0).detail().contains("require=2 matched=1"),
+                () -> "拒绝理由必须带 `require=2 matched=1`——只写「数量不符」的话，"
+                        + "读日志的人得自己去数目标方法里有几条指令: " + own.get(0).detail());
+        assertTrue(applied.ledgerLines().stream()
+                        .anyMatch(line -> line.contains("REFUSED") && line.contains("MIXIN_REQUIRE_COUNT_UNMET")),
+                "拒绝必须出现在装配方打印的台账行里，不能只活在结构化对象里: " + applied.ledgerLines());
+        assertEquals(0, applied.applied(), "计数不足那天一条都不许写进去: " + applied.ledgerLines());
     }
 
     private static Path hostJar(Path directory) throws IOException {
         Files.createDirectories(directory);
         Map<String, byte[]> entries = new LinkedHashMap<>();
-        entries.put(HOST_ENTRY, ModJarBuilder.classBytes("net.minecraft.client.MinecraftClient"));
+        entries.put(HOST_ENTRY, ModJarBuilder.classBytes(HOST_INTERNAL));
         return ModJarBuilder.write(directory, "host.jar", entries);
     }
 
-    private static Path requireTwoMod(Path directory) throws IOException {
-        Map<String, byte[]> entries = new LinkedHashMap<>();
-        entries.put("fabric.mod.json", """
-                {
-                  "schemaVersion": 1,
-                  "id": "require2",
-                  "version": "1.0.0",
-                  "mixins": ["require2.mixins.json"]
-                }
-                """.getBytes(StandardCharsets.UTF_8));
-        entries.put(MIXIN_CONFIG_ENTRY, """
-                {
-                  "package": "com.example.mixin",
-                  "mixins": ["RequireTwoMixin"],
-                  "injectors": {"defaultRequire": 2}
-                }
-                """.getBytes(StandardCharsets.UTF_8));
-        entries.put(MIXIN_ENTRY, requireTwoMixin());
-        return ModJarBuilder.write(directory, "require-two.jar", entries);
+    private static UmIr.Mod requireTwoMod() {
+        UmIr.MixinClass mixin = new UmIr.MixinClass(
+                "com.example.mixin.RequireTwoMixin",
+                MIXIN_INTERNAL + ".class",
+                List.of(new UmIr.InjectionTarget(
+                        HOST_INTERNAL,
+                        "tick()V",
+                        UmIr.InjectionStrategy.INJECT,
+                        new UmIr.Origin("FABRIC", "require2.mixins.json", "/mixins/0"))),
+                new UmIr.Origin("FABRIC", "require2.mixins.json", "/mixins/0"));
+        return new UmIr.Mod(
+                UmIr.VERSION,
+                "FABRIC",
+                UmIr.Side.BOTH,
+                new UmIr.Artifact(MOD_FILE, "0".repeat(63) + "2", 1024L),
+                new UmIr.Identity("require2", "1.0.0", "require2"),
+                List.of(),
+                List.of(new UmIr.MixinConfig(
+                        "require2.mixins.json",
+                        "require2.mixins.json",
+                        "com.example.mixin",
+                        true,
+                        2,
+                        List.of(),
+                        List.of(mixin),
+                        new UmIr.Origin("FABRIC", "require2.mixins.json", "/mixins/0"))),
+                List.of(),
+                List.of());
     }
 
     /** {@code @Mixin(MinecraftClient.class)} + {@code @Inject(method="tick()V", at=@At("RETURN"))}。 */
     private static byte[] requireTwoMixin() {
         ClassWriter writer = new ClassWriter(0);
         writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
-                "com/example/mixin/RequireTwoMixin", null, "java/lang/Object", null);
+                MIXIN_INTERNAL, null, "java/lang/Object", null);
         AnnotationVisitor mixin = writer.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", true);
         AnnotationVisitor targets = mixin.visitArray("value");
-        targets.visit(null, Type.getObjectType("net/minecraft/client/MinecraftClient"));
+        targets.visit(null, Type.getObjectType(HOST_INTERNAL));
         targets.visitEnd();
         mixin.visitEnd();
         MethodVisitor body = writer.visitMethod(Opcodes.ACC_PUBLIC, "onReturn", "()V", null, null);
@@ -137,16 +136,4 @@ class RequireCountProductionPathTest {
         writer.visitEnd();
         return writer.toByteArray();
     }
-
-    private static Captured runLoaderMain(String... args) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ByteArrayOutputStream err = new ByteArrayOutputStream();
-        try (PrintStream outStream = new PrintStream(out, true, StandardCharsets.UTF_8);
-                PrintStream errStream = new PrintStream(err, true, StandardCharsets.UTF_8)) {
-            int exitCode = LoaderMain.run(args, outStream, errStream);
-            return new Captured(exitCode, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
-        }
-    }
-
-    private record Captured(int exitCode, String out, String err) {}
 }

@@ -1,5 +1,6 @@
 package dev.unimute.host.patch;
 
+import dev.unimute.failure.LedgerCodes;
 import dev.unimute.host.StaticMemberPatch;
 import dev.unimute.inject.patch.ClassPatchAppender;
 import dev.unimute.inject.patch.ForgeVanillaPatchTable;
@@ -51,10 +52,10 @@ public final class ForgePatchMembers implements StaticMemberPatch {
      * 加一句「donor 里没有这个成员」——把「我们查错了地方」写成了「donor 里没有」，与 {@code LogBuilder}
      * 那条假归因同族。名字存在而形态不符时，两个描述符并排一放，命名空间不同一眼就看得出。
      *
-     * <p><b>登记</b>：本码的登记表在 {@code failure/LedgerCodes}（L1 栏），由主导者/主补一行；
-     * 本栏只负责产出点。
+     * <p><b>登记</b>：码串只在 {@code failure/LedgerCodes}（L1 栏）定义一次，这里引用它——本栏只负责产出点，
+     * 不再持一份同名字面量（两个文件各定义一次同一个串会被 {@code CodeTableUniquenessTest} 打红）。
      */
-    public static final String DONOR_MEMBER_SHAPE_MISMATCH = "DONOR_MEMBER_SHAPE_MISMATCH";
+    public static final String DONOR_MEMBER_SHAPE_MISMATCH = LedgerCodes.DONOR_MEMBER_SHAPE_MISMATCH;
 
     /** donor 产物的 provenance 清单：它在，说明本次分发**带了** donor；不在说明没生成。 */
     static final String DONOR_PROVENANCE = "META-INF/unimute-patch-donors.properties";

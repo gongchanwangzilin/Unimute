@@ -262,6 +262,23 @@ public final class CapabilityGapCodes {
          */
         UNIQUE_CLASS_LEVEL_UNSUPPORTED,
         /**
+         * 成员级 {@code @Unique}（字段或方法上的）：Mixin 私有成员不许并进宿主，UMIR v1 没有这一栏。
+         *
+         * <p><b>为什么必须与 {@link #UNIQUE_CLASS_LEVEL_UNSUPPORTED} 分开</b>：那一枚的 javadoc 钉的是
+         * 类级用法（上游 {@code Unique.java} 的 {@code @Target({METHOD, FIELD, TYPE})} 里 TYPE 那一档），
+         * 真实案例是 {@code architectury} 的 2 条类级声明。一格管两种形态，报表上就分不出
+         * 「我们没实现类级」与「我们没实现成员级」——两者的修法完全不同，条数却会并成一个数。
+         *
+         * <p>归<b>我方债</b>：成员级 {@code @Unique} 在上游是合法写法，我们不承载它。
+         * 默认继续加载、启动摘要逐条点名、{@code --strict} 才中止；{@code gaps>0} 记 REFUSED（我方）。
+         *
+         * <p>产出点在本码登记<b>之后</b>才接线——登记（L1，本文件）与产出点（L2，转换侧）分属两栏，
+         * 所以这一枚有一段只登记、无产出点的窗口。L2 的成员注解批次在 {@code convert/MixinClassReader} 里把成员级 {@code @Unique} 记成声明键
+         * {@code mixinMember.unique}（字段级与方法级各一处），再由 {@code convert/GapLedger#codeOf}
+         * 映射到本码。在那一笔落地之前，本码只登记、无产出点——这是双方知情的一笔债，不是漏登记。
+         */
+        UNIQUE_MEMBER_UNSUPPORTED,
+        /**
          * 嵌套载荷（JiJ 里的库）我们跳过了：它转不过，外层其余照常装载。
          *
          * <p>归我方债，不是模组缺陷——载荷自己的失败原因抄进台账的 {@code reason}，由那一条案子定性。
@@ -351,6 +368,21 @@ public final class CapabilityGapCodes {
          * 「本次放弃了什么」里，否则「我们没投影」看起来和「模组装载成功」一模一样。
          */
         MOD_MAPPINGS_ABSENT,
+        /**
+         * 映射表<b>在</b>，但表里没有我们要的那一列命名空间：这次投影做不了。
+         *
+         * <p><b>为什么必须与 {@link #MOD_MAPPINGS_ABSENT} 分开</b>：那一枚说的是「一张表都没有」，
+         * 这一枚说的是「表在、列不在」。两者对玩家的下一步不同——前者是补一张表，后者是换一份
+         * 带那一列的表（或扩这一份），而报表按码聚合时并成一个数就分不出是哪一种。
+         * 真实形态：Tiny v2 的头部命名空间列表里没有目标那一列，tsrg2 的头部也没有。
+         *
+         * <p>归<b>我方债</b>：表是我们的产出，列也是我们决定的；模组作者无需改动。
+         *
+         * <p>产出点在采集这一事实的那一侧（{@code preflight/host/HostNameMappings} 读 Tiny v2 / tsrg2
+         * 头部时发现缺列），由宿主侧拿本码替换掉裸异常，带证据（表的 sha、头部原文、要的那一列）。
+         * 落在这一侧之前，本码只登记、无产出点。
+         */
+        MAPPING_NAMESPACE_COLUMN_ABSENT,
         /** 元数据里可识别但 v1 无语义的键（custom / showAsResourcePack / modproperties / ordering 等）。 */
         METADATA_KEY_UNSUPPORTED,
         /** 制品没有声明它面向的 MC 版本：不拒，但必须留痕，否则「为哪个版本写的」无从追溯。 */
@@ -666,6 +698,7 @@ public final class CapabilityGapCodes {
             Code.REFMAP_DECLARED_BUT_ABSENT.code(),
             Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
             Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(),
+            Code.UNIQUE_MEMBER_UNSUPPORTED.code(),
             Code.NESTED_LIBRARY_SKIPPED.code(),
             Code.NESTED_LIBRARY_UNISOLATED.code(),
             Code.EVENT_LISTENER_UNRESOLVED.code(),
@@ -679,6 +712,7 @@ public final class CapabilityGapCodes {
             Code.CLIENT_UNMAPPED.code(),
             Code.MOD_CLASS_UNRESOLVED.code(),
             Code.MOD_MAPPINGS_ABSENT.code(),
+            Code.MAPPING_NAMESPACE_COLUMN_ABSENT.code(),
             Code.METADATA_KEY_UNSUPPORTED.code(),
             Code.MC_VERSION_UNDECLARED.code(),
             Code.DEPENDENCY_RANGE_UNPARSEABLE.code(),

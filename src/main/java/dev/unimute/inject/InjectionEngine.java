@@ -778,8 +778,15 @@ public final class InjectionEngine {
             return;
         }
         for (InjectionRejection rejection : ((InjectionPlanResult.Accepted) parsed).rejections()) {
-            ledger.add(parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(),
-                    ledgerCodeOf(rejection.code()), rejection.reason()));
+            String code = ledgerCodeOf(rejection.code());
+            LedgerEntry entry = parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(), code,
+                    rejection.reason());
+            if (entry.status() == Status.REFUSED
+                    && dev.unimute.failure.CapabilityGapCodes.isCapabilityGap(rejection.code().name())) {
+                // 缺口是债，不是失败：我们没实现某个端点，不该让整件制品变成未完成。
+                entry = entry.withStatus(Status.SKIPPED, code, rejection.declaration() + ": " + rejection.reason());
+            }
+            ledger.add(entry);
         }
         // 缺口不是拒绝：这条声明缺席，同一类的其余计划照常落地。码与理由一起进台账，
         // 报表按码聚合时能直接数出「我们没承载多少条」，而不必去读日志。

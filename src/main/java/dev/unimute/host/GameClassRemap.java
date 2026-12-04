@@ -25,10 +25,15 @@ import net.fabricmc.tinyremapper.TinyUtils;
  */
 final class GameClassRemap {
 
-    /** 源与目标命名空间：我们的映射表就是 tiny v2 的 {@code official → intermediary}。 */
-    private static final String FROM_NAMESPACE = "official";
+    /**
+     * 源与目标命名空间用**产品词汇**说（{@code official → intermediary}），到表头怎么拼由
+     * {@link MappingNamespaces} 一处翻译：我们的 1.20.1 表头写的是 {@code mojmap intermediary}，
+     * 把 {@code official} 直接当列名喂给 tiny-remapper，整份重写会在第一步抛
+     * {@code invalid new source ns official}。
+     */
+    private static final String FROM_NAMESPACE = MappingNamespaces.OFFICIAL;
 
-    private static final String TO_NAMESPACE = "intermediary";
+    private static final String TO_NAMESPACE = MappingNamespaces.INTERMEDIARY;
 
     private GameClassRemap() {}
 
@@ -71,13 +76,17 @@ final class GameClassRemap {
      * 只能拿输入名换成期望的产出名再查。少算这一层，报表上就只剩一句「少的那些走单类兜底」——
      * 而真机日志里一条 {@code REMAP_CLASS_FALLBACK} 都没有，那句话既不准确也无从核对。
      */
-    private static java.util.Map<String, String> readClassMap(Path mappings) {
+    private static java.util.Map<String, String> readClassMap(Path mappings, MappingNamespaces.Table header) {
+        // 单元列号由表头解析出来，不写死 1/2：表头是 `mojmap intermediary` 时第 1 列是官方名，换成
+        // `official intermediary` 也一样；但若某张表多一列（`official intermediary srg`），写死就会读错列。
+        int from = MappingNamespaces.nameCellIndex(header, FROM_NAMESPACE);
+        int to = MappingNamespaces.nameCellIndex(header, TO_NAMESPACE);
         java.util.Map<String, String> table = new java.util.HashMap<>();
         try {
             for (String line : java.nio.file.Files.readAllLines(mappings, java.nio.charset.StandardCharsets.UTF_8)) {
                 String[] cells = line.split("	");
-                if (cells.length >= 3 && "c".equals(cells[0])) {
-                    table.put(cells[1], cells[2]);
+                if (cells.length > Math.max(from, to) && "c".equals(cells[0])) {
+                    table.put(cells[from], cells[to]);
                 }
             }
         } catch (java.io.IOException failed) {
@@ -97,8 +106,12 @@ final class GameClassRemap {
      *     重写失败等于「我们说不出这些字节是什么」，那时继续启动只会把错误推到更远的地方
      */
     static Map<String, byte[]> apply(Path mappings, Path vanillaJar, List<Path> libraries) {
+        // 表头先解析一次：命名的唯一来源，下面取列号与喂给 tiny-remapper 的都用它，不在这里再猜一遍。
+        MappingNamespaces.Table header = MappingNamespaces.tableOf(mappings);
+        String fromNamespace = MappingNamespaces.columnFor(header, FROM_NAMESPACE);
+        String toNamespace = MappingNamespaces.columnFor(header, TO_NAMESPACE);
         TinyRemapper remapper = TinyRemapper.newRemapper()
-                .withMappings(TinyUtils.createTinyMappingProvider(mappings, FROM_NAMESPACE, TO_NAMESPACE))
+                .withMappings(TinyUtils.createTinyMappingProvider(mappings, fromNamespace, toNamespace))
                 // 两线程：这台机器只有 16 GB，重写发生在起游戏之前，不能把内存从游戏那边借走。
                 .threads(2)
                 // 冲突不忽略：两份映射给出同一个名字是映射表的问题，静默挑一个会变成运行期的
@@ -123,7 +136,7 @@ final class GameClassRemap {
             // 判据必须是「这个输入**以任何一种名字**都不在产出里」，而不是「按映射表翻出来的那个名字不在」：
             // 映射表的第 1 列可能不是这份 jar 的命名（mojmap 表对 official jar），只比翻出来的名字会把
             // 正常产出大量误报成 missing（真机：7436 输入、out=7431，却报 missing=2874）。
-            java.util.Map<String, String> classMap = readClassMap(mappings);
+            java.util.Map<String, String> classMap = readClassMap(mappings, header);
             java.util.List<String> missing = inputs.stream()
                     .filter(name -> !remapped.containsKey(name) && !remapped.containsKey(classMap.getOrDefault(name, name)))
                     .toList();

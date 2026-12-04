@@ -216,6 +216,29 @@ public final class Refusals {
     public static final String AT_SLICE_ID_UNKNOWN = "AT_SLICE_ID_UNKNOWN";
 
     /**
+     * {@code @At} 的字面量不在上游词表里（例：{@code @At("NOPE")}）。
+     *
+     * <p><b>与 {@code CapabilityGapCodes.AT_KIND_UNKNOWN} 的分界（写反了就是把账算错人）</b>：
+     * 那一枚管「上游<b>有</b>这个词、我们还没实现」，归 {@code LOADER_DEBT}；
+     * 这一枚管「上游<b>没有</b>这个词」，是作者打错了字，归 {@code MOD_DEFECT}。
+     * 同一份 {@code @At} 字符串，落进哪一枚取决于它在不在上游词表里，与我们的实现进度无关。
+     *
+     * <p>detail 必须写出三样：原文、上游词表、我们按词表查到的那一格。
+     */
+    public static final String AT_LITERAL_UNKNOWN = "AT_LITERAL_UNKNOWN";
+
+    /**
+     * {@code At.Shift} 的取值不在上游词表里（{@code NONE / BEFORE / AFTER / BY} 之外）。
+     *
+     * <p><b>与 {@code CapabilityGapCodes.AT_SHIFT_BY_UNSUPPORTED} 的分界</b>：那一枚管
+     * 「{@code BY} 是上游合法取值、我们还没按它算位移」，归 {@code LOADER_DEBT}；
+     * 这一枚管「上游没有这个取值」，归 {@code MOD_DEFECT}。
+     *
+     * <p>detail 必须写出原文与上游那四个取值。
+     */
+    public static final String AT_SHIFT_UNKNOWN = "AT_SHIFT_UNKNOWN";
+
+    /**
      * 必需依赖构成环（自依赖是长度为 1 的环）。
      *
      * <p>归 {@code MOD_DEFECT}：环是模组自己写出来的依赖形态，环上的 id 序列必须写进 detail，
@@ -297,6 +320,18 @@ public final class Refusals {
     public static final String MIXIN_WILDCARD_NOT_EXPANDED = "MIXIN_WILDCARD_NOT_EXPANDED";
 
     /**
+     * {@code require = N} 声明了 N 处注入点，实测匹配到 M（M ≠ N）。
+     *
+     * <p><b>与 {@code CapabilityGapCodes.MIXIN_REQUIRE_COUNT_UNSUPPORTED} 的分界（这一批里最容易写反的一处）</b>：
+     * 那一枚是 IR 还没有 {@code requiredCount} 槽位时的历史态（「我们还没支持 require&gt;1」），归 {@code LOADER_DEBT}；
+     * 现在那个槽位已存在且被消费，**我们支持了这个声明**，所以「声明了 N 处却只找到 M 处」是模组自己在它声明的
+     * 那个方法上没有那么多匹配点，归 {@code MOD_DEFECT}。把这一枚写成我方债，等于替模组背它的债。
+     *
+     * <p>detail 必须同时写出两个数：{@code require=N} 与实测匹配数 {@code M}，缺一个就等于没说差多少。
+     */
+    public static final String MIXIN_REQUIRE_COUNT_UNMET = "MIXIN_REQUIRE_COUNT_UNMET";
+
+    /**
      * 本类里声明的全部拒绝码。
      *
      * <p>存在的理由是一处重复了两次的漂移：归因表的键必须「有声明处」，而那条判据原先由用例<b>手抄</b>一份
@@ -334,12 +369,15 @@ public final class Refusals {
             MIXIN_SLICE_UNSUPPORTED,
             MIXIN_SLOT_EXCLUSIVE_CONFLICT,
             AT_SLICE_ID_UNKNOWN,
+            AT_LITERAL_UNKNOWN,
+            AT_SHIFT_UNKNOWN,
             DEPENDENCY_CYCLE,
             CROSS_PLATFORM_API_CONFLICT,
             CRITICAL_DEPENDENCY_CONFLICT,
             DEPENDENCY_UNRESOLVABLE,
             PROVIDES_IMPERSONATES,
             MIXIN_WILDCARD_NOT_EXPANDED,
+            MIXIN_REQUIRE_COUNT_UNMET,
             ENTRYPOINT_NOT_REACHED,
             TARGET_VERSION_MISMATCH);
 
@@ -389,16 +427,28 @@ public final class Refusals {
             if (counterpart.isPresent()) {
                 String degraded = detail + "；degraded-from=" + code + " " + view.describe()
                         + "（视野不全时这一条只能记我们没证，不许记模组有罪）";
-                return capabilityGapUngated(component, invariant, clause, counterpart.get(), subject, degraded);
+                return capabilityGapUngated(
+                        component, invariant, clause, counterpart.get(), subject, degraded, false);
             }
         }
-        return capabilityGapUngated(component, invariant, clause, code, subject, detail);
+        return capabilityGapUngated(component, invariant, clause, code, subject, detail, view.complete());
     }
 
-    /** 已经过了视野闸的产出点：这里只做归因分派，不再看 coverage。 */
+    /**
+     * 归因分派。{@code coverageComplete} 必须由产出点带进来，不许在这里自行假设：
+     * 「视野完整」是「把责任记到模组头上」的唯一凭据，缺了它
+     * {@code MIXIN_TARGET_MEMBER_UNRESOLVED} / {@code MIXIN_TARGET_CLASS_UNRESOLVED} 会被答成我们自己的债，
+     * 于是我们替模组背债、模组写错这件事也从报表里消失（通读率因此虚低，而读者看不出是谁的错）。
+     */
     private static LoadRefusal capabilityGapUngated(
-            String component, String invariant, String clause, String code, String subject, String detail) {
-        return switch (AttributionTable.of(code)) {
+            String component,
+            String invariant,
+            String clause,
+            String code,
+            String subject,
+            String detail,
+            boolean coverageComplete) {
+        return switch (AttributionTable.of(code, coverageComplete)) {
             case OUR_DEBT -> refuse(new FailureClassifier.Draft(
                     code, subject, clause, detail, new Attribution.LoaderInternal(component, invariant, true)));
             case MOD_DEFECT -> refuse(new FailureClassifier.Draft(

@@ -92,6 +92,7 @@ class CapabilityGapCodesTest {
             "REFMAP_DECLARED_BUT_ABSENT",
             "MIXIN_TARGET_NAME_NOT_PROJECTED",
             "UNIQUE_CLASS_LEVEL_UNSUPPORTED",
+            "UNIQUE_MEMBER_UNSUPPORTED",
             "NESTED_LIBRARY_SKIPPED",
             "NESTED_LIBRARY_UNISOLATED",
             "INTERFACE_INJECTION_REFERENCE_UNREACHED",
@@ -107,6 +108,7 @@ class CapabilityGapCodesTest {
             // 少了 MOD_MAPPINGS_ABSENT——它在枚举里、也没被 NOT_A_CAPABILITY_GAP 排除，就该在这张清单上；
             // 多了 MIXIN_TARGETS_UNDECLARED——它已由 NOT_A_CAPABILITY_GAP 移出缺口桶（没声明 targets 是模组的事）。
             "MOD_MAPPINGS_ABSENT",
+            "MAPPING_NAMESPACE_COLUMN_ABSENT",
             // 2026-12-02：转换期读到没登记过的声明形态（把「我们不认识」从 CLS-006 里分出来）。
             "UNREGISTERED_DECLARATION_FORM",
             // 2026-12-02 第四批：事件面与注册面的四处缺口。
@@ -125,10 +127,14 @@ class CapabilityGapCodesTest {
             // refmap 缺表与类级 @Unique：写法合法、我们不承载，归我方债。
             "REFMAP_DECLARED_BUT_ABSENT",
             "UNIQUE_CLASS_LEVEL_UNSUPPORTED",
+            // 成员级 @Unique 与类级分开记：两条债的修法不同，并成一枚就分不出「没实现类级」与「没实现成员级」。
+            "UNIQUE_MEMBER_UNSUPPORTED",
             // 本次没有映射表可读：制品里的官方名我们换不过去，是我们少一份输入，不是模组写错。
             // 它一直登记在枚举与 REGISTERED 里、却从没出现在任何家族清单上——家族判据因此红，
             // 而红的话是「缺一个已声明的家族」，与它真正的问题（这条债归哪一栏修）不是一回事。
             "MOD_MAPPINGS_ABSENT",
+            // 「表在、列不在」与「一张表都没有」是两个事实：前者换一份带那一列的表，后者补一张表。
+            "MAPPING_NAMESPACE_COLUMN_ABSENT",
             // 声明形态没登记过：我们不认识这种写法，归转换侧（不认识的是我们，不是模组）。
             "UNREGISTERED_DECLARATION_FORM");
 

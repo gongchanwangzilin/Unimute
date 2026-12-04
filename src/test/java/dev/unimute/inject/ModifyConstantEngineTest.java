@@ -390,14 +390,21 @@ class ModifyConstantEngineTest {
     }
 
     @Test
-    void unreadableDiscriminatorValueIsRefusedInsteadOfDropped() {
+    void unreadableDiscriminatorValueIsRecordedAsAGapNotRefused() {
         byte[] mixinBytes = mixin(List.of(new Handler_("odd", "(I)I",
                 returningInt(0), modifyConstant("compute(I)I", annotation -> annotation.visit("intValue", "41")))));
 
         InjectionEngine.Outcome outcome = apply(mixinBytes);
-        assertEquals(List.of("ELEMENT_UNSUPPORTED"), codes(outcome), outcome.ledger().toString());
-        assertTrue(outcome.of(InjectionEngine.Status.REFUSED).get(0).detail().contains("intValue"),
-                "拒绝理由要指名是哪个元素：" + outcome.of(InjectionEngine.Status.REFUSED).get(0).detail());
+        assertEquals(
+                List.of(),
+                codes(outcome),
+                "读不懂的 intValue 是上游合法元素、我们没解释：这一档记缺口，不许进 REFUSED 桶");
+        List<InjectionEngine.LedgerEntry> skipped = outcome.of(InjectionEngine.Status.SKIPPED);
+        assertEquals(1, skipped.size(), outcome.ledger().toString());
+        assertEquals("ELEMENT_UNSUPPORTED", skipped.get(0).code(), outcome.ledger().toString());
+        assertTrue(
+                skipped.get(0).detail().contains("intValue"),
+                "缺口行要指名是哪个元素，否则读日志的人查不到差在哪：" + skipped.get(0).detail());
     }
 
     /** 把宿主与 Mixin 一起定义出来，让改写的调用在运行期真的解析得到。 */

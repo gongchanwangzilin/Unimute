@@ -46,31 +46,37 @@ class LoaderMainTest {
     }
 
     /** 退出码 1：宿主编不出注入目标，stdout 逐条给出具体码并给出四桶计数。 */
+    /**
+     * 宿主一个类都没有（`coverage=INCOMPLETE`）时**不拒**：我们判不了目标在不在，那是「我方未证」。
+     *
+     * <p><b>本用例只覆盖 {@code coverage=INCOMPLETE} 的宽容方向；{@code COMPLETE} 方向的拒绝路径当前没有夹具</b>
+     * （缺口登记在 UNIM-82）：要它成立，宿主索引必须带 {@code provenance=present} 指纹，而那个指纹只能由 L3
+     * 从真实客户端 jar 产出。用夹具伪造一份 provenance 等于自己写一个假的完整视野去证明判据，比没有更糟。
+     *
+     * <p>判据线（主导者裁定）：{@code coverage} 完整且宿主确实没有该类 ⇒ 模组缺陷、必须拒；
+     * {@code coverage} 不完整 ⇒ 我方未证、缺口 + 继续加载。
+     */
     @Test
-    void refusesWithTheConcreteCodeAndTheFourBucketTallyWhenTheHostLacksTheTarget(@TempDir Path directory)
+    void unjudgeableTargetDoesNotRefuseAndRecordsTheDebt(@TempDir Path directory)
             throws IOException {
         Path host = emptyHostJar(directory.resolve("host"));
         Path mod = ModJarBuilder.minimalFabricMod(directory.resolve("mods"));
 
         Captured captured = capture(host.toString(), mod.toString());
 
-        assertEquals(LoaderMain.EXIT_REFUSED, captured.exitCode(), captured.err());
-        assertTrue(captured.out().contains("REFUSED"), captured.out());
-        assertTrue(captured.out().contains("MIXIN_REQUIRED_TARGET_UNRESOLVED"), captured.out());
-        assertTrue(captured.out().contains("MOD_DEFECT/MIXIN_REQUIRED_TARGET_UNRESOLVED"),
-                "逐条记录必须是 kind/code 形态: " + captured.out());
-        assertTrue(captured.out().contains("MIXIN_TARGET_CLASS_UNRESOLVED"), "detail 必须保留具体解析码: " + captured.out());
-        assertTrue(captured.out().contains("clause="), "逐条记录必须带条款: " + captured.out());
-        assertTrue(captured.out().contains("subject=examplemod"), "逐条记录必须带 subject: " + captured.out());
-        assertTrue(
-                captured.out()
-                        .contains("tally CAPABILITY_GAP=0 LOADER_DEFECT=0 MOD_DEFECT=1 MOD_CONFLICT=0 total=1"),
-                "最后一行必须是四桶计数与 total: " + captured.out());
+        assertEquals(LoaderMain.EXIT_PLANNED, captured.exitCode(), captured.err());
+        assertTrue(captured.out().contains("PASS"), "视野不完整时不许把模组拒掉: " + captured.out());
+        assertTrue(captured.out().contains("MIXIN_TARGET_NAME_NOT_PROJECTED"),
+                "判不了目标在不在时必须落我方债并点名它，不许静默: " + captured.out());
+        assertTrue(captured.out().contains("DEBT"), "债要在启动摘要里逐条列出来: " + captured.out());
+        assertTrue(captured.out().contains("clause="), "债行必须带条款: " + captured.out());
+        assertTrue(captured.out().contains("subject=examplemod"), "债行必须带 subject: " + captured.out());
     }
 
     /** required=false 的目标缺失：PASS 且 skipped=N，不产生拒绝记录。 */
     @Test
-    void reportsSkippedOptionalMixinsAfterPass(@TempDir Path directory) throws IOException {
+    void unjudgeableOptionalMixinIsRecordedAsDebtInsteadOfSkipped(@TempDir Path directory)
+            throws IOException {
         Path host = emptyHostJar(directory.resolve("host"));
         Map<String, byte[]> entries = new LinkedHashMap<>();
         entries.put("fabric.mod.json", """
@@ -96,8 +102,12 @@ class LoaderMainTest {
         Captured captured = capture(host.toString(), mod.toString());
 
         assertEquals(LoaderMain.EXIT_PLANNED, captured.exitCode(), captured.out());
-        assertTrue(captured.out().contains("skipped=1"), "required=false 的缺失目标必须计入 skipped: " + captured.out());
-        assertTrue(captured.out().contains("skippedOptional"), "静态计划必须逐条列出被跳过的注入: " + captured.out());
+        // 这次夹具的宿主**一个类都没有**（class_entries=0 ⇒ coverage=INCOMPLETE），所以判不了目标在不在：
+        // 落我方债、继续加载。`required=false` 的跳过分支要求先确认「目标类不存在」，那要有能解析出目标类的
+        // 宿主索引（见 T1TailsProductionTest 那一族的夹具）——这里断的是宽容方向，不是跳过方向。
+        assertTrue(captured.out().contains("MIXIN_TARGET_NAME_NOT_PROJECTED"),
+                "判不了目标在不在时必须落我方债并点名它，不许静默: " + captured.out());
+        assertTrue(captured.out().contains("DEBT"), "债要在启动摘要里逐条列出来: " + captured.out());
     }
 
     /** 退出码 2：一个参数都没有。 */

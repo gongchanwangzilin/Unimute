@@ -16,6 +16,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -215,13 +216,54 @@ public final class BootMain {
             VersionManifest manifest, LaunchLayout layout, LaunchTarget target,
             Map<String, String> options, List<String> gameArguments, List<String> extraJvmArguments) {
         String entryClass = options.getOrDefault("entry", UnimuteEntry.class.getName());
-        List<Path> entryJars = options.containsKey("entry-jar")
-                ? List.of(pathOption("entry-jar", options.get("entry-jar")))
-                : List.of();
-        return CommandPlanner.plan(manifest, layout, target,
+        ChildClasspath child = childClasspath(options);
+        LaunchPlan plan = CommandPlanner.plan(manifest, layout, target,
                 CommandPlanner.Entrypoint.replaceMainClass(manifest, entryClass)
-                        .with(jvmArgumentsFor(manifest, options, extraJvmArguments), entryJars)
+                        .with(jvmArgumentsFor(manifest, options, extraJvmArguments), child.entries())
                         .withGameArguments(gameArguments));
+        reportChildClasspath(plan.classpath(), child.inherited());
+        return plan;
+    }
+
+    /** 子 JVM 的额外 classpath 条目 + 它是从哪儿继承来的（打印证据时要一起说清楚）。 */
+    private record ChildClasspath(List<Path> entries, ParentClasspath.Inherited inherited) {}
+
+    /**
+     * 子 JVM 的额外 classpath 条目：入口 jar 在前，然后是<b>照抄父进程</b>的那一份（见 {@link ParentClasspath}）。
+     *
+     * <p>父进程能加载 {@link BootMain}，说明它脚下这套库可用；子 JVM 必须拿到同一套，
+     * 否则 {@code boot:host-loader} 会在第一个 {@code ClassReader} 调用上以 {@code NoClassDefFoundError} 倒下，
+     * 而日志里那个缺失的类明明就在 dist 的 {@code lib/} 里。
+     */
+    private static ChildClasspath childClasspath(Map<String, String> options) {
+        LinkedHashSet<Path> entries = new LinkedHashSet<>();
+        if (options.containsKey("entry-jar")) {
+            entries.add(pathOption("entry-jar", options.get("entry-jar")).toAbsolutePath().normalize());
+        }
+        ParentClasspath.Inherited inherited = ParentClasspath.inherited();
+        entries.addAll(inherited.entries());
+        return new ChildClasspath(List.copyOf(entries), inherited);
+    }
+
+    /**
+     * 把子 JVM 真的会拿到的那条 classpath 逐项打出来。
+     *
+     * <p>这一行是以后所有「依赖没上」类问题的判据：{@code entries=} 与 {@code inherited=} 对不上时，
+     * 人能直接从日志里看出是哪一件没进去，而不用再猜「dist 里明明有」。
+     * 跳过项照样打出来（0 条也说 0），不静默少算。
+     */
+    private static void reportChildClasspath(List<String> classpath, ParentClasspath.Inherited inherited) {
+        int skipped = inherited.skipped().size();
+        System.out.println("UNIMUTE_CHILD_CP entries=" + classpath.size()
+                + " first=" + (classpath.isEmpty() ? "none" : classpath.get(0))
+                + " source=" + inherited.source()
+                + " inherited=" + inherited.entries().size()
+                + " skipped=" + skipped
+                + (skipped == 0 ? " reasons:none" : " reasons:" + String.join(",", inherited.skipped())));
+        for (int index = 0; index < classpath.size(); index++) {
+            System.out.println("UNIMUTE_CHILD_CP entry=" + (index + 1) + "/" + classpath.size()
+                    + " path=" + classpath.get(index));
+        }
     }
 
     /**

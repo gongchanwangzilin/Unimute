@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.244",
+  "frozenVersion" : "1.2.245",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 1 项、变更 2 项、移除 0 项，涉及 CLS-024：并入 origin/main(83c75bc1) 之后重算——新增 src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java；变更 src/test/java/dev/unimute/host/HostInjectionWiringTest.java（改绑 + 新增「本层不实现的注入点类型带自己的码被拒」）与 src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java（改绑同一判据）",
-    "added" : [ "src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/host/HostInjectionWiringTest.java（5a9f809bba04196b5487aa38265399d7bcae58f112a73e2fd18a1d89c95677c5 → de03caed24b305e9f2e0bee520634b2f639cd5144be732960f3873d94138a196）", "src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java（bc9300d4307abe3c635c27ed80f120682189adf4cb6dca8631a5bd5fc02c0637 → efbe2b019027608624dd4035e7d470f1f39aa8929705c93dc18ac2cea9ba763d）" ],
+    "reason" : "契约变更 CLS-016：新增 0 / 变更 1 / 移除 0；真实路径 build.gradle；合并 main（cf4330f6）后重算——本分支带 jackson-annotations 声明（dist 缺件），main 侧自带自己的重算结果，冲突按 main 侧取后重算一次",
+    "added" : [ ],
+    "changed" : [ "build.gradle（7338ae2a88fcd1343539067af47ddd7e2ae64b387c14d40fc57485aee4c103d9 → e180f43ffa5e6ca0efc355ecf192e7fb9ca607ddfc3b0c6d90192309a166b831）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1133,6 +1133,11 @@
     "added" : [ "src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/host/HostInjectionWiringTest.java（5a9f809bba04196b5487aa38265399d7bcae58f112a73e2fd18a1d89c95677c5 → de03caed24b305e9f2e0bee520634b2f639cd5144be732960f3873d94138a196）", "src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java（bc9300d4307abe3c635c27ed80f120682189adf4cb6dca8631a5bd5fc02c0637 → efbe2b019027608624dd4035e7d470f1f39aa8929705c93dc18ac2cea9ba763d）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约变更 CLS-016：新增 0 / 变更 1 / 移除 0；真实路径 build.gradle；合并 main（cf4330f6）后重算——本分支带 jackson-annotations 声明（dist 缺件），main 侧自带自己的重算结果，冲突按 main 侧取后重算一次",
+    "added" : [ ],
+    "changed" : [ "build.gradle（7338ae2a88fcd1343539067af47ddd7e2ae64b387c14d40fc57485aee4c103d9 → e180f43ffa5e6ca0efc355ecf192e7fb9ca607ddfc3b0c6d90192309a166b831）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1551,7 +1556,7 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "7338ae2a88fcd1343539067af47ddd7e2ae64b387c14d40fc57485aee4c103d9"
+    "sha256" : "e180f43ffa5e6ca0efc355ecf192e7fb9ca607ddfc3b0c6d90192309a166b831"
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "ad4cf39470532ec94bdc815bf8721e4fa4559738e1bd9bc0eeea469af5631182"

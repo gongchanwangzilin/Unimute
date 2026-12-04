@@ -343,8 +343,10 @@ public final class InjectionWiring {
         verifyHandlerCalls();
         List<InjectionEngine.MixinSource> mixins = new ArrayList<>();
         // 宿主自有的注入源排在最前：门面（标题界面的 Mods 按钮）与入口点触发点，都不依赖任何模组声明。
+        // 它们不属于任何模组配置，所以下界由我们显式声明为 0（不要求）：缺了会抛，而不是由 0 兜底——
+        // 「内置站点零匹配」按缺席记（builtin-site state=absent），那是既有的口径。
         for (String builtin : BUILTIN_HOOK_CLASSES) {
-            mixins.add(new InjectionEngine.MixinSource(builtin, builtinHookBytes(builtin)));
+            mixins.add(new InjectionEngine.MixinSource(builtin, builtinHookBytes(builtin), 0));
         }
         List<HostRunner.Gap> gaps = new ArrayList<>();
         // 制品自有类按「一件制品一个包」交出去，并表规则在 {@link #applyForBatch} 里，不在这里再写一遍。
@@ -386,7 +388,10 @@ public final class InjectionWiring {
                                 mixin.className() + " @ " + mixin.classEntry() + " config=" + config.configId()));
                         continue;
                     }
-                    mixins.add(new InjectionEngine.MixinSource(mixin.className(), bytes));
+                    // 下界跟着**这一份配置**走：同一批装配里各配置的 defaultRequire 互不相干，
+                    // 折成一个全局数就是拿一份的 require 去判另一份的注入点。
+                    mixins.add(new InjectionEngine.MixinSource(
+                            mixin.className(), bytes, config.requiredCount()));
                     modByMixin.put(mixin.className(), mod.mod().id());
                 }
             }
@@ -461,7 +466,12 @@ public final class InjectionWiring {
      * 不是运行走的那条」——它验的是 harness 自己那套合并规则，产品里那套（含重复类的记账与自证行）
      * 一次都没被验过。现在两条路都从这里进，别处不许再拼 {@code Targets}。
      *
-     * @param mixins      本批要跑的注入源（由调用方按自己手里有的制品读出来）
+     * <p><b>每个 {@code MixinSource} 必须带上它自己那份配置的下界</b>（三参构造：
+     * {@code new MixinSource(name, bytes, config.requiredCount())}）。装配内核走的是逐份入口，
+     * 两参构造造出来的 source 会被引擎当场拒绝并点名是哪一份——「下界没给」与「下界为 0」是两个事实，
+     * 用 0 给缺失兜底就是把一份真实的计数要求静默吞掉。
+     *
+     * @param mixins      本批要跑的注入源（由调用方按自己手里有的制品读出来，每份带自己的下界）
      * @param hostClasses 宿主类字节（内部名 → 字节）
      * @param artifacts   本批制品的自有类；**并表规则在这里，不在调用方**
      * @throws IOException 宿主自有注入源的字节读不出来（那是构建缺文件，不是模组的问题）
@@ -523,7 +533,7 @@ public final class InjectionWiring {
         }
         List<InjectionEngine.MixinSource> all = new ArrayList<>();
         for (String builtin : BUILTIN_HOOK_CLASSES) {
-            all.add(new InjectionEngine.MixinSource(builtin, builtinHookBytes(builtin)));
+            all.add(new InjectionEngine.MixinSource(builtin, builtinHookBytes(builtin), 0));
         }
         all.addAll(mixins);
         return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>(), refMaps,
@@ -542,7 +552,11 @@ public final class InjectionWiring {
         // mojmap 名（UNIM-70：5 个钩子在 mojmap 路径上 TARGET_CLASS_ABSENT 25 条）。翻译只在「宿主类表里
         // 有没有这个名字」上判，不改变任何包对模组的可见性。
         // 宿主表 + 制品表一起进 Targets：引擎按 owner=HOST|MOD 记账，缺哪一半都是我们的视野缺口。
-        InjectionEngine.Outcome outcome = InjectionEngine.apply(mixins,
+        // 逐份入口：每个 MixinSource 带的是**它自己那份配置**的 defaultRequire。此前这里走两参重载，
+        // 引擎内部把下界写死成 DEFAULT_REQUIRE=0，于是「@Inject(require = N) 要求的注入处数没找到」
+        // 在产品路上永远不会失败——模组少了功能，日志里什么都没有。下界是逐个配置取下来的，
+        // 不是一次装配一个数：折成一个数就是拿一份配置的 require 去判另一份的注入点。
+        InjectionEngine.Outcome outcome = InjectionEngine.applyPerSource(mixins,
                 new InjectionEngine.Targets(hostClasses, modClasses, null)
                         .withTranslation(HostNamespaceTranslation.forHost(hostClasses, refMaps))
                         .withTypeAssignability(types));

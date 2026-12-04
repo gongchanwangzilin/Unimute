@@ -50,10 +50,31 @@ jar "${JAR_ARGS[@]}" || fail "jar" "jar 打包失败"
 #    不猜构件集合（写死一定漏，漏了的表现是运行期 NoClassDefFoundError）。
 RAW_CP=$(./gradlew -q --no-daemon printRuntimeClasspath 2>/dev/null | tail -n1)
 [ -n "$RAW_CP" ] || fail "classpath" "printRuntimeClasspath 没给出任何东西"
+# classpath 的分隔符跟着**平台**走：Windows 上是 ';'（路径里的 ':' 是盘符，不是分隔符），其它平台是 ':'。
+# 原来无条件 `tr ';' ':'; tr ':' '\n'`，在 Windows 上会把 `C:\…` 劈成 `C` 与 `\…` 两条不存在的条目——
+# 那台机器上这个脚本从第一天起就不可能跑通，而失败会报成「classpath 里的条目既不是文件也不是目录」。
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) CP_SEP=';' ;;
+  *) CP_SEP=':' ;;
+esac
+RAW_ENTRIES=()
+while IFS= read -r entry; do
+  [ -n "$entry" ] && RAW_ENTRIES+=("$entry")
+done < <(printf '%s' "$RAW_CP" | tr "$CP_SEP" '\n')
+
+# 把「gradle 解析出了什么」原样打出来：缺一件依赖时，第一个要回答的问题是**清单里到底有没有它**，
+# 只看 `deps=9` 那个数分不清「解析结果里就没有」和「有但没拷进来」。
+echo "LOADER_DIST_CP raw=${#RAW_ENTRIES[@]}"
+for index in "${!RAW_ENTRIES[@]}"; do
+  kind=file
+  [ -d "${RAW_ENTRIES[$index]}" ] && kind=dir
+  echo "  LOADER_DIST_CP entry=$((index + 1))/${#RAW_ENTRIES[@]} kind=$kind value=${RAW_ENTRIES[$index]}"
+done
+
 copied=0
 skipped_dirs=0
-while IFS= read -r entry; do
-  [ -n "$entry" ] || continue
+COPIED_NAMES=()
+for entry in ${RAW_ENTRIES[@]+"${RAW_ENTRIES[@]}"}; do
   # `printRuntimeClasspath` 的头一项是我们自己的 `build/classes/java/main`（目录）——那些类已经在
   # `unimute-loader.jar` 里了，目录不进 `lib/`。这里只许跳过**目录**：真正缺文件仍按 classpath-entry 失败。
   if [ -d "$entry" ]; then
@@ -62,9 +83,11 @@ while IFS= read -r entry; do
   fi
   [ -f "$entry" ] || fail "classpath-entry" "classpath 里的 $entry 既不是文件也不是目录"
   cp "$entry" "$OUT/lib/" || fail "copy" "拷 $entry 失败"
+  COPIED_NAMES+=("$(basename "$entry")")
   copied=$((copied + 1))
-done < <(printf '%s' "$RAW_CP" | tr ';' ':' | tr ':' '\n')
+done
 [ "$copied" -gt 0 ] || fail "classpath" "从 printRuntimeClasspath 里一个依赖都没拷到"
+echo "LOADER_DIST_DEPS copied=$copied skipped_dirs=$skipped_dirs names=$(printf '%s\n' ${COPIED_NAMES[@]+"${COPIED_NAMES[@]}"} | sort | paste -sd, -)"
 
 # 3. classpath.txt：每行一个路径，第一行是 jar 自己。路径相对 dist 目录，粘到哪儿都一致。
 {
@@ -91,5 +114,39 @@ cat > "$OUT/README.txt" <<'README'
 判一件制品：`java -cp "unimute-loader.jar:lib/*" dev.unimute.host.LoaderMain --mappings mojmap-intermediary-<sha8>.tiny <1.20.1 的 client.jar> <模组 jar>…`（默认只判不装载；`--run` 才真执行；`--dump-unmapped` 落逐条未承载声明）。
 判决与退出码：stdout 首行 `PASS` 或 `REFUSED`，其下逐条 `kind/code/clause/subject/detail`，末行是四桶与 `total`；退出码 0 = 计划通过、1 = 拒绝加载、2 = 参数错、3 = 加载器自身崩溃（stderr 有 `ERROR` 行）——**stdout 里没有判决行就是没跑起来，不是被拒绝**。
 README
+
+# 6. 构建戳：写进 jar 根目录的 `unimute-build.properties`，`BuildStamp` 从那里读（与
+#    `scripts/entry-jar.sh` 写的是同一个资源名与同一套键）。不写的话启动日志只能报
+#    `UNIMUTE_BUILD build=unknown source=absent`——那对第三方构建是诚实的降级，但**我们自己打出来的
+#    产物不该落进那一档**：两个相隔若干提交的 dist 会长得一模一样，谁都无法回答「你看的是哪一版」。
+#
+#    取法用子 shell 里的 `cd`，不用 `git -C "$REPO"`：REPO 是 Git Bash 的 /c/… 形态，Windows 版 git
+#    接 `-C /c/…` 会直接退出（实测：戳变成 unknown），那种静默失配正是构建戳要消灭的东西。
+git_field() { ( cd "$REPO" && git "$@" 2>/dev/null ); }
+BUILD_SHA=$(git_field rev-parse --short=8 HEAD || true)
+BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+BUILD_TREE=$(git_field symbolic-ref --short -q HEAD || true)
+[ -n "${BUILD_SHA:-}" ] || BUILD_SHA=unknown
+[ -n "${BUILD_TREE:-}" ] || BUILD_TREE=detached
+# 打包集合的身份：拷进来的 jar 文件名集合的指纹（同一个 sha 两次构建，库集合不同就不同）。
+LIBS_ID=$(printf '%s\n' "${COPIED_NAMES[@]}" | sort | sha256sum | cut -c1-12)
+[ -n "${LIBS_ID:-}" ] || fail "build-stamp" "库集合指纹算不出来（sha256sum 没输出），戳里那一行不能空着"
+STAMP_STAGE=$(mktemp -d)
+trap 'rm -rf "$STAMP_STAGE"' EXIT INT TERM
+{
+  printf 'sha=%s\n' "$BUILD_SHA"
+  printf 'time=%s\n' "$BUILD_TIME"
+  printf 'tree=%s\n' "$BUILD_TREE"
+  printf 'libs=%s id=%s\n' "$copied" "$LIBS_ID"
+} > "$STAMP_STAGE/unimute-build.properties"
+jar --update --file "$OUT/unimute-loader.jar" --date=2026-01-01T00:00:00Z \
+  -C "$STAMP_STAGE" unimute-build.properties || fail "build-stamp" "把构建戳写进 unimute-loader.jar 失败"
+# 回读核对：写进去的东西要从**读者那一侧**看得见，不信「jar --update 成功了」这句自述。
+STAMP_BACK=$(unzip -p "$OUT/unimute-loader.jar" unimute-build.properties 2>/dev/null | tr '\n' ' ')
+case "$STAMP_BACK" in
+  *"sha=$BUILD_SHA"*) : ;;
+  *) fail "build-stamp-readback" "jar 里读回来的戳不是刚写的那份: ${STAMP_BACK:-<空>}" ;;
+esac
+echo "LOADER_DIST_BUILD sha=$BUILD_SHA time=$BUILD_TIME tree=$BUILD_TREE libs=$copied libs.id=$LIBS_ID"
 
 echo "LOADER_DIST ok out=$OUT jar=$(sha256sum "$OUT/unimute-loader.jar" | cut -d' ' -f1) deps=$copied skipped_dirs=$skipped_dirs mappings=$MAP_NAME mappings.sha256=$MAP_SHA classpath.entries=$((copied + 1))"

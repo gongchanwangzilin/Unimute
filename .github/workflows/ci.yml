@@ -183,15 +183,25 @@ jobs:
       # **artifact 存在不等于它能跑**——今天已经踩过一次「看起来成功了、读它的那方一个字节没变」。
       # 所以这一发真的用它跑一次判决：先证明它自己起得来（无参数 = 用法错，退出 2），
       # 再拿一件 1.20.1 语料出一次判决，把判决行与退出码原样打出来。
+      #
+      # 两处「期望非零」的调用必须 `set +e` 包住单独取码：GitHub 的步骤 shell 是 `bash -e`，
+      # 而「无参数跑 LoaderMain 期望退出 2」会在那一行直接中止整个步骤——此前的实测就是这样：
+      # 后面 `usage-exit=`、真实判决、`first-line=` 一个都没打出来，步骤报 `exit code 2`。
       - name: "Smoke: the bundled loader judges one real artifact"
         if: always() && steps.build.outcome == 'success'
         run: |
           set -uo pipefail
           cd build/loader-dist
           CP=$(paste -sd: classpath.txt)
+          set +e
           java -cp "$CP" dev.unimute.host.LoaderMain > /tmp/usage.txt 2>&1
-          echo "usage-exit=$? (期望 2 = 参数错，不是 0)"
+          usage_code=$?
+          set -e
+          echo "usage-exit=$usage_code (期望 2 = 参数错；0/1/3 都说明这只 jar 起不来或行为变了)"
           head -n 2 /tmp/usage.txt
+          if [ "$usage_code" != "2" ]; then
+            echo "LOADER_DIST_FAILED kind=usage-exit exit=$usage_code"; exit 3
+          fi
           artifact=$(ls "$UNIMUTE_MC_CORPUS_1_20_1"/solmaid-*.jar 2>/dev/null | head -n1)
           if [ -z "$artifact" ]; then
             echo "LOADER_DIST_FAILED kind=no-artifact corpus=$UNIMUTE_MC_CORPUS_1_20_1"; exit 3
@@ -201,15 +211,22 @@ jobs:
           java -cp "$CP" dev.unimute.host.LoaderMain \
             --mappings "$(cut -d' ' -f3 mappings-sha256.txt)" \
             ../../build/mojang-inputs/artifacts/1.20.1/client.jar \
-            "$artifact" | tee /tmp/judge.txt
-          code=${PIPESTATUS[0]}
+            "$artifact" > /tmp/judge.txt 2> /tmp/judge.err
+          code=$?
           set -e
           echo "judge-exit=$code"
           echo "first-line=$(head -n1 /tmp/judge.txt)"
+          echo "stderr-first-line=$(head -n1 /tmp/judge.err)"
           # 判决行必须是 PASS/REFUSED 之一：没有判决行 = 没跑起来，这一档不许当成「拒绝」。
           if ! head -n1 /tmp/judge.txt | grep -qE '^(PASS|REFUSED)'; then
-            echo "LOADER_DIST_FAILED kind=no-verdict-line exit=$code"; exit 3
+            if grep -q 'NoClassDefFoundError\|ClassNotFoundException' /tmp/judge.err; then
+              echo "LOADER_DIST_FAILED kind=missing-dependency exit=$code detail=$(grep -m1 -oE '(NoClassDefFoundError|ClassNotFoundException)[^ ]*' /tmp/judge.err)"
+            else
+              echo "LOADER_DIST_FAILED kind=no-verdict-line exit=$code"
+            fi
+            exit 3
           fi
+          echo "LOADER_DIST_SMOKE ok verdict=$(head -n1 /tmp/judge.txt) judge-exit=$code"
 
       - name: Upload loader distribution
         if: always()

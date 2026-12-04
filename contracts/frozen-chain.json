@@ -2172,5 +2172,17 @@
     "changed" : [ "build.gradle" ],
     "removed" : [ ],
     "reason" : "新增 0 项、变更 0 项、移除 0 项，涉及 CLS-005：把 origin/main 并进本分支之后重算一次，让末端链条目认领 main 上碰过 build.gradle 的提交（净变化为零，清单哈希不变），否则链校验会报第 212 条之后存在未声明的冻结路径"
+  }, {
+    "seq" : 214,
+    "version" : "1.2.240",
+    "manifestSha256" : "78ea5715ab79ae0c55640d4430734132b3c73faec96cdd9bb886102c82ac7109",
+    "anchorSha256" : "1b8e0d018176997a88015577e1bc00bb36d5ab5dd9468a51ea95ce873576ae3f",
+    "previousEntrySha256" : "564096da375d240329ea7f10e7440b21e5c5125c5841ba16a953ddfecadad6c1",
+    "commit" : "5f5cef0dacb3bc80d665214022305e7e1b94a547",
+    "parentCommit" : "f6fec2abb9f066080bdae1b77e3b2b8c36884c2e",
+    "added" : [ "src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java" ],
+    "removed" : [ ],
+    "reason" : "新增 1 项、变更 1 项、移除 0 项，涉及 CLS-024：新增 src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java（链条目改动集合的两条用例），变更 src/main/java/dev/unimute/contract/ContractFreezer.java（filesTouchedBetween 改按 --ancestry-path 取祖先链上的那一段）"
   } ]
 }

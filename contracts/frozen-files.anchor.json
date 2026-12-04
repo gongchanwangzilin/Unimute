@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "9d031ffc70d85c7574e55a553311354e01e60787cf8ad75b22edec8be9c7fe55",
+  "sha256" : "78ea5715ab79ae0c55640d4430734132b3c73faec96cdd9bb886102c82ac7109",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 0 项、变更 0 项、移除 0 项，涉及 CLS-005：把 origin/main 并进本分支之后重算一次，让末端链条目认领 main 上碰过 build.gradle 的提交（净变化为零，清单哈希不变），否则链校验会报第 212 条之后存在未声明的冻结路径",
-  "chainVersion" : "1.2.239"
+  "lastChangeReason" : "新增 1 项、变更 1 项、移除 0 项，涉及 CLS-024：新增 src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java（链条目改动集合的两条用例），变更 src/main/java/dev/unimute/contract/ContractFreezer.java（filesTouchedBetween 改按 --ancestry-path 取祖先链上的那一段）",
+  "chainVersion" : "1.2.240"
 }

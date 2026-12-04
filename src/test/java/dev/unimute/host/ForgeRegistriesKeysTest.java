@@ -134,6 +134,8 @@ class ForgeRegistriesKeysTest {
         private final int[] tags;
         private final int[][] refs;
         private final byte[] staticInitialiserCode;
+        private int thisClassIndex;
+        private int nestedAccess;
         private final List<Field> fields = new ArrayList<>();
         private final List<Method> methods = new ArrayList<>();
         private final List<String> methodNameForDiagnostics = new ArrayList<>();
@@ -202,7 +204,7 @@ class ForgeRegistriesKeysTest {
                 index++;
             }
             access = reader.u2();
-            reader.u2();
+            thisClassIndex = reader.u2();
             reader.u2();
             int interfaces = reader.u2();
             reader.position += 2 * interfaces;
@@ -245,6 +247,29 @@ class ForgeRegistriesKeysTest {
                 }
             }
             staticInitialiserCode = initialiser;
+
+            // 类自身的 access_flags 里没有 ACC_STATIC：嵌套类的 static 只记在 InnerClasses 属性里，
+            // 而那个属性在类级别。上游 Keys 的 ClassFile access=0x0031（PUBLIC|FINAL|SUPER），
+            // 静态性只能从这张表读——按类头判会得出「不是 static 嵌套类」的错结论。
+            int classAttributeCount = reader.u2();
+            for (int attribute = 0; attribute < classAttributeCount; attribute++) {
+                int attributeName = reader.u2();
+                int length = reader.u4();
+                int start = reader.position;
+                if ("InnerClasses".equals(utf8[attributeName])) {
+                    int entries = reader.u2();
+                    for (int entry = 0; entry < entries; entry++) {
+                        int innerClass = reader.u2();
+                        reader.u2();
+                        reader.u2();
+                        int innerAccess = reader.u2();
+                        if (innerClass == thisClassIndex) {
+                            nestedAccess = innerAccess;
+                        }
+                    }
+                }
+                reader.position = start + length;
+            }
         }
 
         static ShimClass read(String internalName) throws IOException {
@@ -267,8 +292,9 @@ class ForgeRegistriesKeysTest {
             return (access & 0x0200) != 0;
         }
 
+        /** 嵌套类的 static 记在 InnerClasses 属性里（类头没有 ACC_STATIC）。 */
         boolean isStaticNested() {
-            return (access & 0x0008) != 0;
+            return (nestedAccess & 0x0008) != 0;
         }
 
         List<String> methodNames() {

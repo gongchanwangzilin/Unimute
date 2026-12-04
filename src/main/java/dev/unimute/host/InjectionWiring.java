@@ -338,7 +338,7 @@ public final class InjectionWiring {
                         gaps.add(new HostRunner.Gap(
                                 dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_CLASS_BYTES_ABSENT.code(),
                                 mod.mod().id(),
-                                mixin.className() + " @ " + mixin.classEntry()));
+                                mixin.className() + " @ " + mixin.classEntry() + " config=" + config.configId()));
                         continue;
                     }
                     mixins.add(new InjectionEngine.MixinSource(mixin.className(), bytes));

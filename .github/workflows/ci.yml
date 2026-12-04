@@ -6,6 +6,11 @@ name: ci
 #
 # 另外有一个手动触发的 `freeze` job：本机跑不了 gradle，`freezeContract` 只能在 runner 上跑，
 # 产物以 artifact 交回来由人提交。**清单与链不许手写**——链锚在 git 历史上，手写的条目与伪造无法区分。
+#
+# 手动入口（2026-12-04 定）：`workflow_dispatch` 一律跑 `build`（编译 + staticCheck + 全量测试），
+# 再按传了哪个参数叠加对应的手动 job。`reason` 为空时 `freeze` **skipped**，不是 failure——
+# 缺理由是「没给它输入」，不是「它拒了输入」；`freezeContract` 自己的 `REFUSED/USAGE`
+# 拒绝路径原样留着：理由是空白串时任务照拒。
 on:
   push:
     branches: [main]
@@ -22,7 +27,7 @@ on:
       # 并点名受影响条款。以前它写死在 ci.yml 里——那等于理由由上一个改工作流的人决定，
       # 而需要理由的是这一次重算。写死在文件里的不是理由，是文本。
       reason:
-        description: 'freeze：为什么必须重算（数量 + 真实路径 + 受影响条款）'
+        description: 'freeze：为什么必须重算（数量 + 真实路径 + 受影响条款）；留空则本 job 跳过'
         required: false
         default: ''
       # 只给 mixed-format 用：三件真实制品的下载地址与校验和（换行分隔，每行 <url> <sha512>）。
@@ -31,13 +36,9 @@ on:
         description: 'mixed-format：每行 <url> <sha512>，最多三件（Fabric / Forge / NeoForge）'
         required: false
         default: ''
-      # 只给「在 main 上按需跑全量构建」用。前面四个手动 job 里，
-      # freeze / probe / mixed-format 都不编译，于是手动跑完会留下一个 build: skipped 的头——
-      # 「skipped 不是 pass」，那等于 main 的最新一笔没人编过。
-      full_build:
-        description: '跑一次完整的编译 + staticCheck + 测试（不触发放行 job）'
-        required: false
-        default: ''
+      # `full_build` 这个手动开关在 2026-12-04 删掉了：它唯一的用途是「让 build 在 dispatch 上跑」，
+      # 而那个用途现在由「build 无条件跑」直接满足。留着它等于留一个「忘传就当没跑」的入口——
+      # 而 dispatch 恰恰是没人会记得传参数的那种入口。
       mixed_label:
         description: 'mixed-format：本次实际覆盖了哪几种格式，例如 fabric+forge（无 neoforge 样本时明写）'
         required: false
@@ -56,8 +57,10 @@ on:
         default: ''
 
 jobs:
+  # `build` 在**所有**事件上跑，`workflow_dispatch` 也是。理由：2026-12-04 那一发只带了
+  # `commit-trailer` + `freeze`，`build: skipped` —— 于是「手动推一发拿一份全量读数」这件事
+  # 走不通，而 `skipped` 既不是通过也不是没跑，它读起来像绿。要数字就得让这个入口真的编译、真的测。
   build:
-    if: github.event_name != 'workflow_dispatch' || inputs.full_build != ''
     runs-on: ubuntu-latest
     steps:
       # 必须取全历史：ContractIntegrityTest#chainIsAnchoredToGitHistory 与 ChainRewriteBoundaryTest
@@ -179,8 +182,13 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # 手动触发：本机不能跑 gradle，契约重新冻结只能在 runner 上做，产物交回由人提交。
+  #
+  # 没有理由就不跑（2026-12-04）：`freezeContract` 缺理由时的结局是 `REFUSED/USAGE`，
+  # 那条拒绝路径**留着**（有人声称契约变了却不给理由，就该被拒）。但让它在 dispatch 上默认触发，
+  # 等于每次手动跑都在 main 上留一条「拒绝」——那不是我们拒了一份坏输入，是我们没给它输入。
+  # 判据在任务里，不在这一行：`reason` 是空白串时任务照样拒。
   freeze:
-    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests == '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.reason != '' && inputs.tests == '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == ''
     runs-on: ubuntu-latest
     steps:
       # 必须与 build job 一样取全历史：`freezeContract` 的写端要按段算出「谁改过什么」，
@@ -624,7 +632,7 @@ jobs:
   # 在很长一段时间里没有合规做法，只能靠猜。它不是闸门：不改 main、不挡任何合并、
   # 只有人点名时才跑；tests 留空时本 job 直接跳过（那时跑的是 freeze）。
   probe:
-    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests != '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.tests != '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -682,7 +690,7 @@ jobs:
   # 装载器 facet 只是上传者的声明，不是制品的属性——所以每件都要读它自己的描述符，
   # 并把「我们判定它是什么格式、凭什么」打印出来。
   mixed-format:
-    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.mixed_artifacts != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.mixed_artifacts != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

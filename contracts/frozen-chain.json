@@ -2244,5 +2244,29 @@
     "changed" : [ "build.gradle" ],
     "removed" : [ ],
     "reason" : "契约变更 CLS-016：新增 0 / 变更 1 / 移除 0；真实路径 build.gradle；合并 main（cf4330f6）后重算——本分支带 jackson-annotations 声明（dist 缺件），main 侧自带自己的重算结果，冲突按 main 侧取后重算一次"
+  }, {
+    "seq" : 220,
+    "version" : "1.2.246",
+    "manifestSha256" : "492049a422ba3abe9e2fa756d21f4ba2e20a668b51da57201f5348323930bc0c",
+    "anchorSha256" : "0249362512445a3274d9cd9da24b0c1068821eb34ae0973e671c22ebe1d9293d",
+    "previousEntrySha256" : "9609828393c94d1cf2d0376f92290646f21960eb3ef8e21fc89613259044cef7",
+    "commit" : "3c3f2a509d3394e6925cf34e399cf77237b0e7ad",
+    "parentCommit" : "dba8882ae1e8373c92309e3a0d3f82ea3427c086",
+    "added" : [ "src/test/java/dev/unimute/host/MappingNamespacesTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "removed" : [ ],
+    "reason" : "新增 1 项、变更 1 项、移除 0 项，涉及 CLS-005、CLS-006：src/test/java/dev/unimute/preflight/host/MappingNamespacesTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java"
+  }, {
+    "seq" : 221,
+    "version" : "1.2.247",
+    "manifestSha256" : "b8aac57f222a9c5d42775a219855e9abaf2fe8863d9d14725469c0ff72b80e70",
+    "anchorSha256" : "dc041242504e9668cdc0ebd7f79659055a295b3721b199a3ac8de43286459e58",
+    "previousEntrySha256" : "e1b28744a43002955d3743b93c0113c1f1333791ac7fe3bf846e4c52fd6f8d16",
+    "commit" : "45c57e5664e60810dc0ff3bff127ffabafce9966",
+    "parentCommit" : "6a2897ceeadaaf58415baa8f85c7fdf53bc05e2e",
+    "added" : [ "src/test/java/net/minecraft/class_2350.java" ],
+    "changed" : [ ],
+    "removed" : [ ],
+    "reason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-005：src/test/java/net/minecraft/class_2350.java"
   } ]
 }

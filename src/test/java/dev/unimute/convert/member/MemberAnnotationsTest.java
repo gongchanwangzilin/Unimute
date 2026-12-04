@@ -5,8 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.convert.FabricConverter;
+import dev.unimute.failure.CapabilityGap;
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.convert.MixinClassReader;
-import dev.unimute.ir.UmIr;
 import dev.unimute.testsupport.ModJarBuilder;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -80,21 +81,30 @@ class MemberAnnotationsTest {
         for (MixinClassReader.Unmapped item : enrichment.declared().unmappable()) {
             residual.put(item.declaration(), item);
         }
+        // 只剩没有载体的 @Unique：@Shadow/@Final/@Mutable 的事实已经落进 shadowMembers / finalMembers，
+        // 再记一条未映射声明就是同一件事记两遍，而清单非空即 CLS-006——重复记账会把正常制品判死。
         assertEquals(
-                Set.of("Shadow", "Unique", "Final", "Mutable"),
+                Set.of("mixinMember.unique"),
                 residual.keySet(),
-                () -> "没有 IR 槽位的四个成员注解必须留在未映射清单里，记而不放行: " + residual.keySet());
-        for (MixinClassReader.Unmapped item : residual.values()) {
-            assertTrue(
-                    item.reason().contains("；成员 ") && item.reason().contains(" 描述符 "),
-                    () -> "@Shadow/@Unique/@Final/@Mutable 的拒绝理由都必须指到具体成员与描述符: " + item);
-        }
+                () -> "已承载的成员注解不许再进未映射清单，只剩没有载体的成员级 @Unique: " + residual.keySet());
+        MixinClassReader.Unmapped unique = residual.get("mixinMember.unique");
         assertTrue(
-                residual.get("Mutable").reason().contains("可被改写"),
-                () -> "拒绝理由必须带注解语义，读者不查表也能判断: " + residual.get("Mutable").reason());
+                unique.reason().contains("；成员 flag 描述符 Z"),
+                () -> "没有载体的成员注解必须在理由里指到成员与描述符，读者才能独立复核: " + unique.reason());
         assertTrue(
-                residual.get("Final").reason().contains(MIXIN_CLASS + "#count@Final"),
-                () -> "拒绝理由必须能指回成员在类内的位置: " + residual.get("Final").reason());
+                unique.reason().contains("Mixin 私有成员，不并入宿主类"),
+                () -> "理由必须带注解语义，读者不查表也能判断: " + unique.reason());
+        assertEquals(
+                MIXIN_CLASS + "#flag",
+                unique.location(),
+                () -> "字段级条目必须指回成员在类内的位置: " + unique.location());
+        assertTrue(
+                enrichment.shadowMembers().containsAll(List.of("cache:Ljava/util/Map;", "count:I")),
+                () -> "已承载的影子成员必须出现在消费方读的那一栏里: " + enrichment.shadowMembers());
+        assertEquals(
+                List.of("count:I"),
+                enrichment.finalMembers(),
+                () -> "@Final 的事实必须单列在 finalMembers 里: " + enrichment.finalMembers());
     }
 
     @Test
@@ -152,19 +162,28 @@ class MemberAnnotationsTest {
     }
 
     @Test
-    void memberAnnotatedArtifactIsRefusedWithTheMemberSpelledOut(@TempDir Path directory) throws IOException {
+    void memberAnnotatedArtifactConvertsAndSpellsTheUncarriedMemberOut(@TempDir Path directory) throws IOException {
         FabricConverter.Outcome outcome = new FabricConverter().convert(modJar(directory, memberAnnotationMixin()));
 
-        FabricConverter.Outcome.Refused refused = assertInstanceOf(
-                FabricConverter.Outcome.Refused.class,
+        // 名字与判据必须一致：已承载的成员注解不再导致拒绝，没有载体的 @Unique 走缺口放行。
+        FabricConverter.Outcome.Converted converted = assertInstanceOf(
+                FabricConverter.Outcome.Converted.class,
                 outcome,
-                () -> "UMIR v1 没有成员声明槽位，成员注解不许放行: " + outcome);
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
-        UmIr.Mod audit = assertInstanceOf(UmIr.Mod.class, refused.auditIr().orElseThrow());
+                () -> "成员注解不许再把整件判死：已承载的进 IR，没载体的进缺口台账: " + outcome);
         assertTrue(
-                audit.unmappedDeclarations().stream()
-                        .anyMatch(item -> item.reason().contains("成员 cache 描述符 Ljava/util/Map;")),
-                () -> "拒绝理由必须带成员级溯源: " + audit.unmappedDeclarations());
+                converted.ir().unmappedDeclarations().isEmpty(),
+                () -> "缺口不进 unmappedDeclarations，否则按 CLS-006 拒绝: " + converted.ir().unmappedDeclarations());
+        List<CapabilityGap> uniqueGaps = converted.gaps().stream()
+                .filter(gap -> gap.declaration().equals("mixinMember.unique"))
+                .toList();
+        assertEquals(1, uniqueGaps.size(), () -> "没有载体的 @Unique 必须逐条进缺口台账: " + converted.gaps());
+        assertEquals(
+                CapabilityGapCodes.Code.UNIQUE_MEMBER_UNSUPPORTED.code(),
+                uniqueGaps.get(0).code(),
+                "成员级 @Unique 必须用成员级那枚码（类级那枚只管类级）");
+        assertTrue(
+                uniqueGaps.get(0).reason().contains("成员 flag 描述符 Z"),
+                () -> "缺口理由必须带成员级溯源: " + uniqueGaps.get(0).reason());
     }
 
     // ------------------------------------------------------------------ 夹具

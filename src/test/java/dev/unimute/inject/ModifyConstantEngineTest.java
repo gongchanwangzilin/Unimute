@@ -356,7 +356,13 @@ class ModifyConstantEngineTest {
 
         assertEquals(1, outcome.of(InjectionEngine.Status.SKIPPED).size(), outcome.ledger().toString());
         InjectionEngine.LedgerEntry skipped = outcome.of(InjectionEngine.Status.SKIPPED).get(0);
-        assertEquals("", skipped.code(), "宽容放行不是「带码拒绝」，码位留空");
+        assertEquals(
+                "AT_TARGET_ABSENT_IN_METHOD",
+                skipped.code(),
+                "宽容放行是「不拒」，不是「不记」：这一处没做，必须带自己的码进台账");
+        assertTrue(
+                outcome.of(InjectionEngine.Status.REFUSED).isEmpty(),
+                "宽容的另一半是「不拒」，拒绝桶必须为空: " + outcome.ledger());
         assertTrue(skipped.detail().contains("零匹配"), skipped.detail());
         assertTrue(outcome.transformedClasses().isEmpty(), "零匹配的类不该产出一份「改过」的字节");
     }

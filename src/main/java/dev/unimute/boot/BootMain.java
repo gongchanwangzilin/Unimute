@@ -351,6 +351,8 @@ public final class BootMain {
             PrintStream out, PrintStream err, String label) throws IOException, InterruptedException {
         err.println(label + " " + new LaunchPlan(argv, "", List.of(), workingDirectory).render());
         long timeout = numberOption(options, "timeout", 120L);
+        // 本次启动的下界：崩溃报告按文件时间挑，早于这一刻的一律不算——目录里通常还躺着上几轮的。
+        long launchedAtMillis = System.currentTimeMillis();
         Process process = new ProcessBuilder(argv)
                 .directory(workingDirectory.toFile())
                 .start();
@@ -397,7 +399,7 @@ public final class BootMain {
                     + " 首帧=" + frame);
             return EXIT_CHILD_FAILED;
         }
-        return refuseNoDecision(label, childExit, workingDirectory, stdoutTail, stderrTail,
+        return refuseNoDecision(label, childExit, workingDirectory, launchedAtMillis, stdoutTail, stderrTail,
                 stdoutFailure.get(), stderrFailure.get(), err);
     }
 
@@ -409,12 +411,13 @@ public final class BootMain {
      * （一个是我们的观察坏了，一个是子进程根本没跑起来）。
      */
     private static int refuseNoDecision(
-            String label, int childExit, Path workingDirectory, Deque<String> stdoutTail, Deque<String> stderrTail,
+            String label, int childExit, Path workingDirectory, long launchedAtMillis,
+            Deque<String> stdoutTail, Deque<String> stderrTail,
             IOException stdoutFailure, IOException stderrFailure, PrintStream err) {
         String unreadable = describeStreamFailures(stdoutFailure, stderrFailure);
         // 崩溃报告是「跑起来了然后崩了」的证据，不是「没跑起来」。两份流里都没有异常行时它必须被先看一眼，
         // 否则一次真崩溃会被记成「命令行写错了」——两者要查的地方完全不同。
-        String crashReport = crashReportIn(workingDirectory, err);
+        String crashReport = crashReportIn(workingDirectory, launchedAtMillis, err);
         if (crashReport != null) {
             err.println("CHILD_CRASH_REPORT exit=" + childExit + " stop=child-exit crash_source=game: " + label
                     + " 的子 JVM 非零退出且两份流里没有异常行，但游戏目录留下了崩溃报告 " + crashReport);
@@ -435,7 +438,7 @@ public final class BootMain {
      * <p>「没读到目录」与「目录里没有」必须分开：读不到时**当场印一行**说不出来，再返回 {@code null}——
      * 那一行是给读报表的人的：一个说明我们的观察坏了，一个说明这次真的没跑起来，两者处置完全不同。
      */
-    private static String crashReportIn(Path workingDirectory, PrintStream err) {
+    private static String crashReportIn(Path workingDirectory, long launchedAtMillis, PrintStream err) {
         File dir = workingDirectory.resolve("crash-reports").toFile();
         File[] reports = dir.listFiles(file -> file.isFile() && file.getName().startsWith("crash-")
                 && file.getName().endsWith(".txt"));
@@ -444,7 +447,27 @@ public final class BootMain {
                     + "（读不到不等于没有崩溃报告；这一档仍按未判决处理，但先修这个目录的权限/存在性）");
             return null;
         }
-        return reports.length == 0 ? null : reports[0].getName();
+        // 取**本次启动之后**生成的那份里最新的一个。取目录第一只的话，第七轮就把第五轮那份报了出来
+        // （`03.59.36` 对本次的 `05.17.59`）——报告引用错位会让查崩溃的人去读一次与此无关的栈。
+        File newest = null;
+        int stale = 0;
+        for (File report : reports) {
+            if (report.lastModified() < launchedAtMillis) {
+                stale++;
+                continue;
+            }
+            if (newest == null || report.lastModified() > newest.lastModified()) {
+                newest = report;
+            }
+        }
+        if (newest == null) {
+            if (stale > 0) {
+                err.println("CRASH_REPORT_STALE_IGNORED dir=" + dir + " 历史报告=" + stale
+                        + " 份，全部早于本次启动（" + launchedAtMillis + "）——它们不证明这次崩过");
+            }
+            return null;
+        }
+        return newest.getName();
     }
 
     /** 两条流的失败合成一句；都没有就是空串（0 条也要说得出来，而不是留白）。 */

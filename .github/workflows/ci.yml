@@ -60,6 +60,18 @@ on:
       completeness:
         description: '装载完整性：true = 45 件逐件跑产品路，出三项等式台账'
         required: false
+        default: ''
+      # 被测树：留空 = 派发这一发所用的 ref。给一个完整 sha 就拉那棵树（可以属于别的分支，**只读**），
+      # 再把我这条分支的核对器 `tools/completeness/**` 叠上去——产品的类仍来自被测树，
+      # 自证行里的 `dirty.files` 会把叠上去的那几个文件数出来，不假装是一棵干净的树。
+      tree:
+        description: '装载完整性：被测树的完整 sha（留空 = 派发所用的 ref）'
+        required: false
+        default: ''
+      # 只跑名字里含这个子串的制品（`run_product.py --only`）。
+      only:
+        description: '装载完整性：只跑名字里含这个子串的制品，例如 cloth-config'
+        required: false
         default: ''''
 
 jobs:
@@ -798,7 +810,21 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.completeness != ''
     runs-on: ubuntu-latest
     steps:
+      # `fetch-depth: 0` 是为了后面能按 sha 取到核对器那一份（叠上去，不改被测树的 src/**）。
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tree || github.sha }}
+          fetch-depth: 0
+
+      - name: Overlay the checker from the dispatched sha (the product stays at the tree under test)
+        run: |
+          set -euo pipefail
+          echo "TREE_UNDER_TEST=$(git rev-parse HEAD)"
+          git fetch -q --depth=1 origin "${{ github.sha }}"
+          git checkout "${{ github.sha }}" -- tools/completeness
+          echo "CHECKER_FROM=${{ github.sha }}"
+          echo "DIRTY_FILES=$(git status --porcelain | wc -l)"
+          git status --porcelain | sed 's/^/dirty: /'
 
       - name: Set up JDK
         uses: actions/setup-java@v4
@@ -861,7 +887,11 @@ jobs:
           export UNIMUTE_MC_HOST_JAR="build/mc-host/client-1.20.1.jar"
           export UNIMUTE_JAVA="$(command -v java)"
           export UNIMUTE_REPO_ROOT="$GITHUB_WORKSPACE"
-          bash tools/completeness/run.sh --out build/completeness
+          if [ -n "${{ inputs.only }}" ]; then
+            bash tools/completeness/run.sh --only "${{ inputs.only }}" --out build/completeness
+          else
+            bash tools/completeness/run.sh --out build/completeness
+          fi
 
       - name: Upload the ledgers
         if: always()

@@ -113,7 +113,9 @@ public final class UnimuteEntry {
     }
 
     /** {@code main} 的正文：每个结局都<b>返回</b>退出码，不在这里调 {@code System.exit}——出口只有一个。 */
-    private static int run(String[] args) throws IOException {
+    private static int run(String[] rawArgs) throws IOException {
+        // `--headless` 是**我们自己的**开关，先摘掉再往下传：游戏那边不认识它，留在参数里迟早有一天会撞上。
+        String[] args = HeadlessMode.parse(rawArgs);
         if (Arrays.asList(args).contains(SELF_CHECK)) {
             report(args);
             return 0;
@@ -483,20 +485,35 @@ public final class UnimuteEntry {
         System.out.flush();
         System.out.println(page.statusLine());
         System.out.flush();
-        if (BootFailureWindow.showable()) {
+        if (BootFailureWindow.showable() && !HeadlessMode.requested()) {
             // 有窗口就**等玩家读完再退**：这是设计，不是挂死——退出码已经定了，等着不影响它。
-            // 判据是「窗口建得出来」这一件事（BootFailureWindow.showable()），所以无头跑法永远不会等；
-            // 这一行把「等」这件事变成可 grep 的事实，免得将来有人拿无头脚本的结论去推图形路径。
+            // 判据是「窗口建得出来**且**没人要无头」两件事：只看窗口会让「有桌面的机器上跑自动化」
+            // 也走『等人』那条路（实测：本机取证时 BOOT_EXIT=4 就是 120 秒硬上限等出来的）。
             System.out.println("UNIMUTE_FAILURE page=shown wait=user code=" + code);
             System.out.flush();
             progress.ifPresent(screen -> screen.handOver(code));
             BootFailureWindow.show(page);
         } else {
-            System.out.println("UNIMUTE_FAILURE page=skipped reason=headless code=" + code);
-            progress.ifPresent(screen -> holdOnSplash(screen, kind, code, detail));
+            // 无头：**同一份数据**逐行打到 stdout，然后立刻按原退出码收工。
+            // 这里不画、不等，也不调 holdOnSplash（那一支会留下启动窗口，等它的正是 120 秒硬上限）。
+            printHeadlessRecord(page);
         }
         // 退出码按「崩了」与「按条款拒绝」分开（3 / 1）：两者曾经共用 1，读密码的人只能再去翻 stdout。
         return kind == BootFailure.Kind.CRASHED ? EXIT_CRASHED : EXIT_REFUSED;
+    }
+
+    /**
+     * 无头路径上的失败记录：与失败页<b>同一份数据</b>的逐行呈现。
+     *
+     * <p>页面上有、这里也必须有：码、完整结论（含整条理由，不截）、首帧、三份证据落在哪。
+     * 少一样，无头那条路就变成了「另一套逻辑」——而验收脚本读的正是这几行。
+     */
+    private static void printHeadlessRecord(BootFailure.Page page) {
+        System.out.println("UNIMUTE_FAILURE page=skipped reason=headless source=" + HeadlessMode.source()
+                + " code=" + page.code());
+        System.out.println("UNIMUTE_FAILURE conclusion=" + page.conclusion());
+        System.out.println("UNIMUTE_FAILURE first-frame=" + page.firstFrame());
+        System.out.flush();
     }
 
     /**

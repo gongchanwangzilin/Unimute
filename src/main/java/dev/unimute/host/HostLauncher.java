@@ -691,7 +691,7 @@ public final class HostLauncher {
      * <b>拒绝路径本身成了新的崩溃点</b>。持有器把「已登记」与「已填满」拆开：登记永远成功，
      * 填不满时报告照实说「本次没有装配出任何制品」，那就是此刻的事实。
      */
-    private static final class ReportSource implements Supplier<LoadReport> {
+    static final class ReportSource implements Supplier<LoadReport> {
 
         private final List<Path> modJars;
         private volatile LoadReport fixed;

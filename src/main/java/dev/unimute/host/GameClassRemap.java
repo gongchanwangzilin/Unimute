@@ -79,7 +79,7 @@ final class GameClassRemap {
     private static java.util.Map<String, String> readClassMap(Path mappings, MappingNamespaces.Table header) {
         // 单元列号由表头解析出来，不写死 1/2：表头是 `mojmap intermediary` 时第 1 列是官方名，换成
         // `official intermediary` 也一样；但若某张表多一列（`official intermediary srg`），写死就会读错列。
-        int from = MappingNamespaces.nameCellIndex(header, FROM_NAMESPACE);
+        int from = 1 + header.columns().indexOf(MappingNamespaces.officialColumnOf(header));
         int to = MappingNamespaces.nameCellIndex(header, TO_NAMESPACE);
         java.util.Map<String, String> table = new java.util.HashMap<>();
         try {
@@ -108,7 +108,11 @@ final class GameClassRemap {
     static Map<String, byte[]> apply(Path mappings, Path vanillaJar, List<Path> libraries) {
         // 表头先解析一次：命名的唯一来源，下面取列号与喂给 tiny-remapper 的都用它，不在这里再猜一遍。
         MappingNamespaces.Table header = MappingNamespaces.tableOf(mappings);
-        String fromNamespace = MappingNamespaces.columnFor(header, FROM_NAMESPACE);
+        // 这一份表只有一种形态：`tiny 2 0 official mojmap intermediary`。**没有挑表这一步**——
+        // 今天这次事故的全部原因是喂错表（喂的是 mojmap→intermediary 的两列表），而输入 jar 里的是
+        // 官方混淆名 `acs`。两列表在头一列写着 mojmap 时，`official` 这个产品词汇会经别名命中它，
+        // 于是重写安静地跑完、一个类都没改名，`missing=0` 还照样成立。两份表就是同一次事故的下一次机会。
+        String fromNamespace = MappingNamespaces.officialColumnOf(header);
         String toNamespace = MappingNamespaces.columnFor(header, TO_NAMESPACE);
         TinyRemapper remapper = TinyRemapper.newRemapper()
                 .withMappings(TinyUtils.createTinyMappingProvider(mappings, fromNamespace, toNamespace))
@@ -140,12 +144,28 @@ final class GameClassRemap {
             java.util.List<String> missing = inputs.stream()
                     .filter(name -> !remapped.containsKey(name) && !remapped.containsKey(classMap.getOrDefault(name, name)))
                     .toList();
+            // `in=N renamed=0` 必须是刺眼的：`missing` 这一栏对「整份重写什么都没做」是免疫的——
+            // 空转时产出保留原名，于是「原名不在产出里」与「翻出来的名字不在产出里」两个条件同时为假，
+            // missing 恒为 0。**任何计数只要能被「什么都不做」满足，它就不是检查。**
+            java.util.Set<String> produced = remapped.keySet();
+            long renamed = inputs.stream().filter(name -> !produced.contains(name)).count();
             System.out.println("remap classes jar=" + vanillaJar.getFileName() + " sha256=" + jarSuffix(vanillaJar)
-                    + " in=" + inputs.size() + " out=" + remapped.size() + " missing=" + missing.size());
+                    + " in=" + inputs.size() + " renamed=" + renamed + " out=" + remapped.size()
+                    + " missing=" + missing.size());
             for (String name : missing) {
                 System.out.println("remap class missing input=" + name
                         + " expected=" + classMap.getOrDefault(name, name)
                         + " reason=整份重写没有产出该条目（单类兜底若接手会另报 REMAP_CLASS_FALLBACK）");
+            }
+            // 一个类都没改名，等于这张表不描述这份 jar：官方名到 intermediary 名一个都没变过。
+            // 这不是「这个版本正好没有混淆」，而是「我们喂了另一套名字的表」——继续往下走，
+            // 下游拿到的是 `acs` 这种名字，症状会出现在离这里很远的地方（BOOTSTRAP_FALLBACK_UNRESOLVED）。
+            if (!inputs.isEmpty() && renamed == 0) {
+                throw new IllegalStateException(MappingNamespaces.NAMESPACE_COLUMN_ABSENT
+                        + " 整份重写在 in=" + inputs.size() + " 个类上一个都没改名（renamed=0）："
+                        + "这张表描述的不是这份 jar 的命名（输入 " + vanillaJar.getFileName() + " 是官方混淆名，"
+                        + "表头 " + header.headerLine().replace('	', ' ') + "）。"
+                        + "改名数为 0 时 missing 恒为 0，所以这条判据不能靠 missing");
             }
         } catch (RuntimeException failed) {
             throw new IllegalStateException("原版 jar 重写失败（映射表 " + mappings.getFileName() + "）: " + failed, failed);

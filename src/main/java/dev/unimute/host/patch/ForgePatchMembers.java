@@ -41,6 +41,20 @@ import java.util.function.Function;
  */
 public final class ForgePatchMembers implements StaticMemberPatch {
 
+    /**
+     * donor 里**有同名成员、但描述符不一致**时用的码（与「确实没有这个成员」分开）。
+     *
+     * <p>真机证据（第十轮女仆单件）：补丁表要落
+     * {@code getExpDrop(Lnet/minecraft/class_2680;Lnet/minecraft/class_4538;Lnet/minecraft/class_5819;Lnet/minecraft/class_2338;II)I}，
+     * 而 donor 里那条同名成员描述符是 mojmap 拼写。当时只报了 {@code CLIENT_RENDER_TYPE_PATCH_ABSENT}
+     * 加一句「donor 里没有这个成员」——把「我们查错了地方」写成了「donor 里没有」，与 {@code LogBuilder}
+     * 那条假归因同族。名字存在而形态不符时，两个描述符并排一放，命名空间不同一眼就看得出。
+     *
+     * <p><b>登记</b>：本码的登记表在 {@code failure/LedgerCodes}（L1 栏），由主导者/主补一行；
+     * 本栏只负责产出点。
+     */
+    public static final String DONOR_MEMBER_SHAPE_MISMATCH = "DONOR_MEMBER_SHAPE_MISMATCH";
+
     /** donor 产物的 provenance 清单：它在，说明本次分发**带了** donor；不在说明没生成。 */
     static final String DONOR_PROVENANCE = "META-INF/unimute-patch-donors.properties";
 
@@ -86,7 +100,87 @@ public final class ForgePatchMembers implements StaticMemberPatch {
         if (result.applied()) {
             return result.bytes();
         }
+        if (CLIENT_RENDER_TYPE_PATCH_ABSENT.equals(result.code())) {
+            // 「donor 里没有这个成员」与「donor 里有同名成员、描述符对不上」是两件事，修法也两样：
+            // 前者查分发，后者查命名空间投影。追加器只按（名字+描述符）查，查不到就一律报「没有」，
+            // 所以这里拿 donor 字节再判一次，把形态不符单独报出来并带上两个描述符原文。
+            String mismatch = shapeMismatch(internalName);
+            if (mismatch != null) {
+                throw new IllegalStateException(DONOR_MEMBER_SHAPE_MISMATCH + ": " + mismatch
+                        + "；这不是「donor 里没有」，是同一个成员在两套命名空间下的形态不同");
+            }
+        }
         throw new IllegalStateException(result.code() + ": " + internalName + " 补成员失败：" + result.detail());
+    }
+
+    /**
+     * 目标类的补丁成员里，有没有「donor 有同名成员、描述符却不一致」的。
+     *
+     * @return 一行说明（点名成员与两个描述符原文）；没有这种情况时返回 {@code null}——那时缺的就是真的没有，
+     *         仍按 {@code CLIENT_RENDER_TYPE_PATCH_ABSENT} 报
+     */
+    String shapeMismatch(String targetInternalName) {
+        List<ForgeVanillaPatchTable.Entry> rows = new ArrayList<>();
+        for (ForgeVanillaPatchTable.Entry entry : ForgeVanillaPatchTable.entries()) {
+            if (entry.targetClass().equals(targetInternalName)) {
+                rows.add(entry);
+            }
+        }
+        if (rows.isEmpty()) {
+            return null;
+        }
+        List<String> findings = new ArrayList<>();
+        for (ForgeVanillaPatchTable.Entry row : rows) {
+            byte[] donorBytes = donors.apply(row.donorClass());
+            if (donorBytes == null) {
+                // donor 没装配进来是另一件事（摘要会说），这里不把它说成形态不符。
+                return null;
+            }
+            Map<String, String> donorMembers = memberDescriptors(donorBytes);
+            for (ClassPatchAppender.Member member : row.members()) {
+                String wanted = member.name() + member.descriptor();
+                if (donorMembers.containsKey(member.name() + member.descriptor())) {
+                    continue;
+                }
+                for (Map.Entry<String, String> declared : donorMembers.entrySet()) {
+                    if (!declared.getKey().equals(member.name())) {
+                        continue;
+                    }
+                    findings.add(targetInternalName + "#" + member.name()
+                            + "：补丁表要 " + member.descriptor()
+                            + "；donor " + row.donorClass() + " 里同名成员是 " + declared.getValue()
+                            + "（要的是 " + wanted + "）");
+                }
+            }
+        }
+        return findings.isEmpty() ? null : String.join("；", findings);
+    }
+
+    /** donor 类的成员名 → 描述符（方法与字段同表；同一名字可以有多个描述符时保留全部用逗号并起来）。 */
+    static Map<String, String> memberDescriptors(byte[] classBytes) {
+        Map<String, String> members = new LinkedHashMap<>();
+        org.objectweb.asm.ClassReader reader = new org.objectweb.asm.ClassReader(classBytes);
+        reader.accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+            @Override
+            public org.objectweb.asm.MethodVisitor visitMethod(
+                    int access, String name, String descriptor, String signature, String[] exceptions) {
+                merge(members, name, descriptor);
+                return null;
+            }
+
+            @Override
+            public org.objectweb.asm.FieldVisitor visitField(
+                    int access, String name, String descriptor, String signature, Object value) {
+                merge(members, name, descriptor);
+                return null;
+            }
+        }, org.objectweb.asm.ClassReader.SKIP_CODE | org.objectweb.asm.ClassReader.SKIP_DEBUG
+                | org.objectweb.asm.ClassReader.SKIP_FRAMES);
+        return members;
+    }
+
+    private static void merge(Map<String, String> members, String name, String descriptor) {
+        members.merge(name, descriptor, (existing, added) -> existing + " / " + added);
     }
 
     /** 本次分发有没有带 donor 产物：判据是 provenance 清单在不在，不是「表里有几行」。 */

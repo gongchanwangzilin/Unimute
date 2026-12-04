@@ -54,6 +54,15 @@ public final class ForgePatchDonorMain {
     public static final String FORMAT = "unimute-patch-donors/1";
 
     /** 需要的五个 donor 条目（一源可出两标签），按 **mojmap 类名 + 源侧成员名** 点名（输入 jar 里的写法，不是 intermediary）。 */
+    private static final String SIX_ARG_GET_EXP_DROP = "("
+            + "Lnet/minecraft/world/level/block/state/BlockState;"
+            + "Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/util/RandomSource;"
+            + "Lnet/minecraft/core/BlockPos;II)I";
+
+    private static final String FIVE_ARG_GET_EXP_DROP = "("
+            + "Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/util/RandomSource;"
+            + "Lnet/minecraft/core/BlockPos;II)I";
+
     private static final List<Target> TARGETS = List.of(
             new Target("net/minecraft/world/entity/ai/Brain", "copyFromBuilder",
                     "(Lnet/minecraftforge/common/util/BrainBuilder;)V",
@@ -73,15 +82,6 @@ public final class ForgePatchDonorMain {
                     SIX_ARG_GET_EXP_DROP, FIVE_ARG_GET_EXP_DROP,
                     "net/minecraft/world/level/block/state/BlockBehaviour$BlockStateBase",
                     "net/minecraft/world/level/block/state/BlockState", "BlockStateBasePatchDonor"));
-
-    private static final String SIX_ARG_GET_EXP_DROP = "("
-            + "Lnet/minecraft/world/level/block/state/BlockState;"
-            + "Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/util/RandomSource;"
-            + "Lnet/minecraft/core/BlockPos;II)I";
-
-    private static final String FIVE_ARG_GET_EXP_DROP = "("
-            + "Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/util/RandomSource;"
-            + "Lnet/minecraft/core/BlockPos;II)I";
 
     /** donor 条目名 = 前缀 + 标签 + ".class"；标签与 ForgeVanillaPatchTable 的 donorClass 逐字一致。 */
     static final String DONOR_PREFIX = "dev/unimute/patch/donor/";

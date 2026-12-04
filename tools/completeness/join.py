@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""等式：`declared == carried + refused`，逐件逐类核，不成立的部分逐条点名。
+
+三层，缺一层就等于没核：
+
+  L1 制品级   一件制品只有两个结局：进运行期（PASS）或整件被拒（REFUSED，带码）。
+              整件被拒时它声明的每一项都由**那一条**判决记了账——这是显式拒绝，不是静默少做。
+              没判决行 = 没跑起来（NOT_STARTED），**不许**当成被拒绝。
+  L2 类别级   六类各自核 `declared[c] == carried[c] + refused[c]`。
+              整件被拒时 carried=0、refused=declared[c]：等式成立，且它是**一条判决**覆盖的，
+              不是六个零凑出来的。
+  L3 条目级   只有进了运行期的件才逐条比对：声明里有、台账里既没携带也没带码拒绝的条目，
+              就是「少东西」的位置，逐条写出来。
+
+产物：
+    integrity.tsv  每件一行（含六类的 declared / carried / refused）
+    integrity.md   主表 + 六类汇总 + 「少东西」逐条 + 未验证
+"""
+
+import argparse
+import csv
+import os
+import re
+import sys
+
+EXIT_OK = 0
+EXIT_INPUT = 2
+CATEGORIES = ["member", "entrypoint", "registry", "event", "injection", "resource"]
+
+
+def read_tsv(path):
+    with open(path, encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f, delimiter="\t"))
+
+
+def registered_codes(paths):
+    """拒绝码登记表里有哪些码。
+
+    一条拒绝带了我们不认识的码，按码聚合时它会落进「其它」——那等于在报表上消失。
+    所以这里把「码没登记」记成未验证，而不是照抄成一条正常拒绝。
+    """
+    codes = set()
+    for path in paths:
+        if not path or not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                for match in re.finditer(r'"([A-Z][A-Z0-9_]{2,})"', line):
+                    codes.add(match.group(1))
+    return codes
+
+
+def main(argv):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run", required=True)
+    ap.add_argument("--refusals", nargs="*", default=[])
+    args = ap.parse_args(argv)
+    inv_path = os.path.join(args.run, "inventory", "declared.tsv")
+    product_path = os.path.join(args.run, "product.tsv")
+    claims_path = os.path.join(args.run, "claims.tsv")
+    run_path = os.path.join(args.run, "run.tsv")
+    for path in (inv_path, product_path, run_path):
+        if not os.path.isfile(path):
+            sys.stderr.write("错误: 缺少 " + path + "（先跑 inventory.py 与 ledger.py）\n")
+            return EXIT_INPUT
+    codes = registered_codes(args.refusals)
+
+    declared = {}
+    for row in read_tsv(inv_path):
+        declared.setdefault(row["artifact"], {}).setdefault(row["category"], []).append(row["unit"])
+
+    product = read_tsv(product_path)
+    claims = read_tsv(claims_path) if os.path.isfile(claims_path) else []
+    runs = {row["artifact"]: row for row in read_tsv(run_path)}
+    artifacts = sorted(set(list(declared.keys()) + list(runs.keys())))
+
+    report = []
+    for art in artifacts:
+        counts = {c: len(declared.get(art, {}).get(c, [])) for c in CATEGORIES}
+        declared_total = sum(counts.values())
+        rows = [r for r in product if r["artifact"] == art]
+        verdict, code, clause = "NOT_STARTED", "", ""
+        crash = ""
+        for row in rows:
+            if row["status"] == "CRASHED" and not crash:
+                crash = row["code"] or "INTERNAL_DEFECT"
+        for row in rows:
+            if row["level"] != "artifact":
+                continue
+            if row["status"] == "APPLIED":
+                verdict = "PASS"
+            elif row["status"] == "REFUSED":
+                verdict = "REFUSED"
+                code = row["code"] or code
+        for row in rows:
+            if row["level"] == "item" and row["status"] == "REFUSED" and not clause:
+                clause = row["clause"]
+        if art in runs:
+            # run.tsv 的判决口径是「最后一条判决行 + 崩溃标记」，比只看台账行更硬：
+            # 产品会在崩溃前先打一条 PASS（实测 Patchouli：PASS 之后 GameClassRemap 抛
+            # INTERNAL_DEFECT、rc=3），只读台账行会把崩溃读成通过。
+            run_verdict = runs[art]["verdict"]
+            first = runs[art]["first_code"]
+            if run_verdict in ("CRASHED", "NOT_STARTED", "PASS_THEN_RUN_REFUSED")                     or verdict == "NOT_STARTED":
+                verdict = run_verdict
+                code = "" if first in ("", "-") else first
+                if verdict == "CRASHED" and crash:
+                    code = crash
+
+        carried = {c: 0 for c in CATEGORIES}
+        refused = {c: 0 for c in CATEGORIES}
+        builtin = {c: 0 for c in CATEGORIES}
+        residue = {c: [] for c in CATEGORIES}
+        unverified = []
+
+        named = 0
+        claimed = 0
+        if verdict == "REFUSED":
+            for c in CATEGORIES:
+                refused[c] = counts[c] if code else 0
+            # 「一条判决覆盖了整件」与「逐条点名」是两件事：正文只抄前几条，剩下的用
+            # 「另有 N 条未在此列出」带过。报表里两个数都要给，读者才知道点名率。
+            for claim in [c for c in claims if c["artifact"] == art]:
+                named += int(claim["named"])
+                claimed += int(claim["claimed"])
+            if not code:
+                unverified.append("整件被拒但没有码：这一件的拒绝在报表里无法按码聚合")
+            elif codes and code not in codes:
+                unverified.append("拒绝码 %s 不在登记表里：按码聚合时它会被算进「其它」" % code)
+        elif verdict in ("PASS", "PASS_THEN_RUN_REFUSED"):
+            if verdict == "PASS_THEN_RUN_REFUSED":
+                unverified.append(
+                    "制品进了运行期（load=PASS），但这一次**运行**被拒（run=REFUSED code=%s）："
+                    "两条轴分开记——装载完整性与「这次能不能起来」不是同一个数" % (code or "?"))
+            for row in rows:
+                if row["level"] != "item":
+                    continue
+                category = row["category"] if row["category"] in CATEGORIES else "unknown"
+                if row["status"] in ("APPLIED", "REGISTERED", "DISPATCHED"):
+                    if row.get("scope") == "builtin":
+                        # 内置垫片的落点不属于这个制品的声明：单记一栏，不进 carried。
+                        builtin[category] = builtin.get(category, 0) + 1
+                    else:
+                        carried[category] = carried.get(category, 0) + 1
+                elif row["status"] in ("REFUSED", "GAP", "SKIPPED"):
+                    if row.get("scope") == "builtin":
+                        builtin[category] = builtin.get(category, 0) + 1
+                    else:
+                        refused[category] = refused.get(category, 0) + 1
+                    if codes and row["code"] and row["code"] not in codes:
+                        unverified.append("台账行的码 %s 不在登记表里" % row["code"])
+                else:
+                    unverified.append("台账行状态不认识: " + row["detail"][:120])
+            for c in CATEGORIES:
+                known = carried.get(c, 0) + refused.get(c, 0)
+                if known < counts[c]:
+                    for unit in declared.get(art, {}).get(c, [])[known:]:
+                        residue[c].append(unit)
+        elif verdict == "CRASHED":
+            for c in CATEGORIES:
+                residue[c] = list(declared.get(art, {}).get(c, []))
+            unverified.append("加载器自身崩溃（%s）：六类既没进运行期、也没带码拒绝。"
+                              "这是加载器缺陷，不是模组的问题；崩溃前的 PASS 行不作数"
+                              % (code or "INTERNAL_DEFECT"))
+        else:
+            for c in CATEGORIES:
+                residue[c] = list(declared.get(art, {}).get(c, []))
+            unverified.append("没有判决行：这一件没跑起来，六类一律未验证，"
+                              "不计通过、也不计缺口")
+
+        # 产品正文的「存在 N 条」是这一件（含嵌套件）未承载声明的总数，拿它对整件的清点总数比；
+        # 逐注解只数点名，不从「存在 N 条」分摊——分摊出来的数是编的（实测踩过一次）。
+        claimed_totals = sorted({int(c["claimed"]) for c in claims if c["artifact"] == art})
+        for claimed_total in claimed_totals:
+            if claimed_total > declared_total:
+                unverified.append(
+                    "产品正文说存在 %d 条未承载声明，我们独立清点整件只有 %d 条——"
+                    "差额是我们的视野，不许记成模组多写了" % (claimed_total, declared_total))
+
+        residue_total = sum(len(v) for v in residue.values())
+        # 残差必须分档，否则会把「崩了」写成「静默少做」：
+        #   silent  —— 进了运行期、有缺口，逐条没进携带也没带码拒绝：这是「少东西」本身
+        #   crashed —— 加载器自己崩了，六类没判：响亮的失败，不是静默
+        #   not_run —— 没有判决行：没跑起来，不许算成被拒绝
+        if verdict in ("PASS", "PASS_THEN_RUN_REFUSED"):
+            # 进了运行期的件，逐条账要对齐才有意义。当前产品的注入台账把**内置垫片**的
+            # 落点重复记在每个 mod 上（45 件里 19 件都是 `injection APPLIED=40 LOCATED=0
+            # REFUSED=4`，行尾 `source=BUILTIN`），模组自己的注入点一条没进台账；
+            # 而我们的 declared 是按 mixin 注解位点数的。双方记账单元不同，减法出来的
+            # 差额既不是「少东西」也不是「没少」，只能记「未对齐」。
+            if residue_total:
+                cvr = "/".join("%s=%d" % (c, builtin.get(c, 0)) for c in CATEGORIES if builtin.get(c, 0))
+                if cvr:
+                    bucket = "unaligned"
+                    unverified.append(
+                        "条目级未对齐（%d 条）：产品台账里混着**内置垫片**的落点（%s 条，"
+                        "行尾 source=BUILTIN），它们不属于这个制品的声明；模组自己的注入点"
+                        "没有逐条行。减法差额记未验证，既不记缺口，也不记「没少」"
+                        % (residue_total, cvr))
+                else:
+                    bucket = "silent"
+            else:
+                bucket = "-"
+        elif verdict == "CRASHED":
+            bucket = "crashed" if residue_total else "-"
+        elif verdict == "NOT_STARTED":
+            bucket = "not_run" if residue_total else "-"
+        else:
+            bucket = "reconciled" if residue_total == 0 else "silent"
+        report.append(dict(
+            artifact=art, verdict=verdict, code=code, clause=clause,
+            declared=declared_total, carried=sum(carried.values()),
+            refused=sum(refused.values()),
+            equation="成立" if residue_total == 0 else "不成立", residue=residue_total,
+            bucket=bucket,
+            counts=counts, carried_by=carried, refused_by=refused, builtin_by=builtin,
+            named=named, claimed=claimed,
+            residue_by=residue, unverified=unverified,
+            claims=[c for c in claims if c["artifact"] == art],
+        ))
+
+    out_tsv = os.path.join(args.run, "integrity.tsv")
+    with open(out_tsv, "w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f, delimiter="\t", lineterminator="\n")
+        writer.writerow(["artifact", "verdict", "code", "declared", "carried", "refused",
+                         "equation", "residue", "bucket", "clause"]
+                        + ["declared_" + c for c in CATEGORIES]
+                        + ["carried_" + c for c in CATEGORIES]
+                        + ["refused_" + c for c in CATEGORIES])
+        for r in report:
+            writer.writerow([r["artifact"], r["verdict"], r["code"], r["declared"], r["carried"],
+                             r["refused"], r["equation"], r["residue"], r["bucket"],
+                             r["clause"]]
+                            + [r["counts"][c] for c in CATEGORIES]
+                            + [r["carried_by"][c] for c in CATEGORIES]
+                            + [r["refused_by"][c] for c in CATEGORIES])
+
+    lines = []
+    lines.append("# 装载完整性：declared == carried + refused")
+    lines.append("")
+    lines.append("## 每件一行")
+    lines.append("")
+    lines.append("| 制品 | verdict | 码 | declared | carried | refused | 等式 | 残差分档 | "
+                 "产品点名 | 不成立的部分 |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for r in report:
+        parts = ["%s %d" % (c, len(r["residue_by"][c])) for c in CATEGORIES if r["residue_by"][c]]
+        lines.append("| %s | %s | %s | %d | %d | %d | %s | %s | %s | %s |" % (
+            r["artifact"], r["verdict"], r["code"] or "-", r["declared"], r["carried"],
+            r["refused"], r["equation"], r["bucket"],
+            ("%d/%d" % (r["named"], r["claimed"])) if r["claimed"] else "-",
+            "；".join(parts) if parts else "-"))
+    lines.append("")
+    lines.append("## 六类汇总")
+    lines.append("")
+    lines.append("| 类别 | declared | carried | refused | 静默缺口 | 崩溃未判 |")
+    lines.append("| --- | --- | --- | --- | --- | --- |")
+    digests = []
+    for c in CATEGORIES:
+        d = sum(r["counts"][c] for r in report)
+        ca = sum(r["carried_by"][c] for r in report)
+        rf = sum(r["refused_by"][c] for r in report)
+        rs = sum(len(r["residue_by"][c]) for r in report if r["bucket"] == "silent")
+        rc = sum(len(r["residue_by"][c]) for r in report if r["bucket"] == "crashed")
+        lines.append("| %s | %d | %d | %d | %d | %d |" % (c, d, ca, rf, rs, rc))
+        digests.append("%s=%d" % (c, rs))
+    lines.append("| 合计 | %d | %d | %d | %d | %d |" % (
+        sum(r["declared"] for r in report), sum(r["carried"] for r in report),
+        sum(r["refused"] for r in report),
+        sum(r["residue"] for r in report if r["bucket"] == "silent"),
+        sum(r["residue"] for r in report if r["bucket"] == "crashed")))
+    lines.append("")
+    silent = sum(r["residue"] for r in report if r["bucket"] == "silent")
+    unaligned = sum(r["residue"] for r in report if r["bucket"] == "unaligned")
+    crashed = sum(r["residue"] for r in report if r["bucket"] == "crashed")
+    not_run = sum(r["residue"] for r in report if r["bucket"] == "not_run")
+    lines.append("**少东西（静默：进了运行期、既没携带也没带码拒绝）= %d 条**（%s）"
+                 % (silent, " / ".join(digests)))
+    lines.append("")
+    lines.append("**崩溃未判（加载器自己崩了、六类没判，响亮的失败不是静默）= %d 条**" % crashed)
+    lines.append("")
+    lines.append("**条目级未对齐（进了运行期，但双方记账单元不同，减法不作数）= %d 条**"
+                 % unaligned)
+    lines.append("")
+    lines.append("**没跑起来（没有判决行，不许算成被拒绝）= %d 条**" % not_run)
+    lines.append("")
+    gaps = [(r, c, unit) for r in report for c in CATEGORIES for unit in r["residue_by"][c]
+            if r["bucket"] == "silent"]
+    lines.append("## 逐条点名：静默少做（%d 条）" % len(gaps))
+    lines.append("")
+    if not gaps:
+        lines.append("没有：进了运行期的件里，声明的每一项都落在「携带」或「带码拒绝」之一。")
+    for r, c, unit in gaps:
+        lines.append("- %s / %s / `%s`" % (r["artifact"], c, unit))
+    crashes = [r for r in report if r["bucket"] == "crashed"]
+    lines.append("")
+    lines.append("## 崩溃未判（%d 件）" % len(crashes))
+    lines.append("")
+    for r in crashes:
+        lines.append("- %s：%s code=%s，声明 %d 条一条没判" % (
+            r["artifact"], r["verdict"], r["code"] or "INTERNAL_DEFECT", r["declared"]))
+    lines.append("")
+    lines.append("## 未验证（%d 条）" % sum(len(r["unverified"]) for r in report))
+    lines.append("")
+    lines.extend("- %s：%s" % (r["artifact"], item) for r in report for item in r["unverified"])
+    lines.append("")
+    lines.append("## 产品自述的未承载明细（逐件）")
+    lines.append("")
+    lines.append("| 制品 | 类别 | 注解 | 产品说存在 | 正文点名 | 首个 |")
+    lines.append("| --- | --- | --- | --- | --- | --- |")
+    for r in report:
+        for claim in r["claims"]:
+            lines.append("| %s | %s | %s | %s | %s | `%s` |" % (
+                r["artifact"], claim["category"], claim["annotation"], claim["claimed"],
+                claim["named"], claim["first"]))
+    out_md = os.path.join(args.run, "integrity.md")
+    with open(out_md, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+    totals = {}
+    for r in report:
+        totals[r["verdict"]] = totals.get(r["verdict"], 0) + 1
+    print("verdicts " + " ".join("%s=%d" % kv for kv in sorted(totals.items())))
+    print("declared=%d carried=%d refused=%d residue=%d unverified=%d" % (
+        sum(r["declared"] for r in report), sum(r["carried"] for r in report),
+        sum(r["refused"] for r in report), sum(r["residue"] for r in report),
+        sum(len(r["unverified"]) for r in report)))
+    print("integrity.tsv=" + out_tsv)
+    print("integrity.md=" + out_md)
+    return EXIT_OK
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

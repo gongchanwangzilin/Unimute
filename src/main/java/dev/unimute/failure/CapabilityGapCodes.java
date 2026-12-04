@@ -480,26 +480,11 @@ public final class CapabilityGapCodes {
          */
         HOST_INDEX_PROVENANCE_MISMATCH,
         /**
-         * 选择器写在 {@code @At} 的 {@code args} / {@code kind} 上、却<b>没有描述符</b>：我们认得出这是哪条参数，
-         * 但同一个位置可能有多个同类型重载，选哪一条是我们判不了。
-         *
-         * <p>归我方债：模组写的是合法 Mixin 语义（Mixin 自身按 {@code kind} 的运行时类型取值，不需要描述符），
-         * 我们缺少的是「按 kind 反推唯一参数」这一步。记成模组缺陷会让作者去改一段本来合法的代码。
-         */
-        SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG,
-        /**
-         * 同上，但落点是 {@code @At} 的 {@code kind} 元素（{@code kind} 指定了取值的类型，没有描述符）。
-         *
-         * <p>与 {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG} 分开的理由：两者的产出点在解析器的不同分支上，
-         * 合成一个码会让「args 上少写描述符」和「kind 上少写描述符」在报表里无法区分，而修它们要改的地方不同。
-         */
-        SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND,
-        /**
          * 计划进仲裁时**描述符仍然是空的**：说明 L3 的回填那一步没跑完。
          *
-         * <p>它记的是**我们自己流水线漏了一节**，不是模组写错了：模组在 {@code @At} 上少写描述符由
-         * {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG} / {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND}
-         * 记，L3 认得出该回填成什么之后就一定会有值；走到仲裁还空着，只可能是回填没发生。
+         * <p>它记的是**我们自己流水线漏了一节**，不是模组写错了：L3 认得出该回填成什么之后就一定会有值，
+         * 走到仲裁还空着，只可能是回填没发生。（模组在 {@code @At} 上少写描述符、我们装不下这种形态时，
+         * 由注入层当场记缺口或拒绝，不会走到仲裁这一步。）
          * 产出点唯一：仲裁入口的前置检查。
          *
          * <p>「候选非空但选不出唯一」是另一件事，归台账码 {@code LedgerCodes.INJECT_TARGET_AMBIGUOUS}，
@@ -727,8 +712,6 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code(),
             Code.LAUNCH_PLUGIN_UNSUPPORTED.code(),
             Code.HOST_INDEX_PROVENANCE_MISMATCH.code(),
-            Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG.code(),
-            Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND.code(),
             Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION.code(),
             Code.INJECT_TARGET_AMBIGUOUS.code(),
             Code.MOD_ARTIFACT_UNRESOLVED.code(),

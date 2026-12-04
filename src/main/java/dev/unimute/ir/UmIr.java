@@ -373,11 +373,6 @@ public final class UmIr {
                 MemberNamespace memberNamespace) {
             this(targetClass, member, strategy, origin, slice, memberNamespace, null);
         }
-
-        /** 本注入点实际生效的计数要求：自己写了用自己的，没写才落配置级。 */
-        public int requiredCountOr(int configRequiredCount) {
-            return requiredCount == null ? configRequiredCount : requiredCount;
-        }
     }
 
     /**

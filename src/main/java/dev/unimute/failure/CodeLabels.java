@@ -724,20 +724,6 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-006"));
 
-        // evidence: 注入点原文 + 该位置的候选重载
-        register(map, new Label(
-                CapabilityGapCodes.Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG.code(), Owner.LOADER_DEBT,
-                "这个模组用注入点的参数来找落点却没写签名，我们分不出是哪个重载；游戏可以继续，那处注入不会生效。",
-                "debt=<待分配>；模组作者无需改动。",
-                "CLS-005"));
-
-        // evidence: 注入点原文 + 该类型的候选重载
-        register(map, new Label(
-                CapabilityGapCodes.Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND.code(), Owner.LOADER_DEBT,
-                "这个模组用注入点的取值类型来找落点却没写签名，我们分不出是哪个重载；游戏可以继续，那处注入不会生效。",
-                "debt=<待分配>；模组作者无需改动。",
-                "CLS-005"));
-
         // evidence: 仲裁入口处的计划数 + 仍然为空的选择器
         register(map, new Label(
                 CapabilityGapCodes.Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION.code(), Owner.LOADER_DEBT,

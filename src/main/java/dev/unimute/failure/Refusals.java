@@ -389,16 +389,28 @@ public final class Refusals {
             if (counterpart.isPresent()) {
                 String degraded = detail + "；degraded-from=" + code + " " + view.describe()
                         + "（视野不全时这一条只能记我们没证，不许记模组有罪）";
-                return capabilityGapUngated(component, invariant, clause, counterpart.get(), subject, degraded);
+                return capabilityGapUngated(
+                        component, invariant, clause, counterpart.get(), subject, degraded, false);
             }
         }
-        return capabilityGapUngated(component, invariant, clause, code, subject, detail);
+        return capabilityGapUngated(component, invariant, clause, code, subject, detail, view.complete());
     }
 
-    /** 已经过了视野闸的产出点：这里只做归因分派，不再看 coverage。 */
+    /**
+     * 归因分派。{@code coverageComplete} 必须由产出点带进来，不许在这里自行假设：
+     * 「视野完整」是「把责任记到模组头上」的唯一凭据，缺了它
+     * {@code MIXIN_TARGET_MEMBER_UNRESOLVED} / {@code MIXIN_TARGET_CLASS_UNRESOLVED} 会被答成我们自己的债，
+     * 于是我们替模组背债、模组写错这件事也从报表里消失（通读率因此虚低，而读者看不出是谁的错）。
+     */
     private static LoadRefusal capabilityGapUngated(
-            String component, String invariant, String clause, String code, String subject, String detail) {
-        return switch (AttributionTable.of(code)) {
+            String component,
+            String invariant,
+            String clause,
+            String code,
+            String subject,
+            String detail,
+            boolean coverageComplete) {
+        return switch (AttributionTable.of(code, coverageComplete)) {
             case OUR_DEBT -> refuse(new FailureClassifier.Draft(
                     code, subject, clause, detail, new Attribution.LoaderInternal(component, invariant, true)));
             case MOD_DEFECT -> refuse(new FailureClassifier.Draft(

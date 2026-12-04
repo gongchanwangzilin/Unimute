@@ -1138,14 +1138,9 @@ public final class NeoForgeConverter {
                 // refmap 的类级映射必须贴到目标类名上：@Mixin 与配置里的 targets 写的常常是 yarn 名，
                 // 宿主索引只有 intermediary 名，不贴就会报成「vanilla 类解析不到」——那是我们的转换没做，
                 // 不是索引缺类。没命中映射时原样保留，由预检按缺口报。
-                String targetClass = activeRefMap.renameClass(className, rawTarget);
-                // refmap 贴不上时还有一条来源：@Mixin 的 targets 常写 mojmap 名（Forge 制品没有 refmap），
-                // 而宿主索引是运行期命名空间。判据只有 TargetProjection 一处；表从哪来（属性或装配层）
-                // 不改变判断。换不出来保持原样，由预检按缺口报——绝不在这里自造债行。
-                targetClass = targetProjection
-                        .toRuntime(targetClass)
-                        .map(projected -> projected.replace('/', '.'))
-                        .orElse(targetClass);
+                // 目标类的投影顺序只有一处（TargetClassMapping）：refmap 类级条目优先，装配层投影表接手，
+                // 都换不出来保持原样——「我们换不出来」不是「目标不存在」，由预检按缺口报，绝不在这里自造债行。
+                String targetClass = TargetClassMapping.toRuntime(activeRefMap, targetProjection, className, rawTarget);
                 for (MixinClassReader.Injection injection : declared.injections()) {
                     Integer declaredRequire = injection.requireCount();
                     if (declaredRequire != null && declaredRequire != requiredCount) {
@@ -1168,7 +1163,11 @@ public final class NeoForgeConverter {
                     // 归属限定形态 Lowner;member：成员声明在那个 owner 上，落点也应该是它。
                     java.util.Optional<MemberNamespace.QualifiedSelector> qualified =
                             MemberNamespace.parseQualified(injection.targetMember());
-                    String memberTarget = qualified.map(MemberNamespace.QualifiedSelector::owner).orElse(targetClass);
+                    // 选择器自带的声明类与 @Mixin(targets=…) 是同一个问题：同一条投影顺序，不许两条路各写一遍。
+                    String memberTarget = qualified
+                            .map(target -> TargetClassMapping.toRuntime(
+                                    activeRefMap, targetProjection, className, target.owner()))
+                            .orElse(targetClass);
                     String member = qualified.map(MemberNamespace.QualifiedSelector::member).orElse(injection.targetMember());
                     RefMap.Resolved mapped =
                             activeRefMap.resolve(classEntry.substring(0, classEntry.length() - 6), member);

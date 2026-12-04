@@ -252,8 +252,14 @@ public final class HostMemberProjection {
         int unjoined = 0;
         Set<String> unjoinedEntries = new TreeSet<>();
         for (HostNameMappings.MemberEntry entry : mojmapSide.memberEntries()) {
+            // 两张表的键都在**各自 ns0（源命名空间）**里：proguard 侧是 official，mojmap->intermediary 侧是 mojmap。
+            // 拿 official 坐标去查 mojmap 键的表，只有「official 名恰等于 mojmap 名」的成员能命中——今天那 25 个
+            // DontObfuscate 类那一族。所以查之前先把这一条翻到 mojmap 坐标：owner 与描述符都要翻，名字取 mappedName。
             Optional<String> intermediaryName = intermediarySide.mappedMember(
-                    entry.owner(), entry.name(), entry.descriptor(), entry.kind());
+                    mojmapSide.classNameOrSame(entry.owner()),
+                    entry.mappedName(),
+                    mojmapSide.remapDescriptor(entry.descriptor()),
+                    entry.kind());
             if (intermediaryName.isEmpty()) {
                 unjoined++;
                 String owner = mojmapSide.classNameOrSame(entry.owner());

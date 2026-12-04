@@ -1370,7 +1370,7 @@ public final class InjectionEngine {
     private static String countCode(boolean below, OptionalInt require, OptionalInt allow) {
         if (below) {
             return require.isPresent()
-                    ? LedgerCodes.INJECTION_REQUIRE_COUNT_UNMET
+                    ? dev.unimute.failure.Refusals.MIXIN_REQUIRE_COUNT_UNMET
                     : LedgerCodes.INJECTION_EXPECT_COUNT_MISMATCH;
         }
         return allow.isPresent()
@@ -1397,13 +1397,18 @@ public final class InjectionEngine {
         }
         String code = countCode(below, plan.require(), plan.allow());
         String bound = below ? "至少 " + least + " 处" : "至多 " + most + " 处";
+        // 作者要的处数与实际落到的处数都要以「原文形态」进这一行：只写「数量不符」时，读日志的人
+        // 得回头去数目标方法里有几条指令才能知道差多少，而那条路径正是他打不开的地方。
+        String counts = below && plan.require().isPresent()
+                ? "（require=" + least + " matched=" + landed + "）"
+                : "";
         return Optional.of(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                 plan.kind().name(), plan.targetClass(), plan.targetSelector(),
                 plan.at().map(InjectionPoint::describe).orElse(""),
                 plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
                 Status.REFUSED, code, landed + "/" + (below ? least : most),
                 plan.sourceRef().annotation() + " 要求" + bound + "匹配，实际落到 " + landed
-                        + " 处；上游对计数不符是硬失败，本类这次一条都没有写入"));
+                        + " 处" + counts + "；上游对计数不符是硬失败，本类这次一条都没有写入"));
     }
 
     /**

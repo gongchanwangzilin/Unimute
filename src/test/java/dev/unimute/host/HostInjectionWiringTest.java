@@ -3,6 +3,7 @@ package dev.unimute.host;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.failure.LedgerCodes;
 import dev.unimute.inject.InjectionEngine;
 import dev.unimute.ir.UmIr;
 import java.io.IOException;
@@ -112,6 +113,77 @@ class HostInjectionWiringTest {
                 applied.summary());
     }
 
+    /**
+     * 我们这层根本没实现的注入点类型，必须以它自己的码落 {@code REFUSED}——不是「目标类不存在」那一档。
+     *
+     * <p>出处：{@code AtReader} 在 {@code @At.value} 判不出内置种类时走 {@code customKindCode}，
+     * 带 {@code .} 或 {@code /} 的字面量判成 {@code AT_CUSTOM_INJECTION_POINT_UNSUPPORTED}，拒绝话术是
+     * 「我们不执行模组的注入点实现，也拿不到它的语义……这是我方缺口，模组没写错」。台账码同名字面量
+     * （{@link LedgerCodes#AT_CUSTOM_INJECTION_POINT_UNSUPPORTED}），由 {@code ledgerCodeOf} 原样透传。
+     *
+     * <p>它与 {@code TARGET_CLASS_ABSENT} 是两件事：后者说「宿主字节码里没有这个类」，前者说「这个注入点
+     * 类型我们没实现」。夹具的宿主类是在的，所以只可能是后者——混起来就把我方的债算成模组缺陷。
+     */
+    @Test
+    void injectionPointTypeWeDoNotImplementIsRefusedWithItsOwnCode(@TempDir Path directory) throws IOException {
+        Path hostJar = hostJar(directory, "original");
+        Path modJar = jar(directory.resolve("custompoint.jar"), Map.of(
+                "fabric.mod.json", "{\"schemaVersion\":1,\"id\":\"custompoint\",\"version\":\"1.0.0\"}"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "com/example/mixin/CustomPointMixin.class", customPointMixinClass("com/example/mixin/CustomPointMixin")));
+
+        UmIr.MixinClass mixin = new UmIr.MixinClass(
+                "com.example.mixin.CustomPointMixin",
+                "com/example/mixin/CustomPointMixin.class",
+                List.of(new UmIr.InjectionTarget(
+                        "net.example.HostWidget",
+                        "marker()Ljava/lang/String;",
+                        UmIr.InjectionStrategy.INJECT,
+                        new UmIr.Origin("FABRIC", "custompoint.mixins.json", "/mixins/0"))),
+                new UmIr.Origin("FABRIC", "custompoint.mixins.json", "/mixins/0"));
+        UmIr.Mod mod = new UmIr.Mod(
+                UmIr.VERSION,
+                "FABRIC",
+                UmIr.Side.BOTH,
+                new UmIr.Artifact("custompoint.jar", "0".repeat(63) + "3", 1024L),
+                new UmIr.Identity("custompoint", "1.0.0", "custompoint"),
+                List.of(),
+                List.of(new UmIr.MixinConfig(
+                        "custompoint.mixins.json",
+                        "custompoint.mixins.json",
+                        "com.example.mixin",
+                        true,
+                        List.of(),
+                        List.of(mixin),
+                        new UmIr.Origin("FABRIC", "custompoint.mixins.json", "/mixins/0"))),
+                List.of(),
+                List.of());
+
+        InjectionWiring.Applied applied = InjectionWiring.apply(
+                List.of(mod), Map.of("custompoint.jar", modJar), HostClassLoader.readClasses(hostJar));
+
+        assertEquals(0, applied.applied(), "不实现的注入点类型不能被算成已应用");
+        List<InjectionEngine.LedgerEntry> own = applied.ledger().stream()
+                .filter(entry -> "com.example.mixin.CustomPointMixin".equals(entry.mixinClass()))
+                .toList();
+        assertEquals(1, own.size(), "夹具只声明了一条注入注解，台账里只该有它自己那一行: " + applied.ledgerLines());
+        assertEquals(
+                InjectionEngine.Status.REFUSED,
+                own.get(0).status(),
+                "不实现的注入点类型必须直接落 REFUSED，不许降级成「跳过」: " + applied.ledgerLines());
+        assertEquals(
+                LedgerCodes.AT_CUSTOM_INJECTION_POINT_UNSUPPORTED,
+                own.get(0).code(),
+                "理由必须是「这个注入点类型我们没实现」，不是 TARGET_CLASS_ABSENT 那类目标解析失败: "
+                        + applied.ledgerLines());
+        assertTrue(
+                applied.ledgerLines().stream()
+                        .anyMatch(line -> line.contains("REFUSED")
+                                && line.contains("com.example.mixin.CustomPointMixin")
+                                && line.contains(LedgerCodes.AT_CUSTOM_INJECTION_POINT_UNSUPPORTED)),
+                "REFUSED 那一行必须点名这件制品自己的 mixin 与我们没实现的注入点类型: " + applied.ledgerLines());
+    }
+
     // ---------------------------------------------------------------- fixtures
 
     private static String marker(ClassLoader loader) throws Exception {
@@ -169,6 +241,30 @@ class HostInjectionWiringTest {
         // TARGET_CLASS_ABSENT 行垫绿的（2026-12-04 查实）。
         modifyConstant.visit("require", 1);
         modifyConstant.visitEnd();
+        handler.visitCode();
+        handler.visitInsn(Opcodes.RETURN);
+        handler.visitMaxs(0, 0);
+        handler.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /** 一个 {@code @Mixin} 类：{@code @Inject} 的 {@code @At} 直接写了自定义注入点的全限定类名。 */
+    private static byte[] customPointMixinClass(String internalName) {
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, "java/lang/Object", null);
+        AnnotationVisitor mixin = writer.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", false);
+        mixin.visit("targets", HOST_INTERNAL);
+        mixin.visitEnd();
+        MethodVisitor handler = writer.visitMethod(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, "probe",
+                "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V", null, null);
+        AnnotationVisitor inject =
+                handler.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", false);
+        inject.visit("method", "marker()Ljava/lang/String;");
+        AnnotationVisitor at = inject.visitAnnotation("at", "Lorg/spongepowered/asm/mixin/injection/At;");
+        at.visit("value", "com.example.injector.MyInjectionPoint");
+        at.visitEnd();
+        inject.visitEnd();
         handler.visitCode();
         handler.visitInsn(Opcodes.RETURN);
         handler.visitMaxs(0, 0);

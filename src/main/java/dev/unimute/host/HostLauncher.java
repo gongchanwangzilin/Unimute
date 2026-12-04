@@ -356,7 +356,7 @@ public final class HostLauncher {
                 AccessTransformers.parse(List.copyOf(jarsByFileName.values())));
         // 身份来源自证：我们答的版本读的是哪一份契约。`absent` 也要打——那时模组问版本会在它自己那一步抛，
         // 而日志里先有一行说明「我们连自己的身份声明都没找到」，比事后从栈里猜便宜得多。
-        out.accept("loader-identity source=" + dev.unimute.host.shims.LoaderIdentity.where());
+        out.accept(identitySelfEvidence());
         // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
         // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
         ModByteProjection.useIndexAliasesFromJar(hostJar);
@@ -894,6 +894,19 @@ public final class HostLauncher {
         for (HostRunner.Gap gap : injection.gaps()) {
             out.accept(gap.line());
         }
+    }
+
+    /**
+     * 身份作答的自证行：**我们答哪些 id**、版本表从哪来。
+     *
+     * <p>为什么要印 id 清单而不只印来源：加载器身份查询（{@code Platform.isForge()}/{@code Loader.isModLoaded()}
+     * 那一族）由我们作答，而「我们认得哪几个身份」是一个可被模组问出来的面——只印 {@code source=} 时，
+     * 读日志的人知道表从哪来，却不知道我们答不答 {@code neoforge}。契约里多一个 id、少一个 id，
+     * 在这里必须看得见。这一行也是 {@code dev.unimute.host.shims.LoaderIdentity#identities()} 的唯一读者。
+     */
+    static String identitySelfEvidence() {
+        return "loader-identity source=" + dev.unimute.host.shims.LoaderIdentity.where()
+                + " identities=" + String.join(",", dev.unimute.host.shims.LoaderIdentity.identities());
     }
 
     /**

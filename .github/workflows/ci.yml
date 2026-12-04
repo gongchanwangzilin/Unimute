@@ -279,28 +279,51 @@ jobs:
             --mappings "$MAPS" "$HOST" "${mods[@]}" > /tmp/run.txt 2> /tmp/run.err
           run_code=$?
           echo "run-exit=$run_code"
-          assembly=$(grep -m1 '^static-member-patch' /tmp/run.txt)
-          echo "assembly-line=${assembly:-<absent>}"
-          grep -m3 -E '^(brand|host-namespace|assembly|static-member-patch)' /tmp/run.txt
-          if [ -z "$assembly" ]; then
+          # 装配点有**两行**，别混：`static-member-patches targets=…` 是补丁表的装配面，
+          # `static-member-patch installed … donors=…` 才是装配点自己的自述（donor 在不在）。
+          grep -m1 '^static-member-patches ' /tmp/run.txt
+          installed=$(grep -m1 '^static-member-patch installed' /tmp/run.txt)
+          echo "assembly-line=${installed:-<absent>}"
+          run_verdict=$(grep -m1 -E '^(PASS|REFUSED)' /tmp/run.txt)
+          echo "run-verdict=$run_verdict"
+          if [ -z "$installed" ]; then
             echo "LOADER_DIST_FAILED kind=no-assembly-line run-exit=$run_code"
+            grep -m5 -E '^(brand|host-namespace|static-member-patch)' /tmp/run.txt
             tail -n 20 /tmp/run.txt
             tail -n 20 /tmp/run.err
             exit 3
           fi
-          case "$assembly" in
-            *donors=present*)
-              echo "LOADER_DIST_SMOKE ok verdict=$verdict judge-exit=$code assembly=donors-present run-exit=$run_code"
-              ;;
+          case "$installed" in
+            *donors=present*) : ;;
             *)
-              echo "LOADER_DIST_FAILED kind=donors-absent assembly=$assembly"
+              echo "LOADER_DIST_FAILED kind=donors-absent assembly=$installed"
               exit 3
               ;;
           esac
-          if [ "$run_code" != "0" ]; then
-            echo "LOADER_DIST_RUNPHASE_NONZERO run-exit=$run_code first-stdout=$(grep -m1 -E '^(PASS|REFUSED|ERROR)' /tmp/run.txt)"
-            tail -n 10 /tmp/run.txt
+          echo "LOADER_DIST_ASSEMBLY ok line=$installed"
+          # 运行面这一档：退出码 0（通过）与 1（带码拒绝）都算**跑到了判决**；2/3/124 是参数错/崩溃/超时，
+          # 说明分发本身坏了，不是判决；缺判决行同样算没跑起来。
+          case "$run_code" in
+            0|1)
+              if [ -z "$run_verdict" ]; then
+                echo "LOADER_DIST_FAILED kind=no-run-verdict run-exit=$run_code"
+                tail -n 20 /tmp/run.txt
+                exit 3
+              fi
+              ;;
+            *)
+              echo "LOADER_DIST_FAILED kind=run-not-started run-exit=$run_code"
+              tail -n 20 /tmp/run.txt
+              tail -n 20 /tmp/run.err
+              exit 3
+              ;;
+          esac
+          if [ "$run_code" = "1" ]; then
+            # 拒绝是**判决**不是崩溃：把码与第一条理由原文打出来，读日志的人不用再翻产物。
+            echo "LOADER_DIST_RUN_REFUSED run-exit=1 line=$run_verdict"
+            grep -m3 -E '^(  )?refusal' /tmp/run.txt
           fi
+          echo "LOADER_DIST_SMOKE ok verdict=$verdict judge-exit=$code assembly=donors-present run-verdict=$run_verdict run-exit=$run_code"
 
       - name: Upload loader distribution
         if: always()

@@ -181,14 +181,9 @@ public final class AttributionTable {
         return Optional.ofNullable(MOD_BLAME_COUNTERPART.get(code));
     }
 
-    /** 只给「码可能来自合并前的旧记录」这类读取侧用：判不出来不猜。 */    /** 只给「码可能来自合并前的旧记录」这类读取侧用：判不出来不猜。 */
+    /** 只给「码可能来自合并前的旧记录」这类读取侧用：判不出来不猜。 */
     public static Optional<Debt> tryOf(String code) {
         Debt debt = TABLE.get(code);
         return debt == null ? Optional.empty() : Optional.of(debt);
-    }
-
-    /** 该码的归因是否依赖覆盖证据（两个方向的用例都只在有它时才有意义）。 */
-    public static boolean dependsOnCoverage(String code) {
-        return COVERAGE_DEPENDENT.contains(code);
     }
 }

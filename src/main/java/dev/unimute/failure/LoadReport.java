@@ -583,20 +583,6 @@ public record LoadReport(List<Artifact> artifacts, Optional<NothingAssembled> no
         return new LoadReport(artifacts, nothing);
     }
 
-    /** 一件制品的结论理由，用于 Mods 屏的悬停文本；不猜，只复述明细。 */
-    public Optional<String> explain(String artifactName) {
-        for (Artifact artifact : artifacts) {
-            if (artifact.name().equals(artifactName)) {
-                List<String> losses = artifact.details().stream()
-                        .filter(item -> item.detail() != null)
-                        .map(item -> item.subject() + " → " + statusLabel(item.status()) + "：" + item.detail())
-                        .toList();
-                return Optional.of(losses.isEmpty() ? "没有需要解释的失败项" : String.join("；", losses));
-            }
-        }
-        return Optional.empty();
-    }
-
     private static void requireText(String value, String field) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(field + " 不能为空：报表里省掉的字段等于隐藏");

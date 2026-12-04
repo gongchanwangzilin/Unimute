@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "8c84da5f69123d49f5222e1354fd74f2d4d338e71d6644095d1925c6d63bcdc7",
+  "sha256" : "cd730ae1d7a993e672e18ea9acff2c362d2807877c5175cda9c1e9f546953022",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "记账 seq 210：PR #83（l5/arbitration-consumers）新增的 src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 #83「仲裁报告补上 kind 计数、ofFile 标成测试专用镜像」带进分支，从未走过冻结；三条冲突全在 contracts/ 三个门禁文件（两条线各自在链尾写了同号 seq 207），已按「链只许 append」取 main 那侧、旧条目一条未动。受影响条款：CLS-001（可执行证据）。",
-  "chainVersion" : "1.2.236"
+  "lastChangeReason" : "CLS-016 契约冻结门禁、CLS-024 门禁必须能自证：链锚定提交历史。三条链登记 208/209/210 已随 #87/#91/#83 合入 main 99779a78，本次重算：新增 0，变更 0，移除 0；旧条目 1..210 与任何 previousEntrySha256 一条不重算，自证文件 contracts/frozen-chain.json 随重算更新。",
+  "chainVersion" : "1.2.237"
 }

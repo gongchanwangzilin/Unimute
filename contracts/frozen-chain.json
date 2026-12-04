@@ -2136,5 +2136,17 @@
     "changed" : [ "src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java" ],
     "removed" : [ ],
     "reason" : "记账 seq 210：PR #83（l5/arbitration-consumers）新增的 src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 #83「仲裁报告补上 kind 计数、ofFile 标成测试专用镜像」带进分支，从未走过冻结；三条冲突全在 contracts/ 三个门禁文件（两条线各自在链尾写了同号 seq 207），已按「链只许 append」取 main 那侧、旧条目一条未动。受影响条款：CLS-001（可执行证据）。"
+  }, {
+    "seq" : 211,
+    "version" : "1.2.237",
+    "manifestSha256" : "cd730ae1d7a993e672e18ea9acff2c362d2807877c5175cda9c1e9f546953022",
+    "anchorSha256" : "81a9135848575d780ee48b1cf5641cf3ddd7afe150ca45abc58d8143b112429b",
+    "previousEntrySha256" : "5cbd84164a7d34c88603c804b98b25196be0629d7bd29b629a2e52234670a292",
+    "commit" : "99779a783d1342e2a2bf4012dd9e902b68857d16",
+    "parentCommit" : "799ff0ecc1061b91989a9bc3ef0e98508f48c723",
+    "added" : [ ],
+    "changed" : [ "build.gradle", "records/round19/removal-1907.json", "schema/umir-v1.schema.json", "src/test/java/com/example/mixin/UnrecognizedSelectorShapeMixin.java", "src/test/java/dev/unimute/boot/BootVersionStringTest.java", "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java", "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java", "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java", "src/test/java/dev/unimute/convert/RefMapKeyFormsTest.java", "src/test/java/dev/unimute/convert/ReflectiveSymbolsTest.java", "src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java", "src/test/java/dev/unimute/convert/forge/AccessTransformerBlockTest.java", "src/test/java/dev/unimute/depend/DependencyGraphTest.java", "src/test/java/dev/unimute/depend/DependencyMappingTest.java", "src/test/java/dev/unimute/host/ForgeAttributionTest.java", "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java", "src/test/java/dev/unimute/inject/CodeTableUniquenessTest.java", "src/test/java/dev/unimute/inject/InjectionSurfaceWriterTest.java", "src/test/java/dev/unimute/inject/SrgMemberProjectionMojmapTest.java", "src/test/java/dev/unimute/inject/arg/ArgAtTargetCarriedTest.java", "src/test/java/dev/unimute/inject/arg/ModifyVariableStoreLoadDispatchTest.java", "src/test/java/dev/unimute/inject/injectAt/MergeArgHandlerTest.java", "src/test/java/dev/unimute/inject/patch/ForgeVanillaPatchTableTest.java", "src/test/java/dev/unimute/inject/patch/PatchedMemberReaderSideTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchDumpTest.java", "src/test/java/dev/unimute/preflight/MixinPreflightTest.java", "src/test/java/dev/unimute/preflight/OptionalMixinSkipLedgerTest.java", "src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java", "src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java" ],
+    "removed" : [ ],
+    "reason" : "CLS-016 契约冻结门禁、CLS-024 门禁必须能自证：链锚定提交历史。三条链登记 208/209/210 已随 #87/#91/#83 合入 main 99779a78，本次重算：新增 0，变更 0，移除 0；旧条目 1..210 与任何 previousEntrySha256 一条不重算，自证文件 contracts/frozen-chain.json 随重算更新。"
   } ]
 }

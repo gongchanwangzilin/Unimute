@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.236",
+  "frozenVersion" : "1.2.237",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "记账 seq 210：PR #83（l5/arbitration-consumers）新增的 src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 #83「仲裁报告补上 kind 计数、ofFile 标成测试专用镜像」带进分支，从未走过冻结；三条冲突全在 contracts/ 三个门禁文件（两条线各自在链尾写了同号 seq 207），已按「链只许 append」取 main 那侧、旧条目一条未动。受影响条款：CLS-001（可执行证据）。",
-    "added" : [ "src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java" ],
+    "reason" : "CLS-016 契约冻结门禁、CLS-024 门禁必须能自证：链锚定提交历史。三条链登记 208/209/210 已随 #87/#91/#83 合入 main 99779a78，本次重算：新增 0，变更 0，移除 0；旧条目 1..210 与任何 previousEntrySha256 一条不重算，自证文件 contracts/frozen-chain.json 随重算更新。",
+    "added" : [ ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -1091,6 +1091,11 @@
   }, {
     "reason" : "记账 seq 210：PR #83（l5/arbitration-consumers）新增的 src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java 登进重算链。新增 1 项、变更 0 项、移除 0 项。该文件随 #83「仲裁报告补上 kind 计数、ofFile 标成测试专用镜像」带进分支，从未走过冻结；三条冲突全在 contracts/ 三个门禁文件（两条线各自在链尾写了同号 seq 207），已按「链只许 append」取 main 那侧、旧条目一条未动。受影响条款：CLS-001（可执行证据）。",
     "added" : [ "src/test/java/dev/unimute/host/arbitration/ArbitrationArtifactMirrorTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-016 契约冻结门禁、CLS-024 门禁必须能自证：链锚定提交历史。三条链登记 208/209/210 已随 #87/#91/#83 合入 main 99779a78，本次重算：新增 0，变更 0，移除 0；旧条目 1..210 与任何 previousEntrySha256 一条不重算，自证文件 contracts/frozen-chain.json 随重算更新。",
+    "added" : [ ],
     "changed" : [ ],
     "removed" : [ ]
   } ],

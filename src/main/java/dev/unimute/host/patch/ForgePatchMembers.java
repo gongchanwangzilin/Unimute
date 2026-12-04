@@ -37,6 +37,7 @@ public final class ForgePatchMembers implements StaticMemberPatch {
     /** donor 产物的 provenance 清单：它在，说明本次分发**带了** donor；不在说明没生成。 */
     static final String DONOR_PROVENANCE = "META-INF/unimute-patch-donors.properties";
 
+
     private final Function<String, byte[]> donors;
 
     /**
@@ -72,34 +73,32 @@ public final class ForgePatchMembers implements StaticMemberPatch {
 
     /** 本次分发有没有带 donor 产物：判据是 provenance 清单在不在，不是「表里有几行」。 */
     public static boolean donorsBundled() {
-        ClassLoader loader = ForgePatchMembers.class.getClassLoader();
-        if (loader == null) {
-            return false;
-        }
-        try (InputStream probe = loader.getResourceAsStream(DONOR_PROVENANCE)) {
-            return probe != null;
-        } catch (IOException unreadable) {
-            return false;
-        }
+        // 用类自己的 getResource：它由定义本类的加载器解析，不需要先拿到 loader 再判 null——
+        // 那条 null 守卫只是在描述「bootstrap 加载器没有 loader」这件与判据无关的事。
+        return ForgePatchMembers.class.getResource(DONOR_PROVENANCE) != null;
     }
 
     /**
      * 从入口 jar 的资源里取 donor。
      *
-     * @return 查找函数；资源不在时每一项都返回 {@code null}——由 {@link #patch} 的 {@code refused} 分支带码拒绝，
-     *         而不是在这里静默给空表
+     * <p><b>取不到一律抛，不返回 null。</b>能走到这里的前提是 {@link #donorsBundled()} 为真：
+     * provenance 说这次带了 donor，而表里那一行的条目却没有——那是**分发缺了条目**（我们自己的缺陷），
+     * 不是「这一行不用补」。返回 null 会让 {@code ForgeVanillaPatchTable#applyTo} 把它记成
+     * 「来源类没装配进来」的拒绝，两者听起来一样、修法完全不同。
      */
     public static Function<String, byte[]> bundledDonors() {
-        ClassLoader loader = ForgePatchMembers.class.getClassLoader();
         return internalName -> {
-            if (loader == null) {
-                return null;
-            }
             String resource = internalName.endsWith(".class") ? internalName : internalName + ".class";
-            try (InputStream in = loader.getResourceAsStream(resource)) {
-                return in == null ? null : in.readAllBytes();
+            try (InputStream in = ForgePatchMembers.class.getResourceAsStream(resource)) {
+                if (in == null) {
+                    throw new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT + ": 入口 jar 里有 donor 的 provenance 清单"
+                            + "（" + DONOR_PROVENANCE + "），却没有表里那一行要的条目 " + resource
+                            + "——分发漏了条目，不是「这一行不用补」");
+                }
+                return in.readAllBytes();
             } catch (IOException unreadable) {
-                return null;
+                throw new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT + ": 读不动 donor 条目 " + resource
+                        + "（provenance 说它有，字节却取不出来）", unreadable);
             }
         };
     }

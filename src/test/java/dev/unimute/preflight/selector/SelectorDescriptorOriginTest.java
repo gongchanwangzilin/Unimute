@@ -54,7 +54,7 @@ final class SelectorDescriptorOriginTest {
     }
 
     @Test
-    void everyGapShapeCarriesARegisteredCode() {
+    void everyGapDecisionCarriesARegisteredCode() {
         // 缺口必须带一枚已登记的码：没码的缺口在报表里只会被归进「其它」，而「其它」不会有人去偿。
         // 这两档在仓里各有一枚码；把其中一个删掉，这条用例立刻红——它守的是码表与形态表不再各说各话。
         assertTrue(CapabilityGapCodes.all().contains(

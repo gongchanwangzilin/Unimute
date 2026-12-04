@@ -87,10 +87,19 @@ final class ModifyConstantParser extends SelectorParser {
                                         .orElse("缺失")));
                 return List.of();
             }
-            // 上游 ModifyConstantInjectionInfo.readInjectionPoints()（:60-64）：读出来的 @Constant 列表为空时
-            // 补一份 new AnnotationNode(Constant) { log = true }。**空数组 constant = {} 与元素缺席同一条路**，
-            // 语义都是「按处理器返回类型匹配该类型的所有常量」。此前只认缺席，空数组会一条计划都不产、
-            // 也不留拒绝码——那是静默少做。
+            // 上游 ModifyConstantInjectionInfo.readInjectionPoints()（:58-66）：读出来的 @Constant 列表为空时
+            // 补一份 new AnnotationNode(Constant) { log = true }（log 只管调试打印，不参与匹配）。
+            // **空数组 constant = {} 与元素缺席同一条路**，语义都是「按处理器返回类型匹配该类型的所有常量」
+            // （BeforeConstant.validateDiscriminator:204-213：c == 0 时 matchByType 原样留成处理器的返回类型）。
+            //
+            // 这一档必须放行，不许改判成 AT_CONSTANT_DISCRIMINATOR_MISSING：@ModifyConstant.constant() 自己
+            // 就带 default {}（ModifyConstant.java:95），「不写判别式」是上游明确规定的一档，不是描述符残缺。
+            // AT_CONSTANT_DISCRIMINATOR_MISSING 只属于另一条路——@Inject 的 at=@At("CONSTANT")：那条路上
+            // 判别式只能写在 args 里，BeforeConstant:185-188 在 c == 0 时直接抛
+            // 「No constant discriminator could be parsed in @At("CONSTANT") args」。
+            // 两条路折成一档的两种后果都不是我们能接受的：这条按拒绝处置，等于把上游合法的「按返回类型全匹配」
+            // 判成模组写坏；那条按放行处置，等于我们替作者挑一个常量来改。
+            // 之前只认缺席，空数组会一条计划都不产、也不留拒绝码——那是静默少做。
             return List.of(new ConstantMatch(ConstantMatch.Kind.BY_TYPE, Optional.empty(),
                     returnType.getDescriptor(), -1));
         }

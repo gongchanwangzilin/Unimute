@@ -48,7 +48,6 @@ class HostCodesTest {
         pending.put("REFLECTIVE_SYMBOL_GONE", "L2/L3 反射字符串扫描接进制品读取时产出");
         pending.put("REFLECTIVE_SYMBOL_UNRESOLVED", "L2/L3 反射字符串扫描接进制品读取时产出");
         pending.put("REFLECTIVE_SYMBOL_STABLE", "L2/L3 反射字符串扫描接进制品读取时产出（记录行）");
-        pending.put("LOADER_SELF_CLASS_UNREACHABLE", "UNIM-82 的宿主类路径自报落地时产出（Steam_Rails EXIT=3 归因）");
         return java.util.Map.copyOf(pending);
     }
 

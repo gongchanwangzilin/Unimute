@@ -44,12 +44,7 @@ class ChainSegmentScopeTest {
     void aStalePullRequestIsNotBlamedForTheBasesOwnNetZeroCommits(@TempDir Path directory) throws Exception {
         Fixture fixture = fixture(directory, List.of(BRANCH_FILE), List.of(BRANCH_FILE));
 
-        assertEquals(
-                List.of(),
-                ContractFreezer.chainGitProblems(fixture.repo()),
-                "main 上「改过又改回」的提交属于另一条线，不该算到这个分段的账上");
-
-        // 机制本身要看得见：同一对提交，全集里有 main 那笔净零提交，祖先链上的一段里没有。
+        // 先钉住夹具的形态，再看判据：同一对提交，全集里有 main 那笔净零提交，祖先链上的一段里没有。
         String wholeRange = git(fixture.repo(), fixture.home(), "rev-list", fixture.from() + ".." + fixture.merge());
         String ancestryPath = git(
                 fixture.repo(), fixture.home(), "rev-list", "--ancestry-path",
@@ -60,6 +55,11 @@ class ChainSegmentScopeTest {
                 ContractFreezer.filesTouchedBetween(fixture.repo(), fixture.from(), fixture.merge())
                         .contains("build.gradle"),
                 "这个分段自己没碰过 build.gradle —— 它只被旁支碰过，且净变化为零");
+
+        assertEquals(
+                List.of(),
+                ContractFreezer.chainGitProblems(fixture.repo()),
+                "main 上「改过又改回」的提交属于另一条线，不该算到这个分段的账上");
     }
 
     @Test
@@ -86,23 +86,24 @@ class ChainSegmentScopeTest {
         write(repo, "contracts/frozen-files.anchor.json", "{\n  \"manifest\" : \"contracts/frozen-files.json\"\n}\n");
         String base = commit(repo, home, "baseline");
 
-        // 本分支从 base 分出来，先落一条只带链条目的提交 —— 它就是「上次冻结」那一刻，与 PR 的真实形态一致。
-        git(repo, home, "checkout", "-b", "pr");
-        writeChain(repo, base, List.of());
-        String from = commit(repo, home, "chain anchored at baseline");
-
         // base（main）上随后走的两笔：把 build.gradle 改出去再改回来 —— 净变化为零，但提交确实碰过冻结面。
-        git(repo, home, "checkout", "main");
         write(repo, "build.gradle", "// 冻结面 v2\n");
         String mainSide = commit(repo, home, "main: touch build.gradle");
         write(repo, "build.gradle", "// 冻结面 v1\n");
         commit(repo, home, "main: revert build.gradle");
 
-        git(repo, home, "checkout", "pr");
+        // 本分支从 baseline 分出来：先一笔普通工作，再一笔「重算那一刻」的锚点提交 —— 与真实形态一致：
+        // 链条目的 commit 是 freeze 时的 HEAD，清单与锚文件的提交在它之后（artifact 那一笔）。
+        git(repo, home, "checkout", "-b", "pr", base);
+        write(repo, "src/test/java/dev/unimute/PrWorkTest.java", "// 本分支的工作\n");
+        String from = commit(repo, home, "pr: 上一次冻结时的 HEAD");
+        writeChain(repo, from, List.of());
+        commit(repo, home, "pr: 落清单与锚文件（artifact 那一笔）");
+
         for (String path : touchedByBranch) {
             write(repo, path, "// 本分支带来的文件\n");
         }
-        writeChain(repo, base, declaredByChain);
+        writeChain(repo, from, declaredByChain);
         commit(repo, home, "pr: " + String.join(" ", touchedByBranch));
 
         git(repo, home, "checkout", "main");

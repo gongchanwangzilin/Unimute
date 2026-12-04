@@ -38,6 +38,10 @@
 #                     每次都会打出 ENTRY_JAR source=self-built 那一行（path/bytes/sha256 齐全）。
 #   --mod-mappings <tiny>  模组字节 mojmap→intermediary 投影表，**可重复**（多张表按路径分隔符拼成一个值）
 #   --extra-jvm-arg <arg>  追加一个 JVM 参数（可重复；等价于 UNIMUTE_EXTRA_JVM_ARGS，那条按空格拆多个）
+#   --game-arg <arg>       追加一个**透传给游戏**的参数（可重复、按给定顺序追加到命令行尾部）。
+#                          玩家的 `--strict` 就走这里：它是入口自己的开关，不是我们的、也不是启动器的，
+#                          于是除 `--game-arg` 之外没有任何地方能把它送到 `UnimuteEntry`（第九轮实测：
+#                          直接写 `--strict` 会被本脚本当未知选项退出 2，只能先 `--no-run` 再手改 argv）。
 #
 # 环境变量：UNIMUTE_VERSION（默认 1.20.1）、UNIMUTE_MAX_HEAP（默认 2G）、UNIMUTE_METASPACE（默认 512m）、
 #           UNIMUTE_MAPPINGS（intermediary mappings.tiny 路径；不给则接缝按 MAPPINGS_ABSENT 拒绝，这是设计不是缺陷）、
@@ -83,6 +87,8 @@ fi
 # 额外 JVM 参数：环境变量按空格拆，--extra-jvm-arg 可重复。默认空 ⇒ 命令行一字不变。
 EXTRA_JVM_ARGS=${UNIMUTE_EXTRA_JVM_ARGS:-}
 EXTRA_JVM_ARG_LIST=()
+# 透传给游戏的参数（`--game-arg`，可重复、按给定顺序）：玩家的 `--strict` 走这里。
+GAME_ARG_LIST=()
 TIMEOUT=240
 PROBE=0
 LOG=""
@@ -117,6 +123,7 @@ while [ $# -gt 0 ]; do
         --self-build-entry-jar) SELF_BUILD_ENTRY_JAR=1; shift ;;
         --mod-mappings) MOD_MAPPINGS_LIST+=("$2"); shift 2 ;;
         --extra-jvm-arg) EXTRA_JVM_ARG_LIST+=("$2"); shift 2 ;;
+        --game-arg) GAME_ARG_LIST+=("$2"); shift 2 ;;
         --no-run) RUN=0; shift ;;
         -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit $USAGE_EXIT ;;
@@ -214,14 +221,22 @@ BOOT_CMD=("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain run
     --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$RUN_DIR")"
     --java "$(cygpath -w "$JAVA")"
     --entry dev.unimute.boot.UnimuteEntry --entry-jar "$(cygpath -w "$ENTRY_JAR")"
-    --timeout "$TIMEOUT" --max-heap "$MAX_HEAP" --metaspace "$METASPACE" --version "$VERSION")
-
+    --timeout "$TIMEOUT" --max-heap "$MAX_HEAP" --metaspace "$METASPACE" --version "$VERSION"
+    ${GAME_ARG_LIST[@]+"${GAME_ARG_LIST[@]}"})
 # 映射表与仓库根走 JVM 属性：接缝没有映射表就只剩官方名一条路，按 MAPPINGS_ABSENT 拒绝。
 if [ -n "${UNIMUTE_MAPPINGS:-}" ]; then
     [ -f "$UNIMUTE_MAPPINGS" ] || fail "mappings 文件不存在: $UNIMUTE_MAPPINGS"
     BOOT_CMD+=(--jvm-arg "-Dunimute.mappings=$(cygpath -w "$UNIMUTE_MAPPINGS")")
 fi
 BOOT_CMD+=(--jvm-arg "-Dunimute.repoRoot=$(cygpath -w "${UNIMUTE_REPO_ROOT:-$WORKTREE}")")
+
+# 游戏参数追加在**最后**：`--jvm-arg` 那些是 BootMain 自己的选项，玩家的 `--strict` 要排在它们之后，
+# 才是「游戏的参数」。可重复、按给定顺序。
+# 每一件都成对追加：`--game-arg <值>` 是 `BootMain` 自己的选项形态（`--quickplay` 那条也是这么写的），
+# 裸着追加会被当成多余的定位参数。
+for _game_arg in ${GAME_ARG_LIST[@]+"${GAME_ARG_LIST[@]}"}; do
+    BOOT_CMD+=(--game-arg "$_game_arg")
+done
 
 # 模组字节的投影表：Forge 制品里的类名是 mojmap（net/minecraft/world/level/Level），宿主只定义 intermediary
 # （class_*），没有这张表 Forge 模组一个都装不上。规矩同 UNIMUTE_MAPPINGS：给了就必须存在且可读，
@@ -318,7 +333,7 @@ RECIPE="$LOG.recipe"
 printf '%q ' "${BOOT_CMD[@]}" > "$RECIPE"
 printf '\n' >> "$RECIPE"
 
-echo "SANDBOX_RUN sandbox=$SANDBOX gameDir=$RUN_DIR version=$VERSION timeout=${TIMEOUT}s probe=$PROBE quickplay=${QUICKPLAY:-none} heap=$MAX_HEAP"
+echo "SANDBOX_RUN sandbox=$SANDBOX gameDir=$RUN_DIR version=$VERSION timeout=${TIMEOUT}s probe=$PROBE quickplay=${QUICKPLAY:-none} heap=$MAX_HEAP game_args=${#GAME_ARG_LIST[@]}"
 # 出生区推进的**速率**只有配着这段墙钟才有意义：绝对点数取决于这台机器这段时间有多挤，
 # 而判据脚本要把它当证据打出来（同一份代码实测 300 秒涨 40 点、600 秒涨 17 点）。
 LAUNCH_STARTED=$(date +%s)

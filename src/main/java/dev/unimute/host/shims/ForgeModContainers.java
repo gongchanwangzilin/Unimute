@@ -69,7 +69,8 @@ public final class ForgeModContainers {
      */
     private static ModContainer declared(ModContainer container) {
         if (UNOWNED.equals(container.getModId())) {
-            container.declareMetadata("Minecraft", dev.unimute.host.shims.LoaderIdentity.minecraft());
+            container.declareMetadata("Minecraft", dev.unimute.host.shims.LoaderIdentity.minecraft(),
+                    java.util.List.of());
         }
         return container;
     }
@@ -87,9 +88,10 @@ public final class ForgeModContainers {
      * 与模组拿它做比较时的期望一致。
      */
     public static net.minecraftforge.forgespi.language.IModInfo info(
-            String modId, String displayName, String namespace, String version) {
+            String modId, String displayName, String namespace, String version,
+            java.util.List<net.minecraftforge.forgespi.language.IModInfo.ModVersion> dependencies) {
         return new ModInfoView(modId, displayName, namespace,
-                new org.apache.maven.artifact.versioning.DefaultArtifactVersion(version));
+                new org.apache.maven.artifact.versioning.DefaultArtifactVersion(version), dependencies);
     }
 
     /**

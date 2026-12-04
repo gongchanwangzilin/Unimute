@@ -38,6 +38,8 @@ public abstract class ModContainer {
     /** 由 {@link #declareMetadata} 写入的显示名与版本；{@code null} 表示还没声明（不是「空元数据」）。 */
     private String declaredDisplayName;
     private String declaredVersion;
+    /** 由 {@link #declareMetadata} 写入的依赖表；与显示名/版本同一时刻声明，之后只读。 */
+    private java.util.List<net.minecraftforge.forgespi.language.IModInfo.ModVersion> declaredDependencies;
 
     /**
      * 我们自己的构造器。
@@ -96,7 +98,7 @@ public abstract class ModContainer {
                     + " 的元数据还没有声明（declareMetadata 未调用），不返回一个编出来的版本");
         }
         return dev.unimute.host.shims.ForgeModContainers.info(
-                getModId(), declaredDisplayName, getNamespace(), declaredVersion);
+                getModId(), declaredDisplayName, getNamespace(), declaredVersion, declaredDependencies);
     }
 
     /**
@@ -105,8 +107,9 @@ public abstract class ModContainer {
      * <p>为什么在这里声明而不是从制品里随取随读：{@code IModInfo} 会被模组反复问（flywheel 用
      * {@code getVersion()} 比版本），读一次、存一次，答案在整次加载里稳定。
      */
-    public void declareMetadata(String displayName, String version) {
-        if (declaredDisplayName != null || declaredVersion != null) {
+    public void declareMetadata(String displayName, String version,
+            java.util.List<net.minecraftforge.forgespi.language.IModInfo.ModVersion> dependencies) {
+        if (declaredDisplayName != null || declaredVersion != null || declaredDependencies != null) {
             throw new IllegalStateException("模组 " + getModId() + " 的元数据已经声明过了，不覆盖");
         }
         if (version == null || version.isBlank()) {
@@ -117,6 +120,10 @@ public abstract class ModContainer {
         // （不写 displayName 时上游就用 modId 作为显示名），照抄而不是另立一套。
         this.declaredDisplayName = displayName == null || displayName.isBlank() ? getModId() : displayName;
         this.declaredVersion = version;
+        // 依赖表是元数据的一部分：空表在这里表示「声明过、确实没有依赖」，不是「我们还没读」——
+        // 所以它必须随元数据同一时刻写定，而不是查询时才去猜。
+        this.declaredDependencies = java.util.List.copyOf(
+                dependencies == null ? java.util.List.of() : dependencies);
     }
 
     /** 上游抽象方法：这个容器是否持有某个模组实例。 */

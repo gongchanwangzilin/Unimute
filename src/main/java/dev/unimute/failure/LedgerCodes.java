@@ -82,6 +82,28 @@ public final class LedgerCodes {
     public static final String INJECTION_ALLOW_COUNT_EXCEEDED = "INJECTION_ALLOW_COUNT_EXCEEDED";
     public static final String INJECTION_EXPECT_COUNT_MISMATCH = "INJECTION_EXPECT_COUNT_MISMATCH";
     public static final String CLIENT_RENDER_TYPE_PATCH_ABSENT = "CLIENT_RENDER_TYPE_PATCH_ABSENT";
+
+    /**
+     * 补丁成员在 donor 里**同名但描述符不一致**（命名空间没投影）。
+     *
+     * <p>与「donor 里没有这个成员」必须分开：后者是「按名字+描述符确实找不到」（生产端的数据缺失），
+     * 前者是「名字在、描述符还是 mojmap 写法」——我们自己没有把描述符投影到 intermediary。
+     * 合成一个码的后果是归因永远指向数据缺失，而我们照着「补数据」修也修不好。
+     */
+    public static final String DONOR_MEMBER_SHAPE_MISMATCH = "DONOR_MEMBER_SHAPE_MISMATCH";
+
+    /**
+     * 垫片的 {@code IModInfo} 面上还有成员没实现（{@code getConfig}、{@code getUpdateJSONURL}、
+     * {@code getOrdering} 这类我们还没读的项）。
+     *
+     * <p>它说的是**我们没读**，不是「模组没写」——所以一个个成员逐条抛并带码，而不是回落到
+     * {@code Optional.empty()} / 空 {@code Map}：那几个在 {@code mods.toml} 里都是作者写下的真值，
+     * 拿它们冒充「作者没写」会让模组按错的分支走，症状落在作者头上。
+     */
+    public static final String MODINFO_UNIMPLEMENTED = "MODINFO_UNIMPLEMENTED";
+
+    /** 依赖声明的版本范围串读不懂：它指向转换产物里那条范围，不是「没有限制」。 */
+    public static final String MODINFO_DEPENDENCY_RANGE_UNREADABLE = "MODINFO_DEPENDENCY_RANGE_UNREADABLE";
     public static final String ARG_SELECTOR_SHAPE_UNIMPLEMENTED = "ARG_SELECTOR_SHAPE_UNIMPLEMENTED";
     public static final String ARG_SELECTOR_WITHOUT_DESCRIPTOR = "ARG_SELECTOR_WITHOUT_DESCRIPTOR";
     public static final String ARG_AT_TARGET_SHAPE_UNIMPLEMENTED = "ARG_AT_TARGET_SHAPE_UNIMPLEMENTED";
@@ -228,6 +250,9 @@ public final class LedgerCodes {
         map.put(INJECTION_ALLOW_COUNT_EXCEEDED, "注解用 {@code allow} 允许的匹配处数被超过（上游 javadoc：「至多这么多处注入点」）");
         map.put(INJECTION_EXPECT_COUNT_MISMATCH, "注解用 {@code expect} 断言的匹配处数对不上（上游 javadoc：「断言此处应当有几次匹配」）");
         map.put(CLIENT_RENDER_TYPE_PATCH_ABSENT, "Forge 补丁形态的静态成员没能追加到原版类上");
+        map.put(DONOR_MEMBER_SHAPE_MISMATCH, "补丁成员在 donor 里同名但描述符不一致（命名空间未投影）");
+        map.put(MODINFO_UNIMPLEMENTED, "垫片的 IModInfo 面还有成员未实现：这是我们没读那一项，不是模组没写");
+        map.put(MODINFO_DEPENDENCY_RANGE_UNREADABLE, "依赖的版本范围串读不懂（指向转换产物里那条范围，不是「没有限制」）");
         map.put(ARG_SELECTOR_SHAPE_UNIMPLEMENTED, "实参族注解的选择器是合法形态（带量词或正则，{@code name*}、{@code /pattern/}），");
         map.put(ARG_SELECTOR_WITHOUT_DESCRIPTOR, "实参族注解的选择器是合法的不带描述符形态（{@code tick}、{@code <init>}、{@code Owne");
         map.put(ARG_AT_TARGET_SHAPE_UNIMPLEMENTED, "实参族注解的 {@code @At(target=…)} 是合法形态（带量词或正则，{@code name*}、{@co");

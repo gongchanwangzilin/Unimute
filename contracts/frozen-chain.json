@@ -2148,5 +2148,17 @@
     "changed" : [ "build.gradle", "records/round19/removal-1907.json", "schema/umir-v1.schema.json", "src/test/java/com/example/mixin/UnrecognizedSelectorShapeMixin.java", "src/test/java/dev/unimute/boot/BootVersionStringTest.java", "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java", "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java", "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java", "src/test/java/dev/unimute/convert/RefMapKeyFormsTest.java", "src/test/java/dev/unimute/convert/ReflectiveSymbolsTest.java", "src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java", "src/test/java/dev/unimute/convert/forge/AccessTransformerBlockTest.java", "src/test/java/dev/unimute/depend/DependencyGraphTest.java", "src/test/java/dev/unimute/depend/DependencyMappingTest.java", "src/test/java/dev/unimute/host/ForgeAttributionTest.java", "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java", "src/test/java/dev/unimute/inject/CodeTableUniquenessTest.java", "src/test/java/dev/unimute/inject/InjectionSurfaceWriterTest.java", "src/test/java/dev/unimute/inject/SrgMemberProjectionMojmapTest.java", "src/test/java/dev/unimute/inject/arg/ArgAtTargetCarriedTest.java", "src/test/java/dev/unimute/inject/arg/ModifyVariableStoreLoadDispatchTest.java", "src/test/java/dev/unimute/inject/injectAt/MergeArgHandlerTest.java", "src/test/java/dev/unimute/inject/patch/ForgeVanillaPatchTableTest.java", "src/test/java/dev/unimute/inject/patch/PatchedMemberReaderSideTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchDumpTest.java", "src/test/java/dev/unimute/preflight/MixinPreflightTest.java", "src/test/java/dev/unimute/preflight/OptionalMixinSkipLedgerTest.java", "src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetFieldSelectorTest.java", "src/test/java/dev/unimute/preflight/selector/DottedOwnerSelectorTest.java" ],
     "removed" : [ ],
     "reason" : "CLS-016 契约冻结门禁、CLS-024 门禁必须能自证：链锚定提交历史。三条链登记 208/209/210 已随 #87/#91/#83 合入 main 99779a78，本次重算：新增 0，变更 0，移除 0；旧条目 1..210 与任何 previousEntrySha256 一条不重算，自证文件 contracts/frozen-chain.json 随重算更新。"
+  }, {
+    "seq" : 212,
+    "version" : "1.2.238",
+    "manifestSha256" : "7d69652d1883c4b9375a371ab16899ed3f435b12d817711434583626b26c92d1",
+    "anchorSha256" : "494229777adfa32f5529c188fff954820b4479136033dddbc399d9f06122d2a1",
+    "previousEntrySha256" : "ad0a9c36b0d5435012178170e28c18a110427e8aa4d10d696a6c04db34aa91de",
+    "commit" : "2bad4a9a348e8e133cc61c537ff5c7a349133b97",
+    "parentCommit" : "dffda760e89c68901bf0c0611ebc2be54b035eb5",
+    "added" : [ ],
+    "changed" : [ "build.gradle" ],
+    "removed" : [ ],
+    "reason" : "契约变更 CLS-016：新增 0 / 变更 1 / 移除 0；真实路径 build.gradle；理由：声明缺失导致 dist 缺件——jackson-databind 2.23.0 的 gmm（runtimeElements）要求 jackson-annotations 2.23，而 sourceSets.main.runtimeClasspath 的反推结果里没有它（CI 打印 LOADER_DIST_CP raw=11），loader-dist 的判决路径因此崩在 NoClassDefFoundError: com/fasterxml/jackson/annotation/JsonSerializeAs"
   } ]
 }

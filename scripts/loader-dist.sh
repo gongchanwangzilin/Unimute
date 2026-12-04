@@ -48,8 +48,15 @@ jar "${JAR_ARGS[@]}" || fail "jar" "jar 打包失败"
 
 # 2. 运行时依赖：拿 gradle 已经解析好的那条 classpath，逐个拷进 lib/。
 #    不猜构件集合（写死一定漏，漏了的表现是运行期 NoClassDefFoundError）。
-RAW_CP=$(./gradlew -q --no-daemon printRuntimeClasspath 2>/dev/null | tail -n1)
-[ -n "$RAW_CP" ] || fail "classpath" "printRuntimeClasspath 没给出任何东西"
+RAW_STDOUT=$(./gradlew -q --no-daemon printRuntimeClasspath 2>/dev/null)
+[ -n "${RAW_STDOUT// /}" ] || fail "classpath" "printRuntimeClasspath 没给出任何东西"
+# 取**最长的一行**而不是 `tail -n1`：classpath 一旦被折行，最后一行只是尾巴，前面那些条目会静默消失，
+# 而少了的一件要等到运行期 NoClassDefFoundError 才暴露（实测同一 job 内两条链给出的条目数不同：
+# 一条 9、一条 10，差的正是 mixin-0.8.5）。行数一并打出来，折行就不再是猜的。
+RAW_LINES=$(printf '%s
+' "$RAW_STDOUT" | wc -l | tr -d ' ')
+RAW_CP=$(printf '%s
+' "$RAW_STDOUT" | awk '{ if (length($0) > length(best)) best = $0 } END { print best }')
 # classpath 的分隔符跟着**平台**走：Windows 上是 ';'（路径里的 ':' 是盘符，不是分隔符），其它平台是 ':'。
 # 原来无条件 `tr ';' ':'; tr ':' '\n'`，在 Windows 上会把 `C:\…` 劈成 `C` 与 `\…` 两条不存在的条目——
 # 那台机器上这个脚本从第一天起就不可能跑通，而失败会报成「classpath 里的条目既不是文件也不是目录」。
@@ -64,7 +71,7 @@ done < <(printf '%s' "$RAW_CP" | tr "$CP_SEP" '\n')
 
 # 把「gradle 解析出了什么」原样打出来：缺一件依赖时，第一个要回答的问题是**清单里到底有没有它**，
 # 只看 `deps=9` 那个数分不清「解析结果里就没有」和「有但没拷进来」。
-echo "LOADER_DIST_CP raw=${#RAW_ENTRIES[@]}"
+echo "LOADER_DIST_CP raw=${#RAW_ENTRIES[@]} stdout-lines=$RAW_LINES"
 for index in "${!RAW_ENTRIES[@]}"; do
   kind=file
   [ -d "${RAW_ENTRIES[$index]}" ] && kind=dir

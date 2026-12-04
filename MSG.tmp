@@ -1,0 +1,10 @@
+ci+dist: 判决行按「任意一行」判（首行是自述行）；classpath 取最长行并打出 stdout 行数
+
+1) smoke 把「stdout 首行必须是 PASS/REFUSED」当判据，而真机首行是 host-index-library-dedup …，
+   于是一次正常判决被报成 kind=no-verdict-line（2bad4a9a 那发 judge-exit=1、stderr 空）。
+   改成 grep -m1 '^(PASS|REFUSED)' 并把命中行打成 verdict-line=。
+2) loader-dist 用 tail -n1 取 gradle 输出：classpath 一旦折行就静默丢条目。改成取最长行 + 
+   打 stdout-lines=（同一 job 内两条链出现过 9 与 10 两个条目数，差的正是 mixin-0.8.5，这条诊断就是为它留的）。
+
+同时带上 freezeContract 的产物（CLS-016，新增 0 / 变更 1 / 移除 0；build.gradle）：
+contracts/frozen-files.json、frozen-files.anchor.json、frozen-chain.json（链尾追加一条）。

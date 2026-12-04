@@ -217,8 +217,12 @@ jobs:
           echo "judge-exit=$code"
           echo "first-line=$(head -n1 /tmp/judge.txt)"
           echo "stderr-first-line=$(head -n1 /tmp/judge.err)"
-          # 判决行必须是 PASS/REFUSED 之一：没有判决行 = 没跑起来，这一档不许当成「拒绝」。
-          if ! head -n1 /tmp/judge.txt | grep -qE '^(PASS|REFUSED)'; then
+          # 判决行是 stdout 里**任意一行**以 `PASS`/`REFUSED` 开头，不要求是第一行：
+          # 判决之前还有 `host-index-*` 这类自述行（真机首行是 `host-index-library-dedup …`），
+          # 把「首行」当判据会把一次正常判决报成「没跑起来」（实测 2bad4a9a 那发）。
+          verdict=$(grep -m1 -E '^(PASS|REFUSED)' /tmp/judge.txt)
+          echo "verdict-line=$verdict"
+          if [ -z "$verdict" ]; then
             if grep -q 'NoClassDefFoundError\|ClassNotFoundException' /tmp/judge.err; then
               echo "LOADER_DIST_FAILED kind=missing-dependency exit=$code detail=$(grep -m1 -oE '(NoClassDefFoundError|ClassNotFoundException)[^ ]*' /tmp/judge.err)"
             else
@@ -226,7 +230,7 @@ jobs:
             fi
             exit 3
           fi
-          echo "LOADER_DIST_SMOKE ok verdict=$(head -n1 /tmp/judge.txt) judge-exit=$code"
+          echo "LOADER_DIST_SMOKE ok verdict=$verdict judge-exit=$code"
 
       - name: Upload loader distribution
         if: always()

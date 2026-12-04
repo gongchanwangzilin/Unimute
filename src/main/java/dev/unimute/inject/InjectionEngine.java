@@ -1287,6 +1287,12 @@ public final class InjectionEngine {
                 case MODIFY_CONSTANT -> ConstantTransform.apply(current, plan, lookup, types);
                 default -> InjectTransform.apply(current, List.of(plan), lookup, classTable);
             };
+            Optional<LedgerEntry> zeroMatchBelowBound =
+                    zeroMatchBelowBound(plan, defaultRequireOf.applyAsInt(plan), result);
+            if (zeroMatchBelowBound.isPresent()) {
+                ledger.add(zeroMatchBelowBound.get());
+                continue;
+            }
             if (zeroMatchTolerated(plan, defaultRequireOf.applyAsInt(plan), result)) {
                 ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
@@ -1480,6 +1486,17 @@ public final class InjectionEngine {
      * 多改了指令，后者更危险。
      */
     private static Optional<LedgerEntry> countViolation(InjectionPlan plan, int landed, int defaultRequire) {
+        return countViolation(plan, landed, defaultRequire, "");
+    }
+
+    /**
+     * 同上，另把「一处都没匹配」的**机制**写进 detail。
+     *
+     * <p>机制只是原因，不占码位：同一行挂两枚码（{@code MIXIN_REQUIRE_COUNT_UNMET} 加
+     * {@code AT_TARGET_ABSENT_IN_METHOD}）会把一次落空在报表里数两遍，而码位该回答的是「结局是什么」这一件事。
+     */
+    private static Optional<LedgerEntry> countViolation(
+            InjectionPlan plan, int landed, int defaultRequire, String mechanism) {
         int[] bounds = countBounds(plan.require(), plan.expect(), plan.allow(), defaultRequire);
         int least = bounds[0];
         int most = bounds[1];
@@ -1499,7 +1516,8 @@ public final class InjectionEngine {
                 plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
                 Status.REFUSED, code, landed + "/" + (below ? least : most),
                 plan.sourceRef().annotation() + " 要求" + bound + "匹配，实际落到 " + landed
-                        + " 处" + counts + "；上游对计数不符是硬失败，本类这次一条都没有写入"));
+                        + " 处" + counts + "；上游对计数不符是硬失败，本类这次一条都没有写入"
+                        + (mechanism.isEmpty() ? "" : "；" + mechanism)));
     }
 
     /**
@@ -1547,6 +1565,32 @@ public final class InjectionEngine {
         return rejected.rejections().stream()
                 .map(rejection -> rejection.reason())
                 .collect(java.util.stream.Collectors.joining("；"));
+    }
+
+    /**
+     * 一处都没匹配、而计数下界大于 0：结局是**计数不足**，不是「缺席被宽容」。
+     *
+     * <p>两条轴不许混：宽不宽容只看下界（{@code require} / {@code expect} / 配置的 {@code defaultRequire}），
+     * 与「零匹配」这件事本身无关。下界大于 0 时上游是硬失败；此前这种情形会落到定位期的
+     * {@code AT_TARGET_ABSENT_IN_METHOD} 上，读的人分不出「我们要求 2 处、一处都没找到」与
+     * 「没要求、本来就可以没有」——而这正是玩家要问的那句话。
+     *
+     * <p>配置级下界（{@code defaultRequire}）与注解级 {@code require} 走同一枚码：都是「要求的处数没到」，
+     * 来源不同不是两种结局。机制写进 detail，不另立码。
+     */
+    private static Optional<LedgerEntry> zeroMatchBelowBound(
+            InjectionPlan plan, int defaultRequire, TransformResult result) {
+        if (!(result instanceof TransformResult.Rejected rejected)) {
+            return Optional.empty();
+        }
+        boolean onlyAbsent = rejected.rejections().stream()
+                .allMatch(rejection -> rejection.code() == TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD);
+        if (!onlyAbsent) {
+            return Optional.empty();
+        }
+        return countViolation(plan, 0, defaultRequire,
+                "注入点在 " + plan.targetSelector() + " 里一处都没匹配（机制：AT_TARGET_ABSENT_IN_METHOD，"
+                        + "它只是原因，不另占码位）；定位期算出来的理由：" + zeroMatchReasons(result));
     }
 
     private static boolean zeroMatchTolerated(InjectionPlan plan, int defaultRequire, TransformResult result) {

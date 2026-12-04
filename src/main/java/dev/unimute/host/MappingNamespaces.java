@@ -142,6 +142,34 @@ final class MappingNamespaces {
     }
 
     /**
+     * 整份重写专用：源列必须是**字面写着 {@code official}** 的那一列，别名不算。
+     *
+     * <p>为什么这里不许走别名：{@link #columnFor} 允许 {@code official} 命中 {@code mojmap} 列，因为投影与
+     * 读名字那几条路上「两列都指官方名」是成立的。但**重写**面对的是原版客户端 jar，里面是混淆名
+     * （{@code acs}），而 `tiny 2 0 mojmap intermediary` 那张表的头一列是 mojmap 名——拿它去重写
+     * 官方名 jar，一个类都改不了名，而 {@code missing} 这一栏对空转免疫（产出保留原名 ⇒ 两个条件同时为假）。
+     * 真机代价：原版 jar 7436 个类一个没改名，症状跑到很远的地方（{@code BOOTSTRAP_FALLBACK_UNRESOLVED}）。
+     *
+     * <p>所以重写只接受一种表：{@code tiny 2 0 official mojmap intermediary}（一行三格，第一列是混淆名）。
+     * **只有一份表、没有挑表这一步**——两份表就是同一次事故的下一次机会。
+     *
+     * @throws NamespaceRefused 表头第一列不是字面的 {@code official}
+     */
+    static String officialColumnOf(Table table) {
+        if (table.columns().isEmpty() || !OFFICIAL.equals(table.columns().get(0))) {
+            throw new NamespaceRefused(NAMESPACE_COLUMN_ABSENT,
+                    NAMESPACE_COLUMN_ABSENT + " 整份重写只接受 `tiny 2 0 official mojmap intermediary` 形态的表"
+                            + "（第一列必须是字面的 official：它描述的是原版客户端 jar 里的混淆名），"
+                            + "而这件的表头是 " + table.headerLine().replace('	', ' ')
+                            + " columns=" + table.columns()
+                            + " file=" + table.file().getFileName()
+                            + "（别名列不算：`mojmap intermediary` 这张表的两列都不是混淆名，"
+                            + "拿它重写官方名 jar 会一个类都不改名，而 missing 对这一形态免疫）");
+        }
+        return OFFICIAL;
+    }
+
+    /**
      * 该身份在 {@code c}/{@code m}/{@code f} 行里的单元列号：tiny v2 的第一格是行类型，名字从第二格起按列序排。
      */
     static int nameCellIndex(Table table, String productNamespace) {

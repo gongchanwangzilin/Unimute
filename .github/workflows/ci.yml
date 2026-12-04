@@ -362,6 +362,36 @@ jobs:
           fi
           echo "LOADER_DIST_SMOKE ok verdict=$verdict judge-exit=$code assembly=donors-present run-verdict=$run_verdict run-exit=$run_code"
 
+      # 判定面读数：语料逐件跑一次 `LoaderMain`（**只判不装载**），库用 smoke 那份整批 `libraries[]`。
+      #
+      # 为什么要有这一步：45 件的通过率一直散在各层历史报表里，而那些数是在**裁剪的 classpath** 下算的
+      # （`LogUtils` / `Lists` / `IConfigSpec` 三条假缺口就是证据）——旧数不可信。这一步把读数变成可复现的一份：
+      # 每件一个独立 run 目录、机器可读 `summary.tsv` + 按码聚合 `codes.tsv` + 人可读 `table.txt`。
+      #
+      # 口径写死在 `scripts/judge-corpus.sh` 的产物抬头：这是**判定面**（未注入、未进世界），不是运行分；
+      # `gaps>0` 记 REFUSED（我方债）不进分子；没有判决行记「没跑起来」，不记「被拒绝」。
+      - name: "Judge all 1.20.1 corpus artifacts (judgment surface, no MC)"
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          set -uo pipefail
+          bash scripts/judge-corpus.sh \
+            --corpus "$UNIMUTE_MC_CORPUS_1_20_1" \
+            --dist build/loader-dist \
+            --libraries "$RUNNER_TEMP/smoke-libs" \
+            --version-json "$GITHUB_WORKSPACE/libs/version-json/1.20.1-47.4.28.json" \
+            --host build/mojang-inputs/artifacts/1.20.1/client.jar \
+            --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" \
+            --out build/judge-reports
+
+      - name: Upload judgment-surface reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: judge-reports
+          path: build/judge-reports
+          retention-days: 7
+          if-no-files-found: warn
+
       - name: Upload loader distribution
         if: always()
         uses: actions/upload-artifact@v4

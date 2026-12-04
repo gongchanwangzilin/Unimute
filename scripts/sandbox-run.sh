@@ -374,7 +374,10 @@ esac
 # 游戏自己崩的证据：原版崩在渲染/服务端线程时**没有** `Exception in thread "main"`，
 # 只留下 `#@!@# Game crashed!` 与 `crash-reports/crash-<日期>-…-client.txt`。
 # 我们自己的失败页写的是 `crash-reports/unimute-boot-…`，所以这里只认原版那一组，不重叠。
-game_crash=$(grep -a -c -E '#@!@# Game crashed!|crash-reports/crash-[0-9]{4}-[0-9]{2}-' "$LOG")
+# `CHILD_CRASH_REPORT` 是 `BootMain` 那一档：两份流里没有异常行、但游戏目录留下了原版崩溃报告。
+# 它也必须算「游戏崩了」——否则这一档会顺着退出码 3 被记成 `crash_source=loader`，把游戏的崩溃
+# 算到加载器头上（归因错一次，玩家与模组作者两边都输）。
+game_crash=$(grep -a -c -E '#@!@# Game crashed!|crash-reports/crash-[0-9]{4}-[0-9]{2}-|CHILD_CRASH_REPORT' "$LOG")
 if [ "$crashes" -gt 0 ]; then
     # 未捕获崩溃优先：有它就是崩了，无论退出码几。
     VERDICT=CRASHED

@@ -2,6 +2,7 @@ package dev.unimute.boot;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -335,7 +336,9 @@ public final class BootMain {
      *   <li>有 {@code UNIMUTE_LAUNCH_REFUSED code=…} 或 {@code REFUSED} 开头的行 → 拒绝，带那个码，退出码
      *       {@value #EXIT_REFUSED}；</li>
      *   <li>stdout 或 stderr 里有 {@code Exception in thread "main"} → 崩溃，打首帧，退出码 {@value #EXIT_CHILD_FAILED}；</li>
-     *   <li>两者都没有 → <b>它没跑起来</b>（classpath 错、类找不到、参数被别处吞掉），退出码
+     *   <li>两条流都没有，但游戏目录下留下了原版崩溃报告（{@code crash-reports/crash-*.txt}）→ <b>它跑起来了然后崩了</b>，
+     *       按崩溃处理，退出码 {@value #EXIT_CHILD_FAILED}。崩溃报告是「跑过」的证据，不是「没跑起来」；</li>
+     *   <li>三者都没有 → <b>它没跑起来</b>（classpath 错、类找不到、参数被别处吞掉），退出码
      *       {@value #EXIT_NO_DECISION}。这一档绝不记成拒绝——「没判决行」与「被拒绝」在报表上是两件事。</li>
      * </ul>
      *
@@ -394,7 +397,7 @@ public final class BootMain {
                     + " 首帧=" + frame);
             return EXIT_CHILD_FAILED;
         }
-        return refuseNoDecision(label, childExit, stdoutTail, stderrTail,
+        return refuseNoDecision(label, childExit, workingDirectory, stdoutTail, stderrTail,
                 stdoutFailure.get(), stderrFailure.get(), err);
     }
 
@@ -406,15 +409,42 @@ public final class BootMain {
      * （一个是我们的观察坏了，一个是子进程根本没跑起来）。
      */
     private static int refuseNoDecision(
-            String label, int childExit, Deque<String> stdoutTail, Deque<String> stderrTail,
+            String label, int childExit, Path workingDirectory, Deque<String> stdoutTail, Deque<String> stderrTail,
             IOException stdoutFailure, IOException stderrFailure, PrintStream err) {
         String unreadable = describeStreamFailures(stdoutFailure, stderrFailure);
-        err.println("CHILD_NO_DECISION exit=" + childExit + ": " + label + " 的子 JVM 非零退出，但 stdout 里既没有"
-                + " UNIMUTE_LAUNCH_REFUSED/REFUSED，stderr 里也没有 Exception in thread \"main\"——按「没跑起来」处理"
-                + "（先查命令行与 classpath，不要记成被拒绝）。"
+        // 崩溃报告是「跑起来了然后崩了」的证据，不是「没跑起来」。两份流里都没有异常行时它必须被先看一眼，
+        // 否则一次真崩溃会被记成「命令行写错了」——两者要查的地方完全不同。
+        String crashReport = crashReportIn(workingDirectory, err);
+        if (crashReport != null) {
+            err.println("CHILD_CRASH_REPORT exit=" + childExit + " stop=child-exit crash_source=game: " + label
+                    + " 的子 JVM 非零退出且两份流里没有异常行，但游戏目录留下了崩溃报告 " + crashReport);
+            return EXIT_CHILD_FAILED;
+        }
+        err.println("CHILD_NO_DECISION exit=" + childExit + " stop=child-exit crash_source=none: " + label
+                + " 的子 JVM 非零退出；stdout 里没有 UNIMUTE_LAUNCH_REFUSED/REFUSED，两份流里没有"
+                + " Exception in thread \"main\"，crash-reports 下也没有崩溃报告——"
+                + "按「没跑起来」处理（先查命令行与 classpath，不要记成被拒绝）。"
                 + (unreadable.isEmpty() ? "" : "读流失败=" + unreadable + "（判决可能就在没读到的那一段里）。")
                 + " stdout 末尾=" + stdoutTail + " stderr 末尾=" + stderrTail);
         return EXIT_NO_DECISION;
+    }
+
+    /**
+     * 游戏目录下第一份原版崩溃报告的文件名；一份都没有返回 {@code null}。
+     *
+     * <p>「没读到目录」与「目录里没有」必须分开：读不到时**当场印一行**说不出来，再返回 {@code null}——
+     * 那一行是给读报表的人的：一个说明我们的观察坏了，一个说明这次真的没跑起来，两者处置完全不同。
+     */
+    private static String crashReportIn(Path workingDirectory, PrintStream err) {
+        File dir = workingDirectory.resolve("crash-reports").toFile();
+        File[] reports = dir.listFiles(file -> file.isFile() && file.getName().startsWith("crash-")
+                && file.getName().endsWith(".txt"));
+        if (reports == null) {
+            err.println("CRASH_REPORTS_UNREADABLE dir=" + dir
+                    + "（读不到不等于没有崩溃报告；这一档仍按未判决处理，但先修这个目录的权限/存在性）");
+            return null;
+        }
+        return reports.length == 0 ? null : reports[0].getName();
     }
 
     /** 两条流的失败合成一句；都没有就是空串（0 条也要说得出来，而不是留白）。 */

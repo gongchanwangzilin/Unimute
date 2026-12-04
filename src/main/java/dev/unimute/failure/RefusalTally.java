@@ -113,6 +113,12 @@ public final class RefusalTally {
             if (refusal == null) {
                 throw new IllegalArgumentException("拒绝记录列表中不得包含空元素");
             }
+            if (EventCodes.isEventCode(refusal.code())) {
+                throw new IllegalStateException(
+                        "事件码不得进拒绝统计（记账错，不是制品错了）：" + refusal.code()
+                                + " subject=" + refusal.subject()
+                                + " —— 事件码只进事件计数，进 RefusalTally 会把通过率的分母判死");
+            }
             grouped.get(bucketOf(refusal)).add(refusal);
             codes.merge(refusal.code(), 1, Integer::sum);
         }

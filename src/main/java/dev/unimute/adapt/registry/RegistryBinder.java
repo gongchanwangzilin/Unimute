@@ -136,7 +136,7 @@ public final class RegistryBinder {
             if (result instanceof HostRegistry.Result.Duplicate duplicate) {
                 failures.add(HostFailure.refuseModDefect(
                         modId,
-                        "REGISTRY_DUPLICATE",
+                        dev.unimute.failure.Refusals.REGISTRY_DUPLICATE,
                         "CLS-022",
                         "模组 " + modId + " 自己把 " + duplicate.existing().kind().key() + " 的 "
                                 + duplicate.existing().identifier() + " 注册了两次：后一处来自 " + call.sourceRef(),
@@ -158,7 +158,7 @@ public final class RegistryBinder {
         if (!bothCleanAlone) {
             return HostFailure.refuseLoaderGap(
                     "registry-adapter",
-                    "REGISTRY_DUPLICATE",
+                    dev.unimute.failure.Refusals.REGISTRY_DUPLICATE,
                     "CLS-004",
                     modId,
                     detail + "；但至少一方自己的声明里已有重复，最小碰撞见证不成立，"

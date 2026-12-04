@@ -64,7 +64,7 @@ public final class ClientBinder {
                 for (UnmappedClientDeclaration unmapped : scan.unmapped()) {
                     // 认不出的客户端声明是适配面不全（我方债）：记缺口继续加载，--strict 下才中止。
                     gaps.add(new HostRunner.Gap(
-                            "CLIENT_UNMAPPED",
+                            dev.unimute.failure.CapabilityGapCodes.Code.CLIENT_UNMAPPED.code(),
                             modId,
                             "客户端声明形态认不出（适配面缺口）: " + unmapped.message()));
                 }
@@ -84,7 +84,7 @@ public final class ClientBinder {
                     if (result instanceof ClientHooks.Result.Duplicate duplicate) {
                         failures.add(HostFailure.refuseModDefect(
                                 modId,
-                                "CLIENT_DUPLICATE_HOOK",
+                                dev.unimute.failure.Refusals.CLIENT_DUPLICATE_HOOK,
                                 "CLS-022",
                                 "模组 " + modId + " 重复登记了同一条客户端钩子：" + duplicate.existing().point()
                                         + " <- " + duplicate.existing().listener() + "（"

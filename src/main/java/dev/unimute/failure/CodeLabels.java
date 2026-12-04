@@ -192,6 +192,21 @@ public final class CodeLabels {
                 "把 @At(id=…) 改成该目标方法上真实存在的 slice id，或删掉这一条注入。",
                 "CLS-005"));
         register(map, new Label(
+                Refusals.AT_LITERAL_UNKNOWN, Owner.MOD_DEFECT,
+                "这个模组把一个注入点写成了一个不存在的名字，可能拼错了；这件模组这次没有加载。",
+                "把 @At(\"…\") 换成上游词表里的取值，或删掉这一条注入。",
+                "CLS-005"));
+        register(map, new Label(
+                Refusals.AT_SHIFT_UNKNOWN, Owner.MOD_DEFECT,
+                "这个模组把一个注入位置写成了一个不存在的取值，可能拼错了；这件模组这次没有加载。",
+                "把 shift=… 换成 NONE / BEFORE / AFTER / BY 之一，或删掉这一条注入。",
+                "CLS-005"));
+        register(map, new Label(
+                Refusals.MIXIN_REQUIRE_COUNT_UNMET, Owner.MOD_DEFECT,
+                "这个模组要求的注入处数没有全部找到，差的那几处不会生效；这件模组这次没有加载。",
+                "把 require=… 改成该目标方法上真实存在的匹配数，或删掉这条注入声明。",
+                "CLS-005"));
+        register(map, new Label(
                 Refusals.DEPENDENCY_CYCLE, Owner.MOD_DEFECT,
                 "这些模组互相依赖成环，排不出加载顺序，装不上。",
                 "去掉环上的一个依赖声明（环上的 id 序列见证据段）。",
@@ -544,6 +559,13 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-005"));
 
+        // evidence: 字段或方法级别的私有成员声明（与类级那枚分开记，两条债的修法不同）
+        register(map, new Label(
+                CapabilityGapCodes.Code.UNIQUE_MEMBER_UNSUPPORTED.code(), Owner.LOADER_DEBT,
+                "这个模组用了 Mixin 私有成员，我们暂时不会把它和游戏里的同名成员隔开；模组其余功能照常加载。",
+                "debt=<待分配>；模组作者无需改动。",
+                "CLS-005"));
+
         // evidence: 内层库名 + 跳过原因
         register(map, new Label(
                 CapabilityGapCodes.Code.NESTED_LIBRARY_SKIPPED.code(), Owner.LOADER_DEBT,
@@ -617,6 +639,12 @@ public final class CodeLabels {
                 CapabilityGapCodes.Code.MOD_MAPPINGS_ABSENT.code(), Owner.LOADER_DEBT,
                 "这批模组的字节我们没有可用的映射表做投影，一部分名字对不上；游戏可以继续，但对不上的部分不会生效。",
                 "装好映射表再启动即可；模组作者不用改。",
+                "CLS-006"));
+        // evidence: 表的 sha + 头部原文 + 我们要的那一列
+        register(map, new Label(
+                CapabilityGapCodes.Code.MAPPING_NAMESPACE_COLUMN_ABSENT.code(), Owner.LOADER_DEBT,
+                "这张映射表里没有我们要的那一列名字，这次名字换不过来；游戏可以继续，但换不过去的部分不会生效。",
+                "debt=<待分配>；模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 键名 + 描述符路径

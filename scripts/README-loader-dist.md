@@ -110,3 +110,22 @@ LOADER_DIST_BUILD sha=<短 sha> time=<UTC> tree=<分支> libs=N libs.id=<指纹>
   启动日志里对应 `UNIMUTE_CHILD_CP entries=N first=… source=java.class.path inherited=N skipped=0 reasons:none`，
   其下逐条 `entry=<i>/<N> path=…`。**这一行就是「dist 里的 lib 有没有真的进到游戏 JVM」的判据**：
   `inherited=` 与 `lib/` 里的件数对不上，先看它，不要去猜。
+
+## 「dist 里有什么」的两条决定性读数（2026-12-04，mixin 那条悬案的判据）
+
+```
+unzip -l unimute-loader.jar | grep -c 'org/spongepowered/asm/'                     # → 106
+unzip -l unimute-loader.jar | grep -c 'mixin/transformer/MixinTransformer.class'   # → 0
+unzip -p unimute-loader.jar META-INF/MANIFEST.MF | grep -i class-path              # → 空（没有 Class-Path）
+```
+
+读法（**两个数必须一起看**，单看第一个会得出相反的结论）：
+
+- 第一行的 106 条是**我们自己的机械移植垫片**（`src/main/java/org/spongepowered/asm/**`：
+  注解、`CallbackInfo`、`struct/**`、`transformer/ext/**`），**不是上游注入引擎**；
+- 第二行是引擎专有类：**0**——`dist/unimute-loader.jar` 与 `dist/lib/` 里都没有上游 `MixinTransformer` /
+  `MixinProcessor`。上游引擎只作编译期签名来源，运行期我们走自己的 ASM 变换；
+- 产品代码里对 `MixinEnvironment.DEFAULT_PRIORITY` 的三处引用**全在 javadoc/注释里**，不是调用点。
+
+所以「`unzip -l … | grep -c org/spongepowered/asm/` > 0」**不能**当作「引擎在产物里」的证据——
+这正是「一个数代替一句断言」的那类坑。

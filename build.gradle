@@ -22,6 +22,13 @@ def mapSnapshotDir = file('libs/maps')
 
 dependencies {
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.23.0'
+    // databind 的 gmm（runtimeElements）与 pom 都把 jackson-annotations 声明为 compile/api，但本项目
+    // `sourceSets.main.runtimeClasspath` 的反推结果里**没有**它：CI 逐条打印过
+    // `LOADER_DIST_CP raw=11`（2 目录 + 9 jar），于是 dist 的判决路径崩在
+    // `NoClassDefFoundError: com/fasterxml/jackson/annotation/JsonSerializeAs`。
+    // 缺的是**声明**，所以在声明处补齐（脚本里补一件只会让 dist 看起来齐，`./gradlew run` 一类路径仍缺）。
+    // 版本对齐 databind 2.23.0 的 gmm 要求的那一条：2.23。
+    implementation 'com.fasterxml.jackson.core:jackson-annotations:2.23'
     // ASM 版本必须 ≥ 运行期 JDK 的 class file 版本：这台机器的 run JDK 是 25（major 69），
     // 任何一次意外读到平台字节（jrt 里的 java/lang/*.class）都会要求 ASM 认识 major 69。
     // 9.7.1 只到 major 67，会抛 Unsupported class file major version；9.11.1 已验过读写 69。

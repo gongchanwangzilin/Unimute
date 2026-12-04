@@ -603,6 +603,12 @@ public final class UmIr {
         /** 上游 {@code MixinEnvironment.DEFAULT_PRIORITY}：配置与 mixin 都没写优先级时用它。 */
         public static final int DEFAULT_PRIORITY = 1000;
 
+        /**
+         * 上游 {@code MixinConfig#defaultRequireValue} 的缺省值：制品没写 {@code injectors.defaultRequire} 时，
+         * 每条注入的计数要求就是它。上游源码里这个字段的字面初值就是 {@code 0}。
+         */
+        public static final int DEFAULT_REQUIRED_COUNT = 0;
+
         public MixinConfig {
             requireText(configId, "mixin.configId");
             requireText(configEntry, "mixin.configEntry");
@@ -627,7 +633,15 @@ public final class UmIr {
             }
         }
 
-        /** 不带 {@code requiredCount} 声明、也不带优先级声明的便捷构造：等价于 {@code requiredCount=1} 与上游缺省优先级。 */
+        /**
+         * 不带 {@code requiredCount} 声明、也不带优先级声明的便捷构造：两个数都取上游缺省——优先级
+         * {@link #DEFAULT_PRIORITY}、计数要求 {@link #DEFAULT_REQUIRED_COUNT}。
+         *
+         * <p>计数要求的缺省是 <b>0</b>（{@code MixinConfig#defaultRequireValue} 的字面初值），不是 1：
+         * {@code @Inject} 的 javadoc 把「找不到注入点」明确列为<b>不算错误</b>的软失败，写成 1 就等于把
+         * 「这个配置没声明计数要求」读成「至少匹配一处」，零匹配的正常模组会被整件拒绝——两种读法的差别
+         * 是「少一次注入」与「加载进不去」，而后者的责任在我们不在模组。
+         */
         public MixinConfig(
                 String configId,
                 String configEntry,
@@ -636,7 +650,7 @@ public final class UmIr {
                 List<String> ignoredKeys,
                 List<MixinClass> mixins,
                 Origin origin) {
-            this(configId, configEntry, packageName, required, 1, ignoredKeys, mixins, origin);
+            this(configId, configEntry, packageName, required, DEFAULT_REQUIRED_COUNT, ignoredKeys, mixins, origin);
         }
 
         /** 只带 {@code requiredCount}、不带优先级声明的便捷构造：两个优先级都取上游缺省值。 */

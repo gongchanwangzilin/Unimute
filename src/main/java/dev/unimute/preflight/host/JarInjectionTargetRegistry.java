@@ -34,15 +34,23 @@ import org.objectweb.asm.Type;
  * <p>接口在这条链上不是可选项：{@code Level#method_8314} 这类成员声明在 {@code LevelAccessor} 接口上，
  * 接口的 {@code default} 方法更是完全不在父类链上。只走父类会把它们判成「成员确实不存在」——**假缺口**。
  *
+ * <p>本类承载四类落点：方法、字段、构造器 {@code <init>} 与静态初始化器 {@code <clinit>}。后两类不是特例，
+ * 走 {@link #resolveInitializer}，按目标类里真实的成员表解析，结局与裸名同一套：命中即
+ * {@link Resolution.Resolved}（带真实 {@code declaredBy}），多条即 {@link Resolution.Multiple}
+ * （{@code chooseFirst} 全列、不取第一条），不命中才 {@link Resolution.Unresolved} 加下面的具体码。
+ * **没有一个「选择器形态超出承载范围」的总兜底码**——每一种不承载的形态都有自己的码，因为它们的修复动作
+ * 不同（补精确名 / 改写选择器 / 换成成员选择器）。
+ *
  * <p>否定分支按证据形态给具体码（全部经 {@link Refusals#capabilityGap}，条款 CLS-005）：
  *
  * <ul>
  *   <li>{@code MIXIN_TARGET_MEMBER_MALFORMED}：成员声明不是合法的 name+descriptor。</li>
  *   <li>{@code MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED}：refmap 里的**类型引用**条目（整条类型路径，
  *       没有成员名与描述符），不是成员选择器。</li>
- *   <li>{@code MIXIN_TARGET_SCOPE_UNSUPPORTED}：选择器形态超出一版承载范围。构造器 {@code <init>} 与
- *       静态初始化器 {@code <clinit>} <b>不在</b>这一档：它们是合法落点，按目标类真实成员表解析
- *       （见 {@link #resolveInitializer}）。</li>
+ *   <li>{@code MIXIN_TARGET_WILDCARD_UNSUPPORTED}：通配选择器在单值入口上命中多处。命中的每一条都是确定要
+ *       全应用的，单值入口表达不了多个落点，调用方改用 {@link #resolvePrefix} 取集合——不是歧义（歧义是
+ *       「缺描述符无法定夺」），也不是模组写错。</li>
+ *   <li>{@code MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED}：选择器写成正则。正则的匹配语义不在本类推断。</li>
  *   <li>{@code MIXIN_TARGET_NAME_NOT_PROJECTED}：目标写的是官方名，而本次没有 mojmap↔intermediary 投影，
  *       「在不在」无从判定——归我方债，不记模组缺陷。</li>
  *   <li>{@code MIXIN_TARGET_CLASS_UNRESOLVED}：宿主索引里没有这个类。</li>
@@ -58,8 +66,10 @@ import org.objectweb.asm.Type;
  *       这类拒绝是能力缺口，不是模组缺陷。</li>
  * </ul>
  *
- * <p>能力边界（CLS-005：解析不到即我们的插槽代数不完备，属加载器缺陷）：只覆盖方法级注入目标
- * （{@code @Inject} 语义）；成员描述缺方法名或描述符时不按名字猜，直接拒绝。
+ * <p>能力边界（CLS-005：解析不到即我们的插槽代数不完备，属加载器缺陷）：只判<b>成员选择</b>——方法、字段、
+ * 构造器与静态初始化器的 {@code name+descriptor} 在宿主索引里到底真不真实。{@code @At} 的 kind 与
+ * {@code @Slice} 的端点指令不在本类判（归 {@code inject/AtReader}、{@code inject/SliceReader} 那一侧）；
+ * 成员描述缺方法名或描述符时不按名字猜，直接拒绝。
  */
 public final class JarInjectionTargetRegistry implements InjectionTargetRegistry {
 

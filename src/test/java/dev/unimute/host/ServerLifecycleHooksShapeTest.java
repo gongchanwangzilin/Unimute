@@ -131,7 +131,7 @@ class ServerLifecycleHooksShapeTest {
             int fieldCount = u2(raw, position);
             position += 2;
             for (int field = 0; field < fieldCount; field++) {
-                position += 4;
+                position += 2;
                 String name = utf8[u2(raw, position)];
                 position += 2;
                 String descriptor = utf8[u2(raw, position)];

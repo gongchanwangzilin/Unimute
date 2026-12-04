@@ -66,6 +66,15 @@ public final class UnimuteEntry {
     public static final String SELF_CHECK = "--unimute-selfcheck";
 
     /**
+     * 玩家的严格模式开关：缺口逐条打印、继续加载是默认；带这个 flag 才中止。
+     *
+     * <p><b>它必须由这里解析并一路传下去，不能让宿主自己推。</b>严格与否是玩家的选择，
+     * 而「这份配置要求至少几处匹配」是模组的声明——宿主从别的数去推就等于替玩家做了决定，
+     * 结局是整件被拒，而日志里只会写「缺口」，写不出「谁开的严格模式」。
+     */
+    public static final String STRICT = "--strict";
+
+    /**
      * 引导链把「原版 profile 的 mainClass 是谁」用这个系统属性传进来。
      *
      * <p>我们的入口替换掉了命令行上的 {@code mainClass}，被替换掉的那个名字就只能这样传——原版 profile 的类
@@ -116,8 +125,10 @@ public final class UnimuteEntry {
     private static int run(String[] rawArgs) throws IOException {
         // `--headless` 是**我们自己的**开关，先摘掉再往下传：游戏那边不认识它，留在参数里迟早有一天会撞上。
         String[] args = HeadlessMode.parse(rawArgs);
+        // 只解析这一次：自证行与接缝拿到的是同一个对象，两处各解析一遍就会有两个判据。
+        StrictMode strict = StrictMode.of(Arrays.asList(args));
         if (Arrays.asList(args).contains(SELF_CHECK)) {
-            report(args);
+            report(args, strict);
             return 0;
         }
         Path gameDirectory = Path.of(valueAfter(args, "--gameDir"));
@@ -150,9 +161,12 @@ public final class UnimuteEntry {
         try (BootProgress progress = BootProgress.open(versionString(args), gameDirectory)) {
             progress.begin(gameDirectory, request.modJars());
             System.out.println(request.describe());
-            System.out.println("UNIMUTE_LAUNCH asm version=" + asmVersion());
+            // 真启动这一行才每次都打（`report(...)` 只在 `--unimute-selfcheck` 那条路上跑），
+            // 所以玩家的 `--strict` 必须在这里出现一次，否则「加了没生效」在日志上仍是空的。
+            System.out.println("UNIMUTE_LAUNCH asm version=" + asmVersion()
+                    + " strict=" + strict.enabled() + " source=" + strict.source());
             brandTheClient(versionString(args), gameDirectory);
-            exit = launch(request, args, progress, gameDirectory);
+            exit = launch(request, args, progress, gameDirectory, strict);
         }
         return exit;
     }
@@ -403,7 +417,8 @@ public final class UnimuteEntry {
      * <p>每条终局都同时告诉界面怎么收场（成功交棒 / 带码拒绝 / 崩溃）——窗口留在桌面上不消失是缺陷，
      * 报一个不存在的成功状态更是缺陷。
      */
-    private static int launch(LaunchRequest request, String[] args, BootProgress progress, Path gameDirectory) {
+    private static int launch(LaunchRequest request, String[] args, BootProgress progress, Path gameDirectory,
+            StrictMode strict) {
         try {
             // 接缝之后的阶段由宿主自己推进（建加载器 / 打开客户端 jar / 装载模组 / AT / 注入 / 入口点），
             // 它们各自调用 Watchdog.stage(...)；这里只标「已交给接缝」这一格。
@@ -411,7 +426,7 @@ public final class UnimuteEntry {
             installChoiceWindow();
             Watchdog.stage(Watchdog.STAGE_HOST_LOADER, "HostLauncher.launch hostJar=" + request.hostJar(), 0);
             HostLauncher.launch(LaunchRequest.passThrough(args), request.hostJar(), request.mappings(),
-                    request.libraries(), request.modJars());
+                    request.libraries(), request.modJars(), strict.enabled());
             progress.succeeded();
             return 0;
         } catch (HostLauncher.LaunchRefused refused) {
@@ -577,7 +592,22 @@ public final class UnimuteEntry {
         return "Unimute " + launcherVersion + " (" + mcVersion + ")" + BuildStamp.titleSuffix();
     }
 
-    private static void report(String[] args) {
+    /**
+     * 玩家 {@code --strict} 的取值，以及它是从命令行来的还是缺省值。
+     *
+     * <p>两格一起印：只印 {@code strict=false} 时，「玩家没加」与「玩家加了但没传下去」在日志上长得一模一样——
+     * 后者正是这次要修的形态。
+     */
+    record StrictMode(boolean enabled, String source) {
+
+        static StrictMode of(List<String> arguments) {
+            return arguments.contains(STRICT)
+                    ? new StrictMode(true, "command-line")
+                    : new StrictMode(false, "default");
+        }
+    }
+
+    private static void report(String[] args, StrictMode strict) {
         List<String> passThrough = Arrays.asList(args);
         System.out.println("UNIMUTE_ENTRY class=" + UnimuteEntry.class.getName());
         System.out.println("UNIMUTE_ENTRY java=" + System.getProperty("java.version")
@@ -590,7 +620,8 @@ public final class UnimuteEntry {
         System.out.println("UNIMUTE_ENTRY launchTarget=" + valueAfter(passThrough, "--launchTarget")
                 + " version=" + valueAfter(passThrough, "--version")
                 + " gameDir=" + valueAfter(passThrough, "--gameDir")
-                + " username=" + valueAfter(passThrough, "--username"));
+                + " username=" + valueAfter(passThrough, "--username")
+                + " strict=" + strict.enabled() + " source=" + strict.source());
     }
 
     /** 实参数组版本：入口拿到的是 {@code String[]}，这一层只是把它转成列表视图。 */

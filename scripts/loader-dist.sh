@@ -5,7 +5,7 @@
 #   unimute-loader.jar     可执行，主类 `dev.unimute.host.LoaderMain`
 #   classpath.txt          一条命令能直接用的完整 classpath，**每行一个路径**（数据，不是脚本）
 #   lib/*.jar              宿主运行时依赖（jackson / asm / tiny-remapper / mapping-io 等）
-#   mojmap-intermediary-<sha8>.tiny   `--mappings` 用的映射表（官方名 → intermediary）
+#   official-mojmap-intermediary-<sha8>.tiny   `--mappings` 用的映射表（official → mojmap → intermediary 三列）
 #   mappings-sha256.txt    上面那份映射表的**内容 sha256**（不写版本号）
 #   README.txt             三行：怎么取 Mojang 输入 / 怎么跑一次判决 / 判决行与退出码含义
 #
@@ -28,12 +28,14 @@ OUT=${1:-$REPO/build/loader-dist}
 
 CLASSES=$REPO/build/classes/java/main
 RESOURCES=$REPO/build/resources/main
-MAPS=$(ls "$REPO"/libs/maps/mojmap-intermediary-*.tiny 2>/dev/null | head -n1)
+MAPS=$(ls "$REPO"/libs/maps/official-mojmap-intermediary-*.tiny 2>/dev/null | head -n1)
 
 fail() { echo "LOADER_DIST_FAILED kind=$1 $2" >&2; exit 3; }
 
 [ -d "$CLASSES/dev/unimute" ] || fail "no-classes" "先编译：$CLASSES 下没有 dev/unimute"
-[ -n "$MAPS" ] || fail "no-mappings" "libs/maps 下没有 mojmap-intermediary-*.tiny（先跑 scripts/fetch-mojang-inputs.sh 或确认它仍被跟踪）"
+# 只认三列表（official → mojmap → intermediary）：两列表喂给重写器是「声明 official、内容 mojmap」，
+# 结果是一个类都没改名而命令看起来跑成功了。挑表这一步的判据就是它自己的表头，不吃别的信号。
+[ -n "$MAPS" ] || fail "no-mappings" "libs/maps 下没有 official-mojmap-intermediary-*.tiny（先跑 scripts/fetch-mojang-inputs.sh 或确认它仍被跟踪）"
 
 rm -rf "$OUT"
 mkdir -p "$OUT/lib"
@@ -118,7 +120,7 @@ PINNED=$(awk -F'\t' -v want="libs/maps/$MAP_NAME" '$1 == want {print $2}' "$REPO
 # 5. README：三行，第一行是「先取数」。
 cat > "$OUT/README.txt" <<'README'
 先用 `bash scripts/fetch-mojang-inputs.sh --require 1.20.1/mojmap` 取 Mojang 输入：版本表与客户端字节都已移出版本控制，不先取数会红在「找不到表」，那个红看起来像加载器坏了，其实只是缺输入。
-判一件制品：`java -cp "unimute-loader.jar:lib/*" dev.unimute.host.LoaderMain --mappings <本目录的绝对路径>/mojmap-intermediary-<sha8>.tiny <1.20.1 的 client.jar 绝对路径> <模组 jar 绝对路径>`（默认只判不装载；`--run` 才真执行；`--dump-unmapped` 落逐条未承载声明）。**映射表与制品的路径一律给绝对路径**：经 `BootMain` 启动时子 JVM 的工作目录是 gameDir，相对路径会在那里解析，报出来是 `MAPPINGS_UNREADABLE`——那不是缺表，是路径没解析对。
+判一件制品：`java -cp "unimute-loader.jar:lib/*" dev.unimute.host.LoaderMain --mappings <本目录的绝对路径>/official-mojmap-intermediary-<sha8>.tiny <1.20.1 的 client.jar 绝对路径> <模组 jar 绝对路径>`（默认只判不装载；`--run` 才真执行；`--dump-unmapped` 落逐条未承载声明）。**映射表与制品的路径一律给绝对路径**：经 `BootMain` 启动时子 JVM 的工作目录是 gameDir，相对路径会在那里解析，报出来是 `MAPPINGS_UNREADABLE`——那不是缺表，是路径没解析对。
 判决与退出码：stdout 首行 `PASS` 或 `REFUSED`，其下逐条 `kind/code/clause/subject/detail`，末行是四桶与 `total`；退出码 0 = 计划通过、1 = 拒绝加载、2 = 参数错、3 = 加载器自身崩溃（stderr 有 `ERROR` 行）——**stdout 里没有判决行就是没跑起来，不是被拒绝**。
 README
 

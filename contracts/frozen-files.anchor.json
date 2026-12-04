@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "1d09e9b9de940555f10de1f3f0a503193a652c13fd5535bf79f4bf8c9e22971f",
+  "sha256" : "a5dfd9076e8717f3051d999e833935e1d10f012cea539a916b3d371e73ca0702",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-028：新增 src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java（三条产出点的真实制品用例 + 四段渲染）；同批的 src/main/java/dev/unimute/failure/CodeLabels.java 不在冻结根内（冻结根只有 contract/**、src/test 与 schema 等），故不计入变更",
-  "chainVersion" : "1.2.242"
+  "lastChangeReason" : "新增 1 项、变更 2 项、移除 0 项，涉及 CLS-024：新增 src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java；变更 src/test/java/dev/unimute/host/HostInjectionWiringTest.java（断言改绑到模组自己那一行，并新增「本层不实现的注入点类型必须带自己的码被拒」一条）与 src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java（改绑同一判据；内置垫片行单列之后它不再被 builtin 的 TARGET_CLASS_ABSENT 垫高）",
+  "chainVersion" : "1.2.243"
 }

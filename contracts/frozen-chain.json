@@ -2208,5 +2208,17 @@
     "changed" : [ "src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java" ],
     "removed" : [ ],
     "reason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-028：新增 src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java（三条产出点的真实制品用例 + 四段渲染）；同批的 src/main/java/dev/unimute/failure/CodeLabels.java 不在冻结根内（冻结根只有 contract/**、src/test 与 schema 等），故不计入变更"
+  }, {
+    "seq" : 217,
+    "version" : "1.2.243",
+    "manifestSha256" : "a5dfd9076e8717f3051d999e833935e1d10f012cea539a916b3d371e73ca0702",
+    "anchorSha256" : "a104c6517b09fd47b8e6707efc47d07f50a49b1de12ebf6fd8e86f1af7607df4",
+    "previousEntrySha256" : "0c25201343a1d29969f2b65f0997bc6cd6449e16473f332530be702fe43362fd",
+    "commit" : "4ddf76feee3d724a3c875469af17db6a5974d80d",
+    "parentCommit" : "cb9af7f0838dcd816b11906b68e54c3c6407b530",
+    "added" : [ "src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/HostInjectionWiringTest.java", "src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java", "src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java" ],
+    "removed" : [ ],
+    "reason" : "新增 1 项、变更 2 项、移除 0 项，涉及 CLS-024：新增 src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java；变更 src/test/java/dev/unimute/host/HostInjectionWiringTest.java（断言改绑到模组自己那一行，并新增「本层不实现的注入点类型必须带自己的码被拒」一条）与 src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java（改绑同一判据；内置垫片行单列之后它不再被 builtin 的 TARGET_CLASS_ABSENT 垫高）"
   } ]
 }

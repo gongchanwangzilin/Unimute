@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.242",
+  "frozenVersion" : "1.2.243",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-028：新增 src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java（三条产出点的真实制品用例 + 四段渲染）；同批的 src/main/java/dev/unimute/failure/CodeLabels.java 不在冻结根内（冻结根只有 contract/**、src/test 与 schema 等），故不计入变更",
-    "added" : [ "src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java" ],
-    "changed" : [ ],
+    "reason" : "新增 1 项、变更 2 项、移除 0 项，涉及 CLS-024：新增 src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java；变更 src/test/java/dev/unimute/host/HostInjectionWiringTest.java（断言改绑到模组自己那一行，并新增「本层不实现的注入点类型必须带自己的码被拒」一条）与 src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java（改绑同一判据；内置垫片行单列之后它不再被 builtin 的 TARGET_CLASS_ABSENT 垫高）",
+    "added" : [ "src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/HostInjectionWiringTest.java（5a9f809bba04196b5487aa38265399d7bcae58f112a73e2fd18a1d89c95677c5 → de03caed24b305e9f2e0bee520634b2f639cd5144be732960f3873d94138a196）", "src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java（bc9300d4307abe3c635c27ed80f120682189adf4cb6dca8631a5bd5fc02c0637 → efbe2b019027608624dd4035e7d470f1f39aa8929705c93dc18ac2cea9ba763d）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1123,6 +1123,11 @@
     "added" : [ "src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 1 项、变更 2 项、移除 0 项，涉及 CLS-024：新增 src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java；变更 src/test/java/dev/unimute/host/HostInjectionWiringTest.java（断言改绑到模组自己那一行，并新增「本层不实现的注入点类型必须带自己的码被拒」一条）与 src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java（改绑同一判据；内置垫片行单列之后它不再被 builtin 的 TARGET_CLASS_ABSENT 垫高）",
+    "added" : [ "src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/HostInjectionWiringTest.java（5a9f809bba04196b5487aa38265399d7bcae58f112a73e2fd18a1d89c95677c5 → de03caed24b305e9f2e0bee520634b2f639cd5144be732960f3873d94138a196）", "src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java（bc9300d4307abe3c635c27ed80f120682189adf4cb6dca8631a5bd5fc02c0637 → efbe2b019027608624dd4035e7d470f1f39aa8929705c93dc18ac2cea9ba763d）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1317,7 +1322,7 @@
     "src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java" : [ "aNameNoModOwnsIsStillAMiss", "hostLoaderResolvesAModClassToTheModLoadersOwnInstance", "twoModsOwningTheSameClassNameIsAConflict" ],
     "src/test/java/dev/unimute/host/HostEntrypointTest.java" : [ "classAbsentEverywhereIsRefusedWithACodeAndALoaderAttribution", "entrypointArgumentsWithoutASourceAreACapabilityGap", "everySlotExecutesInTheFixedOrder", "executesTheEntrypointAndTheProbeTokenReachesStdout", "failingStaticInitializerHasItsOwnCode", "instanceEntrypointWithoutANoArgConstructorIsRefused", "missingEntrypointMethodIsAModDefect", "noArgConstructor", "println", "staticInitializer", "throwingEntrypointIsAttributedToTheMod" ],
     "src/test/java/dev/unimute/host/HostIndexSourceTest.java" : [ "emptyLibraryListStillReportsItsOwnSource", "libraryClassesJoinTheHostIndex", "libraryDuplicatesAreDroppedPerClassAndLogged" ],
-    "src/test/java/dev/unimute/host/HostInjectionWiringTest.java" : [ "marker", "transformedHostBytesAreWhatTheLoaderActuallyDefines", "unsupportedInjectionAnnotationLandsInTheLedgerAsRefused" ],
+    "src/test/java/dev/unimute/host/HostInjectionWiringTest.java" : [ "injectionPointTypeWeDoNotImplementIsRefusedWithItsOwnCode", "marker", "transformedHostBytesAreWhatTheLoaderActuallyDefines", "unsupportedInjectionAnnotationLandsInTheLedgerAsRefused" ],
     "src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java" : [ "certificateCount", "exclusivePackageNeverFallsBackToTheParentWhenBytesAreMissing", "internal", "isExclusive", "launchInjectionSummaryUsesLoaderMainFormat", "marker", "ourShimPackageIsDefinedHereButSharedStateStaysSingleCopy", "platformClassesGoToTheParentAndAreNotCountedAsOurs", "samePackageBothSidesStayInOurLoaderAndCarryNoSigner", "signatureEntriesAreNotClassBytesAndReadableCheckAgrees" ],
     "src/test/java/dev/unimute/host/HostNamespaceOwnershipTest.java" : [ "everyPrefixResolvesToTheSameClassInHostAndModLoader", "isOwnedPrefix", "loaderMainRunHostPrintsTheLineRightBeforeTheInjectionSummary", "releaseHostLoaderHandle", "requireLibraryJars", "seamLaunchPrintsTheSameLineAtTheSamePlace", "theOwnershipLineNamesExactlyThePrefixesTheLoaderOwns" ],
     "src/test/java/dev/unimute/host/HostPipelineTest.java" : [ "aModWithAnItemAEventAndATickHookReallyRuns", "constructor", "printlnConcatenated", "printlnConstant" ],
@@ -1325,6 +1330,7 @@
     "src/test/java/dev/unimute/host/HostShimSourceTest.java" : [ "absentShimByteIsACodedFailureNamingTheClass", "everyShimPrefixHasOneTruthInTheExclusiveTable", "nonShimClassesAreNotServedAsShims", "shimBytesComeFromOurOwnArtifact", "shimClassesAreDefinedByTheHostLoaderNotTheAppLoader" ],
     "src/test/java/dev/unimute/host/IndexCoverageTruthTest.java" : [ "aManifestMissingAnEntrySaysIncompleteAndNamesHowMany", "aManifestWhoseEveryEntryResolvedIsTheOnlyThingThatSaysComplete", "anExplicitJarListIsItsOwnManifest", "noManifestAtAllSaysUnknownInsteadOfComplete", "touch" ],
     "src/test/java/dev/unimute/host/IndexHitReportTest.java" : [ "everyRecordedHitLineIsPrintedAndCounted" ],
+    "src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java" : [ "builtinRefusalsNeverInflateTheModColumn", "builtinSitesAreListedOnceAndStayOutOfTheModRows", "modWithNoMixinConfigCarriesNoInjectionDetail" ],
     "src/test/java/dev/unimute/host/JarInJarDependencyTest.java" : [ "aDependencyMissingFromTheNestedJarsIsStillRefused", "aNestedModuleSatisfiesTheOuterModsDependency" ],
     "src/test/java/dev/unimute/host/LambdaSamMappingTest.java" : [ "assumeRealJar", "everyLambdaCallsTheMappedSamName", "nonLambdaCallSitesKeepTheirNames", "visitInvokeDynamicInsn" ],
     "src/test/java/dev/unimute/host/LoadClassSetTest.java" : [ "classFromAnUnshippedLibraryIsAbsentNotUnknown", "classInASiblingModuleOfTheSameArtifactIsFound", "getCommonSuperClass", "unreadableContainerTurnsAbsenceIntoNotCovered" ],
@@ -2286,10 +2292,10 @@
     "sha256" : "347f7c79fcad430a0533fd385e56537729179ec0a4c461ec3d30f94c71d658eb"
   }, {
     "path" : "src/test/java/dev/unimute/host/HostInjectionWiringTest.java",
-    "sha256" : "5a9f809bba04196b5487aa38265399d7bcae58f112a73e2fd18a1d89c95677c5"
+    "sha256" : "de03caed24b305e9f2e0bee520634b2f639cd5144be732960f3873d94138a196"
   }, {
     "path" : "src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java",
-    "sha256" : "bc9300d4307abe3c635c27ed80f120682189adf4cb6dca8631a5bd5fc02c0637"
+    "sha256" : "efbe2b019027608624dd4035e7d470f1f39aa8929705c93dc18ac2cea9ba763d"
   }, {
     "path" : "src/test/java/dev/unimute/host/HostNamespaceOwnershipTest.java",
     "sha256" : "7bdffd073200f773d12ae23f4805095d4fdadcea8f8ad37a19545987e2edca44"
@@ -2308,6 +2314,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/IndexHitReportTest.java",
     "sha256" : "a76ca3e141fe204c22440bc867c0f128203288ae8db048b62acf7079ae5bc436"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java",
+    "sha256" : "86e85060fce3e2782367c0bafcfc551a45276f669e468f2b324d6a6cebfb983c"
   }, {
     "path" : "src/test/java/dev/unimute/host/JarInJarDependencyTest.java",
     "sha256" : "4ab1b10ffb537d98e96a0991a83f18ad13f408c73b15c55a68ea6b72fe0015c9"

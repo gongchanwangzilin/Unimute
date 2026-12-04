@@ -161,6 +161,12 @@ public final class CodeLabels {
                 "重新下载该制品；描述文件本身没坏的话不该出现这一条。",
                 "CLS-006"));
         register(map, new Label(
+                Refusals.TARGET_VERSION_MISMATCH, Owner.MOD_DEFECT,
+                "这件模组是为另一个游戏版本做的，现在这版装不上；换成对应 1.20.1 的版本再启动。",
+                "把制品描述里的游戏版本声明改成本加载器答的那一版（1.20.1），"
+                        + "或换一件为 1.20.1 编译的制品；制品自己写的范围与我们的版本见证据段。",
+                "CLS-028"));
+        register(map, new Label(
                 Refusals.NOT_A_FORGE_MOD_ARTIFACT, Owner.MOD_DEFECT,
                 "这个包按 Forge 装载，但里面没有能读的 Forge 描述，因此装不上。",
                 "确认发布的是 Forge 版本的包（mods.toml 在 META-INF 下）。",

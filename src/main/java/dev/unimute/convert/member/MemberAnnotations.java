@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -41,8 +42,8 @@ import org.objectweb.asm.Opcodes;
  *       UMIR v1 没有对应槽位，{@code shadowMembers} 也不能装它——那一栏的语义是「宿主已有这个成员」，
  *       装进来会让下游拿它去宿主里找并报 {@code MERGE_SHADOW_MEMBER_ABSENT}（balm 的
  *       {@code @Accessor @Mutable} 就是这么误报过一次）。所以本条只留在 {@link Enrichment#members()}
- *       里，<b>当前没有任何产品消费者</b>。它要么补一个 IR 槽位（L3）后接进合并判据，要么补一枚
- *       「成员级 @Unique 未承载」的缺口码（L1）后进台账；在那之前不许把它当成「已经承载」。</li>
+ *       与未映射清单里：{@code GapLedger} 按 {@code Unique} 这个稳定键把它分流成能力缺口（我方债、继续加载、
+ *       {@code --strict} 才中止），不是整件拒绝。它仍然**没有 IR 载体**——补槽位（L3）之后这条缺口才退役。</li>
  * </ul>
  *
  * <h2>无描述符选择器</h2>
@@ -129,6 +130,48 @@ public final class MemberAnnotations {
     }
 
     private static final Map<String, Kind> KIND_BY_DESCRIPTOR = byDescriptor();
+
+    /** 注解描述符 → 成员级注解种类；不是这六个之一返回 {@code null}（包外同名注解没有 Mixin 语义）。 */
+    public static Kind kindOf(String annotationDescriptor) {
+        return KIND_BY_DESCRIPTOR.get(annotationDescriptor);
+    }
+
+    /**
+     * 承载判据：这个成员身上的成员级注解，其事实是否已经落进 IR 并被产品消费。
+     *
+     * <p>判据按<b>承载</b>判，不按注解名白名单判：白名单不写理由，下一手的人就会以为它安全，而它已经不成立了。
+     * 三条载体各自的落点与消费点：
+     *
+     * <ul>
+     *   <li>{@code @Shadow} / {@code @Final} / {@code @Mutable}（非生成桥）→ {@code shadowMembersOf} 填
+     *       {@code MixinClass.shadowMembers}，由 {@code FabricConverter:1681} /
+     *       {@code forge/ForgeConverter:1562} / {@code NeoForgeConverter:1249} 的
+     *       {@code RefMap#renameMembersExact} 消费（影子成员换名）；</li>
+     *   <li>{@code @Final} → {@code finalMembersOf} 填 {@code MixinClass.finalMembers}，同一批换名点
+     *       {@code FabricConverter:1684} / {@code ForgeConverter:1569} / {@code NeoForgeConverter:1252}；</li>
+     *   <li>{@code @Accessor} / {@code @Invoker} → 桥本身由我们生成，目标已在
+     *       {@link MixinClassReader} 的 {@code GENERATED_ACCESSORS} 里落成 {@code ACCESSOR}/{@code INVOKER}
+     *       注入目标；{@code @Accessor("x") @Mutable setX(int)} 里的 {@code @Mutable} 说的就是这条桥，
+     *       宿主字段那一侧由那条注入目标的 value 承载。</li>
+     * </ul>
+     *
+     * <p>返回 {@code false} 说明事实没有载体（成员级 {@code @Unique}）：那是缺口，不许当成已承载。
+     */
+    public static boolean carriesMemberFacts(Set<Kind> kindsOnMember) {
+        if (kindsOnMember.contains(Kind.ACCESSOR) || kindsOnMember.contains(Kind.INVOKER)) {
+            return true;
+        }
+        return claimsHostMember(kindsOnMember);
+    }
+
+    /** 「宿主里已经有这个成员」：{@code @Shadow} 直接证据；{@code @Final}/{@code @Mutable} 且不是生成桥。 */
+    private static boolean claimsHostMember(Set<Kind> kinds) {
+        if (kinds.contains(Kind.SHADOW)) {
+            return true;
+        }
+        boolean generator = kinds.contains(Kind.ACCESSOR) || kinds.contains(Kind.INVOKER);
+        return !generator && (kinds.contains(Kind.FINAL) || kinds.contains(Kind.MUTABLE));
+    }
 
     private static final int FLAGS = ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES;
 
@@ -291,15 +334,6 @@ public final class MemberAnnotations {
             return byMember;
         }
 
-        /** 「宿主里已经有这个成员」：{@code @Shadow} 直接证据；{@code @Final}/{@code @Mutable} 且不是生成桥。 */
-        private static boolean claimsHostMember(java.util.Set<Kind> kinds) {
-            if (kinds.contains(Kind.SHADOW)) {
-                return true;
-            }
-            boolean generator = kinds.contains(Kind.ACCESSOR) || kinds.contains(Kind.INVOKER);
-            return !generator && (kinds.contains(Kind.FINAL) || kinds.contains(Kind.MUTABLE));
-        }
-
         /**
          * {@code finalMembers} = 带 {@code @Final} 的成员，写法与 {@code shadowMembers} 相同。
          *
@@ -338,9 +372,9 @@ public final class MemberAnnotations {
             List<MixinClassReader.Unmapped> enriched = new ArrayList<>();
             for (MixinClassReader.Unmapped item : declared.unmappable()) {
                 String evidence = provenance.get(provenanceKey(item.declaration(), item.location()));
-                // 成员注解即使已进 IR 的 shadowMembers / finalMembers，这条「制品声明」也必须留在未映射清单里：
-                // 承载的是**事实**（哪个成员是影子成员），拒绝的是**声明本身**（UMIR v1 没有成员声明槽位）。
-                // 两者不是一件事：把它们从清单里删掉，转换就会对一条真实声明放行（记而不放行 -> 静默放行）。
+                // 只补溯源，不增删条目。已经落进 shadowMembers / finalMembers 的成员事实不会出现在这份清单里：
+                // 那是同一件事记两遍，而清单非空即 CLS-006 整件拒绝——重复记账会把正常制品判死。
+                // 仍留在清单里的成员级条目只有没有载体的 @Unique（见 carriesMemberFacts）。
                 enriched.add(evidence == null
                         ? item
                         : new MixinClassReader.Unmapped(item.declaration(), item.location(), item.reason() + evidence));

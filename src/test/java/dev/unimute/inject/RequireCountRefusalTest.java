@@ -25,7 +25,7 @@ class RequireCountRefusalTest {
     private static final String HOST = TransformFixtures.HOST;
     private static final String MIXIN = "bench.RequireMixin";
     private static final String SINK = "bench/Sink";
-    private static final String SINK_CALL = "Lbench/Sink;mix(II)V";
+    private static final String SINK_CALL = "Lbench/Sink;mix()V";
     private static final String CALLBACK_INFO = "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;";
 
     /** {@code @Inject(method = "run()V", at = @At("INVOKE", target = SINK_CALL), require = 2)}。 */
@@ -50,7 +50,7 @@ class RequireCountRefusalTest {
                         Map.of(
                                 HOST.replace('.', '/'),
                                 TransformFixtures.host(
-                                        "run", "()V", TransformFixtures.repeatedCalls(SINK, "mix", "(II)V", matches))),
+                                        "run", "()V", TransformFixtures.repeatedCalls(SINK, "mix", "()V", matches))),
                         Map.of()));
     }
 
@@ -59,17 +59,22 @@ class RequireCountRefusalTest {
         InjectionEngine.Outcome outcome = apply(1);
 
         List<InjectionEngine.LedgerEntry> refused = outcome.of(InjectionEngine.Status.REFUSED);
-        assertEquals(1, refused.size(), outcome.ledger().toString());
+        List<InjectionEngine.LedgerEntry> offending = refused.stream()
+                .filter(entry -> "MIXIN_REQUIRE_COUNT_UNMET".equals(entry.code()))
+                .toList();
         assertEquals(
-                "MIXIN_REQUIRE_COUNT_UNMET",
-                refused.get(0).code(),
-                "require 不足是模组声明的硬失败，归模组缺陷，不沿用台账事件码: " + outcome.ledger());
+                1,
+                offending.size(),
+                "require 不足是模组声明的硬失败，归模组缺陷，码不沿用台账事件码: " + outcome.ledger());
         assertTrue(
-                refused.get(0).detail().contains("require=2"),
-                "要求几处要出现在行里: " + refused.get(0).detail());
+                refused.stream().anyMatch(entry -> "INJECTION_CLASS_ROLLED_BACK".equals(entry.code())),
+                "整类回退要留一行自己的码：原因与「被连累」按码聚合时不许算成一类: " + outcome.ledger());
         assertTrue(
-                refused.get(0).detail().contains("matched=1"),
-                "实际匹配几处要出现在同一行里: " + refused.get(0).detail());
+                offending.get(0).detail().contains("require=2"),
+                "要求几处要出现在行里: " + offending.get(0).detail());
+        assertTrue(
+                offending.get(0).detail().contains("matched=1"),
+                "实际匹配几处要出现在同一行里: " + offending.get(0).detail());
         assertFalse(outcome.complete(), "计数不足是硬失败：这一件没有落地");
         assertTrue(outcome.of(InjectionEngine.Status.APPLIED).isEmpty(), "不许留 APPLIED: " + outcome.ledger());
     }

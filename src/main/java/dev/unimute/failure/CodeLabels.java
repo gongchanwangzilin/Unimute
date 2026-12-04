@@ -192,6 +192,21 @@ public final class CodeLabels {
                 "把 @At(id=…) 改成该目标方法上真实存在的 slice id，或删掉这一条注入。",
                 "CLS-005"));
         register(map, new Label(
+                Refusals.AT_LITERAL_UNKNOWN, Owner.MOD_DEFECT,
+                "这个模组把一个注入点写成了一个不存在的名字，可能拼错了；这件模组这次没有加载。",
+                "把 @At(\"…\") 换成上游词表里的取值，或删掉这一条注入。",
+                "CLS-005"));
+        register(map, new Label(
+                Refusals.AT_SHIFT_UNKNOWN, Owner.MOD_DEFECT,
+                "这个模组把一个注入位置写成了一个不存在的取值，可能拼错了；这件模组这次没有加载。",
+                "把 shift=… 换成 NONE / BEFORE / AFTER / BY 之一，或删掉这一条注入。",
+                "CLS-005"));
+        register(map, new Label(
+                Refusals.MIXIN_REQUIRE_COUNT_UNMET, Owner.MOD_DEFECT,
+                "这个模组要求的注入处数没有全部找到，差的那几处不会生效；这件模组这次没有加载。",
+                "把 require=… 改成该目标方法上真实存在的匹配数，或删掉这条注入声明。",
+                "CLS-005"));
+        register(map, new Label(
                 Refusals.DEPENDENCY_CYCLE, Owner.MOD_DEFECT,
                 "这些模组互相依赖成环，排不出加载顺序，装不上。",
                 "去掉环上的一个依赖声明（环上的 id 序列见证据段）。",

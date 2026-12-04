@@ -187,7 +187,7 @@ class ReturnValueCallbackTest {
         inject.visitEnd();
     }
 
-    private static Class<?> loadTransformed() {
+    private static Class<?> loadTransformed() throws Exception {
         InjectionEngine.Outcome outcome = InjectionEngine.apply(
                 List.of(new InjectionEngine.MixinSource(MIXINS, mixins(), 0)),
                 new InjectionEngine.Targets(Map.of(HOST_INTERNAL, host()), Map.of()));

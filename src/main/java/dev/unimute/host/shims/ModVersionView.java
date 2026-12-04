@@ -20,9 +20,12 @@ import org.apache.maven.artifact.versioning.VersionRange;
  */
 public final class ModVersionView implements IModInfo.ModVersion {
 
-    private static final String UNIMPLEMENTED = "MODINFO_UNIMPLEMENTED IModInfo$ModVersion#";
+    /** 码串只在 {@code failure/LedgerCodes} 定义一次（L1 栏）；这里补前缀文字，本栏只负责产出点。 */
+    private static final String UNIMPLEMENTED =
+            dev.unimute.failure.LedgerCodes.MODINFO_UNIMPLEMENTED + " IModInfo$ModVersion#";
     /** 版本范围读不懂时的码：它指向转换产物里那条范围串，不是「没有限制」。 */
-    public static final String RANGE_UNREADABLE = "MODINFO_DEPENDENCY_RANGE_UNREADABLE ";
+    public static final String RANGE_UNREADABLE =
+            dev.unimute.failure.LedgerCodes.MODINFO_DEPENDENCY_RANGE_UNREADABLE + " ";
 
     private final String modId;
     private final String versionRangeSpec;

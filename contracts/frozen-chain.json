@@ -2256,5 +2256,17 @@
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "removed" : [ ],
     "reason" : "新增 1 项、变更 1 项、移除 0 项，涉及 CLS-005、CLS-006：src/test/java/dev/unimute/preflight/host/MappingNamespacesTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java"
+  }, {
+    "seq" : 221,
+    "version" : "1.2.247",
+    "manifestSha256" : "b8aac57f222a9c5d42775a219855e9abaf2fe8863d9d14725469c0ff72b80e70",
+    "anchorSha256" : "dc041242504e9668cdc0ebd7f79659055a295b3721b199a3ac8de43286459e58",
+    "previousEntrySha256" : "e1b28744a43002955d3743b93c0113c1f1333791ac7fe3bf846e4c52fd6f8d16",
+    "commit" : "45c57e5664e60810dc0ff3bff127ffabafce9966",
+    "parentCommit" : "6a2897ceeadaaf58415baa8f85c7fdf53bc05e2e",
+    "added" : [ "src/test/java/net/minecraft/class_2350.java" ],
+    "changed" : [ ],
+    "removed" : [ ],
+    "reason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-005：src/test/java/net/minecraft/class_2350.java"
   } ]
 }

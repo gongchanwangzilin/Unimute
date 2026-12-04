@@ -182,12 +182,23 @@ jobs:
 
       # **artifact 存在不等于它能跑**——今天已经踩过一次「看起来成功了、读它的那方一个字节没变」。
       # 所以这一发真的用它跑一次判决：先证明它自己起得来（无参数 = 用法错，退出 2），
-      # 再拿一件 1.20.1 语料出一次判决，把判决行与退出码原样打出来。
+      # 再拿真实语料出一次判决，把判决行与退出码原样打出来。
       #
       # 两处「期望非零」的调用必须 `set +e` 包住单独取码：GitHub 的步骤 shell 是 `bash -e`，
       # 而「无参数跑 LoaderMain 期望退出 2」会在那一行直接中止整个步骤——此前的实测就是这样：
       # 后面 `usage-exit=`、真实判决、`first-line=` 一个都没打出来，步骤报 `exit code 2`。
-      - name: "Smoke: the bundled loader judges one real artifact"
+      #
+      # **输入必须是能过预检的一组**（2026-12-04 修）：原来只喂 `solmaid-1.1.1`，它声明必需依赖
+      # `touhou_little_maid`，单件集合里没人提供，于是判决是 `REFUSED/DEPENDENCY_MISSING`——
+      # 预检就停，装配点一次都走不到。结果是「入口 jar 里带没带 donor」这一格在 CI 里永远判不到：
+      # `static-member-patch installed … donors=present` 这行不可能出现，而它正是这一格要的证据。
+      # 现在喂**两件一组**：声明依赖的那件 + 语料里正好提供它的那件（两件都在
+      # `scripts/corpus-1201.tsv` 里按 sha256 钉着，CI 由 `mc-inputs` 取回）。
+      #
+      # `--run` 这一段是这一格的核心：装配点（`HostPatches#install`）只在放行之后的运行路径上执行，
+      # 所以只判不跑永远看不到 `donors=`。它按 `--dump`/判定之外的真实装配顺序走：建名字表 → 读库 →
+      # 改写宿主字节 → 建注入计划 → 装补丁表（打印 `static-member-patch … donors=present`）。
+      - name: "Smoke: the bundled loader judges a real artifact set and reaches the assembly point"
         if: always() && steps.build.outcome == 'success'
         run: |
           # `set +e` 不是可选项：GitHub 的步骤 shell 是 `bash -e -o pipefail`，而这一步里每次「取退出码」
@@ -207,12 +218,30 @@ jobs:
           fi
           # 语料是**按组落子目录**的（`<into>/<group>/<filename>`，见 fetch-mc-corpus.sh 的 target_of），
           # 在根目录 `ls` 一个 glob 永远命中不了——上一发报的就是 `kind=no-artifact`，而语料其实全在。
-          artifact=$(find "$UNIMUTE_MC_CORPUS_1_20_1" -type f -name 'solmaid-*.jar' 2>/dev/null | sort | head -n1)
-          if [ -z "$artifact" ]; then
-            echo "LOADER_DIST_FAILED kind=no-artifact corpus=$UNIMUTE_MC_CORPUS_1_20_1"; exit 3
-          fi
-          echo "artifact=$(basename "$artifact") sha256=$(sha256sum "$artifact" | cut -d' ' -f1)"
-          java -cp "$CP" dev.unimute.host.LoaderMain             --mappings "$(cut -d' ' -f3 mappings-sha256.txt)"             ../../build/mojang-inputs/artifacts/1.20.1/client.jar             "$artifact" > /tmp/judge.txt 2> /tmp/judge.err
+          corpus="$UNIMUTE_MC_CORPUS_1_20_1"
+          picked=()
+          for pattern in 'touhoulittlemaid-*.jar' 'solmaid-*.jar'; do
+            hit=$(find "$corpus" -type f -name "$pattern" 2>/dev/null | sort | head -n1)
+            if [ -z "$hit" ]; then
+              echo "LOADER_DIST_FAILED kind=no-artifact pattern=$pattern corpus=$corpus"; exit 3
+            fi
+            echo "artifact=$(basename "$hit") sha256=$(sha256sum "$hit" | cut -d' ' -f1)"
+            picked+=("$hit")
+          done
+          # `--run` 把报表与启停清单落在第一件制品所在目录：语料是 CI 的缓存输入，不许被写，
+          # 所以复制进一份独立 gameDir，装的就是这几份副本（顺序也固定：提供依赖的那件在前）。
+          game=/tmp/smoke-game
+          rm -rf "$game"; mkdir -p "$game"
+          mods=()
+          for artifact in "${picked[@]}"; do
+            cp "$artifact" "$game/" || { echo "LOADER_DIST_FAILED kind=copy-artifact artifact=$artifact"; exit 3; }
+            mods+=("$game/$(basename "$artifact")")
+          done
+          HOST=../../build/mojang-inputs/artifacts/1.20.1/client.jar
+          MAPS="$(cut -d' ' -f3 mappings-sha256.txt)"
+
+          java -cp "$CP" dev.unimute.host.LoaderMain \
+            --mappings "$MAPS" "$HOST" "${mods[@]}" > /tmp/judge.txt 2> /tmp/judge.err
           code=$?
           echo "judge-exit=$code"
           echo "first-line=$(head -n1 /tmp/judge.txt)"
@@ -230,7 +259,48 @@ jobs:
             fi
             exit 3
           fi
-          echo "LOADER_DIST_SMOKE ok verdict=$verdict judge-exit=$code"
+          # 这一组**必须过预检**：判决仍是 REFUSED 就说明它压根到不了装配点（原来 `solmaid` 单件
+          # 就是死在 `DEPENDENCY_MISSING` 上）。判据用它的第一个拒绝码，不猜原因。
+          case "$verdict" in
+            PASS*)
+              echo "LOADER_DIST_JUDGE ok verdict=PASS"
+              ;;
+            *)
+              first_refusal=$(grep -m1 -E '^refusal|code=' /tmp/judge.txt)
+              echo "LOADER_DIST_FAILED kind=judge-refused exit=$code line=$verdict"
+              echo "first-refusal=$first_refusal"
+              exit 3
+              ;;
+          esac
+
+          # 放行之后真跑一遍：装配点只在这条路径上执行，`donors=` 这一行是「入口 jar 里带了 donor」
+          # 从读者一侧看得到的唯一证据。退出码照打（它是运行面的信号），但这一格判的是**装配点走没走到**。
+          timeout 900 java -cp "$CP" dev.unimute.host.LoaderMain --run \
+            --mappings "$MAPS" "$HOST" "${mods[@]}" > /tmp/run.txt 2> /tmp/run.err
+          run_code=$?
+          echo "run-exit=$run_code"
+          assembly=$(grep -m1 '^static-member-patch' /tmp/run.txt)
+          echo "assembly-line=${assembly:-<absent>}"
+          grep -m3 -E '^(brand|host-namespace|assembly|static-member-patch)' /tmp/run.txt
+          if [ -z "$assembly" ]; then
+            echo "LOADER_DIST_FAILED kind=no-assembly-line run-exit=$run_code"
+            tail -n 20 /tmp/run.txt
+            tail -n 20 /tmp/run.err
+            exit 3
+          fi
+          case "$assembly" in
+            *donors=present*)
+              echo "LOADER_DIST_SMOKE ok verdict=$verdict judge-exit=$code assembly=donors-present run-exit=$run_code"
+              ;;
+            *)
+              echo "LOADER_DIST_FAILED kind=donors-absent assembly=$assembly"
+              exit 3
+              ;;
+          esac
+          if [ "$run_code" != "0" ]; then
+            echo "LOADER_DIST_RUNPHASE_NONZERO run-exit=$run_code first-stdout=$(grep -m1 -E '^(PASS|REFUSED|ERROR)' /tmp/run.txt)"
+            tail -n 10 /tmp/run.txt
+          fi
 
       - name: Upload loader distribution
         if: always()

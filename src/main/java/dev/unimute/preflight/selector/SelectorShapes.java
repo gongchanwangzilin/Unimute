@@ -1,9 +1,7 @@
 package dev.unimute.preflight.selector;
 
-import dev.unimute.failure.CapabilityGapCodes;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * 选择器形态表：**同一批「选择器原文 → 属于哪一类 → 消费方该怎么办」的期望，解析器与消费方都必须通过它**。
@@ -84,43 +82,6 @@ public final class SelectorShapes {
     }
 
     /**
-     * 选择器原文是从哪一格读出来的。**同一个写法在不同出处的结局不同**，
-     * 所以它必须是一个显式维度，不能靠调用方「自己记得」。
-     */
-    public enum Where {
-        /** {@code @Mixin} 的 {@code method}/{@code targets}：写在这里的裸名要对着宿主表解析，解不到才算宿主的事。 */
-        MEMBER,
-        /**
-         * {@code @At} 的 {@code args}：选择器蜡在参数上。
-         *
-         * <p>上游按 {@code kind} 的运行期类型取值，**本来就不需要描述符**；
-         * 同一位置有多个同类型重载时，“取哪一条”是我们少了按 kind 反推唯一参数的那一步。
-         */
-        AT_ARGS,
-        /** {@code @At} 的 {@code kind}：选择器蜢在种类上，与上一档分处不同的解析分支。 */
-        AT_KIND
-    }
-
-    /**
-     * 一个选择器的判定：形态 + 处置 + （只有缺口才有）码。
-     *
-     * @param shape       形态分类
-     * @param disposition 消费方应当怎么办
-     * @param gapCode     {@link Disposition#GAP} 时要落账的码（已在 {@code failure/CapabilityGapCodes} 登记）
-     */
-    public record Decision(Shape shape, Disposition disposition, Optional<String> gapCode) {
-        public Decision {
-            Objects.requireNonNull(shape, "shape");
-            Objects.requireNonNull(disposition, "disposition");
-            Objects.requireNonNull(gapCode, "gapCode");
-            if ((disposition == Disposition.GAP) != gapCode.isPresent()) {
-                throw new IllegalArgumentException(
-                        "缺口必须带码、码只能出现在缺口上：" + shape + " / " + disposition + " / " + gapCode);
-            }
-        }
-    }
-
-    /**
      * 表里的一行。
      *
      * @param selector    选择器原文（逐字，不改写）
@@ -188,43 +149,6 @@ public final class SelectorShapes {
     /** 消费方处置：由分类派生，**不许各消费点自己写一份**。 */
     public static Disposition dispositionOf(String selector) {
         return dispositionOf(classOf(selector));
-    }
-
-    /**
-     * 选择器原文 + 它从哪一格读出来 → 完整判定。**消费方只调这一个入口**，
-     * 不许各自去拼“没写描述符”与“写在 args/kind 上”这两件事：拼错一次，模组就会被告知去改一段本来合法的代码。
-     */
-    public static Decision decisionOf(String selector, Where where) {
-        return decisionOf(classOf(selector), where);
-    }
-
-    /** 已分类的形态 + 出处 → 完整判定。 */
-    public static Decision decisionOf(Shape shape, Where where) {
-        Objects.requireNonNull(shape, "shape");
-        Objects.requireNonNull(where, "where");
-        if (where != Where.MEMBER && shape == Shape.BARE_NAME) {
-            CapabilityGapCodes.Code code = where == Where.AT_ARGS
-                    ? CapabilityGapCodes.Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG
-                    : CapabilityGapCodes.Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND;
-            return new Decision(shape, Disposition.GAP, Optional.of(code.code()));
-        }
-        Disposition disposition = dispositionOf(shape);
-        return new Decision(shape, disposition, gapCodeOf(shape));
-    }
-
-    /**
-     * 每一档缺口都必须带一个已登记的码。
-     *
-     * <p>没码的缺口在报表里只会被归进「其它」，而「其它」不会有人去偿——这就是一条永远不会归零的债。
-     */
-    private static Optional<String> gapCodeOf(Shape shape) {
-        return switch (shape) {
-            case WILDCARD_ANY, WILDCARD_PLUS -> Optional.of(
-                    CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code());
-            case REGEX -> Optional.of(
-                    CapabilityGapCodes.Code.MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED.code());
-            case EXPLICIT, EXPLICIT_FIELD, QUALIFIED, BARE_NAME, MALFORMED -> Optional.empty();
-        };
     }
 
     /** 分类 → 处置的唯一映射。 */

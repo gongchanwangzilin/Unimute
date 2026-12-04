@@ -96,7 +96,21 @@ public final class SrgMapping {
 
     private static Optional<SrgMapping> loadShared() {
         Optional<SrgMapping> tsrg = resolveSource().map(SrgMapping::parseOrFail);
-        return tsrg.isPresent() ? tsrg : resolveTinyPair().map(pair -> parseTinyChain(pair[0], pair[1]));
+        if (tsrg.isPresent()) {
+            return tsrg;
+        }
+        return resolveTinyPair().map(pair -> parseTinyChainOrFail(pair[0], pair[1]));
+    }
+
+    /** 两表合成链读取失败：**表在**（我们刚在 libs/maps 里找到它），读不出来就是我们的数据问题。 */
+    private static SrgMapping parseTinyChainOrFail(Path mojmapSrg, Path srgIntermediary) {
+        try {
+            return parseTinyChain(mojmapSrg, srgIntermediary);
+        } catch (IOException unreadable) {
+            throw new UncheckedIOException(new IOException("SRG 两表合成链读不出来（" + mojmapSrg + " + "
+                    + srgIntermediary + "）：" + unreadable.getMessage()
+                    + "；随仓表在却解析失败是我们的数据问题，归加载器缺陷", unreadable));
+        }
     }
 
     /**

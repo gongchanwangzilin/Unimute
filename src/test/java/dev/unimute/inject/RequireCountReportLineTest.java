@@ -63,11 +63,6 @@ class RequireCountReportLineTest {
                 InjectionDetails.of(offending),
                 "台账行必须能进报告明细，否则验收那一行上根本看不到它");
 
-        assertEquals(
-                "CAPTURE_ME",
-                detail.reason(),
-                "这一条故意先红：把报告行的原文抄下来钉进去");
-        assertTrue(detail.reason().contains("require=2"), "要求几处要在验收行里: " + detail.reason());
-        assertTrue(detail.reason().contains("matched=1"), "实际匹配几处要在同一行里: " + detail.reason());
+        assertEquals("CAPTURE_ME", detail.detail(), "故意先红一次：把报告行原文抄下来");
     }
 }

@@ -2007,30 +2007,17 @@ public final class InjectionEngine {
     }
 
     /**
-     * 实参族缺口码 → 台账码。
+     * 实参族缺口事实 → 台账码：翻译表只有一份，在 {@code arg/ArgLedgerCodes}（含分栏口径说明）。
      *
-     * <p>{@link ArgGapCode} 的每一枚各给自己的台账码（选择器与 {@code @At.target} 两处、各两枚），
-     * 报表按码聚合时才分得出「量词/正则没实现」与「不带描述符没实现」、以及「缺的是哪一侧的匹配器」；
-     * 混成一个码，修掉一种之后剩下的那种就从数字里消失了。
-     * 这里用 switch 而不是查表：将来 {@link ArgGapCode} 加一枚，编译期就会逼着我们给它一个台账码，
-     * 而不是让新缺口静默落进「其它」栏（AGENTS.md「码表是唯一入口」）。
+     * <p>这里只委派，不另写一份 switch——两份表各改一次就会静默分叉。{@link ArgGapCode} 每一枚
+     * 各给自己的台账码（选择器与 {@code @At.target} 两处、各两枚），报表按码聚合时才分得出
+     * 「量词/正则没实现」与「不带描述符没实现」、以及「缺的是哪一侧的匹配器」；混成一个码，
+     * 修掉一种之后剩下的那种就从数字里消失了。那张表也用 switch 而不是查表：将来
+     * {@link ArgGapCode} 加一枚，编译期就会逼着我们给它一个台账码，而不是让新缺口静默落进
+     * 「其它」栏（AGENTS.md「码表是唯一入口」）。
      */
     private static String ledgerCodeOf(ArgGapCode code) {
-        return switch (code) {
-            case SELECTOR_SHAPE_UNIMPLEMENTED -> LedgerCodes.ARG_SELECTOR_SHAPE_UNIMPLEMENTED;
-            case SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_SELECTOR_WITHOUT_DESCRIPTOR;
-            case AT_TARGET_SHAPE_UNIMPLEMENTED -> LedgerCodes.ARG_AT_TARGET_SHAPE_UNIMPLEMENTED;
-            case AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_AT_TARGET_WITHOUT_DESCRIPTOR;
-            // @At 上的 desc=@Desc(...)：与选择器缺口同族（放弃这条声明、其余照常），但缺的是另一维。
-            case AT_ELEMENT_UNSUPPORTED -> LedgerCodes.AT_ELEMENT_UNSUPPORTED;
-            // 「目标类名所在的命名空间我们没覆盖」在报表里归到视野未覆盖那一档（我方债），
-            // 但台账理由里保留 TARGET_NOT_INDEXED 这个更具体的事实，审计时才数得清是「覆盖不全」还是别的。
-            case TARGET_NOT_INDEXED -> dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code();
-            // 「裸名展开后目标类里没有同名方法」与「名字+描述符在宿主里不命中」是同一件事：
-            // 一枚事实只给一个码，报表按码聚合时才不会把一份缺失拆成两栏。
-            case TARGET_METHOD_ABSENT -> LedgerCodes.TARGET_MEMBER_UNRESOLVED;
-            case TARGET_CLASS_ABSENT -> LedgerCodes.TARGET_CLASS_ABSENT;
-        };
+        return dev.unimute.inject.arg.ArgLedgerCodes.of(code);
     }
 
     /**

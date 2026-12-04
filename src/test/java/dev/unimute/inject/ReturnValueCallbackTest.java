@@ -42,7 +42,11 @@ class ReturnValueCallbackTest {
     private static final String INJECT = "Lorg/spongepowered/asm/mixin/injection/Inject;";
     private static final String AT = "Lorg/spongepowered/asm/mixin/injection/At;";
     private static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";
-    private static final String CIR = "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;";
+    private static final String CIR =
+            "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;";
+    /** {@code INVOKEVIRTUAL} 的 owner 必须是**内部名**；{@link #CIR} 是描述符形态，只能出现在描述符里。 */
+    private static final String CIR_INTERNAL =
+            "org/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable";
     private static final String CI = "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;";
     private static final String BOXED_BOOLEAN = "(Z)Ljava/lang/Boolean;";
 
@@ -105,45 +109,45 @@ class ReturnValueCallbackTest {
 
         handler(writer, "onFlag", "flag()Z", true, body -> {
             body.visitVarInsn(Opcodes.ALOAD, 0);
-            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR, "getReturnValueZ", "()Z", false);
+            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR_INTERNAL, "getReturnValueZ", "()Z", false);
             body.visitFieldInsn(Opcodes.PUTSTATIC, MIXINS_INTERNAL, "seenFlag", "Z");
             body.visitVarInsn(Opcodes.ALOAD, 0);
             body.visitInsn(Opcodes.ICONST_0);
             body.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Boolean", "valueOf", BOXED_BOOLEAN, false);
-            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR, "setReturnValue", "(Ljava/lang/Object;)V", false);
+            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR_INTERNAL, "setReturnValue", "(Ljava/lang/Object;)V", false);
         });
         handler(writer, "onBig", "big()J", true, body -> {
             body.visitVarInsn(Opcodes.ALOAD, 0);
-            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR, "getReturnValueJ", "()J", false);
+            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR_INTERNAL, "getReturnValueJ", "()J", false);
             body.visitFieldInsn(Opcodes.PUTSTATIC, MIXINS_INTERNAL, "seenLong", "J");
             body.visitVarInsn(Opcodes.ALOAD, 0);
             body.visitLdcInsn(Long.valueOf(7L));
             body.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Long", "valueOf", "(J)Ljava/lang/Long;", false);
-            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR, "setReturnValue", "(Ljava/lang/Object;)V", false);
+            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR_INTERNAL, "setReturnValue", "(Ljava/lang/Object;)V", false);
         });
         handler(writer, "onRatio", "ratio()D", true, body -> {
             body.visitVarInsn(Opcodes.ALOAD, 0);
-            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR, "getReturnValueD", "()D", false);
+            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR_INTERNAL, "getReturnValueD", "()D", false);
             body.visitFieldInsn(Opcodes.PUTSTATIC, MIXINS_INTERNAL, "seenDouble", "D");
             body.visitVarInsn(Opcodes.ALOAD, 0);
             body.visitLdcInsn(Double.valueOf(9.5D));
             body.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Double", "valueOf", "(D)Ljava/lang/Double;", false);
-            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR, "setReturnValue", "(Ljava/lang/Object;)V", false);
+            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR_INTERNAL, "setReturnValue", "(Ljava/lang/Object;)V", false);
         });
         handler(writer, "onLabel", "label()Ljava/lang/String;", true, body -> {
             body.visitVarInsn(Opcodes.ALOAD, 0);
-            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR, "getReturnValue", "()Ljava/lang/Object;", false);
+            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR_INTERNAL, "getReturnValue", "()Ljava/lang/Object;", false);
             body.visitTypeInsn(Opcodes.CHECKCAST, "java/lang/String");
             body.visitFieldInsn(Opcodes.PUTSTATIC, MIXINS_INTERNAL, "seenLabel", "Ljava/lang/String;");
             body.visitVarInsn(Opcodes.ALOAD, 0);
             body.visitLdcInsn("replaced");
-            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR, "setReturnValue", "(Ljava/lang/Object;)V", false);
+            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR_INTERNAL, "setReturnValue", "(Ljava/lang/Object;)V", false);
         });
         handler(writer, "onForbidden", "forbidden()Z", false, body -> {
             body.visitVarInsn(Opcodes.ALOAD, 0);
             body.visitInsn(Opcodes.ICONST_0);
             body.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Boolean", "valueOf", BOXED_BOOLEAN, false);
-            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR, "setReturnValue", "(Ljava/lang/Object;)V", false);
+            body.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CIR_INTERNAL, "setReturnValue", "(Ljava/lang/Object;)V", false);
         });
         MethodVisitor nothing = writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "onNothing", "(" + CI + ")V",
                 null, null);

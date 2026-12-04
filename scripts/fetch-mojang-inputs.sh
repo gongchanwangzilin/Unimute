@@ -41,6 +41,13 @@ PY=${PYTHON:-python}
 command -v "$PY" >/dev/null 2>&1 || { PY=python3; }
 command -v "$PY" >/dev/null 2>&1 || { echo "找不到 python（用 PYTHON 指一个）" >&2; exit 2; }
 
+# 仓库根必须由外层给进来：这份 python 是从 heredoc 喂给 `python -` 的，`__file__` 这时候是 `-`，
+# 按它两次 `dirname` 算出来的是仓库根的**父目录**（实测：`/home/runner/work/Unimute`，
+# 而清单在 `/home/runner/work/Unimute/Unimute/scripts/`）。算错的症状是「清单不存在」，
+# 而清单一直在——「查不到」与「不存在」在这里又混了一次，所以根只允许有一个来源：外层算、里层读。
+UNIMUTE_REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+export UNIMUTE_REPO_ROOT
+
 exec "$PY" - "$@" <<'PYTHON'
 import hashlib, json, os, subprocess, sys, urllib.request, zipfile
 
@@ -49,7 +56,7 @@ USAGE = ("用法: fetch-mojang-inputs.sh [--manifest scripts/mojang-inputs.tsv] 
          "[--defer <sel>[,<sel>...]] [--check] [--artifacts <目录>] [--libraries-root <目录>] "
          "[--out-dir libs/version-tables]")
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.environ.get("UNIMUTE_REPO_ROOT") or os.getcwd()
 
 
 def fail(kind, detail):

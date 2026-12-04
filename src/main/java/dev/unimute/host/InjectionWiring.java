@@ -74,11 +74,17 @@ public final class InjectionWiring {
      * 三个桶互斥、各记一次，不出现在 {@code carried}/{@code refused}/{@code gaps} 里，**不进我方债、
      * 不进通过率的拒绝计数**：它不是我们没做到，是模组没要。行形是 {@code absent <described>}。
      *
-     * <p><b>缺席行为什么印 {@code reason=} 而不是 {@code code=}。</b>零匹配这一档现在有台账原因码
-     * （{@code AT_TARGET_ABSENT_IN_METHOD}：目标在、注入点一处都没找着），但要它进 {@code code=} 就把说明行
-     * 说成了拒绝行——{@code code=} 在全部日志里一直是**拒绝码**的位置，读的人必然把「模组没要」读成
-     * 「模组写错」。同一枚常量、两个位置：{@code code=} 只给拒绝码，{@code reason=} 给台账原因。
-     * 内置站点的缺席行（{@code builtin-site … state=absent … reason=NO_PLAN}）同一条规矩。
+     * <p><b>缺席行的原因码为什么印 {@code reason=} 而不是 {@code code=}。</b>一部分缺席带台账原因码
+     * （{@code SKIPPED_OPTIONAL_TARGET}、{@code TARGET_PROVIDED_BY_PLATFORM}、{@code GENERATED_MEMBER_SKIPPED}
+     * 这类），把它们放进 {@code code=} 就把说明行说成了拒绝行——{@code code=} 在全部日志里一直是**拒绝码**的
+     * 位置，读的人必然把「模组没要」读成「模组写错」。同一个值、两个位置：{@code code=} 只给拒绝码，
+     * {@code reason=} 给台账原因。内置站点的缺席行（{@code builtin-site … state=absent … reason=NO_PLAN}）同一条规矩。
+     *
+     * <p><b>零匹配那一档的台账条目现在没有原因码</b>（{@code InjectionEngine} 建它时 {@code code=""}），
+     * 所以那一行印出来只有 {@code absent … owner=}，说不出为什么缺席。这一格不在这里补：补它要挑一枚
+     * 台账码，而{@link dev.unimute.failure.LedgerCodes#INJECTION_ZERO_MATCH_TOLERATED} 虽然登记了、
+     * 产品里一个产出点都没有——补码是产出方（{@code inject/**}）的活，装配层替它编一个等于把「我们不知道」
+     * 写成结论。
      *
      * <p><b>这三份行为什么分字段，而不是塞进一个 {@code ledgerLines}：</b>那个字段的行形被冻结用例钉着——
      * 每行都以 {@code injection } 开头，且「含 {@code REFUSED} 的行数」必须恰好等于 {@code refused()}。

@@ -264,7 +264,10 @@ class T1TailsProductionTest {
 
         assertEquals(LoaderMain.EXIT_PLANNED, captured.exitCode(),
                 () -> "defaultRequire=0 时零匹配必须放行: " + captured.out());
-        assertTrue(captured.out().contains("skipped=1"), captured.out());
+        assertTrue(captured.out().contains("skipped.injectionPoint=1"),
+                "注入点级跳过数走自己的键: " + captured.out());
+        assertTrue(captured.out().contains("skipped.plan=0"),
+                "这条声明没有被计划跳过，两个作用域的数各记各的，不许合起来报: " + captured.out());
     }
 
     /** a2 的反面：{@code defaultRequire: 2} 是 UMIR 表达不了的计数要求，必须按未映射拒绝而不是折成 true。 */

@@ -1,4 +1,4 @@
-package dev.unimute.host;
+package dev.unimute.host.builtin.packs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.host.builtin.PackRepositoryHook;
-import dev.unimute.host.builtin.packs.PackMount;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;

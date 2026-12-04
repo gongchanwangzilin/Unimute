@@ -2232,5 +2232,17 @@
     "changed" : [ "src/test/java/dev/unimute/host/HostInjectionWiringTest.java", "src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java" ],
     "removed" : [ ],
     "reason" : "新增 1 项、变更 2 项、移除 0 项，涉及 CLS-024：并入 origin/main(83c75bc1) 之后重算——新增 src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java；变更 src/test/java/dev/unimute/host/HostInjectionWiringTest.java（改绑 + 新增「本层不实现的注入点类型带自己的码被拒」）与 src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java（改绑同一判据）"
+  }, {
+    "seq" : 219,
+    "version" : "1.2.245",
+    "manifestSha256" : "90348dc25f060a2f84ac9175246227f98081a47b43271476dd1865a93c263175",
+    "anchorSha256" : "f60f56deea424ceb58928223c26b725892ce553cd4098916b242006da51ae85f",
+    "previousEntrySha256" : "41071afee7e3a6ba28c3173304476ec2e26069173cdc2419740ac9f4e6ae8a19",
+    "commit" : "3d93ce5b9923df63b8c8c9deea431f4cee806b5d",
+    "parentCommit" : "cf4330f6cb97a0c24c61670a285b11133aaaab25",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "removed" : [ ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项，涉及 CLS-005：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java"
   } ]
 }

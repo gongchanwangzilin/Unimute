@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "ccf5bf0fa0113ef740421c2f5994ca169aef92ef9911faea6cb04d83f069f372",
+  "sha256" : "90348dc25f060a2f84ac9175246227f98081a47b43271476dd1865a93c263175",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 1 项、变更 2 项、移除 0 项，涉及 CLS-024：并入 origin/main(83c75bc1) 之后重算——新增 src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java；变更 src/test/java/dev/unimute/host/HostInjectionWiringTest.java（改绑 + 新增「本层不实现的注入点类型带自己的码被拒」）与 src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java（改绑同一判据）",
-  "chainVersion" : "1.2.244"
+  "lastChangeReason" : "新增 0 项、变更 1 项、移除 0 项，涉及 CLS-005：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
+  "chainVersion" : "1.2.245"
 }

@@ -26,6 +26,18 @@ CORPUS=""; DIST=""; LIBRARIES=""; VERSION_JSON=""; HOST=""; MAPPINGS=""; OUT="bu
 
 fail() { echo "JUDGE_CORPUS_FAILED kind=$1 $2" >&2; exit 3; }
 
+# 逐件跑的时候会 `cd` 进各自的 run 目录：所有输入路径必须先变成绝对路径，否则相对路径在那里解析不到，
+# 症状是 `Could not find or load main class dev.unimute.host.LoaderMain` —— 那读起来像「jar 坏了」，
+# 实际是命令行写错了。这一条踩过一次（45 件全 NOT_RUN、stdout 0 行）。
+abspath() {
+  case "$1" in
+    /*) printf '%s' "$1" ;;
+    [A-Za-z]:*) printf '%s' "$1" ;;
+    *) base=$(cd "$(dirname "$1")" 2>/dev/null && pwd) || return 1
+       printf '%s/%s' "$base" "$(basename "$1")" ;;
+  esac
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
     --corpus) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; CORPUS=$2; shift 2 ;;
@@ -40,6 +52,13 @@ while [ $# -gt 0 ]; do
     *) echo "$USAGE"; exit 2 ;;
   esac
 done
+
+CORPUS=$(abspath "$CORPUS") || fail "path-unresolved" "corpus=$CORPUS（目录不存在，绝对化失败）"
+DIST=$(abspath "$DIST") || fail "path-unresolved" "dist=$DIST"
+LIBRARIES=$(abspath "$LIBRARIES") || fail "path-unresolved" "libraries=$LIBRARIES"
+HOST=$(abspath "$HOST") || fail "path-unresolved" "host=$HOST"
+if [ -n "$MAPPINGS" ]; then MAPPINGS=$(abspath "$MAPPINGS") || fail "path-unresolved" "mappings=$MAPPINGS"; fi
+if [ -n "$VERSION_JSON" ]; then VERSION_JSON=$(abspath "$VERSION_JSON") || fail "path-unresolved" "version-json=$VERSION_JSON"; fi
 
 [ -d "$CORPUS" ] || fail "corpus-absent" "语料目录不存在：$CORPUS"
 [ -f "$DIST/unimute-loader.jar" ] || fail "dist-absent" "$DIST 下没有 unimute-loader.jar"
@@ -70,6 +89,17 @@ printf 'artifact\tclass\tverdict\tbucket\tfirst-code\tgaps\texit\tseconds\n' > "
 ARTIFACTS=$(find "$CORPUS" -type f -name '*.jar' | sort)
 COUNT=$(printf '%s\n' "$ARTIFACTS" | grep -c . || true)
 [ "$COUNT" -gt 0 ] || fail "corpus-empty" "$CORPUS 下没有 jar"
+
+# 先自证这条 classpath 起得来：无参数跑 LoaderMain 必须**退出 2（参数错）**。不是 2 就说明
+# 这条 classpath 压根找不到主类（实测形态：45 件全 NOT_RUN、每份 stdout 0 行、stderr 只有
+# `Could not find or load main class`）——那是环境错，不是「全部被拒」。
+java -cp "$CP" dev.unimute.host.LoaderMain > "$OUT/logs/selfcheck.stdout" 2> "$OUT/logs/selfcheck.stderr"
+selfcheck_rc=$?
+echo "classpath-selfcheck exit=$selfcheck_rc (期望 2 = 参数错)"
+if [ "$selfcheck_rc" != "2" ]; then
+  echo "JUDGE_CORPUS_FAILED kind=classpath-unresolved exit=$selfcheck_rc detail=$(head -n1 "$OUT/logs/selfcheck.stderr")"
+  exit 3
+fi
 
 judged=0
 while IFS= read -r jar; do
@@ -160,4 +190,10 @@ awk -F'\t' 'NR>1 { printf "%-58s %-24s %-34s %s\n", $1, $2, $5, $7 }' "$SUMMARY"
   echo "artifacts=$COUNT"
 } > "$OUT/README.txt"
 
+all_not_run=$(awk -F'	' 'NR>1 && $2=="NOT_RUN"' "$SUMMARY" | wc -l | tr -d ' ')
+if [ "$all_not_run" = "$COUNT" ]; then
+  # 全部没有判决行 = 这一批**一件都没跑起来**（不是「全部被拒」）。分布与真结论一模一样，必须响亮失败。
+  echo "JUDGE_CORPUS_FAILED kind=all-not-run artifacts=$COUNT detail=$(head -n1 "$OUT/logs/$name.stderr")"
+  exit 3
+fi
 echo "JUDGE_CORPUS ok artifacts=$COUNT out=$OUT summary=$SUMMARY codes=$OUT/codes.tsv"

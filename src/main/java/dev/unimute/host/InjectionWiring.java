@@ -194,7 +194,9 @@ public final class InjectionWiring {
                     Object.class, Object.class, Object.class),
             new HandlerCall("dev.unimute.host.builtin.PlayerInteractDispatch", "leftClickBlock",
                     Object.class, Object.class, Object.class, Object.class),
-            new HandlerCall("dev.unimute.host.builtin.packs.PackMount", "mergeInto", java.util.Map.class),
+            // 返回类型是合并后的新表：上游那张是 ImmutableMap，改它会 UnsupportedOperationException，
+            // 而且不回写等于没做——所以 handler 的形制是「收一张表、返回一张表」。
+            new HandlerCall("dev.unimute.host.builtin.packs.PackMount", "merged", java.util.Map.class),
             new HandlerCall("dev.unimute.host.builtin.packs.PackMount", "reorder", java.util.Collection.class, java.util.List.class),
             new HandlerCall("dev.unimute.host.PendingEntrypoints", "triggerFromBootstrap"));
 

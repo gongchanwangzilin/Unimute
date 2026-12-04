@@ -205,7 +205,9 @@ jobs:
           if [ "$usage_code" != "2" ]; then
             echo "LOADER_DIST_FAILED kind=usage-exit exit=$usage_code"; exit 3
           fi
-          artifact=$(ls "$UNIMUTE_MC_CORPUS_1_20_1"/solmaid-*.jar 2>/dev/null | head -n1)
+          # 语料是**按组落子目录**的（`<into>/<group>/<filename>`，见 fetch-mc-corpus.sh 的 target_of），
+          # 在根目录 `ls` 一个 glob 永远命中不了——上一发报的就是 `kind=no-artifact`，而语料其实全在。
+          artifact=$(find "$UNIMUTE_MC_CORPUS_1_20_1" -type f -name 'solmaid-*.jar' 2>/dev/null | sort | head -n1)
           if [ -z "$artifact" ]; then
             echo "LOADER_DIST_FAILED kind=no-artifact corpus=$UNIMUTE_MC_CORPUS_1_20_1"; exit 3
           fi

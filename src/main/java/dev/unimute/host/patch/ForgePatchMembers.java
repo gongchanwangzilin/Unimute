@@ -91,9 +91,21 @@ public final class ForgePatchMembers implements StaticMemberPatch {
 
     /** 本次分发有没有带 donor 产物：判据是 provenance 清单在不在，不是「表里有几行」。 */
     public static boolean donorsBundled() {
-        // 用类自己的 getResource：它由定义本类的加载器解析，不需要先拿到 loader 再判 null——
-        // 那条 null 守卫只是在描述「bootstrap 加载器没有 loader」这件与判据无关的事。
-        return ForgePatchMembers.class.getResource(DONOR_PROVENANCE) != null;
+        return classpath().getResource(DONOR_PROVENANCE) != null;
+    }
+
+    /**
+     * 解析资源用的加载器：本类自己的加载器，取不到时退回系统加载器。
+     *
+     * <p>用「加载器 + 根相对名字」而不是 {@code Class.getResource}：后者的名字**不带前导斜杠时是包相对的**，
+     * 于是 {@code getResource("META-INF/unimute-patch-donors.properties")} 会去找
+     * {@code dev/unimute/host/patch/META-INF/…}——那里永远没有东西，{@link #donorsBundled()} 于是恒为 false，
+     * 而症状是「这次分发没带 donor」，与「打包漏了」看不出区别。真机上就是这么差点蒙过去的：
+     * 入口 jar 里七个条目齐全，判据却读的是另一个路径。
+     */
+    static ClassLoader classpath() {
+        ClassLoader own = ForgePatchMembers.class.getClassLoader();
+        return own != null ? own : ClassLoader.getSystemClassLoader();
     }
 
     /**
@@ -215,7 +227,12 @@ public final class ForgePatchMembers implements StaticMemberPatch {
     }
 
     private static InputStream open(String resource) {
-        InputStream in = ForgePatchMembers.class.getResourceAsStream(resource);
+        return open(classpath(), resource);
+    }
+
+    /** 资源查找的唯一入口：名字是**根相对**的（{@code META-INF/…}、{@code dev/unimute/…}），不带前导斜杠。 */
+    static InputStream open(ClassLoader loader, String resource) {
+        InputStream in = loader.getResourceAsStream(resource);
         if (in == null) {
             throw new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT + ": 入口 jar 里没有 " + resource
                     + "——provenance 说本次带了 donor，这个条目却不在（分发漏了条目，不是「这一行不用补」）");

@@ -134,10 +134,11 @@ public final class HostLauncher {
      * <p>这不是死代码而是能力缺口：它必须出现在启动摘要「本次加载我们放弃了什么」里，否则
      * 「我们没做到」与「模组写错了」在日志上完全同形。接线（扫描声明 → 生成字节 → 装表）另立一件。
      *
-     * <p><b>码的登记状态：待 L1 登记。</b>本常量在宿主侧先落地（产出点与登记分处两地是暂时的），
-     * 已作为需求报给 L1；不许因为「码表里还没有」就不打这一行——那正是藏账。
+     * <p>码已在 {@code CapabilityGapCodes} 登记（缺口家族、我方债、默认 {@code scope=host}）：这里只引用，
+     * 不再持字面量——同一枚码两处各持一份，改一次名就会静默分成两个值，报表会把其中一个算成「未登记码」。
      */
-    public static final String STATIC_MEMBER_PATCH_UNAVAILABLE = "STATIC_MEMBER_PATCH_UNAVAILABLE";
+    public static final String STATIC_MEMBER_PATCH_UNAVAILABLE =
+            dev.unimute.failure.CapabilityGapCodes.Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code();
     /**
      * 登记了 N 个入口点、只执行了 M 个（N≠M）：接缝自己掉了执行，证据写清两个数与差在哪几条。
      *

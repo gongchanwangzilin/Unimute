@@ -54,6 +54,13 @@ on:
         description: '跨版本矩阵：true = 真实制品 × 1.20.1/1.21.1 两张表，按三种答案分组'
         required: false
         default: ''
+      # 只给 completeness 用：true = 逐件跑产品路并出三项等式台账
+      # （declared == carried + refused + absent）。这是**非 GL 的装载**（`LoaderMain` 级），
+      # 不启动游戏、不截图；判据只用文字日志。
+      completeness:
+        description: '装载完整性：true = 45 件逐件跑产品路，出三项等式台账'
+        required: false
+        default: ''''
 
 jobs:
   build:
@@ -778,3 +785,107 @@ jobs:
           echo "MODS_LINE $(grep -c '^mods=' mixed/plan.log || true)"
           grep -E '^(PASS|REFUSED|refusal)' mixed/plan.log || echo "NO_DECISION_LINE"
           exit "$code"
+
+  # 装载完整性：45 件逐件跑**产品路**，核三项等式 `declared == carried + refused + absent`。
+  #
+  # 为什么在 CI 上跑而不是本机：停跑令禁止在本机起 JDK 进程；而这条核对的判据全是文字日志
+  # （判决行 / refusal 行 / 退出码），不需要画面，也不需要 GL。
+  #
+  # 自证行必须齐全（`run.sh` 自己会在缺一样时 `exit 3`）：树 sha、boot jar sha256、
+  # mappings sha256、host jar sha256、语料台账 sha256。**换一棵树就要自己配一份索引**，
+  # 拿别人的当基准会 `HOST_INDEX_PROVENANCE_MISMATCH`——那不是缺陷，是闸对。
+  completeness:
+    if: github.event_name == 'workflow_dispatch' && inputs.completeness != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Compile and static check
+        id: build
+        run: >
+          ./gradlew --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          compileJava compileTestJava staticCheck
+
+      - name: CI inputs (Mojang libraries + 1.20.1 corpus)
+        uses: ./.github/actions/mc-inputs
+
+      - name: Shaded entry jar
+        run: |
+          set -euo pipefail
+          bash scripts/build-mark-ok.sh compileJava compileTestJava staticCheck
+          bash scripts/entry-jar.sh
+          ls -l dist/
+          sha256sum dist/*.jar
+
+      - name: Fetch client jar and mappings (fail loudly if either is unreachable)
+        run: |
+          set -euo pipefail
+          mkdir -p build/mc-host
+          ver_url=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json \
+            | python3 -c 'import sys,json;d=json.load(sys.stdin);print(next(v["url"] for v in d["versions"] if v["id"]=="1.20.1"))')
+          curl -fsSL "$ver_url" -o build/mc-host/1.20.1.json
+          client_url=$(python3 -c 'import json;print(json.load(open("build/mc-host/1.20.1.json"))["downloads"]["client"]["url"])')
+          curl -fsSL --retry 3 -o build/mc-host/client-1.20.1.jar "$client_url"
+          curl -fsSL --retry 3 -o build/mc-host/intermediary.tiny \
+            https://maven.fabricmc.net/net/fabricmc/intermediary/1.20.1/intermediary-1.20.1-v2.jar
+          (cd build/mc-host && unzip -o -q intermediary.tiny && test -f mappings/mappings.tiny)
+          echo "HOST_CLIENT sha256=$(sha256sum build/mc-host/client-1.20.1.jar | cut -d' ' -f1)"
+          echo "MAPPINGS sha256=$(sha256sum build/mc-host/mappings/mappings.tiny | cut -d' ' -f1)"
+
+      # 判据只看文字日志。失败不提前退出，报告要完整；但「没跑起来」与「被拒绝」必须能分开，
+      # 所以 run.sh 的自证行与 NOT_STARTED 档都必须在日志里显形。
+      - name: Completeness (declared == carried + refused + absent)
+        run: |
+          set -uo pipefail
+          export UNIMUTE_CORPUS_LEDGER="$HOME/.capy/work/corpus1201/ledger.tsv"
+          export UNIMUTE_BOOT_JAR="$(ls dist/unimute-boot-*.jar | head -n1)"
+          export UNIMUTE_MC_MAPPINGS="build/mc-host/mappings/mappings.tiny"
+          export UNIMUTE_MC_VERSION_JSON="build/mc-host/1.20.1.json"
+          export UNIMUTE_MC_HOST_JAR="build/mc-host/client-1.20.1.jar"
+          export UNIMUTE_JAVA="$(command -v java)"
+          export UNIMUTE_REPO_ROOT="$GITHUB_WORKSPACE"
+          bash tools/completeness/run.sh --out build/completeness
+
+      - name: Upload the ledgers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: completeness-${{ github.sha }}
+          path: |
+            build/completeness/integrity.tsv
+            build/completeness/integrity.md
+            build/completeness/run.tsv
+            build/completeness/product.tsv
+            build/completeness/claims.tsv
+            build/completeness/inventory/declared.tsv
+            build/completeness/inventory/notes.txt
+            build/completeness/raw
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## 装载完整性"
+            echo ""
+            grep -E '^三项等式：|^另有 |^\*\*缺席|^\*\*少东西|^\*\*条目级未对齐' \
+              build/completeness/integrity.md 2>/dev/null || true
+          } >> "$GITHUB_STEP_SUMMARY"

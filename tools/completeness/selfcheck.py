@@ -21,20 +21,26 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 DECLARED = [
-    ("fixture.jar", "injection", "a/B.class#m()V@Inject[at0]"),
-    ("fixture.jar", "injection", "a/B.class#n()V@Redirect[at0]"),
+    ("fixture.jar", "injection", "a/B.class#m()V@Inject[at0]", "no", ""),
+    ("fixture.jar", "injection", "a/B.class#n()V@Redirect[at0]", "no", ""),
 ]
-HEADER = ["artifact", "category", "unit", "evidence"]
+# 缺席的一档：声明里写着 `require=0`——模组自己说这里可以没有。
+DECLARED_ABSENT = [
+    ("fixture.jar", "injection", "a/B.class#m()V@Inject[at0]", "yes",
+     "@Inject require=0（注解原文）：目标类在、注入点一处都没匹配也合格（fail soft）"),
+]
+HEADER = ["artifact", "category", "unit", "evidence", "absent", "absent_reason"]
 
 
-def write_fixture(root, product_rows, run_rows):
+def write_fixture(root, product_rows, run_rows, declared=None):
     os.makedirs(os.path.join(root, "inventory"), exist_ok=True)
+    declared = DECLARED if declared is None else declared
     with open(os.path.join(root, "inventory", "declared.tsv"), "w",
               encoding="utf-8", newline="") as f:
         w = csv.writer(f, delimiter="\t", lineterminator="\n")
         w.writerow(HEADER)
-        for artifact, category, unit in DECLARED:
-            w.writerow([artifact, category, unit, "fixture 证据"])
+        for artifact, category, unit, absent, reason in declared:
+            w.writerow([artifact, category, unit, "fixture 证据", absent, reason])
     with open(os.path.join(root, "product.tsv"), "w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, delimiter="\t", lineterminator="\n",
                            fieldnames=["artifact", "level", "category", "status", "code",
@@ -150,15 +156,50 @@ def case_no_verdict_is_not_refused(tmp):
     return ok
 
 
+def case_absent_is_in_the_equation(tmp):
+    """声明写着 `require=0`、产品一条都没提：这一条是缺席，不是缺口，三项等式必须成立。"""
+    root = os.path.join(tmp, "absent")
+    write_fixture(root, [
+        dict(artifact="fixture.jar", level="artifact", category="artifact", status="APPLIED",
+             code="", clause="", subject="fixture.jar", detail="PASS fixture.jar mods=fixture"),
+    ], [dict(group="fixture", artifact="fixture.jar", rc="0", verdict="PASS", first_code="-",
+             verdict_lines="1", raw="fixture")], DECLARED_ABSENT)
+    run_join(root)
+    row = read_integrity(root)[0]
+    ok = (row["equation"] == "成立" and row["residue"] == "0" and row["absent"] == "1")
+    print("[缺席] declared=%s carried=%s refused=%s absent=%s equation=%s residue=%s -> %s" % (
+        row["declared"], row["carried"], row["refused"], row["absent"], row["equation"],
+        row["residue"], "OK" if ok else "FAIL"))
+    return ok
+
+
+def case_absent_needs_the_declaration(tmp):
+    """同样的产品输出，声明里**没写**可以缺席：这一条必须留成未验证，不许折进 absent。"""
+    root = os.path.join(tmp, "absentno")
+    write_fixture(root, [
+        dict(artifact="fixture.jar", level="artifact", category="artifact", status="APPLIED",
+             code="", clause="", subject="fixture.jar", detail="PASS fixture.jar mods=fixture"),
+    ], [dict(group="fixture", artifact="fixture.jar", rc="0", verdict="PASS", first_code="-",
+             verdict_lines="1", raw="fixture")], DECLARED[:1])
+    run_join(root)
+    row = read_integrity(root)[0]
+    ok = (row["equation"] == "不成立" and row["residue"] == "1" and row["absent"] == "0")
+    print("[缺席需声明] declared=%s absent=%s equation=%s residue=%s -> %s" % (
+        row["declared"], row["absent"], row["equation"], row["residue"], "OK" if ok else "FAIL"))
+    return ok
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="unim106-selfcheck-")
     try:
         results = [case_positive(tmp), case_negative(tmp),
-                   case_refused_is_accounted(tmp), case_no_verdict_is_not_refused(tmp)]
+                   case_refused_is_accounted(tmp), case_no_verdict_is_not_refused(tmp),
+                   case_absent_is_in_the_equation(tmp),
+                   case_absent_needs_the_declaration(tmp)]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     if all(results):
-        print("selfcheck OK：该成立的成立、该响的响了（4 条用例）")
+        print("selfcheck OK：该成立的成立、该响的响了、该记缺席的记了、没声明的不许折进缺席（6 条用例）")
         return 0
     print("selfcheck FAIL：判据本身有问题，本次报表不许采信")
     return 1

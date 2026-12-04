@@ -15,7 +15,7 @@
 描述符按上游约定找（fabric.mod.json 的 mixins / MANIFEST 的 MixinConfigs），
 注解从 class 文件里逐条读出来，注册与订阅按调用点逐处数。
 
-输出 TSV：artifact  category  unit  evidence
+输出 TSV：artifact  category  unit  evidence  absent  absent_reason
 `unit` 是可对账的身份（类#成员@注解 / 描述符键 / jar 内路径），
 `evidence` 是这条结论的字节出处（哪个文件、原文是什么），贴不出这一栏就不许进报表。
 
@@ -24,6 +24,7 @@
 """
 
 import argparse
+import io
 import json
 import os
 import sys
@@ -56,6 +57,7 @@ INJECTION_ANNOTATIONS = {
     "Lorg/spongepowered/asm/mixin/injection/ModifyReturnValue;": "ModifyReturnValue",
     "Lorg/spongepowered/asm/mixin/injection/Slice;": "Slice",
 }
+PSEUDO_ANNOTATION = "Lorg/spongepowered/asm/mixin/Pseudo;"
 MOD_ANNOTATION = "Lnet/minecraftforge/fml/common/Mod;"
 EVENT_SUBSCRIBE = "Lnet/minecraftforge/eventbus/api/SubscribeEvent;"
 EVENT_BUS_SUBSCRIBER = "Lnet/minecraftforge/fml/common/Mod$EventBusSubscriber;"
@@ -192,6 +194,56 @@ def fabric_mixin_configs(zf, names):
     return out
 
 
+def mixin_config_meta(zf, config_path):
+    """配置里**写了**的两个键：`required` 与 `defaultRequire`。
+
+    只读字面，不替模组补默认值：键不存在时记 `<absent>`，由调用方按上游默认处理并**在理由里写明是哪一层默认**。
+    `required=false` 是「目标类不在就跳过整个配置」，`defaultRequire` 是「没写 `require` 的注入点用几」——
+    前者管缺席（目标不在），后者管零匹配（目标在、注入点没匹配到），两件事不许折成一个。
+    """
+    text = descriptor_text(zf, config_path)
+    if text is None:
+        return {"required": "<absent>", "defaultRequire": "<absent>", "readable": False}
+    try:
+        data = json.loads(text)
+    except Exception:
+        return {"required": "<absent>", "defaultRequire": "<absent>", "readable": False}
+    return {"required": data.get("required", "<absent>"),
+            "defaultRequire": data.get("defaultRequire", "<absent>"),
+            "readable": True}
+
+
+def config_default_require(meta):
+    """配置的 `defaultRequire` 折成整数。没写就是上游默认 0（`MixinConfig#defaultRequireValue`）。"""
+    value = meta.get("defaultRequire")
+    if value == "<absent>":
+        return 0, "配置没写 defaultRequire → 按上游默认 0"
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None, "defaultRequire 不是整数（%r）——记未验证，不折成 0" % (value,)
+    if value < 0:
+        return None, "defaultRequire 是负数（%d）——由上游折成实际值，这里不猜" % value
+    return value, "配置 defaultRequire=%d" % value
+
+
+def injection_require(ann, cf, default_require, default_note):
+    """一条注入注解的**有效** `require`：注解写了就用注解的，没写就用配置的，配置没写就是 0。
+
+    三态必须分开：`0`（上游说这里可以没有）、`>0`（少一处就算失败）、`None`（我们没取到）。
+    把 `None` 折成 0，等于替模组声明了一条它没写的宽容——那会让真缺口记成缺席。
+    """
+    raw = ann.values.get("require")
+    if raw is None:
+        return default_require, default_note
+    value = cf.int_value(raw)
+    if value is None:
+        return None, "require 的值解不出（常量池里没有那个 Integer）——记未验证，不折成 0"
+    if value < 0:
+        if default_require is None:
+            return None, "require=%d 要用配置默认值，而配置的 defaultRequire 也读不懂" % value
+        return default_require, "require=%d（用配置默认值）→ %d" % (value, default_require)
+    return value, "require=%d（注解原文）" % value
+
+
 def mixin_classes(zf, config_path):
     """配置里列出的 Mixin 类 → jar 内 class 条目。
 
@@ -259,25 +311,49 @@ def _scan_open_jar(zf, names, prefix):
     `META-INF/jars/*.jar`），产品侧也确实读它们（实测 sodium 的拒绝正文里，
     2 条与 5 条来自制品内嵌的 fabric 模块）。少扫这一层，声明面就比产品的视野小，
     等式会因为「我们没看见」而假成立。
+
+    每项还带一格 `absent`：**模组自己说可以没有**的那一类（`require=0` 的注入点、
+    `"required": false` 的配置里的成员）。它不是携带，也不是拒绝，也不是缺口——
+    它是「模组没要」，按三项等式单独记一栏；判据只从声明字节里取，不从「我们没对上」反推。
     """
     units = []
     notes = []
 
-    for key_entry, evidence in fabric_entrypoints(zf, names)[0]:
-        units.append(("entrypoint", key_entry, evidence))
-    entry_problem = fabric_entrypoints(zf, names)[1]
+    fabric_entries, entry_problem = fabric_entrypoints(zf, names)
     if entry_problem:
         notes.append(entry_problem)
+    for key_entry, evidence in fabric_entries:
+        units.append(("entrypoint", key_entry, evidence, False, ""))
 
+    config_paths = list(fabric_mixin_configs(zf, names))
     for toml in forge_toml_paths(zf, names):
         text = descriptor_text(zf, toml)
         mod_ids, configs = toml_mod_ids(text)
         for mod_id in mod_ids:
             units.append(("entrypoint", "%s#/mods/modId=%s" % (toml, mod_id),
-                          "%s#/mods modId=\"%s\"" % (toml, mod_id)))
+                          "%s#/mods modId=\"%s\"" % (toml, mod_id), False, ""))
         for config in configs:
-            if config not in names:
+            if config in names:
+                config_paths.append(config)
+            else:
                 notes.append("%s#/mixins 指向的配置不存在: %s" % (toml, config))
+    config_paths.extend(manifest_mixin_configs(zf))
+
+    # 类 -> 列它的配置。一个类可能被多份配置列；缺席判据按**任一份**说可以缺席即可，
+    # 但理由里要把那份配置点名——「哪一份说的」是可复核的那一半。
+    config_meta = {}
+    entry_configs = {}
+    for config_path in sorted(set(config_paths)):
+        meta = mixin_config_meta(zf, config_path)
+        config_meta[config_path] = meta
+        if not meta["readable"]:
+            notes.append("mixin 配置读不了: " + config_path)
+            continue
+        entries, problems = mixin_classes(zf, config_path)
+        for note in problems:
+            notes.append(note)
+        for entry, _where in entries:
+            entry_configs.setdefault(entry, []).append(config_path)
 
     class_entries = [n for n in names if n.endswith(".class") and not n.startswith("META-INF/")]
     parsed = {}
@@ -288,37 +364,64 @@ def _scan_open_jar(zf, names, prefix):
             notes.append("类读不了: %s（%s）" % (entry, exc))
 
     for entry, cf in parsed.items():
+        cfgs = sorted(entry_configs.get(entry, []))
+        optional_cfgs = [c for c in cfgs if config_meta[c].get("required") is False]
+        member_absent = bool(optional_cfgs)
+        member_absent_reason = ('配置 %s 写了 "required": false（目标类不在就跳过整个配置）'
+                                % optional_cfgs[0]) if optional_cfgs else ""
+        if cfgs:
+            default_require, default_note = config_default_require(config_meta[cfgs[0]])
+            default_note = "%s（%s）" % (default_note, cfgs[0])
+        else:
+            default_require, default_note = 0, "类不在任何 mixin 配置里 → 按上游默认 0"
+        if any(a.desc == PSEUDO_ANNOTATION for a in cf.annotations):
+            # `@Pseudo` 也是「模组说目标可以不存在」，但主导者这轮只批了 `require=0` 与 `required=false`。
+            # 所以这里只留一条观测、不折进 absent——多认一种形态等于替主导者改口径。
+            notes.append("%s: 类上有 @Pseudo（目标可以不存在）——这一种没计入 absent，等主导者裁"
+                         % entry)
+
         if any(a.desc == MOD_ANNOTATION for a in cf.annotations):
             units.append(("entrypoint", "%s#@Mod" % entry,
-                          "%s: 类级注解 %s" % (entry, MOD_ANNOTATION)))
+                          "%s: 类级注解 %s" % (entry, MOD_ANNOTATION), False, ""))
         if any(a.desc == EVENT_BUS_SUBSCRIBER for a in cf.annotations):
             units.append(("event", "%s#@Mod.EventBusSubscriber" % entry,
-                          "%s: 类级注解 %s" % (entry, EVENT_BUS_SUBSCRIBER)))
+                          "%s: 类级注解 %s" % (entry, EVENT_BUS_SUBSCRIBER), False, ""))
         for field in cf.fields:
             for name in annotation_names(field["annotations"], MEMBER_ANNOTATIONS):
                 units.append(("member", "%s#%s%s@%s" % (entry, field["name"], field["desc"], name),
-                              "%s: 字段 %s %s 上注解 @%s" % (entry, field["name"], field["desc"], name)))
+                              "%s: 字段 %s %s 上注解 @%s" % (entry, field["name"], field["desc"], name),
+                              member_absent, member_absent_reason))
         for method in cf.methods:
             for name in annotation_names(method["annotations"], MEMBER_ANNOTATIONS):
                 units.append(("member", "%s#%s%s@%s" % (entry, method["name"], method["desc"], name),
-                              "%s: 方法 %s%s 上注解 @%s" % (entry, method["name"], method["desc"], name)))
+                              "%s: 方法 %s%s 上注解 @%s" % (entry, method["name"], method["desc"], name),
+                              member_absent, member_absent_reason))
             for ann in method["annotations"]:
                 if ann.desc not in INJECTION_ANNOTATIONS:
                     continue
                 family = INJECTION_ANNOTATIONS[ann.desc]
                 if family == "Slice":
                     continue
+                require, require_note = injection_require(ann, cf, default_require, default_note)
+                absent = require == 0
+                absent_reason = ("@%s %s：目标类在、注入点一处都没匹配也合格（fail soft）"
+                                 % (family, require_note)) if absent else ""
+                if require is None:
+                    notes.append("%s#%s%s@%s: 有效 require 读不懂（%s）——这一项不记 absent"
+                                 % (entry, method["name"], method["desc"], family, require_note))
                 for index in range(at_count(ann)):
                     units.append(("injection",
                                   "%s#%s%s@%s[at%d]" % (entry, method["name"], method["desc"],
                                                         family, index),
-                                  "%s: 方法 %s%s 上 @%s（method=%s，%d 个 @At）"
+                                  "%s: 方法 %s%s 上 @%s（method=%s，%d 个 @At；%s）"
                                   % (entry, method["name"], method["desc"], family,
                                      json.dumps(ann.values.get("method"), ensure_ascii=False),
-                                     at_count(ann))))
+                                     at_count(ann), require_note),
+                                  absent, absent_reason))
             for name in annotation_names(method["annotations"], {EVENT_SUBSCRIBE: "SubscribeEvent"}):
                 units.append(("event", "%s#%s%s@SubscribeEvent" % (entry, method["name"], method["desc"]),
-                              "%s: 方法 %s%s 上注解 %s" % (entry, method["name"], method["desc"], EVENT_SUBSCRIBE)))
+                              "%s: 方法 %s%s 上注解 %s" % (entry, method["name"], method["desc"], EVENT_SUBSCRIBE),
+                              False, ""))
 
         for ref in cf.refs:
             if ref.name in REGISTRY_METHOD_NAMES and owner_hint(ref.owner):
@@ -327,23 +430,22 @@ def _scan_open_jar(zf, names, prefix):
                                  ref.desc, ref.ordinal),
                               "%s: 方法 %s%s 调用 %s#%s%s（%s，第 %d 处）"
                               % (entry, ref.in_method, ref.method_desc, ref.owner, ref.name,
-                                 ref.desc, ref.opcode, ref.ordinal)))
+                                 ref.desc, ref.opcode, ref.ordinal), False, ""))
             elif ref.name in EVENT_REGISTER_NAMES and "event" in ref.owner.lower():
                 units.append(("event", "%s#%s%s->%s#%s%s[%d]"
                               % (entry, ref.in_method, ref.method_desc, ref.owner, ref.name,
                                  ref.desc, ref.ordinal),
                               "%s: 方法 %s%s 调用 %s#%s%s（%s，第 %d 处）"
                               % (entry, ref.in_method, ref.method_desc, ref.owner, ref.name,
-                                 ref.desc, ref.opcode, ref.ordinal)))
+                                 ref.desc, ref.opcode, ref.ordinal), False, ""))
 
     for name in names:
         if name.startswith("assets/") or name.startswith("data/") or name == "pack.mcmeta":
-            units.append(("resource", "jar!" + name, "jar 条目 " + name))
+            units.append(("resource", "jar!" + name, "jar 条目 " + name, False, ""))
 
     for entry in names:
         if entry.startswith("META-INF/jars/") and entry.endswith(".jar"):
             try:
-                import io
                 nested = zipfile.ZipFile(io.BytesIO(zf.read(entry)))
             except Exception as exc:
                 notes.append("嵌套 jar 读不了: %s（%s）" % (entry, exc))
@@ -357,16 +459,17 @@ def _scan_open_jar(zf, names, prefix):
             notes.extend(sub_notes)
 
     if prefix:
-        units = [(category, prefix + unit, evidence) for category, unit, evidence in units]
+        units = [(category, prefix + unit, evidence, absent, reason)
+                 for category, unit, evidence, absent, reason in units]
 
     unique = []
     seen = set()
-    for category, unit, evidence in units:
+    for category, unit, evidence, absent, reason in units:
         key = (category, unit)
         if key in seen:
             continue
         seen.add(key)
-        unique.append(key + (evidence,))
+        unique.append(key + (evidence, absent, reason))
     return unique, notes
 
 
@@ -394,7 +497,8 @@ def main(argv):
     with open(declared_path, "w", encoding="utf-8", newline="") as out, \
             open(notes_path, "w", encoding="utf-8") as notes_out:
         writer = csv.writer(out, delimiter="\t", lineterminator="\n")
-        writer.writerow(["artifact", "category", "unit", "evidence"])
+        writer.writerow(["artifact", "category", "unit", "evidence",
+                         "absent", "absent_reason"])
         for row in rows:
             name = row["filename"]
             path = (row.get("local_path") or "").replace("\\", "/")
@@ -402,15 +506,21 @@ def main(argv):
                 notes_out.write("%s\tmissing\n" % name)
                 continue
             units, notes = scan_jar(path, name)
-            for category, unit, evidence in units:
-                writer.writerow([name, category, unit, evidence])
+            for category, unit, evidence, absent, reason in units:
+                writer.writerow([name, category, unit, evidence,
+                                 "yes" if absent else "no", reason])
                 totals[category] = totals.get(category, 0) + 1
             for note in notes:
                 notes_out.write("%s\t%s\n" % (name, note))
             per = {}
-            for category, _unit, _evidence in units:
+            absent_per = {}
+            for category, _unit, _evidence, absent, _reason in units:
                 per[category] = per.get(category, 0) + 1
-            print("%-58s %s" % (name, " ".join("%s=%d" % kv for kv in sorted(per.items()))))
+                if absent:
+                    absent_per[category] = absent_per.get(category, 0) + 1
+            print("%-58s %s absent %s" % (
+                name, " ".join("%s=%d" % kv for kv in sorted(per.items())),
+                " ".join("%s=%d" % kv for kv in sorted(absent_per.items())) or "-"))
 
     print("declared " + " ".join("%s=%d" % kv for kv in sorted(totals.items())))
     print("declared.tsv=" + declared_path)

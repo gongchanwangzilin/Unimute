@@ -84,8 +84,21 @@ class ClassFile(object):
         self.annotations = []  # class-level
         self.refs = []  # list of Ref
         self.utf8 = {}
+        # 常量池里的整数（`_INT`）。注解的整型值是 `{"const": idx}`，不把它解开，
+        # 「这条注入的 require 是几」就永远答不出来——而 `require=0` 正是「模组自己说可以没有」。
+        self.ints = {}
 
     # -- helpers --------------------------------------------------------------
+    def int_value(self, value):
+        """注解里一个整型值：`{"const": idx}` 指向常量池 Integer；解不出返回 None。
+
+        **解不出与「值是 0」必须分开**：前者是「我们没取到」，后者是上游默认值 0（fail soft）。
+        把前者当成 0，等于替模组声明了一条它没写的宽容。
+        """
+        if isinstance(value, dict) and "const" in value:
+            return self.ints.get(value["const"])
+        return None
+
     def has_annotation(self, simple):
         return any(a.simple() == simple for a in self.annotations)
 
@@ -172,6 +185,8 @@ def parse(data):
         e = cp[k]
         if e and e[0] == _UTF8:
             cf.utf8[k] = e[1]
+        elif e and e[0] == _INT:
+            cf.ints[k] = struct.unpack(">i", e[1])[0]
 
     cf.access, i = _u2(data, i)
     this_idx, i = _u2(data, i)

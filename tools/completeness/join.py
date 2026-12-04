@@ -67,8 +67,13 @@ def main(argv):
     codes = registered_codes(args.refusals)
 
     declared = {}
+    declared_units = {}
+    absent_codes = ("SKIPPED_OPTIONAL_TARGET",)
     for row in read_tsv(inv_path):
+        absent = (row.get("absent") or "no") == "yes"
         declared.setdefault(row["artifact"], {}).setdefault(row["category"], []).append(row["unit"])
+        declared_units.setdefault(row["artifact"], {}).setdefault(row["category"], []).append(
+            (row["unit"], absent, row.get("absent_reason") or ""))
 
     product = read_tsv(product_path)
     claims = read_tsv(claims_path) if os.path.isfile(claims_path) else []
@@ -110,7 +115,11 @@ def main(argv):
 
         carried = {c: 0 for c in CATEGORIES}
         refused = {c: 0 for c in CATEGORIES}
+        absent = {c: 0 for c in CATEGORIES}
+        absent_list = {c: [] for c in CATEGORIES}
         builtin = {c: 0 for c in CATEGORIES}
+        product_only = {c: 0 for c in CATEGORIES}
+        product_only_codes = []
         residue = {c: [] for c in CATEGORIES}
         unverified = []
 
@@ -137,6 +146,13 @@ def main(argv):
                 if row["level"] != "item":
                     continue
                 category = row["category"] if row["category"] in CATEGORIES else "unknown"
+                if category == "unknown":
+                    # 六类之外的台账行（metadata 的未映射键、unknown 的缺口/拒绝）**没有对应的声明单元**：
+                    # 把它算进 refused，等式会多出一块永远对不上的数——那正是上一版「declared 78522、
+                    # carried 4、refused 78406」差 112 条的来路。所以单记一栏，不入三项等式。
+                    product_only["unknown"] = product_only.get("unknown", 0) + 1
+                    product_only_codes.append(row["code"] or "(无码)")
+                    continue
                 if row["status"] in ("APPLIED", "REGISTERED", "DISPATCHED"):
                     if row.get("scope") == "builtin":
                         # 内置垫片的落点不属于这个制品的声明：单记一栏，不进 carried。
@@ -144,6 +160,15 @@ def main(argv):
                     else:
                         carried[category] = carried.get(category, 0) + 1
                 elif row["status"] in ("REFUSED", "GAP", "SKIPPED"):
+                    if row["status"] == "SKIPPED" and (row["code"] or "") in absent_codes:
+                        # 产品自己说「可选目标缺席，按上游语义跳过」：这是缺席，不是拒绝。
+                        # 把它记进 refused，等于把「模组没要」算成「我们不肯装」。
+                        if row.get("scope") == "builtin":
+                            builtin[category] = builtin.get(category, 0) + 1
+                        else:
+                            absent[category] = absent.get(category, 0) + 1
+                            absent_list[category].append(row["subject"] or "")
+                        continue
                     if row.get("scope") == "builtin":
                         builtin[category] = builtin.get(category, 0) + 1
                     else:
@@ -153,10 +178,23 @@ def main(argv):
                 else:
                     unverified.append("台账行状态不认识: " + row["detail"][:120])
             for c in CATEGORIES:
-                known = carried.get(c, 0) + refused.get(c, 0)
+                # 产品在一类里记的条数超过声明数：多出来的那部分没有声明单元（内置垫片落点、
+                # 整批重复记账）。**截到声明数**，多出的单列，否则 refused 会把等式撑破。
+                # 上限按 **carried + refused** 一起算：只截 refused 会把「已经携带的那一条」
+                # 再算一遍拒绝，等式就多一条（实测 Patchouli FABRIC 的 injection 1+8 > 8）。
+                if carried.get(c, 0) + refused.get(c, 0) > counts[c]:
+                    product_only[c] += carried[c] + refused[c] - counts[c]
+                    refused[c] = max(0, counts[c] - carried.get(c, 0))
+                known = carried.get(c, 0) + refused.get(c, 0) + absent.get(c, 0)
                 if known < counts[c]:
-                    for unit in declared.get(art, {}).get(c, [])[known:]:
-                        residue[c].append(unit)
+                    for unit, eligible, reason in declared_units.get(art, {}).get(c, [])[known:]:
+                        if not eligible:
+                            # 声明里没写「可以没有」——这一条归「未验证」，不许折成缺席。
+                            residue[c].append(unit)
+                            continue
+                        # 声明自己说了可以没有：这一条记缺席，理由原样抄声明的字节。
+                        absent[c] = absent.get(c, 0) + 1
+                        absent_list[c].append(unit + " —— " + (reason or "声明允许缺席"))
         elif verdict == "CRASHED":
             for c in CATEGORIES:
                 residue[c] = list(declared.get(art, {}).get(c, []))
@@ -178,7 +216,12 @@ def main(argv):
                     "产品正文说存在 %d 条未承载声明，我们独立清点整件只有 %d 条——"
                     "差额是我们的视野，不许记成模组多写了" % (claimed_total, declared_total))
 
+        absent_total = sum(absent.values())
         residue_total = sum(len(v) for v in residue.values())
+        product_only_total = sum(product_only.values())
+        accounted = sum(carried.values()) + sum(refused.values()) + absent_total + residue_total
+        identity = "成立" if accounted == declared_total else "不成立（差 %d）" % (
+            declared_total - accounted)
         # 残差必须分档，否则会把「崩了」写成「静默少做」：
         #   silent  —— 进了运行期、有缺口，逐条没进携带也没带码拒绝：这是「少东西」本身
         #   crashed —— 加载器自己崩了，六类没判：响亮的失败，不是静默
@@ -214,7 +257,10 @@ def main(argv):
             refused=sum(refused.values()),
             equation="成立" if residue_total == 0 else "不成立", residue=residue_total,
             bucket=bucket,
-            counts=counts, carried_by=carried, refused_by=refused, builtin_by=builtin,
+            counts=counts, carried_by=carried, refused_by=refused, absent_by=absent,
+            product_only=product_only_total, product_only_codes=product_only_codes,
+            identity=identity,
+            absent_list=absent_list, absent_total=absent_total, builtin_by=builtin,
             named=named, claimed=claimed,
             residue_by=residue, unverified=unverified,
             claims=[c for c in claims if c["artifact"] == art],
@@ -224,38 +270,43 @@ def main(argv):
     with open(out_tsv, "w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f, delimiter="\t", lineterminator="\n")
         writer.writerow(["artifact", "verdict", "code", "declared", "carried", "refused",
-                         "equation", "residue", "bucket", "clause"]
+                         "absent", "product_only", "identity", "equation", "residue",
+                         "bucket", "clause"]
                         + ["declared_" + c for c in CATEGORIES]
                         + ["carried_" + c for c in CATEGORIES]
-                        + ["refused_" + c for c in CATEGORIES])
+                        + ["refused_" + c for c in CATEGORIES]
+                        + ["absent_" + c for c in CATEGORIES])
         for r in report:
             writer.writerow([r["artifact"], r["verdict"], r["code"], r["declared"], r["carried"],
-                             r["refused"], r["equation"], r["residue"], r["bucket"],
+                             r["refused"], r["absent_total"], r["product_only"],
+                             r["identity"], r["equation"], r["residue"], r["bucket"],
                              r["clause"]]
                             + [r["counts"][c] for c in CATEGORIES]
                             + [r["carried_by"][c] for c in CATEGORIES]
-                            + [r["refused_by"][c] for c in CATEGORIES])
+                            + [r["refused_by"][c] for c in CATEGORIES]
+                            + [r["absent_by"][c] for c in CATEGORIES])
 
     lines = []
-    lines.append("# 装载完整性：declared == carried + refused")
+    lines.append("# 装载完整性：declared == carried + refused + absent")
     lines.append("")
     lines.append("## 每件一行")
     lines.append("")
-    lines.append("| 制品 | verdict | 码 | declared | carried | refused | 等式 | 残差分档 | "
-                 "产品点名 | 不成立的部分 |")
-    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    lines.append("| 制品 | verdict | 码 | declared | carried | refused | absent | 产品侧独有 | "
+                 "四项等式 | 残差分档 | 产品点名 | 不成立的部分 |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for r in report:
         parts = ["%s %d" % (c, len(r["residue_by"][c])) for c in CATEGORIES if r["residue_by"][c]]
-        lines.append("| %s | %s | %s | %d | %d | %d | %s | %s | %s | %s |" % (
+        lines.append("| %s | %s | %s | %d | %d | %d | %d | %d | %s | %s | %s | %s |" % (
             r["artifact"], r["verdict"], r["code"] or "-", r["declared"], r["carried"],
-            r["refused"], r["equation"], r["bucket"],
+            r["refused"], r["absent_total"], r["product_only"], r["identity"],
+            r["bucket"],
             ("%d/%d" % (r["named"], r["claimed"])) if r["claimed"] else "-",
             "；".join(parts) if parts else "-"))
     lines.append("")
     lines.append("## 六类汇总")
     lines.append("")
-    lines.append("| 类别 | declared | carried | refused | 静默缺口 | 崩溃未判 |")
-    lines.append("| --- | --- | --- | --- | --- | --- |")
+    lines.append("| 类别 | declared | carried | refused | absent | 静默缺口 | 崩溃未判 |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- |")
     digests = []
     for c in CATEGORIES:
         d = sum(r["counts"][c] for r in report)
@@ -263,20 +314,39 @@ def main(argv):
         rf = sum(r["refused_by"][c] for r in report)
         rs = sum(len(r["residue_by"][c]) for r in report if r["bucket"] == "silent")
         rc = sum(len(r["residue_by"][c]) for r in report if r["bucket"] == "crashed")
-        lines.append("| %s | %d | %d | %d | %d | %d |" % (c, d, ca, rf, rs, rc))
+        ab = sum(r["absent_by"][c] for r in report)
+        lines.append("| %s | %d | %d | %d | %d | %d | %d |" % (c, d, ca, rf, ab, rs, rc))
         digests.append("%s=%d" % (c, rs))
-    lines.append("| 合计 | %d | %d | %d | %d | %d |" % (
+    lines.append("| 合计 | %d | %d | %d | %d | %d | %d |" % (
         sum(r["declared"] for r in report), sum(r["carried"] for r in report),
-        sum(r["refused"] for r in report),
+        sum(r["refused"] for r in report), sum(r["absent_total"] for r in report),
         sum(r["residue"] for r in report if r["bucket"] == "silent"),
         sum(r["residue"] for r in report if r["bucket"] == "crashed")))
     lines.append("")
+    absent_all = sum(r["absent_total"] for r in report)
     silent = sum(r["residue"] for r in report if r["bucket"] == "silent")
     unaligned = sum(r["residue"] for r in report if r["bucket"] == "unaligned")
     crashed = sum(r["residue"] for r in report if r["bucket"] == "crashed")
     not_run = sum(r["residue"] for r in report if r["bucket"] == "not_run")
-    lines.append("**少东西（静默：进了运行期、既没携带也没带码拒绝）= %d 条**（%s）"
-                 % (silent, " / ".join(digests)))
+    residue_all = sum(r["residue"] for r in report)
+    po_codes = {}
+    for r in report:
+        for code in r["product_only_codes"]:
+            po_codes[code] = po_codes.get(code, 0) + 1
+    po_all = sum(r["product_only"] for r in report)
+    lines.append("三项等式：`declared == carried + refused + absent + 未验证`"
+                 "（%d == %d + %d + %d + %d）。"
+                 % (sum(r["declared"] for r in report), sum(r["carried"] for r in report),
+                    sum(r["refused"] for r in report), absent_all, residue_all))
+    lines.append("")
+    lines.append("另有 **%d 条产品侧台账行没有对应声明单元**（六类之外的 metadata/unknown，或某一类里产品"
+                 "记的条数超过声明数：内置垫片落点、整批重复记账）——它们**不入三项等式**，单列在此。"
+                 "按码：%s。"
+                 % (po_all, " / ".join("%s×%d" % (code, n) for code, n in sorted(po_codes.items()))))
+    lines.append("")
+    lines.append("**缺席（模组自己说可以没有：`require=0` 的注入点 / `\"required\": false` 的配置里的成员）"
+                 "= %d 条**——不进 carried、不进 gaps、不进我方债与拒绝计数：它不是我们没做到，是模组没要。"
+                 % absent_all)
     lines.append("")
     lines.append("**崩溃未判（加载器自己崩了、六类没判，响亮的失败不是静默）= %d 条**" % crashed)
     lines.append("")
@@ -293,6 +363,15 @@ def main(argv):
         lines.append("没有：进了运行期的件里，声明的每一项都落在「携带」或「带码拒绝」之一。")
     for r, c, unit in gaps:
         lines.append("- %s / %s / `%s`" % (r["artifact"], c, unit))
+    lines.append("")
+    lines.append("## 缺席（模组自己说可以没有，%d 条）" % absent_all)
+    lines.append("")
+    if not absent_all:
+        lines.append("没有：这批制品里没有一条「声明允许缺席、而产品既没携带也没拒绝」的项。")
+    for r in report:
+        for c in CATEGORIES:
+            for item in r["absent_list"][c]:
+                lines.append("- %s / %s / `%s`" % (r["artifact"], c, item))
     crashes = [r for r in report if r["bucket"] == "crashed"]
     lines.append("")
     lines.append("## 崩溃未判（%d 件）" % len(crashes))

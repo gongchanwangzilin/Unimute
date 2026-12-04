@@ -269,7 +269,7 @@ public interface Logger {
 
     /** 指定级别的 builder。 */
     default LogBuilder atLevel(final Level level) {
-        return new LogBuilder(this, level);
+        return new dev.unimute.host.logging.LevelLogBuilder(this, level);
     }
 
     /** TRACE 级别的 builder。 */

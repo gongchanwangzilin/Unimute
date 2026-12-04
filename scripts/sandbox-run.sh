@@ -17,7 +17,12 @@
 #                `crash_source=main|game` 标明是哪一种
 #   USAGE        退出码 2（本脚本自己的用法与安全检查错误）
 #   DID_NOT_RUN  一条判决行都没有 —— **没跑起来，不是被拒绝**（classpath 写错就是这个形态）
-#   UNKNOWN_STOP 有进度行但没有结局行，退出码也不是 0/4
+#   TIMED_OUT    到了 --timeout，子进程还在跑，被我们的脚本强制结束（`BootMain` 的 exit 4）。
+#                **这一档不是通过**：它只说明「还活着」，不说明引导链走完了、也不说明它没崩——
+#                一个卡在加载屏等关窗的进程与一个正在生成区块的进程，在这一档里长得一模一样。
+#                旧的写法把 0 与 4 都记成 RAN，于是「脚本超时」被算成「跑起来了」。
+#   NO_DECISION  子进程非零退出且一条判决行都没有（`BootMain` 的 exit 5）——「没判决」不是「被拒绝」
+#   UNKNOWN_STOP 有进度行但结局与上面几档都对不上
 #
 # 用法： bash scripts/sandbox-run.sh [选项]
 #   --sandbox <dir>   沙箱根目录（默认 ~/.capy/work/mc-sandbox）
@@ -360,6 +365,12 @@ step_lines=$(grep -a -c -E 'UNIMUTE_PROGRESS step=[A-Z_]+' "$LOG")
 # 「跑起来过」的正数自证：进度行、atlas、出生区，任一项非零就说明 JVM 真的进到过我们的引导链里。
 run_evidence=$((progress_steps + atlas + spawn_lines))
 child_exit=$(grep -a -o -m1 -E 'CHILD_EXIT -?[0-9]+' "$LOG" | cut -d' ' -f2)
+# 谁结束了这一次：`deadline` = 我们的脚本到点杀了子进程（EXIT_TIMEOUT=4），`child-exit` = 子进程自己退出。
+# 这两者在报表上必须分开：契约里「跑起来了」要求的是后者，前者只证明它还活着。
+case "${CODE:-1}" in
+    4) stop_reason=deadline ;;
+    *) stop_reason=child-exit ;;
+esac
 # 游戏自己崩的证据：原版崩在渲染/服务端线程时**没有** `Exception in thread "main"`，
 # 只留下 `#@!@# Game crashed!` 与 `crash-reports/crash-<日期>-…-client.txt`。
 # 我们自己的失败页写的是 `crash-reports/unimute-boot-…`，所以这里只认原版那一组，不重叠。
@@ -377,7 +388,10 @@ elif [ "${CODE:-1}" = "2" ]; then
     VERDICT=USAGE
 elif [ "$run_evidence" -gt 0 ]; then
     case "${CODE:-1}" in
-        0 | 4) VERDICT=RAN ;;
+        0) VERDICT=RAN ;;
+        3) VERDICT=CRASHED; crash_source=loader ;;
+        4) VERDICT=TIMED_OUT ;;
+        5) VERDICT=NO_DECISION ;;
         *) VERDICT=UNKNOWN_STOP ;;
     esac
 else
@@ -393,10 +407,11 @@ echo "refusal:      ${refusal_code:-none}   failure_page: ${failure_code:-none}"
 echo "atlas:        $atlas"
 echo "spawn area:   $spawn_lines lines over ${elapsed}s wall clock  first=${spawn_first:-none} last=${spawn_last:-none}"
 echo "tick lines:   $tick_lines   first=${tick_first:-none} last=${tick_last:-none}"
+echo "stop:         $stop_reason   (deadline = 脚本到点杀了子进程，只证明它当时还活着；这一档不是通过)"
 echo "main loop:    $lag_lines line(s) matching \"Can't keep up | 后运行了\"（主循环判据）"
 echo "brand leaks:  $brand / surface=$brand_surface   (品牌面里的 Forge/FML/earlydisplay/KnotClient，必须为 0)$brand_note"
 echo 'main exceptions: '"$crashes"
-VERDICT_LINE="SANDBOX_VERDICT verdict=$VERDICT elapsed=${elapsed}s crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand brand_surface=${brand_surface:-0}"
+VERDICT_LINE="SANDBOX_VERDICT verdict=$VERDICT elapsed=${elapsed}s stop=$stop_reason crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand brand_surface=${brand_surface:-0}"
 echo "$VERDICT_LINE"
 # 判决行**同时写进日志本身**：日志是会被单独拿走判读的东西（CI artifact 就只上传它），
 # 而这一行刚才只在终端上。判据脚本读日志时找不到它，就会报「判决行缺失」——

@@ -2340,5 +2340,17 @@
     "changed" : [ "src/test/java/com/example/mod/TcclProbeMod.java", "src/test/java/dev/unimute/host/EntrypointContextLoaderTest.java", "src/test/java/dev/unimute/host/EntrypointLedgerConsistencyTest.java", "src/test/java/dev/unimute/host/ForgeRegistriesKeysTest.java", "src/test/java/dev/unimute/host/ForgeSpiLocatingShimTest.java", "src/test/java/dev/unimute/host/ModClassLoaderAbsenceReasonTest.java", "src/test/java/dev/unimute/host/logging/LogBuilderKindTest.java" ],
     "removed" : [ ],
     "reason" : "窗口 #6：b46204bc..e485c3c5 之间 7 个新测试文件未进链，新增 7 项、变更 0 项、移除 0 项；依据 CLS-016 与 CLS-024 重算清单与锚文件，代表路径 src/test/java/dev/unimute/host/ForgeSpiLocatingShimTest.java"
+  }, {
+    "seq" : 228,
+    "version" : "1.2.254",
+    "manifestSha256" : "7d19e6459da1c28927ca43c6a6eae46d076549e39b8b7fd6cb5d108eedcba155",
+    "anchorSha256" : "2bb123716efad3f26f61b5182585fb658fbf93f5c478d1839ad97642fc26d88c",
+    "previousEntrySha256" : "a9237b812403c47a009cb78cf6f2eb5f98005d83ce936ee0f17b9438fb53a42d",
+    "commit" : "98ba0097f084f707ac735583c2a4e277f417b1f1",
+    "parentCommit" : "de2d57a9d0673c8f427c696975df249b9461684e",
+    "added" : [ "src/test/java/dev/unimute/host/IModInfoSurfaceTest.java", "src/test/java/dev/unimute/host/ModVersionViewTest.java", "src/test/java/dev/unimute/host/ServerLifecycleHooksShapeTest.java", "src/test/java/dev/unimute/host/VersionRangeShimTest.java", "src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java", "src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/host/IModInfoSurfaceTest.java", "src/test/java/dev/unimute/host/ModVersionViewTest.java", "src/test/java/dev/unimute/host/VersionRangeShimTest.java", "src/test/java/dev/unimute/host/logging/LogBuilderKindTest.java", "src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结重算（窗口 #7）：新增 6 项、变更 2 项、移除 0 项。新增逐笔来源：src/test/java/dev/unimute/host/IModInfoSurfaceTest.java（IModInfo 面按上游全声明、答不了抛带码异常 a8a040d4，依赖表接真值 f3f3469c）、src/test/java/dev/unimute/host/ModVersionViewTest.java（f3f3469c 依赖表来自转换产物）、src/test/java/dev/unimute/host/ServerLifecycleHooksShapeTest.java（48c23120 补 net.minecraftforge.server.ServerLifecycleHooks，c8d944f6 钩子按名字加形参前缀比）、src/test/java/dev/unimute/host/VersionRangeShimTest.java（68d8f386 补 maven VersionRange / Restriction / InvalidVersionSpecificationException）、src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java（df4fb3b4 把「donor 里没有」与「同名但描述符不同」拆成两个码）、src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java（53ccf859 查不到的 mojmap 类型必须点名并配正反两条用例）。变更两条，均由主导者批准：src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（aff4c357 #198：把「台账文件必须存在」的硬断言换成台账缺席时先打 corpus-absent 再 skip——缺席记 skipped 而不是 PASS，没有放宽通过判据）；src/test/java/dev/unimute/host/logging/LogBuilderKindTest.java（302caaa6 #192：垫片形态表补齐到 18 个类型，既有断言一行未动，删掉的是两行过期的 javadoc 注记）。移除 0 项：本窗口没有文件被移出清单，也没有冻结测试方法消失。涉及 CLS-007 与 CLS-024（转换确定性与重算链锚定）。"
   } ]
 }

@@ -72,8 +72,19 @@ public final class InjectionWiring {
      * {@code declared == carried + refused + absent}（{@code carried} = {@code applied + located}）。
      * {@code absent} 指模组自己说可以没有的东西（{@code require=0} 零匹配 / {@code required=false} 目标类不在），
      * 三个桶互斥、各记一次，不出现在 {@code carried}/{@code refused}/{@code gaps} 里，**不进我方债、
-     * 不进通过率的拒绝计数**：它不是我们没做到，是模组没要。行形是 {@code absent <described>}，
-     * **不带拒绝码**——零匹配本来就没有码，借一个拒绝码出来会把「模组没要」说成「模组写错」。
+     * 不进通过率的拒绝计数**：它不是我们没做到，是模组没要。行形是 {@code absent <described>}。
+     *
+     * <p><b>缺席行的原因码为什么印 {@code reason=} 而不是 {@code code=}。</b>一部分缺席带台账原因码
+     * （{@code SKIPPED_OPTIONAL_TARGET}、{@code TARGET_PROVIDED_BY_PLATFORM}、{@code GENERATED_MEMBER_SKIPPED}
+     * 这类），把它们放进 {@code code=} 就把说明行说成了拒绝行——{@code code=} 在全部日志里一直是**拒绝码**的
+     * 位置，读的人必然把「模组没要」读成「模组写错」。同一个值、两个位置：{@code code=} 只给拒绝码，
+     * {@code reason=} 给台账原因。内置站点的缺席行（{@code builtin-site … state=absent … reason=NO_PLAN}）同一条规矩。
+     *
+     * <p><b>零匹配那一档的台账条目现在没有原因码</b>（{@code InjectionEngine} 建它时 {@code code=""}），
+     * 所以那一行印出来只有 {@code absent … owner=}，说不出为什么缺席。这一格不在这里补：补它要挑一枚
+     * 台账码，而{@link dev.unimute.failure.LedgerCodes#INJECTION_ZERO_MATCH_TOLERATED} 虽然登记了、
+     * 产品里一个产出点都没有——补码是产出方（{@code inject/**}）的活，装配层替它编一个等于把「我们不知道」
+     * 写成结论。
      *
      * <p><b>这三份行为什么分字段，而不是塞进一个 {@code ledgerLines}：</b>那个字段的行形被冻结用例钉着——
      * 每行都以 {@code injection } 开头，且「含 {@code REFUSED} 的行数」必须恰好等于 {@code refused()}。
@@ -578,7 +589,7 @@ public final class InjectionWiring {
             if (entry.status() == InjectionEngine.Status.SKIPPED) {
                 // `describe()` 本来就以状态名开头，前缀已经说了「缺席」，那个 `SKIPPED ` 再留一次就是同一句话说两遍。
                 String described = entry.describe();
-                absentLines.add("absent " + (described.startsWith(SKIPPED_NAME)
+                absentLines.add("absent " + reasonKeyed(entry, described.startsWith(SKIPPED_NAME)
                         ? described.substring(SKIPPED_NAME.length())
                         : described));
             }
@@ -605,6 +616,25 @@ public final class InjectionWiring {
 
     /** {@code describe()} 开头那个状态词：缺席行要把它摘掉，前缀已经是「缺席」。 */
     private static final String SKIPPED_NAME = InjectionEngine.Status.SKIPPED.name() + " ";
+
+    /**
+     * 把 {@code describe()} 里的台账原因码从 {@code code=} 换成 {@code reason=}，值不动。
+     *
+     * <p>为什么不能直接改 {@code describe()}：那一行是引擎的通用行形，拒绝条目也走它，而拒绝码**必须**留在
+     * {@code code=}（报表与脚本按那个键取拒绝码）。缺席是说明行，同一个值换个键名，两个位置才不打架。
+     */
+    private static String reasonKeyed(InjectionEngine.LedgerEntry entry, String described) {
+        if (entry.code().isEmpty()) {
+            return described;
+        }
+        String refusedKey = " code=" + entry.code();
+        int at = described.indexOf(refusedKey);
+        if (at < 0) {
+            return described;
+        }
+        return described.substring(0, at) + " reason=" + entry.code()
+                + described.substring(at + refusedKey.length());
+    }
 
     /**
      * 「注入点定位到了、字节码没落」的一条债：{@code scope=artifact}，一对一条台账行。
@@ -709,10 +739,10 @@ public final class InjectionWiring {
                     + " state=" + stateOf(entry)
                     + " mixin=" + entry.mixinClass()
                     + (entry.annotation().isEmpty() ? "" : " annotation=" + entry.annotation())
-                    + (entry.code().isEmpty() ? "" : " code=" + entry.code()));
+                    + (entry.code().isEmpty() ? "" : " reason=" + entry.code()));
         }
         for (String builtin : unplanned) {
-            lines.add("builtin-site target=- state=absent mixin=" + builtin + " code=" + NO_PLAN);
+            lines.add("builtin-site target=- state=absent mixin=" + builtin + " reason=" + NO_PLAN);
         }
         return List.copyOf(lines);
     }

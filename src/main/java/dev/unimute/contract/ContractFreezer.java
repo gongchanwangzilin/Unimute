@@ -579,12 +579,25 @@ public final class ContractFreezer {
         return gitListedPath(repositoryRoot, commit, path).map(line -> line.startsWith("120000")).orElse(false);
     }
 
-    /** from..to 之间每个提交改过的文件（--no-renames、逐提交；净变化为零的路径也会出现在这里）。 */
+    /**
+     * from..to 之间每个提交改过的文件（--no-renames、逐提交；净变化为零的路径也会出现在这里）。
+     *
+     * <p>范围取<b>祖先链上的那一段</b>（{@code --ancestry-path}），不是 {@code from..to} 的补集全集。
+     * PR 的 CI 跑在 {@code refs/pull/<n>/merge} 上，HEAD 是一个合成合并提交，它的历史里带着 base
+     * （main）在上次冻结之后走过的提交；那些提交<b>不是</b> {@code from} 的后代——它们属于另一条线，
+     * 由它们自己的链条目负责——却会落进 {@code from..HEAD} 里。于是<b>任何落后于 main 的 PR</b> 都会看到
+     * 「改动过的文件没有被任何链条目声明」，而真正的原因只是分母把别人的提交算了进来。
+     *
+     * <p>{@code --ancestry-path} 取的正是「这个分段自己走过的提交」，与「{@code merge-base(base, head)..head}」
+     * 在 PR 树上给出同一个集合，但不需要事先知道哪一条是 base：旁支被排除，本分支自己改过的冻结文件一个都不会漏
+     * （它们必然是 {@code from} 的后代）。{@code from} 不是 {@code to} 的祖先时返回空集——那种形态由
+     * {@link #chainGitProblems} 的祖先关系判据单独报，不在这里折成静默。
+     */
     static List<String> filesTouchedBetween(Path repositoryRoot, String from, String to) {
         if (from.equals(to)) {
             return List.of();
         }
-        String commitList = gitOutput(repositoryRoot, "rev-list", from + ".." + to);
+        String commitList = gitOutput(repositoryRoot, "rev-list", "--ancestry-path", from + ".." + to);
         Set<String> files = new TreeSet<>();
         for (String commit : commitList.split("\\s+")) {
             if (commit.isBlank()) {

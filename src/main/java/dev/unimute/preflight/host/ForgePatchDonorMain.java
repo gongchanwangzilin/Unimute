@@ -193,8 +193,14 @@ public final class ForgePatchDonorMain {
             reader.accept(
                     new ClassRemapper(writer, remapper) {
                         @Override
-                        public String map(String internalName) {
-                            return donorClass;
+                        public void visit(
+                                int version,
+                                int access,
+                                String name,
+                                String signature,
+                                String superName,
+                                String[] interfaces) {
+                            super.visit(version, access, donorClass, signature, superName, interfaces);
                         }
 
                         @Override

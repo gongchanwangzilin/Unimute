@@ -378,12 +378,18 @@ public final class EntrypointInvoker {
                     "构造器入口点 " + type.getName() + entrypoint.descriptor() + " 不可访问",
                     List.of(entrypoint.classEntry())));
         }
+        // 构造器入口点同样要在模组自己的上下文里跑（见 call 里那段理由）。
+        Thread thread = Thread.currentThread();
+        ClassLoader previousContext = thread.getContextClassLoader();
+        thread.setContextClassLoader(loader);
         try {
             constructor.newInstance(supplied);
         } catch (InvocationTargetException thrown) {
             throw aware(loader, modId, entrypoint, "构造器入口点抛出异常", thrown.getCause());
         } catch (ReflectiveOperationException | LinkageError broken) {
             throw aware(loader, modId, entrypoint, "构造器入口点无法调用", broken);
+        } finally {
+            thread.setContextClassLoader(previousContext);
         }
         return new Execution(
                 entrypoint.slot(), modId, entrypoint.className(), entrypoint.methodName(), entrypoint.descriptor());
@@ -405,6 +411,14 @@ public final class EntrypointInvoker {
                             + entrypoint.descriptor() + " 不可访问（不是 public 且无法开放反射访问）",
                     List.of(entrypoint.classEntry())));
         }
+        // 上下文类加载器：入口点执行期间必须是**这个模组自己的加载器**。
+        // 模组读自己 jar 里的资源（语言文件、配置模板、data/）普遍走
+        // Thread.currentThread().getContextClassLoader().getResourceAsStream(...)，而这条线程的 TCCL
+        // 在接缝里被设成宿主加载器——宿主加载器看不到任何模组 jar，那些读取会静默拿到 null，
+        // 症状是模组入口点里一个 NPE，报错指向模组自己（与 CodeSource 位置为 null 同一族病）。
+        Thread thread = Thread.currentThread();
+        ClassLoader previousContext = thread.getContextClassLoader();
+        thread.setContextClassLoader(loader);
         try {
             // 返回值（例如 Forge 的 main）不参与任何分配：调用发生过就是全部事实。
             method.invoke(instance, supplied);
@@ -428,6 +442,8 @@ public final class EntrypointInvoker {
                     List.of(entrypoint.classEntry())));
         } catch (LinkageError broken) {
             throw aware(loader, modId, entrypoint, "入口点调用触发链接错误", broken);
+        } finally {
+            thread.setContextClassLoader(previousContext);
         }
     }
 

@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.242",
+  "frozenVersion" : "1.2.243",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-028：新增 src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java（三条产出点的真实制品用例 + 四段渲染）；同批的 src/main/java/dev/unimute/failure/CodeLabels.java 不在冻结根内（冻结根只有 contract/**、src/test 与 schema 等），故不计入变更",
-    "added" : [ "src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java" ],
+    "reason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-006：新增 src/test/java/dev/unimute/inject/ConstantDiscriminatorSplitTest.java（@ModifyConstant 缺判别式的两条路径分栏），从 #102 的旧树 cherry-pick 到 2f9c226c 之上",
+    "added" : [ "src/test/java/dev/unimute/inject/ConstantDiscriminatorSplitTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -1123,6 +1123,11 @@
     "added" : [ "src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-006：新增 src/test/java/dev/unimute/inject/ConstantDiscriminatorSplitTest.java（@ModifyConstant 缺判别式的两条路径分栏），从 #102 的旧树 cherry-pick 到 2f9c226c 之上",
+    "added" : [ "src/test/java/dev/unimute/inject/ConstantDiscriminatorSplitTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1390,6 +1395,7 @@
     "src/test/java/dev/unimute/inject/BytecodeEvidence.java" : [ "instructionCount", "isMixin", "javap", "javapBinary", "main", "require" ],
     "src/test/java/dev/unimute/inject/CancellableElementReadTest.java" : [ "cancellableDefaultsToFalse", "cancellableTrueIsReadIntoThePlan", "missingAtDefaultsToHead" ],
     "src/test/java/dev/unimute/inject/CodeTableUniquenessTest.java" : [ "aCodeIsDefinedInExactlyOnePlace" ],
+    "src/test/java/dev/unimute/inject/ConstantDiscriminatorSplitTest.java" : [ "doubleIt", "handler", "missingArgsOnAtConstantIsRefusedWithItsCode", "missingConstantElementOnModifyConstantIsAcceptedAndTheConstantIsReplaced" ],
     "src/test/java/dev/unimute/inject/HostLoaderDeliveryTest.java" : [ "absentLoaderIsDeliveredAsNullAndNotReplacedByTheContextLoader", "sinkReceivesTheExactSameLoaderInstance", "targetsWithoutLoaderSaySoInsteadOfPretending" ],
     "src/test/java/dev/unimute/inject/InjectConstantPointEngineTest.java" : [ "argsOnAHeadPointAreRefusedInsteadOfIgnored", "expandZeroConditionsIsRefusedBecauseWeOnlyMatchExplicitConstantInstructions", "indexOfHandler", "landsBeforeTheConstantTheDiscriminatorSelects", "method", "missingDiscriminatorIsRefusedInsteadOfMatchingEverything", "ordinalCountsOnlyMatchingInstructionSoTheSecondConstantIsTheTarget", "shiftBeforeMovesTheLandingOneInstructionEarlier", "sliceEndpointConstantBoundsTheSearchWindow", "twoDiscriminatorsAreRefusedLikeUpstream" ],
     "src/test/java/dev/unimute/inject/InjectionDetailsTest.java" : [ "emptyLedgerIsUnknownNotEverythingApplied", "everyLedgerRowBecomesItsOwnReportRow", "locatedRowKeepsItsCodeAndSaysWhyItDidNotLand", "refusalWithoutCodeIsAnErrorInsteadOfAPass", "skippedOptionalTargetIsReportedAsSkipped" ],
@@ -2503,6 +2509,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/inject/CodeTableUniquenessTest.java",
     "sha256" : "83299743d923c12285905661a44e6dedd0b999dad3088daf49fcd857b502bbfa"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/ConstantDiscriminatorSplitTest.java",
+    "sha256" : "4fd68ed7882fbbf2aba553a2d22cf2e5252e542081d9a14a60048aad620aa38b"
   }, {
     "path" : "src/test/java/dev/unimute/inject/HostLoaderDeliveryTest.java",
     "sha256" : "1e098d849515a359a400113bea373583a16d801bfd677ed48e1bf9d3feae6e9d"

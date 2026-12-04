@@ -27,7 +27,9 @@ class ForgePatchDonorMemberProjectionTest {
     private static final String MOJMAP_TINY = "tiny\t2\t0\tmojmap\tintermediary\n"
             + "c\tnet/minecraft/world/level/block/state/BlockState\tnet/minecraft/class_2680\n";
 
-    private static final String SRG_TINY = "tiny\t2\t0\tsrg\tintermediary\n";
+    /** 表里至少要有一行类：空表会被 fromTinyV2 判成「没有任何类行」而不是「没有可映射的成员」。 */
+    private static final String SRG_TINY = "tiny\t2\t0\tsrg\tintermediary\n"
+            + "c\ta\tnet/minecraft/class_9999\n";
 
     @Test
     void memberDescriptorIsProjectedToIntermediary(@TempDir Path directory) throws IOException {

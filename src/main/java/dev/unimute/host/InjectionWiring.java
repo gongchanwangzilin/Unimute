@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.LedgerCodes;
 import dev.unimute.inject.InjectionEngine;
 import dev.unimute.inject.TypeAssignability;
 import dev.unimute.ir.UmIr;
@@ -62,6 +63,11 @@ public final class InjectionWiring {
      * 字节码没有任何关系——读者会把我们垫片面的成绩算成模组的，反过来也分不清「模组少了哪条注入」与
      * 「我们自己的钩子没装上」。
      *
+     * <p><b>两栏都还在，只是分处。</b>内置源那三个数（applied/located/absent）印在 {@code builtin-sites}
+     * 头一行，模组那个数印在 {@link #summary()}。摆在同一行里时，每一个读它的人、每一处计数都必须记得
+     * 按来源过滤才不会把两个数加在一起——今天两次假绿都是「消费方忘了过滤」的直接后果，所以正确性放在
+     * 默认路径上：走不到一起，就没人需要记得。
+     *
      * <p><b>缺席是第三项，不是第四个状态也不是拒绝。</b>对账从两项改成三项：
      * {@code declared == carried + refused + absent}（{@code carried} = {@code applied + located}）。
      * {@code absent} 指模组自己说可以没有的东西（{@code require=0} 零匹配 / {@code required=false} 目标类不在），
@@ -100,6 +106,11 @@ public final class InjectionWiring {
             if (bootstrapHook == null) {
                 throw new IllegalArgumentException(
                         "Applied.bootstrapHook 不得为 null：钩子装没装上必须是显式事实，不能用缺席表达");
+            }
+            if (applied < 0 || located < 0 || refused < 0 || absent < 0) {
+                throw new IllegalStateException("四桶计数不得为负：applied=" + applied + " located=" + located
+                        + " refused=" + refused + " absent=" + absent
+                        + "（counted 只数模组自己那一栏，内置源在 builtin-sites 那一节里自成一栏）");
             }
         }
 
@@ -336,6 +347,9 @@ public final class InjectionWiring {
         // 注解字符串的对照：每个混合类所在配置声明的 refmap。读的是制品**自己**的那份文件，
         // 不是我们另算的一张表——refmap 是制品构建期写下的，它说的才是「这个名字指哪一格」。
         Map<String, dev.unimute.convert.RefMap> refMaps = new LinkedHashMap<>();
+        // mixin 类 → 模组 id：台账只说「哪条声明落在哪个类上」，模组身份只有这一层知道。
+        // 缺口要归到具体模组就得在这里建一次对照——注入引擎不认识制品，回溯归属只能靠这张表。
+        Map<String, String> modByMixin = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
             java.util.Optional<ArtifactSources.Source> artifact =
                     ArtifactSources.resolve(jarsByFileName, mod.artifact().fileName());
@@ -368,11 +382,12 @@ public final class InjectionWiring {
                         continue;
                     }
                     mixins.add(new InjectionEngine.MixinSource(mixin.className(), bytes));
+                    modByMixin.put(mixin.className(), mod.mod().id());
                 }
             }
         }
         // 同一段装配：并表、翻译、引擎调用、台账行全在 applyForBatch 里，这里只把制品读取阶段的缺口并回去。
-        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps, types);
+        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types);
         List<HostRunner.Gap> allGaps = new ArrayList<>(batch.gaps());
         allGaps.addAll(gaps);
         return new Applied(batch.transformedClasses(), batch.ledgerLines(), batch.absentLines(), batch.builtinSites(),
@@ -462,17 +477,32 @@ public final class InjectionWiring {
      */
     public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps) throws IOException {
-        return applyForBatch(mixins, hostClasses, artifacts, refMaps, TypeAssignability.NONE);
+        return applyForBatch(mixins, hostClasses, artifacts, refMaps, Map.of(), TypeAssignability.NONE);
     }
 
-    /** 同一段装配，多带类型层级查询端口（{@code @Coerce} 的宽判断靠它）。 */
+    /**
+     * 同一段装配，再带一张「混合类 → 模组 id」的对照与一条类型层级查询端口。
+     *
+     * <p>为什么这条对照要在装配这一层：台账行只带混合类名与目标类，模组身份只有调用方（{@link #apply}）
+     * 知道。缺口写成 {@code mod=<id>} 才算「债归谁」，归不出来时也不许就近归给第一个模组——那会把我们的
+     * 缺口记到某个模组头上，玩家会去找模组作者，作者会说不是他的问题。
+     *
+     * <p>为什么层级端口也在这里：{@code @Coerce} 的宽返回要判「目标类型能不能赋给处理器声明的类型」，
+     * 而层级数据只有宿主索引有。不接线时端口是 {@link TypeAssignability#NONE}——每个宽判断都落
+     * {@code UNKNOWN}（我方债），不会静默放宽，但也永远做不出 {@code YES} 的那一次补 {@code CHECKCAST}。
+     *
+     * @param modByMixin 混合类（与 {@link InjectionEngine.MixinSource#className()} 同形）→ 模组 id；
+     *        没有对照时传空表，缺口行会显式写 {@code owner=unresolved}
+     * @param types 类型层级端口；没有索引时传 {@link TypeAssignability#NONE}，含义是「我们不知道」而不是「不可能」
+     */
     public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps,
-            TypeAssignability types) throws IOException {
+            Map<String, String> modByMixin, TypeAssignability types) throws IOException {
         Objects.requireNonNull(mixins, "mixins");
         Objects.requireNonNull(hostClasses, "hostClasses");
         Objects.requireNonNull(artifacts, "artifacts");
         Objects.requireNonNull(refMaps, "refMaps");
+        Objects.requireNonNull(modByMixin, "modByMixin");
         Objects.requireNonNull(types, "types");
         Map<String, byte[]> modClasses = new TreeMap<>();
         List<String> classTableNotes = new ArrayList<>();
@@ -491,7 +521,8 @@ public final class InjectionWiring {
             all.add(new InjectionEngine.MixinSource(builtin, builtinHookBytes(builtin)));
         }
         all.addAll(mixins);
-        return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>(), refMaps, types);
+        return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>(), refMaps,
+                modByMixin, types);
     }
 
     /**
@@ -500,7 +531,8 @@ public final class InjectionWiring {
      */
     private static Applied run(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             Map<String, byte[]> modClasses, List<String> classTableNotes, int artifactsRead,
-            List<HostRunner.Gap> gaps, Map<String, dev.unimute.convert.RefMap> refMaps, TypeAssignability types) {
+            List<HostRunner.Gap> gaps, Map<String, dev.unimute.convert.RefMap> refMaps,
+            Map<String, String> modByMixin, TypeAssignability types) {
         // 注入目标名一律过同一套翻译：我们自己的内置钩子写的是 intermediary 名，而 Forge 族的宿主索引是
         // mojmap 名（UNIM-70：5 个钩子在 mojmap 路径上 TARGET_CLASS_ABSENT 25 条）。翻译只在「宿主类表里
         // 有没有这个名字」上判，不改变任何包对模组的可见性。
@@ -511,10 +543,12 @@ public final class InjectionWiring {
                         .withTypeAssignability(types));
         List<String> lines = new ArrayList<>();
         // 自证行：两张表各多少类、读了几件制品。0 也照打——「表没装配上」与「装配了但没类」必须区分得开。
-        // 前缀统一写成 `injection `：台账是**一种语法**的若干行（injection <kind> <描述>），
-        // 混进一行 `injection-class-table host=…` 会让「每行都以 injection 开头」这条解析约定当场失效——
-        // 报表侧按行首切分时，那一行会被读成「不认识的类别」而不是「一张表的自证」。
-        lines.add("injection class-table host=" + hostClasses.size() + " mod=" + modClasses.size()
+        // 行首必须是 `injection `：台账是**一种语法**的若干行（`injection <kind> <描述>`），报表按这个前缀切分，
+        // 少一个空格那行就被读成「不认识的类别」而不是「一张表的自证」。
+        // 但 kind 不能叫 class-table：HostLauncher.reportInjection 在同一份报告里已经用那个名字打「整张表的规模」
+        // （`injection-class-table 7436 (host=7436 libraries=0)`），同一个 kind 两个数，按 kind 聚合的读者会拿到
+        // 互相矛盾的 7436 与 host=7436/mod=224 并存。所以这张表的自证叫 source-tables。
+        lines.add("injection source-tables host=" + hostClasses.size() + " mod=" + modClasses.size()
                 + " artifacts=" + artifactsRead + " duplicates=" + classTableNotes.size());
         lines.addAll(classTableNotes);
         // 成员翻译的自证行：请求多少次、翻出多少条。没有这一行时，「接线没生效」与「接了但一条也没命中」
@@ -530,8 +564,13 @@ public final class InjectionWiring {
         // 三份行各走各的字段：`ledgerLines` 只装判决（applied/located/refused），缺席走 `absent `，
         // 内置站点走 `builtin-site `。混成一栏时前缀与「含 REFUSED 的行数 == refused()」两条冻结判据都破。
         for (InjectionEngine.LedgerEntry entry : modLedger) {
+            if (LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED.equals(entry.code())) {
+                // 「定位到了却没落」是债，不是通过：这条注入点真的存在，只是我们没有对应的字节码改写。
+                // 引擎只报台账（它不认识制品），「算不算债、债归谁」由装配层判——这一行就是那个判断点。
+                gaps.add(argumentTransformGap(entry, modByMixin));
+            }
             if (entry.status() != InjectionEngine.Status.SKIPPED) {
-                lines.add("injection " + entry.describe());
+                lines.add("injection " + entry.describe() + " source=MOD");
             }
         }
         List<String> absentLines = new ArrayList<>();
@@ -566,6 +605,37 @@ public final class InjectionWiring {
 
     /** {@code describe()} 开头那个状态词：缺席行要把它摘掉，前缀已经是「缺席」。 */
     private static final String SKIPPED_NAME = InjectionEngine.Status.SKIPPED.name() + " ";
+
+    /**
+     * 「注入点定位到了、字节码没落」的一条债：{@code scope=artifact}，一对一条台账行。
+     *
+     * <p>不产这条缺口的后果很具体：带 {@code @ModifyArgs} 一类声明的制品，台账上明明有一行
+     * 「定位到了却没落」，却仍被算成 clean 通过——缺口是债，不是通过。
+     */
+    private static HostRunner.Gap argumentTransformGap(InjectionEngine.LedgerEntry entry,
+            Map<String, String> modByMixin) {
+        String owner = modByMixin.get(entry.mixinClass());
+        StringBuilder declaration = new StringBuilder("scope=artifact ")
+                .append(entry.mixinClass())
+                .append(" -> ")
+                .append(entry.targetClass());
+        if (!entry.targetMember().isEmpty()) {
+            declaration.append('#').append(entry.targetMember());
+        }
+        if (!entry.at().isEmpty()) {
+            declaration.append(" at=").append(entry.at());
+        }
+        declaration.append(" —— 注入点已定位，但没有对应的字节码改写（")
+                .append(LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED)
+                .append("）：这是我们的债，不是通过");
+        if (owner == null || owner.isBlank()) {
+            // 评测 harness 走 applyForBatch 时不带对照：显式写「归不出来」，不就近归给任何模组。
+            declaration.append("；owner=unresolved（本段装配没拿到 mixin→模组 对照）");
+            return new HostRunner.Gap(LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED, entry.mixinClass(),
+                    declaration.toString());
+        }
+        return new HostRunner.Gap(LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED, owner, declaration.toString());
+    }
 
     /** 这条台账行是不是宿主自有注入源写的。 */
     private static boolean builtinSource(InjectionEngine.LedgerEntry entry) {
@@ -608,8 +678,21 @@ public final class InjectionWiring {
                 unplanned.add(builtin);
             }
         }
+        int applied = 0;
+        int located = 0;
+        int absent = 0;
+        for (InjectionEngine.LedgerEntry entry : entries) {
+            switch (stateOf(entry)) {
+                case "applied" -> applied++;
+                case "located" -> located++;
+                default -> absent++;
+            }
+        }
         List<String> lines = new ArrayList<>();
-        lines.add("builtin-sites sites=" + entries.size()
+        lines.add("builtin-sites applied=" + applied
+                + " located=" + located
+                + " absent=" + absent
+                + " sites=" + entries.size()
                 + " sources=" + BUILTIN_HOOK_CLASSES.size()
                 + " unplanned=" + unplanned.size()
                 + " targets=" + targets.size()

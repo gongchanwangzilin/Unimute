@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""判据两向各一条用例——证明这个核对器在「该成立」和「该响」两个方向上都会动。
+
+只有一向的判据通常是从没触发过的那个方向：只会判「全绿」的核对器，在真的少东西时
+照样打全绿。所以这里两向都跑，且**唯一变量就是那一行台账**。
+
+    正：声明 2 条注入，台账一条 APPLIED、一条 REFUSED → 缺口 0，等式成立
+    反：同样的声明 2 条，台账只说 1 条 APPLIED、0 条拒绝 → 缺口 1，等式不成立，且点名是哪一条
+
+退出码：0=两向都对；1=判据坏了（正例报缺口，或反例不报缺口）。
+"""
+
+import csv
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+DECLARED = [
+    ("fixture.jar", "injection", "a/B.class#m()V@Inject[at0]"),
+    ("fixture.jar", "injection", "a/B.class#n()V@Redirect[at0]"),
+]
+HEADER = ["artifact", "category", "unit", "evidence"]
+
+
+def write_fixture(root, product_rows, run_rows):
+    os.makedirs(os.path.join(root, "inventory"), exist_ok=True)
+    with open(os.path.join(root, "inventory", "declared.tsv"), "w",
+              encoding="utf-8", newline="") as f:
+        w = csv.writer(f, delimiter="\t", lineterminator="\n")
+        w.writerow(HEADER)
+        for artifact, category, unit in DECLARED:
+            w.writerow([artifact, category, unit, "fixture 证据"])
+    with open(os.path.join(root, "product.tsv"), "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, delimiter="\t", lineterminator="\n",
+                           fieldnames=["artifact", "level", "category", "status", "code",
+                                       "clause", "subject", "detail"])
+        w.writeheader()
+        for row in product_rows:
+            w.writerow(row)
+    with open(os.path.join(root, "claims.tsv"), "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, delimiter="\t", lineterminator="\n",
+                           fieldnames=["artifact", "category", "annotation", "claimed",
+                                       "named", "first"])
+        w.writeheader()
+    with open(os.path.join(root, "run.tsv"), "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, delimiter="\t", lineterminator="\n",
+                           fieldnames=["group", "artifact", "rc", "verdict", "first_code",
+                                       "verdict_lines", "raw"])
+        w.writeheader()
+        for row in run_rows:
+            w.writerow(row)
+
+
+def read_integrity(root):
+    with open(os.path.join(root, "integrity.tsv"), encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f, delimiter="\t"))
+
+
+def run_join(root):
+    proc = subprocess.run([sys.executable, os.path.join(HERE, "join.py"), "--run", root],
+                          capture_output=True, text=True)
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stdout + proc.stderr)
+        raise SystemExit("join.py 退出码 %d" % proc.returncode)
+
+
+def case_positive(tmp):
+    """该携带的都携带了：一条 APPLIED、一条 REFUSED，等式必须成立、缺口必须为 0。"""
+    root = os.path.join(tmp, "positive")
+    write_fixture(root, [
+        dict(artifact="fixture.jar", level="artifact", category="artifact", status="APPLIED",
+             code="", clause="", subject="fixture.jar", detail="PASS fixture.jar mods=fixture"),
+        dict(artifact="fixture.jar", level="item", category="injection", status="APPLIED",
+             code="", clause="", subject="a/B.class#m()V", detail="injection APPLIED m()V"),
+        dict(artifact="fixture.jar", level="item", category="injection", status="REFUSED",
+             code="MIXIN_TARGET_MEMBER_UNRESOLVED", clause="CLS-006", subject="a/B.class#n()V",
+             detail="refusal CLS-006/MIXIN_TARGET_MEMBER_UNRESOLVED"),
+    ], [dict(group="fixture", artifact="fixture.jar", rc="1", verdict="PASS", first_code="-",
+             verdict_lines="1", raw="fixture")])
+    run_join(root)
+    rows = read_integrity(root)
+    row = rows[0]
+    ok = row["equation"] == "成立" and row["residue"] == "0"
+    print("[正] declared=%s carried=%s refused=%s equation=%s residue=%s -> %s" % (
+        row["declared"], row["carried"], row["refused"], row["equation"], row["residue"],
+        "OK" if ok else "FAIL"))
+    return ok
+
+
+def case_negative(tmp):
+    """该响的一向：声明 2 条，台账只携带 1 条、0 条拒绝 → 必须点名剩下那 1 条。"""
+    root = os.path.join(tmp, "negative")
+    write_fixture(root, [
+        dict(artifact="fixture.jar", level="artifact", category="artifact", status="APPLIED",
+             code="", clause="", subject="fixture.jar", detail="PASS fixture.jar mods=fixture"),
+        dict(artifact="fixture.jar", level="item", category="injection", status="APPLIED",
+             code="", clause="", subject="a/B.class#m()V", detail="injection APPLIED m()V"),
+    ], [dict(group="fixture", artifact="fixture.jar", rc="0", verdict="PASS", first_code="-",
+             verdict_lines="1", raw="fixture")])
+    run_join(root)
+    row = read_integrity(root)[0]
+    ok = row["equation"] == "不成立" and row["residue"] == "1"
+    print("[反] declared=%s carried=%s refused=%s equation=%s residue=%s -> %s" % (
+        row["declared"], row["carried"], row["refused"], row["equation"], row["residue"],
+        "OK" if ok else "FAIL"))
+    if ok:
+        with open(os.path.join(root, "integrity.md"), encoding="utf-8") as f:
+            text = f.read()
+        named = "a/B.class#n()V@Redirect[at0]" in text
+        print("     缺口逐条点名 -> %s" % ("OK" if named else "FAIL"))
+        return named
+    return False
+
+
+def case_refused_is_accounted(tmp):
+    """整件被拒：拒绝必须落在 refused 栏里，不许既不算携带也不算拒绝。"""
+    root = os.path.join(tmp, "refused")
+    write_fixture(root, [
+        dict(artifact="fixture.jar", level="artifact", category="artifact", status="REFUSED",
+             code="DEPENDENCY_MISSING", clause="CLS-006", subject="fixture.jar",
+             detail="REFUSED fixture.jar code=DEPENDENCY_MISSING detail=…"),
+    ], [dict(group="fixture", artifact="fixture.jar", rc="1", verdict="REFUSED",
+             first_code="DEPENDENCY_MISSING", verdict_lines="1", raw="fixture")])
+    run_join(root)
+    row = read_integrity(root)[0]
+    ok = (row["equation"] == "成立" and row["residue"] == "0"
+          and row["refused"] == "2" and row["carried"] == "0")
+    print("[拒] declared=%s carried=%s refused=%s equation=%s -> %s" % (
+        row["declared"], row["carried"], row["refused"], row["equation"],
+        "OK" if ok else "FAIL"))
+    return ok
+
+
+def case_no_verdict_is_not_refused(tmp):
+    """没有判决行：六个 0 不许读成「等式成立」。"""
+    root = os.path.join(tmp, "nov")
+    write_fixture(root, [], [dict(group="fixture", artifact="fixture.jar", rc="1",
+                                  verdict="NOT_STARTED", first_code="-",
+                                  verdict_lines="0", raw="fixture")])
+    run_join(root)
+    row = read_integrity(root)[0]
+    ok = row["verdict"] == "NOT_STARTED" and row["equation"] == "不成立" and row["residue"] == "2"
+    print("[无判决行] verdict=%s equation=%s residue=%s -> %s" % (
+        row["verdict"], row["equation"], row["residue"], "OK" if ok else "FAIL"))
+    return ok
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="unim106-selfcheck-")
+    try:
+        results = [case_positive(tmp), case_negative(tmp),
+                   case_refused_is_accounted(tmp), case_no_verdict_is_not_refused(tmp)]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if all(results):
+        print("selfcheck OK：该成立的成立、该响的响了（4 条用例）")
+        return 0
+    print("selfcheck FAIL：判据本身有问题，本次报表不许采信")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

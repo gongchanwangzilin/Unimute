@@ -18,10 +18,17 @@
 #   1 判过，命中               → 逐条 TRAILER sha=… line=<原文>，末行 … result=FAIL
 #   2 没判成                  → TRAILER_CHECK kind=<五种之一> … release=none
 #        kind=usage           参数个数/子命令不对
-#        kind=rev-unresolved  base 或 head 解析不到一个 commit
+#        kind=rev-unresolved  base 或 head 解析不到一个 commit（**浅 clone 里 base 不可见也走到这一档**）
 #        kind=range-empty     base 与 head 之间零提交（零提交与「干净」在字节上一样，分不清就不许写绿）
 #        kind=rev-list-failed `git rev-list` 自己失败（环境坏，不是判据红）
 #        kind=log-failed      某个提交的正文取不出来（环境坏，不是判据红）
+#
+# `commits=N` 在浅 clone 里是**下界**，不是全量。本 clone 实测（2026-12-04）：
+# `git rev-parse --is-shallow-repository` = **true**，graft 点在 `b3f3c451`
+# （first-parent 只到 `1f884ea3 Initial commit`，此刻在 main 上量到 789 条）。
+# 所以别拿这个数当分母，也别拿它跟另一份清单比总数——换一棵完整的树才谈得上全量。
+# 同理，`fetch-depth` 不够时 base 不在对象库里，判区间前会直接 `kind=rev-unresolved`：
+# 那个红读起来像「没判成」，实际是我们没给 git 对象，**不是制品/提交的问题**。
 #
 # 日志面（--check）三态退出：从**日志文本**重新推同一个判决，不碰 git。
 #   0/1 与日志里的 TRAILER_CHECK 判决一致；2 = 日志里没有可用判决（没跑起来）或判决自相矛盾。

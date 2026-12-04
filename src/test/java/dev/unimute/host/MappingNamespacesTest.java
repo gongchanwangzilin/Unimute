@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -71,22 +72,58 @@ class MappingNamespacesTest {
     }
 
     /**
-     * 端到端：同一份表走整份重写这条路，不再抛 {@code invalid new source ns official}。
+     * 端到端：整份重写这条路只认一种表——第一列字面 {@code official} 的三列表（它描述原版 jar 里的混淆名）。
      *
-     * <p>只断言「不抛 + 产出了改过名的类」——重写本身对不对是 tiny-remapper 的判据，这里验的是
-     * 「我们喂给它的命名空间是从表头解析出来的」这一件事。
+     * <p>两个方向都钉，缺一个就留下事故的输入端：
+     * <ul>
+     *   <li>两列表 {@code mojmap intermediary}：<b>必须带码拒绝</b>。它的两列都不是混淆名，拿它重写官方名 jar
+     *       一个类都不会改名，而 {@code missing} 那一栏对这一形态免疫（产出保留原名 ⇒ 两个条件同时为假）。</li>
+     *   <li>三列表 {@code official mojmap intermediary}：<b>必须真的改名</b>，而且要读到改名后的实际类名；
+     *       「名字本来就是最终名」的类原样保留，不许被当查不到而丢掉。</li>
+     * </ul>
+     *
+     * <p>为什么不能只钉「不抛」：{@code in=N renamed=0} 这个形态恰恰是「什么都没做，也没报错」，
+     * 只看没炸等于没检查。
      */
     @Test
     void wholeJarRewriteFeedsTinyRemapperTheResolvedNamespace(@TempDir Path directory) throws Exception {
-        Path mappings = table(directory, "mojmap.tiny", "tiny\t2\t0\tmojmap\tintermediary",
-                List.of("c\t" + SELF_CLASS + "\tnet/minecraft/class_310"));
-        Path jar = jar(directory.resolve("vanilla.jar"), SELF_CLASS);
+        Path obfuscatedJar = jar(directory.resolve("vanilla.jar"), "acs");
+        Path twoColumns = table(directory, "mojmap.tiny", "tiny\t2\t0\tmojmap\tintermediary",
+                List.of("c\tacs\tnet/minecraft/Foo\tnet/minecraft/class_2966"));
 
-        Map<String, byte[]> remapped = GameClassRemap.apply(mappings, jar, List.of());
+        MappingNamespaces.NamespaceRefused refused = assertThrows(MappingNamespaces.NamespaceRefused.class,
+                () -> GameClassRemap.apply(twoColumns, obfuscatedJar, List.of()),
+                "两列表喂整份重写必须被拒：它两列都不是混淆名，一个类都不会改名");
 
-        assertTrue(remapped.containsKey("net/minecraft/class_310"),
-                "official 那一列在表里叫 mojmap 时，整份重写必须照样跑起来并把类改到 intermediary 名；"
-                        + "产出=" + remapped.keySet());
+        assertEquals(MappingNamespaces.NAMESPACE_COLUMN_ABSENT, refused.code(),
+                "拒绝要带码（外部脚本只能按码聚合，不许从文本里猜）: " + refused.getMessage());
+        assertTrue(refused.getMessage().contains("tiny 2 0 mojmap intermediary"),
+                "诊断里必须贴出实际表头，否则读的人核不动: " + refused.getMessage());
+
+        Path threeColumns = table(directory, "official.tiny", "tiny\t2\t0\tofficial\tmojmap\tintermediary",
+                List.of("c\tacs\tnet/minecraft/Foo\tnet/minecraft/class_2966"));
+        Path both = directory.resolve("both.jar");
+        try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(both))) {
+            for (String internal : List.of("acs", "class_1234")) {
+                ClassWriter writer = new ClassWriter(0);
+                writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internal, null,
+                        "java/lang/Object", null);
+                writer.visitEnd();
+                out.putNextEntry(new ZipEntry(internal + ".class"));
+                out.write(writer.toByteArray());
+                out.closeEntry();
+            }
+        }
+
+        Map<String, byte[]> remapped = GameClassRemap.apply(threeColumns, both, List.of());
+
+        assertTrue(remapped.containsKey("net/minecraft/class_2966"),
+                "三列表里 official 列查得到 acs ⇒ class_2966，整份重写必须真的改名: " + remapped.keySet());
+        assertFalse(remapped.containsKey("acs"),
+                "混淆名不许留在产出里，否则下游按 acs 取不到字节: " + remapped.keySet());
+        assertTrue(remapped.containsKey("class_1234"),
+                "表里没有、名字本来就已是最终名的类必须原样保留（上游不混淆的那批就是这个形态）: "
+                        + remapped.keySet());
     }
 
     // ---------------------------------------------------------------- fixtures

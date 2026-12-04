@@ -180,6 +180,15 @@ jobs:
         if: always() && steps.build.outcome == 'success'
         run: bash scripts/loader-dist.sh
 
+      # 整批库（版本 json 的 libraries[]）约 65 MiB：按 json 的内容哈希缓存，换 json 就是换一批。
+      # 命中时取数脚本打 `state=cached`，仍逐件核 sha1 与字节数——缓存不是豁免，只是省流量。
+      - name: Cache loader runtime libraries (version json)
+        if: always() && steps.build.outcome == 'success'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/smoke-libs
+          key: loader-libs-${{ runner.os }}-${{ hashFiles('libs/version-json/*.json') }}
+
       # **artifact 存在不等于它能跑**——今天已经踩过一次「看起来成功了、读它的那方一个字节没变」。
       # 所以这一发真的用它跑一次判决：先证明它自己起得来（无参数 = 用法错，退出 2），
       # 再拿真实语料出一次判决，把判决行与退出码原样打出来。
@@ -239,40 +248,30 @@ jobs:
           done
           HOST=../../build/mojang-inputs/artifacts/1.20.1/client.jar
           MAPS="$(cut -d' ' -f3 mappings-sha256.txt)"
+          VERSION_JSON="$GITHUB_WORKSPACE/libs/version-json/1.20.1-47.4.28.json"
 
-          # night-config 两件（core/toml）：`net/minecraftforge/fml/config/IConfigSpec` 继承
-          # `com.electronwill.nightconfig.core.UnmodifiableConfig`，宿主定义 IConfigSpec 时就要解析那个父类型。
-          # 真实启动链上它们来自版本 json 的 libraries（Forge `1.20.1-47.4.28` 的 json 里就是这两条，
-          # path/sha1/字节数原样抄来，sha256 由实际 jar 算出），只有 smoke 这份裁剪 classpath 里没有——
-          # 于是那条 `ENTRYPOINT_UNEXPECTED_FAILURE … NoClassDefFoundError: IConfigSpec` 其实是
-          # 「父类型在这个 JVM 里不存在」，不是模组缺陷，也不是垫片缺陷。
+          # 库：**整份版本 json 的 libraries[] 全量喂**，不再按缺一个补一个。
           #
-          # 红线：night-config **不进**编译期依赖，**不打进**任何我们发行的 jar（`scripts/runtime-libs.sh`
-          # 见到它落进打包集合就拒绝——同一个 FQN 两份定义）。这里只加在跑 loader 的这一条 `java -cp` 上，
-          # 与真实启动链「由 MC 侧的 libraries 提供」同形。
-          night=/tmp/smoke-nightlibs
-          rm -rf "$night"; mkdir -p "$night"
-          nc_pins=(
-            "https://maven.minecraftforge.net/com/electronwill/night-config/core/3.6.4/core-3.6.4.jar core-3.6.4.jar 1bc71c67b54ba9c8e5030b3ddaef7dee16ae43fee6850368f76b0cffef819700 199834"
-            "https://maven.minecraftforge.net/com/electronwill/night-config/toml/3.6.4/toml-3.6.4.jar toml-3.6.4.jar 3cb3d0ef3352e204cda68215fbe41afdc7f56425ef4fd8e84006964a656117d4 31816"
-          )
-          for pin in "${nc_pins[@]}"; do
-            read -r url name sha bytes <<< "$pin"
-            curl -fsSL --retry 3 -o "$night/$name" "$url" \
-              || { echo "LOADER_DIST_FAILED kind=nightconfig-download name=$name url=$url"; exit 3; }
-            got_sha=$(sha256sum "$night/$name" | cut -d' ' -f1)
-            got_bytes=$(wc -c < "$night/$name" | tr -d ' ')
-            if [ "$got_sha" != "$sha" ] || [ "$got_bytes" != "$bytes" ]; then
-              echo "LOADER_DIST_FAILED kind=nightconfig-pin name=$name expected=$sha/$bytes got=$got_sha/$got_bytes"
-              exit 3
-            fi
-            echo "nightconfig name=$name sha256=$got_sha bytes=$got_bytes"
-          done
-          CP="$CP:$(find "$night" -name '*.jar' | sort | paste -sd:)"
-          echo "classpath-extra nightconfig=$(find "$night" -name '*.jar' | sort | paste -sd, -)"
+          # 上一发补了 night-config 两件，`IConfigSpec` 那条归零了，紧接着换成
+          # `CAPABILITY_GAP/MOD_CLASS_UNRESOLVED … 缺少类型 com.mojang.logging.LogUtils` /
+          # `com.google.common.collect.Lists` —— 同一个病：**我们的 classpath 只喂了版本 json 的一个子集**，
+          # 于是「我们的视野不全」被报成模组的债，而那正是最贵的一类假缺口。补第三件就会有第四件。
+          #
+          # 唯一真相是版本 json（`libs/version-json/1.20.1-47.4.28.json`，Forge profile json 的逐字节副本，
+          # sha256 钉在取数脚本里）：路径 / sha1 / 字节数全部从它读，脚本里没有手写版本号。
+          # 排除哪几类、每类排除了哪几条，脚本逐条打 `library-skip name=… reason=…`，一条都不静默。
+          #
+          # 红线不变：night-config 这类「由 MC 侧运行期提供」的库只挂在跑 loader 的这条 classpath 上，
+          # **不进**编译期依赖、**不打进**任何我们发行的 jar（`scripts/runtime-libs.sh` 见到就拒绝）。
+          libs="$RUNNER_TEMP/smoke-libs"
+          bash "$GITHUB_WORKSPACE/scripts/fetch-loader-libs.sh" --into "$libs" --version-json "$VERSION_JSON" \
+            || { echo "LOADER_DIST_FAILED kind=loader-libs"; exit 3; }
+          CP="$CP:$(find "$libs" -name '*.jar' | sort | paste -sd:)"
+          echo "classpath-libs=$(find "$libs" -name '*.jar' | wc -l | tr -d ' ') root=$libs"
 
           java -cp "$CP" dev.unimute.host.LoaderMain \
-            --mappings "$MAPS" "$HOST" "${mods[@]}" > /tmp/judge.txt 2> /tmp/judge.err
+            --mappings "$MAPS" --version-json "$VERSION_JSON" --libraries "$libs" \
+            "$HOST" "${mods[@]}" > /tmp/judge.txt 2> /tmp/judge.err
           code=$?
           echo "judge-exit=$code"
           echo "first-line=$(head -n1 /tmp/judge.txt)"
@@ -307,7 +306,8 @@ jobs:
           # 放行之后真跑一遍：装配点只在这条路径上执行，`donors=` 这一行是「入口 jar 里带了 donor」
           # 从读者一侧看得到的唯一证据。退出码照打（它是运行面的信号），但这一格判的是**装配点走没走到**。
           timeout 900 java -cp "$CP" dev.unimute.host.LoaderMain --run \
-            --mappings "$MAPS" "$HOST" "${mods[@]}" > /tmp/run.txt 2> /tmp/run.err
+            --mappings "$MAPS" --version-json "$VERSION_JSON" --libraries "$libs" \
+            "$HOST" "${mods[@]}" > /tmp/run.txt 2> /tmp/run.err
           run_code=$?
           echo "run-exit=$run_code"
           # 装配点有**两行**，别混：`static-member-patches targets=…` 是补丁表的装配面，

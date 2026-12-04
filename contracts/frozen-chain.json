@@ -2244,5 +2244,17 @@
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "removed" : [ ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项，涉及 CLS-005：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java"
+  }, {
+    "seq" : 220,
+    "version" : "1.2.246",
+    "manifestSha256" : "54a04b1efb032c4e5d37946d01835aef589d58fc480f798ad98aa9ea89d0dc15",
+    "anchorSha256" : "9ddfa78ad56f6d18c55dff362682a55631390c3011f336ca236767a9d19405fd",
+    "previousEntrySha256" : "46a0c4c2f134697b88950c91a91c145e45fd147908a305f87d07ffd32c990b90",
+    "commit" : "e1545d02713bd694411f94aec56b02a189bbef23",
+    "parentCommit" : "76bd9fa0340acc281d6f436aa5f5fed06744264f",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "removed" : [ ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项，涉及 CLS-005、CLS-006：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java"
   } ]
 }

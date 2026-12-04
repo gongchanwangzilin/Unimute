@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.245",
+  "frozenVersion" : "1.2.246",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 1 项、移除 0 项，涉及 CLS-005：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
+    "reason" : "新增 0 项、变更 1 项、移除 0 项，涉及 CLS-005、CLS-006：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
     "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（e10fc3abf4b8556f64ed11e0bb50aade12afdca33a48842bae90fb861b6e41fa → f9a406df30d92bd734d48bf73039c75d79c0adb58bf22fc6d23926ad0d91e74a）" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（f9a406df30d92bd734d48bf73039c75d79c0adb58bf22fc6d23926ad0d91e74a → 4ad1b5e7e1345bee9d7be486c4a64dd499d9e2169e635eafc311a57a1c19d47e）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1138,6 +1138,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（e10fc3abf4b8556f64ed11e0bb50aade12afdca33a48842bae90fb861b6e41fa → f9a406df30d92bd734d48bf73039c75d79c0adb58bf22fc6d23926ad0d91e74a）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项，涉及 CLS-005、CLS-006：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（f9a406df30d92bd734d48bf73039c75d79c0adb58bf22fc6d23926ad0d91e74a → 4ad1b5e7e1345bee9d7be486c4a64dd499d9e2169e635eafc311a57a1c19d47e）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -2168,7 +2173,7 @@
     "sha256" : "2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "f9a406df30d92bd734d48bf73039c75d79c0adb58bf22fc6d23926ad0d91e74a"
+    "sha256" : "4ad1b5e7e1345bee9d7be486c4a64dd499d9e2169e635eafc311a57a1c19d47e"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapOwnershipTest.java",
     "sha256" : "c758e93966b3b34bd0d3e66fff7ad50d1bf98fd8131319155f66a33e3dd1e47f"

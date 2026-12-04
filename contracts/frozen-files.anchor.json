@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "90348dc25f060a2f84ac9175246227f98081a47b43271476dd1865a93c263175",
+  "sha256" : "54a04b1efb032c4e5d37946d01835aef589d58fc480f798ad98aa9ea89d0dc15",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 0 项、变更 1 项、移除 0 项，涉及 CLS-005：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-  "chainVersion" : "1.2.245"
+  "lastChangeReason" : "新增 0 项、变更 1 项、移除 0 项，涉及 CLS-005、CLS-006：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
+  "chainVersion" : "1.2.246"
 }

@@ -52,8 +52,8 @@ class LogBuilderKindTest {
      * 我们发的垫片里，上游能查到的那些类型与上游形态（log4j-api/core 2.19.0、forgespi 7.0.1、securejarhandler 2.1.10）。
      *
      * <p>表里只登记<b>这棵树上真有</b>的类型：登记了却读不到字节，等于这条判据从没生效过，用例会先红在这里。
-     * {@code forgespi.locating.IModFile}/{@code IModProvider} 与 {@code language.ModFileScanData} 在另一笔
-     * （#183）里落地，合并之后再加进这张表。
+     * {@code forgespi.locating.IModFile}/{@code IModProvider} 与 {@code language.ModFileScanData} 随 #183 进了 main
+     * （2026-12-04），这里补回来——判据要覆盖我们自己发的每一个 forgespi 垫片，不然「形态与上游一致」只对一半类型成立。
      */
     static final class ShimKind {
         final String fqn;
@@ -69,8 +69,15 @@ class LogBuilderKindTest {
         new ShimKind("cpw.mods.jarhandling.SecureJar", Kind.INTERFACE),
         new ShimKind("cpw.mods.jarhandling.impl.Jar", Kind.CLASS),
         new ShimKind("net.minecraftforge.forgespi.language.IModFileInfo", Kind.INTERFACE),
+        new ShimKind("net.minecraftforge.forgespi.language.IConfigurable", Kind.INTERFACE),
         new ShimKind("net.minecraftforge.forgespi.language.IModInfo", Kind.INTERFACE),
+        new ShimKind("net.minecraftforge.forgespi.language.ModFileScanData", Kind.CLASS),
+        new ShimKind("net.minecraftforge.forgespi.locating.IModFile", Kind.INTERFACE),
+        new ShimKind("net.minecraftforge.forgespi.locating.IModProvider", Kind.INTERFACE),
         new ShimKind("org.apache.logging.log4j.Level", Kind.CLASS),
+        new ShimKind("org.apache.maven.artifact.versioning.InvalidVersionSpecificationException", Kind.CLASS),
+        new ShimKind("org.apache.maven.artifact.versioning.Restriction", Kind.CLASS),
+        new ShimKind("org.apache.maven.artifact.versioning.VersionRange", Kind.CLASS),
         new ShimKind("org.apache.logging.log4j.LogBuilder", Kind.INTERFACE),
         new ShimKind("org.apache.logging.log4j.LogManager", Kind.CLASS),
         new ShimKind("org.apache.logging.log4j.Logger", Kind.INTERFACE),

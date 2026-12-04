@@ -480,7 +480,7 @@ public final class HostLauncher {
         }
         reportSource.partialRefusals(partialRefusals);
         reportSource.facts(
-                planned.mods(), injection.ledger(), PendingEntrypoints.outcomesSnapshot(),
+                planned.mods(), injection.ledger(), PendingEntrypoints::outcomesSnapshot,
                 combine(injection.gaps(), adapterGaps, capabilityGaps,
                         nestedGaps(pipeline.nestedNotes(), planned.mods())));
         // 落地挂在这里而不是 launch 末尾：入口点刚跑完、引导已过，正是延迟项能落进原版注册表的那一格。
@@ -691,14 +691,19 @@ public final class HostLauncher {
      * <b>拒绝路径本身成了新的崩溃点</b>。持有器把「已登记」与「已填满」拆开：登记永远成功，
      * 填不满时报告照实说「本次没有装配出任何制品」，那就是此刻的事实。
      */
-    private static final class ReportSource implements Supplier<LoadReport> {
+    static final class ReportSource implements Supplier<LoadReport> {
 
         private final List<Path> modJars;
         private volatile LoadReport fixed;
         private volatile boolean filled;
         private volatile List<UmIr.Mod> mods = List.of();
         private volatile List<InjectionEngine.LedgerEntry> ledger = List.of();
-        private volatile List<PendingEntrypoints.EntrypointOutcome> entrypoints = List.of();
+        /**
+         * 入口点结局用**取值函数**而不是快照：报表可能在入口点跑之前与之后各求值一次
+         * （{@code phase=loaded} 与 {@code phase=exited}），拿快照会让「跑过了」的那份报表
+         * 仍然写着「没派发 [ENTRYPOINT_NOT_REACHED]」——同一份日志里两处相反，读者无法判断谁对。
+         */
+        private volatile Supplier<List<PendingEntrypoints.EntrypointOutcome>> entrypoints = List::of;
         private volatile List<HostRunner.Gap> gaps = List.of();
         private volatile List<LoadRefusal> partialRefusals = List.of();
 
@@ -742,11 +747,11 @@ public final class HostLauncher {
         void facts(
                 List<UmIr.Mod> mods,
                 List<InjectionEngine.LedgerEntry> ledger,
-                List<PendingEntrypoints.EntrypointOutcome> entrypoints,
+                Supplier<List<PendingEntrypoints.EntrypointOutcome>> entrypoints,
                 List<HostRunner.Gap> gaps) {
             this.mods = List.copyOf(mods);
             this.ledger = List.copyOf(ledger);
-            this.entrypoints = List.copyOf(entrypoints);
+            this.entrypoints = java.util.Objects.requireNonNull(entrypoints, "entrypoints");
             this.gaps = List.copyOf(gaps);
             this.filled = true;
         }
@@ -765,7 +770,7 @@ public final class HostLauncher {
                         "报告在装配完成前被取走：一件制品都没有被装配出来，真实原因见同一轮日志里的退出码与错误码");
             }
             try {
-                LoadReport delivered = LoadReportWriter.delivered(mods, ledger, entrypoints, gaps);
+                LoadReport delivered = LoadReportWriter.delivered(mods, ledger, entrypoints.get(), gaps);
                 if (partialRefusals.isEmpty()) {
                     return delivered;
                 }

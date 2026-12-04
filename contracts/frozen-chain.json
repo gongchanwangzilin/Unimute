@@ -2196,5 +2196,17 @@
     "changed" : [ "src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java" ],
     "removed" : [ ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项，涉及 CLS-024：src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java 的夹具改按真实形态摆放（链条目锚在 freeze 那一刻的 HEAD，清单提交在其后），上一版把锚点放在 baseline，分段里混进了旁支提交"
+  }, {
+    "seq" : 216,
+    "version" : "1.2.242",
+    "manifestSha256" : "1d09e9b9de940555f10de1f3f0a503193a652c13fd5535bf79f4bf8c9e22971f",
+    "anchorSha256" : "7e9ab060908e92604e7dc63242c1ec9be3e4c6bb42f6c11e0031571f9c5faecf",
+    "previousEntrySha256" : "a8fa1a2af696359acb169bac836e8853da6478ecaf50d593a563e84ecc32b497",
+    "commit" : "f97bfb1b9a89e3be5bb184ece6fe43027504281a",
+    "parentCommit" : "39620b89d63bdcf97b65a6b0287b182a74070e25",
+    "added" : [ "src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java" ],
+    "removed" : [ ],
+    "reason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-028：新增 src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java（三条产出点的真实制品用例 + 四段渲染）；同批的 src/main/java/dev/unimute/failure/CodeLabels.java 不在冻结根内（冻结根只有 contract/**、src/test 与 schema 等），故不计入变更"
   } ]
 }

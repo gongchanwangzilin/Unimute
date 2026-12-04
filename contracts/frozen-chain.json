@@ -2184,5 +2184,17 @@
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java" ],
     "removed" : [ ],
     "reason" : "新增 1 项、变更 1 项、移除 0 项，涉及 CLS-024：新增 src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java（链条目改动集合的两条用例），变更 src/main/java/dev/unimute/contract/ContractFreezer.java（filesTouchedBetween 改按 --ancestry-path 取祖先链上的那一段）"
+  }, {
+    "seq" : 215,
+    "version" : "1.2.241",
+    "manifestSha256" : "a501627c071f730b47cbbcc87376e8f9f03d7321eb284af0af198a6411d79a01",
+    "anchorSha256" : "fc7a881a7f5fb27004442182769d7a1c93e8e9cd8baf63043abd8dddb759130a",
+    "previousEntrySha256" : "ef497029ddfe782ce362294a123fcfb1572609be410c182c237902458adc361e",
+    "commit" : "13b631efb21cb463093b5699f94eb1c66270a927",
+    "parentCommit" : "adf0950592f48530eb983280544e2dd34639ef91",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java" ],
+    "removed" : [ ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项，涉及 CLS-024：src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java 的夹具改按真实形态摆放（链条目锚在 freeze 那一刻的 HEAD，清单提交在其后），上一版把锚点放在 baseline，分段里混进了旁支提交"
   } ]
 }

@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.240",
+  "frozenVersion" : "1.2.241",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 1 项、变更 1 项、移除 0 项，涉及 CLS-024：新增 src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java（链条目改动集合的两条用例），变更 src/main/java/dev/unimute/contract/ContractFreezer.java（filesTouchedBetween 改按 --ancestry-path 取祖先链上的那一段）",
-    "added" : [ "src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java" ],
-    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（68f81b1ef1f43ae3052f5c96bcfe087001847ac0846e81678b35bcd1a7397dc3 → 27c4ef5ae1877fd486ffa83306a47443eac0765d2e7591571f3c4d883de11834）" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项，涉及 CLS-024：src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java 的夹具改按真实形态摆放（链条目锚在 freeze 那一刻的 HEAD，清单提交在其后），上一版把锚点放在 baseline，分段里混进了旁支提交",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java（c59427473e52da2f47119ead9a09d411a8e1ee7afc03242ee3027bedabf5feab → 6b2dae6c390f9f6b885bfd4614902c91489d03ad42c19dfa99329be032565e2f）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1113,6 +1113,11 @@
     "added" : [ "src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java" ],
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（68f81b1ef1f43ae3052f5c96bcfe087001847ac0846e81678b35bcd1a7397dc3 → 27c4ef5ae1877fd486ffa83306a47443eac0765d2e7591571f3c4d883de11834）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项，涉及 CLS-024：src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java 的夹具改按真实形态摆放（链条目锚在 freeze 那一刻的 HEAD，清单提交在其后），上一版把锚点放在 baseline，分段里混进了旁支提交",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java（c59427473e52da2f47119ead9a09d411a8e1ee7afc03242ee3027bedabf5feab → 6b2dae6c390f9f6b885bfd4614902c91489d03ad42c19dfa99329be032565e2f）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1846,7 +1851,7 @@
     "sha256" : "c51a58312394c7961e46d9fce9fef99dc4a267fd48242c9e8fc80ceb444dfc38"
   }, {
     "path" : "src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java",
-    "sha256" : "c59427473e52da2f47119ead9a09d411a8e1ee7afc03242ee3027bedabf5feab"
+    "sha256" : "6b2dae6c390f9f6b885bfd4614902c91489d03ad42c19dfa99329be032565e2f"
   }, {
     "path" : "src/test/java/dev/unimute/contract/Clause006CompletenessTest.java",
     "sha256" : "81f2dd14161002a32d80edb68acb1e002f9a32c5afd76cdf4df11757c16df9db"

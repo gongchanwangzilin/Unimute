@@ -188,6 +188,7 @@ class TypeDecl:
     supers: dict
     components: tuple = ()
     annotations: tuple = ()
+    public_api: bool = False   # 本类型及其所有外层类型都是 public 时才算对外可见
     methods: list = dataclasses.field(default_factory=list)
 
 
@@ -248,8 +249,19 @@ def parse_unit(path: str, rel: str, is_test: bool):
     return unit
 
 
-def parse_type(unit: Unit, i: int, end: int, parent: str, annos=()) -> int:
+def parse_type(unit: Unit, i: int, end: int, parent: str, annos=(),
+               parent_public: bool = True, parent_interface: bool = False) -> int:
     toks = unit.toks
+    type_mods = set()
+    k = i - 1
+    while k >= 0 and toks[k].text in MODIFIERS:
+        type_mods.add(toks[k].text)
+        k -= 1
+    # 接口/注解类型里的嵌套类型没有 public 关键字也是隐式 public（上游 Forge/Mixin 的
+    # `IFluidHandler.FluidAction`、`Constant.Condition` 就是这个形态），漏了这条会把
+    # 整批垫片 API 从表里抹掉。外层不对外可见时，隐式 public 救不回来。
+    own_public = "public" in type_mods or parent_interface
+    public_api = own_public and parent_public
     if toks[i].text == "@":
         kind, j = "annotation", i + 2
     else:
@@ -302,7 +314,8 @@ def parse_type(unit: Unit, i: int, end: int, parent: str, annos=()) -> int:
             k += 1
 
     decl = TypeDecl(name=name, fqn=fqn, kind=kind, line=name_line, file=unit.rel,
-                    supers=supers, components=components, annotations=tuple(annos))
+                    supers=supers, components=components, annotations=tuple(annos),
+                    public_api=public_api)
     unit.types.append(decl)
     scan_body(unit, body_start, body_end, decl)
     return body_end
@@ -325,7 +338,8 @@ def scan_body(unit: Unit, bi: int, be: int, owner: TypeDecl):
             if toks[i].kind == "id":
                 unit.members.append(Member(
                     kind="enum_const", name=tx, line=toks[i].line, tok_index=i,
-                    owner=owner.fqn, owner_kind="enum", modifiers=frozenset({"public"}),
+                    owner=owner.fqn, owner_kind="enum",
+                    modifiers=frozenset({"public"} if owner.public_api else {"package"}),
                     annotations=()))
                 i += 1
                 if i < be and toks[i].text == "(":
@@ -376,10 +390,12 @@ def scan_body(unit: Unit, bi: int, be: int, owner: TypeDecl):
             i = match_pair(toks, j) + 1
             continue
         if toks[j].text == "@" and j + 1 < be and toks[j + 1].text == "interface":
-            i = parse_type(unit, j, be, owner.fqn, annos) + 1
+            i = parse_type(unit, j, be, owner.fqn, annos, owner.public_api,
+                           owner.kind in ("interface", "annotation")) + 1
             continue
         if toks[j].text in TYPE_KW:
-            i = parse_type(unit, j, be, owner.fqn, annos) + 1
+            i = parse_type(unit, j, be, owner.fqn, annos, owner.public_api,
+                           owner.kind in ("interface", "annotation")) + 1
             continue
 
         # 方法 / 字段判定：顶层第一个 ( 或 ; = ,
@@ -894,28 +910,9 @@ def shape1(units: list[Unit], indexes: dict):
                     skipped["带 @Override 的实现"] += 1
                     continue
             vis = visibility(m)
-            if vis not in ("public", "protected"):
-                skipped[f"{vis or '包私有'}成员（形态 1 只看 public/protected）"] += 1
-                continue
-
-            owner_decl = next((t for t in unit.types if t.fqn == m.owner), None)
-            if owner_decl is not None and m.kind == "method":
-                if m.arity in super_methods(owner_decl, by_simple, ).get(m.name, set()):
-                    skipped["父类型/接口声明的同名同参方法（可能经动态派发消费）"] += 1
-                    skipped_detail["override"].append(f"{unit.rel}:{m.line} {m.owner}#{m.name}")
-                    continue
-
-            owner_simple = m.owner.split(".")[-1]
-            outside_rels = [r for r in main_rels if r != unit.rel]
-            s_out, w_out, q_out = count_refs(m.name, m.kind, outside_rels, indexes, owner_simple)
-            s_same, w_same, _q_same = count_refs(m.name, m.kind, [unit.rel], indexes, owner_simple)
-            s_test, w_test, _q_test = count_refs(m.name, m.kind, test_rels, indexes, owner_simple)
-            same_use = s_same + w_same
-            test_use = s_test + w_test
-            reads = writes = 0
-            if m.kind == "field":
-                reads, writes = field_read_write(m.name, main_rels + test_rels, indexes, unit_by_rel)
-            enum_used = enum_registered = -1
+            # 形态 1 的 registered-only 讲的是「码登记进表、全仓没有任何产出点」，
+            # 与成员对外可不可见无关：包私有/private 的码表同样是我们自己的码表，一样要判。
+            # internal-only 的判据才带可见性（「可见性过宽或外部接线缺失」），它仍受下面的门槛约束。
             if m.kind == "enum_const":
                 enum_used, enum_registered, enum_commented, enum_in_tests = enum_usage(
                     m.name, unit.rel, main_rels, test_rels, indexes, unit_by_rel)
@@ -959,6 +956,28 @@ def shape1(units: list[Unit], indexes: dict):
                             uncertainty="若通过反射按名字查表并抛出，本工具看不到。",
                             snippet=snippet(unit, m.line, 3)))
                     continue
+            vis = visibility(m)
+            if vis not in ("public", "protected"):
+                skipped[f"{vis or '包私有'}成员（形态 1 只看 public/protected）"] += 1
+                continue
+
+            owner_decl = next((t for t in unit.types if t.fqn == m.owner), None)
+            if owner_decl is not None and m.kind == "method":
+                if m.arity in super_methods(owner_decl, by_simple, ).get(m.name, set()):
+                    skipped["父类型/接口声明的同名同参方法（可能经动态派发消费）"] += 1
+                    skipped_detail["override"].append(f"{unit.rel}:{m.line} {m.owner}#{m.name}")
+                    continue
+
+            owner_simple = m.owner.split(".")[-1]
+            outside_rels = [r for r in main_rels if r != unit.rel]
+            s_out, w_out, q_out = count_refs(m.name, m.kind, outside_rels, indexes, owner_simple)
+            s_same, w_same, _q_same = count_refs(m.name, m.kind, [unit.rel], indexes, owner_simple)
+            s_test, w_test, _q_test = count_refs(m.name, m.kind, test_rels, indexes, owner_simple)
+            same_use = s_same + w_same
+            test_use = s_test + w_test
+            reads = writes = 0
+            if m.kind == "field":
+                reads, writes = field_read_write(m.name, main_rels + test_rels, indexes, unit_by_rel)
 
             write_only = m.kind == "field" and writes > 0 and reads == 0
             if s_out > 0 and not write_only:
@@ -1106,8 +1125,6 @@ def is_guard(m: Member) -> bool:
 
 
 def visibility(m: Member) -> str:
-    if m.kind == "enum_const":
-        return "public"
     for v in ("public", "protected", "private"):
         if v in m.modifiers:
             return v

@@ -113,27 +113,30 @@ class DonorMemberShapeTest {
     @Test
     void sameNameWithADifferentParameterCountIsBlamedOnTheOverloadNotOnNamespaces() {
         ForgeVanillaPatchTable.Entry row = null;
-        ClassPatchAppender.Member wanted = null;
+        ClassPatchAppender.Member chosenMember = null;
         for (ForgeVanillaPatchTable.Entry candidateRow : ForgeVanillaPatchTable.entries()) {
             for (ClassPatchAppender.Member candidate : candidateRow.members()) {
                 if (candidate.descriptor().startsWith("(")
                         && ForgePatchMembers.parameterCount(candidate.descriptor()) > 1) {
                     row = candidateRow;
-                    wanted = candidate;
+                    chosenMember = candidate;
                     break;
                 }
             }
-            if (wanted != null) {
+            if (chosenMember != null) {
                 break;
             }
         }
         assertNotNull(row, "补丁表里要有一个多参数方法，才能造出「少一个参数」的重载形态");
+        // lambda 只能捕 effectively-final 的局部变量，而上面两个是在循环里赋值的，所以复制一份 final。
+        final ForgeVanillaPatchTable.Entry chosenRow = row;
+        final ClassPatchAppender.Member wanted = chosenMember;
         String donorDescriptor = dropLastParameter(wanted.descriptor());
         byte[] donor = donorWith("dev/unimute/patch/donor/OverloadDonor", wanted.name(), donorDescriptor);
 
         ForgePatchMembers members = new ForgePatchMembers(
-                label -> label.equals(row.donorClass()) ? donor : null);
-        java.util.Optional<String> result = members.shapeMismatch(row.targetClass());
+                label -> label.equals(chosenRow.donorClass()) ? donor : null);
+        java.util.Optional<String> result = members.shapeMismatch(chosenRow.targetClass());
         assertTrue(result.isPresent(), "同名不同参数个数仍然是形态不符");
         String message = result.get();
         assertTrue(message.contains("重载"), "参数个数不同要归因到「重载」: " + message);

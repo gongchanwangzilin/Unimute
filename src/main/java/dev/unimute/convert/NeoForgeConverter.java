@@ -212,24 +212,6 @@ public final class NeoForgeConverter {
         record Refused(LoadRefusal refusal, Optional<UmIr.Mod> auditIr) implements Outcome {}
     }
 
-    /**
-     * 带缓存的转换入口：命中就复用，未命中就转换一次并写回。
-     *
-     * <p>命中时连 {@code gaps} 一起带回来——只带中间表示会让一个走缓存的制品在报表里变成「干净件」，
-     * 那是把已经算出来的债洗掉。命中的 {@code source} 标 {@code CACHE}，报表可区分来源。
-     */
-    public Outcome convertCached(Path jarPath, ConversionCache cache) throws IOException {
-        ConversionCache.Decision decision = cache.lookup(jarPath);
-        if (decision instanceof ConversionCache.Decision.Hit hit) {
-            return new Outcome.Converted(hit.ir(), hit.gaps(), "CACHE");
-        }
-        Outcome outcome = convert(jarPath);
-        if (outcome instanceof Outcome.Converted converted) {
-            cache.store(jarPath, converted.ir(), converted.gaps());
-        }
-        return outcome;
-    }
-
     private final MappingProfile profile;
 
     /** 目标类名的命名空间归位（refmap 之后的第二条来源）；判据只在 TargetProjection 一处。 */
@@ -586,7 +568,7 @@ public final class NeoForgeConverter {
             }
             if (annotated.isEmpty()) {
                 refuseModDefect(
-                        "NEOFORGE_ENTRYPOINT_ABSENT",
+                        dev.unimute.failure.CapabilityGapCodes.Code.NEOFORGE_ENTRYPOINT_ABSENT.code(),
                         "扫描了 " + scanned + " 个类条目（共 " + jar.entryNames().size()
                                 + " 个条目；META-INF/ 下的模块描述符与多版本目录不参与扫描）都没有找到带 @"
                                 + MOD_ANNOTATION_NAME + " 的类；NeoForge 的模组入口就是这个注解的类，缺失时没有可加载的入口点",
@@ -1080,6 +1062,16 @@ public final class NeoForgeConverter {
                                     + "（映射表按 -Dunimute.srgMapping / UNIMUTE_SRG_MAPPING / libs/ / Forge 缓存取，"
                                     + "拿不到时这几条就是全部条目）");
                 }
+                java.util.List<String> unreadable = activeRefMap.unreadableValues();
+                if (!unreadable.isEmpty()) {
+                    unsupportedMetadataKey(
+                            "mixinConfig.refmap-unreadable (" + configEntry + ")",
+                            configEntry + "#/refmap",
+                            "refmap \"" + entry + "\" 有 " + unreadable.size()
+                                    + " 条条目的值形态我们读不懂：" + unreadable
+                                    + "（这些键下的选择器会停在源码名上，是能力缺口不是制品缺陷；"
+                                    + "读不懂的条目一条都不许静默丢，否则它们的症状会在下游长成「成员不存在」）");
+                }
             } catch (java.io.IOException | RuntimeException unreadable) {
                 refuseModDefect(
                         "MIXIN_CONFIG_INVALID",
@@ -1165,7 +1157,9 @@ public final class NeoForgeConverter {
                                 classEntry,
                                 "注入 " + injection.targetMember() + " 声明了 require = " + declaredRequire
                                         + "，配置的 injectors.defaultRequire = " + requiredCount
-                                        + "：IR v1 没有逐注入的计数槽位，这条按配置值执行（能力缺口）"));
+                                        + "：这一条的计数要求已随 InjectionTarget.requiredCount 带进 IR，"
+                                        + "但注入引擎当前只按配置级计数执行，这条实际按配置值 "
+                                        + requiredCount + " 落地（我方债；注入侧读该槽位后这条缺口退役）"));
                     }
                     if (injection.slice() != null && injection.slice().hasUnrecognized()) {
                         refuseModSlice(className, classEntry, injection, configEntry);
@@ -1237,12 +1231,14 @@ public final class NeoForgeConverter {
                             injection.strategy(),
                             new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), injection.location()),
                             injection.slice(),
-                            space.ir()));
+                            space.ir(),
+                            declaredRequire));
                 }
             }
             targets.sort(Comparator.comparing(UmIr.InjectionTarget::targetClass)
                     .thenComparing(UmIr.InjectionTarget::member)
                     .thenComparing(target -> target.strategy().name()));
+            String mixinInternal = classEntry.substring(0, classEntry.length() - ".class".length());
             return Optional.of(new UmIr.MixinClass(
                     className,
                     classEntry,
@@ -1250,10 +1246,10 @@ public final class NeoForgeConverter {
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer),
                     declared.optional(),
-                    activeRefMap.renameMembersExact(
-                            classEntry.substring(0, classEntry.length() - ".class".length()),
-                            enrichment.shadowMembers()),
-                    enrichment.finalMembers(),
+                    activeRefMap.renameMembersExact(mixinInternal, enrichment.shadowMembers()),
+                    // @Final 与 @Shadow 写在同一个成员名上：影子清单换过名、优先级查询那一栏不换，
+                    // effectivePriority(config, member) 就永远拿不到这条事实（它按成员键逐字比）。
+                    activeRefMap.renameMembersExact(mixinInternal, enrichment.finalMembers()),
                     declared.priority()));
         }
 
@@ -1363,6 +1359,8 @@ public final class NeoForgeConverter {
         MODS,
         MIXINS,
         DEPENDENCIES,
+        /** {@code [[accessTransformers]]}：1.21 的「文件 + 命名空间 + 类型」三元组，仍是能力缺口。 */
+        ACCESS_TRANSFORMERS,
         UNSUPPORTED
     }
 
@@ -1386,6 +1384,12 @@ public final class NeoForgeConverter {
         private final Map<String, Integer> owners = new TreeMap<>();
         /** 顶层 {@code key = "value"} 原文：目标版本闸门要读 loaderVersion。 */
         private final Map<String, String> scalars = new TreeMap<>();
+
+        /** {@code [[accessTransformers]]} 块里读到的证据：文件（可能数组）、命名空间、类型。 */
+        private final List<String> accessTransformerFiles = new ArrayList<>();
+        private String accessTransformerNamespace = "";
+        private String accessTransformerType = "";
+        private final List<String> accessTransformerUndecoded = new ArrayList<>();
 
         private Kind kind = Kind.TOP_LEVEL;
         /** 表头本身写坏了（不是「我们不支持这块」）：归因不同，到这里只为把两种形态分开。 */
@@ -1459,6 +1463,9 @@ public final class NeoForgeConverter {
             if (table.name().startsWith(DEPENDENCIES_PREFIX)) {
                 return Kind.DEPENDENCIES;
             }
+            if ("accessTransformers".equals(table.name())) {
+                return Kind.ACCESS_TRANSFORMERS;
+            }
             return Kind.UNSUPPORTED;
         }
 
@@ -1479,6 +1486,8 @@ public final class NeoForgeConverter {
                 for (int line = field.firstLine(); line <= field.lastLine(); line++) {
                     view.set(line - 1, lines.get(line - 1));
                 }
+            } else if (kind == Kind.ACCESS_TRANSFORMERS) {
+                acceptAccessTransformerField(field);
             }
             // Kind.UNSUPPORTED：整个区块已由一条区块级未映射声明覆盖，区块内键值不再重复定责。
         }
@@ -1500,6 +1509,15 @@ public final class NeoForgeConverter {
                 } else {
                     mixinTables.add(parsed);
                 }
+            } else if (kind == Kind.ACCESS_TRANSFORMERS) {
+                // 判决不变（我们仍然没有 AT 执行器、这一块仍是缺口），变的是证据：缺口行要点名
+                // 具体文件、命名空间与类型，否则补上执行器的人无法复用，玩家也判断不了影响面。
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        accessTransformerDeclarationName(), pointer(), accessTransformerReason()));
+                accessTransformerFiles.clear();
+                accessTransformerNamespace = "";
+                accessTransformerType = "";
+                accessTransformerUndecoded.clear();
             } else if (kind == Kind.UNSUPPORTED) {
                 // 整块未承载的表是「上游有这个语义、我们没实现」= 缺口（我方债），继续加载。
                 // 坏表头不是这一族：它已经记了 *_METADATA_INVALID，那块按制品缺陷走。
@@ -1684,6 +1702,59 @@ public final class NeoForgeConverter {
                             + " 的行为语义没有等价表达，忽略等于静默丢弃声明"
                     : "v1 只承接数组表 [[mods]]/[[mixins]]/[[dependencies.<modid>]]；单表 " + header()
                             + " 不做形式推断，忽略等于静默丢弃声明";
+        }
+
+        /**
+         * {@code [[accessTransformers]]} 块的三个键：{@code file}（字符串或数组）、{@code namespace}、{@code type}。
+         *
+         * <p>只记录，不改变判决：AT 执行器仍然没有，这一块仍然是一条能力缺口。数组形态今天不解码，
+         * 原文进 {@link #accessTransformerUndecoded} 并在理由里逐条照录，绝不静默丢。
+         * 与 Forge 侧 {@code ModsTomlScan} 的同名逻辑同一措辞：两侧读的是同一份上游格式。
+         */
+        private void acceptAccessTransformerField(NeoForgeModsToml.Statement.Field field) {
+            switch (field.assignment()) {
+                case NeoForgeModsToml.Assignment.Values values -> {
+                    switch (values.key()) {
+                        case "file" -> accessTransformerFiles.add(values.value());
+                        case "namespace" -> accessTransformerNamespace = values.value();
+                        case "type" -> accessTransformerType = values.value();
+                        default -> accessTransformerUndecoded.add(values.key() + "=" + values.value());
+                    }
+                }
+                case NeoForgeModsToml.Assignment.NonText nonText ->
+                        accessTransformerUndecoded.add(nonText.key() + "=" + nonText.literal());
+                case NeoForgeModsToml.Assignment.MalformedLine malformed ->
+                        accessTransformerUndecoded.add("未成形的行：" + malformed.raw());
+                case NeoForgeModsToml.Assignment.MalformedValue malformed ->
+                        accessTransformerUndecoded.add(malformed.key() + " 的值读不出来：" + malformed.problem());
+            }
+        }
+
+        /** 缺口行的声明名：仍以 {@code [[accessTransformers]]} 开头（上层按这个前缀分桶），后面带上三元组。 */
+        private String accessTransformerDeclarationName() {
+            StringBuilder name = new StringBuilder("[[accessTransformers]]");
+            name.append(accessTransformerFiles.isEmpty()
+                    ? " file=<未声明>"
+                    : " file=" + String.join(",", accessTransformerFiles));
+            if (!accessTransformerNamespace.isEmpty()) {
+                name.append(" namespace=").append(accessTransformerNamespace);
+            }
+            if (!accessTransformerType.isEmpty()) {
+                name.append(" type=").append(accessTransformerType);
+            }
+            return name.toString();
+        }
+
+        /** 缺口理由：固定说明 + 这一块里我们没解码的键（原文照录）。 */
+        private String accessTransformerReason() {
+            StringBuilder reason = new StringBuilder("Access Transformer 是字节码级访问拓宽，"
+                    + "我们的宿主还没有 AT 执行器（与 Access Widener 同一类缺口），不承载它就无法忠实执行——"
+                    + "这是我们的能力缺口，不是制品的缺陷");
+            if (!accessTransformerUndecoded.isEmpty()) {
+                reason.append("；块内这些内容我们没解码，原文照录：")
+                        .append(String.join(" | ", accessTransformerUndecoded));
+            }
+            return reason.toString();
         }
 
         private static boolean isBareModId(String candidate) {

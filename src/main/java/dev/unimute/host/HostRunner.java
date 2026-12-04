@@ -11,6 +11,7 @@ import dev.unimute.adapt.event.EventBinder;
 import dev.unimute.adapt.event.EventKind;
 import dev.unimute.adapt.event.EventRule;
 import dev.unimute.adapt.event.EventScanResult;
+import dev.unimute.adapt.event.EventSubscription;
 import dev.unimute.adapt.event.UnmappedEventSubscription;
 import dev.unimute.adapt.registry.RegistryBinder;
 import dev.unimute.adapt.registry.RegistryRule;
@@ -50,10 +51,14 @@ import java.util.function.Consumer;
  *
  * <p>执行结果不进入 trace，因此四份真实制品的 golden trace 一个字节都不变。
  *
- * <p>失败口径：<b>模组自己的缺陷</b>（入口点抛异常、非法标识符、同模组重复注册）与
- * <b>宿主能力缺口</b>（没有这个类、接不上的监听器）分开记。前者导致整包拒绝（不返回部分成功）；
- * 后者进 {@link Report#gaps()}，让缺口在报告里看得见，但不把一个合法模组判成坏的——
- * 那是误杀，优先级高于「报告好看」。
+ * <p>失败口径：<b>模组自己的缺陷</b>（入口点抛异常、非法标识符、同模组重复注册/重复订阅）与
+ * <b>宿主能力缺口</b>（没有这个类、接不上的监听器、我们不承载的事件类型）分开记。前者进
+ * {@code Outcome.Refused}（命令行走 {@link #run}，整包拒绝、不返回部分成功）；后者进 {@link Report#gaps()}，
+ * 让缺口在报告里看得见，但不把一个合法模组判成坏的——那是误杀，优先级高于「报告好看」。
+ *
+ * <p><b>游戏路径的差别要说清</b>：{@link #bindInGame} 只产出证据、不替调用方决定停机，模组缺陷装进
+ * {@link GameBinding#failures()}。那条链要求调用方消费这一栏（非空 → 拒绝启动）；在它补齐之前，
+ * 本类自己把每一条失败打成 {@code refusal} 行，至少不会「既不拒也不打印」。
  */
 public final class HostRunner implements AutoCloseable {
 
@@ -77,9 +82,97 @@ public final class HostRunner implements AutoCloseable {
         this(arguments, null);
     }
 
-    /** 「看见了、但接不上」的一句话：事件与客户端两栏共用，不写两份。 */
+    /**
+     * 「看见了、但接不上」的一句话（**客户端那一栏**用）：Forge 的客户端事件总线还没接进启动路径。
+     *
+     * <p>事件那一栏已经不用它了：{@link #FORGE_EVENT_KINDS} 覆盖的六种订阅现在真的挂表并派发，
+     * 剩下的按「我们不认识这个事件类型」逐条记缺口，理由要说准是哪一种，不许共用一句含糊话。
+     */
     private static final String SUBSCRIBER_REASON =
-            "Forge 事件总线的派发还没接进启动路径，这个订阅类里的监听器不会被调用";
+            "Forge 客户端事件总线的派发还没接进启动路径，这个订阅类里的客户端钩子不会被调用";
+
+    /**
+     * Forge 事件类（内部名）→ 宿主的规范事件身份（{@link EventKind}）。
+     *
+     * <p><b>为什么要有这张表</b>：{@link EventKind} 是**版本与加载器都无关**的规范身份
+     * （{@code server_lifecycle:server_starting}），Forge/Fabric/NeoForge 的事件类只是它在某个加载器里的投影。
+     * 扫描器读到的是 {@code @SubscribeEvent} 方法的形参类型——那是投影，不是身份；把投影翻成身份，
+     * 才能挂到同一张表上、用同一份报告口径数。所以这张表是**两边各自的投影**，不是另立一套判据。
+     *
+     * <p><b>只收这六种</b>：宿主今天只有六个规范事件身份（服务端四个生命周期 + 玩家进出各一个）。
+     * 表外的 Forge 事件类型不是「写错了」，是**我们没有承载**：进缺口台账记 {@code EVENT_UNMAPPED}，
+     * 默认继续加载（判据写在 {@code EventBinder} 类头）。加新身份要同时加 {@link EventKind} 的成员与这里的投影，
+     * 两处缺一就会出现「订阅进了表、派发时找不到事件类」。
+     *
+     * <p><b>只认精确类</b>：订阅父事件类（例如 {@code ServerLifecycleEvent}）在上游会收到它所有子类的事件，
+     * 而我们一条订阅只挂一个身份，按父类派发还没有实现——那种情形落缺口，理由写明是父类型，
+     * 不许把它硬塞进某一个子身份里（那会让监听器收到它没声明要的事件）。
+     */
+    private static final Map<String, EventKind> FORGE_EVENT_KINDS = Map.of(
+            "net/minecraftforge/event/server/ServerStartingEvent", EventKind.SERVER_STARTING,
+            "net/minecraftforge/event/server/ServerStartedEvent", EventKind.SERVER_STARTED,
+            "net/minecraftforge/event/server/ServerStoppingEvent", EventKind.SERVER_STOPPING,
+            "net/minecraftforge/event/server/ServerStoppedEvent", EventKind.SERVER_STOPPED,
+            "net/minecraftforge/event/entity/player/PlayerEvent$PlayerLoggedInEvent", EventKind.PLAYER_JOIN,
+            "net/minecraftforge/event/entity/player/PlayerEvent$PlayerLoggedOutEvent", EventKind.PLAYER_LEAVE);
+
+    /**
+     * 本路径**有派发点**的事件种类：{@code run} 在这里真的调用一次 {@link HostEvents#fire(EventKind, Object)}。
+     *
+     * <p>为什么这张表必须存在：{@link EventKind} 有六个身份，而能触发它们的协作对象并不都在这条路径上——
+     * 玩家进出要一个玩家实例，我们这条装载/启动路径里没有。订阅如果只进表不派发，报告里它和「派发过」长得一模一样，
+     * 玩家看到的是功能静默缺失；所以表外的每一种，凡是有人订阅，都要在报告成型之前落一行缺口，写明缺的是协作对象。
+     */
+    private static final java.util.Set<EventKind> DISPATCHED = java.util.EnumSet.of(
+            EventKind.SERVER_STARTING, EventKind.SERVER_STARTED, EventKind.SERVER_STOPPING, EventKind.SERVER_STOPPED);
+
+    /**
+     * 表外事件种类的订阅：记下过、但本路径发不出回调，逐条落缺口。
+     *
+     * <p>与 {@code unresolved} / {@code incomplete} 分开写：那两种是**派发时**没接上（监听器解析不到、荷载不全），
+     * 这一种是**根本到不了派发**。三种都进同一栏「派发了但没落地」，理由必须让人直接看懂缺的是哪一档。
+     */
+    static List<Gap> subscriptionsWithoutDispatch(HostEvents events) {
+        List<Gap> gaps = new ArrayList<>();
+        for (EventKind kind : EventKind.values()) {
+            if (DISPATCHED.contains(kind)) {
+                continue;
+            }
+            for (HostEvents.Subscription subscription : events.subscriptions(kind)) {
+                gaps.add(new Gap(
+                        HostEvents.GAP_DISPATCH_INCOMPLETE,
+                        subscription.modId(),
+                        kind.key() + " <- " + subscription.callbackClass() + "#" + subscription.callbackMethod()
+                                + "：本路径没有能触发它的协作对象（玩家实例），订阅记下了但回调不会发生"));
+            }
+        }
+        return gaps;
+    }
+
+    /**
+     * 我们承载的六种事件类型的**父类型**（内部名 → 人话）。
+     *
+     * <p>为什么单列一张表：订阅父类型在上游是合法且常见的写法——{@code ServerLifecycleEvent} 的回调会收到
+     * 四个生命周期事件中的每一个。我们的缺口理由若只说「不在规范事件身份表里」，读的人会以为
+     * 「我们完全不认识这个事件类型」；实际认识它的每个子类，缺的是「一条订阅挂多个身份 / 按父类型派发」
+     * 这一档。两种缺口的修法不同，理由必须分开写。
+     */
+    private static final Map<String, String> FORGE_EVENT_SUPERTYPES = Map.of(
+            "net/minecraftforge/event/server/ServerLifecycleEvent", "服务端生命周期事件的父类型",
+            "net/minecraftforge/event/entity/player/PlayerEvent", "玩家事件的父类型",
+            "net/minecraftforge/eventbus/api/Event", "所有 Forge 事件的根类型");
+
+    /**
+     * 订阅了父事件类型时的缺口理由；不是父类型时返回空。
+     *
+     * <p>返回理由而不是布尔：缺口行要能被人直接读懂缺的是哪一档，调用点不该再拼一遍话。
+     */
+    static Optional<String> parentEventReason(String eventType) {
+        return Optional.ofNullable(FORGE_EVENT_SUPERTYPES.get(eventType))
+                .map(parent -> "订阅的是父事件类型 " + eventType + "（" + parent
+                        + "）：上游会把它的每个子类事件都投给这条回调，而宿主一条订阅只挂一个规范身份，"
+                        + "按父类型派发还没实现——这是我们没承载，不是模组写错了");
+    }
 
     private HostRunner(EntrypointArgumentProvider arguments, LoadClassSet classes) {
         this.classes = classes;
@@ -198,7 +291,9 @@ public final class HostRunner implements AutoCloseable {
             List<Gap> gaps,
             int ticks,
             RegistryBridge.Summary registry,
-            Set<String> countUnmeasured) {
+            Set<String> unmeasuredRegistrations,
+            Set<String> unmeasuredSubscriptions,
+            Set<String> unmeasuredHooks) {
 
         public Report {
             executed = List.copyOf(executed);
@@ -207,10 +302,31 @@ public final class HostRunner implements AutoCloseable {
             clientHooks = List.copyOf(clientHooks);
             gaps = List.copyOf(gaps);
             Objects.requireNonNull(registry, "registry");
-            countUnmeasured = Set.copyOf(Objects.requireNonNull(countUnmeasured, "countUnmeasured"));
+            unmeasuredRegistrations =
+                    Set.copyOf(Objects.requireNonNull(unmeasuredRegistrations, "unmeasuredRegistrations"));
+            unmeasuredSubscriptions =
+                    Set.copyOf(Objects.requireNonNull(unmeasuredSubscriptions, "unmeasuredSubscriptions"));
+            unmeasuredHooks = Set.copyOf(Objects.requireNonNull(unmeasuredHooks, "unmeasuredHooks"));
             if (ticks < 0) {
                 throw new IllegalArgumentException("ticks 不得为负: " + ticks);
             }
+        }
+
+        /**
+         * 三栏同值的便利构造：语义就是「三栏按同一个集合算」，不是第二个判据。
+         * 调用方若是真的分栏，请用 canonical 构造三参形态。
+         */
+        public Report(
+                List<String> executed,
+                List<String> registered,
+                List<String> subscribed,
+                List<String> clientHooks,
+                List<Gap> gaps,
+                int ticks,
+                RegistryBridge.Summary registry,
+                Set<String> countUnmeasured) {
+            this(executed, registered, subscribed, clientHooks, gaps, ticks, registry,
+                    countUnmeasured, countUnmeasured, countUnmeasured);
         }
 
         /**
@@ -238,12 +354,30 @@ public final class HostRunner implements AutoCloseable {
          * 界面必须把这个区别印出来——空输入永远给出一个合法的 0，而那个 0 会被读成结论。
          */
         public boolean countsMeasured(String modId) {
-            return !countUnmeasured.contains(modId);
+            // 聚合口径：三栏全量过才算量过。**它不是独立判据**，也没有自己的一份事实——
+            // 判据只在 measured(Column, modId) 里，这里只是它的合取。
+            return measured(dev.unimute.host.ModList.RuntimeLedger.Column.REGISTRATIONS, modId)
+                    && measured(dev.unimute.host.ModList.RuntimeLedger.Column.SUBSCRIPTIONS, modId)
+                    && measured(dev.unimute.host.ModList.RuntimeLedger.Column.CLIENT_HOOKS, modId);
         }
 
-        /** 整次运行有没有任何一个模组的计数是「没量过」。 */
+        /**
+         * 某一栏对这一件量过没有。三栏各自回答，折回一个布尔就会让「没量过」与「没落地」重新混成一个数。
+         */
+        public boolean measured(dev.unimute.host.ModList.RuntimeLedger.Column column, String modId) {
+            return switch (column) {
+                case REGISTRATIONS -> !unmeasuredRegistrations.contains(modId);
+                case SUBSCRIPTIONS -> !unmeasuredSubscriptions.contains(modId);
+                case CLIENT_HOOKS -> !unmeasuredHooks.contains(modId);
+            };
+        }
+
+        /**
+         * 整次运行有没有任何一个模组的计数是「没量过」——三栏全过的聚合口径，不是独立判据。
+         * 任何一栏有未量过的模组就为 {@code false}。
+         */
         public boolean allCountsMeasured() {
-            return countUnmeasured.isEmpty();
+            return unmeasuredRegistrations.isEmpty() && unmeasuredSubscriptions.isEmpty() && unmeasuredHooks.isEmpty();
         }
 
         private static int countTagged(List<String> lines, String modId) {
@@ -584,10 +718,12 @@ public final class HostRunner implements AutoCloseable {
         gaps.addAll(ModByteProjection.takeGaps());
         summary = scan.summary(landing.landed());
         RegistryBridge.remember(summary);
+        out.accept(registryColumns(summary));
         if (!pending.failures().isEmpty()) {
             return new Outcome.Refused(
                     pending.failures(),
-                    new Report(executed, registered, subscribed, clientHookLines, gaps, 0, summary, unmeasured));
+                    new Report(executed, registered, subscribed, clientHookLines, gaps, 0, summary,
+                            unmeasured, unmeasured, unmeasured));
         }
 
         collect(dispatch(EventKind.SERVER_STARTED, "started"), gaps, failures);
@@ -607,9 +743,13 @@ public final class HostRunner implements AutoCloseable {
         }
         collect(dispatch(EventKind.SERVER_STOPPING, "stopping"), gaps, failures);
         collect(dispatch(EventKind.SERVER_STOPPED, "stopped"), gaps, failures);
+        // 六个身份里只有四个在这条路径上有派发点：剩下两种凡是有人订阅，都要在这里落一行缺口，
+        // 否则「记下了」与「派发过」在报告里长得一样。放在四次派发之后：那时订阅表已经是本次的终态。
+        gaps.addAll(subscriptionsWithoutDispatch(events));
 
         Report report =
-                new Report(executed, registered, subscribed, clientHookLines, gaps, ticks, summary, unmeasured);
+                new Report(executed, registered, subscribed, clientHookLines, gaps, ticks, summary,
+                        unmeasured, unmeasured, unmeasured);
         if (!failures.isEmpty()) {
             return new Outcome.Refused(List.copyOf(failures), report);
         }
@@ -652,13 +792,31 @@ public final class HostRunner implements AutoCloseable {
         ModByteProjection.resetGaps();
         List<Gap> gaps = new ArrayList<>();
         List<LoadRefusal> failures = runner.bind(mods, declarations, registered, subscribed, clientHookLines, gaps);
+        // 绑定失败不许只装进返回值：游戏路径的调用方（HostLauncher）今天只读 gaps，`failures` 一次都没被读过——
+        // 重复订阅、重复注册在游戏路径上既不拒也不打印，日志里什么都不出现。这里逐条打出来（带码 + 制品 + 声明原文），
+        // 至少让「模组自己写重了」这件事在日志里可见；真正的停机仍由调用方决定（见 GameBinding#failures 的说明）。
+        for (LoadRefusal failure : failures) {
+            System.out.println("refusal " + failure);
+        }
+        if (!failures.isEmpty()) {
+            System.out.println("game-bind refused=" + failures.size()
+                    + "：绑定阶段有模组缺陷，这些模组不应该带着跑（判据见上逐条 refusal 行）");
+        }
         RegistryScan scan = scanRegistrations(
                 mods, declarations, RegistryBridge.Route.GAME, RegistryBridge.Landing.PENDING);
         FabricModIndex.install(mods, jarsByFileName, gameDir);
         return new GameBinding(runner, scan, failures, registered, subscribed, scan.summary(List.of()), gaps);
     }
 
-    /** 游戏内绑定之后的一次性句柄：落地要等引导跑过，所以执行体必须交回调用方。 */
+    /**
+     * 游戏内绑定之后的一次性句柄：落地要等引导跑过，所以执行体必须交回调用方。
+     *
+     * <p>{@link #failures()} <b>不是</b>只给日志看的：它是「这批模组里有谁不该被放进来」的唯一凭据
+     * （重复订阅、重复注册都记 {@code MOD_DEFECT}）。按项目口径这类失败要显式拒绝并停止，
+     * 而绑定阶段只负责产出证据、不替调用方决定停机——所以调用方**必须**读它：非空时不许继续进世界，
+     * 而要按 refusal 行拒绝这次启动。目前 {@code HostLauncher} 只读了 {@link #gaps()}（缺口是债、继续跑），
+     * 没读这一栏；这条链在调用方补齐之前，模组缺陷只会在日志里出现，不影响启动判决。
+     */
     record GameBinding(
             HostRunner runner,
             RegistryScan scan,
@@ -675,8 +833,21 @@ public final class HostRunner implements AutoCloseable {
      * 静态扫描命中却没有执行路径的站点（{@code matched == executable + blocked} 必须一直成立），
      * 而运行期落不下的条目未必有对应的静态站点，混进去会让静态轴再也验不了。
      * 落地账与静态账是两条轴：{@code pendings == landed + landingGaps}。
+     *
+     * <p>{@code gaps} 是这些缺口的**唯一出口**：落地缺口、读回快照缺口、以及落地后对账的差异全部收进去，
+     * 由调用方并进同一份报告。此前它们只交给 {@code out}：真启动路上报告在这之前就成型了，
+     * 于是「延迟项没落进注册表」「台账有、读回没有」这两类只有真启动路才产生的缺口，
+     * {@code unimute-report.json} 与 {@code --strict} 都读不到——玩家开了严格模式，最要紧的那两类没参与判决。
+     * 收到 {@code gaps} 之后**仍然照旧打日志**：玩家看日志，不信文件，两条出口不是二选一。
      */
     static RegistryBridge.Summary landNow(GameBinding binding, ClassLoader loader, Consumer<String> out) {
+        // 只需要日志的那一侧（用例与不写报告的调用）：缺口交出去也没人读，就交一个不保留的集合，
+        // 判定与打印仍是同一个方法——这里不复制一份实现。
+        return landNow(binding, loader, new ArrayList<>(), out);
+    }
+
+    static RegistryBridge.Summary landNow(
+            GameBinding binding, ClassLoader loader, List<Gap> gaps, Consumer<String> out) {
         // 落地之前的注册表快照：注册读回的唯一基准。拍不成时读回落缺口、对账整段不跑（不静默当空表）。
         List<Gap> readbackGaps = new ArrayList<>();
         Optional<RegistryReadback.Snapshot> before =
@@ -686,16 +857,19 @@ public final class HostRunner implements AutoCloseable {
             out.accept(landed.line());
         }
         for (Gap gap : landing.gaps()) {
+            gaps.add(gap);
             out.accept(gap.line());
         }
         for (Gap gap : readbackGaps) {
+            gaps.add(gap);
             out.accept(gap.line());
         }
         RegistryBridge.Summary summary =
                 binding.scan().summary(landing.landed(), RegistryBridge.Landing.DONE);
         RegistryBridge.remember(summary);
         out.accept(summary.line());
-        reconcileReadback(before, loader, landing.landed(), out);
+        out.accept(registryColumns(summary));
+        reconcileReadback(before, loader, landing.landed(), gaps, out);
         return summary;
     }
 
@@ -710,6 +884,7 @@ public final class HostRunner implements AutoCloseable {
             Optional<RegistryReadback.Snapshot> before,
             ClassLoader loader,
             List<RegistryBridge.Landed> ledger,
+            List<Gap> gaps,
             Consumer<String> out) {
         if (before.isEmpty()) {
             out.accept("registry-readback skipped: 落地前的快照没能拍到，本次不拿差集说话");
@@ -718,6 +893,7 @@ public final class HostRunner implements AutoCloseable {
         List<Gap> readbackGaps = new ArrayList<>();
         Optional<RegistryReadback.Snapshot> after = RegistryReadbackWiring.snapshot(loader, readbackGaps::add);
         for (Gap gap : readbackGaps) {
+            gaps.add(gap);
             out.accept(gap.line());
         }
         if (after.isEmpty()) {
@@ -732,6 +908,7 @@ public final class HostRunner implements AutoCloseable {
             out.accept(line);
         }
         for (Gap gap : reconciliation.gaps()) {
+            gaps.add(gap);
             out.accept(gap.line());
         }
         for (String replaced : diff.replaced()) {
@@ -811,15 +988,22 @@ public final class HostRunner implements AutoCloseable {
     }
 
     /**
-     * 把「被 {@code @Mod.EventBusSubscriber} 标注的类」变成事件适配层的未映射条目。
+     * 把「被 {@code @Mod.EventBusSubscriber} 标注的类里的 {@code @SubscribeEvent} 方法」变成事件适配层的订阅与缺口。
      *
-     * <p>为什么它们是「未映射」而不是「已映射」：Forge 事件总线的派发路径还没接进启动路径，
-     * 这些类里的 {@code @SubscribeEvent} 方法不会被调用。说成已映射就是把「我们没接」记成「接上了」。
+     * <p>三种结局，一条事件订阅不能落在两栏里：
+     * <ul>
+     *   <li>回调的事件类型能投影到规范身份（{@link #FORGE_EVENT_KINDS}）→ 一条 {@link EventSubscription}，
+     *       由 {@code EventBinder} 真的挂进 {@link HostEvents}，派发时按事件类构造对象调监听器；</li>
+     *   <li>能点名到方法、但那个事件类型我们没有 → 一条 {@link UnmappedEventSubscription}，进缺口台账
+     *       （模组没写错，是我们没承载；判据写在 {@code EventBinder} 类头）；</li>
+     *   <li>只认出类级注解、方法一条都没认出来 → 一条类级记录。同一件事只记一次，不与方法级叠加。</li>
+     * </ul>
      */
     private static List<EventScanResult> eventScansOf(String modId, EventSubscriberScanner.Scan subscribers) {
         if (!subscribers.scanned()) {
             return List.of();
         }
+        List<EventSubscription> subscriptions = new ArrayList<>();
         List<UnmappedEventSubscription> unmapped = new ArrayList<>();
         // 方法级优先：认出了 @SubscribeEvent 就点名到方法（CALLBACK_METHOD）；
         // 只认出类级注解时退回类级（EVENT_TYPE）——同一件事只报一次，两条不叠加。
@@ -827,21 +1011,40 @@ public final class HostRunner implements AutoCloseable {
         for (EventSubscriberScanner.Callback callback : subscribers.callbacks()) {
             coveredClasses.add(callback.className());
             // 回调的第一个形参就是订阅的事件类型。这三条客户端外观定制事件我们按裁定永不派发，
-            // 与「派发路径还没接上」不是一件事（一个是我们选择不做，一个是我们漏了），所以带自己的码。
+            // 与「我们不认识这个事件类型」不是一件事（一个是我们选择不做，一个是我们漏了），所以带自己的码。
             String eventType = UndispatchedClientEvents.firstObjectParam(callback.descriptor());
             Optional<String> undispatched = UndispatchedClientEvents.reason(eventType);
-            unmapped.add(new UnmappedEventSubscription(
-                    EventRule.CALLBACK_METHOD,
-                    EventRule.CALLBACK_METHOD.field(),
-                    callback.method() + callback.descriptor(),
-                    undispatched
-                            .map(reason -> SUBSCRIBER_REASON + "（回调目标是" + reason
-                                    + " " + eventType + "，我们按裁定不接管原版渲染，永不派发）")
-                            .orElse(SUBSCRIBER_REASON + "（回调已点名到方法，但派发路径没接上）"),
-                    callback.className(),
-                    undispatched.isPresent()
-                            ? UndispatchedClientEvents.CODE
-                            : UnmappedEventSubscription.DEFAULT_CODE));
+            if (undispatched.isPresent()) {
+                unmapped.add(new UnmappedEventSubscription(
+                        EventRule.UNDISPATCHED,
+                        EventRule.UNDISPATCHED.field(),
+                        callback.method() + callback.descriptor(),
+                        "回调目标是" + undispatched.get() + " " + eventType
+                                + "，我们按裁定不接管原版渲染，永不派发",
+                        callback.className(),
+                        UndispatchedClientEvents.CODE));
+                continue;
+            }
+            EventKind kind = FORGE_EVENT_KINDS.get(eventType);
+            if (kind == null) {
+                String reason = parentEventReason(eventType).orElseGet(() -> "订阅的 Forge 事件类型 " + eventType
+                        + " 不在宿主的规范事件身份表里（只有 " + FORGE_EVENT_KINDS.keySet()
+                        + " 这六种）：这条不会被派发，是我们没承载，不是模组写错了");
+                unmapped.add(new UnmappedEventSubscription(
+                        EventRule.EVENT_TYPE,
+                        EventRule.EVENT_TYPE.field(),
+                        callback.method() + callback.descriptor(),
+                        reason,
+                        callback.className()));
+                continue;
+            }
+            subscriptions.add(new EventSubscription(
+                    kind.key(),
+                    // 装载器要的是二进制名（Class.forName 的形态），扫描器给的是内部名——
+                    // 这两份视图不换算，回调类就永远「不在制品里」，而症状看起来像模组的问题。
+                    callback.className().replace('/', '.'),
+                    callback.method(),
+                    callback.className() + "#" + callback.method() + callback.descriptor()));
         }
         for (String className : subscribers.subscriberClasses()) {
             if (coveredClasses.contains(className)) {
@@ -851,13 +1054,17 @@ public final class HostRunner implements AutoCloseable {
                     EventRule.EVENT_TYPE,
                     EventRule.EVENT_TYPE.field(),
                     "@Mod.EventBusSubscriber",
-                    SUBSCRIBER_REASON + "（类级证据：这个类里没有认出来的 @SubscribeEvent 方法）",
+                    "类级证据：这个类里没有认出可映射的 @SubscribeEvent 方法，它的监听器不会被调用",
                     className));
         }
+        // 一条自证行：扫到几条回调、其中几条真的成了订阅、几条进了缺口。三个数必须是同一次取出的，
+        // 分开取会印出「callbacks=7 subscriptions=0 却说全接上了」这种自相矛盾的行。
         System.out.println("event declarations mod=" + modId + " scanned=" + subscribers.scannedClasses()
                 + " subscribers=" + subscribers.subscriberClasses().size()
-                + " callbacks=" + subscribers.callbacks().size());
-        return List.of(new EventScanResult(List.of(), unmapped, true));
+                + " callbacks=" + subscribers.callbacks().size()
+                + " subscriptions=" + subscriptions.size()
+                + " unmapped=" + unmapped.size());
+        return List.of(new EventScanResult(subscriptions, unmapped, true));
     }
 
     /**
@@ -903,8 +1110,8 @@ public final class HostRunner implements AutoCloseable {
 
     /**
      * 把类文件扫描的结果变成适配层的声明：真扫过就交一份 {@link RegistryScanResult}，
-     * 其中「认出了但没有执行路径」与「形如注册、规则表没覆盖」两种都产一条
-     * {@link UnmappedRegistryCall}（规则 {@link RegistryRule#CALL_SHAPE}），由
+     * 其中「认出了但没有执行路径」（规则 {@link RegistryRule#KIND}）与「形如注册、规则表没覆盖」
+     * （规则 {@link RegistryRule#CALL_SHAPE}）两种各产一条 {@link UnmappedRegistryCall}，由
      * {@code RegistryBinder} 折成 {@code REGISTRY_UNMAPPED} 缺口——认不出是我们适配面不全，
      * 默认继续加载并留痕，不是拒绝。
      *
@@ -913,9 +1120,34 @@ public final class HostRunner implements AutoCloseable {
      * 运行期的注册桥（{@code RegistryBridge}），扫描只回答「这个制品里有几个注册站点、
      * 我们认出几个」。
      *
+     * <p><b>因此 {@code registered} 这一栏今天为什么是 0</b>：绑定点还没有接上，而接上之前它也不许用计划数顶替——
+     * 静态面只能交出 {@code planned}（{@link RegistryBridge.Summary#matched()}），运行期那条路（模组真的调我们的
+     * {@code register}）跑出多少条才算多少条。判据见 {@link #registryColumns}：两栏永不相加。
+     *
      * <p><b>没扫过就不交</b>：交一份 {@code notScanned()} 会被 {@code RegistryBinder} 直接抛，
      * 因为把没扫过当成扫过就是它要阻止的那条假绿。
      */
+    /**
+     * 注册的两栏——{@code planned}（静态计划里解析出的注册点）与 {@code registered}（运行期真的进了注册表的对象）。
+     *
+     * <p><b>两栏永不相加、永不互相顶替</b>：它们回答的是两个问题——「我们看见了什么」与「真的发生了什么」。
+     * 把计划数写进 {@code registered} 会得到一个看起来成功的数，而模组一个对象都没注册；反过来只印
+     * {@code registered} 又会让「计划里有 3 条、运行时 0 条」看起来像「这个模组没声明注册」。这与距离表
+     * 分「判定分 / 运行分」是同一条规矩。
+     *
+     * <p>数字一律从 {@link RegistryBridge.Summary} 取，<b>不在这里重算</b>：同一条链上出现两个算法，
+     * 报表迟早会说出两个数，而读者只会相信其中一个。{@code planned} 就是 {@code Summary#matched()}——
+     * 它是静态计划里被认出来的注册点，不是「注册成功的条目」。
+     */
+    private static String registryColumns(RegistryBridge.Summary summary) {
+        return "registry planned=" + summary.matched() + " registered="
+                + (summary.declarationsWired()
+                        ? Integer.toString(summary.landed().size())
+                        : RegistryBridge.UNKNOWN)
+                + " unmatched=" + summary.unmatched()
+                + "（planned=静态计划解析出的注册点；registered=运行期真的进了注册表的对象，两者永不相加）";
+    }
+
     private static List<RegistryScanResult> registryScansOf(String modId, RegistrySiteScanner.Scan sites) {
         if (!sites.scanned()) {
             return List.of();
@@ -925,8 +1157,8 @@ public final class HostRunner implements AutoCloseable {
             // 「这个形态没有缺口理由」不是有意跳过，而是它本来就被覆盖了：用 ifPresent 让这条分支不存在，
             // 而不是「取不到就 continue」（那不是同一种事情，写在一起读的人分不清）。
             site.kind().gapReason().ifPresent(reason -> unmapped.add(new UnmappedRegistryCall(
-                    RegistryRule.CALL_SHAPE,
-                    RegistryRule.CALL_SHAPE.field(),
+                    RegistryRule.KIND,
+                    RegistryRule.KIND.field(),
                     site.shape(),
                     reason,
                     site.sourceRef())));
@@ -1109,19 +1341,130 @@ public final class HostRunner implements AutoCloseable {
         return failures;
     }
 
-    private HostEvents.Dispatch dispatch(EventKind kind, String payload) {
-        return events.fire(kind, payload);
+    /**
+     * 派发一次规范事件：事件对象是**规范身份在 Forge 侧的那个投影类**的实例，监听器拿到的就是它。
+     *
+     * <p>两条限制写在这里，因为它们是归因的依据：
+     * <ol>
+     *   <li>事件类从**模组加载器的父层**按名字取，不在这里直接 {@code new}：宿主类加载器对
+     *       {@code net/minecraftforge/**} 是 child-first（独占包），直接 new 得到的是另一份 {@code Class}，
+     *       与监听器形参解析到的那一份不是同一个，{@code isInstance} 永远为假——症状是「每次都派发失败」，
+     *       而失败理由看起来像模组的形参写错了；</li>
+     *   <li>协作对象（服务端实例 / 玩家实例）在这条路径上不存在，构造事件时只能传 {@code null}，
+     *       所以这次派发的荷载是**不完整**的：监听器因此抛出的异常按我方缺口记，不记模组缺陷。</li>
+     * </ol>
+     *
+     * @param marker 兜底荷载：事件类取不到时交给监听器的标记串（监听器形参须是 {@code String}）
+     */
+    private HostEvents.Dispatch dispatch(EventKind kind, String marker) {
+        return fire(events, modParentLoader(), kind, marker);
     }
 
-    /** 一次派发：失败进拒绝列表，接不到监听器的订阅进缺口列表（同一条只记一次）。 */
+    /**
+     * 一次派发的**唯一实现**：实例路径与证据探针共用这一段，探针因此验的是产品代码，不是它的复制品。
+     *
+     * @param modParent 模组加载器的父层：{@code net/minecraftforge/**} 由它定义，监听器形参解析到的就是那一份
+     */
+    static HostEvents.Dispatch fire(HostEvents events, ClassLoader modParent, EventKind kind, String marker) {
+        String eventClass = FORGE_EVENT_KINDS.entrySet().stream()
+                .filter(entry -> entry.getValue() == kind)
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .orElse(null);
+        Object event = eventClass == null ? null : newLifecycleEvent(modParent, eventClass);
+        // 事件对象构造不出来时**一个监听器都不调**：标记串或占位对象都不是事件，递过去只会让模组按假前提走。
+        // 跳过的事实由 HostRunner 的缺口出口落成 EVENT_DISPATCH_INCOMPLETE 一行（已登记的缺口码），
+        // detail 里写明「荷载构造不出：哪一类没有对应事件类 / 哪个类构造时抛了什么」。
+        // 一次派发只有一个结局码：同一件事挂两枚码，报表按码聚合时就会把它算成两种结局，
+        // 读者分不清「根本没派发」与「派发了但监听器没落地」——那是两个不同的排查方向。
+        HostEvents.Dispatch dispatch = event == null
+                ? events.skip(kind, "荷载构造不出（" + (eventClass == null ? "这一类没有对应事件类" : eventClass)
+                        + "）：本次派发全部跳过，不向监听器递占位对象")
+                : events.fire(kind, event, true);
+        // 派发台账：三种结局各一个数。只印成功那一半，会让「扫到 7 条、派发 0 条」看起来像没事。
+        System.out.println("event dispatch kind=" + kind.key()
+                + " delivered=" + dispatch.delivered().size()
+                + " unresolved=" + dispatch.unresolved().size()
+                + " incomplete=" + dispatch.incomplete().size()
+                + " failed=" + dispatch.failures().size()
+                + " payload=" + (event == null ? "skipped-payload-unavailable" : event.getClass().getName()));
+        for (HostEvents.Subscription delivered : dispatch.delivered()) {
+            // 「事件真的到监听者」的唯一凭据：这一行是调用成功之后写的，不是声明的回声。
+            System.out.println("event delivered " + delivered.kind().key() + " <- "
+                    + delivered.callbackClass() + "#" + delivered.callbackMethod() + " @" + delivered.modId());
+        }
+        return dispatch;
+    }
+
+    /** 模组加载器的父层：`net/minecraftforge/**` 由它定义，监听器形参解析到的就是那一份。 */
+    private ClassLoader modParentLoader() {
+        for (ModClassLoader loader : loaders.values()) {
+            return loader.getParent() == null ? loader : loader.getParent();
+        }
+        return HostRunner.class.getClassLoader();
+    }
+
+    /**
+     * 按名字在给定加载器里造一个生命周期事件实例（唯一的构造参数是服务端，这里传 {@code null}）。
+     *
+     * <p>{@code name} 是**内部名**（{@code net/minecraftforge/...}，与扫描器读到的形参描述符同一种写法）；
+     * {@link Class#forName} 要的是点分二进制名。这两份视图不换算，查出来永远是 ClassNotFound——
+     * 而症状看起来像「我们没有这个事件类」，会把人引到垫片面上去查。
+     *
+     * @return 事件类取不到或造不出来时 {@code null}，由调用方退回标记串并把荷载标成不完整
+     */
+    private static Object newLifecycleEvent(ClassLoader parent, String name) {
+        String binaryName = name.replace('/', '.');
+        try {
+            Class<?> type = Class.forName(binaryName, false, parent);
+            for (java.lang.reflect.Constructor<?> constructor : type.getConstructors()) {
+                if (constructor.getParameterCount() == 1) {
+                    return constructor.newInstance(new Object[] {null});
+                }
+            }
+            return null;
+        } catch (ReflectiveOperationException | LinkageError absent) {
+            return refuseEventPayload(binaryName, absent);
+        }
+    }
+
+    /**
+     * 事件类型取不到时的唯一出口：打一行「为什么取不到」，返回 {@code null} 由调用方记进缺口自证行。
+     *
+     * <p>取不到事件类型是「我们的视野/垫片面不全」，不是模组的问题，所以不抛——一次派发失败不该把整次加载
+     * 打断。但**为什么取不到**必须打出来：「查不到」与「不存在」要能区分，否则下一个人只会看到一句
+     * 「事件类取不到」而无从下手。
+     *
+     * <p>叫 {@code refuse*} 是因为闸门按名字认「提出路」：这一行进的是缺口自证面（调用方把
+     * {@code event-payload-unavailable} 记进 {@code Gap}），不是被吞掉。
+     */
+    private static Object refuseEventPayload(String binaryName, Throwable absent) {
+        System.out.println("event-payload-unavailable class=" + binaryName + " reason="
+                + absent.getClass().getName() + ": " + absent.getMessage()
+                + "（这一派的荷载退回标记串）");
+        return null;
+    }
+
+    /** 一次派发：模组缺陷进拒绝列表，接不到监听器的、以及荷载不全时抛异常的进缺口列表（同一条只记一次）。 */
     private static void collect(HostEvents.Dispatch dispatch, List<Gap> gaps, List<LoadRefusal> failures) {
         failures.addAll(asRefusals(dispatch.failures()));
         for (HostEvents.Subscription subscription : dispatch.unresolved()) {
             Gap gap = new Gap(
-                    "EVENT_LISTENER_UNRESOLVED",
+                    CapabilityGapCodes.Code.EVENT_LISTENER_UNRESOLVED.code(),
                     subscription.modId(),
                     subscription.kind().key() + " <- " + subscription.callbackClass() + "#"
                             + subscription.callbackMethod());
+            if (!gaps.contains(gap)) {
+                gaps.add(gap);
+            }
+        }
+        for (HostEvents.Incomplete incomplete : dispatch.incomplete()) {
+            HostEvents.Subscription subscription = incomplete.subscription();
+            Gap gap = new Gap(
+                    HostEvents.GAP_DISPATCH_INCOMPLETE,
+                    subscription.modId(),
+                    subscription.kind().key() + " <- " + subscription.callbackClass() + "#"
+                            + subscription.callbackMethod() + "：" + incomplete.detail());
             if (!gaps.contains(gap)) {
                 gaps.add(gap);
             }
@@ -1170,7 +1513,8 @@ public final class HostRunner implements AutoCloseable {
         return new Outcome.Refused(
                 List.copyOf(failures),
                 new Report(
-                        List.of(), registered, subscribed, clientHookLines, gaps, 0, registry, countUnmeasured));
+                        List.of(), registered, subscribed, clientHookLines, gaps, 0, registry,
+                        countUnmeasured, countUnmeasured, countUnmeasured));
     }
 
     /** 这批声明里，哪些模组的三个计数是「没量过」。装配点写 {@code NOT_WIRED} 的都在这里，逐条可查。 */

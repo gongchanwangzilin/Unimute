@@ -13,14 +13,23 @@ PARENT=${PARENT:-$SANDBOX/meta/versions/1.20.1/1.20.1.json}
 GAMEDIR=${GAMEDIR:-$SANDBOX/run-pcl2}
 LOG=${LOG:-$SANDBOX/out/pcl2-launch.log}
 TIMEOUT=${TIMEOUT:-90}
-JAVA=${JAVA:-/d/Minecraft/meta/java_versions/mojang-java-runtime-epsilon-windows-x64-b374544c680d/bin/java.exe}
+HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/lib/platform.sh"
+# 默认 JDK 只在**本机开发**时有意义；CI 与别人的机器上由 JAVA 环境变量给。
+# 可执行名的差异（bin/java 与 bin/java.exe）由 unimute_java 处理，这里不写死哪一个。
+if [ -z "${JAVA:-}" ]; then
+    JAVA=$(unimute_java) || { echo "找不到 java：设 JAVA 或 JAVA_HOME" >&2; exit 2; }
+fi
 
 mkdir -p "$(dirname "$LOG")" "$GAMEDIR"
 
-# Windows 上的 python 不认 Git Bash 的 /c/... 路径，先转成原生路径
-VERSION="$(cygpath -w "$VERSION")" PARENT="$(cygpath -w "$PARENT")" SANDBOX="$(cygpath -w "$SANDBOX")" \
-GAMEDIR="$(cygpath -w "$GAMEDIR")" LOG="$(cygpath -w "$LOG")" \
-TIMEOUT="$TIMEOUT" JAVA="$(cygpath -w "$JAVA")" python - <<'PYEOF'
+# python 是原生进程：Git Bash 的 /c/...、/d/... 它不认，所以先换成这个平台的形态。
+# 判据在 scripts/lib/platform.sh，其它平台上是恒等——此前这里无条件调 cygpath，
+# 而 Linux 上根本没有 cygpath，于是五个路径全成了空串交给 python（PR #27）。
+VERSION="$(unimute_native_path "$VERSION")" PARENT="$(unimute_native_path "$PARENT")" \
+SANDBOX="$(unimute_native_path "$SANDBOX")" GAMEDIR="$(unimute_native_path "$GAMEDIR")" \
+LOG="$(unimute_native_path "$LOG")" TIMEOUT="$TIMEOUT" JAVA="$(unimute_native_path "$JAVA")" \
+python - <<'PYEOF'
 import json, os, subprocess, sys, zipfile, time
 
 version = os.environ["VERSION"]

@@ -34,8 +34,15 @@ import org.objectweb.asm.Opcodes;
  *   <li>{@code @Accessor}/{@code @Invoker} 的行为语义已经由既有映射承载成 {@code ACCESSOR}/{@code INVOKER}
  *       注入目标，本类只补一条成员记载，不重复产出目标；</li>
  *   <li>{@code @Shadow}/{@code @Unique}/{@code @Final}/{@code @Mutable} 不产生注入目标（它们不是注入点），
- *       记载停留在 {@link Enrichment#members()} 的返回值里，供调用方与审计读取——
- *       这一步<b>不做字节码变换</b>，也不伪造一个语义不对的注入目标来「留痕」。</li>
+ *       这一步<b>不做字节码变换</b>，也不伪造一个语义不对的注入目标来「留痕」。其中
+ *       {@code @Shadow}/{@code @Final}/{@code @Mutable} 的事实已经落到 IR 的两栏
+ *       （{@code MixinClass.shadowMembers} / {@code finalMembers}），由三个转换器消费；</li>
+ *   <li><b>成员级 {@code @Unique} 目前没有载体</b>：它说的是「这个成员是 Mixin 私有的，不许并进宿主」，
+ *       UMIR v1 没有对应槽位，{@code shadowMembers} 也不能装它——那一栏的语义是「宿主已有这个成员」，
+ *       装进来会让下游拿它去宿主里找并报 {@code MERGE_SHADOW_MEMBER_ABSENT}（balm 的
+ *       {@code @Accessor @Mutable} 就是这么误报过一次）。所以本条只留在 {@link Enrichment#members()}
+ *       里，<b>当前没有任何产品消费者</b>。它要么补一个 IR 槽位（L3）后接进合并判据，要么补一枚
+ *       「成员级 @Unique 未承载」的缺口码（L1）后进台账；在那之前不许把它当成「已经承载」。</li>
  * </ul>
  *
  * <h2>无描述符选择器</h2>
@@ -67,7 +74,7 @@ public final class MemberAnnotations {
             return descriptor;
         }
 
-        /** 是否是「影子成员」注解：描述成员相对宿主的身份，填 {@code MixinClass.shadowMembers}。 */
+        /** 是否是「影子成员」注解：描述成员相对宿主的身份，转换期承载而不是记缺口。 */
         public boolean isShadowing() {
             return this == SHADOW || this == UNIQUE || this == FINAL || this == MUTABLE;
         }
@@ -132,7 +139,13 @@ public final class MemberAnnotations {
      * {@link MixinClassReader} 已给出的对应未映射声明理由里。
      *
      * <p>未映射清单的条目数、声明名、位置一律与 {@link MixinClassReader#read} 逐条一致：本类只补理由文本，
-     * 不增删条目。裸名选择器的拒绝与注入目标都由读取器一侧产出一份，避免两处各记一次账。
+     * 不增删条目。
+     *
+     * <p><b>裸名选择器（{@code method = "tick"}）在转换期不作为未承载声明上报</b>：它是上游合规写法，
+     * 读取器把它原样下发成一条注入，落点数量由 preflight 的 selector 解析按宿主索引判（只有名字没有描述符 →
+     * {@code dev.unimute.host.ViewTargetRegistry} 产出 {@code MIXIN_TARGET_MEMBER_AMBIGUOUS}，通配量词 →
+     * {@code MIXIN_TARGET_WILDCARD_UNSUPPORTED}，都是我方债、继续加载并逐条点名）。转换期把它记成缺口会
+     * 把「我们还没做多值落点」写成模组的债；在转换层拒绝更是误杀——`method = "tick"` 换到别的宿主上本来能应用。
      *
      * @param loader     来源加载器标识，写进每条记载的 {@link UmIr.Origin}
      * @param className  Mixin 类全限定名（点分），必须与 {@code classBytes} 里的类名一致
@@ -242,20 +255,53 @@ public final class MemberAnnotations {
          * 未映射清单原样保留，只给已记载成员的条目补上四要素溯源；注入目标与留痕清单都原样带过——
          * 本层不增删条目，条目数在这里是恒等式。
          */
-        /** 影子成员 = 带 @Shadow/@Unique/@Final/@Mutable 的成员，身份写成 {@code name+descriptor}。 */
+        /**
+         * 影子成员 = 「宿主里已经有这个成员」的声明，写法与 IR 的成员键一致（见 {@link #identity}）。
+         *
+         * <p>判定按成员归并后看它身上有哪几个注解，而不是逐条注解各自算一次：
+         * {@code @Shadow} 是直接证据；{@code @Final}/{@code @Mutable} 只有在**不是**生成器桥
+         * （{@code @Accessor}/{@code @Invoker}）时才算——balm 的 {@code @Accessor("x") @Mutable setX(int)}
+         * 那句 {@code @Mutable} 修饰的是生成桥，宿主里对应的是字段 {@code x}，不是方法 {@code setX(I)V}；
+         * 把它算成影子成员，下游就会拿 {@code setX(I)V} 去宿主里找并报 {@code MERGE_SHADOW_MEMBER_ABSENT}。
+         */
         private List<String> shadowMembersOf(List<MemberAnnotation> sorted) {
             java.util.TreeSet<String> identities = new java.util.TreeSet<>();
-            for (MemberAnnotation member : sorted) {
-                if (member.kind().isShadowing()) {
-                    identities.add(member.member() + member.descriptor());
+            for (Map.Entry<String, java.util.Set<Kind>> member : kindsByMember(sorted).entrySet()) {
+                if (!claimsHostMember(member.getValue())) {
+                    continue;
                 }
+                identities.add(member.getKey());
             }
             return List.copyOf(identities);
         }
 
         /**
-         * {@code finalMembers} = 带 {@code @Final} 的成员，身份写法与 {@code shadowMembers} 相同
-         * （{@code name+descriptor}）。
+         * 成员身份 → 它身上的成员级注解集合。
+         *
+         * <p>同一个成员可以同时带 {@code @Shadow}、{@code @Final}、{@code @Mutable}（真实语料里极常见），
+         * 逐条注解各算一次会把同一个成员写三遍，也会让「这是生成桥」这条判断丢失上下文。
+         */
+        private static Map<String, java.util.Set<Kind>> kindsByMember(List<MemberAnnotation> sorted) {
+            Map<String, java.util.Set<Kind>> byMember = new java.util.LinkedHashMap<>();
+            for (MemberAnnotation member : sorted) {
+                byMember.computeIfAbsent(identity(member.member(), member.descriptor()),
+                                key -> java.util.EnumSet.noneOf(Kind.class))
+                        .add(member.kind());
+            }
+            return byMember;
+        }
+
+        /** 「宿主里已经有这个成员」：{@code @Shadow} 直接证据；{@code @Final}/{@code @Mutable} 且不是生成桥。 */
+        private static boolean claimsHostMember(java.util.Set<Kind> kinds) {
+            if (kinds.contains(Kind.SHADOW)) {
+                return true;
+            }
+            boolean generator = kinds.contains(Kind.ACCESSOR) || kinds.contains(Kind.INVOKER);
+            return !generator && (kinds.contains(Kind.FINAL) || kinds.contains(Kind.MUTABLE));
+        }
+
+        /**
+         * {@code finalMembers} = 带 {@code @Final} 的成员，写法与 {@code shadowMembers} 相同。
          *
          * <p>为什么必须单列一槽而不是并进 {@code shadowMembers}：{@code @Final} 是<b>方法级</b>事实——
          * 它说的是「这个成员在宿主里是 final，同落点上由我定」，注入层拿它算生效优先级
@@ -265,33 +311,36 @@ public final class MemberAnnotations {
          */
         private List<String> finalMembersOf(List<MemberAnnotation> sorted) {
             java.util.TreeSet<String> identities = new java.util.TreeSet<>();
-            for (MemberAnnotation member : sorted) {
-                if (member.kind() == Kind.FINAL) {
-                    identities.add(member.member() + member.descriptor());
+            for (Map.Entry<String, java.util.Set<Kind>> member : kindsByMember(sorted).entrySet()) {
+                // 生成桥上的 @Final 说的是「访问器方法本身不可覆写」，与宿主成员的 final 语义无关。
+                boolean generator = member.getValue().contains(Kind.ACCESSOR) || member.getValue().contains(Kind.INVOKER);
+                if (member.getValue().contains(Kind.FINAL) && !generator) {
+                    identities.add(member.getKey());
                 }
             }
             return List.copyOf(identities);
         }
 
-        /** 声明名是不是四类影子成员注解之一（它们有 IR 槽位，因此承载而不是记缺口）。 */
-        private static boolean isShadowingDeclaration(String declaration) {
-            for (Kind kind : Kind.values()) {
-                if (kind.isShadowing() && kind.annotationName().equals(declaration)) {
-                    return true;
-                }
-            }
-            return false;
+        /**
+         * 成员身份写法：字段 {@code name:descriptor}、方法 {@code name(descriptor)prefix}，与 IR 成员键、
+         * 宿主索引与预检解析器**同一种**。
+         *
+         * <p>此前这里是 {@code name + descriptor} 直接拼接（{@code field_5178Lorg/slf4j/Logger;}、
+         * {@code hasCustomFoliageColorZ}）。那个写法谁也解析不了：预检把它报成
+         * {@code MIXIN_TARGET_MEMBER_MALFORMED}，refmap 的裸名键（{@code "x"}）按名字也匹配不上，
+         * 于是 @Shadow 的换名这一步对全部 Forge 制品都是空转——「产物看起来成功了，读它的那一方一个字节都没变」。
+         */
+        private static String identity(String member, String descriptor) {
+            return descriptor.startsWith("(") ? member + descriptor : member + ":" + descriptor;
         }
 
         private MixinClassReader.Declared withProvenance(MixinClassReader.Declared declared) {
             List<MixinClassReader.Unmapped> enriched = new ArrayList<>();
             for (MixinClassReader.Unmapped item : declared.unmappable()) {
                 String evidence = provenance.get(provenanceKey(item.declaration(), item.location()));
-                if (evidence != null && isShadowingDeclaration(item.declaration())) {
-                    // UMIR 的 MixinClass.shadowMembers 槽位已在 d57861b 提供：这四类成员注解**被承载**，
-                    // 不再留在未映射清单里，也不再需要把溯源写进理由。
-                    continue;
-                }
+                // 成员注解即使已进 IR 的 shadowMembers / finalMembers，这条「制品声明」也必须留在未映射清单里：
+                // 承载的是**事实**（哪个成员是影子成员），拒绝的是**声明本身**（UMIR v1 没有成员声明槽位）。
+                // 两者不是一件事：把它们从清单里删掉，转换就会对一条真实声明放行（记而不放行 -> 静默放行）。
                 enriched.add(evidence == null
                         ? item
                         : new MixinClassReader.Unmapped(item.declaration(), item.location(), item.reason() + evidence));

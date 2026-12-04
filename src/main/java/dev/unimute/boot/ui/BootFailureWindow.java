@@ -241,8 +241,10 @@ public final class BootFailureWindow {
             System.out.println("UNIMUTE_FAILURE clipboard=ok code=" + page.code());
         } catch (RuntimeException unavailable) {
             // 剪贴板拿不到不是失败页的终局（用户仍能读、仍能关窗），所以不走拒绝路径；
-            // 但它必须留一条可数的证据行，不许静默——Go 到 reportDefect 这个名字是闸门认得的唯一出路形态。
-            reportDefect("UNIMUTE_FAILURE clipboard=unavailable reason=" + unavailable);
+            // 但它必须留一条可数的证据行，不许静默——这一条由 refuseCopy 产，走的是同一个闸门认得的
+            // refuse* 汇。此前这里调 reportDefect，打出来的行是 `window=unavailable reason=…clipboard…`：
+            // 窗口其实是好的，只有剪贴板坏了，那一行把两件事说成了一件。
+            refuseCopy(page, unavailable);
         }
     }
 

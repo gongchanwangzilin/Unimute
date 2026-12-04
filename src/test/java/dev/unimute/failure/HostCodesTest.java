@@ -48,9 +48,7 @@ class HostCodesTest {
         pending.put("REFLECTIVE_SYMBOL_GONE", "L2/L3 反射字符串扫描接进制品读取时产出");
         pending.put("REFLECTIVE_SYMBOL_UNRESOLVED", "L2/L3 反射字符串扫描接进制品读取时产出");
         pending.put("REFLECTIVE_SYMBOL_STABLE", "L2/L3 反射字符串扫描接进制品读取时产出（记录行）");
-        // 裁决摘要屏：L6 先把切换点写在代码里，A 案（LoaderMain 写 unimute-arbitration.txt）落地后接上。
-        pending.put("UI_ARBITRATION_SUMMARY_UNREADABLE", "L6 读裁决摘要失败时产出（A 案落地后）");
-        pending.put("UI_ARBITRATION_SUMMARY_EMPTY", "L6 读到空摘要时产出（A 案落地后）");
+        pending.put("LOADER_SELF_CLASS_UNREACHABLE", "UNIM-82 的宿主类路径自报落地时产出（Steam_Rails EXIT=3 归因）");
         return java.util.Map.copyOf(pending);
     }
 
@@ -100,13 +98,33 @@ class HostCodesTest {
     }
 
     /** 在源码里找「宿主侧」的常量产出点：{@code "..._UNSUPPORTED"} 这类大写串，取本表家族。 */
+    /**
+     * 产品侧真实产出点：在**码表文件本身以外**，某个文件提到过这个码。
+     *
+     * <p>两处关键修正（这条判据此前从上线起就没生效过）：
+     *
+     * <ol>
+     *   <li><b>排除 {@code HostCodes.java} 自己。</b>码表里每个常量都写着 {@code "ANCHOR_ABSENT"} 这样的字面量，
+     *       不排除的话「登记了但没人产出」永远为假——{@code missing} 一栏恒空，而 {@code PENDING_PRODUCERS}
+     *       里的每一条都会同时被判成「已经有产出点」，一红一绿两个结论都由码表自己制造。</li>
+     *   <li><b>认 {@code HostCodes.<码>} 这种引用形态。</b>产品侧一律引用常量（裸串是 SC 规则要拦的形态），
+     *       只匹配字面量会把每一处真实产出点都漏掉。</li>
+     * </ol>
+     *
+     * <p>判据的方向不变：这是**存在性**检查，不是精确到行的产出点证明。它的价值在于「码表里有的码，
+     * 至少有一处产品代码在说它」，足以抓出「只登记、从不产出」。
+     */
     private static Set<String> producedCodes() throws IOException {
         Set<String> found = new LinkedHashSet<>();
+        Path table = MAIN.resolve("dev/unimute/failure/HostCodes.java");
         try (Stream<Path> walk = Files.walk(MAIN)) {
             for (Path file : walk.filter(path -> path.toString().endsWith(".java")).toList()) {
+                if (file.toAbsolutePath().normalize().equals(table.toAbsolutePath().normalize())) {
+                    continue;
+                }
                 String text = Files.readString(file, StandardCharsets.UTF_8);
                 for (String code : HostCodes.all()) {
-                    if (text.contains("\"" + code + "\"")) {
+                    if (text.contains("\"" + code + "\"") || text.contains("HostCodes." + code)) {
                         found.add(code);
                     }
                 }

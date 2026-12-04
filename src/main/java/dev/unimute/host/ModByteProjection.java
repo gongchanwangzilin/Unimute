@@ -61,8 +61,40 @@ import org.objectweb.asm.commons.Remapper;
  */
 final class ModByteProjection {
 
-    /** 模组字节需要命名投影、而本次启动没有可用的映射表。加载器缺口：我们没给，不是模组写错。 */
-    static final String MOD_MAPPINGS_ABSENT = "MOD_MAPPINGS_ABSENT";
+    /**
+     * 模组字节需要命名投影、而本次启动没有可用的映射表。加载器缺口：我们没给，不是模组写错。
+     *
+     * <p>这一族只留这一个码：GAP 行的码段、启动摘要里 {@code DEBT} 的回写都写它，理由正文不再另写一个
+     * 同义的码名。{@link #MOD_CLASS_NOT_PROJECTED} 讲的是另一个事实——表给了、只是表里没有那一类，
+     * 两者不许合并。
+     */
+    static final String MOD_MAPPINGS_ABSENT = dev.unimute.failure.CapabilityGapCodes.Code.MOD_MAPPINGS_ABSENT.code();
+
+    private static final List<String> MISSING_TABLE_GAPS =
+            java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+
+    /**
+     * 缺表时被放过的那几件，逐条攒起来给启动摘要。
+     *
+     * <p>为什么是「攒下来 + 继续」而不是「抛」：按用户口径，能力缺口默认**带着它继续加载**并逐条打印，
+     * {@code --strict} 才中止。此前这里是 `throw`——一件正常模组因为我们没给表就整件被判死，
+     * 性质是**误杀**，而报表上看起来像「拒绝了它」的一件小事。真实的代价是那件模组在玩家机器上根本不出现。
+     *
+     * <p>代价必须写在明面上：这些类按官方名硬加载，运行期走到那处引用会 {@code NoClassDefFoundError}。
+     * 所以这一行不是安慰，是告知——`--strict` 下它变成拒绝。
+     */
+    static void recordHostGap(String line) {
+        MISSING_TABLE_GAPS.add(line);
+    }
+
+    /** 取走并清空（摘要只用一次；第二次读到空表要能区分「没有」与「已经打印过」）。 */
+    static List<String> drainHostGaps() {
+        synchronized (MISSING_TABLE_GAPS) {
+            List<String> copy = List.copyOf(MISSING_TABLE_GAPS);
+            MISSING_TABLE_GAPS.clear();
+            return copy;
+        }
+    }
 
     /**
      * 投影之后字节里**还剩官方名**：表里没有那一类，名字只能原样留着。
@@ -206,13 +238,13 @@ final class ModByteProjection {
         if (ready.isEmpty()) {
             Optional<String> official = firstOfficialName(classBytes);
             if (official.isPresent()) {
-                // 没有表不是模组的错：表是我们产出的，缺表就是我们的债。按缺口继续加载并留一行，
-                // 让「原样带着官方名进了运行期」这件事在启动摘要里可见；--strict 下这条债会中止加载。
-                recordUnprojected(MOD_BYTES_NOT_PROJECTED, modId, binaryName, official.get(),
-                        "模组 " + modId + " 的类 " + binaryName + " 引用按官方名拼的 " + official.get()
-                                + "，本次没有可用的 mod 映射表（" + current.detail()
-                                + "，码 " + MOD_MAPPINGS_ABSENT + "）：该类按原样加载，"
-                                + "运行期走到那处引用时会以 NoClassDefFoundError 暴露，归因是我们缺表");
+                // 缺表是**我们的**产出缺失：按用户口径记缺口、继续加载、逐条打印，{@code --strict} 才中止。
+                // 此前这里抛异常，一件正常模组因为我们没给表就整件消失——那是误杀，而报表上只像「拒绝了一件」。
+                recordHostGap("host-gap code=" + MOD_MAPPINGS_ABSENT + " mod=" + modId
+                        + " class=" + binaryName + " official=" + official.get()
+                        + " detail=" + current.detail()
+                        + " consequence=按官方名硬加载，运行期走到那处引用会 NoClassDefFoundError");
+                return classBytes;
             }
             return classBytes;
         }
@@ -276,14 +308,6 @@ final class ModByteProjection {
 
     /** 已经报过的「制品 + 官方名」：同一件事只占用一行，不按类刷屏。 */
     private final java.util.Set<String> reportedLeftovers = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    /**
-     * 「没投影成」的缺口码：本次运行里模组字节引用了官方名，而映射表缺失或表里没有这一类。
-     *
-     * <p>码还没进 {@link dev.unimute.failure.CapabilityGapCodes}——那张表归 主（L1）。登记后
-     * 这一行要换成常量引用，报告口径不变。
-     */
-    static final String MOD_BYTES_NOT_PROJECTED = "MOD_BYTES_NOT_PROJECTED";
 
     /** 本次运行尚未进报告的未投影缺口。按「制品 + 官方名」去重，一条声明只占一行。 */
     private static volatile List<HostRunner.Gap> unprojectedGaps = List.of();
@@ -402,12 +426,15 @@ final class ModByteProjection {
                     MOD_MAPPINGS_ABSENT,
                     CLAUSE,
                     "host",
-                    spelling.isEmpty()
+                    (spelling.isEmpty()
                             ? "mod 映射表位置是 " + setting + "，但按 "
                                     + java.io.File.pathSeparator + " 切开后没有任何一项（两个分隔符之间是空的）"
                             : "mod 映射表位置是 " + setting + "，但里面一张投影表都没有（目标是 "
                                     + INTERMEDIARY + " 的那种）；只有拼写表时无法把模组类名投到 "
-                                    + INTERMEDIARY + "，硬加载会让每一处引用都解析不到"));
+                                    + INTERMEDIARY + "，硬加载会让每一处引用都解析不到")
+                            + "；缺表是我们这一侧的产出缺失，不是模组的错：补一张 " + INTERMEDIARY
+                            + " 投影表到 -D" + SETTING_PROPERTY + " 或环境变量 " + SETTING_ENVIRONMENT
+                            + " 后重试"));
         }
         Map<String, String> srgMethods = new HashMap<>();
         Map<String, String> srgFields = new HashMap<>();
@@ -436,7 +463,8 @@ final class ModByteProjection {
                     CLAUSE,
                     "host",
                     "第四跳表（" + SRG + " -> " + OBF + "）给了 " + memberObf.size()
-                            + " 张，无法确定用哪一张；请只留一张（按内容寻址的那张）"));
+                            + " 张，无法确定用哪一张；请只留一张（按内容寻址的那张）；"
+                            + "这两张都是我们这一侧产出的，不是模组的错"));
         }
         ModByteProjection projection = new ModByteProjection(tables, srgMethods, srgFields, srgTable,
                 spelling.isEmpty() ? null : spelling.get(0),

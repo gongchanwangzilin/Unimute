@@ -782,6 +782,44 @@ public final class ModsScreen {
      * 所以「屏幕说 3 件、文件里 5 件」这类分叉在这里不可能发生。被拒的每件都带码——只有名字等于让人
      * 自己去翻 json。
      */
+    /**
+     * 禁用清单那几行：件数 + 清单路径 + 读不出来时的码。
+     *
+     * <p>读失败必须说话（带 {@link HostCodes#UI_LOAD_REPORT_UNREADABLE}），不许显示成「没有禁用」——
+     * 「清单不在」与「清单坏了」对玩家的动作完全不同：前者什么都不用做，后者要去交报告。
+     */
+    private static List<String> disabledLines(
+            java.nio.file.Path manifest, ScreenSupport.Api api, Object font, int maxWidth) {
+        try {
+            List<dev.unimute.report.ModListPage.Disabled> disabled =
+                    dev.unimute.report.ModListPage.readManifest(manifest);
+            if (disabled.isEmpty()) {
+                return LoadOutcomeModel.wrap("Disabled for this launch: 0 artifact(s)", api.measurer(font), maxWidth);
+            }
+            return LoadOutcomeModel.wrap(
+                    "Disabled for this launch: " + disabled.size() + " artifact(s) · recover: " + manifest,
+                    api.measurer(font),
+                    maxWidth);
+        } catch (java.io.IOException unreadable) {
+            return reportDefect(HostCodes.UI_LOAD_REPORT_UNREADABLE,
+                    "禁用清单 " + manifest + " 读不出来 —— " + unreadable.getMessage()
+                            + "（屏幕这一格只能写不可用，不写「没有禁用」）", api, font, maxWidth);
+        }
+    }
+
+    /**
+     * 失败汇（SC002 认可的名字，见 {@code RuleScanner.SINK_NAMES}）：一行带码的日志 + 屏幕上那一格。
+     *
+     * <p>为什么必须有这个名字而不是「catch 里 return 一行文本」：扫描器判的是「这个 catch 有没有
+     * 走审计过的失败出路」，只写屏幕不算——屏幕那一格玩家看得到，日志和人看不到。
+     */
+    private static List<String> reportDefect(
+            String code, String detail, ScreenSupport.Api api, Object font, int maxWidth) {
+        System.out.println(code + ": " + detail);
+        return LoadOutcomeModel.wrap("Disabled list unreadable (" + code + "): " + detail,
+                api.measurer(font), maxWidth);
+    }
+
     private static List<String> summaryLines(ScreenSupport.Api api, Object font, int maxWidth) {
         LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
         List<String> lines = new java.util.ArrayList<>();
@@ -794,6 +832,11 @@ public final class ModsScreen {
         if (model.unknown() > 0) {
             lines.addAll(LoadOutcomeModel.wrap("Could not be judged: " + model.unknown(),
                     api.measurer(font), maxWidth));
+        }
+        // 禁用清单：启动侧登记路径、这里只读。「禁用了但它还在跑」由 ModListPage 反证，
+        // 屏幕上的数字与那份清单一同源——两处各数一遍就会出现「屏幕说 1 件、文件里 2 件」。
+        if (LoadReportHandle.disabledManifest().isPresent()) {
+            lines.addAll(disabledLines(LoadReportHandle.disabledManifest().get(), api, font, maxWidth));
         }
         for (LoadOutcomeModel.Row row : model.rows()) {
             if (row.losses().isEmpty()) {
@@ -854,8 +897,14 @@ public final class ModsScreen {
      * <p>目录来自 {@code class_310#field_1697}（{@code Minecraft#runDirectory}，编译期 jar 里就是
      * {@code public final java.io.File}），有 {@code mods/} 就开 mods，没有就开游戏目录本身。
      *
-     * <p>拿不到桌面能力（无 AWT Desktop、无头环境、被安全管理器挡住）时**带码降级**：一行
-     * {@link #HostCodes.UI_MODS_OPEN_FOLDER_UNAVAILABLE} 写清原因，按钮留着但点了只打日志——静默无反应是最坏的形态。
+     * <p>打开方式**优先外部进程、参数列表显式给出、不经过 shell**：Windows 用 {@code explorer.exe}、
+     * macOS 用 {@code /usr/bin/open}、其余用 {@code xdg-open}。之所以不用 {@code java.awt.Desktop}：
+     * ① Linux 上 AWT 往往根本没有桌面实现，而 {@code xdg-open} 在同一条机器上能成；
+     * ② macOS 上从已经跑着 GLFW 的主线程碰 AWT/AppKit 正是 {@code -XStartOnFirstThread} 崩溃的常见来路。
+     * 这条按钮只在客户端主线程上被点，两个后果都赔不起。
+     *
+     * <p>一个启动器都没有时**带码降级**：一行 {@link #HostCodes.UI_MODS_OPEN_FOLDER_UNAVAILABLE} 写清
+     * 找的是哪个启动器、什么错，按钮留着但点了只打日志——静默无反应是最坏的形态。
      */
     private static void openModsFolder() {
         try {
@@ -870,15 +919,53 @@ public final class ModsScreen {
             }
             java.io.File mods = new java.io.File(gameDir, "mods");
             java.io.File target = mods.isDirectory() ? mods : gameDir;
-            if (!java.awt.Desktop.isDesktopSupported()
-                    || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
-                refuseFolder("本机没有可用的桌面 OPEN 能力（headless 或 AWT 不可用）");
-                return;
-            }
-            java.awt.Desktop.getDesktop().open(target);
-            System.out.println("unimute ui mods open-folder path=" + target);
-        } catch (java.io.IOException | RuntimeException failed) {
+            openWithPlatformLauncher(target.toPath());
+        } catch (RuntimeException failed) {
+            // 这里只接运行期异常：`openWithPlatformLauncher` 自己把 IOException 收成了带码降级，
+            // 再在 catch 里写 IOException 就是「try 体里永远不会抛」的编译错（Java 直接拒绝）。
             refuseFolder(String.valueOf(failed));
+        }
+    }
+
+    /**
+     * 按平台选一个目录启动器并启动它：命令与参数分开给，不拼字符串、不经过 shell。
+     *
+     * <p>路径原样作为一个参数传：含空格、中文、&amp; 的目录在这里不会被解释成别的东西。
+     */
+    private static void openWithPlatformLauncher(java.nio.file.Path directory) {
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        List<String> command;
+        // explorer.exe 成功时也常返回 1：它把请求交给正在跑的 shell 就退出了。拿它的退出码判「目录没打开」，
+        // 等于给每一次成功的点击记一条失败。只有 /usr/bin/open 与 xdg-open 的退出码承载「打开成功与否」。
+        boolean exitCodeMeaningful;
+        if (os.startsWith("windows")) {
+            command = List.of("explorer.exe", directory.toString());
+            exitCodeMeaningful = false;
+        } else if (os.startsWith("mac")) {
+            command = List.of("/usr/bin/open", directory.toString());
+            exitCodeMeaningful = true;
+        } else {
+            command = List.of("xdg-open", directory.toString());
+            exitCodeMeaningful = true;
+        }
+        try {
+            // 输出与错误都丢掉、只保留退出状态：不丢会被管道缓冲区卡住子进程，而阻塞的不是我们想要的信息。
+            // 退出码非零意味着「启动器在，但没打开」（xdg-open 有装但没有文件管理器就是这么失败的），
+            // 这条以前被整条丢掉——按钮什么都没发生，日志里却写着正常打开。异步观察，不在客户端主线程上等。
+            Process started = new ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            System.out.println("unimute ui mods open-folder requested path=" + directory
+                    + " launcher=" + command.get(0) + " os=" + os);
+            started.onExit().thenAccept(finished -> {
+                if (exitCodeMeaningful && finished.exitValue() != 0) {
+                    refuseFolder("目录启动器 " + command.get(0) + " 以退出码 " + finished.exitValue()
+                            + " 结束（os=" + os + "，目录没打开）");
+                }
+            });
+        } catch (java.io.IOException absent) {
+            refuseFolder("本机找不到目录启动器 " + command.get(0) + "（os=" + os + "，" + absent.getMessage() + "）");
         }
     }
 

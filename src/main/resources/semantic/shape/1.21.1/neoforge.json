@@ -1,0 +1,34 @@
+{
+  "formatVersion": 1,
+  "family": "neoforge",
+  "minecraftVersion": "1.21.1",
+  "provenance": "上游 1.21.x API 面：DeferredRegister.createBlocks(String) + DeferredRegister.Blocks.registerBlock(String, Function<Properties,Block>)。**手上没有 1.21.1 新生态里用到它的真实制品**，所以参数形态按上游源码写、返回类型写通配（我们只消费语义）。拿到真实字节之前，这条形状算「按文档描述」，不算实测",
+  "registryConstants": {},
+  "valueClasses": {
+    "net/minecraft/world/level/block/Block": "Block"
+  },
+  "shapes": [
+    {
+      "registryKey": "minecraft:block",
+      "carrier": {
+        "owner": "net/neoforged/neoforge/registries/DeferredRegister",
+        "name": "createBlocks",
+        "descriptor": "(Ljava/lang/String;)*",
+        "slots": {
+          "NAMESPACE": 0
+        }
+      },
+      "entry": {
+        "owner": "net/neoforged/neoforge/registries/DeferredRegister$Blocks",
+        "name": "registerBlock",
+        "descriptor": "(Ljava/lang/String;Ljava/util/function/Function;)*",
+        "slots": {
+          "PATH": 0,
+          "FACTORY": 1
+        }
+      },
+      "idFrom": ["NAMESPACE", "PATH"],
+      "phase": "REGISTER"
+    }
+  ]
+}

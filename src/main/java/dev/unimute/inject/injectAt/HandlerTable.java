@@ -116,6 +116,24 @@ public final class HandlerTable implements HandlerLookup {
             return new MethodVisitor(Opcodes.ASM9) {
                 private final Set<Integer> coerced = new LinkedHashSet<>();
 
+                /** 方法本身标了 {@code @Coerce} 时为真：处理器返回值允许声明成目标类型的父类型。 */
+                private boolean returnCoerced;
+
+                /**
+                 * 方法级 {@code @Coerce} 读的是「返回值」这一位，与形参级的那一位是两件事：
+                 * 上游 {@code Injector#checkCoerce(-1, …)} 走 {@code Annotations.getInvisible(method, …)}，
+                 * 形参那一路才走 {@code getParameter(…)}。
+                 *
+                 * <p>返回 {@code null} 是 ASM 的约定——这个注解没有成员要读（弃权白名单第一类）。
+                 */
+                @Override
+                public AnnotationVisitor visitAnnotation(String annotationDescriptor, boolean visible) {
+                    if (COERCE.equals(annotationDescriptor)) {
+                        returnCoerced = true;
+                    }
+                    return null;
+                }
+
                 /**
                  * 只登记「第几个形参上有 {@code @Coerce}」，不往下读注解内容：那条内容本层用不到。
                  *
@@ -134,7 +152,7 @@ public final class HandlerTable implements HandlerLookup {
                 @Override
                 public void visitEnd() {
                     if (methods.put(member, new HandlerMethod(
-                            owner, name, descriptor, access, ownerIsInterface, coerced)) != null) {
+                            owner, name, descriptor, access, ownerIsInterface, coerced, returnCoerced)) != null) {
                         duplicateMember = member;
                     }
                 }

@@ -19,7 +19,10 @@ class SplashLayoutTest {
     @Test
     void rowsNeverOverlapAndStayInsideTheContentWidth() {
         List<Rectangle> rows = BootProgress.rows();
-        assertEquals(3 + 6 + 2, rows.size(), "标题/阶段/模组汇总 + 六行模组 + 状态/统计: " + rows);
+        // 3 行抬头（标题 / 阶段 / 模组汇总）+ 6 行模组 + 4 行尾（状态 / 统计 / 说明抬头 / 说明正文）。
+        // 尾行从 2 变 4 是因为说明那两行也进了 rows()。这个数仍然是 rows() 的性质：等 BootProgress
+        // 把 MOD_ROWS 与 TAIL_ROWS 放开到包内可见，这里改成相加那两个常量，不再出现字面量。
+        assertEquals(3 + 6 + 4, rows.size(), "标题/阶段/模组汇总 + 六行模组 + 状态/统计/说明两行: " + rows);
         for (int index = 0; index < rows.size(); index++) {
             Rectangle row = rows.get(index);
             assertTrue(row.height > 0, "第 " + index + " 行高度必须为正: " + row);

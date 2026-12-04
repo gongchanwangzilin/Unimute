@@ -99,6 +99,12 @@ abstract class SelectorParser implements InjectionAnnotationParser {
         List<InjectionPlan> plans = new ArrayList<>();
         List<SelectorGap> gaps = new ArrayList<>();
         LocalsCapture locals = localsOf(context, annotation, rejections);
+        if (!rejections.isEmpty()) {
+            // 已经有一条拒绝就不许再建计划：拒绝里至少有一条是「选哪一个」的判据（未解释的元素 index/name/
+            // ordinal、@At 写坏的种类），照常建计划等于按默认落点改一个别的东西——同一条记录上既有拒绝又有
+            // APPLIED，字节码却是没被要求的那一份。其余声明照常承载，整类是否 Rejected 由 InjectionPlanParser 判。
+            return new AnnotationParse(List.of(), rejections);
+        }
         for (String selector : selectors) {
             Optional<Member> member = Member.parse(selector);
             if (member.isEmpty()) {

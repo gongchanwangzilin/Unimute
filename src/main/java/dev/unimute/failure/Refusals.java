@@ -38,6 +38,18 @@ public final class Refusals {
     public static final String REGISTRY_IDENTIFIER_REDECLARED = "REGISTRY_IDENTIFIER_REDECLARED";
 
     /**
+     * 同一个制品把同一个模组标识声明了两遍（外层与内嵌 jar，或同一描述符里两处）：不是撞车，是自己写重了，
+     * 归 {@code MOD_DEFECT}。
+     *
+     * <p>与 {@link #MOD_ID_DUPLICATE} 只差「来源是否同一个制品」，但这个差别决定归因。按冲突报会让报表
+     * 把模组的错算成两个模组打架，而且冲突类的举证要求（≥2 个**互不相同**的成员、各自单独存在时通过）
+     * 在这件事实上永远凑不齐：{@code List.of(a.jar, a.jar)} 去重后只剩一个成员，见证不成立，
+     * {@code FailureClassifier} 于是把它降级成 {@code ATTRIBUTION_UNPROVEN}——把模组写重记成加载器的错。
+     * detail 给出模组 id 与该制品里两处声明的位置。
+     */
+    public static final String MOD_ID_DECLARED_TWICE = "MOD_ID_DECLARED_TWICE";
+
+    /**
      * 我们自己生成的 trace 不自洽（放行前自检未通过）：**加载器缺陷**，不是制品的问题。
      *
      * <p>它此前以裸字符串出现在产出点，于是按码聚合的报表把它算成「未登记码」。
@@ -120,8 +132,75 @@ public final class Refusals {
      */
     public static final String MOD_ARCHIVE_UNREADABLE = "MOD_ARCHIVE_UNREADABLE";
 
+    /**
+     * 制品内有条目的路径穿越出制品根（{@code ../}、绝对路径、盘符、UNC）——恶意或畸形输入。
+     *
+     * <p>归 {@code MOD_DEFECT}，且**必须拒绝**：这不是我们没实现的能力，是制品要往我们的输出目录外写东西。
+     * 与能力缺口的处置正相反（那一类默认继续加载并记账），所以它必须是**拒绝码**而不是缺口码——
+     * 两类混一个数，会让「模组的错」与「我们的债」在报表里无法分开。
+     *
+     * <p>detail 必须写制品名 + **违规条目名原文**（{@code ../../etc/passwd} 这类），只写「非法路径」不算证据。
+     */
+    public static final String MOD_ARCHIVE_PATH_TRAVERSAL = "MOD_ARCHIVE_PATH_TRAVERSAL";
+
+    /**
+     * 制品声明了 Mixin 配置，却一个 mixin 类都没承载到：**声明面与承载面对账不上**。
+     *
+     * <p>归 {@code MOD_DEFECT}，不是能力缺口。原先它登记在能力缺口表里（{@code LOADER_DEBT}），
+     * 那是错的：缺口意味着「继续加载、记一行、玩家知情」，而声明残缺的制品被继续加载之后，
+     * 会在运行期以一种没人能归因的方式坏掉——**归属错不是标签问题，是行为问题**。
+     *
+     * <p>证据两栏：声明的配置数 + 实际接到的注入类数。它必须出码，否则制品会以零声明的样子
+     * 混进 {@code PASS(clean)}——Forge 把 mixin 声明写在 {@code META-INF/MANIFEST.MF} 的
+     * {@code MixinConfigs} 就是这样被整批丢掉的。
+     */
+    public static final String MIXIN_DECLARATION_MISSING = "MIXIN_DECLARATION_MISSING";
+
+    /**
+     * 一次事件派发抛出异常，没能走完。
+     *
+     * <p>归 {@code MOD_DEFECT}：监听器是模组写的，它抛了就是它的错。宿主不许把监听器的异常吞掉
+     * （那会让「订阅了但没跑」与「跑了但炸了」在报表里变成同一件事），也不许让它冒到主循环外。
+     *
+     * <p>证据：模组 id + 事件类型 + 首帧。
+     */
+    public static final String EVENT_DISPATCH_FAILED = "EVENT_DISPATCH_FAILED";
+
+    /**
+     * 同一件制品把同一个注册项 id 声明了两遍。
+     *
+     * <p>归 {@code MOD_CONFLICT}：这是「撞车」，只不过撞车双方在同一个 jar 里。与 {@code MOD_ID_DECLARED_TWICE}
+     * 分属两条而不是合并：那个讲的是模组 id，这个讲的是注册表里的条目 id，玩家要改的东西不一样。
+     */
+    public static final String REGISTRY_DUPLICATE = "REGISTRY_DUPLICATE";
+
+    /** 同一个监听器在同一事件类型上被重复订阅。归 {@code MOD_CONFLICT}：重复派发会让副作用跑两遍。 */
+    public static final String EVENT_DUPLICATE_SUBSCRIPTION = "EVENT_DUPLICATE_SUBSCRIPTION";
+
+    /** 同一个客户端钩子点被同一件制品挂了两次。归 {@code MOD_CONFLICT}：与上面同形，撞在钩子表上。 */
+    public static final String CLIENT_DUPLICATE_HOOK = "CLIENT_DUPLICATE_HOOK";
+
+    /**
+     * 制品往注册表的保留命名空间里注册（{@code minecraft:} 这类）。
+     *
+     * <p>归 {@code MOD_CONFLICT}：它占的 id 属于别人（原版），不是我们没实现。
+     */
+    public static final String REGISTRY_NAMESPACE_RESERVED = "REGISTRY_NAMESPACE_RESERVED";
+
     /** 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。 */
     public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
+
+    /**
+     * 同一个宿主插槽被多个模组以排他策略（{@code OVERWRITE}）占用。
+     *
+     * <p>归 {@code MOD_CONFLICT}：每个模组单独存在时预检都通过，组合之后不可能同时生效——这是两件制品之间
+     * 的撞车，不是哪一件写错了。证据是最小冲突集，且其中每个单元素子集都能独立重算通过（见
+     * {@link FailureClassifier} 的见证判据）。
+     *
+     * <p>此前这个码只在产出点是一枚裸串：报表按码聚合时会被算成「未登记码」，一条真实冲突就此消失，
+     * 而归因表里也查不到它该记在谁头上。
+     */
+    public static final String MIXIN_SLOT_EXCLUSIVE_CONFLICT = "MIXIN_SLOT_EXCLUSIVE_CONFLICT";
 
     /**
      * 模组写了 {@code @At(id = X)}，而目标方法上不存在 id 为 X 的 slice。
@@ -231,6 +310,7 @@ public final class Refusals {
 
     private static final java.util.Set<String> DECLARED_CODES = java.util.Set.of(
             MOD_ID_DUPLICATE,
+            MOD_ID_DECLARED_TWICE,
             REGISTRY_IDENTIFIER_DUPLICATE,
             REGISTRY_IDENTIFIER_REDECLARED,
             UNMAPPED_DECLARATIONS,
@@ -244,7 +324,15 @@ public final class Refusals {
             STAGE_OUTCOME_UNKNOWN,
             ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED,
             MOD_ARCHIVE_UNREADABLE,
+            MOD_ARCHIVE_PATH_TRAVERSAL,
+            MIXIN_DECLARATION_MISSING,
+            EVENT_DISPATCH_FAILED,
+            REGISTRY_DUPLICATE,
+            EVENT_DUPLICATE_SUBSCRIPTION,
+            CLIENT_DUPLICATE_HOOK,
+            REGISTRY_NAMESPACE_RESERVED,
             MIXIN_SLICE_UNSUPPORTED,
+            MIXIN_SLOT_EXCLUSIVE_CONFLICT,
             AT_SLICE_ID_UNKNOWN,
             DEPENDENCY_CYCLE,
             CROSS_PLATFORM_API_CONFLICT,
@@ -276,6 +364,39 @@ public final class Refusals {
      * @throws IllegalStateException 该码归因为冲突，需要走 {@link #refuse(FailureClassifier.Draft)} 带见证
      */
     public static LoadRefusal capabilityGap(
+            String component, String invariant, String clause, String code, String subject, String detail) {
+        return capabilityGap(component, invariant, clause, code, subject, detail, ViewEvidence.unknown());
+    }
+
+    /**
+     * 带上视野证据的缺口产出：**视野不全时不许把「宿主里没有某物」判成模组有罪**。
+     *
+     * <p>降级不是悄悄换桶，而是换一个码（见 {@link AttributionTable#counterpartOf}），并在 detail 末尾留下
+     * {@code degraded-from=<原码>} 与视野自述——否则闸一上线，{@code MOD_DEFECT} 的条数会凭空少一截、
+     * 我们的债凭空多一截，两份报表对不上，而读的人只会以为问题解决了。
+     */
+    public static LoadRefusal capabilityGap(
+            String component,
+            String invariant,
+            String clause,
+            String code,
+            String subject,
+            String detail,
+            ViewEvidence view) {
+        java.util.Objects.requireNonNull(view, "view");
+        if (!view.complete()) {
+            java.util.Optional<String> counterpart = AttributionTable.counterpartOf(code);
+            if (counterpart.isPresent()) {
+                String degraded = detail + "；degraded-from=" + code + " " + view.describe()
+                        + "（视野不全时这一条只能记我们没证，不许记模组有罪）";
+                return capabilityGapUngated(component, invariant, clause, counterpart.get(), subject, degraded);
+            }
+        }
+        return capabilityGapUngated(component, invariant, clause, code, subject, detail);
+    }
+
+    /** 已经过了视野闸的产出点：这里只做归因分派，不再看 coverage。 */
+    private static LoadRefusal capabilityGapUngated(
             String component, String invariant, String clause, String code, String subject, String detail) {
         return switch (AttributionTable.of(code)) {
             case OUR_DEBT -> refuse(new FailureClassifier.Draft(

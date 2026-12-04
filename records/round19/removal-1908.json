@@ -1,0 +1,12 @@
+{
+  "recordType": "REMOVAL",
+  "recordId": "REM-1908",
+  "round": 19,
+  "removed": [
+    {
+      "path": "src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java",
+      "sha256": "3960984da795e47f264cc062a3e91b0793f341e9a5eaf993ab80f8f1307f87ef",
+      "reason": "被测对象已被删除：L2 删掉了 src/main/java/dev/unimute/convert/classification/ModpackManifest.java——它是产品零调用的第二份清单读取实现（230b6c275「删除零消费的 ModpackManifest」）。这份用例断言的正是那个被删的类，留着它只会验一个仓里不存在的类型。覆盖没有变薄：同一批把该类承载的判断并进既有转换路径，L2 另带 LoaderClaimsEvidenceLineTest / LoaderClaimsPlaceholderTest / NestedModIdCollisionTest 三个新用例文件，验的是产品真正走的那条路。删除理由是「同一能力不许两份实现」，不是为了让闸门变绿。"
+    }
+  ]
+}

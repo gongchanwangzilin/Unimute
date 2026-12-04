@@ -19,8 +19,12 @@ import java.util.Optional;
  * @param candidates 所有可参与解析的制品（含本次装载的、含夹带的），一个制品一条
  * @param shims      我们的 API 面等价物：被顶上的依赖 id → 垫片名。<b>用垫片顶上是我们的债</b>，
  *                   消费方据此落缺口台账，不许当成通过
+ * @param allTiers   这份素材是否覆盖了全部六档：{@code false} 表示调用方只给了「本次装载集合」，
+ *                   第 3 档（制品自带）与第 5 档（垫片）根本没看。<b>这一位决定「找不到」能不能判模组</b>：
+ *                   看不见那两档时，{@code REQUIRED} 落空只能记我方债——见
+ *                   `DependencyGraph.unresolved(...)` 里的降级路径（码是 {@link dev.unimute.failure.Refusals#DEPENDENCY_UNRESOLVABLE}）
  */
-public record DependencySources(List<Candidate> candidates, Map<String, String> shims) {
+public record DependencySources(List<Candidate> candidates, Map<String, String> shims, boolean allTiers) {
 
     /**
      * 一个候选制品。
@@ -75,9 +79,30 @@ public record DependencySources(List<Candidate> candidates, Map<String, String> 
     }
 
     /**
+     * 调用方只给得出候选与垫片、没单独表态档位覆盖时，按「全档可见」处理。
+     *
+     * <p>为什么默认是 {@code true} 而不是 {@code false}：这个构造器是测试与已有调用点的写法，
+     * 把默认设成「看不见」等于给每一个不表态的地方塞一条我方债，报表上会凭空多出一栏。
+     * 唯一必须显式表态 {@code false} 的是 {@link #loadedOnly}——它就是产品当前那条只看得见第 1、2 档的路。
+     */
+    public DependencySources(List<Candidate> candidates, Map<String, String> shims) {
+        this(candidates, shims, true);
+    }
+
+    /**
      * 只有本次装载的模组、没有夹带项也没有垫片覆盖：{@link DependencyGraph#evaluate(List)} 的旧口径。
      *
-     * <p>它不是「猜」：这个集合就是调用方手里全部的东西，第 3–5 档因此必然不命中。
+     * <p>它不是「猜」：这个集合就是调用方手里全部的东西，第 3–5 档因此必然不命中。所以这一份素材
+     * <b>不是全档可见</b>（{@code allTiers=false}）：拿它判出「找不到」只能说明我们没看那两档。
+     *
+     * <p><b>产品路不走这里</b>：{@code host/LoaderPipeline} 自己装配素材，用三参构造、{@code allTiers =
+     * missingBundled.isEmpty()}——只要夹带清单齐，生产上就是全档可见，那时「找不到」才配记
+     * {@code DEPENDENCY_MISSING}（模组缺依赖）。所以在只给装载集合的素材上，本方法判出的任何「找不到」一律是
+     * 我方债 {@code DEPENDENCY_UNRESOLVABLE}，这不是判据宽松，是「我们没看」不该记成「模组没装」。
+     *
+     * <p>因此 {@link DependencyGraph#evaluate(List)} 属于**测试用的镜像入口**：要验「真缺就是模组缺陷」，必须像产品
+     * 那样交全档素材（两参 {@code new DependencySources(candidates, shims)} 即 {@code allTiers=true}），
+     * 否则用例验的那条路不是运行走的那条。
      */
     public static DependencySources loadedOnly(List<UmIr.Mod> mods) {
         List<Candidate> candidates = new ArrayList<>();
@@ -88,7 +113,7 @@ public record DependencySources(List<Candidate> candidates, Map<String, String> 
                     mod.mod().id(),
                     mod.mod().version()));
         }
-        return new DependencySources(candidates, Map.of());
+        return new DependencySources(candidates, Map.of(), false);
     }
 
     /** 制品按哪种来源格式装载。IR 里的 {@code sourceLoader} 就是它，不做第二次推断。 */

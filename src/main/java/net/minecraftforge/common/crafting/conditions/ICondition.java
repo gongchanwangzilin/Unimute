@@ -11,61 +11,60 @@ import net.minecraft.class_6862;
 import net.minecraft.class_6880;
 
 /**
- * 配方/数据包条件的公共面（对标 Forge 1.20.1 / 47.4.x 的
- * {@code net.minecraftforge.common.crafting.conditions.ICondition}，上游源码
- * {@code MCForge-1.20.1/src/main/java/net/minecraftforge/common/crafting/conditions/ICondition.java}）。
+ * 配方/数据包条目的「加载条件」（对标 {@code net.minecraftforge:forge:1.20.1-47.4.28} 里同名接口与嵌套
+ * {@link IContext}，成员与两个内建上下文按 {@code javap -p -c} 对齐）。
  *
- * <p><b>为什么由我们提供</b>：制品里大量条件类实现这个接口（{@code TestCondition}、{@code ModLoadedCondition} …），
- * 而 {@code AddReloadListenerEvent#getConditionContext()} 的返回类型就是 {@link IContext}——
- * 类型不在，模组在链接期就断。
+ * <p><b>已实现</b>：{@link #getID()}、{@link #test(IContext)}、{@link IContext#getTag}、
+ * {@code IContext.EMPTY}（{@code getAllTags} 返回空表）、{@code IContext.TAGS_INVALID}
+ * （{@code getAllTags} 抛 {@code UnsupportedOperationException("Usage of tag-based conditions is not permitted in this context!")}
+ * ——上游在同一处用这句原文拒绝，照抄）。
  *
- * <p><b>语义按上游</b>：{@link IContext#getAllTags} 是唯一抽象方法，{@link IContext#getTag} 是它的 default 派生；
- * 两个常量各有明确定义：{@link IContext#EMPTY} 一律空，{@link IContext#TAGS_INVALID} 对标签查询**抛**
- * （上游把它用在「这个上下文不允许用标签条件」的地方——静默给空会让标签条件全判假，配方凭空消失）。
- *
- * <p><b>未实现、因此也不声明</b>：上游的静态便捷入口 {@code shouldRegisterEntry(JsonElement)}
- * （它要 {@code CraftingHelper.processConditions}，我们还没有配方条件求值器）。不声明意味着调用它的模组
- * 在链接期拿到 {@code NoSuchMethodError}，而不是拿到一个编出来的布尔。
+ * <p><b>「这个条目该不该注册」的判据只有一处</b>：
+ * {@code CraftingHelper.processConditions(JsonObject, key, IContext)} 与它调用的数组重载（{@code ee001cc2e} 之后的
+ * {@code CraftingHelper} 一批）。本接口**不声明** {@code shouldRegisterEntry}——上游 1.20.1 的 {@code ICondition}
+ * 也没有这个成员（{@code javap -p} 只有 {@code getID} 与 {@code test}），凭空加一个等于给模组一个我们自造的入口。
+ * 两处各写一份条件求值必然漂移，而漂移的后果是「数据包被跳过」这种静默少算。
  */
 public interface ICondition {
 
-    /** 条件自己的标识符（{@code mymod:my_condition}）。 */
+    /** 这条条件的 id（{@code namespace:path}），也是 JSON 里 {@code "type"} 字段的取值。 */
     class_2960 getID();
 
-    /** 这个条件在给定上下文下是否成立。 */
+    /** 条件在这一次加载里成不成立。 */
     boolean test(IContext context);
 
-    /** 条件求值上下文：这一轮重载里已经拿到的标签。 */
+    /**
+     * 条件求值需要用到的标签视图（上游嵌套接口）。
+     *
+     * <p>{@link #getTag} 的默认实现是「按注册表取全部标签、再按键名取条目、取不到给空集合」——
+     * 三个动作都照抄，取不到时给 {@link Set#of()} 而不是 {@code null}。
+     */
     interface IContext {
 
-        /** 空上下文：任何标签都查不到（上游用于「还没有标签数据」的场合）。 */
+        /** 没有任何标签的上下文：{@code getAllTags} 恒空表（上游匿名类 {@code IContext$1}）。 */
         IContext EMPTY = new IContext() {
             @Override
-            public <T> Map<class_2960, Collection<class_6880<T>>> getAllTags(class_5321<? extends class_2378<T>> registry) {
+            public <T> Map<class_2960, Collection<class_6880<T>>> getAllTags(
+                    class_5321<? extends class_2378<T>> registry) {
                 return Collections.emptyMap();
             }
         };
 
-        /**
-         * 「这个上下文不允许用标签条件」（上游原样）：查标签直接抛。
-         *
-         * <p>为什么是抛而不是空：标签条件在空上下文里会**全部判假**，配方就此凭空消失，
-         * 而日志里什么都没有——那是本项目明令禁止的静默降级。
-         */
+        /** 禁止用标签的条件求值场合（配方早期解析等）：一读标签就抛，消息用上游原文。 */
         IContext TAGS_INVALID = new IContext() {
             @Override
-            public <T> Map<class_2960, Collection<class_6880<T>>> getAllTags(class_5321<? extends class_2378<T>> registry) {
+            public <T> Map<class_2960, Collection<class_6880<T>>> getAllTags(
+                    class_5321<? extends class_2378<T>> registry) {
                 throw new UnsupportedOperationException(
                         "Usage of tag-based conditions is not permitted in this context!");
             }
         };
 
-        /** 取一个标签的内容；上下文里没有这个标签时给空集合（上游 default 实现）。 */
-        default <T> Collection<class_6880<T>> getTag(class_6862<T> key) {
-            return getAllTags(key.comp_326()).getOrDefault(key.comp_327(), Set.of());
+        default <T> Collection<class_6880<T>> getTag(class_6862<T> tagKey) {
+            return getAllTags(tagKey.comp_326()).getOrDefault(tagKey.comp_327(), Set.of());
         }
 
-        /** 这张注册表的全部标签；拿不到标签数据时给空表。 */
-        <T> Map<class_2960, Collection<class_6880<T>>> getAllTags(class_5321<? extends class_2378<T>> registry);
+        <T> Map<class_2960, Collection<class_6880<T>>> getAllTags(
+                class_5321<? extends class_2378<T>> registry);
     }
 }

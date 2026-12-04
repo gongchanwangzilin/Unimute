@@ -123,6 +123,11 @@ public final class CodeLabels {
                 "去掉其中一个制品，或换成不冲突的版本；冲突的注册表与 id 见证据段。",
                 "CLS-001"));
         register(map, new Label(
+                Refusals.MIXIN_SLOT_EXCLUSIVE_CONFLICT, Owner.MOD_CONFLICT,
+                "有两个模组要改写宿主里同一处代码，而且都要求独占，游戏没办法同时装上它们。去掉其中一个再启动。",
+                "去掉其中一个制品，或换成不抢同一插槽的版本；抢同一个插槽的两个制品见证据段。",
+                "CLS-001"));
+        register(map, new Label(
                 Refusals.PROVIDES_IMPERSONATES, Owner.MOD_CONFLICT,
                 "这个模组声称自己是另一个模组，会和真正的那个冲突。去掉其中一个再启动。",
                 "去掉声称方或被冒充方其中之一；两边 id 见证据段。",
@@ -133,6 +138,12 @@ public final class CodeLabels {
                 Refusals.REGISTRY_IDENTIFIER_REDECLARED, Owner.MOD_DEFECT,
                 "这个模组把同一个注册项写了两遍，属于模组自身的问题；这件模组这次没有加载，需要作者修。",
                 "删掉重复的那一处注册声明；同一个制品内同一 id 只允许声明一次。",
+                "CLS-001"));
+        register(map, new Label(
+                Refusals.MOD_ID_DECLARED_TWICE, Owner.MOD_DEFECT,
+                "这个模组文件把自己的名字写了两遍，属于模组自身的问题；这件这次没有加载。",
+                "这一条是给作者看的：同一个制品里同一个模组标识只允许声明一次，"
+                        + "外层与内嵌 jar 各写一份也算两遍。",
                 "CLS-001"));
         register(map, new Label(
                 Refusals.MOD_METADATA_AMBIGUOUS, Owner.MOD_DEFECT,
@@ -237,6 +248,13 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-005"));
 
+        // evidence: 处理器返回类型原文 + 目标类型 + 我们判不了宽度的那一步
+        register(map, new Label(
+                CapabilityGapCodes.Code.HANDLER_COERCION_UNSUPPORTED.code(), Owner.LOADER_DEBT,
+                "这个模组的注入处理器要求把返回值转成另一种类型，我们判断不了该转多宽；游戏可以继续，那一处注入不会生效。",
+                "debt=<待分配>；模组作者无需改动。",
+                "CLS-005"));
+
         // evidence: 重映射表条目原文 + 我们索引里该类型的键
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED.code(), Owner.LOADER_DEBT,
@@ -263,6 +281,16 @@ public final class CodeLabels {
                 CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(), Owner.MOD_DEFECT,
                 "这个模组声明的方法签名在游戏里不存在；这件模组这次没有加载。",
                 "把声明的方法签名改成宿主里真实存在的那一条。",
+                "CLS-005"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_NOT_PROVEN.code(), Owner.LOADER_DEBT,
+                "有个注入目标的名字和参数对不上，但这次我们没把宿主的类看全，所以还不能断定是模组写错了。",
+                "这是我们自己的视野问题：把宿主那份完整索引（含全部库）带上再跑一次，看这一条还在不在。",
+                "CLS-005"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_NOT_PROVEN.code(), Owner.LOADER_DEBT,
+                "有个注入目标的方法没找到，但这次我们没把宿主的类看全，查不到不等于不存在。",
+                "这是我们自己的视野问题：把宿主那份完整索引（含全部库）带上再跑一次。",
                 "CLS-005"));
 
         // evidence: 候选重载列表 + 选择器原文
@@ -477,9 +505,16 @@ public final class CodeLabels {
 
         // evidence: 声明的配置数 + 实际接到的注入类数
         register(map, new Label(
-                CapabilityGapCodes.Code.MIXIN_DECLARATION_MISSING.code(), Owner.LOADER_DEBT,
-                "这个模组声明了注入配置，我们却一个注入类都没接到；游戏可以继续，它的注入不会生效。",
-                "debt=<待分配>；模组作者无需改动。",
+                CapabilityGapCodes.Code.MIXIN_TARGETS_UNDECLARED.code(), Owner.MOD_DEFECT,
+                "这个模组的注入类没有写清楚要改哪个类（缺 @Mixin(targets=…)）；这件模组这次没有加载。",
+                "补上 @Mixin(targets = \"<目标类全名>\")，或删掉这个注入类。",
+                "CLS-032"));
+        // 归属从 LOADER_DEBT 改成 MOD_DEFECT：这是「声明与承载对账不上」，模组侧的事。
+        // 文案也改成让玩家能据以找模组作者，而不是等我们「分配债」。
+        register(map, new Label(
+                Refusals.MIXIN_DECLARATION_MISSING, Owner.MOD_DEFECT,
+                "这个模组声明了注入配置，包里却没有对应的注入类；这件模组这次没有加载。",
+                "确认 jar 里带着 mixin 类与它的配置，或删掉那份配置声明。",
                 "CLS-005"));
 
         // evidence: 重映射表路径 + 包内条目数
@@ -573,7 +608,7 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-006"));
         register(map, new Label(
-                CapabilityGapCodes.Code.MOD_BYTES_NOT_PROJECTED.code(), Owner.LOADER_DEBT,
+                CapabilityGapCodes.Code.MOD_MAPPINGS_ABSENT.code(), Owner.LOADER_DEBT,
                 "这批模组的字节我们没有可用的映射表做投影，一部分名字对不上；游戏可以继续，但对不上的部分不会生效。",
                 "装好映射表再启动即可；模组作者不用改。",
                 "CLS-006"));

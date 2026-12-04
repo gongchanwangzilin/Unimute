@@ -1,6 +1,8 @@
 package dev.unimute.adapt.registry;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -41,24 +43,75 @@ public enum RegistryKind {
     RECIPE_SERIALIZER("minecraft:recipe_serializer", "Registries.RECIPE_SERIALIZER", Set.of("RecipeSerializer")),
     ENCHANTMENT("minecraft:enchantment", "Registries.ENCHANTMENT", Set.of("Enchantment")),
     POTION("minecraft:potion", "Registries.POTION", Set.of("Potion")),
-    STATUS_EFFECT("minecraft:status_effect", "Registries.STATUS_EFFECT", Set.of("StatusEffect")),
+    // 键名以 1.20.1 客户端 jar 的字节为准：`class_7924`（Registries）里的字符串只有 `mob_effect`，
+    // `status_effect` 在整个 jar 里一条都没有。此前写成 status_effect，于是快照器去解析一张不存在的注册表。
+    STATUS_EFFECT("minecraft:mob_effect", "Registries.STATUS_EFFECT", Set.of("StatusEffect")),
     FLUID("minecraft:fluid", "Registries.FLUID", Set.of("Fluid")),
     ATTRIBUTE("minecraft:attribute", "Registries.ATTRIBUTE", Set.of("Attribute")),
     CREATIVE_MODE_TAB("minecraft:creative_mode_tab", "Registries.CREATIVE_MODE_TAB", Set.of("CreativeModeTab")),
     COMMAND_ARGUMENT_TYPE("minecraft:command_argument_type", "Registries.COMMAND_ARGUMENT_TYPE",
             Set.of("ArgumentTypeInfo")),
-    TRIGGER_TYPE("minecraft:trigger_type", "Registries.TRIGGER_TYPE", Set.of("CriterionTrigger"));
+    /**
+     * 判据触发器。**键还没被写真**：1.20.1 客户端 jar 里 `trigger_type` 一条都没有，
+     * 连 `class_7924` 的注册表名清单里也没有这一项（54 个名字里没有它）。所以这个键目前是**未验证**的，
+     * 快照器会在它身上逐条拒并点名原因——一个键未验证的槽位，不许拖垮另外十七个。
+     */
+    TRIGGER_TYPE("minecraft:trigger_type", "Registries.TRIGGER_TYPE", Set.of("CriterionTrigger"),
+            Backing.LEDGER_ONLY);
 
     private static final Map<String, RegistryKind> WHITELIST = buildWhitelist();
 
     private final String key;
     private final String fabricConstant;
     private final Set<String> valueClasses;
+    private final Backing backing;
 
     RegistryKind(String key, String fabricConstant, Set<String> valueClasses) {
+        this(key, fabricConstant, valueClasses, Backing.SNAPSHOTTED);
+    }
+
+    RegistryKind(String key, String fabricConstant, Set<String> valueClasses, Backing backing) {
         this.key = key;
         this.fabricConstant = fabricConstant;
         this.valueClasses = Collections.unmodifiableSet(new TreeSet<>(valueClasses));
+        this.backing = backing;
+    }
+
+    /**
+     * 这个槽位在**目标版本里有没有可枚举的注册表**——它是每个 kind 的声明式属性，不是一次运行才发现的事实。
+     *
+     * <p>为什么必须显式声明：差集（台账 ↔ 回读）只在两个集合都能被看见时才有意义。一个「台账能接、
+     * 目标版本却没有那张表」的槽位，如果混进要求里，就会让**每一件**制品在每一次运行里都背上 gaps>0，
+     * 于是每一件都成 {@code PARTIALLY_EFFECTIVE}——按我们自己的口径那是债、不是通过，
+     * 一个写错的枚举值就能把整条通过率压到地板。
+     */
+    public enum Backing {
+        /** 目标版本里有这张注册表，快照能把它枚举出来，差集照常算。 */
+        SNAPSHOTTED,
+        /**
+         * 我们能看见模组往这个槽位注册，但**目标版本没有可枚举的注册表**（例如 1.20.1 的判据触发器
+         * 由 {@code CriteriaTriggers} 静态表按代码登记，没有 registry 可枚举）。
+         *
+         * <p>台账照旧记（「我们确实看见模组做了这件事」值得留下），但它**不参与差集**，
+         * 也**不产生逐件缺口**：启动摘要里一行说清有多少条走了我们枚举不了的机制。
+         */
+        LEDGER_ONLY
+    }
+
+    /** 这个槽位在目标版本里有没有可枚举的注册表。 */
+    public Backing backing() {
+        return backing;
+    }
+
+    /** 能被快照枚举的槽位，顺序即枚举声明顺序。 */
+    public static List<RegistryKind> snapshotted() {
+        List<RegistryKind> kinds = new ArrayList<>();
+        for (RegistryKind kind : values()) {
+            if (kind.backing == Backing.SNAPSHOTTED) {
+                kinds.add(kind);
+            }
+        }
+        return List.copyOf(kinds);
     }
 
     /** 规范化后的注册表键，例如 {@code minecraft:item}。 */

@@ -3,7 +3,6 @@ package dev.unimute.convert.forge;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.unimute.convert.BreaksDeclaration;
-import dev.unimute.convert.ConversionCache;
 import dev.unimute.convert.DescriptorVersion;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.MemberNamespace;
@@ -78,10 +77,22 @@ import java.util.regex.Pattern;
  * 声明、以及表头声明方不是本制品的依赖块。判定依据统一是：它们不改变本宿主上「加载哪些类、注入哪里、
  * 依赖谁」。留痕不是可选项——这些字段静默消失后，审计时没人能回答它们去哪了。
  *
- * <p><b>能力缺口：显式拒绝</b>（记 {@code unmappedDeclarations}，非空即拒绝加载）：{@code [[accessTransformers]]}
- * 与 {@code [[mods]].accessTransformers}（AT 是字节码级访问拓宽，我们没有执行器）、{@code modLoader} 不是
- * {@code javafml}（例如 Kotlin 的 {@code klf}）、{@code [[mods]]} 的未知键、以及依赖映射器判定的格式违规。
- * 这些拒绝的声明名固定、理由写明「我们没实现，不是制品缺陷」。
+ * <p><b>能力缺口的三种去处，不是一律拒绝</b>（{@link Outcome#ignoredDeclarations()} 之外的未承载声明由
+ * {@code convert/GapLedger#split} 分桶，判据是「我们打算怎么处置」而不是「从哪儿产出」）：
+ *
+ * <ul>
+ *   <li><b>记缺口、继续加载</b>：声明名在 {@code GapLedger#codeOf} 里有已登记的缺口码（例如
+ *       {@code [[accessTransformers]]} 的 {@code ACCESS_TRANSFORMER_UNSUPPORTED}、{@code [[mods]]} 未知键与
+ *       {@code schemaVersion=}/{@code environment=} 一类元数据键的 {@code METADATA_KEY_UNSUPPORTED}）——
+ *       那是「我们没实现」，台账逐条点名、判决 PARTIALLY_EFFECTIVE，{@code --strict} 才中止；</li>
+ *   <li><b>整件拒绝</b>：没有已登记码的声明（{@code codeOf} 返回 null）或分桶判为 BLOCKED（{@code CLS-006}），
+ *       理由里写清「我们没实现，不是制品缺陷」；</li>
+ *   <li><b>只留痕</b>：制品没声明的键（观测），进 {@code notes}，不进缺口桶——把「没声明」记成缺口等于
+ *       给每个正常模组造一条假债。</li>
+ * </ul>
+ *
+ * <p>{@code modLoader} 不是 {@code javafml}（例如 Kotlin 的 {@code klf}）与依赖映射器判定的格式违规仍在
+ * 第二类里逐条判定。
  *
  * <h2>入口点：{@code @Mod} 类的构造器即 INIT 插槽</h2>
  *
@@ -264,24 +275,6 @@ public final class ForgeConverter {
         record Refused(
                 LoadRefusal refusal, Optional<UmIr.Mod> auditIr, List<IgnoredDeclaration> ignoredDeclarations)
                 implements Outcome {}
-    }
-
-    /**
-     * 带缓存的转换入口：命中就复用，未命中就转换一次并写回。
-     *
-     * <p>命中时连 {@code gaps} 与 {@code ignoredDeclarations} 一起带回来，否则走缓存的制品会丢掉台账。
-     */
-    public Outcome convertCached(Path jarPath, ConversionCache cache) throws IOException {
-        ConversionCache.Decision decision = cache.lookup(jarPath);
-        if (decision instanceof ConversionCache.Decision.Hit hit) {
-            return new Outcome.Converted(List.of(hit.ir()), hit.gaps(), List.of(), List.of(), "CACHE");
-        }
-        Outcome outcome = convert(jarPath);
-        // 缓存的一份 umir.json 只装得下一个模组：多模组制品不进缓存（进的话读回来会少掉其余 modId）。
-        if (outcome instanceof Outcome.Converted converted && converted.irs().size() == 1) {
-            cache.store(jarPath, converted.ir(), converted.gaps());
-        }
-        return outcome;
     }
 
     private final MappingProfile profile;
@@ -817,7 +810,7 @@ public final class ForgeConverter {
                 UmIr.Identity only = identities.get(0);
                 if (annotated.isEmpty()) {
                     refuseModDefect(
-                            "FORGE_ENTRYPOINT_ABSENT",
+                            dev.unimute.failure.CapabilityGapCodes.Code.FORGE_ENTRYPOINT_ABSENT.code(),
                             "扫描了 " + scannedClassEntries + " 个类条目（共 " + jar.entryNames().size()
                                     + " 个条目；META-INF/ 下的模块描述符与多版本目录不参与扫描）都没有找到带 @"
                                     + ForgeModClass.MOD_ANNOTATION_NAME + " 的类；Forge 的模组入口就是这个注解的类，"
@@ -1386,6 +1379,16 @@ public final class ForgeConverter {
                                     + "（映射表按 -Dunimute.srgMapping / UNIMUTE_SRG_MAPPING / libs/ / Forge 缓存取，"
                                     + "拿不到时这几条就是全部条目）");
                 }
+                java.util.List<String> unreadable = activeRefMap.unreadableValues();
+                if (!unreadable.isEmpty()) {
+                    unsupportedMetadataKey(
+                            "mixinConfig.refmap-unreadable (" + configEntry + ")",
+                            configEntry + "#/refmap",
+                            "refmap \"" + entry + "\" 有 " + unreadable.size()
+                                    + " 条条目的值形态我们读不懂：" + unreadable
+                                    + "（这些键下的选择器会停在源码名上，是能力缺口不是制品缺陷；"
+                                    + "读不懂的条目一条都不许静默丢，否则它们的症状会在下游长成「成员不存在」）");
+                }
             } catch (java.io.IOException | RuntimeException unreadable) {
                 refuseModDefect(
                         "MIXIN_CONFIG_INVALID",
@@ -1463,7 +1466,9 @@ public final class ForgeConverter {
                                 classEntry,
                                 "注入 " + injection.targetMember() + " 声明了 require = " + declaredRequire
                                         + "，配置的 injectors.defaultRequire = " + requiredCount
-                                        + "：IR v1 没有逐注入的计数槽位，这条按配置值执行（能力缺口）"));
+                                        + "：这一条的计数要求已随 InjectionTarget.requiredCount 带进 IR，"
+                                        + "但注入引擎当前只按配置级计数执行，这条实际按配置值 "
+                                        + requiredCount + " 落地（我方债；注入侧读该槽位后这条缺口退役）"));
                     }
                     if (injection.slice() != null && injection.slice().hasUnrecognized()) {
                         refuseModSlice(className, classEntry, injection, configEntry);
@@ -1535,7 +1540,8 @@ public final class ForgeConverter {
                             injection.strategy(),
                             new UmIr.Origin(SOURCE_LOADER, classEntry, injection.location()),
                             injection.slice(),
-                            space.ir()));
+                            space.ir(),
+                            declaredRequire));
                 }
             }
             targets.sort(Comparator.comparing(UmIr.InjectionTarget::targetClass)
@@ -1557,7 +1563,13 @@ public final class ForgeConverter {
                             classEntry,
                             packageName,
                             declared.targetClasses().isEmpty() ? "" : declared.targetClasses().get(0)),
-                    enrichment.finalMembers(),
+                    // @Final 与 @Shadow 是同一个成员上的两件事：影子清单换过名、优先级那一栏不换，
+                    // effectivePriority(config, member) 就永远拿不到这条事实（它按成员键逐字比）。
+                    projectShadowMembers(
+                            enrichment.finalMembers(),
+                            classEntry,
+                            packageName,
+                            declared.targetClasses().isEmpty() ? "" : declared.targetClasses().get(0)),
                     enrichment.declared().priority()));
         }
 

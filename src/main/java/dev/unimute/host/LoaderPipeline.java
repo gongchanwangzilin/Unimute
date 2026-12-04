@@ -5,6 +5,7 @@ import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.LoaderClaims;
 import dev.unimute.convert.NestedModules;
 import dev.unimute.depend.DependencyGraph;
+import dev.unimute.depend.DependencySources;
 import dev.unimute.convert.NeoForgeConverter;
 import dev.unimute.convert.SourceJar;
 import dev.unimute.convert.TargetProjection;
@@ -83,6 +84,19 @@ public final class LoaderPipeline {
             "quilt_loader",
             "unimute");
 
+    /**
+     * 第 5 档的素材：被我们的 API 面等价物顶上的依赖 id → 垫片名。
+     *
+     * <p><b>今天是零，而且是查过的零</b>：{@code contracts/version-identity.json} 里我们作答的五个身份
+     * （{@code minecraft} / {@code forge} / {@code neoforge} / {@code fabricloader} / {@code fabric}）全部已经写在
+     * {@link #HOST_PROVIDED} 里，由第 0 档作答、走不到垫片这一档；除它们之外我们没有对任何 modId 出等价物
+     * ——{@code net/fabricmc/**}、{@code net/minecraftforge/**} 那些垫片是**类**，不是 modId。
+     *
+     * <p>空表不等于「这一档没看」：素材里它是全档可见的，`all-tiers` 因此仍为 true，证据行印 {@code shims=0}。
+     * 将来真给某个 modId 出了等价物就加在这一行，不在求值器里特判。
+     */
+    private static final Map<String, String> SHIMS = Map.of();
+
     private static final String METADATA_SPEC =
             "fabric.mod.json、META-INF/neoforge.mods.toml 与 META-INF/mods.toml（按内容三选一）";
 
@@ -91,11 +105,23 @@ public final class LoaderPipeline {
     /** 嵌套展开留下的观测，按**产出它的那件制品**（jar 文件名）归组：报表要挂到那一行上。 */
     private final Map<String, List<String>> nestedNotes = new LinkedHashMap<>();
 
+    /**
+     * 夹带清单：外层制品文件名 → （它夹带的载荷 modId → 载荷版本）。
+     *
+     * <p>依赖求值第 3 档（制品自带 / JiJ）的素材。这份清单只能由 {@link NestedModules} 出——
+     * 「哪些条目算载荷、外层是谁」那条判据在它那儿；我们在这里按 {@code outer!/inner} 字符串再解析一遍，
+     * 就是同一条判据的第二份实现，而分叉的表现恰好是「夹带里明明带着的依赖被判成缺失」。
+     */
+    private final Map<String, Map<String, String>> bundledByArtifact = new LinkedHashMap<>();
+
+    /** 嵌套载荷的内层路径：{@code 外层制品文件名|载荷 modId} → {@code META-INF/jars/…}。只用于候选的来源行。 */
+    private final Map<String, String> nestedInnerPath = new LinkedHashMap<>();
+
+    /** 依赖求值留下的证据行（档位分布、素材覆盖面），由入口 {@code LoaderMain} 打印。 */
+    private final List<String> dependencyNotes = new ArrayList<>();
+
     /** 判不出来时问谁。默认「不问」：命令行、无人值守、无界面都靠它，且它绝不阻塞。 */
     private ModLoaderPrompt prompt = ModLoaderPrompt.none();
-
-    /** 本次实例的三元组：目录 ↔ 版本 json ↔ 加载器标签。判定链与界面共用这一份，不各自再推一遍。 */
-    private InstanceContext instance;
 
     /**
      * 逐件判决：组模式下每件制品都要有一行，被拒的那件只记它自己，其余制品继续处理。
@@ -107,6 +133,9 @@ public final class LoaderPipeline {
 
     /** 能力缺口造成的欠账（{@code UNMAPPED_DECLARATIONS} 一族）：默认继续加载，进启动摘要逐条写。 */
     private final List<String> unmappedDebts = new ArrayList<>();
+
+    /** 同一批欠账的结构化形态：{@link #unmappedDebts()} 的那一行由它生成，两者不会各说一套。 */
+    private final List<ConversionGap> conversionGaps = new ArrayList<>();
 
     /** 归不到具体模组的能力缺口：留着给入口打印，不因此拒绝整组。 */
     private final List<LoadRefusal> misplacedGaps = new ArrayList<>();
@@ -155,6 +184,48 @@ public final class LoaderPipeline {
      */
     public List<String> unmappedDebts() {
         return List.copyOf(unmappedDebts);
+    }
+
+    /**
+     * 一条**转换期**缺口的结构化形态。
+     *
+     * <p>为什么要有它：这些缺口此前只以一句话存在（{@link #unmappedDebts()} 的字符串），于是
+     * {@code unimute-report.json}、Mods 屏、启动摘要三处只能各自再解析那句话——同一事实三个解析器，
+     * 分叉只是时间问题。字符串仍然保留，但它由本记录生成，不再是独立的一份。
+     *
+     * <p>字段一个都不能少：缺了 {@code artifact} 就分不清是哪件制品，缺了 {@code declaration} 开发者无从复核，
+     * 缺了 {@code reason} 只剩「我们没做到」而没有「为什么」。
+     *
+     * @param artifact    制品文件名（外层的那个；内层载荷沿用外层制品名）
+     * @param modId       声明方模组 id
+     * @param code        缺口码（{@code UNMAPPED_DECLARATIONS} 一族）
+     * @param declaration 未承载的声明原文
+     * @param reason      我们为什么没承载
+     */
+    public record ConversionGap(
+            String artifact, String modId, String code, String declaration, String reason) {
+
+        public ConversionGap {
+            artifact = artifact == null ? "" : artifact;
+            modId = modId == null ? "" : modId;
+            code = code == null ? "" : code;
+            declaration = declaration == null ? "" : declaration;
+            reason = reason == null ? "" : reason;
+        }
+
+        /** 给人看的一行（启动摘要与 Mods 屏都印它，措辞与结构化字段同源）。 */
+        public String line() {
+            return "模组 " + modId + " 的声明 " + declaration + " 没有承载（" + code + "）：" + reason;
+        }
+    }
+
+    /**
+     * 本次转换期缺口的**结构化**清单（单通道单读者：装配层与报表层取这一份，不解析字符串）。
+     *
+     * <p>与 {@link #unmappedDebts()} 同源同序：那批字符串就是这批记录逐条 {@link ConversionGap#line()} 出来的。
+     */
+    public List<ConversionGap> conversionGaps() {
+        return List.copyOf(conversionGaps);
     }
 
     /**
@@ -259,6 +330,13 @@ public final class LoaderPipeline {
         record Refused(List<LoadRefusal> refusals, List<UmIr.Mod> converted) implements Verdict {
 
             public Refused {
+                // 空记录的拒绝是一个说不出口的判决：拒绝必须带码带证据，这条规则反过来也成立——
+                // 没有记录就不是拒绝。此前 survivors 为空时会在这里造出 Refused([], [])，
+                // 上游把它读成「预检拒绝但没给记录」并判 INTERNAL_DEFECT，加载器把自己拒了、客户端根本没起。
+                if (refusals.isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "Refused 必须带至少一条拒绝记录：零模组不是拒绝，全部被拒才走这条路");
+                }
                 refusals = List.copyOf(refusals);
                 converted = List.copyOf(converted);
             }
@@ -327,33 +405,6 @@ public final class LoaderPipeline {
         this.prompt = prompt;
     }
 
-    /** 登记本次实例的三元组（启动器解析出来的目录与版本 json）。判定与界面读同一份。 */
-    public void instance(Path gameDir, Path versionJson, String loaderLabel) {
-        this.instance = new InstanceContext(gameDir, versionJson, loaderLabel);
-    }
-
-    /** 本次实例的三元组；调用方没登记时返回 {@link java.util.Optional#empty()}，不猜。 */
-    public java.util.Optional<InstanceContext> instanceContext() {
-        return java.util.Optional.ofNullable(instance);
-    }
-
-    /**
-     * 实例上下文：目录、版本 json、以及启动器解析出的加载器标签。
-     *
-     * <p>为什么把这三样一起交出去：单独一个路径说明不了「这台机器上跑的是哪个实例」，
-     * 而分类证据（实例 / 启动器 / 制品）要的是三元组对得上，不是三个各自独立的值。
-     */
-    public record InstanceContext(Path gameDir, Path versionJson, String loaderLabel) {
-        public InstanceContext {
-            java.util.Objects.requireNonNull(loaderLabel, "instance.loaderLabel");
-        }
-
-        /** 台账行：一条就能写清「这是哪个实例」。 */
-        public String line() {
-            return "instance gameDir=" + gameDir + " versionJson=" + versionJson + " loader=" + loaderLabel;
-        }
-    }
-
     public static Verdict loadAgainstHostJar(List<Path> modJars, Path hostJar) throws IOException {
         return new LoaderPipeline().load(modJars, JarInjectionTargetRegistry.fromHostJar(hostJar));
     }
@@ -367,38 +418,102 @@ public final class LoaderPipeline {
     }
 
     /**
-     * 扣掉「宿主自带的身份」：{@code minecraft} 与我们按来源格式作答的三个加载器身份。
+     * 依赖求值：把「手上有哪些东西可以满足依赖」整份交给 {@link DependencyGraph}，不在装配层判版本。
      *
-     * <p>每个真实 Fabric 制品都把 {@code minecraft} / {@code fabricloader} 声明成必需依赖，而它们不是
-     * 「本次加载的模组集合」里的成员——直接送进依赖图会把每一件正常模组判成 {@code DEPENDENCY_MISSING}，
-     * 那是假缺口，比真缺口更贵。扣掉的是**身份**，不是校验：其余依赖照常判定。
+     * <p>为什么不是「先把宿主自带的身份从声明里扣掉，再按装载集合求值」：那条路上看不见第 3 档（制品自带 /
+     * JiJ）与第 5 档（我们的垫片），于是「找不到」只能记我方债——create 把 {@code flywheel} 打进
+     * {@code jarjar} 这类正常形态会被判成 {@code DEPENDENCY_MISSING}，那是**误杀**。素材给全之后，
+     * 「找不到」才是模组真的没带，才允许归到模组头上。
+     *
+     * <p>宿主作答的身份（{@code minecraft} / {@code forge} / …）不扣掉声明，改为按「已提供 id」交给求值器：
+     * 同一条结论，但会留下第 0 档的解析记录——扣掉的做法让「这件声明为谁满足」在报表里不存在。
      */
-    static List<UmIr.Mod> withoutHostProvided(List<UmIr.Mod> mods) {
-        List<UmIr.Mod> kept = new ArrayList<>();
+    private DependencyGraph.Outcome resolveDependencies(List<UmIr.Mod> mods) {
+        List<String> missingBundled = new ArrayList<>();
+        List<DependencySources.Candidate> candidates = new ArrayList<>();
         for (UmIr.Mod mod : mods) {
-            List<UmIr.Dependency> dependencies = new ArrayList<>();
-            for (UmIr.Dependency dependency : mod.dependencies()) {
-                if (HOST_PROVIDED.contains(dependency.modId())) {
-                    continue;
+            String modId = mod.mod().id();
+            String fileName = mod.artifact().fileName();
+            // 内嵌模块（JiJ）的 `artifact().fileName()` 是**内层 jar 名**，而 `bundledByArtifact` 与
+            // `nestedInnerPath` 都按**外层制品名**登记：直接拿内层名去查必然落空，于是内嵌载荷被当成
+            // 「外层没交出夹带清单」，整批 `allTiers` 降成 false——这一批所有落空的必需依赖都从模组缺陷
+            // 翻成我方债，条数不变、性质变坏。
+            String innerPath = nestedInnerPath.getOrDefault(fileName + "|" + modId, "");
+            String owner = fileName;
+            if (innerPath.isEmpty()) {
+                // 内层件：按 modId 反查它的外层。键是 `外层!/内层|modId` 那种形态里的「外层|modId」，
+                // 取最后一个 `|` 之前那段为外层名——modId 不含 `|`，所以切法唯一。
+                for (Map.Entry<String, String> entry : nestedInnerPath.entrySet()) {
+                    if (entry.getKey().endsWith("|" + modId)) {
+                        owner = entry.getKey().substring(0, entry.getKey().lastIndexOf('|'));
+                        innerPath = entry.getValue();
+                        break;
+                    }
                 }
-                dependencies.add(dependency);
             }
-            if (dependencies.size() == mod.dependencies().size()) {
-                kept.add(mod);
-                continue;
+            Map<String, String> bundled = bundledByArtifact.get(owner);
+            if (bundled == null) {
+                // 这一件（外层制品）没留下夹带清单：第 3 档对它没看，整份素材就不算全档可见——那一栏必须
+                // 显式降级，而不是拿「空表」冒充满载。内嵌载荷不算缺（它归在外层那份清单里）。
+                bundled = Map.of();
+                if (innerPath.isEmpty() && !missingBundled.contains(fileName)) {
+                    missingBundled.add(fileName);
+                }
             }
-            kept.add(new UmIr.Mod(
-                    mod.umirVersion(),
-                    mod.sourceLoader(),
-                    mod.side(),
-                    mod.artifact(),
-                    mod.mod(),
-                    mod.entrypoints(),
-                    mod.mixins(),
-                    List.copyOf(dependencies),
-                    mod.unmappedDeclarations()));
+            candidates.add(new DependencySources.Candidate(
+                    fileName,
+                    DependencySources.formatOf(mod),
+                    modId,
+                    mod.mod().version(),
+                    innerPath,
+                    bundled));
         }
-        return List.copyOf(kept);
+        boolean allTiers = missingBundled.isEmpty();
+        DependencySources sources = new DependencySources(candidates, SHIMS, allTiers);
+        DependencyGraph.Outcome outcome =
+                DependencyGraph.resolve(mods, sources, HOST_PROVIDED, Map.of());
+        dependencyNotes.add(evidenceOf(outcome, SHIMS.size(), allTiers, missingBundled));
+        return outcome;
+    }
+
+    /**
+     * 依赖求值的一行证据：每条依赖落在了哪一档，素材的覆盖面是多少。
+     *
+     * <p>七档全打印（哪怕为 0）：报表要能一眼看出「这一档我们看过、是空的」与「这一档我们没看」的差别，
+     * 后者才是把我们的视野缺口算到模组头上的那个入口。
+     */
+    private static String evidenceOf(
+            DependencyGraph.Outcome outcome, int shims, boolean allTiers, List<String> missingBundled) {
+        Map<DependencyGraph.Tier, Integer> counts = new java.util.EnumMap<>(DependencyGraph.Tier.class);
+        for (DependencyGraph.Tier tier : DependencyGraph.Tier.values()) {
+            counts.put(tier, 0);
+        }
+        for (DependencyGraph.Resolution resolution : outcome.resolutions()) {
+            counts.merge(resolution.tier(), 1, Integer::sum);
+        }
+        StringBuilder tiers = new StringBuilder();
+        for (DependencyGraph.Tier tier : DependencyGraph.Tier.values()) {
+            if (tiers.length() > 0) {
+                tiers.append(',');
+            }
+            tiers.append(tier.label()).append('→').append(counts.get(tier));
+        }
+        return "resolutions=" + outcome.resolutions().size()
+                + " tiers=" + tiers
+                + " bundled=" + (allTiers ? "all" : "incomplete")
+                + " shims=" + shims
+                + " all-tiers=" + allTiers
+                + (missingBundled.isEmpty() ? "" : " missing-bundled=" + String.join(",", missingBundled));
+    }
+
+    /**
+     * 依赖求值的证据行，由入口打印。
+     *
+     * <p>为什么它必须露出来：这一节回答的是「当我们说某件模组缺依赖时，我们看到了几档」。
+     * 只打印判决而不打印视野，读者无法分辨「模组真没带」与「我们没看夹带那一档」。
+     */
+    public List<String> dependencyNotes() {
+        return List.copyOf(dependencyNotes);
     }
 
     /**
@@ -412,6 +527,16 @@ public final class LoaderPipeline {
      * 判定点只能在这里：只有这一层同时看得到全部制品。
      */
     private Optional<Stage> duplicateModId(List<UmIr.Mod> mods) {
+        // 输入列表里同一个文件出现两次的那一档先摘掉（见 skipRepeatedArtifacts）：那不是冲突。
+        skipRepeatedArtifacts(mods);
+        // 剩下的才是真撞车，而见证成员按「制品名#内容哈希前 8 位」命名、不按文件名。
+        // 理由：文件名不是身份——两个不同目录里的同名制品按文件名去重后冲突集只剩一个成员，
+        // FailureClassifier 判 CONFLICT_SET_TOO_SMALL 并降级成 ATTRIBUTION_UNPROVEN，
+        // 于是「两份不同的制品撞了同一个 id」被记成加载器缺陷。哈希是这两件东西真正的区分点。
+        Map<String, String> shaByArtifact = new LinkedHashMap<>();
+        for (UmIr.Mod mod : mods) {
+            shaByArtifact.putIfAbsent(mod.artifact().fileName(), mod.artifact().sha256());
+        }
         List<ModIdScopes.Collision> collisions = ModIdScopes.classify(ModIdScopes.claimsOf(mods));
         List<ModIdScopes.Collision.Duplicate> duplicates = new ArrayList<>();
         for (ModIdScopes.Collision collision : collisions) {
@@ -431,7 +556,7 @@ public final class LoaderPipeline {
         for (ModIdScopes.Collision.Duplicate duplicate : duplicates) {
             List<String> each = new ArrayList<>();
             for (ModIdScopes.Claim claim : duplicate.claims()) {
-                each.add(claim.describe());
+                each.add(witnessMember(claim, shaByArtifact) + "(" + claim.version() + ")");
             }
             System.out.println("mod-id-scope-duplicate id=" + duplicate.modId()
                     + " sources=" + String.join(",", each));
@@ -486,6 +611,50 @@ public final class LoaderPipeline {
     }
 
     /**
+     * 输入列表里同一个文件出现两次：文件名与 sha256 都相同，是<b>同一件东西</b>，不是两个模组抢一个 id。
+     *
+     * <p>为什么在装载集合里只留一份：留两份会让静态计划与入口点各记两条，运行期把同一个注册项注册两次——
+     * 那不是「玩家多装了一遍」（他装的是同一个文件），而是我们把一件东西当成两件执行。
+     *
+     * <p>为什么必须打这一行：静默去重属「做了但不留痕」，本项目只有三种合法结局（做了 / 不能做 / 做了一部分
+     * 并说明），第四种不行。这行是「我们主动少装了一份」的唯一出口，写清路径与 sha256 供玩家自己核对。
+     *
+     * <p>判据是 {@code (文件名, sha256, modId)} 而不是路径：同一个文件被写成两种路径（绝对 / 相对 /
+     * 符号链接）在启动器里很常见，按路径判会把它们当成两件输入。带 {@code modId} 是为了不把
+     * 「一个 jar 声明两个模组」（{@code embeddium}+{@code rubidium}）的内嵌件按同一个 sha256 合并掉——
+     * 那是两件模组，只是住在一个文件里。同名但 sha256 不同的**不**走这里：那是两份不同的制品撞了同一个 id，
+     * 交给下面的冲突判定拒绝。
+     */
+    private static void skipRepeatedArtifacts(List<UmIr.Mod> mods) {
+        Map<String, UmIr.Mod> kept = new LinkedHashMap<>();
+        List<UmIr.Mod> repeated = new ArrayList<>();
+        for (UmIr.Mod mod : mods) {
+            String key = mod.artifact().fileName() + "#" + mod.artifact().sha256() + "#" + mod.mod().id();
+            if (kept.putIfAbsent(key, mod) != null) {
+                repeated.add(mod);
+            }
+        }
+        for (UmIr.Mod mod : repeated) {
+            System.out.println("DUPLICATE_ARTIFACT_SKIPPED path=" + mod.artifact().fileName()
+                    + " sha256=" + mod.artifact().sha256()
+                    + " —— 同一件制品被列了两次（文件名与 sha256 都相同），装载集合里只留一份");
+            mods.remove(mod);
+        }
+    }
+
+    /**
+     * 冲突见证里的一个成员：{@code 制品名#哈希前 8 位}。
+     *
+     * <p>哈希取不到时退回裸制品名，并在那一行里带 {@code sha=absent}——宁可少一位，也不编一个哈希出来。
+     * 这个函数是见证成员的唯一写法：判决里的冲突集与打印出来的来源行必须是同一个字符串，
+     * 否则读者按日志里的名字无法复核判决里的成员。
+     */
+    private static String witnessMember(ModIdScopes.Claim claim, Map<String, String> shaByArtifact) {
+        String sha = shaByArtifact.get(claim.artifact());
+        return sha == null ? claim.artifact() + "#sha=absent" : claim.artifact() + "#" + sha.substring(0, 8);
+    }
+
+    /**
      * 跨父同名库：显式写出隔离缺口与两份来源，然后继续加载。
      *
      * <p>这条不是拒绝：制品没有做错什么，缺的是我们「同一 id 两份实现运行期隔离」的能力。
@@ -508,7 +677,10 @@ public final class LoaderPipeline {
         String extra = parents.size() > 2
                 ? " extra=" + (parents.size() - 2) + " " + String.join(",", sources.subList(2, sources.size()))
                 : "";
-        System.out.println(dev.unimute.failure.CapabilityGapCodes.Code.NESTED_LIBRARY_UNISOLATED.code()
+        // 出口只有一个：与 `host-gap` 同一族（{@link ModByteProjection#recordHostGap}），进台账后在启动摘要
+        // 「本次加载我们放弃了什么」里逐条打印。此前这里是裸 println——行是对的，但它只活在日志里，
+        // 报表按码聚合时这一族缺口整批看不见，等于「我们放弃了什么」有一栏永远读不到。
+        ModByteProjection.recordHostGap(dev.unimute.failure.CapabilityGapCodes.Code.NESTED_LIBRARY_UNISOLATED.code()
                 + " id=" + isolateless.modId()
                 + " a=" + (sources.isEmpty() ? "-" : sources.get(0))
                 + " b=" + (sources.size() < 2 ? "-" : sources.get(1))
@@ -736,6 +908,14 @@ public final class LoaderPipeline {
             nestedNotes
                     .computeIfAbsent(path.getFileName().toString(), unused -> new ArrayList<>())
                     .addAll(collected.notes());
+        }
+        // 夹带清单与外层一一对应（连「什么都没夹带」的外层也在表里，值为空表）：依赖求值照文件名对得上，
+        // 不必判空。内层路径单独留一份——候选的来源行要写成 `外层!/内层`，否则「夹带」与「同端同名」在报表里长一个样。
+        bundledByArtifact.putAll(collected.bundledByArtifact());
+        for (NestedModules.Entry entry : collected.entries()) {
+            if (entry.nested()) {
+                nestedInnerPath.putIfAbsent(entry.outerArtifact() + "|" + entry.modId(), entry.innerPath());
+            }
         }
         // 精确重复只并一次：{@link NestedModules#collect(Path)} 会把同一份内嵌 jar 报两次（外层扫描与内嵌扫描
         // 各一次），那是同一句声明被读了两遍，不是两个来源。判据逐字段：同一件制品、同一个 id、同一个版本。
@@ -981,15 +1161,14 @@ public final class LoaderPipeline {
         if (!(converted instanceof Stage.Converted convertedMods)) {
             return new Verdict.Refused(List.of(refuseUnknownOutcome("load", converted)), List.of());
         }
-        // 依赖校验在预检之前，但必须先扣掉「宿主自带的身份」：每个真实 Fabric 制品都声明
-        // minecraft / fabricloader 为必需依赖，而它们是宿主按来源格式作答的（唯一主导原则第 3 条），
-        // 不在「本次加载的模组集合」里。不扣掉就会把每一件正常的模组判成 DEPENDENCY_MISSING ——
-        // 那是假缺口，比真缺口更贵。
+        // 依赖校验在预检之前。宿主作答的身份不扣掉声明，而是按「已提供 id」交给求值器；夹带清单（第 3 档）
+        // 与垫片面（第 5 档）一并给全，「找不到」才算模组真的没带。只给装载集合的旧口径会把 create 这类
+        // 把 flywheel 打进 jarjar 的正常制品判死——那是误杀，不是缺口。
         List<UmIr.Mod> survivors = new ArrayList<>(convertedMods.mods());
         List<LoadRefusal> preflightRefusals = new ArrayList<>();
         // 依赖判定本身是「先收全部 modIds 与依赖声明、再一次判」——跨集合依赖（A 依赖 B、B 只是排在后面）
         // 因此成立；单件隔离才会产生「A 缺 B」那种假拒。收齐之后按 modId 归因，被拒的剔出去、其余继续。
-        DependencyGraph.Verdict dependencies = DependencyGraph.evaluate(withoutHostProvided(survivors));
+        DependencyGraph.Verdict dependencies = resolveDependencies(survivors).verdict();
         if (dependencies instanceof DependencyGraph.Verdict.Refused refusedDependencies) {
             // 冲突类（依赖冲突）一律整组拒绝：不做「先到者胜、后者摘掉」，那等于替玩家挑一个模组。
             if (refusedDependencies.refusals().stream().anyMatch(LoaderPipeline::isConflict)) {
@@ -1013,6 +1192,8 @@ public final class LoaderPipeline {
                 blameArtifact(blamed.get(), refusal);
             }
         }
+        // 零模组不是拒绝：没有制品，就没有可拒的东西。只有「带着拒绝记录」才是拒绝（全部制品被拒），
+        // 否则空装载集合是一次合法的零模组启动，由 preflight 给出空计划继续往下走。
         if (survivors.isEmpty() && !preflightRefusals.isEmpty()) {
             // 全部制品都被摘掉了：那是「每件都各有它自己的一行」的拒绝，不是「这次没有模组」。
             return new Verdict.Refused(preflightRefusals, convertedMods.mods());
@@ -1074,7 +1255,7 @@ public final class LoaderPipeline {
             if (!unattributed.isEmpty()) {
                 return new Verdict.Refused(refused.refusals(), convertedMods.mods());
             }
-            if (survivors.isEmpty()) {
+            if (survivors.isEmpty() && !preflightRefusals.isEmpty()) {
                 return new Verdict.Refused(preflightRefusals, convertedMods.mods());
             }
             Stage recheck = preflight(survivors, host);
@@ -1198,8 +1379,14 @@ public final class LoaderPipeline {
     private List<String> debtLinesOf(UmIr.Mod mod, List<String> sink) {
         List<String> lines = new ArrayList<>();
         for (UmIr.UnmappedDeclaration declaration : mod.unmappedDeclarations()) {
-            String line = "模组 " + mod.mod().id() + " 的声明 " + declaration.declaration()
-                    + " 没有承载（" + UNMAPPED_DECLARATIONS + "）：" + declaration.reason();
+            ConversionGap gap = new ConversionGap(
+                    mod.artifact().fileName(),
+                    mod.mod().id(),
+                    UNMAPPED_DECLARATIONS,
+                    declaration.declaration(),
+                    declaration.reason());
+            conversionGaps.add(gap);
+            String line = gap.line();
             lines.add(line);
             sink.add(line);
         }
@@ -1209,7 +1396,7 @@ public final class LoaderPipeline {
 
 
     /** 未承载声明导致整件拒绝的码（与转换器同一个码，报表按码聚合才对得上）。 */
-    static final String UNMAPPED_DECLARATIONS = "UNMAPPED_DECLARATIONS";
+    static final String UNMAPPED_DECLARATIONS = Refusals.UNMAPPED_DECLARATIONS;
 
     private LoadRefusal refuseAmbiguousMetadata(SourceJar jar, LoaderClaims.Ambiguous ambiguous) {
         List<String> locations = ambiguous.claims().stream()

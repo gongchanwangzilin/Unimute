@@ -1,0 +1,144 @@
+{
+  "inputVersion": 1,
+  "buildStamp": "Unimute dev (1.20.1) · a86ccc5b",
+  "generatedAt": "2026-12-02T06:40:00Z",
+  "page": {
+    "outcome": "REFUSED",
+    "artifact": "sodium-fabric-0.5.8.jar",
+    "code": "MIXIN_TARGET_CLASS_UNRESOLVED",
+    "subject": "sodium.mixins.json → class_1234",
+    "evidence": "mixin 配置 sodium.mixins.json 声明目标 class_1234；我们查过 1.20.1 客户端索引（sha 1a2b3c4d，33446 个类），没有这个类",
+    "witnesses": [
+      "声明的目标：class_1234（sodium.mixins.json 第 3 行）",
+      "索引覆盖：33446 个类 / 979 个接口，sha 1a2b3c4d"
+    ],
+    "reportPath": ".minecraft/unimute-report.json",
+    "crashPath": "crash-reports/unimute-boot-20261202-064000-000.txt",
+    "versions": [
+      "minecraft=1.20.1",
+      "forge=47.4.28",
+      "neoforge=47.1.0",
+      "fabricloader=0.15.11"
+    ],
+    "otherFacts": [
+      "本次加载 4 件，其中 2 件带缺口",
+      "我们放弃了 3 处注入（逐条见加载报告）"
+    ]
+  },
+  "loadReport": {
+    "reportVersion": 1,
+    "artifacts": [
+      {
+        "name": "ruby-fabric-1.0.0.jar",
+        "loader": "FABRIC",
+        "verdict": "FULLY_EFFECTIVE",
+        "modId": "ruby",
+        "modVersion": "1.0.0",
+        "authors": ["example"],
+        "identityCode": null,
+        "details": [
+          {"kind": "INJECTION", "subject": "m.a()V", "status": "APPLIED", "code": null, "detail": null},
+          {"kind": "ENTRYPOINT", "subject": "onInitialize", "status": "APPLIED", "code": null, "detail": null}
+        ]
+      },
+      {
+        "name": "cloth-config-15.0.140-forge.jar",
+        "loader": "FORGE",
+        "verdict": "PARTIALLY_EFFECTIVE",
+        "modId": "cloth-config",
+        "modVersion": "15.0.140",
+        "authors": [],
+        "identityCode": null,
+        "details": [
+          {"kind": "INJECTION", "subject": "m.b()V", "status": "APPLIED", "code": null, "detail": null},
+          {"kind": "INJECTION", "subject": "class_1234", "status": "GAP", "code": "MIXIN_TARGET_CLASS_UNRESOLVED", "detail": "目标类不在本次索引里"}
+        ]
+      },
+      {
+        "name": "sodium-fabric-0.5.8.jar",
+        "loader": "FABRIC",
+        "verdict": "PARTIALLY_EFFECTIVE",
+        "modId": "sodium",
+        "modVersion": "0.5.8",
+        "authors": [],
+        "identityCode": null,
+        "details": [
+          {"kind": "ENTRYPOINT", "subject": "onInitialize", "status": "NOT_DISPATCHED", "code": "ENTRYPOINT_NOT_REACHED", "detail": "声明了入口点，本次没跑到"}
+        ]
+      },
+      {
+        "name": "broken-fabric-0.1.jar",
+        "loader": "FABRIC",
+        "verdict": "REFUSED",
+        "modId": "broken",
+        "modVersion": "0.1",
+        "authors": [],
+        "identityCode": null,
+        "details": [
+          {"kind": "ARTIFACT", "subject": "broken-fabric-0.1.jar", "status": "REFUSED", "code": "MOD_METADATA_MISSING", "detail": "三份描述文件都不在"}
+        ]
+      }
+    ]
+  },
+  "modList": {
+    "disabled": [
+      {"artifact": "sodium-fabric-0.5.8.jar", "by": "你", "reason": "和 iris 抢同一处渲染，先关掉试试"}
+    ]
+  },
+  "resources": {
+    "expectedPackFormat": 15,
+    "sources": [
+      {
+        "name": "minecraft",
+        "layer": "VANILLA",
+        "packFormat": 15,
+        "entries": [
+          "assets/minecraft/textures/block/stone.png",
+          "assets/minecraft/lang/en_us.json",
+          "data/minecraft/tags/blocks/mineable/pickaxe.json"
+        ]
+      },
+      {
+        "name": "sodium",
+        "layer": "MOD",
+        "packFormat": -1,
+        "entries": [
+          "assets/minecraft/textures/block/stone.png",
+          "assets/sodium/shaders/block.json"
+        ]
+      },
+      {
+        "name": "cloth-config",
+        "layer": "MOD",
+        "packFormat": -1,
+        "entries": [
+          "assets/cloth-config/lang/zh_cn.json"
+        ]
+      },
+      {
+        "name": "my-texture-pack.zip",
+        "layer": "PLAYER_PACK",
+        "packFormat": 12,
+        "entries": [
+          "assets/minecraft/lang/en_us.json"
+        ]
+      }
+    ]
+  },
+  "dependencies": [
+    {
+      "fromMod": "create",
+      "missingMod": "flywheel",
+      "kind": "MISSING",
+      "requiredRange": "[0.6.9,)",
+      "providedVersion": ""
+    },
+    {
+      "fromMod": "cloth-config",
+      "missingMod": "forge",
+      "kind": "RANGE_UNPARSEABLE",
+      "requiredRange": "[47.1,)",
+      "providedVersion": "47.4.28"
+    }
+  ]
+}

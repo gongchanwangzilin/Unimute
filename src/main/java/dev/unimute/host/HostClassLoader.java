@@ -1,5 +1,8 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.HostCodes;
+import dev.unimute.preflight.host.HostClassView;
+
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -22,8 +25,19 @@ import java.util.zip.ZipFile;
  * 宿主类加载器：从宿主 jar 里定义游戏类，并优先使用注入层返回的**变换后字节**。
  *
  * <p>为什么需要它：注入改的是宿主类（{@code net.minecraft.*}），这些类不能从 JVM 的 classpath 上先被
- * 加载掉——一旦先加载，变换后的字节就永远没机会上场。所以宿主类只由本加载器定义，父加载器是平台加载器
- * （{@code java.*} 仍在平台之上），模组类由各自的 {@link ModClassLoader} 定义，它们的父是本加载器。
+ * 加载掉——一旦先加载，变换后的字节就永远没机会上场。所以宿主类只由本加载器定义，模组类由各自的
+ * {@link ModClassLoader} 定义，它们的父是本加载器。
+ *
+ * <p><b>两个工厂的父加载器不同，差别是实打实的</b>（早先这里写「父加载器是平台加载器」，
+ * 与下面第三域的「第三方库唯一主人是 app 加载器」自相矛盾）：
+ * <ul>
+ *   <li>{@link #open}：父 = **平台加载器**。{@code java.*} 正常，但 netty / gson / slf4j 这些在 app 加载器上的
+ *       第三方库**一条都解析不到**——需要第三方库的调用方不许走这条；</li>
+ *   <li>{@link #openRemapped}：父 = 本类所属的 **app 加载器**（{@code OUR_CLASSES}），第三方库可解析，
+ *       这也是类头第三域所指的那条路。</li>
+ * </ul>
+ * 两条路都在构造前打一行 {@code host-loader parent=… path=…}，让「本次走的是哪条路」在日志里可见，
+ * 不靠读代码推。
  *
  * <p><b>可见性是双向的</b>（2026-11-30 修，起因是 Sodium 的真崩溃）：注入会把模组的代码合进宿主类
  * （{@code @Overwrite} 进 {@code class_8251}），那段字节在运行期由**本加载器**解析它的引用，所以
@@ -198,6 +212,13 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     /** 独占包里那些只存在于库 jar 的类的字节（{@code com.mojang.brigadier} 这类），由我们自己读、自己定义。 */
     private final Map<String, byte[]> libraryClasses;
     private final Path jarPath;
+    /**
+     * 宿主类视图（一份条目答三套写法）：用来把「同一份类以另一个名字被问到」接成同一个 Class。
+     *
+     * <p>为空表示这条加载路径没有视图（证据探针、单元夹具）：那时不做别名，宁可报缺席，
+     * 也不拿一张自己拼的表去猜——猜出来的名字会把加载器缺陷伪装成「宿主里没有这个类」。
+     */
+    private HostClassView hostView;
     /** 宿主 jar 的全部类字节：懒读一次，之后从内存取——绝不让 {@code URLClassLoader} 自己去 jar 里 define。 */
     private Map<String, byte[]> hostJarClasses;
     /**
@@ -241,7 +262,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 + "表现为静默少功能、不崩"
                 + " trigger=任何一次存档重载——世界保存再载入后挂在物品/方块实体上的能力全部消失"
                 + "（不是上游格式兼容问题，是我们没有写出点）；载入已有 Forge 存档读不回是同一件事的附带后果"
-                + " code=CAPABILITY_DATA_NOT_PERSISTED mod=host");
+                + " code=" + HostLauncher.CAPABILITY_PERSISTENCE_GAP + " mod=host");
     }
 
     /**
@@ -292,6 +313,12 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             throw new IOException("宿主 jar 不存在或不是普通文件: " + hostJar.getFileName());
         }
         ClassLoader platform = ClassLoader.getPlatformClassLoader();
+        // 父加载器写进启动摘要：这条路的第三方库解析不了（见类头第三域与 open/openRemapped 的差异说明）。
+        // 打印而不是只在 javadoc 里写，是因为「本次走的是哪条路」属于运行期事实，读者不该靠读代码猜。
+        System.out.println("host-loader parent=platform path=open"
+                + " third-party-libs=unresolvable"
+                + "（netty/gson/slf4j 这类库在 app 加载器上，本路父是平台加载器，故一条都解析不到；"
+                + "需要第三方库时走 openRemapped）");
         return new HostClassLoader(hostJar, transformed, null, Map.of(), platform);
     }
 
@@ -321,6 +348,9 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         // → SLF4JServiceProvider not a subtype → ClassCircularityError → HOST_LOADER_UNRESOLVED。
         // 这不是 slf4j 一家的事，netty/brigadier/guava 全在那一批里，只是还没撞到 instanceof。
         ClassLoader parent = OUR_CLASSES;
+        System.out.println("host-loader parent=app path=openRemapped"
+                + " third-party-libs=resolvable"
+                + "（父是本类所属的 app 加载器；这也是类头第三域「第三方库唯一主人」所指的那条）");
         return new HostClassLoader(
                 vanillaJar, transformed, game, readExclusiveLibraryClasses(jars), parent);
     }
@@ -450,10 +480,25 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         out.accept(namespaceOwnedLine());
     }
 
+    /** 我们亲手 define 过的类名 → 字节摘要，用来分辨「同一份」与「同名不同字节」。 */
+    private final Map<String, String> definedDigests = new java.util.concurrent.ConcurrentHashMap<>();
+
     /**
      * 在宿主加载器里定义一个由我们生成的类（例如 Forge 侧兼容垫片）。
      *
-     * <p>同一个名字只定义一次：重复定义是执行器自己的缺陷，因此直接返回已加载的那个类。
+     * <p><b>同名不等于同一份</b>：早先这里是「已经加载过就直接返回」，于是**第二份不同字节的同名类被无声丢掉**——
+     * 那是最不能留的形态（跑起来的是哪一份谁都说不清，症状还会以别人的名义出现）。现在分三种结局：
+     * <ul>
+     *   <li>字节摘要相同：这是同一次定义的重复请求，返回已加载的类，语义不变；</li>
+     *   <li>字节摘要不同：<b>抛</b> {@link IllegalStateException}，两个摘要都写进消息——重复定义是执行器自己的缺陷，
+     *       让它响亮失败，而不是悄悄用先到的那一份；</li>
+     *   <li>类已存在但我们没记过它的字节（由别的路径装进来的）：同样抛，消息里说明「无法判断是不是同一份」。</li>
+     * </ul>
+     *
+     * <p><b>边界（未处理，别误判成设计如此）</b>：若「同名不同字节」来自**两个不同制品**（两个模组各自 shade
+     * 了同一个库的不同版本），那在语义上是**模组间冲突**，按项目口径应当「显式拒绝 + 给出两个来源 + 停」，
+     * 而不是走这里的内部不变量抛成 {@code EXIT=3}。今天语料里没见到这种形态，所以暂按执行器不变量抛；
+     * 真见到时应改成带码的制品级拒绝（需要拿到两个来源）。
      */
     public Class<?> define(String binaryName, byte[] bytecode) {
         Objects.requireNonNull(binaryName, "binaryName");
@@ -461,11 +506,43 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         synchronized (getClassLoadingLock(binaryName)) {
             Class<?> already = findLoadedClass(binaryName);
             if (already != null) {
-                return already;
+                String incoming = digestOf(bytecode);
+                String recorded = definedDigests.get(binaryName);
+                if (incoming.equals(recorded)) {
+                    return already;
+                }
+                if (recorded == null) {
+                    throw new IllegalStateException(
+                            "同名类已存在但本加载器没记过它的字节，无法判断是否同一份: " + binaryName
+                                    + " incoming=" + incoming + "（先到的那一份可能来自 findClass 那条路）");
+                }
+                throw new IllegalStateException(
+                        "同名类被两份不同字节定义: " + binaryName
+                                + " defined=" + recorded + " incoming=" + incoming
+                                + "（重复定义是执行器自己的缺陷，不许静默取先到的那一份）");
             }
             // 这条入口同样是我们写字节、我们定义：与 findClass 那条一样先过写回校验。
             WrittenBytecodeVerification.requireValid(binaryName, bytecode);
-            return defineClass(binaryName, bytecode, 0, bytecode.length);
+            Class<?> defined = defineClass(binaryName, bytecode, 0, bytecode.length);
+            definedDigests.put(binaryName, digestOf(bytecode));
+            return defined;
+        }
+    }
+
+    /**
+     * 字节的稳定摘要（SHA-256 十六进制）。只用于分辨「同一份」与「同名不同字节」，
+     * 不进任何报告或日志的判定口径，所以不需要按内容寻址那套更重的机制。
+     */
+    private static String digestOf(byte[] bytecode) {
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytecode);
+            StringBuilder hex = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException missing) {
+            throw new IllegalStateException("JVM 没有 SHA-256", missing);
         }
     }
 
@@ -563,6 +640,11 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     /** 加载器名@身份哈希：两只同名加载器只能靠身份哈希区分，名字本身会完全一样。 */
     private static String label(ClassLoader loader) {
         return loader == null ? "bootstrap" : loader.getName() + "@" + Integer.toHexString(System.identityHashCode(loader));
+    }
+
+    /** 开放期设一次，之后只读：给的是「实际用于校验的那一份」视图，不是另建一份。 */
+    public void hostView(HostClassView view) {
+        this.hostView = view;
     }
 
     /** 目前暴露给本加载器的模组 id，按并入顺序：摘要行与诊断行都读这一处。 */
@@ -708,13 +790,47 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         synchronized (getClassLoadingLock(name)) {
             Class<?> loaded = findLoadedClass(name);
             if (loaded == null) {
-                loaded = findClass(name);
+                try {
+                    loaded = findClass(name);
+                } catch (NoClassDefFoundError absent) {
+                    throw classAbsent(name, absent);
+                }
             }
             if (resolve) {
-                resolveClass(loaded);
+                try {
+                    resolveClass(loaded);
+                } catch (NoClassDefFoundError absent) {
+                    throw classAbsent(name, absent);
+                }
             }
             return loaded;
         }
+    }
+
+    /**
+     * 缺类是「我们视野里没有这个类」这一档，不许以 {@code NoClassDefFoundError} 的形态离开加载器。
+     *
+     * <p>为什么必须在这里收：{@code defineClass} 本身不解析超类，超类缺了要到 {@code resolveClass}
+     * 或第一次链接才炸，那时抛的是 {@code NoClassDefFoundError}——它一路穿到进程边界，被读成
+     * 「加载器崩了」（退出码 3），而真相是「我们没提供这个类」。两者的处置完全不同：
+     * 前者是 {@code EXIT=1} 的带码拒绝，后者是不该发生的内伤。
+     *
+     * <p>形态选 {@code ClassNotFoundException} 而不是我们自己的失败类型：{@code loadClass} 的契约就是它，
+     * JVM 在模组字节链接期也只会把这一种当作「这个类没有」，其余异常会变成另一层语义。码与证据写进消息，
+     * 原文挂在 cause 上——{@code NoClassDefFoundError} 的 cause 链一眼能看到是谁要的。
+     */
+    private ClassNotFoundException classAbsent(String name, NoClassDefFoundError absent) {
+        String missing = absent.getMessage() == null ? name : absent.getMessage();
+        String internal = missing.replace('.', '/');
+        System.out.println("class-absent name=" + internal + " requester=" + requesterOf()
+                + " via=" + name.replace('.', '/'));
+        // cause 必须由构造器一并给出：{@code ClassNotFoundException(String)} 内部走的是
+        // {@code super(s, null)}，cause 已经被「初始化成 null」，之后再 {@code initCause} 会抛
+        // {@code IllegalStateException: Can't overwrite cause}——于是「缺超类」这条路离开加载器的不是
+        // 带码的 CNFE，而是一句与缺类无关的 ISE，读的人无从知道缺的是哪一环。
+        return new ClassNotFoundException(CLASS_ABSENT + ": " + missing
+                + " 解析 " + name + " 的过程中缺这一环，取不到字节；请求方 " + requesterOf()
+                + "；逐条查过：" + absenceReport(internal), absent);
     }
 
     /**
@@ -728,7 +844,10 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             Class.forName(internal.replace('/', '.'), false, this);
             return true;
         } catch (ClassNotFoundException absent) {
-            return false;
+            // 「取不到」不是默认值，是一条带码的判决：返回 false 会让调用方那句 throw 看起来是
+            // 唯一出口，实际吞掉的是这个异常自己的类型与消息（它是延迟解析失败的唯一现场）。
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_SUPER_UNRESOLVED
+                    + ": 宿主加载器里取不到 " + internal + "（换上去只会在第一次实例化时炸）", absent);
         }
     }
 
@@ -777,8 +896,35 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             }
             return defineClass(name, bytes, 0, bytes.length);
         }
-        throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 取不到字节；逐条查过："
-                + absenceReport(internal)
+        // 别名：视图说这个名字以另一套写法存在时，把那一份类**同一个对象**交回去。
+        // 不许按请求名再定义一份——两份 Class 身份会让 instanceof、注入身份与反射三处静默分叉。
+        if (hostView != null) {
+            HostClassView.Lookup lookup = hostView.resolve(internal);
+            if (lookup instanceof HostClassView.Lookup.Hit hit && !hit.internalName().equals(internal)) {
+                try {
+                    return loadClass(hit.internalName().replace('/', '.'), false);
+                } catch (ClassNotFoundException aliasedAbsent) {
+                    throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 在视图里是 "
+                            + hit.internalName() + "（" + hit.namespace() + "），但那个内部名也取不到："
+                            + aliasedAbsent.getMessage(), aliasedAbsent);
+                }
+            }
+            if (lookup instanceof HostClassView.Lookup.Uncovered uncovered) {
+                // 「我们答不了」不许变成一次成功的加载，也不许悄悄折成「不存在」。
+                throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 我们答不了（"
+                        + uncovered.reason() + "）——未覆盖不等于不存在，requester=" + requesterOf());
+            }
+        }
+        // 诊断行（只印不改行为）：缺类时把「谁在要它、那个类是谁定义的」打出来。
+        // 这条的存在理由很具体：一次真实启动里 Forge 模组引用 mojmap 名而宿主是 intermediary 空间，
+        // 报出来的只有一句 NoClassDefFoundError——分不清「投影没跑」与「投影跑了但没换掉」。
+        // 判据是「请求方由哪个加载器定义」：ModClassLoader ⇒ 投影该跑而过；HostClassLoader/父层 ⇒ 投影根本没跑。
+        String requester = requesterOf();
+        System.out.println("class-absent name=" + internal + " requester=" + requester);
+        // 请求方必须同时进异常消息，不能只打在 stdout：判决行与拒绝记录是从异常消息里取的，
+        // 玩家/开发者拿到的那一行如果只有类名，就只能靠猜是谁在要它。
+        throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 取不到字节，requester=" + requester
+                + "；逐条查过：" + absenceReport(internal)
                 + (startsWith(internal, EXCLUSIVE_PREFIXES)
                         ? "；该包由本加载器独占定义，不回落父加载器——同一 package 两种来源会让 JVM 以"
                                 + " signer information does not match 拒绝整个加载"
@@ -812,6 +958,39 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             append(text, "父加载器[" + parent.getName() + "]", found == null ? "没有" : "有 " + found);
         }
         return text.toString();
+    }
+
+    /**
+     * 缺类时的请求方：第一个不属于本加载器的栈帧，附上「那个类实际由哪个加载器定义」。
+     *
+     * <p>只用于诊断，不进任何判决。取不到时给 {@code <unknown>}，而不是编一个名字。
+     */
+    private static String requesterOf() {
+        return java.lang.StackWalker.getInstance(java.lang.StackWalker.Option.RETAIN_CLASS_REFERENCE)
+                .walk(frames -> frames
+                .filter(frame -> !frame.getClassName().startsWith("dev.unimute.host.HostClassLoader"))
+                // 跳过类加载的「管道帧」：它们不是请求方，只是把 loadClass 一层层转发下来的 JDK 自己的代码。
+                // 不跳的话，findClass 那条路上的第一帧永远是 {@code java.lang.ClassLoader}，
+                // 于是「请求方」这一栏永远是同一句没有信息量的答案——而这一栏的用途恰恰是点名是谁在要它。
+                .filter(frame -> !isClassLoadingPlumbing(frame.getClassName()))
+                .findFirst()
+                .map(frame -> {
+                    String cls = frame.getClassName();
+                    Class<?> owner = frame.getDeclaringClass();
+                    ClassLoader definedBy = owner == null ? null : owner.getClassLoader();
+                    return cls + " definedBy="
+                            + (definedBy == null ? "<bootstrap>" : definedBy.getClass().getSimpleName());
+                })
+                .orElse("<unknown>"));
+    }
+
+    /** 类加载自身的管道帧：{@code ClassLoader.loadClass/findClass}、{@code Class} 的反射入口、JDK 内部转发。 */
+    private static boolean isClassLoadingPlumbing(String className) {
+        return className.equals("java.lang.ClassLoader")
+                || className.startsWith("java.lang.ClassLoader$")
+                || className.equals("java.lang.Class")
+                || className.startsWith("jdk.internal.loader.")
+                || className.startsWith("jdk.internal.reflect.");
     }
 
     private static void probe(StringBuilder text, String source, boolean present) {

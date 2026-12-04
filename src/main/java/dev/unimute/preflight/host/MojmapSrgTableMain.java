@@ -78,9 +78,11 @@ public final class MojmapSrgTableMain {
         TreeMap<String, TreeSet<String>> members = new TreeMap<>();
         int joinedMembers = 0;
         int membersWithoutSrg = 0;
+        int membersOwnerUnknown = 0;
         for (HostNameMappings.MemberEntry entry : toMojmap.memberEntries()) {
             String mojmapOwner = toMojmap.classNameOrSame(entry.owner());
             if (!classes.containsKey(mojmapOwner)) {
+                membersOwnerUnknown++;
                 continue;
             }
             Optional<String> srgName =
@@ -124,10 +126,10 @@ public final class MojmapSrgTableMain {
                 "namespaces=" + TinyTableShape.of(TINY_HEADER).namespaceList(),
                 "member.descriptor.namespace=" + TinyTableShape.of(TINY_HEADER).memberDescriptorNamespace(),
                 "member.columns=mojmap-desc+mojmap-name+srg-name",
-                "source.mojmap.path=" + proguard.toAbsolutePath(),
+                "source.mojmap.name=" + proguard.getFileName(),
                 "source.mojmap.sha256=" + sha256(Files.readAllBytes(proguard)),
                 "source.mojmap.classes=" + toMojmap.classCount(),
-                "source.srg.path=" + tsrg.toAbsolutePath(),
+                "source.srg.name=" + tsrg.getFileName(),
                 "source.srg.sha256=" + sha256(Files.readAllBytes(tsrg)),
                 "source.srg.classes=" + toSrg.classCount(),
                 "generator=" + MojmapSrgTableMain.class.getName(),
@@ -138,9 +140,13 @@ public final class MojmapSrgTableMain {
                 "table.methods=" + methodLines,
                 "members.joined=" + joinedMembers,
                 "members.without.srg.name=" + membersWithoutSrg,
+                "members.owner.not.in.table=" + membersOwnerUnknown,
+                "skipped.rows=" + (membersOwnerUnknown + membersWithoutSrg)
+                        + " reasons:owner-not-in-table,no-srg-name",
                 "classes.without.mojmap.name=" + classesWithoutMojmap,
                 "");
         Path properties = out.resolve(table.getFileName().toString().replace(".tiny", ".properties"));
+        ProvenancePaths.requireNoAbsolutePaths(provenance, table.getFileName().toString());
         Files.write(properties, provenance.getBytes(StandardCharsets.UTF_8));
         System.out.println("table " + table);
         for (String line : provenance.split("\n")) {

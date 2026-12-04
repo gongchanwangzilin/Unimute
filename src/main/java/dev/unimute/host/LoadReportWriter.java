@@ -141,7 +141,16 @@ public final class LoadReportWriter {
                 // 真实事故：台账里一条配置级拒绝（`targetClass` 为空）让 Detail 的不变式抛出来，
                 // 于是整次启动被归成 INTERNAL_DEFECT，玩家看到游戏起不来——真因是一行报表没拼出来。
                 // 这一件留下自证，其余制品照旧出报表；台账本身不合规由产出侧修，两边都要有。
-                artifacts.add(unassembledArtifact(mod, reportDefect(name, broken)));
+                //
+                // **已经拼出来的明细不许丢**：此前这里整份替换成「报表缺陷」一行，于是台账里一条未登记的码
+                // 就把这一件其余所有注入明细一起吞掉（sodium 那 30 条拒绝、refused=60 全落进这个洞）。
+                // 现在把缺陷行**追加**在已拼出的明细之后：能读的照旧能读，坏掉的那一条自己占一行。
+                details.add(reportDefect(name, broken));
+                artifacts.add(new LoadReport.Artifact(
+                        name,
+                        loaderOf(mod.sourceLoader()),
+                        LoadReport.Verdict.PARTIALLY_EFFECTIVE,
+                        List.copyOf(details)));
             }
         }
         return new LoadReport(artifacts);
@@ -317,6 +326,14 @@ public final class LoadReportWriter {
      */
     public static LoadReport refused(List<LoadRefusal> refusals, List<UmIr.Mod> converted, List<Path> modJars) {
         Objects.requireNonNull(refusals, "refusals");
+        if (refusals.isEmpty()) {
+            // 空集合不是一次拒绝。走这一路会把每一件都盖上 REFUSED + 「本次加载整体拒绝」，
+            // 而事实是「一件都没被交给加载器」——那是两件不同的事，混起来就是项目明令禁止的
+            // 「没跑起来记成被拒绝」。那种结局走 {@link #nothingAssembled}。
+            throw new IllegalArgumentException(
+                    "空拒绝集合不是一次拒绝：一件都没装配出来时走 nothingAssembled(code, detail)，"
+                            + "不许把空集合摊成「每件都拒」");
+        }
         Objects.requireNonNull(converted, "converted");
         Objects.requireNonNull(modJars, "modJars");
         Map<String, UmIr.Mod> convertedByFile = new LinkedHashMap<>();
@@ -369,9 +386,30 @@ public final class LoadReportWriter {
                         "本次加载整体拒绝（CLS-006：转换要么完整要么拒绝，不部分加载），这一件没有单独的责任记录；"
                                 + firstRefusalLine(refusals)));
             }
-            artifacts.add(new LoadReport.Artifact(row.getKey(), row.getValue(), LoadReport.Verdict.REFUSED, details));
+            // 结论由明细推出，不是在这里填一个字面量：填值的人可以填错，推导不会。
+            // 这一路每一件都没进运行期，所以推出 REFUSED 是唯一合法的结果；推出别的值说明
+            // 明细里混进了「生效」的记录，那份报表自相矛盾——自相矛盾的报表比没有报表更糟。
+            LoadReport.Verdict verdict = LoadReport.Artifact.deriveVerdict(details);
+            if (verdict != LoadReport.Verdict.REFUSED) {
+                throw new IllegalStateException("整批拒绝时报到 " + row.getKey() + " 的结论是 " + verdict
+                        + "：这一路每一件都没进运行期，明细只能推出 REFUSED；"
+                        + "推出别的值说明明细里混进了「生效」的记录（L1 的不变式：REFUSED 严格等于没进运行期）");
+            }
+            artifacts.add(new LoadReport.Artifact(row.getKey(), row.getValue(), verdict, details));
         }
         return new LoadReport(artifacts);
+    }
+
+    /**
+     * 本次**没有装配出任何制品**：没有制品行，一条整体状态（触发它的码 + 原因）。
+     *
+     * <p>与 {@link #refused} 的分界：那个方法管「装配被拒、且我们知道拒绝记录」；这一条管
+     * 「装配根本没走到产物那一步」——启动死在自己的前提上（例如 `HOST_LOADER_UNRESOLVED`）、
+     * 或者报告在装配完成前就被取走。这两种情形下，任何一件制品都**没有被交给加载器**，
+     * 所以它们不占 REFUSED 那一栏：那会把我们的错误记到每一件模组头上。
+     */
+    public static LoadReport nothingAssembled(String code, String detail) {
+        return new LoadReport(List.of(), java.util.Optional.of(new LoadReport.NothingAssembled(code, detail)));
     }
 
     /**
@@ -467,6 +505,12 @@ public final class LoadReportWriter {
         }
         com.fasterxml.jackson.databind.node.ObjectNode root = report.toJson();
         root.put("phase", phase.text());
+        // 条款表取不到时的登记：没有这一栏，读的人分不清「每条 refusal 的 clause 都核对过」与「一条都没核对」。
+        // 空数组 = 我们查过、没有缺口；整栏缺席 = 没人问过。两者必须能分开，所以无缺口时也写。
+        root.set(
+                "clauseGaps",
+                new com.fasterxml.jackson.databind.ObjectMapper()
+                        .valueToTree(dev.unimute.contract.ClauseRegistry.unavailableGaps()));
         // 同一对象的两处投影：日志那一行里的 path/landing 必须在文件里也读得到，
         // 否则「界面/文件说 X、日志说 Y」这种裂缝又回来了。
         if (survey != null) {

@@ -29,10 +29,11 @@ import java.util.Optional;
 public final class DependencyMappingResult {
 
     /** MOD_DEFECT 分支的失败码：依赖声明违反平台元数据格式。 */
-    public static final String CODE_METADATA_INVALID = "DEPENDENCY_METADATA_INVALID";
+    public static final String CODE_METADATA_INVALID =
+            dev.unimute.failure.CapabilityGapCodes.Code.DEPENDENCY_METADATA_INVALID.code();
 
     /** LOADER_DEFECT 分支的失败码：存在 v1 无法转换的声明（与第一轮同口径）。 */
-    public static final String CODE_UNMAPPED = "UNMAPPED_DECLARATIONS";
+    public static final String CODE_UNMAPPED = dev.unimute.failure.Refusals.UNMAPPED_DECLARATIONS;
 
     public static final String CLAUSE = "CLS-006";
 

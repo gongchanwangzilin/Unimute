@@ -65,13 +65,28 @@ public final class AttributionTable {
         table.put(Refusals.STAGE_OUTCOME_UNKNOWN, Debt.OUR_DEBT);
         table.put(Refusals.MOD_METADATA_AMBIGUOUS, Debt.MOD_DEFECT);
         table.put(Refusals.MOD_ARCHIVE_UNREADABLE, Debt.MOD_DEFECT);
+        // 路径穿越：恶意/畸形输入，模组的事，且必须拒绝（不是缺口、不进缺口桶）。
+        table.put(Refusals.MOD_ARCHIVE_PATH_TRAVERSAL, Debt.MOD_DEFECT);
+        // 声明了注入配置却一个注入类都没接到：声明面与承载面对账不上，是制品的问题。
+        table.put(Refusals.MIXIN_DECLARATION_MISSING, Debt.MOD_DEFECT);
+        // 监听器抛异常：模组写的代码炸了。
+        table.put(Refusals.EVENT_DISPATCH_FAILED, Debt.MOD_DEFECT);
+        // 撞车三兄弟 + 占保留命名空间：撞车双方都在制品一侧，不是我们没实现。
+        table.put(Refusals.REGISTRY_DUPLICATE, Debt.MOD_CONFLICT);
+        table.put(Refusals.EVENT_DUPLICATE_SUBSCRIPTION, Debt.MOD_CONFLICT);
+        table.put(Refusals.CLIENT_DUPLICATE_HOOK, Debt.MOD_CONFLICT);
+        table.put(Refusals.REGISTRY_NAMESPACE_RESERVED, Debt.MOD_CONFLICT);
         table.put(Refusals.DEPENDENCY_CYCLE, Debt.MOD_DEFECT);
         // @At(id=X) 指向不存在的 slice：模组写了一个不存在的名字，与我们的视野无关。
         table.put(Refusals.AT_SLICE_ID_UNKNOWN, Debt.MOD_DEFECT);
         table.put(Refusals.REGISTRY_IDENTIFIER_REDECLARED, Debt.MOD_DEFECT);
         // 冲突侧：撞车只在「来源不同」时成立，所以与同制品重定义分属两栏。
         table.put(Refusals.MOD_ID_DUPLICATE, Debt.MOD_CONFLICT);
+        // 同一个制品自己把同一个 id 声明两遍：模组写重，不是两个模组打架（判据是来源是否同一制品）。
+        table.put(Refusals.MOD_ID_DECLARED_TWICE, Debt.MOD_DEFECT);
         table.put(Refusals.REGISTRY_IDENTIFIER_DUPLICATE, Debt.MOD_CONFLICT);
+        // 同一个宿主插槽被两件制品以排他策略占用：撞车在来源之间，与同制品重定义分属两栏。
+        table.put(Refusals.MIXIN_SLOT_EXCLUSIVE_CONFLICT, Debt.MOD_CONFLICT);
         table.put(Refusals.PROVIDES_IMPERSONATES, Debt.MOD_CONFLICT);
         // 跨平台双开与关键依赖冲突：都是「两个东西撞车」，归冲突档；取证要求见各自 javadoc 的命中判据。
         table.put(Refusals.CROSS_PLATFORM_API_CONFLICT, Debt.MOD_CONFLICT);
@@ -85,6 +100,18 @@ public final class AttributionTable {
         table.put(Refusals.MIXIN_WILDCARD_NOT_EXPANDED, Debt.OUR_DEBT);
         // 入口点声明了却没跑到：可能是我们的调度，也可能是制品自身链接失败，先记我方债，具体原因由更细的明细说。
         table.put(Refusals.ENTRYPOINT_NOT_REACHED, Debt.OUR_DEBT);
+        // 归因表的每一个键都必须有「声明处」：拒绝码在 Refusals 里声明，缺口码在 CapabilityGapCodes 里声明。
+        // 这条校验原先只由用例比对一份手抄清单，于是产品里没人读 — 一个拼错的码串会安静地留在表里，
+        // 而报表按码聚合时它既不算拒绝也不算缺口。写在静态初始化里：错了当场炸，且是生产路径上炸。
+        java.util.Set<String> declared = new java.util.LinkedHashSet<>(Refusals.declaredCodes());
+        declared.addAll(CapabilityGapCodes.all());
+        declared.addAll(CapabilityGapCodes.notCapabilityGaps());
+        for (String code : table.keySet()) {
+            if (!declared.contains(code)) {
+                throw new IllegalStateException("归因表里的码没有声明处（既不在 Refusals.declaredCodes，"
+                        + "也不在 CapabilityGapCodes）：" + code + "——报表会把它算成未登记码");
+            }
+        }
         TABLE = Collections.unmodifiableMap(table);
     }
 
@@ -124,7 +151,32 @@ public final class AttributionTable {
         return debt;
     }
 
-    /** 只给「码可能来自合并前的旧记录」这类读取侧用：判不出来不猜。 */
+    /**
+     * 「断言宿主里不存在某物」的码 → 视野不全时该用的我方债码。
+     *
+     * <p>为什么是**换一个码**而不是「同一个码改归因」：{@link RefusalTally#bucketOf} 对已登记的码只读本表
+     * （按码定桶），同一个码改单条归因会得到 {@code kind()=OUR_DEBT} 而打印桶是 {@code MOD_DEFECT} 的半状态——
+     * 半状态比不改更坏。换成对方码之后，桶自然落在债那一栏，按码聚合也能逐条对回来。
+     *
+     * <p>只收「否定宿主内容」的码：元数据类（{@code MOD_METADATA_*}）、冲突类、同一制品重名**不在此表**——
+     * 那些判定的凭据不是我们对宿主的视野，降级它们等于替模组开脱。
+     */
+    private static final Map<String, String> MOD_BLAME_COUNTERPART = Map.of(
+            CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
+            CapabilityGapCodes.Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(),
+            CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
+            CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_NOT_PROVEN.code(),
+            CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
+            CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_NOT_PROVEN.code(),
+            CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
+            CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT.code());
+
+    /** 这个码在视野不全时该换成哪个码；不在表里的码（其判定不依赖视野）返回空。 */
+    public static Optional<String> counterpartOf(String code) {
+        return Optional.ofNullable(MOD_BLAME_COUNTERPART.get(code));
+    }
+
+    /** 只给「码可能来自合并前的旧记录」这类读取侧用：判不出来不猜。 */    /** 只给「码可能来自合并前的旧记录」这类读取侧用：判不出来不猜。 */
     public static Optional<Debt> tryOf(String code) {
         Debt debt = TABLE.get(code);
         return debt == null ? Optional.empty() : Optional.of(debt);

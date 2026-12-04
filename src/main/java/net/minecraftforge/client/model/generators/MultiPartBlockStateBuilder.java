@@ -98,6 +98,19 @@ public final class MultiPartBlockStateBuilder {
      */
     public class PartBuilder {
 
+        /**
+         * 上游语义：本段的条件「任一成立即应用」，默认是「全部成立」。
+         *
+         * <p>落成 json 时的差别是实打实的：默认写 {@code "when": {"prop": "v1"}}（多属性时是同层的 AND 对象），
+         * {@code useOr} 为真时写成 {@code "when": {"OR": [{"prop": "v1"}, {"prop": "v2"}]}}。
+         *
+         * <p><b>为什么它现在没有读者（审计器把它报成 write-only，判得对但性质不是静默错）</b>：
+         * 读它的地方是 {@link #toJson()} 里逐段序列化条件的那一段，而**本仓根本没有那个序列化器**
+         * （缺 {@code BlockStateProvider.ConfiguredModelList}）。所以本类今天**写不出任何 json**——
+         * {@link #toJson()} 直接抛 {@code UnsupportedOperationException}。
+         * 也就是说这个字段不会导致「静默产出 OR/AND 写反的方块状态」：产出这一步是响亮失败的。
+         * 真正的债是「multipart 序列化未实现」，登记在类注释里，不另立一条。
+         */
         public boolean useOr;
 
         /** 属性 → 允许的值。上游是 Guava {@code MultimapBuilder.linkedHashKeys().arrayListValues()}。 */

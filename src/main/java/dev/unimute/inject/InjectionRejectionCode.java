@@ -138,8 +138,21 @@ public enum InjectionRejectionCode {
      * {@code slice} 的形态我们不支持：端点种类不能当区间边界（例如 {@code STORE}）、端点带 {@code shift}、
      * 或者区间端点本身是我们没解释的说明符。**一条码**——具体是哪个端点、什么形态、我们缺什么，
      * 全写在 detail 里；同一语义拆成两条码会让按码聚合的报表对不上。
+     *
+     * <p>这一档按处置是 {@link #MIXIN_SLICE_FORM_UNIMPLEMENTED}：形态合法、我们没实现，属于我们的债。
+     * 名字留在枚举里是为了不让既有的按码聚合断代——产出点已经不再往这里写了。
      */
     MIXIN_SLICE_UNSUPPORTED,
+
+    /**
+     * {@code slice} 的写法合法、我们读得懂，**只是那一种形态我们没实现**。
+     *
+     * <p>与 {@link #MIXIN_SLICE_UNSUPPORTED} 的分界就是主导者定的那条：**能不能把端点解析到一条确定指令**。
+     * 解析不到是因为我们不认识那种端点种类（{@code STORE}/{@code LOAD} 当边界、端点带 {@code shift}）——
+     * 那是我们的债，照常加载、在启动摘要里吵一行；端点点名的根本不是一条指令、或者 {@code from} 落在
+     * {@code to} 之后，那是模组自己的声明不自洽，谁都读不懂，整件拒绝。
+     */
+    MIXIN_SLICE_FORM_UNIMPLEMENTED,
 
     /** 目标清单里没有这个宿主类。 */
     TARGET_CLASS_ABSENT,

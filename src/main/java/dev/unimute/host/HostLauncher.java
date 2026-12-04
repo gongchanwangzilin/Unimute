@@ -1,13 +1,16 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.CrashDiagnostic;
 import dev.unimute.failure.HostCodes;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.LoadReport;
 import dev.unimute.host.builtin.BootstrapHook;
+import dev.unimute.host.packs.PackStackState;
 import dev.unimute.inject.InjectionEngine;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
+import dev.unimute.report.GapNotice;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -37,9 +40,14 @@ import java.util.function.Supplier;
  *       的类解析在半路炸掉。本方法自己不开也不关它。</li>
  *   <li><b>参数原样透传</b>：不筛、不改、不补。启动器的参数里有 {@code --gameDir} 这类由玩家决定的位置，
  *       我们改一个字节就等于替玩家搬家。</li>
- *   <li><b>三个码各自只说一种事实</b>：{@value #HOST_LOADER_UNRESOLVED}（宿主加载器建不起来）/
+ *   <li><b>一码一事实</b>：{@value #HOST_LOADER_UNRESOLVED}（宿主加载器建不起来）/
+ *       {@value #SHIM_INSTALL_UNRESOLVED}（垫片装不进已建好的加载器）/
+ *       {@value #MOD_LOADER_UNRESOLVED}（模组类加载器建不起来）/
+ *       {@value #GAME_BINDING_UNRESOLVED}（游戏内加载期绑定建不起来）/
  *       {@value #GAME_MAIN_ABSENT}（宿主加载器里解析不到主类）/
- *       {@value #GAME_MAIN_THREW}（主类 {@code main} 抛出，带首帧）。</li>
+ *       {@value #GAME_MAIN_NOT_INVOCABLE}（主类找到了但 {@code main} 不可调用）/
+ *       {@value #GAME_MAIN_THREW}（主类 {@code main} 抛出，带首帧）/
+ *       {@value #INTERNAL_DEFECT}（我们自己的装配或记账被破坏）。</li>
  * </ol>
  *
  * <p>入口点的触发点也在这一层定：② 的钩子（{@code BootstrapHook}）装上了，就由
@@ -63,6 +71,40 @@ public final class HostLauncher {
     /** 宿主类加载器建不起来：类表、注入变换或加载器构造本身失败。 */
     public static final String HOST_LOADER_UNRESOLVED = "HOST_LOADER_UNRESOLVED";
     /**
+     * 兼容垫片装不进宿主加载器：加载器本身建起来了，{@code ForgeCompat}/{@code FabricCompat} 的安装失败。
+     *
+     * <p>与 {@link #HOST_LOADER_UNRESOLVED} 分开的理由是处置不同：那一条要查类表与注入变换，
+     * 这一条要查垫片面自己的强链接（垫片静态初始化里引到宿主没有的类型就炸在这里）。一个码说两件事，
+     * 读的人只能同时查两处，而其中一处永远是空跑。
+     */
+    public static final String SHIM_INSTALL_UNRESOLVED = "SHIM_INSTALL_UNRESOLVED";
+
+    /** 模组类加载器建不起来：{@code HostRunner.openModLoaders} 在制品字节或声明上失败。 */
+    public static final String MOD_LOADER_UNRESOLVED = "MOD_LOADER_UNRESOLVED";
+
+    /** 游戏内加载期绑定建不起来：声明扫描或绑定点装配失败（注册表还没到这一步）。 */
+    public static final String GAME_BINDING_UNRESOLVED = "GAME_BINDING_UNRESOLVED";
+
+    /**
+     * 主类存在、方法签名也对，但 {@code main} 不可调用（访问修饰符或实参类型不符）。
+     *
+     * <p>与 {@link #GAME_MAIN_ABSENT} 分开：那一条是「找不到主类」，这一条是「找到了却不是我们以为的那个方法」。
+     * 合成一条会让读的人去查类名，而问题在签名。
+     */
+    public static final String GAME_MAIN_NOT_INVOCABLE = "GAME_MAIN_NOT_INVOCABLE";
+
+    /**
+     * 我们自己的装配或记账被破坏（报告来源没登记、拒绝判决却没有任何拒绝记录）。
+     *
+     * <p>不用 {@link #HOST_LOADER_UNRESOLVED}：那会把「我们的前提被破坏」写进「加载器建不起来」那一栏，
+     * 而玩家看到的就此变成一句他去查不了的话。
+     *
+     * <p>值只从 {@link CrashDiagnostic#CODE} 取，本处不再写第二份字面量：
+     * 同一个码在两个文件里各定义一次，改名时会在报表里静默分叉成「未登记码」，
+     * 而 {@code CodeTableUniquenessTest} 专门抓这一形态（本处曾各写一份字面量，被判红后归并到这里）。
+     */
+    public static final String INTERNAL_DEFECT = CrashDiagnostic.CODE;
+    /**
      * 本次启动没有提供映射表：无法把 intermediary 名解析成官方名，游戏类改不出来。
      *
      * <p>为什么单独立一个码：裸 {@code NullPointerException} 在「三项同看」的判据里与「我们崩了」分不开
@@ -79,7 +121,8 @@ public final class HostLauncher {
      * 同一条事实在启动摘要里另有一行 {@code capability-storage}——两处是同一件事的两个出口，
      * 不是两份判据（摘要给人看，台账给统计用）。
      */
-    public static final String CAPABILITY_PERSISTENCE_GAP = "CAPABILITY_DATA_NOT_PERSISTED";
+    public static final String CAPABILITY_PERSISTENCE_GAP =
+            dev.unimute.failure.CapabilityGapCodes.Code.CAPABILITY_DATA_NOT_PERSISTED.code();
     /**
      * 登记了 N 个入口点、只执行了 M 个（N≠M）：接缝自己掉了执行，证据写清两个数与差在哪几条。
      *
@@ -169,7 +212,7 @@ public final class HostLauncher {
             throws LaunchRefused, IOException {
         // 报告来源在**装配之前**登记：任何一条拒绝路径都要能报告。放在注入与绑定之后是错的——
         // 第二次真启动就死在「报告来源没有登记」，那条拒绝把一次走到注入的启动判成了加载器缺陷。
-        LoadReportHandle.reset();
+        LoadReportHandle.startNewSession();
         ReportSource reportSource = new ReportSource(modJars);
         LoadReportHandle.publish(reportSource);
         // 看门狗先起：它要的是「从这一步之后每一步都留心跳」。游戏目录只从透传参数里取，
@@ -218,17 +261,21 @@ public final class HostLauncher {
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
         // 装配返回值的**每一档都要有归宿**，写成一个穷尽的 switch：sealed 接口多出一档时这里编译不过，
         // 而不是静默落到一条「未登记的判决形态」把整次启动打死。真实事故：iris 打出 PartiallyRefused，
-        // 那一档此前没有消费者，于是 `HOST_LOADER_UNRESOLVED`——任何走到「部分拒绝」的制品都会撞同一扇门。
+        // 那一档此前没有消费者，于是一律落成「宿主加载器建不起来」——任何走到「部分拒绝」的制品都会撞同一扇门。
         List<LoadRefusal> partialRefusals = new ArrayList<>();
         LoaderPipeline.Verdict.Planned planned = switch (verdict) {
             case LoaderPipeline.Verdict.Refused refused -> {
                 // 拒绝也要落一份报表：被拒的制品不出现在 artifacts[] 里，就等于把拒绝藏起来——
                 // REFUSED 严格等于「没进运行期」，正是 L6 的 Mods 屏最该显示的一行。
-                reportSource.refused(refused.refusals(), refused.converted());
+                reportSource.refused(
+                        refused.refusals(),
+                        refused.converted(),
+                        HOST_LOADER_UNRESOLVED,
+                        "预检拒绝但没有给出拒绝记录：一件制品都没有被交给加载器");
                 writeReport(gameArgs, reportSource.get(), Set.of(), out, LoadReportWriter.Phase.LOADED);
                 reportAbandoned(reportSource.get(), out);
                 throw new LaunchRefused(
-                        refused.refusals().isEmpty() ? HOST_LOADER_UNRESOLVED : refused.refusals().get(0).code(),
+                        refused.refusals().isEmpty() ? INTERNAL_DEFECT : refused.refusals().get(0).code(),
                         refused.refusals().isEmpty() ? "预检拒绝但没有给出拒绝记录" : refused.refusals().get(0).detail(),
                         null);
             }
@@ -249,6 +296,22 @@ public final class HostLauncher {
         for (Path modJar : modJars) {
             jarsByFileName.put(modJar.getFileName().toString(), modJar);
         }
+        // 资源栈的输入就位：被接受的每个制品一份（mod id + 制品名 + jar）。列表顺序即包优先级顺序（靠后者胜），
+        // 与入口点/注册用的是同一个装载序，玩家看到的顺序才不会在「谁盖住谁」与「谁先初始化」之间错位。
+        List<PackStackState.Accepted> packInputs = new ArrayList<>();
+        for (UmIr.Mod mod : planned.mods()) {
+            String fileName = mod.artifact().fileName();
+            Path jar = jarsByFileName.get(fileName);
+            if (jar != null) {
+                packInputs.add(new PackStackState.Accepted(mod.mod().id(), fileName, jar));
+            }
+        }
+        PackStackState.install(packInputs);
+        out.accept("pack-stack input accepted=" + packInputs.size()
+                + " of=" + planned.mods().size()
+                + (packInputs.size() == planned.mods().size()
+                        ? ""
+                        : "（缺 jar 路径的那几件不进资源栈，原因在装配段已逐条记）"));
         // Access Transformer：必须在任何原版类被定义之前就位（模组假设自己的 AT **和 Forge 那批 widening**
         // 都已生效）。Forge 那份是我们随加载器发布的数据资产，parse 从 classpath 读，不碰玩家磁盘上的上游 jar。
         // 装配的自证（files=/classes=/rules=/sources=）由 HostClassLoader 打开时无条件打印——
@@ -262,7 +325,10 @@ public final class HostLauncher {
         // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
         // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
         ModByteProjection.useIndexAliasesFromJar(hostJar);
-        InjectionWiring.Applied injection = InjectionWiring.apply(planned.mods(), jarsByFileName, classTable);
+        // 类型层级端口接本次启动真正在用的那份索引：{@code @Coerce} 的宽返回靠它判三态，
+        // 没有它就永远落 UNKNOWN（我方债），有它才能在确知可赋值时补 CHECKCAST。
+        InjectionWiring.Applied injection = InjectionWiring.apply(
+                planned.mods(), jarsByFileName, classTable, HostTypeAssignability.of(index));
         HostClassLoader.reportNamespaceOwnership(out);
         reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), out);
 
@@ -273,7 +339,7 @@ public final class HostLauncher {
         try {
             loader = HostClassLoader.openRemapped(hostJar, injection.transformedClasses(), names, libraries);
         } catch (IOException | RuntimeException | LinkageError unusable) {
-            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, String.valueOf(unusable), unusable);
+            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "宿主加载器建不起来: " + unusable, unusable);
         }
         // 整个游戏生命周期都在这个 TCCL 里：不关、不恢复。恢复成父加载器会让运行期后加载的类
         // 走回原版字节，等于接缝只在前几秒存在。
@@ -283,7 +349,7 @@ public final class HostLauncher {
             ForgeCompat.install();
             FabricCompat.install();
         } catch (RuntimeException | LinkageError unusable) {
-            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "兼容垫片装不进宿主加载器: " + unusable, unusable);
+            throw new LaunchRefused(SHIM_INSTALL_UNRESOLVED, "兼容垫片装不进宿主加载器: " + unusable, unusable);
         }
 
         Class<?> mainClass;
@@ -310,7 +376,7 @@ public final class HostLauncher {
         try {
             modLoaders = HostRunner.openModLoaders(planned.mods(), jarsByFileName, loader, planned.classSet());
         } catch (IOException | RuntimeException | LinkageError unusable) {
-            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "模组类加载器建不起来: " + unusable, unusable);
+            throw new LaunchRefused(MOD_LOADER_UNRESOLVED, "模组类加载器建不起来: " + unusable, unusable);
         }
         EntrypointArgumentProvider arguments = ForgeEntrypointArguments.combined(
                 NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(loader));
@@ -324,7 +390,7 @@ public final class HostLauncher {
             binding = HostRunner.bindInGame(planned.mods(), declarations, modLoaders, jarsByFileName,
                     LoadReportWriter.gameDirOf(gameArgs).orElse(null), arguments, planned.classSet());
         } catch (IOException | RuntimeException | LinkageError unusable) {
-            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "游戏内加载期绑定建不起来: " + unusable, unusable);
+            throw new LaunchRefused(GAME_BINDING_UNRESOLVED, "游戏内加载期绑定建不起来: " + unusable, unusable);
         }
         // 事实到这里就齐了（注入台账 + 适配面缺口），**必须在第一次要报告之前**交给已登记好的来源：
         // 标题屏要读的数字与落盘写的是同一个对象，两边各算一遍就是「界面说 0 项、文件里 3 条」的土壤。
@@ -333,6 +399,21 @@ public final class HostLauncher {
         List<HostRunner.Gap> adapterGaps = binding.gaps();
         // 空集合 = 归属暂时算不出来（宿主级）；接入监听者→模组归属后只改这个实参。
         List<HostRunner.Gap> capabilityGaps = capabilityPersistenceGap(Set.of());
+        // 绑定阶段的逐条失败：这些制品**已经放行**（真拒绝会让整次启动在这一步之前停），所以它们走
+        // partialRefusals 那一栏，在报表里各自一行；摘要另印一行总数与码，别让人为了看一眼码去开文件。
+        // 此前这批失败没有任何读者——等于「我们看见了却没写下来」，也正是审计器标的「有回读但无决策」。
+        // 这里不重算判据，只把已经算好的事实挪到能被读到的地方。
+        List<LoadRefusal> bindingFailures = binding.failures();
+        if (!bindingFailures.isEmpty()) {
+            partialRefusals.addAll(bindingFailures);
+            out.accept("game-binding failures=" + bindingFailures.size() + " codes="
+                    + bindingFailures.stream()
+                            .map(LoadRefusal::code)
+                            .distinct()
+                            .sorted()
+                            .collect(java.util.stream.Collectors.joining(","))
+                    + "（制品已放行，逐条在报告的 artifacts 段里）");
+        }
         reportSource.partialRefusals(partialRefusals);
         reportSource.facts(
                 planned.mods(), injection.ledger(), PendingEntrypoints.outcomesSnapshot(),
@@ -346,7 +427,13 @@ public final class HostLauncher {
         // kind 只有 ARTIFACT、没有 ENTRYPOINT——模型里有、单测里有，唯独运行路径上没有。
         Set<String> armedModIds = Set.copyOf(planned.modIds());
         RegistryBridge.armAfterEntrypoints(() -> {
-            RegistryBridge.Summary landed = HostRunner.landNow(binding, loader, out);
+            // 落地缺口、读回快照缺口、落地后对账差异：只有走到这一格才存在，而报告此刻还没被取走。
+            // 收下来并进**同一份**报告（`ReportSource#moreGaps`），与 CLI 路 `HostRunner.execute`
+            // 把 `landing.gaps()` 并进 `Report#gaps()` 是同一个集合概念——两条路各说一套数的老病，
+            // 就死在「缺口只打印、不进报告」这一格上。
+            List<HostRunner.Gap> landingGaps = new ArrayList<>();
+            RegistryBridge.Summary landed = HostRunner.landNow(binding, loader, landingGaps, out);
+            reportSource.moreGaps(landingGaps);
             registry.set(landed);
             // 落地之后再投 FMLCommonSetupEvent：上游的次序是 RegisterEvent（落地）→ COMMON_SETUP，
             // 而模组的 setup 回调里常常就在用刚落地的东西，反过来会让它们读到空表。
@@ -452,7 +539,6 @@ public final class HostLauncher {
         return survey;
     }
 
-    /** 两份缺口合成一份，按模组与码排序：报告里同一件事只出现一次。 */
     /** 宿主级缺口的归属标识：把它记成某个模组的名字，就是拿模组的名字替我们背债。 */
     private static final String HOST_SCOPE = "host";
 
@@ -490,6 +576,7 @@ public final class HostLauncher {
         return List.copyOf(gaps);
     }
 
+    /** 两份缺口合成一份，按模组与码排序：报告里同一件事只出现一次。 */
     private static List<HostRunner.Gap> combine(
             List<HostRunner.Gap> injected, List<HostRunner.Gap> adapter, List<HostRunner.Gap> capability,
             List<HostRunner.Gap> conversion) {
@@ -536,7 +623,7 @@ public final class HostLauncher {
      * 装配期事实的持有器：**来源先登记、事实随后填进来**。
      *
      * <p>为什么需要它：「界面与落盘不能各算一份」这条判据要求报告只有一个来源，但登记发生在装配之后时，
-     * 装配期的任何一条拒绝都会让「报告来源没有登记」把这次启动判成 {@code HOST_LOADER_UNRESOLVED}——
+     * 装配期的任何一条拒绝都会让「报告来源没有登记」把这次启动判成 {@code INTERNAL_DEFECT}——
      * <b>拒绝路径本身成了新的崩溃点</b>。持有器把「已登记」与「已填满」拆开：登记永远成功，
      * 填不满时报告照实说「本次没有装配出任何制品」，那就是此刻的事实。
      */
@@ -555,14 +642,36 @@ public final class HostLauncher {
             this.modJars = List.copyOf(modJars);
         }
 
-        /** 装配被拒：这份报告固定成拒绝形态，之后不再被事实覆盖。 */
-        void refused(List<LoadRefusal> refusals, List<UmIr.Mod> converted) {
-            this.fixed = LoadReportWriter.refused(refusals, converted, modJars);
+        /**
+         * 装配被拒：这份报告固定成拒绝形态，之后不再被事实覆盖。
+         *
+         * <p>拒绝记录为空时不许走「每件都拒」那条：那是「没有一件被交给加载器」，与「每一件都被拒」
+         * 是两件不同的事。空集合改成一条整体状态，码由调用方给（就是它接下来要抛的那个码）。
+         */
+        void refused(List<LoadRefusal> refusals, List<UmIr.Mod> converted, String emptyCode, String emptyDetail) {
+            this.fixed = refusals.isEmpty()
+                    ? LoadReportWriter.nothingAssembled(emptyCode, emptyDetail)
+                    : LoadReportWriter.refused(refusals, converted, modJars);
         }
 
         /** 组模式里有几件被拒、其余放行：被拒的那几件在报表里各自一行，不许因为整组装上了就消失。 */
         void partialRefusals(List<LoadRefusal> refusals) {
             this.partialRefusals = List.copyOf(refusals);
+        }
+
+        /**
+         * 装配之后才产生的缺口（目前只有运行期落地与读回对账那一批）：并进同一份报告，不另起一份。
+         *
+         * <p>为什么不重调 {@link #facts}：那要求调用方把「装配期缺口」那几路 {@code combine} 再算一遍，
+         * 于是同一份缺口集合有两个拼装点，迟早分叉。这里只追加，拼装点仍然只有一个。
+         */
+        void moreGaps(List<HostRunner.Gap> extra) {
+            if (extra.isEmpty()) {
+                return;
+            }
+            List<HostRunner.Gap> merged = new ArrayList<>(gaps);
+            merged.addAll(extra);
+            this.gaps = List.copyOf(merged);
         }
 
         /** 装配完成：把事实交进来。 */
@@ -586,7 +695,10 @@ public final class HostLauncher {
             }
             if (!filled) {
                 // 还没走到装配完成：零制品是事实，不是缺省值——报告里一件制品都没有，正是因为一件都没装配出来。
-                return LoadReportWriter.refused(List.of(), List.of(), modJars);
+                // 但它不许写成「每一件都被拒」：那些制品一次都没被交给加载器。
+                return LoadReportWriter.nothingAssembled(
+                        dev.unimute.failure.HostCodes.LOAD_REPORT_NOTHING_ASSEMBLED,
+                        "报告在装配完成前被取走：一件制品都没有被装配出来，真实原因见同一轮日志里的退出码与错误码");
             }
             try {
                 LoadReport delivered = LoadReportWriter.delivered(mods, ledger, entrypoints, gaps);
@@ -624,7 +736,7 @@ public final class HostLauncher {
     private static LoadReport resolvedReport() throws LaunchRefused {
         return LoadReportHandle.current()
                 .orElseThrow(() -> new LaunchRefused(
-                        HOST_LOADER_UNRESOLVED, "报告来源没有登记，界面与落盘不能各算一份", null));
+                        INTERNAL_DEFECT, "报告来源没有登记，界面与落盘不能各算一份", null));
     }
 
     /**
@@ -753,6 +865,10 @@ public final class HostLauncher {
      * 于是「本次加载我们放弃了什么」这一屏在真实启动里从没出现过——台账算出 1887 条缺口也没人看得见。
      */
     static void reportAbandoned(LoadReport report, Consumer<String> out) {
+        // 缺表时被放过的那几件：按用户口径记缺口、继续加载、逐条打印；--strict 才中止。
+        for (String gap : ModByteProjection.drainHostGaps()) {
+            out.accept(gap);
+        }
         for (LoadReport.Artifact artifact : report.artifacts()) {
             long gaps = artifact.details().stream()
                     .filter(detail -> detail.kind() == LoadReport.Kind.GAP)
@@ -764,6 +880,11 @@ public final class HostLauncher {
         out.accept("abandoned-section artifacts=" + report.artifacts().size() + " lines=" + lines.size());
         for (String line : lines) {
             out.accept("abandoned " + line);
+        }
+        // 玩家那一版：一件一行、人话、自带「还能不能玩」。上面那批是台账（机器可读），
+        // 这一批是屏幕与摘要里给人读的同一件事——两批同源（同一份 LoadReport），不各算一遍。
+        for (GapNotice.Row row : GapNotice.notices(report)) {
+            out.accept("gap-line " + row.line());
         }
     }
 
@@ -864,7 +985,7 @@ public final class HostLauncher {
             showGameCrashPage(main.getDeclaringClass().getClassLoader(), cause, crashContext, out);
             throw new LaunchRefused(GAME_MAIN_THREW, firstFrame(cause), cause);
         } catch (IllegalAccessException | IllegalArgumentException unusable) {
-            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "主类 main 不可调用: " + unusable, unusable);
+            throw new LaunchRefused(GAME_MAIN_NOT_INVOCABLE, "主类 main 不可调用: " + unusable, unusable);
         }
     }
 

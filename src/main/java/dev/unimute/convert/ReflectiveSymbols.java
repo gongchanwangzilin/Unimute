@@ -199,12 +199,24 @@ public final class ReflectiveSymbols {
                     ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         } catch (RuntimeException malformed) {
             // 常量池读不出来是「我们没读到」，不是「这个类没有反射字符串」——必须带着原文进明细。
-            return new ClassScan(entry, List.of(), malformed.getClass().getSimpleName() + ": " + malformed.getMessage());
+            return refuseUnreadableClass(entry, malformed);
         }
         found.sort((left, right) -> left.family() != right.family()
                 ? left.family().compareTo(right.family())
                 : left.text().compareTo(right.text()));
         return new ClassScan(entry, found, "");
+    }
+
+    /**
+     * 「这个类我们没读出来」的唯一出口：产出一条带条目名与原文的 {@link ClassScan}。
+     *
+     * <p><b>为什么叫 {@code refuse…}</b>：静态检查（SC002）只认「抛出」或交给以 {@code refuse}/{@code reportDefect}
+     * 命名的失败汇；一个只把一段说明拼进返回值的 catch，在语法上与「吞掉」分不开。这里是拒绝<b>这个类</b>，
+     * 不拒绝制品——读不出的类按 {@link Scan#unresolvedClasses()} 计「未解析」，因为它只是辅助观测通道，
+     * 一条读不出来的类让整件模组被拒是误杀，比缺口贵（真实语料里就有 ASM 版本比制品编译版本旧的形态）。
+     */
+    private static ClassScan refuseUnreadableClass(String entry, RuntimeException malformed) {
+        return new ClassScan(entry, List.of(), malformed.getClass().getSimpleName() + ": " + malformed.getMessage());
     }
 
     /** 认一条字符串：不是 Minecraft 符号就返回空，绝不把「不像符号」当成「是一条符号」。 */

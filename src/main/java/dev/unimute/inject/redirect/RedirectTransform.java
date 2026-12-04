@@ -3,6 +3,7 @@ package dev.unimute.inject.redirect;
 import dev.unimute.inject.AtKind;
 import dev.unimute.inject.InjectionKind;
 import dev.unimute.inject.InjectionPlan;
+import dev.unimute.inject.TypeAssignability;
 import dev.unimute.inject.InjectionPoint;
 import dev.unimute.inject.injectAt.AtTarget;
 import dev.unimute.inject.injectAt.FrameHierarchy;
@@ -94,6 +95,18 @@ public final class RedirectTransform {
      */
     public static TransformResult apply(
             byte[] hostBytes, List<InjectionPlan> plans, HandlerLookup handlers, Map<String, byte[]> classTable) {
+        return apply(hostBytes, plans, handlers, classTable, TypeAssignability.NONE);
+    }
+
+    /**
+     * 带类型层级查询的写法：{@code @Coerce} 的宽度靠它判，判不到就是 {@code UNKNOWN}（我方债）。
+     *
+     * <p>装配方传的是宿主索引的那一次查询（{@code HostClassIndex#assignable}）；没有层级数据时
+     * 传 {@link TypeAssignability#NONE}，行为保守到"只放行 {@code Object} 父档"，不会静默放宽。
+     */
+    public static TransformResult apply(
+            byte[] hostBytes, List<InjectionPlan> plans, HandlerLookup handlers, Map<String, byte[]> classTable,
+            TypeAssignability types) {
         Objects.requireNonNull(hostBytes, "hostBytes");
         Objects.requireNonNull(plans, "plans");
         Objects.requireNonNull(handlers, "handlers");
@@ -108,7 +121,7 @@ public final class RedirectTransform {
         List<TransformRejection> rejections = new ArrayList<>();
         List<PlannedSite> planned = new ArrayList<>();
         for (InjectionPlan plan : plans) {
-            resolvePlan(scan, plan, handlers, locals, planned, rejections);
+            resolvePlan(scan, plan, handlers, locals, planned, rejections, types);
         }
         if (!rejections.isEmpty()) {
             return new TransformResult.Rejected(rejections);
@@ -140,7 +153,8 @@ public final class RedirectTransform {
             HandlerLookup handlers,
             Map<String, Integer> locals,
             List<PlannedSite> planned,
-            List<TransformRejection> sink) {
+            List<TransformRejection> sink,
+            TypeAssignability types) {
         if (plan.kind() != InjectionKind.REDIRECT) {
             sink.add(refuse(plan, TransformRejectionCode.KIND_UNSUPPORTED,
                     "@Redirect 变换只承担 REDIRECT 计划，收到 " + plan.kind() + "；@Inject 计划交给 InjectTransform"));
@@ -185,7 +199,7 @@ public final class RedirectTransform {
             Optional<HandlerMethod> readHandler =
                     HandlerLookup.resolve(handlers, plan, scan.className(), true, sink);
             if (readHandler.isPresent()) {
-                replaceField(plan, at.get(), facts.get(), field.get(), readHandler.get(), locals, planned, sink);
+                replaceField(plan, at.get(), facts.get(), field.get(), readHandler.get(), locals, planned, sink, types);
             }
             return;
         }
@@ -204,7 +218,7 @@ public final class RedirectTransform {
         }
         Optional<HandlerMethod> handler = HandlerLookup.resolve(handlers, plan, scan.className(), true, sink);
         if (handler.isPresent()) {
-            replace(plan, at.get(), facts.get(), callTarget, handler.get(), locals, planned, sink);
+            replace(plan, at.get(), facts.get(), callTarget, handler.get(), locals, planned, sink, types);
         }
     }
 
@@ -216,7 +230,8 @@ public final class RedirectTransform {
             HandlerMethod handler,
             Map<String, Integer> locals,
             List<PlannedSite> planned,
-            List<TransformRejection> sink) {
+            List<TransformRejection> sink,
+            TypeAssignability types) {
         Optional<InstructionRange.Range> window = window(plan, facts, sink);
         List<HostScan.Instruction> sites = new ArrayList<>();
         for (HostScan.Instruction instruction : facts.instructions()) {
@@ -244,10 +259,16 @@ public final class RedirectTransform {
                 sink.add(captured.rejection().get());
                 continue;
             }
-            if (!baseMatches(expected, handler.descriptor())) {
+            if (!baseArgsMatch(expected, handler.descriptor())) {
                 sink.add(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
                         "替换 " + callTarget.describe() + "（" + opcodeName(opcode) + "）要求处理器描述符 "
                                 + expected + "，处理器 " + plan.handler() + " 却是 " + handler.descriptor()));
+                continue;
+            }
+            HandlerMethod.ReturnCoercion returnShape = handler.returnCoercion(
+                    Type.getReturnType(expected), types, TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH);
+            if (!returnShape.accepted()) {
+                sink.add(refuse(plan, returnShape.code(), returnShape.refusal()));
                 continue;
             }
             if (handler.needsReceiver() && facts.isStatic()) {
@@ -266,7 +287,8 @@ public final class RedirectTransform {
                     operandTypes(opcode, callTarget),
                     captured.slots(),
                     StackSpill.firstFreeSlot(plan.targetDescriptor(), facts.isStatic(),
-                            locals.getOrDefault(plan.targetSelector(), 0))));
+                            locals.getOrDefault(plan.targetSelector(), 0)),
+                    returnShape.castDescriptor()));
         }
     }
 
@@ -286,7 +308,8 @@ public final class RedirectTransform {
             HandlerMethod handler,
             Map<String, Integer> locals,
             List<PlannedSite> planned,
-            List<TransformRejection> sink) {
+            List<TransformRejection> sink,
+            TypeAssignability types) {
         String key = field.describe();
         Optional<InstructionRange.Range> window = window(plan, facts, sink);
         List<HostScan.Instruction> sites = new ArrayList<>();
@@ -314,11 +337,17 @@ public final class RedirectTransform {
                 sink.add(captured.rejection().get());
                 continue;
             }
-            if (!baseMatches(expected, handler.descriptor())) {
+            if (!baseArgsMatch(expected, handler.descriptor())) {
                 sink.add(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
                         "替换 " + key + "（" + opcodeName(instruction.opcode()) + "）要求处理器描述符 "
                                 + expected + "，处理器 " + plan.handler() + " 却是 " + handler.descriptor()
                                 + "；字段的读与写是两种语义，不能共用一个处理器"));
+                continue;
+            }
+            HandlerMethod.ReturnCoercion returnShape = handler.returnCoercion(
+                    Type.getReturnType(expected), types, TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH);
+            if (!returnShape.accepted()) {
+                sink.add(refuse(plan, returnShape.code(), returnShape.refusal()));
                 continue;
             }
             if (handler.needsReceiver() && facts.isStatic()) {
@@ -334,7 +363,8 @@ public final class RedirectTransform {
                     fieldOperands(instruction.opcode(), field),
                     captured.slots(),
                     StackSpill.firstFreeSlot(plan.targetDescriptor(), facts.isStatic(),
-                            locals.getOrDefault(plan.targetSelector(), 0))));
+                            locals.getOrDefault(plan.targetSelector(), 0)),
+                    returnShape.castDescriptor()));
         }
     }
 
@@ -405,7 +435,7 @@ public final class RedirectTransform {
             case REVERSED -> TransformRejectionCode.SLICE_REVERSED;
             case ENDPOINT_NOT_UNIQUE -> TransformRejectionCode.SLICE_ENDPOINT_NOT_UNIQUE;
             case ENDPOINT_UNMATCHED -> TransformRejectionCode.SLICE_ENDPOINT_UNMATCHED;
-            case ENDPOINT_UNSUPPORTED -> TransformRejectionCode.MIXIN_SLICE_UNSUPPORTED;
+            case ENDPOINT_UNSUPPORTED -> TransformRejectionCode.MIXIN_SLICE_FORM_UNIMPLEMENTED;
         };
     }
 
@@ -431,7 +461,7 @@ public final class RedirectTransform {
     }
 
     /** 处理器的形参能不能被拆成「被替换指令那几位」+「目标方法形参的前若干位」。 */
-    private static boolean baseMatches(String expected, String actual) {
+    private static boolean baseArgsMatch(String expected, String actual) {
         Type[] wanted = Type.getArgumentTypes(expected);
         Type[] given = Type.getArgumentTypes(actual);
         if (given.length < wanted.length) {
@@ -442,7 +472,7 @@ public final class RedirectTransform {
                 return false;
             }
         }
-        return Type.getReturnType(expected).equals(Type.getReturnType(actual));
+        return true;
     }
 
     /**
@@ -665,7 +695,8 @@ public final class RedirectTransform {
             HandlerMethod handler,
             List<Type> operands,
             List<CaptureLoad> captures,
-            int spillBase) {}
+            int spillBase,
+            Optional<String> returnCast) {}
 
     /** 一个捕获位：目标方法某个形参的类型与它的局部变量槽。 */
     private record CaptureLoad(Type type, int slot) {}
@@ -753,9 +784,13 @@ public final class RedirectTransform {
             if (site.handler().needsReceiver()) {
                 mv.visitMethodInsn(Opcodes.INVOKESPECIAL, site.handler().owner(), site.handler().name(),
                         site.handler().descriptor(), false);
-                return;
+            } else {
+                site.handler().emitInvocation(mv);
             }
-            site.handler().emitInvocation(mv);
+            // 处理器声明返回目标类型的父类型（@Coerce）时，落下来的静态类型比调用点要的宽：
+            // 不补这一步，校验器判的是「找到 Object、要 Flag」，整个类加载失败。
+            site.returnCast().ifPresent(descriptor ->
+                    mv.visitTypeInsn(Opcodes.CHECKCAST, Type.getType(descriptor).getInternalName()));
         }
 
         @Override

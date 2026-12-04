@@ -1,0 +1,535 @@
+{
+  "formatVersion": 1,
+  "generated.at": "2026-12-02T15:12:04Z",
+  "generator": "tools/version-table/loader-versions.py",
+  "rule": "只收官方发布物能直接证明的对照；每个区间都能指回一条原文。",
+  "sources": {
+    "forge": {
+      "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml",
+      "pairs": 4729,
+      "minecraft.versions": 76
+    },
+    "neoforge": {
+      "url": "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml",
+      "reachable": false,
+      "error": "URLError: <urlopen error Tunnel connection failed: 502 Bad Gateway>",
+      "policy": "不写这一档：取不到官方对照就不编。要补时把 maven.neoforged.net 的版本元数据（或 installer 里的 version.json#inheritsFrom）取回来，按 forge 同样的方式入表。"
+    },
+    "fabricloader": {
+      "url": "https://maven.fabricmc.net/net/fabricmc/fabric-loader/maven-metadata.xml",
+      "mapped": false,
+      "policy": "fabricloader 的编号与 Minecraft 版本无关（0.15.x 能带 1.20.1，也能带 1.21.1）。硬映射会把「不相干」变成「兼容/不兼容」，那是个假结论，所以这一档一条都不收。"
+    }
+  },
+  "versions": {
+    "1.13": {
+      "forge": null,
+      "reason": "Forge 的官方 Maven 里没有这个版本的任何发布物（不存在可换算的编号）"
+    },
+    "1.13.1": {
+      "forge": null,
+      "reason": "Forge 的官方 Maven 里没有这个版本的任何发布物（不存在可换算的编号）"
+    },
+    "1.13.2": {
+      "forge": {
+        "range": "[25.0.9,26.0.0)",
+        "observed": {
+          "min": "25.0.9",
+          "max": "25.0.223",
+          "count": 120
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.13.2-25.0.223"
+      }
+    },
+    "1.14": {
+      "forge": null,
+      "reason": "Forge 的官方 Maven 里没有这个版本的任何发布物（不存在可换算的编号）"
+    },
+    "1.14.1": {
+      "forge": null,
+      "reason": "Forge 的官方 Maven 里没有这个版本的任何发布物（不存在可换算的编号）"
+    },
+    "1.14.2": {
+      "forge": {
+        "range": "[26.0.0,27.0.0)",
+        "observed": {
+          "min": "26.0.0",
+          "max": "26.0.63",
+          "count": 47
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.14.2-26.0.63"
+      }
+    },
+    "1.14.3": {
+      "forge": {
+        "range": "[27.0.0,28.0.0)",
+        "observed": {
+          "min": "27.0.0",
+          "max": "27.0.60",
+          "count": 46
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.14.3-27.0.60"
+      }
+    },
+    "1.14.4": {
+      "forge": {
+        "range": "[28.0.1,29.0.0)",
+        "observed": {
+          "min": "28.0.1",
+          "max": "28.2.30",
+          "count": 197
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.14.4-28.2.30"
+      }
+    },
+    "1.15": {
+      "forge": {
+        "range": "[29.0.0,30.0.0)",
+        "observed": {
+          "min": "29.0.0",
+          "max": "29.0.4",
+          "count": 5
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.15-29.0.4"
+      }
+    },
+    "1.15.1": {
+      "forge": {
+        "range": "[30.0.0,31.0.0)",
+        "observed": {
+          "min": "30.0.0",
+          "max": "30.0.51",
+          "count": 41
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.15.1-30.0.51"
+      }
+    },
+    "1.15.2": {
+      "forge": {
+        "range": "[31.0.0,32.0.0)",
+        "observed": {
+          "min": "31.0.0",
+          "max": "31.2.62",
+          "count": 149
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.15.2-31.2.62"
+      }
+    },
+    "1.16": {
+      "forge": null,
+      "reason": "Forge 的官方 Maven 里没有这个版本的任何发布物（不存在可换算的编号）"
+    },
+    "1.16.1": {
+      "forge": {
+        "range": "[32.0.1,33.0.0)",
+        "observed": {
+          "min": "32.0.1",
+          "max": "32.0.108",
+          "count": 92
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.16.1-32.0.108"
+      }
+    },
+    "1.16.2": {
+      "forge": {
+        "range": "[33.0.0,34.0.0)",
+        "observed": {
+          "min": "33.0.0",
+          "max": "33.0.61",
+          "count": 46
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.16.2-33.0.61"
+      }
+    },
+    "1.16.3": {
+      "forge": {
+        "range": "[34.0.0,35.0.0)",
+        "observed": {
+          "min": "34.0.0",
+          "max": "34.1.42",
+          "count": 58
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.16.3-34.1.42"
+      }
+    },
+    "1.16.4": {
+      "forge": {
+        "range": "[35.0.0,36.0.0)",
+        "observed": {
+          "min": "35.0.0",
+          "max": "35.1.37",
+          "count": 55
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.16.4-35.1.37"
+      }
+    },
+    "1.16.5": {
+      "forge": {
+        "range": "[36.0.0,37.0.0)",
+        "observed": {
+          "min": "36.0.0",
+          "max": "36.2.42",
+          "count": 136
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.16.5-36.2.42"
+      }
+    },
+    "1.17": {
+      "forge": null,
+      "reason": "Forge 的官方 Maven 里没有这个版本的任何发布物（不存在可换算的编号）"
+    },
+    "1.17.1": {
+      "forge": {
+        "range": "[37.0.0,38.0.0)",
+        "observed": {
+          "min": "37.0.0",
+          "max": "37.1.1",
+          "count": 114
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.17.1-37.1.1"
+      }
+    },
+    "1.18": {
+      "forge": {
+        "range": "[38.0.0,39.0.0)",
+        "observed": {
+          "min": "38.0.0",
+          "max": "38.0.17",
+          "count": 16
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.18-38.0.17"
+      }
+    },
+    "1.18.1": {
+      "forge": {
+        "range": "[39.0.0,40.0.0)",
+        "observed": {
+          "min": "39.0.0",
+          "max": "39.1.2",
+          "count": 77
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.18.1-39.1.2"
+      }
+    },
+    "1.18.2": {
+      "forge": {
+        "range": "[40.0.0,41.0.0)",
+        "observed": {
+          "min": "40.0.0",
+          "max": "40.3.12",
+          "count": 158
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.18.2-40.3.12"
+      }
+    },
+    "1.19": {
+      "forge": {
+        "range": "[41.0.1,42.0.0)",
+        "observed": {
+          "min": "41.0.1",
+          "max": "41.1.0",
+          "count": 90
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.19-41.1.0"
+      }
+    },
+    "1.19.1": {
+      "forge": {
+        "range": "[42.0.0,43.0.0)",
+        "observed": {
+          "min": "42.0.0",
+          "max": "42.0.9",
+          "count": 8
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.19.1-42.0.9"
+      }
+    },
+    "1.19.2": {
+      "forge": {
+        "range": "[43.0.0,44.0.0)",
+        "observed": {
+          "min": "43.0.0",
+          "max": "43.5.2",
+          "count": 116
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.19.2-43.5.2"
+      }
+    },
+    "1.19.3": {
+      "forge": {
+        "range": "[44.0.0,45.0.0)",
+        "observed": {
+          "min": "44.0.0",
+          "max": "44.1.23",
+          "count": 41
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.19.3-44.1.23"
+      }
+    },
+    "1.19.4": {
+      "forge": {
+        "range": "[45.0.0,46.0.0)",
+        "observed": {
+          "min": "45.0.0",
+          "max": "45.4.5",
+          "count": 99
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.19.4-45.4.5"
+      }
+    },
+    "1.20": {
+      "forge": {
+        "range": "[46.0.1,47.0.0)",
+        "observed": {
+          "min": "46.0.1",
+          "max": "46.0.14",
+          "count": 7
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.20-46.0.14"
+      }
+    },
+    "1.20.1": {
+      "forge": {
+        "range": "[47.0.0,48.0.0)",
+        "observed": {
+          "min": "47.0.0",
+          "max": "47.4.29",
+          "count": 138
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.20.1-47.4.29"
+      }
+    },
+    "1.20.2": {
+      "forge": {
+        "range": "[48.0.0,49.0.0)",
+        "observed": {
+          "min": "48.0.0",
+          "max": "48.1.0",
+          "count": 39
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.20.2-48.1.0"
+      }
+    },
+    "1.20.3": {
+      "forge": {
+        "range": "[49.0.1,50.0.0)",
+        "observed": {
+          "min": "49.0.1",
+          "max": "49.0.2",
+          "count": 2
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.20.3-49.0.2"
+      }
+    },
+    "1.20.4": {
+      "forge": {
+        "range": "[49.0.3,50.0.0)",
+        "observed": {
+          "min": "49.0.3",
+          "max": "49.2.13",
+          "count": 79
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.20.4-49.2.13"
+      }
+    },
+    "1.20.5": {
+      "forge": null,
+      "reason": "Forge 的官方 Maven 里没有这个版本的任何发布物（不存在可换算的编号）"
+    },
+    "1.20.6": {
+      "forge": {
+        "range": "[50.0.0,51.0.0)",
+        "observed": {
+          "min": "50.0.0",
+          "max": "50.2.15",
+          "count": 88
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.20.6-50.2.15"
+      }
+    },
+    "1.21": {
+      "forge": {
+        "range": "[51.0.0,52.0.0)",
+        "observed": {
+          "min": "51.0.0",
+          "max": "51.0.33",
+          "count": 25
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.21-51.0.33"
+      }
+    },
+    "1.21.1": {
+      "forge": {
+        "range": "[52.0.0,53.0.0)",
+        "observed": {
+          "min": "52.0.0",
+          "max": "52.1.21",
+          "count": 70
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.21.1-52.1.21"
+      }
+    },
+    "1.21.2": {
+      "forge": null,
+      "reason": "Forge 的官方 Maven 里没有这个版本的任何发布物（不存在可换算的编号）"
+    },
+    "1.21.3": {
+      "forge": {
+        "range": "[53.0.0,54.0.0)",
+        "observed": {
+          "min": "53.0.0",
+          "max": "53.1.16",
+          "count": 57
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.21.3-53.1.16"
+      }
+    },
+    "1.21.4": {
+      "forge": {
+        "range": "[54.0.0,55.0.0)",
+        "observed": {
+          "min": "54.0.0",
+          "max": "54.1.22",
+          "count": 53
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.21.4-54.1.22"
+      }
+    },
+    "1.21.5": {
+      "forge": {
+        "range": "[55.0.0,56.0.0)",
+        "observed": {
+          "min": "55.0.0",
+          "max": "55.1.18",
+          "count": 41
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.21.5-55.1.18"
+      }
+    },
+    "1.21.6": {
+      "forge": {
+        "range": "[56.0.0,57.0.0)",
+        "observed": {
+          "min": "56.0.0",
+          "max": "56.0.9",
+          "count": 10
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.21.6-56.0.9"
+      }
+    },
+    "1.21.7": {
+      "forge": {
+        "range": "[57.0.0,58.0.0)",
+        "observed": {
+          "min": "57.0.0",
+          "max": "57.0.3",
+          "count": 4
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.21.7-57.0.3"
+      }
+    },
+    "1.21.8": {
+      "forge": {
+        "range": "[58.0.0,59.0.0)",
+        "observed": {
+          "min": "58.0.0",
+          "max": "58.1.26",
+          "count": 35
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.21.8-58.1.26"
+      }
+    },
+    "1.21.9": {
+      "forge": {
+        "range": "[59.0.0,60.0.0)",
+        "observed": {
+          "min": "59.0.0",
+          "max": "59.0.5",
+          "count": 6
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.21.9-59.0.5"
+      }
+    },
+    "1.21.10": {
+      "forge": {
+        "range": "[60.0.0,61.0.0)",
+        "observed": {
+          "min": "60.0.0",
+          "max": "60.1.18",
+          "count": 36
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.21.10-60.1.18"
+      }
+    },
+    "1.21.11": {
+      "forge": {
+        "range": "[61.0.0,62.0.0)",
+        "observed": {
+          "min": "61.0.0",
+          "max": "61.2.5",
+          "count": 34
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 1.21.11-61.2.5"
+      }
+    },
+    "26.3-snapshot-2": {
+      "forge": null,
+      "reason": "Forge 的官方 Maven 里没有这个版本的任何发布物（不存在可换算的编号）"
+    },
+    "26.1": {
+      "forge": {
+        "range": "[62.0.0,63.0.0)",
+        "observed": {
+          "min": "62.0.0",
+          "max": "62.0.9",
+          "count": 8
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 26.1-62.0.9"
+      }
+    },
+    "26.1.1": {
+      "forge": {
+        "range": "[63.0.0,64.0.0)",
+        "observed": {
+          "min": "63.0.0",
+          "max": "63.0.2",
+          "count": 3
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 26.1.1-63.0.2"
+      }
+    },
+    "26.1.2": {
+      "forge": {
+        "range": "[64.0.0,65.0.0)",
+        "observed": {
+          "min": "64.0.0",
+          "max": "64.1.6",
+          "count": 24
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 26.1.2-64.1.6"
+      }
+    },
+    "26.2": {
+      "forge": {
+        "range": "[65.0.0,66.0.0)",
+        "observed": {
+          "min": "65.0.0",
+          "max": "65.1.6",
+          "count": 17
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 26.2-65.1.6"
+      }
+    },
+    "26.3": {
+      "forge": {
+        "range": "[66.0.0,67.0.0)",
+        "observed": {
+          "min": "66.0.0",
+          "max": "66.1.9",
+          "count": 20
+        },
+        "evidence": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml -> 26.3-66.1.9"
+      }
+    }
+  }
+}

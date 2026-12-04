@@ -44,6 +44,9 @@ public final class EventDispatch {
     private static final List<Subscriber> SUBSCRIBERS = new CopyOnWriteArrayList<>();
 
     private static final AtomicLong SEQ = new AtomicLong();
+    /** 交付成功的次数；{@code deliveredCount()} 的承载。 */
+    private static final java.util.concurrent.atomic.AtomicInteger DELIVERED =
+            new java.util.concurrent.atomic.AtomicInteger();
 
     /** 探测式消费者的事件类型：首次成功投递后固化（{@code IdentityHashMap}：按监听器身份，不按 {@code equals}）。 */
     private static final Map<Object, Class<?>> PROBED =
@@ -264,6 +267,7 @@ public final class EventDispatch {
         SUBSCRIBERS.clear();
         PROBED.clear();
         SEQ.set(0L);
+        DELIVERED.set(0);
     }
 
     /**
@@ -307,6 +311,17 @@ public final class EventDispatch {
         return frames[0].getClassName().equals(listenerClass) && frames[0].getMethodName().equals("accept");
     }
 
+    /**
+     * 真的把事件交到监听者手上的次数。
+     *
+     * <p>存在的唯一理由：让「一条也收不到回调」这句话有判据。此前它是按「订阅非空」印的，
+     * 于是日志上刚刚出现过 {@code event dispatch … delivered=1} 的那一次启动，下一行仍然说「收不到回调」——
+     * 那是报表撒谎。现在这句话的成立条件是这个计数为 0。
+     */
+    public static int deliveredCount() {
+        return DELIVERED.get();
+    }
+
     private static void deliver(Subscriber subscriber, Object event) {
         try {
             if (subscriber.method() != null) {
@@ -314,6 +329,7 @@ public final class EventDispatch {
             } else {
                 ((java.util.function.Consumer<Object>) subscriber.target()).accept(event);
             }
+            DELIVERED.incrementAndGet();
         } catch (InvocationTargetException thrown) {
             Throwable cause = thrown.getCause();
             if (cause instanceof RuntimeException runtime) {

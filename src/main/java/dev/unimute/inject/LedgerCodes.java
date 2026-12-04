@@ -71,6 +71,19 @@ public final class LedgerCodes {
     public static final String HOST_BYTES_INDEX_SKELETON = dev.unimute.failure.LedgerCodes.HOST_BYTES_INDEX_SKELETON;
 
     /**
+     * 拿进来给改写的类字节本身就通不过校验器（栈不平衡、执行会落到方法尾外）。
+     *
+     * <p>与 {@code INJECT_OUTPUT_BYTECODE_INVALID} 是同一处校验器的两个方向：那条的人话是「我们的改写
+     * 让字节通不过校验器」，可当输入本来就不合法时，改写后的字节仍然挂在同一处失败上——读的人会以为是
+     * 加载器改坏了，而真相是这个类交给 JVM 之前就装不上。归因必须分开：输入坏是制品自己的类不合法
+     * （{@code MOD_DEFECT}），输出坏才是我们的改写。
+     *
+     * <p>判据是硬证据：用同一个校验器跑**未改写**的原始类字节，它自己报出来的失败。校验器报「类型取不到」
+     * 时不算这一类——那种情形我们判不了，不说成字节写坏了。
+     */
+    public static final String INJECT_INPUT_BYTECODE_INVALID = dev.unimute.failure.LedgerCodes.INJECT_INPUT_BYTECODE_INVALID;
+
+    /**
      * 校验器判不了这份改写：它拿到的类表里没有这条方法引用到的类型。
      *
      * <p>与 {@code INJECT_OUTPUT_BYTECODE_INVALID} 分开放，理由与 {@link #HOST_BYTES_INDEX_SKELETON} 同一条：
@@ -83,7 +96,7 @@ public final class LedgerCodes {
      * {@code Targets.modClasses} 交进引擎后，这 14 条全部 APPLIED、零条验不过——字节从来没坏过。
      */
     public static final String INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT =
-            "INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT";
+            dev.unimute.failure.LedgerCodes.INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT;
 
     /**
      * 走到落点仲裁时，这条计划还没有目标描述符。
@@ -241,6 +254,12 @@ public final class LedgerCodes {
      * 会落进「其它」，一条真实的放弃就这么消失；所以读端宁可当场失败，也不把它当成一条普通记录。
      */
     public static boolean isRegistered(String code) {
-        return dev.unimute.failure.LedgerCodes.isLedgerCode(code);
+        // 判据是「这个串在码表里有没有声明处」，不是「它是不是台账码」：一条被拒的注入行**合法地**可以带
+        // 模组缺陷类的拒绝码（例如 @At(id=…) 点了不存在的 slice），那正是我们要把它记下来的原因。
+        // 只查台账表的话，每新增一个模组缺陷类拒绝码都会把这条 P0 重新打开——整件制品的注入明细被折成
+        // 一行「报表缺陷」。所以这里查并集，同时保留它原本的用途：抓那些谁都没登记过的自造串。
+        return code != null
+                && (dev.unimute.failure.LedgerCodes.isLedgerCode(code)
+                        || dev.unimute.failure.Refusals.declaredCodes().contains(code));
     }
 }

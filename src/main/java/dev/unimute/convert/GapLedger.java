@@ -164,15 +164,11 @@ public final class GapLedger {
         if (declaration.startsWith("mixinConfig.injectors.defaultRequire=")) {
             return null;
         }
-        // 访问放宽的命名空间不是 intermediary：宿主索引按 intermediary 建，这份文件里的目标名
-        // 在索引里一条都不存在，整份放宽都应用不上——拒绝而不是降级，降级等于让模组静默少功能。
+        // 访问放宽的命名空间不是 intermediary：宿主索引按 intermediary 建，这份文件的目标名在索引里
+        // 一条都不存在，整份放宽应用不上。这是我们没实现的能力（不是制品违反规范），按能力缺口记账、
+        // 继续加载并在启动摘要里点名；--strict 下同一批缺口升级为拒绝。硬拒会把正常制品判死。
         if (declaration.startsWith("accessWidener.namespace=")) {
-            return null;
-        }
-        if (declaration.equals("injection-selector-without-descriptor")) {
-            // 「没写描述符、又不能用不猜的方式确定成员」是模组写法问题：保持硬拒。
-            // 它与下一条是两件事，不许共用一个码——共用会让该拒的被通配稀释、该放行的被它判死。
-            return null;
+            return CapabilityGapCodes.Code.ACCESS_WIDENER_UNSUPPORTED.code();
         }
         if (declaration.equals("injection-selector-absent")) {
             // 注入注解根本没写 method：我们定位不到落点。上游对这个形态怎么处理是另一件事，
@@ -180,15 +176,10 @@ public final class GapLedger {
             // 所以保持硬拒，把注解与位置原样交出去，不用缺口码把它记成债然后继续加载。
             return null;
         }
-        if (declaration.equals("injection-selector-wildcard")
-                || declaration.startsWith("injection-selector-wildcard ")) {
-            // 注解级通配量词（{@code method = "*"} / {@code "name*"} / {@code "name+"}）：上游合法写法，
-            // 我们缺的是「一条注入对应多个落点」的多值入口，与配置级通配（mixinSelector.wildcard）同命运：
-            // 记缺口、继续加载、逐条点名，不判死整件制品。
-            return CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code();
-        }
         if (declaration.equals("mixin-class-without-target")) {
-            return CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code();
+            // 我们读到了那个 mixin 类（字节在制品里），缺的是模组自己没写 @Mixin(targets=…)：
+            // 这是模组写坏的声明（CLS-032），不是「我们没在视野里看到那个类」。
+            return CapabilityGapCodes.Code.MIXIN_TARGETS_UNDECLARED.code();
         }
         if (declaration.equals("accessWidener")) {
             return CapabilityGapCodes.Code.ACCESS_WIDENER_UNSUPPORTED.code();
@@ -212,6 +203,10 @@ public final class GapLedger {
             return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
         }
         if (declaration.startsWith("mixinSelector.wildcard")) {
+            // 只有**配置级**通配走到这里。注解级通配量词（`method = "*"` / `"name*"` / `"name+"`）在转换期
+            // 原样下发，由 preflight 的 selector 解析按落点数量判（`ViewTargetRegistry` 记同一枚码）；
+            // 转换层从不为它产出未承载声明，所以这里不设分支——留一个永远不命中的分支会让读表的人
+            // 以为这个形态在转换期已经有判断了。
             return CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code();
         }
         if (declaration.startsWith("mixinSelector.srg")) {
@@ -224,9 +219,6 @@ public final class GapLedger {
         }
         if (declaration.startsWith("mixinConfig.refmap-srg")) {
             return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
-        }
-        if (declaration.equals("mc-version-undeclared")) {
-            return CapabilityGapCodes.Code.MC_VERSION_UNDECLARED.code();
         }
         if (declaration.startsWith("mixinConfig.parent")) {
             return CapabilityGapCodes.Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code();
@@ -246,7 +238,8 @@ public final class GapLedger {
             return CapabilityGapCodes.Code.REFMAP_DECLARED_BUT_ABSENT.code();
         }
         if (declaration.startsWith("mixinRequire.override")) {
-            // 逐注解 require 与配置级 defaultRequire 不一致：IR v1 没有逐注入的计数槽位，按配置值执行是能力缺口。
+            // 逐注解 require 与配置级 defaultRequire 不一致：槽位已在 IR 上（InjectionTarget.requiredCount），
+            // 但注入引擎还没读它，按配置值执行是能力缺口。
             return CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code();
         }
         if (metadataKeys.contains(declaration)) {
@@ -284,6 +277,9 @@ public final class GapLedger {
      * 所以是留痕而不是缺口。（真正读不出内层容器的形态仍是 {@code nested-jar:*} 缺口。）
      */
     private static boolean isObservation(String declaration) {
+        // 判在 codeOf 之前：命中这里的声明只留痕、不进缺口桶，所以 codeOf 里**不许**再有它们的分支。
+        // 曾经 `mc-version-undeclared` 在 codeOf 里留了一条 `MC_VERSION_UNDECLARED` 的分支，
+        // 而这条声明永远先在这里被拦下，那段代码一次都没执行过——留着它就等于留一条假判据。
         return declaration.equals("mc-version-undeclared")
                 || declaration.startsWith("nested-jar-expanded:")
                 || declaration.startsWith("nested-library:");

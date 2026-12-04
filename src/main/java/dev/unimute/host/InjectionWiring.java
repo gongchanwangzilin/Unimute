@@ -2,6 +2,7 @@ package dev.unimute.host;
 
 import dev.unimute.failure.LedgerCodes;
 import dev.unimute.inject.InjectionEngine;
+import dev.unimute.inject.TypeAssignability;
 import dev.unimute.ir.UmIr;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -127,10 +128,11 @@ public final class InjectionWiring {
     }
 
     /** 制品名解析不到可读源（顶层 jar 不在、或嵌套层读不出来）：我们的债，记缺口不拒启动。 */
-    static final String ARTIFACT_UNRESOLVED = "MOD_ARTIFACT_UNRESOLVED";
+    static final String ARTIFACT_UNRESOLVED =
+            dev.unimute.failure.CapabilityGapCodes.Code.MOD_ARTIFACT_UNRESOLVED.code();
 
     /** 注入源一条计划都没生成：它既没 APPLIED 也没 REFUSED，最容易从日志里消失。 */
-    static final String NO_PLAN = "INJECTION_NO_PLAN";
+    static final String NO_PLAN = dev.unimute.failure.CapabilityGapCodes.Code.INJECTION_NO_PLAN.code();
 
     /** 宿主自有的注入源（{@code source=BUILTIN}）：每次启动都跑，不依赖任何模组声明。 */
     private static final List<String> BUILTIN_HOOK_CLASSES = List.of(
@@ -146,6 +148,7 @@ public final class InjectionWiring {
             "dev.unimute.host.builtin.SweetBerryGrowHook",
             "dev.unimute.host.builtin.ChorusFlowerGrowHook",
             "dev.unimute.host.builtin.PlayerInteractHook",
+            "dev.unimute.host.builtin.PackRepositoryHook",
             "dev.unimute.host.builtin.BootstrapHook");
 
     /** 入口点触发点的注入源：它的落地状态决定走 ② 钩子还是 ① 兜底。 */
@@ -174,35 +177,119 @@ public final class InjectionWiring {
                     Object.class, Object.class, Object.class),
             new HandlerCall("dev.unimute.host.builtin.PlayerInteractDispatch", "leftClickBlock",
                     Object.class, Object.class, Object.class, Object.class),
+            new HandlerCall("dev.unimute.host.builtin.packs.PackMount", "mergeInto", java.util.Map.class),
+            new HandlerCall("dev.unimute.host.builtin.packs.PackMount", "reorder", java.util.Collection.class, java.util.List.class),
             new HandlerCall("dev.unimute.host.PendingEntrypoints", "triggerFromBootstrap"));
 
     /** 一条“处理器 → 被调成员”。{@code parameters} 只用于精确解析，不参与判定。 */
     private record HandlerCall(String owner, String method, Class<?>... parameters) {}
 
     /**
-     * 逐条核对：类必须 public、成员必须 public。
+     * 逐条核对：类必须 public、成员必须 public——**判据看的是处理器自己的那份字节，不是它在这条类路径上装不装得起来**。
      *
-     * <p>{@link Class#getMethod} 只返回 public 成员，所以“取不到”就等于“不是 public”——
-     * 这里不另写一个 {@code Modifier.isPublic} 判据，两份判据在 JVM 看来并不等价。
+     * <p>为什么不用 {@link Class#forName} + {@link Class#getMethod}：那问的是「这个类在当前类路径上能不能被加载」。
+     * 处理器会被合进原版类、在宿主加载器里执行，它的签名带 intermediary 名（{@code class_3259}/{@code class_3288}/
+     * {@code class_2561}）——那些类只在宿主加载器里有。于是 {@code Class.forName} 在有宿主索引的运行期通过、
+     * 在没有宿主类路径的测试里直接 {@code NoClassDefFoundError}，三条用例被这个「能不能加载」连带炸掉。
+     * <b>「能不能加载」不是「是不是 public」</b>：把两者当成一件事，是这一族错误的模板。
+     *
+     * <p>所以这里读字节、用 ASM 看访问标记：类访问位要有 {@code ACC_PUBLIC}，方法表里要有同名同描述符且带
+     * {@code ACC_PUBLIC} 的那一条。描述符由 {@code Class<?>} 值直接拼出来（这一份清单里的形参全是 JDK 类型与
+     * {@code Object}），不解析签名里的任何类型。
      */
     private static void verifyHandlerCalls() {
         for (HandlerCall call : HANDLER_CALLS) {
-            Class<?> owner;
-            try {
-                owner = Class.forName(call.owner(), false, InjectionWiring.class.getClassLoader());
-            } catch (ClassNotFoundException absent) {
-                throw refuseHandlerCall("注入处理器要调的类不存在: " + call.owner(), absent);
-            }
-            if (!java.lang.reflect.Modifier.isPublic(owner.getModifiers())) {
+            byte[] bytes = handlerBytes(call.owner());
+            boolean[] flags = new boolean[2];
+            String wanted = descriptorOf(call);
+            new org.objectweb.asm.ClassReader(bytes).accept(
+                    new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                        @Override
+                        public void visit(int version, int access, String name, String signature,
+                                String superName, String[] interfaces) {
+                            flags[0] = (access & org.objectweb.asm.Opcodes.ACC_PUBLIC) != 0;
+                        }
+
+                        @Override
+                        public org.objectweb.asm.MethodVisitor visitMethod(int access, String name,
+                                String descriptor, String signature, String[] exceptions) {
+                            // 只比形参：返回类型不在判据里（{@code getMethod} 也不看它），
+                            // 比返回类型会把 {@code CropGrowDispatch#before}（返回 boolean）判成「不存在」。
+                            if (name.equals(call.method()) && descriptor.startsWith(wanted)) {
+                                flags[1] = (access & org.objectweb.asm.Opcodes.ACC_PUBLIC) != 0;
+                            }
+                            return null;
+                        }
+                    },
+                    org.objectweb.asm.ClassReader.SKIP_CODE
+                            | org.objectweb.asm.ClassReader.SKIP_DEBUG
+                            | org.objectweb.asm.ClassReader.SKIP_FRAMES);
+            if (!flags[0]) {
                 throw refuseHandlerCall("被注入字节码调用的类不是 public: " + call.owner(), null);
             }
-            try {
-                owner.getMethod(call.method(), call.parameters());
-            } catch (NoSuchMethodException notPublic) {
+            if (!flags[1]) {
                 throw refuseHandlerCall("注入处理器要调的成员不是 public（或不存在）: "
-                        + call.owner() + "#" + call.method() + "；它被合进原版类后调用，非 public 即 IllegalAccessError", notPublic);
+                        + call.owner() + "#" + call.method() + "；它被合进原版类后调用，非 public 即 IllegalAccessError",
+                        null);
             }
         }
+    }
+
+    /** 处理器自己的字节：只读字节，**不定义类**——定义了就等于把「能不能链接」拉进判据。 */
+    private static byte[] handlerBytes(String owner) {
+        String resource = "/" + owner.replace('.', '/') + ".class";
+        try (InputStream in = InjectionWiring.class.getResourceAsStream(resource)) {
+            if (in == null) {
+                throw refuseHandlerCall("注入处理器要调的类不存在: " + owner, null);
+            }
+            return in.readAllBytes();
+        } catch (IOException unreadable) {
+            throw refuseHandlerCall("注入处理器的字节读不出来: " + owner, unreadable);
+        }
+    }
+
+    /** 形参描述符：这一份清单里只有 {@code Object} 与 JDK 类型，按 JVM 描述符规则直接拼。 */
+    private static String descriptorOf(HandlerCall call) {
+        StringBuilder descriptor = new StringBuilder("(");
+        for (Class<?> parameter : call.parameters()) {
+            if (parameter == void.class) {
+                descriptor.append('V');
+            } else if (parameter.isPrimitive()) {
+                descriptor.append(primitiveCode(parameter));
+            } else {
+                descriptor.append('L').append(parameter.getName().replace('.', '/')).append(';');
+            }
+        }
+        return descriptor.append(")").toString();
+    }
+
+    private static char primitiveCode(Class<?> primitive) {
+        if (primitive == int.class) {
+            return 'I';
+        }
+        if (primitive == boolean.class) {
+            return 'Z';
+        }
+        if (primitive == float.class) {
+            return 'F';
+        }
+        if (primitive == long.class) {
+            return 'J';
+        }
+        if (primitive == double.class) {
+            return 'D';
+        }
+        if (primitive == byte.class) {
+            return 'B';
+        }
+        if (primitive == char.class) {
+            return 'C';
+        }
+        if (primitive == short.class) {
+            return 'S';
+        }
+        throw new IllegalStateException("未登记的基本类型: " + primitive.getName()
+                + "（判据加了分支却没有结算点）");
     }
 
     private static ModClassLoader.HostFailureException refuseHandlerCall(String detail, Throwable cause) {
@@ -222,7 +309,22 @@ public final class InjectionWiring {
      */
     public static Applied apply(List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, Map<String, byte[]> hostClasses)
             throws IOException {
+        return apply(mods, jarsByFileName, hostClasses, TypeAssignability.NONE);
+    }
+
+    /**
+     * 同一段装配，带上类型层级查询端口。
+     *
+     * <p>为什么必须由装配层递进来：{@code @Coerce} 的宽返回要判「目标类型能不能赋给处理器声明的类型」，
+     * 而层级数据只有宿主索引有。不接线时端口是 {@link TypeAssignability#NONE}——每个宽判断都落
+     * {@code UNKNOWN}（我方债），不会静默放宽，但也永远做不出 {@code YES} 的那一次补 {@code CHECKCAST}。
+     *
+     * @param types 类型层级端口；没有索引时传 {@link TypeAssignability#NONE}，含义是「我们不知道」而不是「不可能」
+     */
+    public static Applied apply(List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, Map<String, byte[]> hostClasses,
+            TypeAssignability types) throws IOException {
         Objects.requireNonNull(mods, "mods");
+        Objects.requireNonNull(types, "types");
         Objects.requireNonNull(jarsByFileName, "jarsByFileName");
         Objects.requireNonNull(hostClasses, "hostClasses");
         // 先自证「处理器要调的成员都是 public」，再动手注入：不合格时带码拒绝启动，
@@ -268,9 +370,9 @@ public final class InjectionWiring {
                     byte[] bytes = artifact.get().bytesOf(mixin.classEntry()).orElse(null);
                     if (bytes == null) {
                         gaps.add(new HostRunner.Gap(
-                                "MIXIN_CLASS_BYTES_ABSENT",
+                                dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_CLASS_BYTES_ABSENT.code(),
                                 mod.mod().id(),
-                                mixin.className() + " @ " + mixin.classEntry()));
+                                mixin.className() + " @ " + mixin.classEntry() + " config=" + config.configId()));
                         continue;
                     }
                     mixins.add(new InjectionEngine.MixinSource(mixin.className(), bytes));
@@ -279,7 +381,7 @@ public final class InjectionWiring {
             }
         }
         // 同一段装配：并表、翻译、引擎调用、台账行全在 applyForBatch 里，这里只把制品读取阶段的缺口并回去。
-        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin);
+        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types);
         List<HostRunner.Gap> allGaps = new ArrayList<>(batch.gaps());
         allGaps.addAll(gaps);
         return new Applied(batch.transformedClasses(), batch.ledgerLines(), batch.ledger(), batch.applied(),
@@ -369,34 +471,40 @@ public final class InjectionWiring {
      */
     public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps) throws IOException {
-        return applyForBatch(mixins, hostClasses, artifacts, refMaps, Map.of());
+        return applyForBatch(mixins, hostClasses, artifacts, refMaps, Map.of(), TypeAssignability.NONE);
     }
 
     /**
-     * 同一段装配，再带一张「混合类 → 模组 id」的对照。
+     * 同一段装配，再带一张「混合类 → 模组 id」的对照与一条类型层级查询端口。
      *
      * <p>为什么这条对照要在装配这一层：台账行只带混合类名与目标类，模组身份只有调用方（{@link #apply}）
      * 知道。缺口写成 {@code mod=<id>} 才算「债归谁」，归不出来时也不许就近归给第一个模组——那会把我们的
      * 缺口记到某个模组头上，玩家会去找模组作者，作者会说不是他的问题。
      *
+     * <p>为什么层级端口也在这里：{@code @Coerce} 的宽返回要判「目标类型能不能赋给处理器声明的类型」，
+     * 而层级数据只有宿主索引有。不接线时端口是 {@link TypeAssignability#NONE}——每个宽判断都落
+     * {@code UNKNOWN}（我方债），不会静默放宽，但也永远做不出 {@code YES} 的那一次补 {@code CHECKCAST}。
+     *
      * @param modByMixin 混合类（与 {@link InjectionEngine.MixinSource#className()} 同形）→ 模组 id；
      *        没有对照时传空表，缺口行会显式写 {@code owner=unresolved}
+     * @param types 类型层级端口；没有索引时传 {@link TypeAssignability#NONE}，含义是「我们不知道」而不是「不可能」
      */
     public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps,
-            Map<String, String> modByMixin) throws IOException {
+            Map<String, String> modByMixin, TypeAssignability types) throws IOException {
         Objects.requireNonNull(mixins, "mixins");
         Objects.requireNonNull(hostClasses, "hostClasses");
         Objects.requireNonNull(artifacts, "artifacts");
         Objects.requireNonNull(refMaps, "refMaps");
         Objects.requireNonNull(modByMixin, "modByMixin");
+        Objects.requireNonNull(types, "types");
         Map<String, byte[]> modClasses = new TreeMap<>();
         List<String> classTableNotes = new ArrayList<>();
         for (ArtifactClasses artifact : artifacts) {
             for (Map.Entry<String, byte[]> own : artifact.classes().entrySet()) {
                 byte[] previous = modClasses.putIfAbsent(own.getKey(), own.getValue());
                 if (previous != null && !java.util.Arrays.equals(previous, own.getValue())) {
-                    classTableNotes.add("injection-class-table duplicate class=" + own.getKey()
+                    classTableNotes.add("injection class-table duplicate class=" + own.getKey()
                             + " from=" + artifact.name()
                             + "（同名两份字节不同；类归属的裁决在装载那一步，这里保留先读到的那份参与注入）");
                 }
@@ -408,7 +516,7 @@ public final class InjectionWiring {
         }
         all.addAll(mixins);
         return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>(), refMaps,
-                modByMixin);
+                modByMixin, types);
     }
 
     /**
@@ -418,14 +526,15 @@ public final class InjectionWiring {
     private static Applied run(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             Map<String, byte[]> modClasses, List<String> classTableNotes, int artifactsRead,
             List<HostRunner.Gap> gaps, Map<String, dev.unimute.convert.RefMap> refMaps,
-            Map<String, String> modByMixin) {
+            Map<String, String> modByMixin, TypeAssignability types) {
         // 注入目标名一律过同一套翻译：我们自己的内置钩子写的是 intermediary 名，而 Forge 族的宿主索引是
         // mojmap 名（UNIM-70：5 个钩子在 mojmap 路径上 TARGET_CLASS_ABSENT 25 条）。翻译只在「宿主类表里
         // 有没有这个名字」上判，不改变任何包对模组的可见性。
         // 宿主表 + 制品表一起进 Targets：引擎按 owner=HOST|MOD 记账，缺哪一半都是我们的视野缺口。
         InjectionEngine.Outcome outcome = InjectionEngine.apply(mixins,
                 new InjectionEngine.Targets(hostClasses, modClasses, null)
-                        .withTranslation(HostNamespaceTranslation.forHost(hostClasses, refMaps)));
+                        .withTranslation(HostNamespaceTranslation.forHost(hostClasses, refMaps))
+                        .withTypeAssignability(types));
         List<String> lines = new ArrayList<>();
         // 自证行：两张表各多少类、读了几件制品。0 也照打——「表没装配上」与「装配了但没类」必须区分得开。
         // 行首不能叫 injection-class-table：HostLauncher.reportInjection 在同一份报告里已经用那个前缀

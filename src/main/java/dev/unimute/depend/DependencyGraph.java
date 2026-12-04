@@ -43,12 +43,13 @@ import java.util.TreeSet;
 public final class DependencyGraph {
 
     public static final String CODE_DEPENDENCY_MISSING = "DEPENDENCY_MISSING";
-    public static final String CODE_DEPENDENCY_RANGE_UNPARSEABLE = "DEPENDENCY_RANGE_UNPARSEABLE";
+    public static final String CODE_DEPENDENCY_RANGE_UNPARSEABLE =
+            dev.unimute.failure.CapabilityGapCodes.Code.DEPENDENCY_RANGE_UNPARSEABLE.code();
     public static final String CODE_DEPENDENCY_CONFLICT = "DEPENDENCY_CONFLICT";
     /** 自依赖与环依赖共用一个码：自依赖是长度为 1 的环，判据与证据形态相同。 */
-    public static final String CODE_DEPENDENCY_CYCLE = "DEPENDENCY_CYCLE";
+    public static final String CODE_DEPENDENCY_CYCLE = Refusals.DEPENDENCY_CYCLE;
     /** {@code provides} 声明的 id 同时是组里另一件制品的真实 modId：那是冒充，不是兼容。 */
-    public static final String CODE_PROVIDES_IMPERSONATES = "PROVIDES_IMPERSONATES";
+    public static final String CODE_PROVIDES_IMPERSONATES = Refusals.PROVIDES_IMPERSONATES;
 
     /** 一条求值后的边：谁声明、指向谁、什么类型、写了什么范围。 */
     public record Edge(String fromModId, String toModId, UmIr.DependencyKind kind, String versionRange, UmIr.Origin origin) {}
@@ -436,6 +437,7 @@ public final class DependencyGraph {
         edges.add(edgeOf(mod, declaration));
         String id = declaration.modId();
         String range = declaration.versionRange();
+        boolean rangeDeclared = VersionRange.declaresRange(range);
         if (providedIds.contains(id)) {
             // 平台身份 / 宿主提供的 id：由我们作答，不在模组集合里是正常形态，不是缺依赖。
             resolutions.add(new Resolution(mod.modId(), id, declaration.kind(), Tier.PLATFORM,
@@ -444,7 +446,7 @@ public final class DependencyGraph {
         }
         // 第 1、2 档：同加载器同版本 / 同加载器落在区间内。
         for (DependencySources.Candidate candidate : sources.sameFormat(id, mod.format())) {
-            VersionRange.Match match = VersionRange.evaluate(range, candidate.version());
+            VersionRange.Match match = matchOf(rangeDeclared, range, candidate.version());
             if (match == VersionRange.Match.UNCERTAIN) {
                 refusals.add(uncertain(mod, declaration, candidate.version()));
                 return;
@@ -459,16 +461,17 @@ public final class DependencyGraph {
                     ? Tier.NESTED
                     : (isExactVersionText(range) ? Tier.EXACT : Tier.RANGE);
             String basis = candidate.nested()
-                    ? "制品自带：" + candidate.origin() + " 携带的 " + id + "@" + candidate.version()
-                            + " 落在范围 \"" + range + "\" 内"
-                    : "同加载器 " + DependencySources.describe(candidate) + " 落在范围 \"" + range + "\" 内";
+                    ? "制品自带：" + candidate.origin() + " 携带的 " + id + "@" + candidate.version() + " "
+                            + rangePhrase(rangeDeclared, range)
+                    : "同加载器 " + DependencySources.describe(candidate) + " "
+                            + rangePhrase(rangeDeclared, range);
             resolutions.add(new Resolution(mod.modId(), id, declaration.kind(), tier, candidate.origin(), basis,
                     tier != Tier.EXACT));
             return;
         }
         // 第 3 档：制品自带的载荷（JiJ / nested）。
         for (DependencySources.Bundled bundled : sources.bundled(id)) {
-            VersionRange.Match match = VersionRange.evaluate(range, bundled.version());
+            VersionRange.Match match = matchOf(rangeDeclared, range, bundled.version());
             if (match == VersionRange.Match.UNCERTAIN) {
                 refusals.add(uncertain(mod, declaration, bundled.version()));
                 return;
@@ -479,13 +482,13 @@ public final class DependencyGraph {
             resolutions.add(new Resolution(mod.modId(), id, declaration.kind(), Tier.NESTED,
                     bundled.holder().origin(),
                     "制品自带：由 " + bundled.holder().fileName() + " 夹带的 " + id + "@" + bundled.version()
-                            + " 提供，落在范围 \"" + range + "\" 内",
+                            + " 提供，" + rangePhrase(rangeDeclared, range),
                     true));
             return;
         }
         // 第 4 档：跨加载器、同 modid。必须打印：两个制品名都写出来，语义可能不一致。
         for (DependencySources.Candidate candidate : sources.otherFormats(id, mod.format())) {
-            VersionRange.Match match = VersionRange.evaluate(range, candidate.version());
+            VersionRange.Match match = matchOf(rangeDeclared, range, candidate.version());
             if (match == VersionRange.Match.UNCERTAIN) {
                 refusals.add(uncertain(mod, declaration, candidate.version()));
                 return;
@@ -515,6 +518,27 @@ public final class DependencyGraph {
         }
         resolutions.add(new Resolution(mod.modId(), id, declaration.kind(), Tier.UNRESOLVED, "",
                 "没有可用的提供者（" + attribution + "），" + declaration.kind() + " 缺失不阻断加载，仅记一行", true));
+    }
+
+    /**
+     * 一条声明能不能落在某个版本上。**没写范围不是「范围坏了」**：键不存在是模组没提要求，
+     * 我们没有可违反的东西，按满足处理；只有写了却解析不了才落到 {@link VersionRange.Match#UNCERTAIN}，
+     * 由调用方报成我方债。两条路的唯一变量就是「制品写没写这个键」。
+     */
+    private static VersionRange.Match matchOf(boolean rangeDeclared, String range, String version) {
+        return rangeDeclared ? VersionRange.evaluate(range, version) : VersionRange.Match.MATCHES;
+    }
+
+    /** 证据行里那半句「落在什么范围里」；没写范围时不许印 {@code "null"}，那会读成「范围是 null」。 */
+    private static String rangePhrase(boolean rangeDeclared, String range) {
+        return rangeDeclared ? "落在范围 \"" + range + "\" 内" : "制品未声明版本范围（不限定版本）";
+    }
+
+    /** 上面那句的纯文本形式，用在「声明范围 …」这类句式里。 */
+    private static String phraseOf(UmIr.Dependency declaration) {
+        return VersionRange.declaresRange(declaration.versionRange())
+                ? " \"" + declaration.versionRange() + "\""
+                : " 未声明（不限定版本）";
     }
 
     /** 声明文本是不是一个精确版本（不带区间符号）：第 1 档与第 2 档的区别只在这里。 */
@@ -563,23 +587,62 @@ public final class DependencyGraph {
      * <p>{@code DEPENDENCY_UNRESOLVABLE} 的定义是「我们看不懂/查不到」，它进的是能力缺口台账；
      * 而「依赖没装」与「装错了版本」是安装侧的事实（四类非我方问题里的「不正常依赖」）。
      * 把这两类记成 {@code DEPENDENCY_UNRESOLVABLE}，等于把玩家的安装问题算成我们的能力缺口：
-     * 条数不变，性质从「模组/环境」翻成「我方债」，是回归。真正属于我方债的只有
-     * 「平台自带模块我们还没提供」这一种。
+     * 条数不变，性质从「模组/环境」翻成「我方债」，是回归。真正属于我方债的只有两种：
+     * 「平台自带模块我们还没提供」，以及<b>这次素材里根本没包含第 3、5 档</b>（那时「找不到」
+     * 只说明我们没看，见 {@link #tiersInvisible}）。
      */
     private LoadRefusal unresolved(LoadedMod mod, UmIr.Dependency declaration) {
         java.util.Optional<DependencySources.Candidate> present = sources.anyWithId(declaration.modId());
         if (present.isPresent()) {
             return missing(mod, declaration, "手上有一份 " + DependencySources.describe(present.get())
-                    + "，但它的版本不落在声明范围 \"" + declaration.versionRange()
-                    + "\" 里（安装侧：装错了版本或来源格式）");
+                    + "，但它的版本不落在声明范围" + phraseOf(declaration) + " 里（安装侧：装错了版本或来源格式）");
         }
         if (DependencySources.platformModule(declaration.modId())) {
             return unresolvable(mod, declaration, "没有任何制品提供 " + declaration.modId()
                     + "，它属于平台自带模块：本加载器还没提供这一块（我方债）");
         }
+        if (!sources.allTiers()) {
+            // 这一次交上来的素材被判成不全：第 3 档（制品自带）与第 5 档（垫片）这次没有参与判定。
+            // 在这个前提下说「制品缺依赖」，等于替自己的视野缺口找替罪羊——夹带里明明带着的那一份
+            // 会被判成模组缺陷。所以这里换码记我方债，并把「哪两档没看」写进证据行。
+            return tiersInvisible(mod, declaration);
+        }
         return missing(mod, declaration, "本次加载集合里没有任何制品提供 " + declaration.modId()
-                + "（安装侧：它必须和这个模组装进同一个加载集合），声明范围 \""
-                + declaration.versionRange() + "\"");
+                + "（安装侧：它必须和这个模组装进同一个加载集合），声明范围" + phraseOf(declaration));
+    }
+
+    /**
+     * 素材不全时的落空：{@code DEPENDENCY_UNRESOLVABLE}（我们没看全），不是「依赖没装」。
+     *
+     * <p>这一条的存在理由只有一个：<b>「查不到」不等于「不存在」</b>。它<b>不</b>表示「产品只看了装载集合」——
+     * 装配层已按全档素材调 {@link #resolve(List, DependencySources, java.util.Set, Map)}：夹带清单来自
+     * {@code NestedModules.Collected#bundledByArtifact}、垫片表由宿主给出。它表示的是<b>这一次交上来的素材
+     * 被判成不全</b>（{@link DependencySources#allTiers()} 为 false）。素材不全的已知成因：夹带清单按
+     * 外层制品记键，嵌套载荷自己不在键里，于是含 JiJ 载荷的一批会整批判成不全。
+     * 判成 {@code DEPENDENCY_MISSING} 会把一件自带依赖的正常制品记成模组缺陷，而玩家会去找模组作者——两边都输。
+     */
+    private LoadRefusal tiersInvisible(LoadedMod mod, UmIr.Dependency declaration) {
+        return Refusals.refuse(new FailureClassifier.Draft(
+                Refusals.DEPENDENCY_UNRESOLVABLE,
+                mod.modId() + " -> " + declaration.modId(),
+                "CLS-006",
+                "模组 " + mod.modId() + " 声明必需依赖 " + declaration.modId() + "（范围"
+                        + phraseOf(declaration) + "），我们在「本次装载集合」里没找到它，而这一次交上来的素材"
+                        + "被判成不全：制品自带（JiJ / 夹带）与我们的垫片这两档没有参与判定，"
+                        + "所以「找不到」不能当作「它没带」。"
+                        + "这是我们的接线缺口（我方债），不是制品缺依赖；"
+                        + "复核方式：素材被判成不全只可能是「有制品没交出夹带清单」，而清单唯一的产出方"
+                        + "（NestedModules.Collected#bundledByArtifact）按外层制品记键、嵌套载荷自己不在键里，"
+                        + "所以含 JiJ 载荷的一批会整批判成不全——先看装配层点名的 missingBundled 是哪几件，"
+                        + "补清单或收窄判定粒度之前，不要把这件记成制品缺依赖",
+                // reproducibleWithoutAnyMod 必须是 true：这一条说的是「装配层交给我们的素材被判成不全」，
+                // 与模组内容无关、任何一件制品都能复现，属于我们自己的接线缺口。填 false 会让
+                // FailureClassifier 走残余分支，把 DEPENDENCY_UNRESOLVABLE 改写成 ATTRIBUTION_UNPROVEN——
+                // 按码聚合的报表从此看不到「六档没看全」这一类，缺口就只剩一句人话可读。
+                new Attribution.LoaderInternal(
+                        "depend/DependencyGraph",
+                        "依赖求值必须看全六档：同加载器、制品自带、跨加载器、垫片",
+                        true)));
     }
 
     /** 六档都不行的拒绝：明细要写清缺哪个 id、要求什么范围、我们查过哪些来源。 */
@@ -588,8 +651,8 @@ public final class DependencyGraph {
                 Refusals.DEPENDENCY_UNRESOLVABLE,
                 mod.modId() + " -> " + declaration.modId(),
                 "CLS-006",
-                "模组 " + mod.modId() + " 声明必需依赖 " + declaration.modId() + "（范围 \""
-                        + declaration.versionRange() + "\"），六档解析全部落空：" + attribution,
+                "模组 " + mod.modId() + " 声明必需依赖 " + declaration.modId() + "（范围"
+                        + phraseOf(declaration) + "），六档解析全部落空：" + attribution,
                 new Attribution.SingleModArtifact(
                         mod.modId(),
                         declaration.kind() + " 依赖声明 " + declaration.modId(),
@@ -602,8 +665,10 @@ public final class DependencyGraph {
             edges.add(edgeOf(mod, declaration));
             return;
         }
-        VersionRange.Match match =
-                VersionRange.evaluate(declaration.versionRange(), target.version());
+        VersionRange.Match match = matchOf(
+                VersionRange.declaresRange(declaration.versionRange()),
+                declaration.versionRange(),
+                target.version());
         if (match == VersionRange.Match.UNCERTAIN) {
             refusals.add(uncertain(mod, declaration, target.version()));
             return;
@@ -634,18 +699,39 @@ public final class DependencyGraph {
                 CODE_DEPENDENCY_CONFLICT,
                 mod.modId() + " 与 " + target.modId(),
                 "CLS-006",
-                "模组 " + mod.modId() + " 声明 " + declaration.kind() + " " + target.modId() + " \""
-                        + declaration.versionRange() + "\"，而本次加载里的 " + target.modId() + " 版本是 "
+                "模组 " + mod.modId() + " 声明 " + declaration.kind() + " " + target.modId()
+                        + "，其范围" + phraseOf(declaration) + "，而本次加载里的 " + target.modId() + " 版本是 "
                         + target.version() + "：两条声明同时生效会让加载结果不确定，按最小冲突集拒绝",
                 new Attribution.ConflictWitness(minimalSet, singletonVerdicts)));
     }
 
     /**
-     * 单个模组单独存在时这条 BREAKS/CONFLICTS 声明是否命中不了：只加载一方时另一方根本不在集合里，
-     * 冲突不可能发生，所以每个单元素子集单独通过——这正是最小见证成立的条件（CLS-004）。
+     * 单个模组单独存在时，它自己的 BREAKS/CONFLICTS 声明是否**一条都命中不了**。
+     *
+     * <p>此前这里写的是 {@code byModId.containsKey(memberModId)}——查「它在不在集合里」。
+     * 而它的两个入参都是从 {@code byModId} 里取出来的成员，所以这个判据**恒真**：见证永远成立，
+     * 等于没有见证（CLS-004 要求的是「能重算的最小集」，不是一句必然成立的断言）。
+     *
+     * <p>现在按字面重算：单元素子集里只有它自己，因此唯一能在单侧就命中对方的情形是
+     * <b>它的 BREAKS/CONFLICTS 指向自己</b>（{@code modId} 与目标同一个）——那说明这条「冲突」在
+     * 单侧就成立，不是两个模组撞车，见证因此不成立。其余情形单侧必然通过。
      */
     private boolean conflictIsWitnessed(String memberModId) {
-        return byModId.containsKey(memberModId);
+        LoadedMod member = byModId.get(memberModId);
+        if (member == null) {
+            return true;
+        }
+        for (UmIr.Dependency declaration : member.declarations()) {
+            if (declaration.kind() != UmIr.DependencyKind.BREAKS
+                    && declaration.kind() != UmIr.DependencyKind.CONFLICTS) {
+                continue;
+            }
+            // 单元素子集里，声明的目标只可能在它自己身上命中。
+            if (declaration.modId().equals(member.modId())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private LoadRefusal missing(LoadedMod mod, UmIr.Dependency declaration, String detail) {

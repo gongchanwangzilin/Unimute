@@ -9,12 +9,12 @@ import java.util.Optional;
  * 后者是 {@link InjectionPlan#targetDescriptor()}（{@code String}）。裸名选择器是合法形态，所以构造期不能拦；
  * 拦截点在<b>取用那一行</b>——那时若仍未回填，说明流水线漏了一节，属于我方债。
  *
- * <p>码与 {@code CapabilityGapCodes.Code#INJECT_PLAN_UNRESOLVED_AT_ARBITRATION} 同值；此处用字符串常量是为了
- * 不让注入层依赖 L1 的码表类型，两处的值必须一致（改一处就要改两处，用例钉住）。
+ * <p>码引用 {@link LedgerCodes#INJECT_PLAN_UNRESOLVED_AT_ARBITRATION}（它转引 L1 登记的那一份），
+ * 不在这里另写一份字面量：两份字面量并存时，改一处忘另一处，报表就会把它算成「未登记码」。
  */
 public final class UnresolvedDescriptorException extends RuntimeException {
 
-    public static final String CODE = "INJECT_PLAN_UNRESOLVED_AT_ARBITRATION";
+    public static final String CODE = LedgerCodes.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION;
 
     private final String targetClass;
     private final String targetMethod;

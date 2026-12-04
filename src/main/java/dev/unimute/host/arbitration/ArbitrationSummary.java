@@ -3,6 +3,7 @@ package dev.unimute.host.arbitration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * 启动前的那一次汇总：把所有检测到的问题列成一张清单，再进选择界面。
@@ -36,13 +37,16 @@ public final class ArbitrationSummary {
     /**
      * 报告行：一条结论一行，含归属、两侧标识、受影响件数与指纹。
      *
-     * <p>最后一行固定是总计，{@code blocking=N warning=M}——报表按这两个数就能看出这轮该不该问玩家。
+     * <p>头两行固定：第一行是总计 {@code blocking=N warning=M findings=K}，按它就能看出这轮该不该问玩家；
+     * 第二行是按 kind 的条数 {@code kinds=…}——只给总数时，读者分不出「两件制品撞在同一个领域」
+     * 与「只挂着一条观测」，而这正是决定要不要弹选择界面的那个差别。
      */
     public static List<String> reportLines(Arbitrator.Result result) {
         List<String> lines = new ArrayList<>();
         lines.add("arbitration blocking=" + result.blockingFindings().size()
                 + " warning=" + result.warnings().size()
                 + " findings=" + result.findings().size());
+        lines.add("arbitration kinds=" + kindCounts(result));
         for (ArbitrationFinding finding : result.findings()) {
             lines.add(finding.logLine());
             for (String evidence : finding.evidence()) {
@@ -56,6 +60,17 @@ public final class ArbitrationSummary {
             lines.add("observation " + observation);
         }
         return List.copyOf(lines);
+    }
+
+    /** 按 kind 的条数，顺序取 {@link Arbitrator#countByKind} 的枚举序——两次运行印出来的顺序必须一样。 */
+    private static String kindCounts(Arbitrator.Result result) {
+        Map<String, Integer> counts = Arbitrator.countByKind(result);
+        if (counts.isEmpty()) {
+            return "none";
+        }
+        List<String> parts = new ArrayList<>();
+        counts.forEach((kind, count) -> parts.add(kind + ":" + count));
+        return String.join(",", parts);
     }
 
     /**

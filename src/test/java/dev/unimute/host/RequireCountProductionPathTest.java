@@ -61,14 +61,21 @@ class RequireCountProductionPathTest {
         own.forEach(entry -> System.out.println("REQUIRE-COUNT-EVIDENCE " + entry.describe()
                 + " site=" + entry.site() + " detail=" + entry.detail()));
 
-        assertEquals(1, own.size(), "夹具只声明了一条注入注解，台账里只该有它自己那一行: " + applied.ledgerLines());
-        assertEquals(InjectionEngine.Status.REFUSED, own.get(0).status(),
-                "下界 2 只匹配到 1 处是硬失败（上游对计数不符就是硬失败）: " + own.get(0).describe());
-        assertEquals(dev.unimute.failure.Refusals.MIXIN_REQUIRE_COUNT_UNMET, own.get(0).code(),
-                "码必须是 MIXIN_REQUIRE_COUNT_UNMET，不是定位期的零匹配码: " + own.get(0).describe());
-        assertTrue(own.get(0).detail().contains("require=2 matched=1"),
+        // 台账里这一份注入占两行：先记「写进去了又撤回」（INJECTION_CLASS_ROLLED_BACK，说清已落地的字节
+        // 一并回退），再记这次的落差本身。计数要求没满足这件事只认后者——把撤回那行也算成一次拒绝，
+        // 「拒绝数」就会比真实拒绝多一倍。
+        List<InjectionEngine.LedgerEntry> unmet = own.stream()
+                .filter(entry -> dev.unimute.failure.Refusals.MIXIN_REQUIRE_COUNT_UNMET.equals(entry.code()))
+                .toList();
+        assertEquals(1, unmet.size(),
+                "计数不足必须恰好落一条 MIXIN_REQUIRE_COUNT_UNMET（不是定位期的零匹配码）: " + applied.ledgerLines());
+        assertEquals(InjectionEngine.Status.REFUSED, unmet.get(0).status(),
+                "下界 2 只匹配到 1 处是硬失败（上游对计数不符就是硬失败）: " + unmet.get(0).describe());
+        assertEquals("1/2", unmet.get(0).site(),
+                "落在几处/要求几处必须印在这一行上: " + unmet.get(0).describe());
+        assertTrue(unmet.get(0).detail().contains("require=2 matched=1"),
                 () -> "拒绝理由必须带 `require=2 matched=1`——只写「数量不符」的话，"
-                        + "读日志的人得自己去数目标方法里有几条指令: " + own.get(0).detail());
+                        + "读日志的人得自己去数目标方法里有几条指令: " + unmet.get(0).detail());
         assertTrue(applied.ledgerLines().stream()
                         .anyMatch(line -> line.contains("REFUSED") && line.contains("MIXIN_REQUIRE_COUNT_UNMET")),
                 "拒绝必须出现在装配方打印的台账行里，不能只活在结构化对象里: " + applied.ledgerLines());

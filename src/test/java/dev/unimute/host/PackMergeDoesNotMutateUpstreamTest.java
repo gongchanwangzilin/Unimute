@@ -14,7 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import net.minecraft.class_3288;
 import org.junit.jupiter.api.Test;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -33,9 +32,9 @@ class PackMergeDoesNotMutateUpstreamTest {
 
     @Test
     void mergedReturnsANewMapAndLeavesTheUpstreamOneUntouched() {
-        Map<String, class_3288> upstream = readOnlyVanilla();
+        Map upstream = readOnlyVanilla();
 
-        Map<String, class_3288> merged = PackMount.merged(upstream);
+        Map merged = PackMount.merged(upstream);
 
         assertNotSame(upstream, merged, "必须是一张新表：往上游那张 ImmutableMap 里写会当场炸");
         assertTrue(merged.containsKey("vanilla"), "原版包必须还在（原版在前）: " + merged.keySet());
@@ -48,7 +47,7 @@ class PackMergeDoesNotMutateUpstreamTest {
 
     @Test
     void theHandlerWritesTheMergedMapBackIntoCancellation() {
-        Map<String, class_3288> upstream = readOnlyVanilla();
+        Map upstream = readOnlyVanilla();
         Recording callback = new Recording(upstream);
 
         new PackRepositoryHook().unimuteMergePacks(callback);
@@ -76,8 +75,8 @@ class PackMergeDoesNotMutateUpstreamTest {
                 "归因必须写清是我们这一侧的缺口: " + printed);
     }
 
-    private static Map<String, class_3288> readOnlyVanilla() {
-        Map<String, class_3288> mutable = new LinkedHashMap<>();
+    private static Map readOnlyVanilla() {
+        Map mutable = new LinkedHashMap<>();
         mutable.put("vanilla", null);
         return Collections.unmodifiableMap(mutable);
     }

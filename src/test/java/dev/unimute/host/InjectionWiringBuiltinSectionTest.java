@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.ir.UmIr;
@@ -64,6 +65,8 @@ class InjectionWiringBuiltinSectionTest {
         assertEquals(0, applied.applied(), "零 mixin 配置的制品不许报出任何 APPLIED: " + applied.ledgerLines());
         assertEquals(0, applied.located(), "零 mixin 配置的制品不许报出任何 LOCATED: " + applied.ledgerLines());
         assertEquals(0, applied.refused(), "零 mixin 配置的制品不许报出任何 REFUSED: " + applied.ledgerLines());
+        assertEquals(0, applied.absent(), "零 mixin 配置的制品也没有缺席的注入点: " + applied.absentLines());
+        assertEquals(List.of(), applied.absentLines(), "缺席那一节对它是空的（空的要自己说空，不许留一条假行）");
         assertEquals(List.of(), applied.ledger(), "台账本体里也不许有这件制品的任何一行");
         assertEquals(List.of(), detailLines(applied), "台账里不许出现任何 injection 明细行: " + applied.ledgerLines());
 
@@ -78,7 +81,10 @@ class InjectionWiringBuiltinSectionTest {
                 "单列节的每一行都要点名来源（哪个内置注入源）: " + siteLines(applied));
     }
 
-    /** 判据 ②③：模组那一栏只记它自己的注解；内置站点在同一份台账里单列一节、带目标类。 */
+    /**
+     * 判据 ②③＋缺席单列：模组那一栏只记它自己的判决，缺席走 `absent ` 一节（不带拒绝码），
+     * 内置站点走 `builtin-site ` 一节，三桶互斥、相加等于 declared。
+     */
     @Test
     void builtinSitesAreListedOnceAndStayOutOfTheModRows(@TempDir Path directory) throws Exception {
         Path hostJar = hostJar(directory);
@@ -87,16 +93,31 @@ class InjectionWiringBuiltinSectionTest {
                 HostClassLoader.readClasses(hostJar));
 
         List<String> details = detailLines(applied);
-        assertEquals(applied.ledger().size(), details.size(), "台账行与结构化台账必须一一对应: " + details);
-        assertTrue(details.size() >= 1, "这件制品声明了一条注入注解，模组那一栏不许空着: " + details);
-        assertEquals(0, applied.applied(), "不受支持的注解不能被算成已应用: " + details);
-        assertEquals(1, applied.applied() + applied.located() + applied.refused(),
-                "declared=1 条、carried=0 条，三态计数之和必须恰好是 1（declared == carried + refused）: " + details);
-        assertEquals(1, applied.refused(), "不受支持的注解必须落 REFUSED，而不是被静默算进 carried: " + details);
+        assertEquals(applied.ledger().size() - applied.absent(), details.size(),
+                "台账里除缺席以外，每条一条 `injection ` 行: " + details);
+        assertEquals(0, applied.applied(), "零匹配的注解不能被算成已应用: " + details);
+        assertEquals(0, applied.located(), "零匹配的注解不能被算成已定位: " + details);
+        assertEquals(0, applied.refused(), "零匹配不是拒绝（上游 require 缺省 0 = 没有计数要求）: " + details);
+        assertEquals(1, applied.absent(), "这条声明本身就是缺席: " + applied.absentLines());
+        assertEquals(1, applied.applied() + applied.located() + applied.refused() + applied.absent(),
+                "declared=1 条，三桶互斥、相加恰好是 declared（declared == carried + refused + absent）: "
+                        + details + " / " + applied.absentLines());
         assertEquals(
                 applied.refused(),
                 details.stream().filter(line -> line.contains("REFUSED")).count(),
-                "台账行与三态计数不许各说各话: " + details);
+                "台账行与 refused 计数不许各说各话: " + details);
+
+        List<String> absent = applied.absentLines();
+        assertEquals(1, absent.size(), "缺席单列一节，一条一处: " + absent);
+        assertTrue(absent.get(0).startsWith("absent "), "缺席的行前缀是 `absent `: " + absent.get(0));
+        assertTrue(absent.get(0).contains("net.example.HostWidget#marker()Ljava/lang/String;"),
+                "缺席那一行要写清是哪一处目标: " + absent.get(0));
+        assertFalse(absent.get(0).contains("REFUSED"), "缺席不是拒绝，不许挂这个词: " + absent.get(0));
+        assertFalse(absent.get(0).contains("APPLIED"), "缺席也没生效，不许挂这个词: " + absent.get(0));
+        assertFalse(absent.get(0).contains("code="),
+                "缺席不带拒绝码：零匹配本来就没有码，借一个拒绝码出来就是把「模组没要」说成「模组写错」: "
+                        + absent.get(0));
+
         assertTrue(
                 applied.ledger().stream().noneMatch(entry -> entry.mixinClass().startsWith(BUILTIN_PREFIX)),
                 "结构化台账里不许出现内置注入源: " + applied.ledger());

@@ -1287,8 +1287,11 @@ public final class LoaderMain {
         for (String line : injection.ledgerLines()) {
             out.println(line);
         }
-        // 内置站点单列一节，排在模组行之后：它属于「我们自己的门面」，不占任何制品的账。
-        // 与模组行分开的理由见 {@link InjectionWiring.Applied} 的记录说明：行形被冻结用例钉着。
+        // 缺席与内置站点各占一节，排在模组行之后：两者都不占制品的判决账。
+        // 为什么分节而不并进模组行：那个行形被冻结用例钉着（每行 `injection `、含 REFUSED 的行数 == refused()）。
+        for (String line : injection.absentLines()) {
+            out.println(line);
+        }
         for (String line : injection.builtinSites()) {
             out.println(line);
         }

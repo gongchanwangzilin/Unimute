@@ -186,7 +186,8 @@ class InjectionWiringBuiltinSectionTest {
             if (!line.startsWith("injection ")) {
                 continue;
             }
-            if (line.startsWith("injection class-table ") || line.startsWith("injection member-projection ")) {
+            if (line.startsWith("injection source-tables ") || line.startsWith("injection class-table ")
+                    || line.startsWith("injection member-projection ")) {
                 continue;
             }
             details.add(line);

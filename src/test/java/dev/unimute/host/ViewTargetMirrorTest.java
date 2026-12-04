@@ -42,7 +42,6 @@ class ViewTargetMirrorTest {
     private static final String ABSENT_CLASS = "com.example.missing.Absent";
 
 
-    @Test
     /**
      * 成员级这一档**不能**做同输入对账，改成「同一张归因表」的对账——原因写在下面，别当成省事。
      *

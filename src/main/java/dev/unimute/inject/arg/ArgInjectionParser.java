@@ -498,6 +498,20 @@ public final class ArgInjectionParser {
         int before = refusals.size();
         int gapsBefore = gaps.size();
         for (String element : at.names()) {
+            if ("desc".equals(element)) {
+                // 上游 0.8.5 的 @At.desc 是正式元素（At.java:48：Desc desc() default @Desc("")，
+                // Desc 带 owner/value/ret/args/min/max）。我们没实现这一维，丢掉这个约束会把落点放大到
+                // 同族全部指令上，所以这条声明不注入，同一类的其余声明照常加载。
+                Optional<AnnotationValues> desc = at.nested("desc");
+                if (desc.isPresent() && carriesDescriptor(desc.get())) {
+                    gaps.add(gap(subject, declaration, "", ArgGapCode.AT_ELEMENT_UNSUPPORTED,
+                            origin + " 写了 desc=@Desc(...)：上游 0.8.5 的 @At.desc 是正式元素，"
+                                    + "它把注入点收窄到某个具体成员。我们没实现这一维，丢掉这个约束会把落点"
+                                    + "放大到同族全部指令上，所以这条声明不注入，同一类的其余声明照常加载"));
+                    return Optional.empty();
+                }
+                continue;
+            }
             if (!AT_ELEMENTS.contains(element)) {
                 refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_ELEMENT_UNSUPPORTED,
                         origin + " 的元素 " + element + " 未被解释；忽略会改变注入位置"));
@@ -728,6 +742,16 @@ public final class ArgInjectionParser {
      * <b>Mixin 类自己</b>，于是每一条「我们没承载」都被记成 {@code owner=MOD}——读的人以为这是模组自己的类，
      * 而理由正文写的是我们没拿到成员清单。归因错一次，玩家就去找模组作者，作者会说不是他的问题。
      */
+    /** {@code desc} 是否真的写了筛选条件：缺省 {@code @Desc("")} 与不写等价。 */
+    private static boolean carriesDescriptor(AnnotationValues desc) {
+        for (String name : desc.names()) {
+            if (!"value".equals(name) || !desc.atom("value").orElse("").isBlank()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static ArgGap gap(
             String subject, String declaration, String targetClass, ArgGapCode code, String reason) {
         return new ArgGap(code, subject, declaration, targetClass, reason);

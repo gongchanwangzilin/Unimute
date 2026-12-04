@@ -207,6 +207,14 @@ public final class LedgerCodes {
      */
     public static final String SELECTOR_SHAPE_UNIMPLEMENTED = dev.unimute.failure.LedgerCodes.SELECTOR_SHAPE_UNIMPLEMENTED;
 
+    /**
+     * {@code @At} 上出现我们没解释的元素（例如 {@code desc=@Desc(...)}），这个注入点不按原样执行。
+     *
+     * <p>与 {@link #SELECTOR_SHAPE_UNIMPLEMENTED} 分开：那一条缺的是成员匹配器，这一条缺的是注入点本身的
+     * 收窄维度，修的是两处。码本体登记在 {@code dev.unimute.failure.LedgerCodes}，这里只引用。
+     */
+    public static final String AT_ELEMENT_UNSUPPORTED = dev.unimute.failure.LedgerCodes.AT_ELEMENT_UNSUPPORTED;
+
     /** {@code @Accessor} 的目标类自己没有声明这个字段（上游只在目标类自身的成员表里找）。 */
     public static final String ACCESSOR_FIELD_ABSENT = dev.unimute.failure.LedgerCodes.ACCESSOR_FIELD_ABSENT;
 

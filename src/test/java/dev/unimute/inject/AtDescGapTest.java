@@ -1,0 +1,180 @@
+package dev.unimute.inject;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.unimute.inject.arg.ArgGap;
+import dev.unimute.inject.arg.ArgGapCode;
+import dev.unimute.inject.arg.ArgInjectionParser;
+import dev.unimute.inject.arg.ArgParseResult;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+
+/**
+ * {@code @At(desc = @Desc(...))} 是上游 0.8.5 的正式元素（真实 {@code mixin-0.8.5.jar} 里
+ * {@code org.spongepowered.asm.mixin.injection.At} 声明 {@code Desc desc() default @Desc("")}，
+ * {@code Desc} 带 owner/value/ret/args/min/max），我们没实现这一维。
+ *
+ * <p>两条边界各由一组用例钉住，唯一变量是「写不写 desc」：
+ *
+ * <ul>
+ *   <li>写了：这条声明<b>不注入</b>并记一条缺口（{@code AT_ELEMENT_UNSUPPORTED}），<b>不是拒绝</b>——
+ *       同一类的其余声明照常出计划；丢掉 desc 这个约束会把落点放大到同族全部指令上，
+ *       字节码被改在没人要求的位置而日志里一切正常，那比拒绝贵得多；</li>
+ *   <li>没写（或写的是缺省 {@code @Desc("")}）：行为逐字不变。</li>
+ * </ul>
+ *
+ * <p>两条路径各一组：{@code @Inject} 一族走 {@link AtReader}，{@code @ModifyArg} 一族走
+ * {@code ArgInjectionParser} 自己的元素白名单。两处各写一份白名单是既有形态，所以两处都要有用例。
+ */
+class AtDescGapTest {
+
+    private static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";
+    private static final String INJECT = "Lorg/spongepowered/asm/mixin/injection/Inject;";
+    private static final String MODIFY_ARG = "Lorg/spongepowered/asm/mixin/injection/ModifyArg;";
+    private static final String AT = "Lorg/spongepowered/asm/mixin/injection/At;";
+    private static final String DESC = "Lorg/spongepowered/asm/mixin/injection/Desc;";
+
+    private static final String HOST = "bench/Host";
+    private static final String SINK_PING = "Lbench/Sink;ping()V";
+
+    @Test
+    void injectWithDescIsAGapAndTheOtherDeclarationOfTheSameClassStillPlans() {
+        byte[] bytes = injectMixin("com.example.mixin.DescMixin");
+
+        InjectionPlanResult.Accepted accepted = assertInstanceOf(InjectionPlanResult.Accepted.class,
+                new InjectionPlanParser().parse(bytes, TargetMethodInventory.of(Map.of())));
+
+        assertEquals(List.of(), accepted.rejections(), "desc 是上游正式元素，不许判成模组写错");
+        assertEquals(List.of(LedgerCodes.AT_ELEMENT_UNSUPPORTED),
+                accepted.gaps().stream().map(SelectorGap::code).toList(), accepted.gaps().toString());
+        SelectorGap gap = accepted.gaps().get(0);
+        assertEquals("onDesc()V", gap.handlerMember());
+        assertTrue(gap.selector().contains("ping"), gap.selector());
+        assertEquals(1, accepted.plans().size(), accepted.plans().toString());
+    }
+
+    @Test
+    void injectWithoutDescIsUnchanged() {
+        byte[] bytes = injectMixin("com.example.mixin.PlainMixin");
+
+        InjectionPlanResult.Accepted accepted = assertInstanceOf(InjectionPlanResult.Accepted.class,
+                new InjectionPlanParser().parse(bytes, TargetMethodInventory.of(Map.of())));
+
+        assertEquals(List.of(), accepted.gaps());
+        assertEquals(List.of(), accepted.rejections());
+        assertEquals(2, accepted.plans().size(), accepted.plans().toString());
+    }
+
+    @Test
+    void modifyArgWithDescIsAGapAndTheOtherDeclarationOfTheSameClassStillPlans() {
+        byte[] bytes = argMixin("com.example.mixin.DescArgMixin");
+
+        ArgParseResult.Accepted accepted = assertInstanceOf(ArgParseResult.Accepted.class,
+                new ArgInjectionParser().parse(bytes));
+
+        assertEquals(List.of(ArgGapCode.AT_ELEMENT_UNSUPPORTED),
+                accepted.gaps().stream().map(ArgGap::code).toList(), accepted.gaps().toString());
+        assertTrue(accepted.gaps().get(0).reason().contains("desc"), accepted.gaps().get(0).reason());
+        assertEquals(1, accepted.plans().size(), accepted.plans().toString());
+    }
+
+    @Test
+    void modifyArgWithoutDescIsUnchanged() {
+        byte[] bytes = argMixin("com.example.mixin.PlainArgMixin");
+
+        ArgParseResult.Accepted accepted = assertInstanceOf(ArgParseResult.Accepted.class,
+                new ArgInjectionParser().parse(bytes));
+
+        assertEquals(List.of(), accepted.gaps());
+        assertEquals(2, accepted.plans().size(), accepted.plans().toString());
+    }
+
+    /**
+     * 一个 {@code @Mixin(bench.Host)} 类，两个处理器：{@code onDesc} 的 {@code @At} 带一点筛选，
+     * {@code onPlain} 原样。{@code desc} 为 {@code null} 时两个都不写。
+     */
+    private static byte[] injectMixin(String className) {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, className.replace('.', '/'), null, "java/lang/Object", null);
+        AnnotationVisitor mixin = writer.visitAnnotation(MIXIN, true);
+        AnnotationVisitor value = mixin.visitArray("value");
+        value.visit(null, org.objectweb.asm.Type.getObjectType(HOST));
+        value.visitEnd();
+        mixin.visitEnd();
+        injectHandler(writer, "onDesc");
+        injectHandler(writer, "onPlain");
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /** {@code onDesc} 写 {@code desc=@Desc("ping")}，{@code onPlain} 不写。 */
+    private static void injectHandler(ClassWriter writer, String name) {
+        boolean withDesc = "onDesc".equals(name);
+        MethodVisitor visitor = writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, name, "()V", null, null);
+        visitor.visitCode();
+        visitor.visitInsn(Opcodes.RETURN);
+        visitor.visitMaxs(0, 0);
+        AnnotationVisitor inject = visitor.visitAnnotation(INJECT, true);
+        AnnotationVisitor method = inject.visitArray("method");
+        method.visit(null, "call()V");
+        method.visitEnd();
+        AnnotationVisitor at = inject.visitAnnotation("at", AT);
+        at.visit("value", "INVOKE");
+        at.visit("target", SINK_PING);
+        if (withDesc) {
+            AnnotationVisitor desc = at.visitAnnotation("desc", DESC);
+            desc.visit("value", "ping");
+            desc.visitEnd();
+        }
+        at.visitEnd();
+        inject.visitEnd();
+        visitor.visitEnd();
+    }
+
+    private static byte[] argMixin(String className) {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, className.replace('.', '/'), null, "java/lang/Object", null);
+        AnnotationVisitor mixin = writer.visitAnnotation(MIXIN, true);
+        AnnotationVisitor targets = mixin.visitArray("targets");
+        targets.visit(null, "bench.Host");
+        targets.visitEnd();
+        mixin.visitEnd();
+        argHandler(writer, "onDesc");
+        argHandler(writer, "onPlain");
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    private static void argHandler(ClassWriter writer, String name) {
+        boolean withDesc = "onDesc".equals(name);
+        MethodVisitor visitor =
+                writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, name, "(I)I", null, null);
+        visitor.visitCode();
+        visitor.visitVarInsn(Opcodes.ILOAD, 0);
+        visitor.visitInsn(Opcodes.IRETURN);
+        visitor.visitMaxs(1, 1);
+        AnnotationVisitor modifyArg = visitor.visitAnnotation(MODIFY_ARG, true);
+        AnnotationVisitor method = modifyArg.visitArray("method");
+        method.visit(null, "call()V");
+        method.visitEnd();
+        modifyArg.visit("index", 0);
+        AnnotationVisitor at = modifyArg.visitAnnotation("at", AT);
+        at.visit("value", "INVOKE");
+        at.visit("target", SINK_PING);
+        if (withDesc) {
+            AnnotationVisitor desc = at.visitAnnotation("desc", DESC);
+            desc.visit("value", "ping");
+            desc.visitEnd();
+        }
+        at.visitEnd();
+        modifyArg.visitEnd();
+        visitor.visitEnd();
+    }
+}

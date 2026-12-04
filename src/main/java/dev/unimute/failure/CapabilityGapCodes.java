@@ -262,6 +262,23 @@ public final class CapabilityGapCodes {
          */
         UNIQUE_CLASS_LEVEL_UNSUPPORTED,
         /**
+         * 成员级 {@code @Unique}（字段或方法上的）：Mixin 私有成员不许并进宿主，UMIR v1 没有这一栏。
+         *
+         * <p><b>为什么必须与 {@link #UNIQUE_CLASS_LEVEL_UNSUPPORTED} 分开</b>：那一枚的 javadoc 钉的是
+         * 类级用法（上游 {@code Unique.java} 的 {@code @Target({METHOD, FIELD, TYPE})} 里 TYPE 那一档），
+         * 真实案例是 {@code architectury} 的 2 条类级声明。一格管两种形态，报表上就分不出
+         * 「我们没实现类级」与「我们没实现成员级」——两者的修法完全不同，条数却会并成一个数。
+         *
+         * <p>归<b>我方债</b>：成员级 {@code @Unique} 在上游是合法写法，我们不承载它。
+         * 默认继续加载、启动摘要逐条点名、{@code --strict} 才中止；{@code gaps>0} 记 REFUSED（我方）。
+         *
+         * <p>产出点在本码登记<b>之后</b>才接线——登记（L1，本文件）与产出点（L2，转换侧）分属两栏，
+         * 所以这一枚有一段只登记、无产出点的窗口。L2 的成员注解批次在 {@code convert/MixinClassReader} 里把成员级 {@code @Unique} 记成声明键
+         * {@code mixinMember.unique}（字段级与方法级各一处），再由 {@code convert/GapLedger#codeOf}
+         * 映射到本码。在那一笔落地之前，本码只登记、无产出点——这是双方知情的一笔债，不是漏登记。
+         */
+        UNIQUE_MEMBER_UNSUPPORTED,
+        /**
          * 嵌套载荷（JiJ 里的库）我们跳过了：它转不过，外层其余照常装载。
          *
          * <p>归我方债，不是模组缺陷——载荷自己的失败原因抄进台账的 {@code reason}，由那一条案子定性。
@@ -666,6 +683,7 @@ public final class CapabilityGapCodes {
             Code.REFMAP_DECLARED_BUT_ABSENT.code(),
             Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
             Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(),
+            Code.UNIQUE_MEMBER_UNSUPPORTED.code(),
             Code.NESTED_LIBRARY_SKIPPED.code(),
             Code.NESTED_LIBRARY_UNISOLATED.code(),
             Code.EVENT_LISTENER_UNRESOLVED.code(),

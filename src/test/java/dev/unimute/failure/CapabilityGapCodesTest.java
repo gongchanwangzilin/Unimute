@@ -92,6 +92,7 @@ class CapabilityGapCodesTest {
             "REFMAP_DECLARED_BUT_ABSENT",
             "MIXIN_TARGET_NAME_NOT_PROJECTED",
             "UNIQUE_CLASS_LEVEL_UNSUPPORTED",
+            "UNIQUE_MEMBER_UNSUPPORTED",
             "NESTED_LIBRARY_SKIPPED",
             "NESTED_LIBRARY_UNISOLATED",
             "INTERFACE_INJECTION_REFERENCE_UNREACHED",
@@ -125,6 +126,8 @@ class CapabilityGapCodesTest {
             // refmap 缺表与类级 @Unique：写法合法、我们不承载，归我方债。
             "REFMAP_DECLARED_BUT_ABSENT",
             "UNIQUE_CLASS_LEVEL_UNSUPPORTED",
+            // 成员级 @Unique 与类级分开记：两条债的修法不同，并成一枚就分不出「没实现类级」与「没实现成员级」。
+            "UNIQUE_MEMBER_UNSUPPORTED",
             // 本次没有映射表可读：制品里的官方名我们换不过去，是我们少一份输入，不是模组写错。
             // 它一直登记在枚举与 REGISTERED 里、却从没出现在任何家族清单上——家族判据因此红，
             // 而红的话是「缺一个已声明的家族」，与它真正的问题（这条债归哪一栏修）不是一回事。

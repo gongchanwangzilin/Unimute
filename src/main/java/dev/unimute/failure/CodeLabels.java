@@ -544,6 +544,13 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-005"));
 
+        // evidence: 字段或方法级别的私有成员声明（与类级那枚分开记，两条债的修法不同）
+        register(map, new Label(
+                CapabilityGapCodes.Code.UNIQUE_MEMBER_UNSUPPORTED.code(), Owner.LOADER_DEBT,
+                "这个模组用了 Mixin 私有成员，我们暂时不会把它和游戏里的同名成员隔开；模组其余功能照常加载。",
+                "debt=<待分配>；模组作者无需改动。",
+                "CLS-005"));
+
         // evidence: 内层库名 + 跳过原因
         register(map, new Label(
                 CapabilityGapCodes.Code.NESTED_LIBRARY_SKIPPED.code(), Owner.LOADER_DEBT,

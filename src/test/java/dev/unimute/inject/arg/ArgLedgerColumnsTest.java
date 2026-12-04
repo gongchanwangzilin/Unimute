@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
  *
  * <ul>
  *   <li>每条 {@link ArgGapCode} 都有映射（漏一条就是报表里一栏没人登记）；</li>
- *   <li><b>同一事实只落一栏</b>：唯一落到 mixin 族视野码上的是 {@code TARGET_NOT_INDEXED}，
+ *   <li><b>同一事实只落一栏</b>：唯一落到 mixin 族专有视野码上的是 {@code TARGET_NOT_INDEXED}，
  *       它与 preflight / 宿主视图注册表产出的 {@code MIXIN_TARGET_COVERAGE_UNPROVEN} 是同一个事实；</li>
  *   <li>不许落到 {@code MIXIN_REQUIRED_*}：那族归因是模组缺陷（「有证据证明目标不在」），
  *       借它等于把我们没看全记到模组头上。</li>
@@ -70,9 +70,13 @@ class ArgLedgerColumnsTest {
                 crossing.add(ledger);
             }
         }
+        // 三条跨族，各自都是一个事实：视野没覆盖这个名字（mixin 族同一栏）、
+        // 名字+描述符都不命中、目标类在任何来源里都不存在。后两条用的是不分族的通用台账码，
+        // 与注入点族同码正是「同一事实只落一栏」；多出第四条就必须在这里写明它是什么事实。
         assertEquals(Set.of(
                         CapabilityGapCodes.Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(),
-                        LedgerCodes.TARGET_MEMBER_UNRESOLVED),
+                        LedgerCodes.TARGET_MEMBER_UNRESOLVED,
+                        LedgerCodes.TARGET_CLASS_ABSENT),
                 crossing,
                 "跨族映射多了一条或少了一条：每一条都要说明它与 mixin 族是同一个事实，"
                         + "否则就该留在 ARG_ 自己那一栏: " + crossing);

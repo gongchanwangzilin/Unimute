@@ -7,8 +7,8 @@ import dev.unimute.inject.LedgerCodes;
  * 这张表是两者之间唯一的翻译点（产出点在 {@code InjectionEngine}，它委派到这里）。
  *
  * <p><b>分栏口径（同一事实只落一栏）</b>：实参族自己的缺口一律落 {@code ARG_} 前缀那一栏，
- * 这样报表里「实参族某某形态没实现」与「注入点族某某形态没实现」是两栏可分开数。只有两处**故意**
- * 落到 mixin 族已登记的码上，因为它们与 mixin 族是**同一个事实**，分成两栏会把一份缺失拆成两份：
+ * 这样报表里「实参族某某形态没实现」与「注入点族某某形态没实现」是两栏可分开数。只有三处**故意**
+ * 不落 {@code ARG_} 前缀，因为它们与注入点族是**同一个事实**，分成两栏会把一份缺失拆成两份：
  *
  * <ul>
  *   <li>{@link ArgGapCode#TARGET_NOT_INDEXED} → {@code MIXIN_TARGET_COVERAGE_UNPROVEN}：
@@ -17,6 +17,8 @@ import dev.unimute.inject.LedgerCodes;
  *       实参族特有的问题。</li>
  *   <li>{@link ArgGapCode#TARGET_METHOD_ABSENT} → {@code TARGET_MEMBER_UNRESOLVED}：
  *       「名字和描述符在宿主里都不命中」，与注入点族同一形态同码。</li>
+ *   <li>{@link ArgGapCode#TARGET_CLASS_ABSENT} → {@code TARGET_CLASS_ABSENT}：不分族的通用码，
+ *       「目标类在宿主、参评集制品与平台类里都不存在」，两族共用一个事实一个码。</li>
  * </ul>
  *
  * <p>反过来，这张表里**不许**出现 {@code MIXIN_REQUIRED_*} 那一族：那些码归因是模组缺陷

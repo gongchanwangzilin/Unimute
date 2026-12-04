@@ -1293,7 +1293,10 @@ public final class InjectionEngine {
                         plan.at().map(InjectionPoint::describe).orElse(""),
                         plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
                         Status.SKIPPED, LedgerCodes.AT_TARGET_ABSENT_IN_METHOD, "",
-                        "零匹配，按上游宽容放行：这条注入没有声明 require（上游缺省 0 = 没有计数要求），"
+                        // 「被宽容」这件事写在 detail 里而不是挂在码上：宽容是我们的决定，跳过的原因是注入点没找到。
+                        // 同一行挂两枚码会把一次跳过在报表里数两遍，而分母一被重复计数就没人敢用。
+                        "零匹配，按上游宽容放行（require=0：没有计数要求，零匹配不算失败，"
+                                + "上游缺省 0 就是这个意思），"
                                 + "注入点在 " + plan.targetSelector() + " 里一处都没匹配；"
                                 + "功能缺席这件事记在这一行上，不静默。定位期算出来的理由："
                                 + zeroMatchReasons(result)));

@@ -69,6 +69,10 @@ class AtZeroMatchSkippedTest {
         assertTrue(
                 skipped.get(0).detail().contains("一处都没匹配"),
                 "跳过行要写清为什么: " + skipped.get(0).detail());
+        assertTrue(
+                skipped.get(0).detail().contains("require=0"),
+                "「被宽容放过」这件事要留在 detail 里——它是读者需要的第二个信息，只是不该占「码」这个位置: "
+                        + skipped.get(0).detail());
         // 判决面与声明面必须在**同一行**里都读得出来：声明了哪一类注解（Inject），实际是什么结局（SKIPPED）。
         // 只印声明面的行，会被读日志的人当成「这一处做了」。
         String line = skipped.get(0).describe();

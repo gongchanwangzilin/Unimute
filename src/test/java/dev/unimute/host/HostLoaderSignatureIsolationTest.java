@@ -90,9 +90,15 @@ class HostLoaderSignatureIsolationTest {
                     0,
                     certificateCount(jarSide),
                     "证书数为 0 ⇒ checkCerts 永远没有可比的 signer，signer information does not match 无从触发");
-            assertNull(
+            // 位置从「必须为 null」改成「就是本加载器的 jar」：模组读
+            // getProtectionDomain().getCodeSource().getLocation() 是生态常见写法（找同目录资源/附属 jar），
+            // 位置为 null 会在它的入口点第一次执行时 NPE（第九轮 S5PROBE 实测）。
+            // 签名隔离不靠「没有位置」，靠证书恒为 null——checkCerts 比的是挂上去的证书，不是 location；
+            // 上面 getSigners()==null 与 certificateCount==0 两条才是这条用例的真正判据。
+            assertEquals(
+                    hostJar.toUri().toURL(),
                     jarSide.getProtectionDomain().getCodeSource().getLocation(),
-                    "我们 define 的类不归属任何 jar 位置：没有来源就没有可比对的签名");
+                    "我们 define 的类带位置（模组要读它），但不带证书");
             requested.addAll(parent.requested());
         }
         assertTrue(

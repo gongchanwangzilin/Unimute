@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -37,12 +38,12 @@ class InjectionTargetRequireSlotTest {
 
     @Test
     void theTwoStayApartAcrossTheReportJsonSoTheLedgerCanNameTheSource() throws Exception {
-        UmIr.Mod withZero = mod(target(0));
-        String zeroJson = MAPPER.writeValueAsString(withZero);
-        assertTrue(zeroJson.contains("\"requiredCount\":0"), "注解写的那格必须写进报表: " + zeroJson);
+        JsonNode declaredZero = targetNode(mod(target(0)));
+        assertTrue(declaredZero.has("requiredCount"), "注解写的那格必须写进报表: " + declaredZero);
+        assertEquals(0, declaredZero.get("requiredCount").intValue(), "写的是 0 就是 0，不许归一成配置的 1");
         assertEquals(
                 Integer.valueOf(0),
-                MAPPER.readValue(zeroJson, UmIr.Mod.class)
+                MAPPER.readValue(MAPPER.writeValueAsString(mod(target(0))), UmIr.Mod.class)
                         .mixins()
                         .get(0)
                         .mixins()
@@ -52,11 +53,10 @@ class InjectionTargetRequireSlotTest {
                         .requiredCount(),
                 "读回来必须还是 0：台账据此说 source=ANNOTATION");
 
-        UmIr.Mod without = mod(target(null));
-        String absentJson = MAPPER.writeValueAsString(without);
-        assertFalse(absentJson.contains("\"requiredCount\""), "没写时这格整份不出现，台账据此说 source=CONFIG: " + absentJson);
+        JsonNode absent = targetNode(mod(target(null)));
+        assertFalse(absent.has("requiredCount"), "没写时这格整份不出现，台账据此说 source=CONFIG: " + absent);
         assertNull(
-                MAPPER.readValue(absentJson, UmIr.Mod.class)
+                MAPPER.readValue(MAPPER.writeValueAsString(mod(target(null))), UmIr.Mod.class)
                         .mixins()
                         .get(0)
                         .mixins()
@@ -65,6 +65,17 @@ class InjectionTargetRequireSlotTest {
                         .get(0)
                         .requiredCount(),
                 "读回来必须还是「没写」：这时沿用配置的 1，而不是 0");
+    }
+
+    /** 注入点那一格本身——配置级的 {@code requiredCount} 与它是两格，按子串断言会把两者弄混。 */
+    private static JsonNode targetNode(UmIr.Mod mod) throws Exception {
+        return MAPPER.readTree(MAPPER.writeValueAsString(mod))
+                .path("mixins")
+                .get(0)
+                .path("mixins")
+                .get(0)
+                .path("injectionTargets")
+                .get(0);
     }
 
     private static UmIr.InjectionTarget target(Integer requiredCount) {

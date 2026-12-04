@@ -107,7 +107,8 @@ class IModInfoSurfaceTest {
 
     @Test
     void answersTheFourThingsWeReallyKnow() {
-        ModInfoView info = new ModInfoView("touhoulittlemaid", "Touhou Little Maid", "touhoulittlemaid", "1.5.3");
+        ModInfoView info = new ModInfoView("touhoulittlemaid", "Touhou Little Maid", "touhoulittlemaid",
+                new DefaultArtifactVersion("1.5.3"));
         assertEquals("touhoulittlemaid", info.getModId());
         assertEquals("Touhou Little Maid", info.getDisplayName());
         assertEquals("touhoulittlemaid", info.getNamespace());
@@ -116,7 +117,7 @@ class IModInfoSurfaceTest {
 
     @Test
     void everythingElseThrowsWithItsOwnCodeAndMemberName() {
-        ModInfoView info = new ModInfoView("maid", "Maid", "maid", "1.0");
+        ModInfoView info = new ModInfoView("maid", "Maid", "maid", new DefaultArtifactVersion("1.0"));
         assertUnimplemented(() -> info.getOwningFile(), "getOwningFile");
         assertUnimplemented(() -> info.getDescription(), "getDescription");
         assertUnimplemented(() -> info.getDependencies(), "getDependencies");
@@ -156,7 +157,7 @@ class IModInfoSurfaceTest {
 
     @Test
     void displayVersionIsMavenSemantic() {
-        ModInfoView info = new ModInfoView("mod", "Mod", "mod", "2.0.1-beta");
+        ModInfoView info = new ModInfoView("mod", "Mod", "mod", new DefaultArtifactVersion("2.0.1-beta"));
         ArtifactVersion version = info.getVersion();
         assertEquals("2.0.1-beta", version.toString());
         assertEquals(0, version.compareTo(new DefaultArtifactVersion("2.0.1-beta")),

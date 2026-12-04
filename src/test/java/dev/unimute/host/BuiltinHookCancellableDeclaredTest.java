@@ -5,11 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -49,8 +46,14 @@ class BuiltinHookCancellableDeclaredTest {
             scanned.add(internal);
             offenders.addAll(offenders(internal, bytes));
         }
-        assertTrue(scanned.size() >= 10,
-                "扫到的内置处理器类太少（" + scanned.size() + "）：枚举走空了这条用例就是假绿");
+        // 下限写出处：今天 `host/builtin/` 顶层有 24 个类（25 个 .java，`packs/` 是子包不计），
+        // 其中 14 个类带 `@Inject`（BootstrapHook、Chrome/作物七个 hook、InGameHudHook、LoadingOverlayHook、
+        // LoadingPhaseHook、PackRepositoryHook、PlayerInteractHook、TitleScreenHook、WindowTitleHook）。
+        // 少了就是枚举没走遍或有人删了类——两种情况都必须有人看一眼，所以两个数都断。
+        assertTrue(scanned.size() >= 20,
+                "扫到的内置处理器类太少（" + scanned.size() + "）：枚举走空了这条用例就是假绿，实际扫到 " + scanned);
+        assertTrue(scannedWithInject(scanned) >= 10,
+                "带 @Inject 的处理器类太少（" + scannedWithInject(scanned) + "）：判据附近没东西可判，实际扫到 " + scanned);
         assertEquals(List.of(), offenders,
                 "这些处理器会 cancel()/setReturnValue() 却没在 @Inject 上声明 cancellable = true —— "
                         + "真启动时会抛 CancellationException（第七轮就是这么死的）");
@@ -125,38 +128,87 @@ class BuiltinHookCancellableDeclaredTest {
         return List.copyOf(found);
     }
 
+    /** 扫到的类里带 `@Inject` 的个数：只用于守卫（判据附近得有东西可判）。 */
+    private static long scannedWithInject(List<String> classes) {
+        long count = 0;
+        for (String internal : classes) {
+            try {
+                byte[] bytes = readClass(internal);
+                if (bytes != null && readsAsHook(bytes)) {
+                    count++;
+                }
+            } catch (IOException unreadable) {
+                throw new java.io.UncheckedIOException("读不出 " + internal + " 的字节", unreadable);
+            }
+        }
+        return count;
+    }
+
+    /** 这个类的字节里有没有 `@Inject` 注解（只要出现一次就算）。 */
+    private static boolean readsAsHook(byte[] classBytes) {
+        boolean[] found = {false};
+        new ClassReader(classBytes).accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
+                    String[] exceptions) {
+                return new MethodVisitor(Opcodes.ASM9) {
+                    @Override
+                    public org.objectweb.asm.AnnotationVisitor visitAnnotation(String annotation, boolean visible) {
+                        if (INJECT.equals(annotation)) {
+                            found[0] = true;
+                        }
+                        return null;
+                    }
+                };
+            }
+        }, 0);
+        return found[0];
+    }
+
     // ---------------------------------------------------------------- 枚举与读取
 
+    /**
+     * 内置处理器类的**编译产物目录**：`<main classes>/dev/unimute/host/builtin/*.class`。
+     *
+     * <p>为什么不用 classpath 资源枚举：第一发 CI 上只找到 4 个类（`getResource` 在测试运行期指向的那份
+     * 位置并不包含全部），于是守卫「扫到的类太少就红」当场响了——那是对的，修的方向是**让枚举真的走遍**，
+     * 不是降阈值。这里直接定位产品类的 code source（Gradle 下就是 `build/classes/java/main/`），
+     * 从那里逐个读，扫到几个就报几个。
+     */
     private static List<String> builtinHookClasses() throws IOException {
-        URL url = BuiltinHookCancellableDeclaredTest.class.getClassLoader().getResource(BUILTIN_PACKAGE);
+        java.security.CodeSource source = InjectionWiring.class.getProtectionDomain().getCodeSource();
+        java.nio.file.Path root = java.nio.file.Path.of(java.net.URI.create(
+                source.getLocation().toString()));
+        java.nio.file.Path packageDir = root.resolve(BUILTIN_PACKAGE);
         List<String> classes = new ArrayList<>();
-        if (url == null) {
-            return List.of();
+        try (java.util.stream.Stream<java.nio.file.Path> stream = java.nio.file.Files.list(packageDir)) {
+            stream.filter(path -> path.getFileName().toString().endsWith(".class"))
+                    .map(path -> path.getFileName().toString())
+                    .filter(name -> !name.contains("$"))
+                    .sorted()
+                    .forEach(name -> classes.add(BUILTIN_PACKAGE + "/" + name.substring(0, name.length() - 6)));
         }
-        if ("file".equals(url.getProtocol())) {
-            java.nio.file.Path dir = java.nio.file.Path.of(java.net.URI.create(url.toString()));
-            try (java.util.stream.Stream<java.nio.file.Path> stream = java.nio.file.Files.list(dir)) {
-                stream.filter(path -> path.toString().endsWith(".class"))
-                        .map(path -> path.getFileName().toString())
-                        .filter(name -> !name.contains("$"))
-                        .sorted()
-                        .forEach(name -> classes.add(BUILTIN_PACKAGE + "/" + name.replace(".class", "")));
-            }
-        } else {
-            try (InputStream in = url.openStream(); ZipInputStream zip = new ZipInputStream(in)) {
-                ZipEntry entry;
-                while ((entry = zip.getNextEntry()) != null) {
-                    String name = entry.getName();
-                    if (name.startsWith(BUILTIN_PACKAGE + "/") && name.endsWith(".class") && !name.contains("$")) {
-                        classes.add(name.substring(0, name.length() - ".class".length()));
-                    }
-                }
-            }
-        }
+        System.out.println("BUILTIN-HOOKS scanned=" + classes.size() + " from=" + packageDir + " classes="
+                + classes.stream().map(name -> name.substring(name.lastIndexOf('/') + 1)).toList());
         return List.copyOf(classes);
     }
 
+    /** 产品类的编译产物根目录（Gradle 下是 `build/classes/java/main/`）。 */
+    private static java.nio.file.Path mainClassesRoot() {
+        return java.nio.file.Path.of(java.net.URI.create(
+                InjectionWiring.class.getProtectionDomain().getCodeSource().getLocation().toString()));
+    }
+
+    /**
+     * 读一个产品类的字节：**优先从编译产物目录读**，读不到才回落 classpath。
+     *
+     * <p>回落那一支是为了让「目录不在」时给出空结果而不是假绿——真正的守卫是上面那两个数。
+     */
     private static byte[] readClass(String internalName) throws IOException {
+        java.nio.file.Path compiled = mainClassesRoot().resolve(internalName + ".class");
+        if (java.nio.file.Files.isRegularFile(compiled)) {
+            return java.nio.file.Files.readAllBytes(compiled);
+        }
         try (InputStream in = BuiltinHookCancellableDeclaredTest.class.getClassLoader()
                 .getResourceAsStream(internalName + ".class")) {
             return in == null ? null : in.readAllBytes();

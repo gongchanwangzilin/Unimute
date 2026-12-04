@@ -63,7 +63,7 @@ class ConstantDiscriminatorSplitTest {
 
     private static final String SELECTOR = "compute(I)I";
     private static final String DESCRIPTOR = "(I)I";
-    private static final String HANDLER_CALL = "call " + MIXIN.replace('.', '/') + ".doubleIt";
+    private static final String HANDLER_CALL = "call " + HOST.replace('.', '/') + ".doubleIt";
 
     /** 宿主：{@code compute(int x) = x + 41}。两档共用同一份字节。 */
     private static byte[] host() {

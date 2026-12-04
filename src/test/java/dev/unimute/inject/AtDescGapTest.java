@@ -10,6 +10,7 @@ import dev.unimute.inject.arg.ArgInjectionParser;
 import dev.unimute.inject.arg.ArgParseResult;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -45,6 +46,13 @@ class AtDescGapTest {
             "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;";
 
     private static final String HOST = "bench/Host";
+
+    /**
+     * 空清单不等于「不核对」：清单里没有这个类，精确选择器就会被判成目标方法不存在而整类被拒——
+     * 那是夹具替产品做了决定，不是产品行为。宿主方法 {@code call()V} 必须在清单里。
+     */
+    private static final TargetMethodInventory HOST_INVENTORY =
+            TargetMethodInventory.of(Map.of("bench.Host", Set.of("call()V")));
     private static final String SINK_PING = "Lbench/Sink;ping()V";
 
     @Test
@@ -52,7 +60,7 @@ class AtDescGapTest {
         byte[] bytes = injectMixin("com.example.mixin.DescMixin", true);
 
         InjectionPlanResult.Accepted accepted = assertInstanceOf(InjectionPlanResult.Accepted.class,
-                new InjectionPlanParser().parse(bytes, TargetMethodInventory.of(Map.of())),
+                new InjectionPlanParser().parse(bytes, HOST_INVENTORY),
                 "desc 是上游正式元素，不许把整类判成拒绝");
 
         assertEquals(List.of(), accepted.rejections(), "desc 是上游正式元素，不许判成模组写错");
@@ -74,7 +82,7 @@ class AtDescGapTest {
         byte[] bytes = injectMixin("com.example.mixin.PlainMixin", false);
 
         InjectionPlanResult.Accepted accepted = assertInstanceOf(InjectionPlanResult.Accepted.class,
-                new InjectionPlanParser().parse(bytes, TargetMethodInventory.of(Map.of())),
+                new InjectionPlanParser().parse(bytes, HOST_INVENTORY),
                 "不写 desc 时整类照常成立");
 
         assertEquals(List.of(), accepted.gaps());

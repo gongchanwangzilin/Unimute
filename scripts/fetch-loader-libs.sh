@@ -215,6 +215,7 @@ def main(argv):
     os.makedirs(into, exist_ok=True)
     downloaded = 0
     cached = 0
+    non_jar = 0
     total_bytes = 0
     for version, name, relative, url, sha1, size in sorted(kept, key=lambda item: item[2]):
         target = os.path.join(into, *relative.split("/"))
@@ -243,16 +244,24 @@ def main(argv):
         downloaded += 1
         print("library name=%s path=%s sha1=%s bytes=%s state=downloaded" % (name, relative, sha1, size))
 
+    # 不是 `.jar` 的条目（实测 mcp_config 给的是 `.zip`）：照样按 pin 取回，但**不进 classpath**——
+    # 它不装类。这条计数写在汇总里，`classpath-libs` 与 `entries` 差几就必须能被它解释。
+    for version, name, relative, url, sha1, size in sorted(kept, key=lambda item: item[2]):
+        if relative.endswith(".jar"):
+            continue
+        non_jar += 1
+        print("library-nonjar name=%s path=%s note=不进 classpath（不装类）" % (name, relative))
+
     skipped_total = 0
     for reason in sorted(skipped):
         for name, detail in skipped[reason]:
             skipped_total += 1
             print("library-skip name=%s reason=%s detail=%s" % (name, reason, detail))
 
-    print("LOADER_LIBS ok entries=%d downloaded=%d cached=%d skipped=%d skipped.refused-loader=%d "
+    print("LOADER_LIBS ok entries=%d downloaded=%d cached=%d non-jar=%d skipped=%d skipped.refused-loader=%d "
           "skipped.natives=%d skipped.classifier=%d skipped.duplicate-version=%d skipped.no-artifact=%d "
           "bytes=%d into=%s"
-          % (len(kept), downloaded, cached, skipped_total,
+          % (len(kept), downloaded, cached, non_jar, skipped_total,
              len(skipped.get("refused-loader", [])), len(skipped.get("natives", [])),
              len(skipped.get("classifier", [])), len(skipped.get("duplicate-version", [])),
              len(skipped.get("no-artifact", [])), total_bytes, into))

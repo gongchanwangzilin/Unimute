@@ -371,7 +371,8 @@ class ForgeRegistriesKeysTest {
 
             Reader(byte[] raw) {
                 this.raw = raw;
-                this.position = 10;
+                // 常量池计数在 class 文件偏移 8（magic 4 + minor 2 + major 2），不是 10。
+                this.position = 8;
             }
 
             int u2() {

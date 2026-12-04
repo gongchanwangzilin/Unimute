@@ -42,7 +42,8 @@ class LoaderMainTest {
         assertTrue(
                 captured.out().contains("slot net.minecraft.client.MinecraftClient#tick()V mod=examplemod"),
                 "stdout 必须写出插槽及其占用者: " + captured.out());
-        assertTrue(captured.out().contains("skipped=0"), "PASS 后必须报告跳过的可选项数量: " + captured.out());
+        assertTrue(captured.out().contains("skipped.plan=0"),
+                "PASS 后必须报告计划级跳过的可选项数量（键名带作用域，别再印裸 skipped=）: " + captured.out());
     }
 
     /** 退出码 1：宿主编不出注入目标，stdout 逐条给出具体码并给出四桶计数。 */

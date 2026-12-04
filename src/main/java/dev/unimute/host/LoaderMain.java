@@ -609,7 +609,12 @@ public final class LoaderMain {
                     out.println("format " + note);
                 }
                 RefusalTally tally = RefusalTally.of(List.of(), planned.plan().skipped());
-                out.println("skipped=" + tally.skipped());
+                // 跳过数分两级印，键名带作用域：`skipped.plan=` 是**静态计划**跳过的声明数（required=false
+                // 且目标类不在，整条配置缺席）。注入点级那个数此刻还算不出来——注入还没跑，
+                // 它在注入台账落地之后印（`skipped.injectionPoint=`，见 apply 之后那一行）。
+                // 合成一个裸 `skipped=` 时，读的人无法分辨这两件事，而它们对玩家说的话完全不同：
+                // 前者是「模组标了可选、目标缺失」，后者是「目标在、注入点一处都没匹配」。
+                out.println("skipped.plan=" + tally.planSkipped());
                 out.println("traceFingerprint: " + trace.fingerprint());
                 if (reference != null) {
                     // 判决由 TraceDiffer 做，这里只把结果说成一行：相同，或第一处分叉在哪一节第几条、两边各是什么。
@@ -1284,6 +1289,10 @@ public final class LoaderMain {
         InjectionWiring.Applied injection = InjectionWiring.apply(
                 mods, jarsByFileName, classTable, HostTypeAssignability.of(hostIndex));
         out.println(injection.summary());
+        // 注入点级的跳过数直接取注入台账（`Applied.absent()` 就是台账里 SKIPPED 那一栏），装配层不重算第二份：
+        // 两处各数一遍，迟早出现同一次跳过在两个数里各记一次。计划级那个数早已在判决行印出（`skipped.plan=`），
+        // 两者分开印、各有作用域，任何一行自解释。
+        out.println("skipped.injectionPoint=" + injection.absent());
         for (String line : injection.ledgerLines()) {
             out.println(line);
         }

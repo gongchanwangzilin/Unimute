@@ -137,7 +137,7 @@ public final class MemberAnnotations {
      * <p>成员级 {@code @Unique} 走 {@link MixinClassReader#MEMBER_UNIQUE_DECLARATION}，其余用注解简单名——
      * 类级 {@code @Unique}（{@code MixinClassReader} 的类级分流）仍然用简单名，它有自己的码。
      */
-    static String unmappedDeclaration(Kind kind) {
+    public static String unmappedDeclaration(Kind kind) {
         return kind == Kind.UNIQUE ? MixinClassReader.MEMBER_UNIQUE_DECLARATION : kind.annotationName();
     }
 

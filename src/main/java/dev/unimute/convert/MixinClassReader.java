@@ -93,7 +93,7 @@ public final class MixinClassReader {
      * （类级 {@code UNIQUE_CLASS_LEVEL_UNSUPPORTED}、成员级 {@code UNIQUE_MEMBER_UNSUPPORTED}），
      * 共用一个键的话报表按码聚合时分不出「模组给整类起了私有名字」与「模组有个私有成员」。
      */
-    static final String MEMBER_UNIQUE_DECLARATION = "mixinMember.unique";
+    public static final String MEMBER_UNIQUE_DECLARATION = "mixinMember.unique";
 
     private static final String SLICE = "Lorg/spongepowered/asm/mixin/injection/Slice;";
 

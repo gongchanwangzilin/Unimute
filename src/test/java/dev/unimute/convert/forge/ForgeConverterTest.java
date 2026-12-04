@@ -823,9 +823,16 @@ class ForgeConverterTest {
         assertTrue(
                 declarations.contains("injection-selector-without-descriptor"),
                 () -> "裸名选择器必须仍记成未映射并拒绝: " + audit.unmappedDeclarations());
-        assertTrue(
-                declarations.contains("Shadow") && declarations.contains("Final"),
-                () -> "Forge 路径必须与 Fabric / NeoForge 同口径记载成员注解并原样拒绝: "
+        // 同族判据：@Shadow/@Final 的事实已由承载层落进 shadowMembers / finalMembers 并被三家转换器消费，
+        // 它们出现在未映射清单里就是重复记账（清单非空即 CLS-006）。这里断言的是「只剩真实缺口」，
+        // 不是「清单里出现了哪两个字符串」——名字会在理由被改写时漂移。
+        assertFalse(
+                declarations.contains("Shadow") || declarations.contains("Final"),
+                () -> "@Shadow/@Final 是已承载的成员事实，不许再进未映射清单: " + audit.unmappedDeclarations());
+        assertEquals(
+                List.of("injection-selector-without-descriptor"),
+                declarations,
+                () -> "Forge 路径剩下的未映射声明只能是那条真实缺口（裸名选择器）: "
                         + audit.unmappedDeclarations());
         String selectorReason = audit.unmappedDeclarations().stream()
                 .filter(item -> item.declaration().equals("injection-selector-without-descriptor"))

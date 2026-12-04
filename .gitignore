@@ -6,3 +6,19 @@ dist/
 # 沙箱/CI 跑完落在仓里的临时产物（glx 探针、启动复现配方）。
 # 留在树里会让每次跑完工作树都脏，而脏树最容易让人 `git add -A` 顺手提交一堆垃圾。
 .tmp-art/
+
+# Mojang 派生数据（2026-12-04 用户明令）：仓库转公开之后，`libs/maps/**` 与 `libs/version-tables/**`
+# 里按 Mojang 官方字节算出来的派生品不进版本控制，由 `scripts/fetch-mojang-inputs.sh` 现场按
+# `scripts/mojang-inputs.tsv` 里钉住的 sha256 重算并核对。
+#
+# **判据是「能复现的摘出去、复现不了的留着并写明为什么留」**，「摘干净」不是目标：
+#   `26.3-snapshot-2` 在 `tools/version-table/sources.json` 里没有下载记录 ⇒ 它不是我们从 Mojang
+#   取的，是本仓 `gen.py` 生成的派生表。删它等于删掉唯一一份可复算的产物，所以它**保留跟踪**，
+#   清单里标 `source=generated`。因此下面按后缀写、再单独取反那一件（含它的伴生自述），
+#   不整目录 ignore。
+libs/maps/*.tiny
+libs/maps/*.properties
+libs/version-tables/*.tsv.gz
+libs/version-tables/*.properties
+!libs/version-tables/26.3-snapshot-2-mojmap-43673019.tsv.gz
+!libs/version-tables/26.3-snapshot-2-mojmap-43673019.properties

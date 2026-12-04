@@ -1,0 +1,78 @@
+# Mojang 派生数据的钉法清单：路径 + sha256 + 字节数 + 来源。
+#
+# 为什么有这张表：`libs/maps/**` 与 `libs/version-tables/**` 里大部分文件是按 Mojang 官方字节
+# 算出来的派生品，不进版本控制（仓库转公开之后，外放它们等于外放 Mojang 的映射数据）。
+# 但「摘干净」不是目标 —— **能复现的摘出去现场取，复现不了的留着并写明为什么留**：
+#
+#   piston-meta:<版本>/gen.py     能复现。按 tools/version-table/sources.json 里该版本登记的
+#                                 version.url / client.url+sha1 / mappings.url+sha1 取原始字节，
+#                                 再跑 tools/version-table/gen.py。`scripts/fetch-mojang-inputs.sh` 会算。
+#   forge-mcp:...                 来源另钉一档：Forge 的 MCP 数据（joined.tsrg），不在 Mojang manifest 里。
+#                                 钉法与核对见下面那行的 URL 与 sha256。重算链（Java 入口 + compose-mapping）
+#                                 还没接进取数脚本 ⇒ 需要它时以 `kind=recipe-pending lane=forge-mcp` 响亮失败。
+#   derive:...                    由上面几份合成的映射表（compose-mapping.py / Java 入口）。
+#                                 `derive:<生产者>` 写在第四列，输入钉在伴生自述里。
+#   no-recipe                     清单里没归类 ⇒ 清单本身坏了，取数脚本按 `kind=no-recipe` 响亮失败、停下问。
+#   generated                     我们**复现不了、但必须留**的：没有下载来源，是本仓 gen.py 生成的派生表。
+#                                 这一档保留跟踪、取数脚本只核 sha256 —— 删它等于删掉唯一一份可复算的产物。
+#
+# 伴生自述（`*.properties`）不在本表里：它带 `generated.at` 时间戳，重算一次必然不同字节，
+# 把它钉成固定 sha 就是伪造。取数脚本对伴生自述的做法是：算完核 `table.sha256` 是否等于本行的 sha256，
+# 以及 `source.*` 是否与 sources.json 一致。
+#
+# 用法见 scripts/fetch-mojang-inputs.sh。列以单个制表符分隔。
+#path	sha256	bytes	source
+libs/version-tables/1.13-obf-128ab3bd.tsv.gz	1dda0b29bf3c0eb68c16c0b07135c549a7bf217e5cd3822976c6fb79458231a7	125116	piston-meta:1.13/gen.py
+libs/version-tables/1.13.1-obf-e11c658e.tsv.gz	69353212af2adf95d1a1e5612bc6c918f0bec620cece763848f2f7a2c3c00fb2	125347	piston-meta:1.13.1/gen.py
+libs/version-tables/1.13.2-obf-80eff153.tsv.gz	5cd8c61b07ef4a06e9745d1d639a74b9c79916e3da5b0f89fa426f88f3089320	125360	piston-meta:1.13.2/gen.py
+libs/version-tables/1.14-obf-ae5084d2.tsv.gz	e59daf95f754fca6bbf722fe75fb1c86b1f9d66dc37ff11135433de40894a3cc	128406	piston-meta:1.14/gen.py
+libs/version-tables/1.14.1-obf-9a4aeff1.tsv.gz	75f0619adef991b04890fba6e2e643e99b5023b3e8cfc37af940c453cb90d80b	128434	piston-meta:1.14.1/gen.py
+libs/version-tables/1.14.2-obf-be0dc428.tsv.gz	a68b58e69abe8d87af4fd93f0ef9fa0427d741ba9f7490fef788001278a6098b	128433	piston-meta:1.14.2/gen.py
+libs/version-tables/1.14.3-obf-b33b9654.tsv.gz	83b17eafdd45fca80b79f1c8efdce8628c14ec4c4b181465b5e63abebab72f38	128296	piston-meta:1.14.3/gen.py
+libs/version-tables/1.14.4-mojmap-09699e04.tsv.gz	262a365ba43f281ae3331d5a9246c78169cb35d77812216bd6716b951955c04c	700436	piston-meta:1.14.4/gen.py
+libs/version-tables/1.15-mojmap-8b514e0d.tsv.gz	c7b137e4a7077f6d171836476dcb34b7978bcc0fea00289db8b0fbde068acbf9	731209	piston-meta:1.15/gen.py
+libs/version-tables/1.15.1-mojmap-fecdbb90.tsv.gz	b089f3d6242bb4b9f88130c4fcdb7e10ef5e1eb331b0d9a8873a5e3ca87a736c	731201	piston-meta:1.15.1/gen.py
+libs/version-tables/1.15.2-mojmap-348686cb.tsv.gz	9684070390483bdd54d76e2074e87e827f61171dc966e5a6bbef831dce31232b	732465	piston-meta:1.15.2/gen.py
+libs/version-tables/1.16-mojmap-ebbadd53.tsv.gz	fc64ce4e22b7db90d8861dc9dd4bc489f28e6c5a57124f378fdf4a109b505f18	813473	piston-meta:1.16/gen.py
+libs/version-tables/1.16.2-mojmap-3a3d6b68.tsv.gz	2f8771a909bcfe714df607ec1c35d10e18bed5b135e3e605f3311712a5d6f928	826667	piston-meta:1.16.2/gen.py
+libs/version-tables/1.16.3-mojmap-91e7875c.tsv.gz	3b738a7a3593320b407e8e1666870162c7fce70d931d044d747db422b619598d	826683	piston-meta:1.16.3/gen.py
+libs/version-tables/1.16.4-mojmap-79d9a3b6.tsv.gz	754a41ea1dd9244a96ec70cfc74f0afbbc158578935d122fddfa43727f6c2806	830202	piston-meta:1.16.4/gen.py
+libs/version-tables/1.16.5-mojmap-1f4ba9f7.tsv.gz	bf14a3bd71d98f6b4307a1b55552028ecb82bdd8ebe553b852487b289c7474a7	830213	piston-meta:1.16.5/gen.py
+libs/version-tables/1.17-mojmap-8877395d.tsv.gz	1f32824623acb840234e1c8b576a39ce1c61fea8dbcf84169202d5f65bc01904	961306	piston-meta:1.17/gen.py
+libs/version-tables/1.17.1-mojmap-f9e9cea9.tsv.gz	a986bc8539a40cbe7fbb23415cafb3f5d3903d61215c274d3cc8380b9447b2b1	962250	piston-meta:1.17.1/gen.py
+libs/version-tables/1.18-mojmap-14f714f3.tsv.gz	86767c01720b7bcc2338a15ddd5483ff1d00795fa23b4c62dd8dc826d8bbe970	1011212	piston-meta:1.18/gen.py
+libs/version-tables/1.18.1-mojmap-2ed3d667.tsv.gz	094ea5196a6b98bdfa54686563ca6e7d17e28cef1fe2cfa72a6834bb0673a01b	1011363	piston-meta:1.18.1/gen.py
+libs/version-tables/1.18.2-mojmap-16bbbb4e.tsv.gz	ee546297dcbd7654106179e112cfaa3459301b39fdca3c958187f09867400f9b	1027723	piston-meta:1.18.2/gen.py
+libs/version-tables/1.19-mojmap-c965c706.tsv.gz	4e8d9e400804e3dba492e54315f6cb91116068fedbdc33d3a9165c97a2fb2c67	1077697	piston-meta:1.19/gen.py
+libs/version-tables/1.19.1-mojmap-54b466af.tsv.gz	ef48b4ddb42e2eccbd84d788df52658d33eb2b79e5159a3705ed5f49718bf168	1095433	piston-meta:1.19.1/gen.py
+libs/version-tables/1.19.2-mojmap-35a2c13d.tsv.gz	e403a4807ba713317464cf49f2b3f8e45aa479a48a334839c988d10990a06d3f	1095657	piston-meta:1.19.2/gen.py
+libs/version-tables/1.19.3-mojmap-1a5af5de.tsv.gz	cdbc3c9f259964a76fc3a93fc916f445b8136d7d4c21460cb9a317a8e07df7ef	1136084	piston-meta:1.19.3/gen.py
+libs/version-tables/1.19.4-mojmap-02753b7c.tsv.gz	1c410d03d5331c98ff36bd17773baf6f7c7748b0a91f337910a5775bf5f8942f	1170988	piston-meta:1.19.4/gen.py
+libs/version-tables/1.20-mojmap-906b307a.tsv.gz	2d43ec625f8f722e8fddb247a593bcf6eabe408c83382f5173dc8353b57de5da	1193596	piston-meta:1.20/gen.py
+libs/version-tables/1.20.1-mojmap-fbf042a3.tsv.gz	cdb5265cc2f520f82d5137d249a45e101ece9d0ffa14af7b1fe1eae160258c33	1193707	piston-meta:1.20.1/gen.py
+libs/version-tables/1.20.1-srg-c9dfed11.tsv.gz	a5bca7ed50cc6fde6b37ecd93072efb87af60c6b3c49a3ebe4dfe9ef4b463105	1117541	forge-mcp:https://maven.minecraftforge.net/de/oceanlabs/mcp/mcp_config/1.20.1/mcp_config-1.20.1.zip#config/joined.tsrg=19ae000175bfb58e5b26406c31a0e501bfb40000b078fee2f00ea60a8c7ed453#gen.py+compose-mapping.py
+libs/version-tables/1.20.2-mojmap-72c0409a.tsv.gz	98bbfbc7fb2b566c69a7613257a5583a9073af97b09e2c349be1006e0963ab88	1221411	piston-meta:1.20.2/gen.py
+libs/version-tables/1.20.3-mojmap-3fa298bd.tsv.gz	76d9a9ca8fc4609824953aa843f0554bea4148fcf18121cc47cb346d9b884aec	1261061	piston-meta:1.20.3/gen.py
+libs/version-tables/1.20.5-mojmap-a67e655b.tsv.gz	e6032ca7edbdf13b6381271b2fea3897ee9ea4f28189dfa54d5ced53a863dcf4	1328944	piston-meta:1.20.5/gen.py
+libs/version-tables/1.20.6-mojmap-61378831.tsv.gz	70303bcd60161951ab29e19988445a17ad13c3adb758c00f383d8d30f180c3fb	1328973	piston-meta:1.20.6/gen.py
+libs/version-tables/1.21-mojmap-223c5968.tsv.gz	77925fa029ac85be88ac32b7e4dd74d79b93477b05f67eecaeaf776e988085f9	1350912	piston-meta:1.21/gen.py
+libs/version-tables/1.21.1-mojmap-058c9c6a.tsv.gz	f9cb15c8771098f9cfd992c5e6f94b76b6388f65fdc8687935ffeac0e8bed3c2	1351018	piston-meta:1.21.1/gen.py
+libs/version-tables/1.21.10-mojmap-775d2947.tsv.gz	d81c97f1c51b375ccb8aa44b7ac76bc5ecb796730ee52ca132d44fdb2b14a09f	1602780	piston-meta:1.21.10/gen.py
+libs/version-tables/1.21.11-mojmap-7df6eb75.tsv.gz	b0c6ee4f75df6554a25ed7fded1dbbf25ed7257869ada00ca7f0aba08df2e598	1624714	piston-meta:1.21.11/gen.py
+libs/version-tables/1.21.2-mojmap-6e6e4f79.tsv.gz	cb543928c5830b8a4013fb43a4962bf632a99ca9dd088dffdf36ca9f2333b2ba	1430591	piston-meta:1.21.2/gen.py
+libs/version-tables/1.21.3-mojmap-418d7691.tsv.gz	8c6b78101d6f2fcc94865bb8f6e00a5fe0d26da889c2f2e066e22a17a4ccbbac	1430610	piston-meta:1.21.3/gen.py
+libs/version-tables/1.21.4-mojmap-c622a0ba.tsv.gz	498e4ac42c88673739565f8b13cfbe90d8ed32499dc4eb44cfe6e25dbf1fdc37	1449397	piston-meta:1.21.4/gen.py
+libs/version-tables/1.21.5-mojmap-e9c4598c.tsv.gz	e32df753e53d9a227c1a1bf5658d58ae82fe375293e1534e1f43781ddc0487cd	1494591	piston-meta:1.21.5/gen.py
+libs/version-tables/1.21.6-mojmap-c90c7445.tsv.gz	e1c456cc4db8867e066359e8c9c459ff0981e715ee9bf7320098fa35bfe238ef	1536844	piston-meta:1.21.6/gen.py
+libs/version-tables/1.21.7-mojmap-8e68d4f3.tsv.gz	23dbb0b509304ff938dc8f1a1ef42ec8d86339c4df6cdd6c4828745b9a553e5d	1537091	piston-meta:1.21.7/gen.py
+libs/version-tables/1.21.8-mojmap-d3ee9bef.tsv.gz	5ac17ca351056e68930c770e6e9b421fe6a3bf78e9e5268972de0fb35589f8da	1537315	piston-meta:1.21.8/gen.py
+libs/version-tables/1.21.9-mojmap-c8551cbc.tsv.gz	d5e629b19265e85289957c6a31c5b2943cfd1d79f7f39603b649f275c1ae85a2	1602732	piston-meta:1.21.9/gen.py
+libs/version-tables/26.1-mojmap-0efbf29e.tsv.gz	ecd2af6281af556fed3aa79813c7ed6d034c27092c3d9e7f624a99fc235df26b	1672204	piston-meta:26.1/gen.py
+libs/version-tables/26.1.2-mojmap-d6dd03b2.tsv.gz	662aabc1147736455e7df01a949944925ca3e5e135a1099be31d732991c618e5	1672248	piston-meta:26.1.2/gen.py
+libs/version-tables/26.2-mojmap-29072678.tsv.gz	d9be2e964eb6edbf88dc11e8e80ab9ad8c6be775df44346815c650a2c93eb3e8	1745266	piston-meta:26.2/gen.py
+libs/version-tables/26.3-mojmap-e102f17a.tsv.gz	f7bdb594ef97b4c149d7df33d870015a802dc55479b5d6e23f9e781bf90fba8f	1809951	piston-meta:26.3/gen.py
+libs/version-tables/26.3-snapshot-2-mojmap-43673019.tsv.gz	5b0ab0fbe754825ee9307cd6a1b7f69177f3767ac68f2118bdca8fc7fdc94e24	1759122	generated
+libs/maps/mojmap-intermediary-a577a487.tiny	a577a487b2e5d317ae4822db658b5a01bff10de43173e803d686ea6dad140fec	6000223	derive:MojmapIntermediaryTableMain
+libs/maps/mojmap-srg-780bea7c.tiny	780bea7c8ea83bc11fe3f61bf89627b8dfd9d52c7820ab0648c555c1c8772658	7885187	derive:MojmapSrgTableMain
+libs/maps/official-srg-1ad74819.tiny	1ad74819bb7101491d38b6b6d889d56e3f6ddb3c844c01ea14d1e0b6396c060b	2906288	derive:compose-mapping.py
+libs/maps/srg-intermediary-a11f5271.tiny	a11f52716d44b9df3153cd1f539579cd5b71f4604c15f51c456b49d034a92d49	4555146	derive:SrgIntermediaryTableMain

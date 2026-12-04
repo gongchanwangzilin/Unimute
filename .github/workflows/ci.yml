@@ -84,6 +84,14 @@ jobs:
         id: gradle-cache
         uses: ./.github/actions/gradle-cache
 
+      # 1.20.1 的 mojmap 表是按 Mojang 官方字节算出来的派生品，不进版本控制（仓库已转公开）。
+      # 所以编译之前先按清单钉的 sha256 现场取一次原始字节、重算、核字节与 sha256——
+      # 核不过就不许往下走，否则「表不在」会以「测试红了」的样子出现。
+      - name: Mojang inputs (1.20.1 mojmap table)
+        run: >
+          bash scripts/fetch-mojang-inputs.sh
+          --require 1.20.1/mojmap
+
       - name: Compile and static check
         id: build
         run: >
@@ -125,6 +133,15 @@ jobs:
       # 免得「build 上绿、probe 上红」变成某处漏了一步。
       - name: CI inputs (Mojang libraries + 1.20.1 corpus)
         uses: ./.github/actions/mc-inputs
+
+      # 第二处调用（幂等）：`--require` 与上面那处相同 ⇒ 已取到的走 `state=cached`，不会再下载；
+      # 核不过就退出 3，不带红往下跑。`if: always()` 不能省：编译一红，这一步被跳掉的话
+      # 「表还在不在」就没人答，而 `Test` 照样会跑。
+      - name: Mojang inputs still match the pins
+        if: always()
+        run: >
+          bash scripts/fetch-mojang-inputs.sh
+          --require 1.20.1/mojmap
 
       - name: Test
         if: always()
@@ -354,27 +371,20 @@ jobs:
       # 1.20.1 的 Forge 制品写的是 official 类名 + SRG 成员名，1.21.1 的 NeoForge 制品写的是 mojmap，
       # 26.3 快照本身就不混淆（identity），它的表是把 jar 里的名字原样收下来的。
       #
-      # 这几套表目前不在 main 上。它们不是代码，是按内容寻址的数据：文件名带 sha，自述里带
-      # table.sha256 与源指纹。所以这里按**钉住的 sha** 取一次，并把 `tables-from-branch=` 原样写进日志
-      # ——报告才能说清这一次用的是哪一提的数据。一旦它们进了 main，第一个分支取反面，这一步退化成纯拼装。
-      #
-      # 钉的是 26.3 那一提：它是超集（四张表都在），但表内容必须逐格核，因为 `26.3-snapshot-2` 与
-      # `26.3-66.1.9` 是两个不同的构建（11 028 vs 11 383 个类）——拿错一张会产出一整张看起来完全正常、
-      # 结论全错的表。所以下面那段断言不是装饰：矩阵要打的每一格 (版本, 命名空间) 必须真的在 manifest 里。
+      # 这几套表不是代码，是按内容寻址的数据：文件名带 sha，自述里带 `table.sha256` 与源指纹。
+      # 它们**不在 main 上**（仓库已转公开，Mojang 派生品不进版本控制），所以这里按
+      # `scripts/mojang-inputs.tsv` 里钉住的 sha256 现场取/算一次。取数脚本把来源分四档，
+      # 结局必须归类：`state=built|cached|tracked`（做了）/ `kind=recipe-pending lane=…`（来源钉住、重算链未接）/
+      # `kind=no-recipe`（我们连来源都说不清 ⇒ 停下问，不许带码红过去）。
+      - name: Mojang inputs (every table this matrix needs)
+        run: >
+          bash scripts/fetch-mojang-inputs.sh
+          --require 1.20.1/mojmap,1.20.1/srg,1.21.1/mojmap,26.3-snapshot-2/mojmap
+          --out-dir libs/version-tables
+
       - name: Assemble the mojmap / srg tables
         run: |
           set -euo pipefail
-          if ! ls libs/version-tables/*.properties >/dev/null 2>&1; then
-            want=b3f3c451
-            if ! git fetch -q --depth=1 origin "$want" 2>/dev/null; then
-              git fetch -q --depth=1 origin l3/mojmap-26.3-table
-            fi
-            got=$(git rev-parse --verify "$want^{commit}")
-            git checkout -q "$got" -- libs/version-tables
-            echo "tables-from-branch=l3/mojmap-26.3-table@$got"
-          else
-            echo "tables-from-branch=main"
-          fi
           ls -l libs/version-tables/
           python3 tools/version-table/manifest-from-properties.py \
             --tables libs/version-tables \

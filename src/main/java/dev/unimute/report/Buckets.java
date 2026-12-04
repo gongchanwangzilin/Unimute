@@ -1,7 +1,9 @@
 package dev.unimute.report;
 
 import dev.unimute.failure.CodeLabels;
+import dev.unimute.failure.FailureClassifier;
 import dev.unimute.failure.HostCodes;
+import dev.unimute.failure.LoadRefusal;
 import java.util.Optional;
 
 /**
@@ -10,6 +12,10 @@ import java.util.Optional;
  * <p>存在理由：码表里已经有归属（{@link CodeLabels.Owner}）与第二个码表（{@link HostCodes}），
  * 但玩家看到的是<b>一页纸</b>——那一页必须先回答「该找谁」，再回答「证据是什么」。
  * 归属与措辞只能在<b>一处</b>决定：报告、崩溃页、模组屏三处各写一遍，迟早出现同一码在三处三种说法。
+ *
+ * <p>两个入口，按手里有什么分：<b>有 {@link LoadRefusal} 走 {@link #place(LoadRefusal)}</b>——归属由产出点
+ * 算出的 attribution 定；<b>只有码走 {@link #place(String)}</b>（崩溃页不许二次崩）。码表里 {@code owner}
+ * 为空的那一档在码串入口算不出归属，按 {@link Zone#UNCLASSIFIED} 并明说，不猜。
  *
  * <p>三条判据：
  * <ol>
@@ -104,14 +110,34 @@ public final class Buckets {
 
     private Buckets() {}
 
-    /** 取一条码的玩家侧三样；两张表都没有时归 {@link Zone#UNCLASSIFIED}，不抛（崩溃页此刻不能二次崩）。 */
+    /**
+     * 取一条码的玩家侧三样（<b>码串入口</b>：崩溃页只有码，不许二次崩）。两张表都没有时归
+     * {@link Zone#UNCLASSIFIED}，不抛。
+     *
+     * <p>码表里 {@code owner} 为空的那一档在这里按定义算不出归属：这条路手里只有码，没有产出点的
+     * {@link dev.unimute.failure.Attribution}。所以分区落到 {@link Zone#UNCLASSIFIED}，但
+     * {@code registered} 仍是 {@code true}——「有登记、有文案、有指路」这件事与「算不出归属」是两个问题，
+     * 抹掉前者会让玩家以为这条码连文案都没有。指路末尾把那两档原样写给读者。
+     *
+     * <p>手里有 {@link LoadRefusal} 的调用方走 {@link #place(LoadRefusal)}：那条路拿得到 attribution，
+     * 归属由产出点定，不猜。
+     */
     public static Placement place(String code) {
         requireText(code, "code");
         Optional<CodeLabels.Label> label = CodeLabels.of(code);
         if (label.isPresent()) {
             CodeLabels.Label registered = label.get();
-            Zone zone = zoneOf(registered.owner());
-            return new Placement(zone, registered.player(), registered.fix(), registered.clause(), true);
+            Optional<CodeLabels.Owner> owner = registered.owner();
+            if (owner.isPresent()) {
+                return new Placement(
+                        zoneOf(owner.get()), registered.player(), registered.fix(), registered.clause(), true);
+            }
+            return new Placement(
+                    Zone.UNCLASSIFIED,
+                    registered.player(),
+                    registered.fix() + "归属由产出点定，本页只有码；两档：素材不全=我方债、六档真落空=模组",
+                    registered.clause(),
+                    true);
         }
         Optional<String> described = HostCodes.describe(code);
         if (described.isPresent()) {
@@ -127,8 +153,33 @@ public final class Buckets {
                 false);
     }
 
+    /**
+     * 取一次拒绝的玩家侧三样（<b>归属入口</b>）：分区由产出点算出的 attribution 定，
+     * 不读码表里那一栏——同一个码在两档之间落时，只有产出点知道是哪一档。
+     *
+     * <p>码表命中时，人话与指路取标签的三样；未命中时用拒绝记录自己的 detail/clause，
+     * 指路退到按分区定形的那一句（{@link Zone#action()}），并如实标 {@code registered=false}。
+     *
+     * @throws IllegalArgumentException {@code refusal} 为 null
+     * @throws IllegalStateException    attribution 不完整、算不出归属
+     */
+    public static Placement place(LoadRefusal refusal) {
+        if (refusal == null) {
+            throw new IllegalArgumentException("place 必须拿到拒绝记录：null 不是「没有归属」");
+        }
+        Zone zone = zoneOf(FailureClassifier.ownerOf(refusal.attribution())
+                .orElseThrow(() -> new IllegalStateException(
+                        "码 " + refusal.code() + " 的产出点算不出归属：attribution 本身不完整")));
+        Optional<CodeLabels.Label> label = CodeLabels.of(refusal.code());
+        if (label.isPresent()) {
+            CodeLabels.Label registered = label.get();
+            return new Placement(zone, registered.player(), registered.fix(), registered.clause(), true);
+        }
+        return new Placement(zone, refusal.detail(), zone.action(), refusal.clause(), false);
+    }
+
     /** {@link CodeLabels.Owner} → 玩家侧归属。六档一一对应，没有默认值——新增一档必须在这里表态。 */
-    static Zone zoneOf(CodeLabels.Owner owner) {
+    public static Zone zoneOf(CodeLabels.Owner owner) {
         return switch (owner) {
             case LOADER_DEBT -> Zone.OUR_DEBT;
             case LOADER_DEFECT -> Zone.OUR_DEFECT;

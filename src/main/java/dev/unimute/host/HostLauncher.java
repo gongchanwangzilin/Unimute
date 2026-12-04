@@ -370,6 +370,9 @@ public final class HostLauncher {
         // 都看不见，与「AT 根本没被装配」长得一模一样。
         HostClassLoader.installAccessTransformers(
                 AccessTransformers.parse(List.copyOf(jarsByFileName.values())));
+        // 往原版类里补成员（Forge 补丁面）：与 AT 同一个时机——任何原版类被定义之前。装晚了就是静默少补，
+        // 模组撞 NoSuchMethodError 而报错指向它自己。
+        dev.unimute.host.patch.HostPatches.install();
         // 身份来源自证：我们答的版本读的是哪一份契约。`absent` 也要打——那时模组问版本会在它自己那一步抛，
         // 而日志里先有一行说明「我们连自己的身份声明都没找到」，比事后从栈里猜便宜得多。
         out.accept(identitySelfEvidence());

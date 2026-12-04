@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.245",
+  "frozenVersion" : "1.2.246",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约变更 CLS-016：新增 0 / 变更 1 / 移除 0；真实路径 build.gradle；合并 main（cf4330f6）后重算——本分支带 jackson-annotations 声明（dist 缺件），main 侧自带自己的重算结果，冲突按 main 侧取后重算一次",
-    "added" : [ ],
-    "changed" : [ "build.gradle（7338ae2a88fcd1343539067af47ddd7e2ae64b387c14d40fc57485aee4c103d9 → e180f43ffa5e6ca0efc355ecf192e7fb9ca607ddfc3b0c6d90192309a166b831）" ],
+    "reason" : "新增 1 项、变更 1 项、移除 0 项，涉及 CLS-005、CLS-006：src/test/java/dev/unimute/preflight/host/MappingNamespacesTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
+    "added" : [ "src/test/java/dev/unimute/host/MappingNamespacesTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（e10fc3abf4b8556f64ed11e0bb50aade12afdca33a48842bae90fb861b6e41fa → 4ad1b5e7e1345bee9d7be486c4a64dd499d9e2169e635eafc311a57a1c19d47e）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1138,6 +1138,11 @@
     "added" : [ ],
     "changed" : [ "build.gradle（7338ae2a88fcd1343539067af47ddd7e2ae64b387c14d40fc57485aee4c103d9 → e180f43ffa5e6ca0efc355ecf192e7fb9ca607ddfc3b0c6d90192309a166b831）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 1 项、变更 1 项、移除 0 项，涉及 CLS-005、CLS-006：src/test/java/dev/unimute/preflight/host/MappingNamespacesTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
+    "added" : [ "src/test/java/dev/unimute/host/MappingNamespacesTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（e10fc3abf4b8556f64ed11e0bb50aade12afdca33a48842bae90fb861b6e41fa → 4ad1b5e7e1345bee9d7be486c4a64dd499d9e2169e635eafc311a57a1c19d47e）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1349,6 +1354,7 @@
     "src/test/java/dev/unimute/host/LoaderMainTest.java" : [ "nonZipArtifactIsRefusedWithACodeInsteadOfBeingPassed", "printsTheModIdsAndSlotsAndExitsZeroWhenTheLoadIsPlanned", "printsTheUsageAndExitsTwoWhenAJarPathDoesNotExist", "printsTheUsageAndExitsTwoWhenNoArgumentIsGiven", "refusesWithTheConcreteCodeAndTheFourBucketTallyWhenTheHostLacksTheTarget", "reportsSkippedOptionalMixinsAfterPass", "zeroModsIsALegalLaunchThatStillPasses" ],
     "src/test/java/dev/unimute/host/LoaderPipelineTest.java" : [ "accessWidenerIsRecordedAsOurDebtAndStillPlans", "bareHostJarCannotProveAbsenceSoTheGapIsRecordedAndTheLoadContinues", "capabilityGapIsRecordedAsOurDebtAndNeverAsAModDefect", "modSideRefusalsDoNotEnterTheGapBucket", "neoforgeSideDeclarationIsUnderstoodInsteadOfBeingAnUnmappedDeclaration", "planningIsDeterministic", "plansAModAgainstARealHostJar", "plansARealNeoForgeModThroughTheNeoForgePath", "plansNeoForgeModDeterministically", "refusesWhenArtifactCarriesNoLoaderMetadata", "refusesWhenTwoModsFightOverTheSameExclusiveSlot", "stubMetadataIsIgnoredAndTheSubstantiatedLoaderIsChosen" ],
     "src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java" : [ "allArtifactsRefusedStillRefuseWithTheirRecords", "zeroArtifactsPlanZeroModsAndProceed" ],
+    "src/test/java/dev/unimute/host/MappingNamespacesTest.java" : [ "aTableWithoutAnOfficialColumnIsRefusedListingActualColumns", "officialPrefersItsCanonicalSpellingWhenBothColumnsExist", "officialResolvesToTheMojmapColumnOfOur1201Table", "wholeJarRewriteFeedsTinyRemapperTheResolvedNamespace" ],
     "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java" : [ "launchRefusesWithoutMappingsInsteadOfThrowingNullPointer", "loaderItselfGuardsAgainstNullPaths", "refusedAssemblyStillHasAReportSource" ],
     "src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java" : [ "bytesAbsentIsReportedAsTheRegisteredGapWithClassAndConfig", "conversionRefusesTheSameArtifactFirstSoTheHostGapNeverFires" ],
     "src/test/java/dev/unimute/host/ModClassLoaderExposureTest.java" : [ "loadedClassNamesIsTheWholeSetAndBytesComeFromTheSameJar", "unreadableArtifactFailsLoudlyInsteadOfReturningAnEmptySet" ],
@@ -2168,7 +2174,7 @@
     "sha256" : "2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "e10fc3abf4b8556f64ed11e0bb50aade12afdca33a48842bae90fb861b6e41fa"
+    "sha256" : "4ad1b5e7e1345bee9d7be486c4a64dd499d9e2169e635eafc311a57a1c19d47e"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapOwnershipTest.java",
     "sha256" : "c758e93966b3b34bd0d3e66fff7ad50d1bf98fd8131319155f66a33e3dd1e47f"
@@ -2352,6 +2358,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java",
     "sha256" : "df643f8b8716ad8f007b48ef7fdfec05a8e1a6ae8debc9e12e049489f6091d90"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/MappingNamespacesTest.java",
+    "sha256" : "2fb82fe6f887cb1941d78945a251fd9656431f5177d8f55be3f44ff702f2048d"
   }, {
     "path" : "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java",
     "sha256" : "eacd0eb3afaa130281c99c5c4c1c9c681be56d7f362e1fc5bf005df8655eddff"

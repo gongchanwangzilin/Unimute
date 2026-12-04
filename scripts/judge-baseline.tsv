@@ -1,0 +1,49 @@
+# judge-surface baseline（scripts/judge-ratchet.sh 读它）
+# 更新必须带理由：新增/移除了哪些码、为什么接受。格式：制品<TAB>判决<TAB>码
+# updated.tree=019bf3e3
+# updated.reason=初始基线：run 47443417068（head 019bf3e3，整批跑法）。PASS 2 件（cloth-config、solmaid）；码集合只有 MOD_ID_DUPLICATE（4 对同名模组，属四类非我方）。不涉及新增/移除。
+BadOptimizations-3.0.1-1.20.1.jar	PARTIAL	-
+Botania-1.20.1-456-FABRIC.jar	PARTIAL	-
+FarmersDelight-1.20.1-1.3.4.jar	PARTIAL	-
+Jade-1.20.1-Forge-11.13.3.jar	PARTIAL	-
+Patchouli-1.20.1-85-FABRIC.jar	REFUSED_MOD_CONFLICT	MOD_ID_DUPLICATE
+Patchouli-1.20.1-85-FORGE.jar	REFUSED_MOD_CONFLICT	MOD_ID_DUPLICATE
+Placebo-1.20.1-8.6.3.jar	PARTIAL	-
+PuzzlesLib-v8.1.36-1.20.1-Forge.jar	PARTIAL	-
+Steam_Rails-1.7.3+forge-mc1.20.1.jar	PARTIAL	-
+True_POWER_of_Maid-1.20.1-1.2.3.jar	PARTIAL	-
+appleskin-fabric-mc1.20.1-2.5.2.jar	PARTIAL	-
+architectury-9.2.14-fabric.jar	REFUSED_MOD_CONFLICT	MOD_ID_DUPLICATE
+architectury-9.2.14-forge.jar	REFUSED_MOD_CONFLICT	MOD_ID_DUPLICATE
+balm-forge-1.20.1-7.3.44.jar	PARTIAL	-
+c2me-fabric-mc1.20.1-0.2.0+alpha.11.18.jar	PARTIAL	-
+cloth-config-11.1.136-forge.jar	PASS	-
+continuity-3.0.0+1.20.1.forge.jar	PARTIAL	-
+create-1.20.1-6.0.8.jar	REFUSED_MOD_CONFLICT	MOD_ID_DUPLICATE
+create-fabric-6.0.8.1+build.1744-mc1.20.1.jar	REFUSED_MOD_CONFLICT	MOD_ID_DUPLICATE
+createaddition-fabric+1.20.1-1.3.4.jar	PARTIAL	-
+curios-forge-5.14.1+1.20.1.jar	PARTIAL	-
+embeddium-0.3.31+mc1.20.1.jar	PARTIAL	-
+entityculling-forge-1.12.2-mc1.20.1.jar	PARTIAL	-
+fabric-api-0.92.12+1.20.1.jar	PARTIAL	-
+fabric-language-kotlin-1.14.2+kotlin.2.4.21.jar	PARTIAL	-
+geckolib-fabric-1.20.1-4.8.6.jar	REFUSED_MOD_CONFLICT	MOD_ID_DUPLICATE
+geckolib-forge-1.20.1-4.8.6.jar	REFUSED_MOD_CONFLICT	MOD_ID_DUPLICATE
+indium-1.0.36+mc1.20.1.jar	PARTIAL	-
+iris-1.7.6+mc1.20.1.jar	PARTIAL	-
+jei-1.20.1-fabric-15.75.0.243.jar	PARTIAL	-
+journeymap-forge-1.20.1-6.0.8.jar	PARTIAL	-
+krypton-0.2.3.jar	PARTIAL	-
+lithium-fabric-mc1.20.1-0.11.4.jar	PARTIAL	-
+modernfix-forge-5.28.9+mc1.20.1.jar	PARTIAL	-
+modmenu-7.2.2.jar	PARTIAL	-
+oculus-mc1.20.1-1.8.0.jar	PARTIAL	-
+sodium-extra-0.5.9+mc1.20.1.jar	PARTIAL	-
+sodium-fabric-0.5.13+mc1.20.1.jar	PARTIAL	-
+solmaid-1.1.1-1.20.1.jar	PASS	-
+supplementaries-1.20-3.1.45-fabric.jar	PARTIAL	-
+touhoulittlemaid-1.5.3-forge+mc1.20.1.jar	PARTIAL	-
+trinkets-3.7.2.jar	PARTIAL	-
+waystones-forge-1.20.1-14.1.21.jar	PARTIAL	-
+xaerominimap-forge-1.20.1-26.6.0.jar	PARTIAL	-
+yet_another_config_lib_v3-3.6.6+1.20.1-fabric.jar	PARTIAL	-

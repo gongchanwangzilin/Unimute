@@ -383,6 +383,15 @@ jobs:
             --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" \
             --out build/judge-reports
 
+      # 判定面**棘轮**：只判两件事——「基线里 PASS 的件这次不再 PASS」与「出现基线里没有的码」。
+      # 不拿总数当判据（条数会随语料与口径一起变；我们被「9 条变 1 条其实是倒退」坑过一次）。
+      # 基线在仓里（`scripts/judge-baseline.tsv`），更新必须带理由，像 freeze 那样。
+      - name: "Judge ratchet (regressions and new codes only)"
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          set -uo pipefail
+          bash scripts/judge-ratchet.sh             --summary build/judge-reports/summary-batch.tsv             --baseline scripts/judge-baseline.tsv             --tree "$(git rev-parse --short=8 HEAD)"
+
       - name: Upload judgment-surface reports
         if: always()
         uses: actions/upload-artifact@v4

@@ -2328,5 +2328,17 @@
     "changed" : [ "src/test/java/dev/unimute/host/BuiltinHookCancellableDeclaredTest.java", "src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java", "src/test/java/dev/unimute/host/ProtectionDomainLocationTest.java", "src/test/java/dev/unimute/host/patch/DonorMapCoverageTest.java", "src/test/java/dev/unimute/host/patch/DonorResourceResolutionTest.java", "src/test/java/dev/unimute/host/patch/ForgePatchMembersTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结重算（窗口 #5）：新增 10 项、变更 1 项、移除 0 项。新增逐笔来源：src/test/java/dev/unimute/inject/MultiTargetGapTest.java（#156 缺口按目标逐条记）、src/test/java/dev/unimute/host/StrictFlagReachesTheEngineTest.java 与 src/test/java/com/example/mixin/AtDescMixin.java（#157 严格开关真的传到引擎，配套夹具）、src/test/java/dev/unimute/host/builtin/packs/PackMergeTest.java（#159 内置资源包合并）、src/test/java/dev/unimute/inject/arg/ArgLedgerColumnsTest.java（#160 实参台账新增列）、src/test/java/dev/unimute/host/BuiltinHookCancellableDeclaredTest.java（#164 内置钩子的 cancellable 声明面）、src/test/java/dev/unimute/host/patch/ForgePatchMembersTest.java（#168 Forge 补丁成员收编）、src/test/java/dev/unimute/host/patch/DonorMapCoverageTest.java（#170 供体映射覆盖率）、src/test/java/dev/unimute/host/ProtectionDomainLocationTest.java（#171 保护域 location 自证）、src/test/java/dev/unimute/host/patch/DonorResourceResolutionTest.java（#173 供体资源解析路径）。变更：src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java（#171 只改那条 location 断言，getSigners()==null 与 certificateCount==0 未动）。移除 0 项：本窗口没有文件被移出清单，也没有冻结测试方法消失。涉及 CLS-007 与 CLS-008（IR 字段语义与转换确定性）。"
+  }, {
+    "seq" : 227,
+    "version" : "1.2.253",
+    "manifestSha256" : "fe9f3d4382767d7aeb9cd406a036b0b75430e8b0cd45dd6741e2182b41b0ae60",
+    "anchorSha256" : "a1f9414e235097b837fdce24f12a3cd20b4aba8bf99c5c724458af274d715a66",
+    "previousEntrySha256" : "3b1e1beae5bc3b40f4404ed192e9886df44bfa2c625e8f935faffab43e7f6fc2",
+    "commit" : "e485c3c57763246aba3a9f6d1acf0ef46c99362d",
+    "parentCommit" : "100001a23c17d93f65c72f7eceac638120985afd",
+    "added" : [ "src/test/java/com/example/mod/TcclProbeMod.java", "src/test/java/dev/unimute/host/EntrypointContextLoaderTest.java", "src/test/java/dev/unimute/host/EntrypointLedgerConsistencyTest.java", "src/test/java/dev/unimute/host/ForgeRegistriesKeysTest.java", "src/test/java/dev/unimute/host/ForgeSpiLocatingShimTest.java", "src/test/java/dev/unimute/host/ModClassLoaderAbsenceReasonTest.java", "src/test/java/dev/unimute/host/logging/LogBuilderKindTest.java" ],
+    "changed" : [ "src/test/java/com/example/mod/TcclProbeMod.java", "src/test/java/dev/unimute/host/EntrypointContextLoaderTest.java", "src/test/java/dev/unimute/host/EntrypointLedgerConsistencyTest.java", "src/test/java/dev/unimute/host/ForgeRegistriesKeysTest.java", "src/test/java/dev/unimute/host/ForgeSpiLocatingShimTest.java", "src/test/java/dev/unimute/host/ModClassLoaderAbsenceReasonTest.java", "src/test/java/dev/unimute/host/logging/LogBuilderKindTest.java" ],
+    "removed" : [ ],
+    "reason" : "窗口 #6：b46204bc..e485c3c5 之间 7 个新测试文件未进链，新增 7 项、变更 0 项、移除 0 项；依据 CLS-016 与 CLS-024 重算清单与锚文件，代表路径 src/test/java/dev/unimute/host/ForgeSpiLocatingShimTest.java"
   } ]
 }

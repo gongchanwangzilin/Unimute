@@ -43,8 +43,10 @@ class ModClassLoaderAbsenceReasonTest {
             assertTrue(missing.getMessage().contains("父层理由-PARENT-REASON-MARKER"),
                     "父层的理由也必须在（「宿主那一层为什么不答」才是要修的地方）: " + missing.getMessage());
             assertEquals(1, missing.getSuppressed().length,
-                    "父层那句 CNFE 要作为 suppressed 保留下来，别只留一段文字: "
+                    "父层那句 CNFE 要作为 suppressed 挂在**抛出去的那个**异常上，别只留一段文字: "
                             + java.util.Arrays.toString(missing.getSuppressed()));
+            assertTrue(missing.getSuppressed()[0].getMessage().contains("父层理由-PARENT-REASON-MARKER"),
+                    "suppressed 里那条必须是父层原异常对象本身: " + missing.getSuppressed()[0].getMessage());
         }
     }
 }

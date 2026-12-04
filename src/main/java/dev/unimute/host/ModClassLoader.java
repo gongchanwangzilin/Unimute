@@ -514,9 +514,12 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
                     loaded = findClass(name);
                 } catch (ClassNotFoundException ownAbsent) {
                     // 父层那句往往才是真因（它点名缺的是哪个类、属于哪一层）：并进消息、原异常留在 suppressed 里。
-                    ownAbsent.addSuppressed(parentAbsent);
-                    throw new ClassNotFoundException(
+                    // suppressed 必须挂在**最终抛出去的那一个**上：挂在 cause 上等于链断在半路，
+                    // 读者拿到的仍是一段文字而不是可继续追的异常对象。
+                    ClassNotFoundException combined = new ClassNotFoundException(
                             ownAbsent.getMessage() + "；父加载器的理由：" + parentAbsent.getMessage(), ownAbsent);
+                    combined.addSuppressed(parentAbsent);
+                    throw combined;
                 }
             }
         }

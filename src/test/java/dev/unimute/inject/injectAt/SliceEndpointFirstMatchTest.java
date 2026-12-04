@@ -40,7 +40,7 @@ class SliceEndpointFirstMatchTest {
                             visitor.visitMethodInsn(Opcodes.INVOKESTATIC, SINK, "alpha", "()V", false);
                             visitor.visitMethodInsn(Opcodes.INVOKESTATIC, SINK, "beta", "()V", false);
                             visitor.visitMethodInsn(Opcodes.INVOKESTATIC, SINK, "alpha", "()V", false);
-                            visitor.visitMethodInsn(Opcodes.INVOKESTATIC, SINK, "beta", "()V", false);
+                            visitor.visitMethodInsn(Opcodes.INVOKESTATIC, SINK, "gamma", "()V", false);
                             visitor.visitInsn(Opcodes.RETURN);
                         })));
     }

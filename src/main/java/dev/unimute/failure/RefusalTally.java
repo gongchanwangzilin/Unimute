@@ -133,21 +133,6 @@ public final class RefusalTally {
     }
 
     /**
-     * 临时别名，等于 {@link #planSkipped()}。
-     *
-     * <p><b>它的唯一用途是让还没拆开的打印面（{@code LoaderMain} 的 {@code skipped=}）继续编译</b>，
-     * 而不是给「一个数两个名字」开先例：字段只有一个，别名只转发。打印面拆成两行之后（L5 那一笔）
-     * 本方法必须删除——留着的话，下一个人会以为「跳过数」只有一个语义。
-     *
-     * @deprecated 用 {@link #planSkipped()} / {@link #injectionPointSkipped()} 分开取；
-     *     打印面拆分完成后删除本方法。
-     */
-    @Deprecated(forRemoval = true)
-    public int skipped() {
-        return planSkipped;
-    }
-
-    /**
      * 注入点级跳过：目标类在、但注入点一处都没找到。独立计数，不进任何拒绝桶。
      *
      * <p>数与 {@link #planSkipped()} 分开印，不合成一个 {@code skipped=}。

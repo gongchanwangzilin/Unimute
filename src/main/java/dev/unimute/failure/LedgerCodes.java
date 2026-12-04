@@ -1,7 +1,6 @@
 package dev.unimute.failure;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -338,11 +337,6 @@ public final class LedgerCodes {
 
         map.put(INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT, "校验器拿到的类表里没有这条引用指向的类型：我们没把类型交进去，不是字节被写坏了");
         return Map.copyOf(map);
-    }
-
-    /** 全部台账码（不可变，顺序与声明一致）。 */
-    public static List<String> all() {
-        return List.copyOf(DESCRIPTIONS.keySet());
     }
 
     /**

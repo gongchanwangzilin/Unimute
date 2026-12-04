@@ -396,6 +396,8 @@ public final class InjectionWiring {
                     }
                     // 下界跟着**这一份配置**走：同一批装配里各配置的 defaultRequire 互不相干，
                     // 折成一个全局数就是拿一份的 require 去判另一份的注入点。
+                    // 这个值来自转换器解析后的 IR：制品没声明时三个转换器按上游缺省填 0 并留证据行，
+                    // 所以到这份装配里它是「已解析的结论」——0 表示**制品没有计数要求**，不是「我们不知道」。
                     mixins.add(new InjectionEngine.MixinSource(
                             mixin.className(), bytes, config.requiredCount()));
                     modByMixin.put(mixin.className(), mod.mod().id());

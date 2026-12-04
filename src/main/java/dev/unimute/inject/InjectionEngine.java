@@ -1292,7 +1292,7 @@ public final class InjectionEngine {
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
                         plan.at().map(InjectionPoint::describe).orElse(""),
                         plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
-                        Status.SKIPPED, "", "",
+                        Status.SKIPPED, LedgerCodes.AT_TARGET_ABSENT_IN_METHOD, "",
                         "零匹配，按上游宽容放行：这条注入没有声明 require（上游缺省 0 = 没有计数要求），"
                                 + "注入点在 " + plan.targetSelector() + " 里一处都没匹配；"
                                 + "功能缺席这件事记在这一行上，不静默。定位期算出来的理由："

@@ -113,6 +113,14 @@ public final class LedgerCodes {
     /** 处理器方法所在的类既不在宿主表也不在模组表里，无法生成调用点的 owner。 */
     public static final String HANDLER_OWNER_UNAVAILABLE = dev.unimute.failure.LedgerCodes.HANDLER_OWNER_UNAVAILABLE;
 
+    /**
+     * 目标方法里没有匹配的指令：注入点一处都没匹配（没有那个调用、没有 return、方法体是空的）。
+     *
+     * <p>它不是拒绝：上游 {@code require} 缺省 0 时这里 fail soft。但**也不许记成已落地**——
+     * 记一笔 SKIPPED 带上这个码，玩家在启动摘要里看得见「这一处我们没做、为什么」。
+     */
+    public static final String AT_TARGET_ABSENT_IN_METHOD = dev.unimute.failure.LedgerCodes.AT_TARGET_ABSENT_IN_METHOD;
+
     /** 注解上的 {@code require} 要求至少 N 处匹配，实际落到的处数不足。 */
     public static final String INJECTION_REQUIRE_COUNT_UNMET = dev.unimute.failure.LedgerCodes.INJECTION_REQUIRE_COUNT_UNMET;
 

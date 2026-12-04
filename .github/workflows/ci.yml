@@ -240,6 +240,37 @@ jobs:
           HOST=../../build/mojang-inputs/artifacts/1.20.1/client.jar
           MAPS="$(cut -d' ' -f3 mappings-sha256.txt)"
 
+          # night-config 两件（core/toml）：`net/minecraftforge/fml/config/IConfigSpec` 继承
+          # `com.electronwill.nightconfig.core.UnmodifiableConfig`，宿主定义 IConfigSpec 时就要解析那个父类型。
+          # 真实启动链上它们来自版本 json 的 libraries（Forge `1.20.1-47.4.28` 的 json 里就是这两条，
+          # path/sha1/字节数原样抄来，sha256 由实际 jar 算出），只有 smoke 这份裁剪 classpath 里没有——
+          # 于是那条 `ENTRYPOINT_UNEXPECTED_FAILURE … NoClassDefFoundError: IConfigSpec` 其实是
+          # 「父类型在这个 JVM 里不存在」，不是模组缺陷，也不是垫片缺陷。
+          #
+          # 红线：night-config **不进**编译期依赖，**不打进**任何我们发行的 jar（`scripts/runtime-libs.sh`
+          # 见到它落进打包集合就拒绝——同一个 FQN 两份定义）。这里只加在跑 loader 的这一条 `java -cp` 上，
+          # 与真实启动链「由 MC 侧的 libraries 提供」同形。
+          night=/tmp/smoke-nightlibs
+          rm -rf "$night"; mkdir -p "$night"
+          nc_pins=(
+            "https://maven.minecraftforge.net/com/electronwill/night-config/core/3.6.4/core-3.6.4.jar core-3.6.4.jar 1bc71c67b54ba9c8e5030b3ddaef7dee16ae43fee6850368f76b0cffef819700 199834"
+            "https://maven.minecraftforge.net/com/electronwill/night-config/toml/3.6.4/toml-3.6.4.jar toml-3.6.4.jar 3cb3d0ef3352e204cda68215fbe41afdc7f56425ef4fd8e84006964a656117d4 31816"
+          )
+          for pin in "${nc_pins[@]}"; do
+            read -r url name sha bytes <<< "$pin"
+            curl -fsSL --retry 3 -o "$night/$name" "$url" \
+              || { echo "LOADER_DIST_FAILED kind=nightconfig-download name=$name url=$url"; exit 3; }
+            got_sha=$(sha256sum "$night/$name" | cut -d' ' -f1)
+            got_bytes=$(wc -c < "$night/$name" | tr -d ' ')
+            if [ "$got_sha" != "$sha" ] || [ "$got_bytes" != "$bytes" ]; then
+              echo "LOADER_DIST_FAILED kind=nightconfig-pin name=$name expected=$sha/$bytes got=$got_sha/$got_bytes"
+              exit 3
+            fi
+            echo "nightconfig name=$name sha256=$got_sha bytes=$got_bytes"
+          done
+          CP="$CP:$(find "$night" -name '*.jar' | sort | paste -sd:)"
+          echo "classpath-extra nightconfig=$(find "$night" -name '*.jar' | sort | paste -sd, -)"
+
           java -cp "$CP" dev.unimute.host.LoaderMain \
             --mappings "$MAPS" "$HOST" "${mods[@]}" > /tmp/judge.txt 2> /tmp/judge.err
           code=$?

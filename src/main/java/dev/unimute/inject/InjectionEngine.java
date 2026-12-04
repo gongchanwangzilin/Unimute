@@ -1287,13 +1287,13 @@ public final class InjectionEngine {
                 case MODIFY_CONSTANT -> ConstantTransform.apply(current, plan, lookup, types);
                 default -> InjectTransform.apply(current, List.of(plan), lookup, classTable);
             };
-            Optional<LedgerEntry> zeroMatchBelowBound =
-                    zeroMatchBelowBound(plan, defaultRequireOf.applyAsInt(plan), result);
+            int defaultRequire = defaultRequireOf.applyAsInt(plan);
+            Optional<LedgerEntry> zeroMatchBelowBound = zeroMatchBelowBound(plan, defaultRequire, result);
             if (zeroMatchBelowBound.isPresent()) {
                 ledger.add(zeroMatchBelowBound.get());
                 continue;
             }
-            if (zeroMatchTolerated(plan, defaultRequireOf.applyAsInt(plan), result)) {
+            if (zeroMatchTolerated(plan, defaultRequire, result)) {
                 ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
                         plan.at().map(InjectionPoint::describe).orElse(""),
@@ -1301,8 +1301,9 @@ public final class InjectionEngine {
                         Status.SKIPPED, LedgerCodes.AT_TARGET_ABSENT_IN_METHOD, "",
                         // 「被宽容」这件事写在 detail 里而不是挂在码上：宽容是我们的决定，跳过的原因是注入点没找到。
                         // 同一行挂两枚码会把一次跳过在报表里数两遍，而分母一被重复计数就没人敢用。
-                        "零匹配，按上游宽容放行（require=0：没有计数要求，零匹配不算失败，"
-                                + "上游缺省 0 就是这个意思），"
+                        "零匹配，按上游宽容放行（require=0 source="
+                                + boundSource(plan.require(), plan.expect(), defaultRequire)
+                                + "：没有计数要求，零匹配不算失败，上游缺省 0 就是这个意思），"
                                 + "注入点在 " + plan.targetSelector() + " 里一处都没匹配；"
                                 + "功能缺席这件事记在这一行上，不静默。定位期算出来的理由："
                                 + zeroMatchReasons(result)));
@@ -1444,6 +1445,24 @@ public final class InjectionEngine {
      * <p>注入器族（{@link InjectionPlan}）与实参族（{@code ArgPlan}）都从这里取判定，避免两族各写一份
      * 上下界算法——那种漂移在报表上表现为「同一个 allow 在两个注解上结论不同」，最难查。
      */
+    /**
+     * 下界是从哪儿来的：注解上写的 {@code require}、注解上写的 {@code expect} 断言，还是配置的
+     * {@code defaultRequire}。
+     *
+     * <p>只写「下界是 2」读的人还得回头翻配置；而「下界是 2 而它来自配置」与「来自注解」是两种完全不同的
+     * 现场——前者要改 mixin 配置，后者要改模组。与 {@link #countBounds} 取同一份优先级，两处各写一遍就会
+     * 出现「数字按注解、来源按配置」的自相矛盾行。
+     */
+    private static String boundSource(OptionalInt require, OptionalInt expect, int defaultRequire) {
+        if (require.isPresent()) {
+            return "ANNOTATION";
+        }
+        if (!expect.isEmpty()) {
+            return "EXPECT";
+        }
+        return "CONFIG(default=" + defaultRequire + ")";
+    }
+
     private static int[] countBounds(
             OptionalInt require, OptionalInt expect, OptionalInt allow, int defaultRequire) {
         int least = require.isPresent() ? require.getAsInt() : !expect.isEmpty() ? expect.getAsInt() : defaultRequire;
@@ -1509,7 +1528,10 @@ public final class InjectionEngine {
         String bound = below ? "至少 " + least + " 处" : "至多 " + most + " 处";
         // 作者要的处数与实际落到的处数都要以「原文形态」进这一行：只写「数量不符」时，读日志的人
         // 得回头去数目标方法里有几条指令才能知道差多少，而那条路径正是他打不开的地方。
-        String counts = below ? "（require=" + least + " matched=" + landed + "）" : "";
+        String counts = below
+                ? "（require=" + least + " matched=" + landed + " source="
+                        + boundSource(plan.require(), plan.expect(), defaultRequire) + "）"
+                : "";
         return Optional.of(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                 plan.kind().name(), plan.targetClass(), plan.targetSelector(),
                 plan.at().map(InjectionPoint::describe).orElse(""),

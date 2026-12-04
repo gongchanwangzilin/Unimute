@@ -46,10 +46,17 @@ command -v "$PY" >/dev/null 2>&1 || { echo "找不到 python（用 PYTHON 指一
 # 而清单在 `/home/runner/work/Unimute/Unimute/scripts/`）。算错的症状是「清单不存在」，
 # 而清单一直在——「查不到」与「不存在」在这里又混了一次，所以根只允许有一个来源：外层算、里层读。
 UNIMUTE_REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# Git Bash 的 `pwd` 是 `/c/...` 形态，而 Windows 原生 python 不认这个前缀（会报「清单不存在」）——
+# 有 `cygpath` 就换成原生形态；没有就原样传（Linux runner 上本来就是原生的）。
+command -v cygpath >/dev/null 2>&1 && UNIMUTE_REPO_ROOT=$(cygpath -w "$UNIMUTE_REPO_ROOT")
 export UNIMUTE_REPO_ROOT
 
 exec "$PY" - "$@" <<'PYTHON'
 import hashlib, json, os, subprocess, sys, urllib.request, zipfile
+
+# 默认的 Python-urllib User-Agent 会被 `maven.minecraftforge.net` 直接打 403（2026-12-04 实测：
+# 同一个 URL `curl` 200、urllib 403）。给一个自己的名字，别让「取不到」长得像「那边没有」。
+USER_AGENT = "unimute-ci/1.0 (+https://github.com/gongchanwangzilin/Unimute)"
 
 USAGE = ("用法: fetch-mojang-inputs.sh [--manifest scripts/mojang-inputs.tsv] "
          "[--sources tools/version-table/sources.json] [--require <sel>[,<sel>...]] "
@@ -153,7 +160,7 @@ def download(url, dest, sha1, size=None, label=""):
         os.unlink(dest)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     try:
-        with urllib.request.urlopen(url, timeout=120) as response, open(dest, "wb") as handle:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=120) as response, open(dest, "wb") as handle:
             while True:
                 block = response.read(1 << 20)
                 if not block:
@@ -257,7 +264,7 @@ def fetch_url(url, dest):
         return dest
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     try:
-        with urllib.request.urlopen(url, timeout=120) as response, open(dest, "wb") as handle:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=120) as response, open(dest, "wb") as handle:
             while True:
                 block = response.read(1 << 20)
                 if not block:
@@ -313,9 +320,21 @@ def verify(row, failures):
     for line in open(companion, encoding="utf-8").read().splitlines():
         key, _, value = line.partition("=")
         recorded[key] = value
-    if recorded.get("table.sha256") != row["sha256"]:
-        failures.append("kind=companion path=%s reason=table.sha256=%s 清单=%s"
-                        % (row["path"], recorded.get("table.sha256"), row["sha256"]))
+    # 两个 sha 不是一回事，**不许互相替代**（2026-12-04 在 CI 上撞出来的）：
+    #   清单里这一行的 sha256 = `.tsv.gz` **文件字节**的 sha256（这里核的就是它）；
+    #   自述里的 `table.sha256`   = 解开 gzip 之后**表内容**的 sha256，文件名里的 `<sha8>` 取的就是它。
+    # 所以自述的核对方式是：`table=` 必须就是本文件，`table.sha256` 的前 8 位必须等于文件名里那段。
+    name = os.path.basename(row["path"])
+    if recorded.get("table") != name:
+        failures.append("kind=companion path=%s reason=table=%s 与文件名不一致"
+                        % (row["path"], recorded.get("table")))
+        return False
+    content = recorded.get("table.sha256", "")
+    stem = name[:-len(".tsv.gz")] if name.endswith(".tsv.gz") else name[:-len(".tiny")]
+    embedded = stem.rsplit("-", 1)[-1]
+    if len(embedded) < 8 or not content.startswith(embedded):
+        failures.append("kind=companion path=%s reason=table.sha256=%s 与文件名里的 %s 不一致"
+                        % (row["path"], content, embedded))
         return False
     return True
 

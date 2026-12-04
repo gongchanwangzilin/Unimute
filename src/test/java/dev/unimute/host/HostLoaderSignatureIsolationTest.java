@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.inject.InjectionEngine;
 import dev.unimute.ir.UmIr;
 import java.io.IOException;
 import java.net.URL;
@@ -231,7 +232,12 @@ class HostLoaderSignatureIsolationTest {
         assertTrue(
                 applied.ledgerLines().stream().allMatch(line -> line.startsWith("injection ")),
                 "台账行形如 `injection <described>`: " + applied.ledgerLines());
-        assertTrue(applied.refused() >= 1, "夹具里这条注入注解本层不实现，必须真的产生台账行");
+        assertTrue(
+                applied.ledger().stream()
+                        .anyMatch(entry -> "com.example.mixin.ProbeMixin".equals(entry.mixinClass())
+                                && entry.status() == InjectionEngine.Status.REFUSED),
+                "夹具里这条 require=1 的注解零匹配，必须以 REFUSED 进台账——这一条要落在模组自己那一行上，"
+                        + "聚合计数会被内置钩子的 TARGET_CLASS_ABSENT 垫高，验不出它: " + applied.ledgerLines());
         assertEquals(
                 2 + applied.ledgerLines().size() + applied.gaps().size(),
                 lines.size(),
@@ -386,6 +392,9 @@ class HostLoaderSignatureIsolationTest {
         AnnotationVisitor modifyConstant =
                 handler.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/ModifyConstant;", false);
         modifyConstant.visit("method", "marker()Ljava/lang/String;");
+        // require=1：上游的「至少匹配一处」。零匹配即失败，这条注解才会真的落到 REFUSED；
+        // 缺省 0 是「没有计数要求」，那种零匹配只算缺席（不是被拒），验不了下面那句人话。
+        modifyConstant.visit("require", 1);
         modifyConstant.visitEnd();
         handler.visitCode();
         handler.visitInsn(Opcodes.RETURN);

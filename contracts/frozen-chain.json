@@ -2220,5 +2220,17 @@
     "changed" : [ "src/test/java/dev/unimute/inject/ConstantDiscriminatorSplitTest.java" ],
     "removed" : [ ],
     "reason" : "新增 1 项、变更 0 项、移除 0 项，涉及 CLS-006：新增 src/test/java/dev/unimute/inject/ConstantDiscriminatorSplitTest.java（@ModifyConstant 缺判别式的两条路径分栏），从 #102 的旧树 cherry-pick 到 2f9c226c 之上"
+  }, {
+    "seq" : 218,
+    "version" : "1.2.244",
+    "manifestSha256" : "ccf5bf0fa0113ef740421c2f5994ca169aef92ef9911faea6cb04d83f069f372",
+    "anchorSha256" : "6b68d2563f0657c2bb68413bdf64c2262180246899b08b73ffb8c5576e2dcd49",
+    "previousEntrySha256" : "b55d5b076de3045844ef35af30d7777356d8f06bddc0b182848af6f824bbb846",
+    "commit" : "0d7cbe4f801b126d757502762bbb2e8af7882cc8",
+    "parentCommit" : "ce65cc94f73349b15acfa855faf6d0f9e3fc5367",
+    "added" : [ "src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/HostInjectionWiringTest.java", "src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java" ],
+    "removed" : [ ],
+    "reason" : "新增 1 项、变更 2 项、移除 0 项，涉及 CLS-024：并入 origin/main(83c75bc1) 之后重算——新增 src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java；变更 src/test/java/dev/unimute/host/HostInjectionWiringTest.java（改绑 + 新增「本层不实现的注入点类型带自己的码被拒」）与 src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java（改绑同一判据）"
   } ]
 }

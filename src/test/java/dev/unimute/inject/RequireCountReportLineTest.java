@@ -63,6 +63,9 @@ class RequireCountReportLineTest {
                 InjectionDetails.of(offending),
                 "台账行必须能进报告明细，否则验收那一行上根本看不到它");
 
-        assertEquals("CAPTURE_ME", detail.detail(), "故意先红一次：把报告行原文抄下来");
+        // 只断「两个数都在这一行里」，不钉整串：以后改措辞时这条用例不该碎，
+        // 碎掉的人分不清是措辞变了还是数没了。
+        assertTrue(detail.detail().contains("require=2"), "要求几处要在验收行里: " + detail.detail());
+        assertTrue(detail.detail().contains("matched=1"), "实际匹配几处要在同一行里: " + detail.detail());
     }
 }

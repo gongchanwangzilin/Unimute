@@ -190,13 +190,16 @@ jobs:
       - name: "Smoke: the bundled loader judges one real artifact"
         if: always() && steps.build.outcome == 'success'
         run: |
-          set -uo pipefail
-          cd build/loader-dist
-          CP=$(paste -sd: classpath.txt)
+          # `set +e` 不是可选项：GitHub 的步骤 shell 是 `bash -e -o pipefail`，而这一步里每次「取退出码」
+          # 都在**期望非零**的调用上。第二次实测（42dcbee3 那发）：`usage-exit=2` 打出来了，接着
+          # `artifact=$(ls …)` 在语料缺席时返回非零，`set -e` 让整步静默退出——`judge-exit=` 一行都没有。
+          # 命令替换失败也算失败，所以这一步全程 `set +e`，每个结局自己判、自己给码。
           set +e
+          set -uo pipefail
+          cd build/loader-dist || { echo "LOADER_DIST_FAILED kind=no-dist-dir"; exit 3; }
+          CP=$(paste -sd: classpath.txt)
           java -cp "$CP" dev.unimute.host.LoaderMain > /tmp/usage.txt 2>&1
           usage_code=$?
-          set -e
           echo "usage-exit=$usage_code (期望 2 = 参数错；0/1/3 都说明这只 jar 起不来或行为变了)"
           head -n 2 /tmp/usage.txt
           if [ "$usage_code" != "2" ]; then
@@ -207,13 +210,8 @@ jobs:
             echo "LOADER_DIST_FAILED kind=no-artifact corpus=$UNIMUTE_MC_CORPUS_1_20_1"; exit 3
           fi
           echo "artifact=$(basename "$artifact") sha256=$(sha256sum "$artifact" | cut -d' ' -f1)"
-          set +e
-          java -cp "$CP" dev.unimute.host.LoaderMain \
-            --mappings "$(cut -d' ' -f3 mappings-sha256.txt)" \
-            ../../build/mojang-inputs/artifacts/1.20.1/client.jar \
-            "$artifact" > /tmp/judge.txt 2> /tmp/judge.err
+          java -cp "$CP" dev.unimute.host.LoaderMain             --mappings "$(cut -d' ' -f3 mappings-sha256.txt)"             ../../build/mojang-inputs/artifacts/1.20.1/client.jar             "$artifact" > /tmp/judge.txt 2> /tmp/judge.err
           code=$?
-          set -e
           echo "judge-exit=$code"
           echo "first-line=$(head -n1 /tmp/judge.txt)"
           echo "stderr-first-line=$(head -n1 /tmp/judge.err)"

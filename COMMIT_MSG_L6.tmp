@@ -1,6 +1,0 @@
-boot: SC003 两条改结构消掉（Optional 链，不写弃权）
-
-`manifest == null` 与 `attribute == null || isBlank()` 两条都是「null 守卫直接返回默认值」的形态，
-按既定修法①改结构：清单读取走 `Optional.ofNullable(...).map(...)`，属性走
-`filter(!isBlank).map(...)`；「读不到清单」仍是 LIBRARY_JAR_MISSING 拒绝，不折成空值。
-`@ExplicitAbstain` 不在白名单（ASM 回调 / parent==null / @Slice 缺席）里，不写。

@@ -264,6 +264,7 @@ class InjectionWiringBuiltinSectionTest {
                         "probemod.mixins.json",
                         "com.example.mixin",
                         true,
+                        0,
                         List.of(),
                         List.of(mixin),
                         new UmIr.Origin("FABRIC", "probemod.mixins.json", "/mixins/0"))),

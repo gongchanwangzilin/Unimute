@@ -100,6 +100,26 @@ jobs:
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           compileJava compileTestJava staticCheck
 
+      # IDE（UNID-1）要的 API 目录面板 / 节点库输入：**只读 `build/classes/java/main`**，
+      # 不解析源码（源码写的是意图，class 文件才是运行期真有的成员）。列序写死在
+      # `scripts/api-index.sh` 的注释里，改一列就是改契约。
+      # `if:` 跟着编译走：编译没过就没有 classes，这一步跑起来只会产出半成品。
+      - name: API index (members actually present in the class files)
+        id: api-index
+        if: always() && steps.build.outcome == 'success'
+        run: bash scripts/api-index.sh
+
+      # 产物名固定 `api-index`：IDE 那边按名字取。`if: always()` 不能省——这一步的价值在
+      # 「编译成功但索引生成失败」时也能看到日志，而不是被跳过。
+      - name: Upload API index
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-index
+          path: build/api-index.tsv
+          retention-days: 7
+          if-no-files-found: warn
+
       # runner 上没有 git 身份，于是任何「在临时仓里提交」的用例都以 "git commit 失败" 结束——
       # 那个红与产品无关，却和真实缺陷混在同一张清单里。修环境，不修改测试。
       #
@@ -150,6 +170,76 @@ jobs:
           --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           test --continue
+
+      # IDE（UNID-1）要「对一件制品拿到判决，但不装载」——我们这边的默认路径本来就是只判不跑
+      # （`--run` 才真执行），卡点是**没有可分发的加载器**，不是能力。所以这里打一份：
+      # `unimute-loader.jar`（主类 `dev.unimute.host.LoaderMain`）+ 依赖 + `classpath.txt` +
+      # `mappings-sha256.txt`（内容寻址）+ `README.txt`。不动 `build.gradle`：只用 JDK 的 `jar`
+      # 与已有的 `printRuntimeClasspath`。
+      - name: Loader distribution (judge-only, no install)
+        if: always() && steps.build.outcome == 'success'
+        run: bash scripts/loader-dist.sh
+
+      # **artifact 存在不等于它能跑**——今天已经踩过一次「看起来成功了、读它的那方一个字节没变」。
+      # 所以这一发真的用它跑一次判决：先证明它自己起得来（无参数 = 用法错，退出 2），
+      # 再拿一件 1.20.1 语料出一次判决，把判决行与退出码原样打出来。
+      #
+      # 两处「期望非零」的调用必须 `set +e` 包住单独取码：GitHub 的步骤 shell 是 `bash -e`，
+      # 而「无参数跑 LoaderMain 期望退出 2」会在那一行直接中止整个步骤——此前的实测就是这样：
+      # 后面 `usage-exit=`、真实判决、`first-line=` 一个都没打出来，步骤报 `exit code 2`。
+      - name: "Smoke: the bundled loader judges one real artifact"
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          # `set +e` 不是可选项：GitHub 的步骤 shell 是 `bash -e -o pipefail`，而这一步里每次「取退出码」
+          # 都在**期望非零**的调用上。第二次实测（42dcbee3 那发）：`usage-exit=2` 打出来了，接着
+          # `artifact=$(ls …)` 在语料缺席时返回非零，`set -e` 让整步静默退出——`judge-exit=` 一行都没有。
+          # 命令替换失败也算失败，所以这一步全程 `set +e`，每个结局自己判、自己给码。
+          set +e
+          set -uo pipefail
+          cd build/loader-dist || { echo "LOADER_DIST_FAILED kind=no-dist-dir"; exit 3; }
+          CP=$(paste -sd: classpath.txt)
+          java -cp "$CP" dev.unimute.host.LoaderMain > /tmp/usage.txt 2>&1
+          usage_code=$?
+          echo "usage-exit=$usage_code (期望 2 = 参数错；0/1/3 都说明这只 jar 起不来或行为变了)"
+          head -n 2 /tmp/usage.txt
+          if [ "$usage_code" != "2" ]; then
+            echo "LOADER_DIST_FAILED kind=usage-exit exit=$usage_code"; exit 3
+          fi
+          # 语料是**按组落子目录**的（`<into>/<group>/<filename>`，见 fetch-mc-corpus.sh 的 target_of），
+          # 在根目录 `ls` 一个 glob 永远命中不了——上一发报的就是 `kind=no-artifact`，而语料其实全在。
+          artifact=$(find "$UNIMUTE_MC_CORPUS_1_20_1" -type f -name 'solmaid-*.jar' 2>/dev/null | sort | head -n1)
+          if [ -z "$artifact" ]; then
+            echo "LOADER_DIST_FAILED kind=no-artifact corpus=$UNIMUTE_MC_CORPUS_1_20_1"; exit 3
+          fi
+          echo "artifact=$(basename "$artifact") sha256=$(sha256sum "$artifact" | cut -d' ' -f1)"
+          java -cp "$CP" dev.unimute.host.LoaderMain             --mappings "$(cut -d' ' -f3 mappings-sha256.txt)"             ../../build/mojang-inputs/artifacts/1.20.1/client.jar             "$artifact" > /tmp/judge.txt 2> /tmp/judge.err
+          code=$?
+          echo "judge-exit=$code"
+          echo "first-line=$(head -n1 /tmp/judge.txt)"
+          echo "stderr-first-line=$(head -n1 /tmp/judge.err)"
+          # 判决行是 stdout 里**任意一行**以 `PASS`/`REFUSED` 开头，不要求是第一行：
+          # 判决之前还有 `host-index-*` 这类自述行（真机首行是 `host-index-library-dedup …`），
+          # 把「首行」当判据会把一次正常判决报成「没跑起来」（实测 2bad4a9a 那发）。
+          verdict=$(grep -m1 -E '^(PASS|REFUSED)' /tmp/judge.txt)
+          echo "verdict-line=$verdict"
+          if [ -z "$verdict" ]; then
+            if grep -q 'NoClassDefFoundError\|ClassNotFoundException' /tmp/judge.err; then
+              echo "LOADER_DIST_FAILED kind=missing-dependency exit=$code detail=$(grep -m1 -oE '(NoClassDefFoundError|ClassNotFoundException)[^ ]*' /tmp/judge.err)"
+            else
+              echo "LOADER_DIST_FAILED kind=no-verdict-line exit=$code"
+            fi
+            exit 3
+          fi
+          echo "LOADER_DIST_SMOKE ok verdict=$verdict judge-exit=$code"
+
+      - name: Upload loader distribution
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: loader-dist
+          path: build/loader-dist
+          retention-days: 7
+          if-no-files-found: warn
 
       # 入口 jar：这不是「开发形态」，这是玩家机器上真正跑的那一个。
       # 之前只传 build/classes + build/resources + build/libs，于是工件里没有把我们自己的

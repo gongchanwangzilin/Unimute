@@ -97,6 +97,18 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
      * 模组在构造期显式调一次、我们在首次查询时再兜一次，属于合法形态；把它做成失败就是误杀。
      */
     @SuppressWarnings("unchecked")
+    /**
+     * 上游 {@code CapabilityProvider#gatherCapabilities(Supplier)}：父容器**延迟到收集那一刻**才取。
+     *
+     * <p>为什么不能折叠成 {@code gatherCapabilities(parent.get())} 的语义差：物品栈的父容器要等
+     * {@code getItem()} 才知道是谁，构造期求值只能得到 null——上游为此专门留了这个重载，模组也按它写
+     * （{@code super.gatherCapabilities(stack::getItem)}）。折成即时求值会在运行期悄悄少一层父能力，
+     * 而症状是「某个附着的查询偶尔为空」，比抛异常难查得多。
+     */
+    protected final void gatherCapabilities(java.util.function.Supplier<? extends ICapabilityProvider> parent) {
+        gatherCapabilities(parent == null ? null : parent.get());
+    }
+
     protected final void gatherCapabilities(ICapabilityProvider parent) {
         Object provider = getProvider();
         Class<Object> type = (Class<Object>) (baseClass == null ? provider.getClass() : baseClass);

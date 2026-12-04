@@ -1,7 +1,10 @@
 package net.minecraft;
 
 /**
- * 测试作用域的 MC 类型占位：{@code net.minecraft.class_2350}，即原版 {@code Direction} 的 intermediary 名。
+ * <b>这是测试专用的空占位，不是实现</b>：只为让反射读描述符不炸；运行期真类由客户端 jar 提供。
+ *
+ * <p>对应上游类：{@code net.minecraft.core.Direction}（intermediary 名 {@code net.minecraft.class_2350}）。
+ * 别拿它当垫片去补实现——空类最容易被误当实现。
  *
  * <p><b>为什么必须有它。</b>垫片面判据（{@code net.minecraftforge.common.capabilities.CapabilitySurfaceTest}）
  * 用反射读「名字 + 描述符」，而反射要求形参类型可解析。我们的 Forge 垫片按上游语义把方向形参写成

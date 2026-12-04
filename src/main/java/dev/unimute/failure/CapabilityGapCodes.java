@@ -635,7 +635,18 @@ public final class CapabilityGapCodes {
          * <p>归<b>我方债</b>：注册面没铺全是我们的事。与 {@code REGISTRY_SLOT_UNSUPPORTED} 分开记：
          * 那个是「槽位形态我们不认」，这个是「这个槽位我们根本没有」。
          */
-        REGISTRY_VALUE_ABSENT;
+        REGISTRY_VALUE_ABSENT,
+        /**
+         * 往原版类补**静态成员**这条路还没接（XKX-83）。
+         *
+         * <p>归<b>我方债</b>：Forge 的 {@code @Mod} 类与一部分垫片声明需要在原版类上补静态字段或静态方法，
+         * 而宿主装配阶段只做了实例成员那一侧。产出点在 {@code host/HostClassLoader} 装配时记一行
+         * {@code abandoned-host}，点不出具体制品——所以它默认 {@link Scope#HOST}，报表里单列、不动任何制品的判决。
+         *
+         * <p>不按拒绝处理：这条缺口不影响其余部分的加载，玩家该看到的是「这个模组缺了一处补丁」，
+         * 而不是「模组被拒」。按「缺口是债」的口径记逾期，由启动摘要逐条打印。
+         */
+        STATIC_MEMBER_PATCH_UNAVAILABLE;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -741,7 +752,10 @@ public final class CapabilityGapCodes {
             Code.EVENT_TYPE_UNSUPPORTED.code(),
             Code.EVENT_PAYLOAD_UNAVAILABLE.code(),
             Code.EVENT_DISPATCH_INCOMPLETE.code(),
-            Code.REGISTRY_VALUE_ABSENT.code());
+            Code.REGISTRY_VALUE_ABSENT.code(),
+            // 2026-12-04：宿主装配阶段补静态成员那一路未接（XKX-83）。产出点 host/HostClassLoader，
+            // 点不出制品，默认 scope=host。
+            Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。
@@ -811,7 +825,9 @@ public final class CapabilityGapCodes {
      * <p>「默认」两个字是实的：缺口行自带 {@code scope=} 分量时以那一行为准（见
      * {@link Code#CAPABILITY_DATA_NOT_PERSISTED}），这张表只在行里没写时兜底。
      */
-    private static final Map<String, Scope> SCOPES = Map.of(Code.CAPABILITY_DATA_NOT_PERSISTED.code(), Scope.HOST);
+    private static final Map<String, Scope> SCOPES = Map.of(
+            Code.CAPABILITY_DATA_NOT_PERSISTED.code(), Scope.HOST,
+            Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code(), Scope.HOST);
 
     /**
      * 该码的默认归属级。未登记的码按 {@link Scope#ARTIFACT} 回答——它只用于兜底打印，

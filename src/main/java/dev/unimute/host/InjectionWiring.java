@@ -537,10 +537,12 @@ public final class InjectionWiring {
                         .withTypeAssignability(types));
         List<String> lines = new ArrayList<>();
         // 自证行：两张表各多少类、读了几件制品。0 也照打——「表没装配上」与「装配了但没类」必须区分得开。
-        // 行首不能叫 injection-class-table：HostLauncher.reportInjection 在同一份报告里已经用那个前缀
-        // 打「整张表的规模」（`injection-class-table 7436 (host=7436 libraries=0)`），两行前缀相同、语义不同，
-        // 按前缀解析的读者会拿到两个互相矛盾的数（7436 与 host=7436/mod=224 并存）。
-        lines.add("injection-source-tables host=" + hostClasses.size() + " mod=" + modClasses.size()
+        // 行首必须是 `injection `：台账是**一种语法**的若干行（`injection <kind> <描述>`），报表按这个前缀切分，
+        // 少一个空格那行就被读成「不认识的类别」而不是「一张表的自证」。
+        // 但 kind 不能叫 class-table：HostLauncher.reportInjection 在同一份报告里已经用那个名字打「整张表的规模」
+        // （`injection-class-table 7436 (host=7436 libraries=0)`），同一个 kind 两个数，按 kind 聚合的读者会拿到
+        // 互相矛盾的 7436 与 host=7436/mod=224 并存。所以这张表的自证叫 source-tables。
+        lines.add("injection source-tables host=" + hostClasses.size() + " mod=" + modClasses.size()
                 + " artifacts=" + artifactsRead + " duplicates=" + classTableNotes.size());
         lines.addAll(classTableNotes);
         // 成员翻译的自证行：请求多少次、翻出多少条。没有这一行时，「接线没生效」与「接了但一条也没命中」

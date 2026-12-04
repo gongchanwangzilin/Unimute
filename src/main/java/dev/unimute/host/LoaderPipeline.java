@@ -1025,8 +1025,6 @@ public final class LoaderPipeline {
      * <p>证据一起进消息：定义加载器、{@code LoaderPipeline} 的 code source、以及缺失名字在**同一个加载器**
      * 下的资源解析结果。这三样能在下一次复现时把「两份 LoaderPipeline」与「一份但被换掉」直接分开。
      */
-    static final String SELF_CLASS_UNREACHABLE = "LOADER_SELF_CLASS_UNREACHABLE";
-
     private IllegalStateException selfClassUnreachable(SourceJar jar, LinkageError unreachable) {
         String missing = missingSelfClass(unreachable);
         Class<?> self = LoaderPipeline.class;
@@ -1034,7 +1032,7 @@ public final class LoaderPipeline {
         String resource = missing.isEmpty() || loader == null
                 ? "<未取到缺失类名>"
                 : String.valueOf(loader.getResource(missing.replace('.', '/') + ".class"));
-        return new IllegalStateException(SELF_CLASS_UNREACHABLE
+        return new IllegalStateException(dev.unimute.failure.HostCodes.LOADER_SELF_CLASS_UNREACHABLE
                 + " artifact=" + jar.fileName()
                 + " 取不到的类=" + (missing.isEmpty() ? unreachable.getMessage() : missing)
                 + " loader=" + loader

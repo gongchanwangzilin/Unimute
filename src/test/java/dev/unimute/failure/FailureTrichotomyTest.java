@@ -35,7 +35,11 @@ class FailureTrichotomyTest {
                 FailureKind.LOADER_DEFECT,
                 refusal.kind(),
                 "required=true 的目标解析不了，是我们解析能力的边界，不是模组写错");
-        assertEquals("MIXIN_TARGET_MEMBER_UNRESOLVED", refusal.code(), "码必须是内层那个能力缺口码，不许被外层码覆盖");
+        assertEquals(
+                "MIXIN_TARGET_MEMBER_NOT_PROVEN",
+                refusal.code(),
+                "夹具注册表没表态视野完整（coverage=UNKNOWN），成员缺失就只能是「我们没证」；"
+                        + "这种情况下记 MIXIN_TARGET_MEMBER_UNRESOLVED 等于替我们的视野缺口找替罪羊");
         assertEquals("CLS-005", refusal.clause());
         assertEquals(
                 RefusalTally.Bucket.CAPABILITY_GAP,
@@ -128,6 +132,47 @@ class FailureTrichotomyTest {
 
         assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
         assertTrue(refusal.residualAttribution());
+    }
+
+    /**
+     * 与上一条同夹具、同一条流水线，唯一变量是视野证据：coverage=COMPLETE 时同一个缺失必须记成可复查的否定。
+     *
+     * <p>两条用例缺一条，判据就退化成常量——只做「视野不全 ⇒ 记我们」那一条，`MIXIN_TARGET_MEMBER_UNRESOLVED`
+     * 会变成永远产不出来的码，报表上看起来分类在工作，实际只有一档。
+     */
+    @Test
+    void unresolvedAttributionWhenCoverageIsComplete(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.minimalFabricMod(directory);
+        InjectionTargetRegistry completeView = new InjectionTargetRegistry() {
+            @Override
+            public ClassCoverage classCoverage(String targetClass) {
+                return ClassCoverage.COMPLETE;
+            }
+
+            @Override
+            public Resolution resolve(String targetClass, String member) {
+                String slot = targetClass + "#" + member;
+                return new Resolution.Unresolved(Refusals.capabilityGap(
+                        "mixin-preflight",
+                        "夹具注册表：视野完整时成员缺失是可复查的否定",
+                        "CLS-005",
+                        CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
+                        slot,
+                        "夹具注册表：视野完整，宿主里确实没有 " + slot,
+                        new ViewEvidence(ViewEvidence.Completeness.COMPLETE, 3, "class-directory")));
+            }
+        };
+
+        LoadRefusal refusal = Pipeline.refusalOf(Pipeline.convertAndPreflight(jar, completeView));
+
+        assertEquals(
+                "MIXIN_TARGET_MEMBER_UNRESOLVED",
+                refusal.code(),
+                "视野完整时这条否定有证据，必须原样带出内层码，不许降级成 NOT_PROVEN");
+        assertEquals(
+                FailureKind.MOD_DEFECT,
+                refusal.kind(),
+                "视野完整 + required=true 的目标不存在：这是模组声明落空，举证责任已在我们这边证完");
     }
 
     @Test

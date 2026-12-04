@@ -594,6 +594,7 @@ public final class LoaderMain {
                             + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                             + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                             + " total=" + tally.total());
+                    printTallyByCode(tally, out);
                     yield EXIT_REFUSED;
                 }
                 LoadTrace trace = traceOf(kernel);
@@ -615,6 +616,7 @@ public final class LoaderMain {
                 // 合成一个裸 `skipped=` 时，读的人无法分辨这两件事，而它们对玩家说的话完全不同：
                 // 前者是「模组标了可选、目标缺失」，后者是「目标在、注入点一处都没匹配」。
                 out.println("skipped.plan=" + tally.planSkipped());
+                printTallyByCode(tally, out);
                 out.println("traceFingerprint: " + trace.fingerprint());
                 if (reference != null) {
                     // 判决由 TraceDiffer 做，这里只把结果说成一行：相同，或第一处分叉在哪一节第几条、两边各是什么。
@@ -932,6 +934,7 @@ public final class LoaderMain {
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                 + " total=" + tally.total());
+        printTallyByCode(tally, out);
         return EXIT_REFUSED;
     }
 
@@ -953,6 +956,7 @@ public final class LoaderMain {
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                 + " total=" + tally.total());
+        printTallyByCode(tally, out);
         return EXIT_REFUSED;
     }
 
@@ -980,6 +984,7 @@ public final class LoaderMain {
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                 + " total=" + tally.total());
+        printTallyByCode(tally, out);
         return EXIT_REFUSED;
     }
 
@@ -1427,6 +1432,7 @@ public final class LoaderMain {
                     + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                     + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                     + " total=" + (report.gaps().size() + alongside.total()));
+            printTallyByCode(alongside, out);
             return EXIT_REFUSED;
         }
         if (outcome instanceof HostRunner.Outcome.Refused refused) {
@@ -1442,6 +1448,7 @@ public final class LoaderMain {
                     + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                     + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                     + " total=" + tally.total());
+            printTallyByCode(tally, out);
             return EXIT_REFUSED;
         }
         return EXIT_PLANNED;
@@ -2020,7 +2027,31 @@ public final class LoaderMain {
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                 + " total=" + tally.total());
+        printTallyByCode(tally, out);
         out.println("surviving mods=" + String.join(",", survivingModIds));
+    }
+
+    /**
+     * 按码逐条印。桶回答「这件事归谁」，码回答「到底是什么事」——两份读数都要有才是可复核的：
+     * 只有桶时，一次运行里几十条拒绝全落在 {@code LOADER_DEFECT}，人还得自己数哪一类占了多少；
+     * 只有码时，读的人分不清这是我们没做到还是模组写错。
+     *
+     * <p>数据一律取 {@link RefusalTally#byCode()}，<b>不在打印点按台账重数一遍</b>：两处各数一次，
+     * 迟早出现同一批拒绝在两个读数里不一致，而那种不一致没人查得出是谁错。
+     *
+     * <p>0 条要自己说 0：一行都不印的话，读的人无法区分「没有拒绝」与「这一栏没接上」。
+     */
+    private static void printTallyByCode(RefusalTally tally, PrintStream out) {
+        Map<String, Integer> byCode = tally.byCode();
+        if (byCode.isEmpty()) {
+            out.println("tally-by-code none: 0 条拒绝记录，桶与码都没东西可聚合");
+            return;
+        }
+        StringBuilder line = new StringBuilder("tally-by-code");
+        for (Map.Entry<String, Integer> count : byCode.entrySet()) {
+            line.append(' ').append(count.getKey()).append('=').append(count.getValue());
+        }
+        out.println(line);
     }
 
     private static void printRefused(LoaderPipeline.Verdict.Refused refused, PrintStream out) {
@@ -2036,5 +2067,6 @@ public final class LoaderMain {
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                 + " total=" + tally.total());
+        printTallyByCode(tally, out);
     }
 }

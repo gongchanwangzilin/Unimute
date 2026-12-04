@@ -1,6 +1,8 @@
 package net.minecraftforge.registries;
 
 import dev.unimute.host.shims.ForgeRegistryHandle;
+import net.minecraft.class_2960;
+import net.minecraft.class_5321;
 
 /**
  * 原版注册表的入口（对标 Forge 1.20.1 / 47.4.x 的 {@code net.minecraftforge.registries.ForgeRegistries}）。
@@ -39,7 +41,7 @@ public final class ForgeRegistries {
     public static final IForgeRegistry<Object> STAT_TYPES = handle("minecraft:stat_type");
     public static final IForgeRegistry<Object> POI_TYPES = handle("minecraft:point_of_interest_type");
     public static final IForgeRegistry<Object> VILLAGER_PROFESSIONS = handle("minecraft:villager_profession");
-    public static final IForgeRegistry<Object> FEATURES = handle("minecraft:feature");
+    public static final IForgeRegistry<Object> FEATURES = handle("minecraft:worldgen/feature");
     /** 命令参数类型注册表：上游字段类型的泛型实参是 {@code ArgumentTypeInfo<?,?>}（MC 类型，运行期是
      *  intermediary 名），擦除后就是 {@code IForgeRegistry}，与这里声明的描述符一致。 */
     public static final IForgeRegistry<Object> COMMAND_ARGUMENT_TYPES = handle("minecraft:command_argument_type");
@@ -67,6 +69,84 @@ public final class ForgeRegistries {
      * 而背后没有真注册表，就是把 codec 查询导到一个永远空的表上（模组的 {@code BiomeModifier} 全被判「未知类型」，
      * 世界生成静默丢失）。故按批做，不先出字段。
      */
+
+    /**
+     * 上游 {@code ForgeRegistries.Keys}：每张注册表<b>自身</b>的 {@code ResourceKey}。
+     *
+     * <p>模组字节码用 {@code GETSTATIC ForgeRegistries$Keys.BLOCKS} 取它，描述符是
+     * {@code Lnet/minecraft/resources/ResourceKey;}（未重映射）／{@code Lnet/minecraft/class_5321;}（重映射后），
+     * 所以这里字段的类型必须是运行期真实的那一个类：{@code class_5321}。
+     *
+     * <h2>值是真键，不是自己拼的字符串</h2>
+     *
+     * <p>每个值都由原版自己的 {@code ResourceKey#createRegistryKey}（intermediary {@code method_29180}）
+     * 产出——它内部按路径缓存同一实例，所以 {@code Keys.BLOCKS} 与 {@code Registry#getKey()}
+     * （intermediary {@code method_30517}）拿到的是<b>同一个</b>对象，模组拿它当 Map 键、做身份比较都成立。
+     * 名字与路径逐个取自上游 47.4.28 的 {@code <clinit>}（39 个字段，含 {@code forge:} 前缀的那几个）。
+     *
+     * <h2>为什么不是 null 也不是空实现</h2>
+     *
+     * <p>返回 {@code null} 会让 {@code Registry#get(ResourceKey)} 一类调用抛 NPE 或静默取不到东西；
+     * 自己 {@code new} 一个同名 {@code ResourceKey} 则会在身份比较上失败（模组惯用 {@code ==} 比注册表键）。
+     * 这两条都比「缺字段」更难查，所以宁可缺字段——但现在不缺了。
+     */
+    public static final class Keys {
+
+        public static final class_5321<?> BLOCKS = key("block");
+        public static final class_5321<?> FLUIDS = key("fluid");
+        public static final class_5321<?> ITEMS = key("item");
+        public static final class_5321<?> MOB_EFFECTS = key("mob_effect");
+        public static final class_5321<?> POTIONS = key("potion");
+        public static final class_5321<?> ATTRIBUTES = key("attribute");
+        public static final class_5321<?> STAT_TYPES = key("stat_type");
+        public static final class_5321<?> COMMAND_ARGUMENT_TYPES = key("command_argument_type");
+        public static final class_5321<?> SOUND_EVENTS = key("sound_event");
+        public static final class_5321<?> ENCHANTMENTS = key("enchantment");
+        public static final class_5321<?> ENTITY_TYPES = key("entity_type");
+        public static final class_5321<?> PAINTING_VARIANTS = key("painting_variant");
+        public static final class_5321<?> PARTICLE_TYPES = key("particle_type");
+        public static final class_5321<?> MENU_TYPES = key("menu");
+        public static final class_5321<?> BLOCK_ENTITY_TYPES = key("block_entity_type");
+        public static final class_5321<?> RECIPE_TYPES = key("recipe_type");
+        public static final class_5321<?> RECIPE_SERIALIZERS = key("recipe_serializer");
+        public static final class_5321<?> VILLAGER_PROFESSIONS = key("villager_profession");
+        public static final class_5321<?> POI_TYPES = key("point_of_interest_type");
+        public static final class_5321<?> MEMORY_MODULE_TYPES = key("memory_module_type");
+        public static final class_5321<?> SENSOR_TYPES = key("sensor_type");
+        public static final class_5321<?> SCHEDULES = key("schedule");
+        public static final class_5321<?> ACTIVITIES = key("activity");
+        public static final class_5321<?> WORLD_CARVERS = key("worldgen/carver");
+        public static final class_5321<?> FEATURES = key("worldgen/feature");
+        public static final class_5321<?> CHUNK_STATUS = key("chunk_status");
+        public static final class_5321<?> BLOCK_STATE_PROVIDER_TYPES = key("worldgen/block_state_provider_type");
+        public static final class_5321<?> FOLIAGE_PLACER_TYPES = key("worldgen/foliage_placer_type");
+        public static final class_5321<?> TREE_DECORATOR_TYPES = key("worldgen/tree_decorator_type");
+        public static final class_5321<?> BIOMES = key("worldgen/biome");
+        public static final class_5321<?> ENTITY_DATA_SERIALIZERS = key("forge", "entity_data_serializers");
+        public static final class_5321<?> GLOBAL_LOOT_MODIFIER_SERIALIZERS =
+                key("forge", "global_loot_modifier_serializers");
+        public static final class_5321<?> BIOME_MODIFIER_SERIALIZERS = key("forge", "biome_modifier_serializers");
+        public static final class_5321<?> STRUCTURE_MODIFIER_SERIALIZERS =
+                key("forge", "structure_modifier_serializers");
+        public static final class_5321<?> FLUID_TYPES = key("forge", "fluid_type");
+        public static final class_5321<?> HOLDER_SET_TYPES = key("forge", "holder_set_type");
+        public static final class_5321<?> DISPLAY_CONTEXTS = key("forge", "display_contexts");
+        public static final class_5321<?> BIOME_MODIFIERS = key("forge", "biome_modifier");
+        public static final class_5321<?> STRUCTURE_MODIFIERS = key("forge", "structure_modifier");
+
+        private Keys() {}
+
+        /** 原版 {@code ResourceKey#createRegistryKey(ResourceLocation)}：单参数名走 {@code minecraft:} 命名空间。 */
+        private static class_5321<?> key(String path) {
+            return class_5321.method_29180(new class_2960("minecraft", path));
+        }
+
+        /** 带命名空间的那种（上游 {@code forge:*} 那几行）。 */
+        private static class_5321<?> key(String namespace, String path) {
+            return class_5321.method_29180(new class_2960(namespace, path));
+        }
+    }
+
     private ForgeRegistries() {}
 
     /**

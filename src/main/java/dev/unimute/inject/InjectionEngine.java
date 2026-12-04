@@ -369,7 +369,7 @@ public final class InjectionEngine {
      * @param hostClasses 宿主类字节码；键可以是内部名（{@code net/minecraft/client/Minecraft}）或点分名
      */
     public static Outcome apply(List<MixinSource> mixins, Map<String, byte[]> hostClasses) {
-        return SHARED.run(mixins, Targets.ofHosts(hostClasses), null, mixin -> DEFAULT_REQUIRE);
+        return SHARED.run(mixins, Targets.ofHosts(hostClasses), null, mixin -> DEFAULT_REQUIRE, false);
     }
 
     /**
@@ -463,7 +463,7 @@ public final class InjectionEngine {
     }
 
     public static Outcome apply(List<MixinSource> mixins, Targets targets) {
-        return SHARED.run(mixins, targets, null, mixin -> DEFAULT_REQUIRE);
+        return SHARED.run(mixins, targets, null, mixin -> DEFAULT_REQUIRE, false);
     }
 
     /**
@@ -483,11 +483,21 @@ public final class InjectionEngine {
      * 数字传下来了不比对，等于没传。
      */
     public static Outcome apply(List<MixinSource> mixins, Targets targets, int requiredCount) {
+        return apply(mixins, targets, requiredCount, false);
+    }
+
+    /**
+     * 同上，并显式给出严格模式：{@code true} 时**任何能力缺口都升级成拒绝并停止**（见 {@link #applyPerSource(List, Targets, boolean)}）。
+     *
+     * <p>严格与否由调用方（加载器的 {@code --strict}）决定，**不再由 {@code defaultRequire >= 1} 推**：
+     * 那是把「这份配置要求至少几处匹配」错当成「不许有任何能力缺口」，同一个数被两个判据用掉。
+     */
+    public static Outcome apply(List<MixinSource> mixins, Targets targets, int requiredCount, boolean strict) {
         if (requiredCount < 0) {
             throw new IllegalArgumentException(
                     "requiredCount 不能为负（负数表示「用默认值」，应在上游解析时就折成实际值）：" + requiredCount);
         }
-        return SHARED.run(mixins, targets, null, mixin -> requiredCount);
+        return SHARED.run(mixins, targets, null, mixin -> requiredCount, strict);
     }
 
     /**
@@ -500,6 +510,17 @@ public final class InjectionEngine {
      * 由 {@code PerSourceRequireBoundTest} 钉住——「测试走 A、产品走 B」那种分流不许再出现。
      */
     public static Outcome applyPerSource(List<MixinSource> mixins, Targets targets) {
+        return applyPerSource(mixins, targets, false);
+    }
+
+    /**
+     * 逐份下界 + 显式严格模式。
+     *
+     * <p>{@code strict} 为 {@code true} 时，形态合法而没承载的声明（{@link SelectorGap}）不再「记缺口继续加载」，
+     * 而是**带同一个码拒绝并停下**——两档说的是同一批事实，只有结局不同，所以**码一一对应**，strict 下不换码。
+     * 宽松档的知情权是「摘要里逐条写明」，严格档的判据是「直接不肯装载」。
+     */
+    public static Outcome applyPerSource(List<MixinSource> mixins, Targets targets, boolean strict) {
         return SHARED.run(mixins, targets, null, mixin -> {
             if (!mixin.boundDeclared()) {
                 throw new IllegalArgumentException("mixin " + mixin.className()
@@ -508,20 +529,21 @@ public final class InjectionEngine {
                         + "逐份入口要求每份配置显式给出，缺了就在这里停下");
             }
             return mixin.defaultRequire();
-        });
+        }, strict);
     }
 
     /** 带宿主 loader 交付的入口：{@code sink} 在解析任何计划之前先收到 {@link Targets#hostLoader()}。 */
     public static Outcome apply(List<MixinSource> mixins, Targets targets, HostLoaderSink sink) {
         Objects.requireNonNull(targets, "targets");
-        return SHARED.run(mixins, targets, sink, mixin -> DEFAULT_REQUIRE);
+        return SHARED.run(mixins, targets, sink, mixin -> DEFAULT_REQUIRE, false);
     }
 
     private Outcome run(
             List<MixinSource> mixins,
             Targets targets,
             HostLoaderSink sink,
-            java.util.function.ToIntFunction<MixinSource> lowerBound) {
+            java.util.function.ToIntFunction<MixinSource> lowerBound,
+            boolean strict) {
         // 每份配置的下界按 mixin 类名索引。**查不到就是缺陷，不是 0**：0 的含义是「这条配置不要求任何注入点」，
         // 拿它给「我们不知道这份配置要几处」兜底，等于把一份真实的计数要求静默吞掉。
         Map<String, Integer> defaultRequireByMixin = new TreeMap<>();
@@ -563,7 +585,7 @@ public final class InjectionEngine {
 
         for (MixinSource mixin : mixins) {
             parseMixin(mixin, inventory, targets.translation(), ledger, injectPlansByClass, argPlansByClass,
-                    defaultRequireByMixin.getOrDefault(mixin.className(), 0) >= 1);
+                    strict);
         }
         relocate(injectPlansByClass, hosts, members, mixinBytes, targets.translation(), ledger);
 
@@ -848,6 +870,20 @@ public final class InjectionEngine {
         }
 
         InjectionPlanResult parsed = injectParser.parse(bytes, inventory, translation);
+        if (strict && parsed instanceof InjectionPlanResult.Accepted lenient && !lenient.gaps().isEmpty()) {
+            // `--strict`：缺口升级成拒绝，**码不变**（缺口码就是这一行要写的码），本类一条计划都不承载。
+            // 宽松档把同一批事实记成 SKIPPED 并在摘要里逐条写明；两档只有结局不同，读报表的人按码聚合时
+            // 看到的是同一批名字——换一套码就会变成「两件事」。
+            for (InjectionRejection rejection : lenient.rejections()) {
+                ledger.add(parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(),
+                        ledgerCodeOf(rejection.code()), rejection.reason()));
+            }
+            for (SelectorGap gap : lenient.gaps()) {
+                ledger.add(new LedgerEntry(gap.mixinClass(), annotationOf(gap.reason()), "", gap.targetClass(),
+                        "", "", "", Status.REFUSED, gap.code(), "", tagged(gap.code(), gap.summary())));
+            }
+            return;
+        }
         if (strict && parsed instanceof InjectionPlanResult.Accepted lenient
                 && lenient.plans().isEmpty() && !lenient.rejections().isEmpty()) {
             // `--strict` 下同一批缺口升级为拒绝，**码不变**：宽松口径的「照常加载、摘要里吵一行」

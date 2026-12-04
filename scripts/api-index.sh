@@ -100,7 +100,7 @@ def javap_outputs(classes_root, names):
         if finished.returncode != 0:
             fail("javap", "exit=%d batch=%d error=%s"
                  % (finished.returncode, start // chunk, finished.stderr.strip()[:400]))
-        yield finished.stdout
+        yield batch, finished.stdout
 
 
 def package_prefix(internal_name):
@@ -134,18 +134,25 @@ def emit(binary_name, descriptor, current, class_file):
     rows.append([binary_name, descriptor, prefix, visibility, "-", class_file])
 
 
-def walk(text):
+def walk(text, expected):
+    index = 0
     current = None
     simple = ""
     pending = None  # (成员行原文, 是不是 public)
     for line in text.splitlines():
         stripped = line.strip()
         if line and not line[0].isspace() and stripped.endswith("{"):
-            head = stripped[:-1].strip().split()
-            if not head:
-                continue
-            current = head[-1].replace(".", "/")
-            simple = head[-1].rsplit(".", 1)[-1]
+            # 类名**不许**从 javap 的表头里取：带类型参数的类，表头是
+            # `public class com.foo.Bar<T extends com.foo.Baz> {`，取最后一个 token 会得到 `Baz>`。
+            # javap 按参数顺序输出类块，所以按顺序对回我们传进去的名字，再核一次简单名。
+            if index >= len(expected):
+                fail("javap-order", "类块比传进去的多：expected=%d" % len(expected))
+            current = expected[index]
+            simple = current.rsplit("/", 1)[-1]
+            if simple not in stripped:
+                fail("javap-order", "第 %d 个类块对不上：expected=%s header=%s"
+                     % (index, simple, stripped[:80]))
+            index += 1
             emit(current, "-", current, "build/classes/java/main/%s.class" % current)
             counters["classes"] += 1
             if package_prefix(current).startswith("__unlisted__:"):
@@ -173,6 +180,9 @@ def walk(text):
         if stripped == "}":
             current = None
             pending = None
+    if index != len(expected):
+        fail("javap-order", "类块比传进去的少：expected=%d got=%d 首个缺的=%s"
+             % (len(expected), index, expected[index]))
 
 
 def main():
@@ -182,8 +192,8 @@ def main():
     names = class_names(options["classes"])
     if not names:
         fail("no-classes", "classes=%s 下一份 .class 都没有" % options["classes"])
-    for text in javap_outputs(options["classes"], names):
-        walk(text)
+    for batch, text in javap_outputs(options["classes"], names):
+        walk(text, batch)
     out_dir = os.path.dirname(options["out"])
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)

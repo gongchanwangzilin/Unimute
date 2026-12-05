@@ -1382,7 +1382,7 @@ public final class LoaderMain {
         // 不静默跳过——否则模组撞到的 NoSuchMethodError 会被读成它自己的问题。
         // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
         // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
-        ModByteProjection.installStartupMappings(hostJar, names == null ? null : names.parsedMappings());
+        ModByteProjection.installStartupMappings(hostJar, mappings);
         // 类型层级端口接的是本次加载真正在用的那份索引（{@code index()} 而不是另建一份）：
         // {@code @Coerce} 的宽返回靠它判「真能赋值 / 确知不能 / 查不到」，三态一一对应、不许折。
         // 玩家开关的**最后一跳**要自己出声：这一行说的就是这个值从哪来、往下传的是什么。

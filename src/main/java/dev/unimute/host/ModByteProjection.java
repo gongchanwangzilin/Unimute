@@ -146,8 +146,11 @@ final class ModByteProjection {
      * @param hostJar    宿主索引 jar（别名表来源）
      * @param projection 已经解析好的 {@code official → intermediary} 投影表；为 {@code null} 表示这次没有
      */
-    static void installStartupMappings(Path hostJar, HostNameMappings projection) throws IOException {
+    static void installStartupMappings(Path hostJar, Path mappingsTiny) throws IOException {
         useIndexAliasesFromJar(hostJar);
+        HostNameMappings projection = mappingsTiny == null
+                ? null
+                : HostNameMappings.fromTinyV2AllPairs(mappingsTiny).pair("mojmap", "intermediary").orElse(null);
         installedTables = projection == null ? List.of() : List.of(projection);
         installedSource = projection == null ? "host-index" : "tiny";
         loaded = null;

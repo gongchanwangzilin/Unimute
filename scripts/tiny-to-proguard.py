@@ -8,8 +8,11 @@
 
 口径：
 - 类行：`<mojmap 点名> -> <official 点名>:`（ProGuard 的书写方向是「源名 -> 混淆名」）；
-- 成员行：`    <mojmap 返回/字段类型> <mojmap 名>(<mojmap 参数>) -> <official 名>`，类型按类表翻成 mojmap 名
-  ——`HostNameMappings` 会再翻回 official 组键，两边必须成对；
+- 成员行：`    <mojmap 返回类型> <mojmap 名>(<mojmap 参数>) -> <official 名>`，**类型写成 Java 源写法**
+  （`org.joml.Vector3f`、`int`、`com.foo.Bar[]`），不是描述符：`HostNameMappings#descriptorOf`
+  按源写法把类型翻回描述符再与 official 组键配对。写成描述符会被它包第二层 `L…;`
+  （`Invalid descriptor: (LLorg/joml/Vector3f;F;)LLorg/joml/Quaternionf;;`），加载器在制品内部
+  `EXIT=3`——整批零判决行，看起来像「全部被拒」，实际是喂表形态错；
 - 一个成员在 tiny 里没有 mojmap 名（identity 行）照样输出：**同名是 identity，不是 absent**（CREW.md §7）；
 - 输出按 official 类名排序、不含时间戳与绝对路径，同样输入两次得到同样字节。
 
@@ -25,6 +28,11 @@ import argparse
 import hashlib
 import os
 import sys
+
+PRIMITIVES = {
+    "V": "void", "Z": "boolean", "B": "byte", "C": "char", "S": "short",
+    "I": "int", "J": "long", "F": "float", "D": "double",
+}
 
 
 def sha256_of(path: str) -> str:
@@ -71,20 +79,29 @@ def main(argv: list[str]) -> int:
             desc, official_name, mojmap_name = fields[1], fields[2], fields[3]
             members.append((fields[0], current, official_name, mojmap_name, desc))
 
-    def translate(descriptor: str) -> str:
-        out = []
+    # ProGuard 文本里的类型是**Java 源写法**（`org.joml.Vector3f`、`int`、`com.foo.Bar[]`），
+    # 不是描述符（`Lorg/joml/Vector3f;`）。`HostNameMappings#descriptorOf` 按源写法把类型翻回描述符，
+    # 写描述符进去会被它再包一层 `L…;`，结果 `(LLorg/joml/Vector3f;F;)LLorg/joml/Quaternionf;;`
+    # ——`Invalid descriptor`，加载器 EXIT=3（那条路是「我方制品内崩溃」，不是判决）。
+    def split_types(descriptor: str) -> list[str]:
+        out: list[str] = []
         index = 0
         while index < len(descriptor):
+            dimensions = 0
+            while index < len(descriptor) and descriptor[index] == "[":
+                dimensions += 1
+                index += 1
             char = descriptor[index]
             if char == "L":
                 end = descriptor.index(";", index)
                 official = descriptor[index + 1:end]
-                out.append("L" + classes.get(official, official) + ";")
+                name = classes.get(official, official).replace("/", ".")
                 index = end + 1
             else:
-                out.append(char)
+                name = PRIMITIVES[char]
                 index += 1
-        return "".join(out)
+            out.append(name + "[]" * dimensions)
+        return out
 
     by_owner: dict[str, list[tuple[str, str, str, str, str]]] = {}
     for member in members:
@@ -95,13 +112,13 @@ def main(argv: list[str]) -> int:
         result.append("%s -> %s:" % (classes[official].replace("/", "."), official.replace("/", ".")))
         for kind, _owner, official_name, mojmap_name, desc in sorted(
                 by_owner.get(official, []), key=lambda m: (m[2], m[4])):
-            translated = translate(desc)
             if kind == "m":
-                end = translated.index(")")
-                result.append("    %s %s%s -> %s"
-                              % (translated[end + 1:], mojmap_name, translated[:end + 1], official_name))
+                closing = desc.index(")")
+                returns = split_types(desc[closing + 1:])[0]
+                parameters = ", ".join(split_types(desc[1:closing]))
+                result.append("    %s %s(%s) -> %s" % (returns, mojmap_name, parameters, official_name))
             else:
-                result.append("    %s %s -> %s" % (translated, mojmap_name, official_name))
+                result.append("    %s %s -> %s" % (split_types(desc)[0], mojmap_name, official_name))
 
     target_dir = os.path.dirname(os.path.abspath(options.out))
     os.makedirs(target_dir, exist_ok=True)

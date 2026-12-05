@@ -144,7 +144,7 @@ class IndexSourceDimensionTest {
         Path hostJar = jar(directory.resolve("client.jar"), hostClasses);
 
         Path shimClasses = directory.resolve("shim-classes");
-        HostIndexNamespaceAliasTest.writeClass(shimClasses, SHIM_CLASS, "onSomething()V");
+        HostIndexNamespaceAliasTest.writeClass(shimClasses, SHIM_CLASS.replace('.', '/'), "onSomething()V");
         Path shimJar = jar(directory.resolve("unimute-loader.jar"), shimClasses);
 
         Path tiny = directory.resolve("naming.tiny");

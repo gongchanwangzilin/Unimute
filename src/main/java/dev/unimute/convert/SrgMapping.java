@@ -195,7 +195,10 @@ public final class SrgMapping {
     private static final int MAX_LAYOUT_DEPTH = 6;
 
     /**
-     * 两表合成链的位置：工作目录及其上 {@value #MAX_LAYOUT_DEPTH} 层里的 {@code libs/maps/}。
+     * 随仓映射表的位置：工作目录及其上 {@value #MAX_LAYOUT_DEPTH} 层里的 {@code libs/maps/}。
+     *
+     * <p>两个消费方共用这一套布局：SRG 的两表合成链（本类）与官方名→intermediary 的类级投影
+     * （{@link ClassNamespaceProjection}）。各写一份「从哪找随仓数据」迟早会分叉成两种答案。
      *
      * <p>目录布局是随仓数据（{@code libs/maps/mojmap-srg-*.tiny} 与 {@code srg-intermediary-*.tiny}），
      * 而工作目录未必是仓库根；文件名带内容 sha，所以「找错一份」这件事由名字本身排掉。
@@ -213,7 +216,7 @@ public final class SrgMapping {
         return Optional.empty();
     }
 
-    private static List<Path> layoutRoots() {
+    static List<Path> layoutRoots() {
         List<Path> roots = new ArrayList<>();
         Path current = Path.of("").toAbsolutePath();
         for (int depth = 0; depth <= MAX_LAYOUT_DEPTH && current != null; depth++) {
@@ -224,7 +227,7 @@ public final class SrgMapping {
     }
 
     /** 目录里第一份「前缀 + 后缀」的普通文件（按路径排序，结果与线程调度无关）。 */
-    private static Optional<Path> firstMatching(Path directory, String prefix, String suffix) {
+    static Optional<Path> firstMatching(Path directory, String prefix, String suffix) {
         if (!Files.isDirectory(directory)) {
             return Optional.empty();
         }

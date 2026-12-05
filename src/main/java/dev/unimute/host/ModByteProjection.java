@@ -153,6 +153,29 @@ final class ModByteProjection {
         loaded = null;
     }
 
+    /**
+     * 只给用例复位静态装配：静态状态在同一个 JVM 里会串味，两向用例必须各自从干净状态起跑。
+     *
+     * <p><b>产品路径不调</b>——产品只有 {@link #installStartupMappings} 一个装配入口。
+     */
+    static void resetForTest() {
+        installedTables = List.of();
+        installedSource = "none";
+        indexAliases = Map.of();
+        loaded = null;
+    }
+
+    /**
+     * 只给用例装一张投影表（不读索引 jar）。
+     *
+     * <p><b>产品路径不调</b>：产品走 {@link #installStartupMappings}，那里别名表与投影表必须同一次装上。
+     */
+    static void installTableForTest(HostNameMappings projection) {
+        installedTables = projection == null ? List.of() : List.of(projection);
+        installedSource = projection == null ? "host-index" : "tiny";
+        loaded = null;
+    }
+
     /** 装进来的投影表（{@code -Dunimute.modMappings} 缺省时用它）。 */
     private static volatile List<HostNameMappings> installedTables = List.of();
 
@@ -492,7 +515,7 @@ final class ModByteProjection {
         String setting = setting();
         if (setting.isBlank()) {
             // 没有 -D/环境变量不算「没有表」：默认来源是宿主索引自带的别名表。
-            if (indexAliases.isEmpty()) {
+            if (indexAliases.isEmpty() && installedTables.isEmpty()) {
                 return new Loaded(Optional.empty(), "系统属性 -D" + SETTING_PROPERTY + " 与环境变量 "
                         + SETTING_ENVIRONMENT + " 都没有给，宿主索引里的别名表也是 0 行");
             }

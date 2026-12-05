@@ -21,7 +21,7 @@ package dev.unimute.convert;
  * <p>投影逻辑不在这里：两条来源都是索引侧的实现（{@code TargetProjection} 与
  * {@link dev.unimute.preflight.host.HostNameMappings.NamespaceViews}），本类只决定顺序。
  */
-final class TargetClassMapping {
+public final class TargetClassMapping {
 
     private TargetClassMapping() {}
 
@@ -31,7 +31,7 @@ final class TargetClassMapping {
      * @param mixinClass 混合类的点分名（refmap 类级条目的键就是它）
      * @param rawTarget  注解里写的目标类名（点分或斜杠，含 {@code $} 内嵌类）
      */
-    static String toRuntime(RefMap refMap, TargetProjection projection, String mixinClass, String rawTarget) {
+    public static String toRuntime(RefMap refMap, TargetProjection projection, String mixinClass, String rawTarget) {
         String mapped = refMap.renameClass(mixinClass, rawTarget);
         return projection
                 .toRuntime(mapped)

@@ -306,4 +306,84 @@ public interface Logger {
     default LogBuilder always() {
         return atLevel(Level.ALL);
     }
+
+    // ---- 定长形参：上游有独立的 (String,Object) 与 (String,Object,Object) 重载 ----
+    //
+    // 为什么必须有：模组字节里的 methodref 形如 {@code warn:(Ljava/lang/String;Ljava/lang/Object;)V}，
+    // 而可变参那条的擦除描述符是 {@code (Ljava/lang/String;[Ljava/lang/Object;)V}——两者不是一个成员。
+    // 只声明可变参，普通的一句 {@code LOGGER.warn("x {}", a)} 会在链接期拿到 NoSuchMethodError。
+    // 普查里前五名全是这批重载（17/15/15/14/12 件模组），所以按上游把定长档补齐。
+    default void trace(final String message, final Object arg1) {
+        log(Level.TRACE, message, new Object[] {arg1});
+    }
+    default void trace(final String message, final Object arg1, final Object arg2) {
+        log(Level.TRACE, message, new Object[] {arg1, arg2});
+    }
+    default void trace(final String message, final Object arg1, final Object arg2, final Object arg3) {
+        log(Level.TRACE, message, new Object[] {arg1, arg2, arg3});
+    }
+    default void trace(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
+        log(Level.TRACE, message, new Object[] {arg1, arg2, arg3, arg4});
+    }
+    default void debug(final String message, final Object arg1) {
+        log(Level.DEBUG, message, new Object[] {arg1});
+    }
+    default void debug(final String message, final Object arg1, final Object arg2) {
+        log(Level.DEBUG, message, new Object[] {arg1, arg2});
+    }
+    default void debug(final String message, final Object arg1, final Object arg2, final Object arg3) {
+        log(Level.DEBUG, message, new Object[] {arg1, arg2, arg3});
+    }
+    default void debug(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
+        log(Level.DEBUG, message, new Object[] {arg1, arg2, arg3, arg4});
+    }
+    default void info(final String message, final Object arg1) {
+        log(Level.INFO, message, new Object[] {arg1});
+    }
+    default void info(final String message, final Object arg1, final Object arg2) {
+        log(Level.INFO, message, new Object[] {arg1, arg2});
+    }
+    default void info(final String message, final Object arg1, final Object arg2, final Object arg3) {
+        log(Level.INFO, message, new Object[] {arg1, arg2, arg3});
+    }
+    default void info(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
+        log(Level.INFO, message, new Object[] {arg1, arg2, arg3, arg4});
+    }
+    default void warn(final String message, final Object arg1) {
+        log(Level.WARN, message, new Object[] {arg1});
+    }
+    default void warn(final String message, final Object arg1, final Object arg2) {
+        log(Level.WARN, message, new Object[] {arg1, arg2});
+    }
+    default void warn(final String message, final Object arg1, final Object arg2, final Object arg3) {
+        log(Level.WARN, message, new Object[] {arg1, arg2, arg3});
+    }
+    default void warn(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
+        log(Level.WARN, message, new Object[] {arg1, arg2, arg3, arg4});
+    }
+    default void error(final String message, final Object arg1) {
+        log(Level.ERROR, message, new Object[] {arg1});
+    }
+    default void error(final String message, final Object arg1, final Object arg2) {
+        log(Level.ERROR, message, new Object[] {arg1, arg2});
+    }
+    default void error(final String message, final Object arg1, final Object arg2, final Object arg3) {
+        log(Level.ERROR, message, new Object[] {arg1, arg2, arg3});
+    }
+    default void error(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
+        log(Level.ERROR, message, new Object[] {arg1, arg2, arg3, arg4});
+    }
+    default void fatal(final String message, final Object arg1) {
+        log(Level.FATAL, message, new Object[] {arg1});
+    }
+    default void fatal(final String message, final Object arg1, final Object arg2) {
+        log(Level.FATAL, message, new Object[] {arg1, arg2});
+    }
+    default void fatal(final String message, final Object arg1, final Object arg2, final Object arg3) {
+        log(Level.FATAL, message, new Object[] {arg1, arg2, arg3});
+    }
+    default void fatal(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
+        log(Level.FATAL, message, new Object[] {arg1, arg2, arg3, arg4});
+    }
+
 }

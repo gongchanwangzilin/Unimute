@@ -237,27 +237,28 @@ public final class HostIndexJarMain {
             Path srgToIntermediary,
             Path shimJar) {
         java.util.LinkedHashMap<String, Path> inputs = new java.util.LinkedHashMap<>();
-        inputs.put("clientJar", clientJar);
-        inputs.put("mappingFile", mappingFile);
+        recordInput(inputs, "clientJar", clientJar);
+        recordInput(inputs, "mappingFile", mappingFile);
         for (int index = 0; index < extras.size(); index++) {
-            inputs.put("--extra[" + index + "]", extras.get(index));
+            recordInput(inputs, "--extra[" + index + "]", extras.get(index));
         }
-        inputs.put("--srg", srgTable);
-        inputs.put("--mojmap", mojmapTable);
-        inputs.put("--alias-table", aliasTable);
-        inputs.put("--yarn-alias", yarnAlias);
-        inputs.put("--srg-intermediary", srgToIntermediary);
-        inputs.put("--shim", shimJar);
+        recordInput(inputs, "--srg", srgTable);
+        recordInput(inputs, "--mojmap", mojmapTable);
+        recordInput(inputs, "--alias-table", aliasTable);
+        recordInput(inputs, "--yarn-alias", yarnAlias);
+        recordInput(inputs, "--srg-intermediary", srgToIntermediary);
+        recordInput(inputs, "--shim", shimJar);
         for (java.util.Map.Entry<String, Path> entry : inputs.entrySet()) {
-            Path path = entry.getValue();
-            if (path == null) {
-                continue;
-            }
-            Path absolute = path.toAbsolutePath().normalize();
+            Path absolute = entry.getValue().toAbsolutePath().normalize();
             if (!java.nio.file.Files.isRegularFile(absolute)) {
                 return entry.getKey() + " 不是普通文件（不存在或不是文件）: " + absolute;
             }
         }
         return null;
+    }
+
+    /** 没给这个选项就不进表：这是「选项缺席」，不是「守卫住一个 null 然后静默返回」。 */
+    private static void recordInput(java.util.Map<String, Path> inputs, String what, Path path) {
+        java.util.Optional.ofNullable(path).ifPresent(present -> inputs.put(what, present));
     }
 }

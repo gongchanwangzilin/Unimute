@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "7d19e6459da1c28927ca43c6a6eae46d076549e39b8b7fd6cb5d108eedcba155",
+  "sha256" : "47bac93380887a97f6063c2eb896f0a72da72af995ab2c1ab7b35623c14dc07f",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结重算（窗口 #7）：新增 6 项、变更 2 项、移除 0 项。新增逐笔来源：src/test/java/dev/unimute/host/IModInfoSurfaceTest.java（IModInfo 面按上游全声明、答不了抛带码异常 a8a040d4，依赖表接真值 f3f3469c）、src/test/java/dev/unimute/host/ModVersionViewTest.java（f3f3469c 依赖表来自转换产物）、src/test/java/dev/unimute/host/ServerLifecycleHooksShapeTest.java（48c23120 补 net.minecraftforge.server.ServerLifecycleHooks，c8d944f6 钩子按名字加形参前缀比）、src/test/java/dev/unimute/host/VersionRangeShimTest.java（68d8f386 补 maven VersionRange / Restriction / InvalidVersionSpecificationException）、src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java（df4fb3b4 把「donor 里没有」与「同名但描述符不同」拆成两个码）、src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java（53ccf859 查不到的 mojmap 类型必须点名并配正反两条用例）。变更两条，均由主导者批准：src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（aff4c357 #198：把「台账文件必须存在」的硬断言换成台账缺席时先打 corpus-absent 再 skip——缺席记 skipped 而不是 PASS，没有放宽通过判据）；src/test/java/dev/unimute/host/logging/LogBuilderKindTest.java（302caaa6 #192：垫片形态表补齐到 18 个类型，既有断言一行未动，删掉的是两行过期的 javadoc 注记）。移除 0 项：本窗口没有文件被移出清单，也没有冻结测试方法消失。涉及 CLS-007 与 CLS-024（转换确定性与重算链锚定）。",
-  "chainVersion" : "1.2.254"
+  "lastChangeReason" : "契约冻结重算（窗口 #8）：新增 0 项、变更 2 项、移除 0 项。变更：src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java（#204 6555fd8d donor 同名但描述符不一致的归因按形态判，重载与命名空间分开，断言加严到带「期望=」「实际=」两个描述符；1d619089 补回静态导入、311a39ff lambda 捕获变量复制成 final）、src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java（#205 5dbbe691 donor 按名字加完整描述符取成员，跨形态走窄合成委托）。新增 0、移除 0。另记：本窗口伴随一次「缺口搬位」（L2c 把缺口从成员位搬到类位），逐件基线在 scripts/judge-baseline.tsv 由 UNIM-112 带理由更新，不涉及契约条款改动、不在冻结清单内。涉及 CLS-007 与 CLS-024。",
+  "chainVersion" : "1.2.255"
 }

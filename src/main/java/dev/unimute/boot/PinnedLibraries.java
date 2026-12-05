@@ -52,7 +52,9 @@ final class PinnedLibraries {
     /**
      * 把这些库解析成入 classpath 的绝对路径，并在启动日志里留一行自证。
      *
-     * <p>缺件或内容不符一律带码拒绝：给不出「哪个坐标、要哪一版、期望什么、实际什么」，就是让下一个人去猜。
+     * <p>缺件与内容不符分开处置：<b>内容不符（字节数或 sha256 对不上）一律带码拒绝</b>——那是装错了版本，
+     * 症状是运行期 {@code AbstractMethodError}，越早拒越好；<b>缺件只响亮一行</b>（{@code LIBRARY_SET_MISSING}
+     * 带坐标、版本与期望 sha256），因为纯 vanilla 启动根本用不到这一栏，把它判成致命会把没装 Forge 库的玩家一起判死。
      *
      * @param librariesDirectory 版本清单里的 libraries 根目录
      * @param alreadyOnClasspath 已经在 classpath 上的条目（按文件名比对，避免同一份 jar 出现两次）
@@ -60,12 +62,15 @@ final class PinnedLibraries {
     static List<String> resolve(Path librariesDirectory, List<String> alreadyOnClasspath) {
         List<String> entries = new ArrayList<>();
         List<String> present = new ArrayList<>();
+        List<String> absent = new ArrayList<>();
         for (Pinned pinned : PINNED) {
             Path jar = librariesDirectory.resolve(pinned.relativePath());
             if (!Files.isRegularFile(jar)) {
-                throw BootRefusal.refuse(BootCode.PINNED_LIBRARY_INVALID,
-                        pinned.coordinate() + ":" + pinned.version() + " 缺失：在 " + librariesDirectory
-                                + " 下找不到 " + pinned.relativePath());
+                // 这一栏只服务 Forge 补丁面：纯 vanilla 启动用不到它，所以缺件不该把每一次启动都判死。
+                // 但也绝不静默——缺的是哪一版、期望哪个 sha256 必须出现在启动日志里，
+                // 这样后面链接失败时能一眼对上号，而不是又回到「一个 com/electronwill 类都没有」那一格。
+                absent.add(pinned.coordinate() + ":" + pinned.version() + " expected.sha256=" + pinned.sha256());
+                continue;
             }
             long actualBytes;
             try {
@@ -95,6 +100,10 @@ final class PinnedLibraries {
         if (!entries.isEmpty()) {
             System.out.println("LIBRARY_SET nightconfig=" + NIGHT_CONFIG_VERSION + " added=" + entries.size()
                     + " " + String.join(" ", present));
+        }
+        if (!absent.isEmpty()) {
+            System.out.println("LIBRARY_SET_MISSING nightconfig=" + NIGHT_CONFIG_VERSION + " absent=" + absent.size()
+                    + " " + String.join(" ", absent));
         }
         return entries;
     }

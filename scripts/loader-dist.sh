@@ -43,12 +43,34 @@ rm -rf "$OUT"
 mkdir -p "$OUT/lib"
 
 # 1. 我们的类 + 资源，主类固定 LoaderMain。`jar` 是 JDK 自带工具，不引入任何插件。
-JAR_ARGS=(--create --file "$OUT/unimute-loader.jar" --main-class dev.unimute.host.LoaderMain)
+#    版本串只有一个来源：`build.gradle` 的 `version = '…'` 那一行。这里**解析**它，不另写一份——
+#    两处各写一份的结果是「玩家看到的版本」与「产物里自证的版本」迟早对不上，而发行件就是要能自证。
+VERSION=$(sed -n "s/^version = '\(.*\)'\s*$/\1/p" "$REPO/build.gradle" | head -n1)
+[ -n "$VERSION" ] || fail "version-source" "build.gradle 里取不到 version = '…' 那一行（版本串没有来源，不许猜）"
+MC_VERSION=1.20.1
+MANIFEST_FILE=$(mktemp 2>/dev/null) || fail "manifest-stage" "建不出 manifest 暂存文件（mktemp 失败）"
+{
+  printf 'Manifest-Version: 1.0\n'
+  printf 'Main-Class: dev.unimute.host.LoaderMain\n'
+  printf 'Implementation-Title: unimute\n'
+  printf 'Implementation-Version: %s\n' "$VERSION"
+  printf 'Unimute-Loader: unimute\n'
+  printf 'Unimute-Minecraft-Version: %s\n' "$MC_VERSION"
+} > "$MANIFEST_FILE"
+# `jar` 是 Java 工具，不认 Git Bash 的 /tmp/…（实测 `FileNotFoundException: \tmp\tmp.XXXX`）；有 cygpath 就换原生形态。
+if command -v cygpath >/dev/null 2>&1; then
+  manifest_native=$(cygpath -w "$MANIFEST_FILE")
+else
+  manifest_native=$MANIFEST_FILE
+fi
+JAR_ARGS=(--create --file "$OUT/unimute-loader.jar" --manifest "$manifest_native")
 JAR_ARGS+=(-C "$CLASSES" .)
 if [ -d "$RESOURCES" ]; then
   JAR_ARGS+=(-C "$RESOURCES" .)
 fi
 jar "${JAR_ARGS[@]}" || fail "jar" "jar 打包失败"
+rm -f "$MANIFEST_FILE"
+
 
 # 2. donor 条目：Forge 补丁 donor 的**全部条目按原相对路径**解进上面这只 jar。
 #
@@ -275,6 +297,37 @@ case "$STAMP_BACK" in
   *) fail "build-stamp-readback" "jar 里读回来的戳不是刚写的那份: ${STAMP_BACK:-<空>}" ;;
 esac
 echo "LOADER_DIST_BUILD sha=$BUILD_SHA time=$BUILD_TIME tree=$BUILD_TREE libs=$copied libs.id=$LIBS_ID"
+
+# 7b. 自证版本：玩家拿到的 jar 必须能自己说出「我是哪一版、给哪个 MC、哪个加载器」。
+#     版本串来自 build.gradle 那一行（上面已解析），这里只把它写进两处：manifest 与 jar 内
+#     `META-INF/unimute-shim.json`。两处都从同一个 $VERSION 渲染，**不各写一份**。
+SHIM_STAGE=$(mktemp -d 2>/dev/null) || fail "shim-stage" "建不出自证文件暂存目录（mktemp 失败）"
+mkdir -p "$SHIM_STAGE/META-INF" || { rm -rf "$SHIM_STAGE"; fail "shim-stage" "建 META-INF 目录失败"; }
+printf '{"loader":"unimute","version":"%s","mc_version":"%s"}\n' "$VERSION" "$MC_VERSION" \
+  > "$SHIM_STAGE/META-INF/unimute-shim.json"
+if command -v cygpath >/dev/null 2>&1; then
+  shim_stage_native=$(cygpath -w "$SHIM_STAGE")
+  shim_jar_native=$(cygpath -w "$OUT/unimute-loader.jar")
+else
+  shim_stage_native=$SHIM_STAGE
+  shim_jar_native=$OUT/unimute-loader.jar
+fi
+jar --update --file "$shim_jar_native" --date=2026-01-01T00:00:00Z \
+  -C "$shim_stage_native" META-INF/unimute-shim.json \
+  || { rm -rf "$SHIM_STAGE"; fail "shim-write" "把 META-INF/unimute-shim.json 写进 unimute-loader.jar 失败"; }
+# 回读核对：从读者那一侧把两处都读回来，manifest 与 json 说的必须是同一个版本。
+SHIM_BACK=$(unzip -p "$OUT/unimute-loader.jar" META-INF/unimute-shim.json 2>/dev/null | tr -d '\r\n')
+MANIFEST_BACK=$(unzip -p "$OUT/unimute-loader.jar" META-INF/MANIFEST.MF 2>/dev/null | tr -d '\r')
+case "$SHIM_BACK" in
+  *"\"version\":\"$VERSION\""*"\"mc_version\":\"$MC_VERSION\""*) : ;;
+  *) rm -rf "$SHIM_STAGE"; fail "shim-readback" "jar 里的 unimute-shim.json 不是刚写的那份: ${SHIM_BACK:-<空>}" ;;
+esac
+case "$MANIFEST_BACK" in
+  *"Implementation-Version: $VERSION"*) : ;;
+  *) rm -rf "$SHIM_STAGE"; fail "manifest-version" "manifest 里没有 Implementation-Version: $VERSION（读回来的是: ${MANIFEST_BACK:-<空>}）" ;;
+esac
+rm -rf "$SHIM_STAGE"
+echo "LOADER_DIST_SELF version=$VERSION mc_version=$MC_VERSION loader=unimute manifest=present shim.json=present"
 
 # 8. 映射表进 jar：资源路径 `META-INF/unimute/maps/`（读取顺序与 L2b 对齐：classpath 资源优先 →
 #    文件系统（开发期）→ 都没有则带码出声）。发行物里没有 `libs/maps` 这个目录，从 CWD 往上找的那条路

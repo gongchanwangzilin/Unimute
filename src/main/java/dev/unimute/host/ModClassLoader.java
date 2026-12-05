@@ -528,6 +528,20 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
     @Override
     protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
         Class<?> loaded = findLoadedClass(name);
+        if (loaded == null && classes.find(name.replace('.', '/')).isPresent()) {
+            // <b>模组自己的类必须 child-first</b>：它就在本加载器的类集合里，而本加载器是唯一会给它跑
+            // ModByteProjection 的地方。父层（宿主加载器）若答得上来，返回的是**没有投影过的原字节**，
+            // 于是模组代码里仍是 mojmap 名，撞上宿主 intermediary 类型就报 NoSuchFieldError——
+            // 真机形态：`ForgeRegistries$Keys does not have member field
+            // 'net.minecraft.resources.ResourceKey ENTITY_DATA_SERIALIZERS'`（类对、类型对不上）。
+            try {
+                loaded = findClass(name);
+            } catch (ClassNotFoundException ownAbsent) {
+                // 集合里登记了却取不到字节：照样交给父层试一次，父层也不行时它抛出的那条 CNFE
+                // 会带着自家理由（父层理由在下面并进消息），不是这里静默吞掉。
+                loaded = null;
+            }
+        }
         if (loaded == null) {
             try {
                 loaded = getParent().loadClass(name);

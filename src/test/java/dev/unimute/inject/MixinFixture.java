@@ -164,6 +164,15 @@ final class MixinFixture {
             endpoint.visitEnd();
         }
 
+        /** 往嵌套的 {@code @At} 上写一个任意标量元素：给「@At 元素词表」那条一致性用例写输入。 */
+        Elements atElement(String kind, String element, int value) {
+            AnnotationVisitor nested = visitor.visitAnnotation("at", AT);
+            nested.visit("value", kind);
+            nested.visit(element, value);
+            nested.visitEnd();
+            return this;
+        }
+
         Elements atWithShift(String kind, String shift) {
             AnnotationVisitor nested = visitor.visitAnnotation("at", AT);
             nested.visit("value", kind);

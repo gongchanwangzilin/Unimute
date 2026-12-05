@@ -112,9 +112,8 @@ class UmIrSchemaDispatchTest {
     @Test
     void aV2NativeDocumentGoesToTheV2SchemaAndStillNeedsAnOrder() throws Exception {
         JsonNode withOrder = v2NativeDocument("x");
-        assertTrue(
-                UmIrSchemas.validate(REPOSITORY_ROOT, withOrder).isEmpty(),
-                () -> "带 order 的原生件必须通过: " + UmIrSchemas.validate(REPOSITORY_ROOT, withOrder));
+        List<String> withOrderProblems = UmIrSchemas.validate(REPOSITORY_ROOT, withOrder);
+        assertTrue(withOrderProblems.isEmpty(), () -> "带 order 的原生件必须通过: " + withOrderProblems);
 
         JsonNode withoutOrder = v2NativeDocument("");
         List<String> problems = UmIrSchemas.validate(REPOSITORY_ROOT, withoutOrder);

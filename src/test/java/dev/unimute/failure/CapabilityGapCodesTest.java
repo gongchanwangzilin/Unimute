@@ -231,7 +231,8 @@ class CapabilityGapCodesTest {
      */
     @Test
     void scopeIsHostOnlyForTheHostLevelFamily() {
-        for (String code : HOST_LEVEL_GAPS) {
+        Set<String> hostLevel = CapabilityGapCodes.codesOf(CapabilityGapCodes.Family.HOST_LEVEL);
+        for (String code : hostLevel) {
             assertEquals(
                     CapabilityGapCodes.Scope.HOST,
                     CapabilityGapCodes.scopeOf(code),
@@ -244,7 +245,7 @@ class CapabilityGapCodesTest {
                 // 判据，于是每加一个这样的码都要为它编一个家族——那是在给不是缺口的东西登记缺口理由。
                 continue;
             }
-            if (HOST_LEVEL_GAPS.contains(code)) {
+            if (hostLevel.contains(code)) {
                 continue;
             }
             assertEquals(

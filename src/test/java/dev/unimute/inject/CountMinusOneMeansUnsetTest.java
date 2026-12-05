@@ -31,8 +31,13 @@ class CountMinusOneMeansUnsetTest {
     private static final String SINK = "bench/Sink";
     private static final String SINK_CALL = "Lbench/Sink;mix(II)V";
 
-    /** 宿主里只有一处 {@code Sink.mix(II)V}；{@code expect} 写不写、写几是唯一变量。 */
+    /** 宿主里只有一处 {@code Sink.mix(II)V}；计数元素写不写、写几是唯一变量。 */
     private static InjectionEngine.Outcome apply(OptionalInt expect, OptionalInt require, int defaultRequire) {
+        return apply(expect, require, OptionalInt.empty(), defaultRequire);
+    }
+
+    private static InjectionEngine.Outcome apply(
+            OptionalInt expect, OptionalInt require, OptionalInt allow, int defaultRequire) {
         String mixinClass = "bench.MinusOneMixin";
         InjectionEngine.MixinSource mixin = new InjectionEngine.MixinSource(
                 mixinClass,
@@ -46,6 +51,7 @@ class CountMinusOneMeansUnsetTest {
                                             .number("index", 0);
                                     expect.ifPresent(value -> selected.number("expect", value));
                                     require.ifPresent(value -> selected.number("require", value));
+                                    allow.ifPresent(value -> selected.number("allow", value));
                                 })
                         .build(),
                 defaultRequire);
@@ -89,5 +95,28 @@ class CountMinusOneMeansUnsetTest {
                 "拒绝码要指向计数不足；实际台账: " + outcome.ledger());
         assertTrue(refused.get(0).detail().contains("source=CONFIG(default=2)"),
                 "理由里要写出下界来自配置；实际: " + refused.get(0).detail());
+    }
+
+    /**
+     * 上游 {@code allow} javadoc：「Setting any value 1 or greater is allowed. Values less than 1 or less than
+     * {@code require} are ignored.」——所以 {@code allow = 0} 与 {@code allow = -2} 都不是错误、也不是
+     * 「至多 0 处」，而是**没有上限**：与不写 {@code allow} 结局相同。这条不许用推理补，依据是源码那一行。
+     */
+    @Test
+    void allowBelowOneIsIgnoredRatherThanZeroOrAnError() {
+        InjectionEngine.Outcome zero = apply(OptionalInt.empty(), OptionalInt.empty(), OptionalInt.of(0), 0);
+        InjectionEngine.Outcome minusTwo = apply(OptionalInt.empty(), OptionalInt.empty(), OptionalInt.of(-2), 0);
+        InjectionEngine.Outcome absent = apply(OptionalInt.empty(), OptionalInt.empty(), 0);
+
+        assertEquals(1, absent.of(InjectionEngine.Status.APPLIED).size(),
+                "基准：不写 allow 时一处匹配照常落地；实际台账: " + absent.ledger());
+        assertEquals(absent.of(InjectionEngine.Status.APPLIED).size(),
+                zero.of(InjectionEngine.Status.APPLIED).size(),
+                "allow = 0 上游口径是「忽略」，不该变成「至多 0 处」；实际台账: " + zero.ledger());
+        assertEquals(absent.of(InjectionEngine.Status.APPLIED).size(),
+                minusTwo.of(InjectionEngine.Status.APPLIED).size(),
+                "allow = -2 同样被忽略，不是错误；实际台账: " + minusTwo.ledger());
+        assertTrue(zero.of(InjectionEngine.Status.REFUSED).isEmpty(), zero.ledger().toString());
+        assertTrue(minusTwo.of(InjectionEngine.Status.REFUSED).isEmpty(), minusTwo.ledger().toString());
     }
 }

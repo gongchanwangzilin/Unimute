@@ -189,6 +189,20 @@ summarize() { # $1 summary.tsv $2 标题
     }' "$summary"
 }
 
+# 干净件的**名字**要单列：只看「PASS 3」，没人能回答「哪三件」。判据是 gaps=0，
+# 而 gaps 是会随喂表口径变化的（喂了目标命名空间之后，有的件才第一次被看出带债），
+# 所以名单必须逐发可见，别让「件数」替人做判断。
+pass_names() { # $1 summary.tsv $2 标签
+  local summary=$1 label=$2 count
+  count=$(awk -F'\t' 'NR>1 && $2=="PASS"' "$summary" | wc -l | tr -d ' ')
+  echo "PASS 件（$label，$count 件，判据 gaps=0）："
+  if [ "$count" = 0 ]; then
+    echo "  （0 件：本次这一栏没有干净件）"
+  else
+    awk -F'\t' 'NR>1 && $2=="PASS" { printf "  %s\n", $1 }' "$summary"
+  fi
+}
+
 aggregate_codes() { # $1 summary.tsv $2 codes.tsv
   awk -F'\t' 'NR>1 { key=$5; if (key=="") key="(none:" $2 ")"; bucket=$4; if (bucket=="") bucket="-"; c[key"\t"bucket]++; files[key"\t"bucket]=files[key"\t"bucket]","$1 }
     END { print "code\tbucket\tcount\tartifacts"; for (k in c) { n=split(k,parts,"\t"); printf "%s\t%s\t%d\t%s\n", parts[1], parts[2], c[k], substr(files[k],2) } }' \
@@ -231,6 +245,7 @@ if [ "$MODE" = single ] || [ "$MODE" = both ]; then
   summarize "$SUMMARY" "判定面读数（single：逐件独立进程；转化 + 预检 + 静态计划，未注入、未进世界）" > "$OUT/table.txt"
   awk -F'\t' 'NR>1 { printf "%-58s %-24s %-34s gaps=%s exit=%s\n", $1, $2, $5, $6, $7 }' "$SUMMARY" >> "$OUT/table.txt"
   aggregate_codes "$SUMMARY" "$OUT/codes.tsv"
+  pass_names "$SUMMARY" single >> "$OUT/table.txt"
 fi
 
 # ---------- batch：整批一次装载（依赖闭包也在集合里，通过率只认这一份） ----------
@@ -307,6 +322,20 @@ if [ "$MODE" = batch ] || [ "$MODE" = both ]; then
   summarize "$BSUMMARY" "判定面读数（batch：整批一次装载，依赖闭包在集合里；未注入、未进世界）" > "$OUT/table-batch.txt"
   awk -F'\t' 'NR>1 { printf "%-58s %-24s %-34s gaps=%s\n", $1, $2, $5, $6 }' "$BSUMMARY" >> "$OUT/table-batch.txt"
   aggregate_codes "$BSUMMARY" "$OUT/codes-batch.tsv"
+  pass_names "$BSUMMARY" batch >> "$OUT/table-batch.txt"
+fi
+
+# 两栏并列：同一件制品在两种跑法下的判决并排放。单看一栏都不够——batch 是通过率的口径，
+# single 是「这件单独装时漏了什么」的放大镜；只报一栏时，另一栏的债就没人看得见。
+if [ -f "$OUT/summary.tsv" ] && [ -f "$OUT/summary-batch.tsv" ]; then
+  {
+    echo "两栏并列（single=逐件独立集合；batch=整批一次装载。同一件并排，任一栏 ABSENT 表示该栏没有这件）"
+    printf "%-52s %-22s %-8s %-22s %s\n" artifact single-class gaps batch-class batch-first
+    awk -F'\t' '
+      FNR==NR { if (FNR>1) { sc[$1]=$2; sg[$1]=$6 } next }
+      FNR>1 { printf "%-52s %-22s %-8s %-22s %s\n", $1, (($1 in sc)?sc[$1]:"ABSENT"), (($1 in sg)?sg[$1]:"-"), $2, ($5==""?"-":$5) }
+    ' "$OUT/summary.tsv" "$OUT/summary-batch.tsv"
+  } > "$OUT/table-side-by-side.txt"
 fi
 
 # 全部没有判决行 = 这一批**一件都没跑起来**（不是「全部被拒」）。分布与真结论一模一样，必须响亮失败。
@@ -339,6 +368,12 @@ done
   echo "namespace-fed=$(grep -c '^target-namespace=.* artifact=' "$NSTRACE")/$COUNT"
   echo "libraries.jar=$(find "$LIBRARIES" -name '*.jar' | wc -l | tr -d ' ')"
   echo "artifacts=$COUNT"
+  # 两栏并列：通过率只认 batch，但 single 是我方债的放大镜，两个数不许合成一个。
+  for pair in "single:$OUT/summary.tsv" "batch:$OUT/summary-batch.tsv"; do
+    label=${pair%%:*}; file=${pair#*:}
+    [ -f "$file" ] || continue
+    echo "pass.$label=$(awk -F'	' 'NR>1 && $2=="PASS"' "$file" | wc -l | tr -d ' ')/$(( $(wc -l < "$file") - 1 ))"
+  done
 } > "$OUT/README.txt"
 
 echo "JUDGE_CORPUS ok artifacts=$COUNT mode=$MODE out=$OUT"

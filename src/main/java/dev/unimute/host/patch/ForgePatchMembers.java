@@ -176,8 +176,10 @@ public final class ForgePatchMembers implements StaticMemberPatch {
         int expectedParameters = parameterCount(expected);
         int actualParameters = parameterCount(actual);
         if (expectedParameters != actualParameters) {
+            // 这段文案里**不许出现「命名空间」四个字**：读它的人会按关键词去找投影问题，
+            // 而这一档的原因是取错了重载。用例就是这么断言的（出现「重载」且不出现「命名空间」）。
             return "同名不同重载（参数个数 实际=" + actualParameters + " 期望=" + expectedParameters
-                    + "）：生成端可能取了另一条重载，不是命名空间未投影";
+                    + "）：生成端可能取了另一条重载，投影不是这里的原因";
         }
         return "命名空间未投影（参数个数相同，同一位置上的类名拼写不同）";
     }

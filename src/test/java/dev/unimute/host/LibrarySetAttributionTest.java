@@ -23,7 +23,10 @@ import org.junit.jupiter.api.Test;
  */
 class LibrarySetAttributionTest {
 
-    private static final String PINNED_CLASS = "com/electronwill/nightconfig/core/UnmodifiableConfig";
+    /** JVM 在 {@code NoClassDefFoundError} 里给的是内部名（斜杠），归因行里印的是点分名——两边都要认。 */
+    private static final String PINNED_CLASS_INTERNAL = "com/electronwill/nightconfig/core/UnmodifiableConfig";
+
+    private static final String PINNED_CLASS_DOTTED = "com.electronwill.nightconfig.core.UnmodifiableConfig";
 
     private static final String NOT_PINNED_CLASS = "com/example/NotInAnyPinnedLibrary";
 
@@ -33,7 +36,7 @@ class LibrarySetAttributionTest {
                 "solmaid",
                 null,
                 null,
-                new NoClassDefFoundError(PINNED_CLASS),
+                new NoClassDefFoundError(PINNED_CLASS_INTERNAL),
                 "入口点 solmaid#init 的方法签名无法解析",
                 List.of());
 
@@ -44,7 +47,7 @@ class LibrarySetAttributionTest {
                 detail.contains("coordinate=com.electronwill.night-config:core"),
                 "坐标要写出来，玩家才能照着装：" + detail);
         assertTrue(detail.contains("expected.sha256="), "期望 sha256 要写出来，才能分辨装错版本：" + detail);
-        assertTrue(detail.contains(PINNED_CLASS), "缺的是哪个类要原样写出来：" + detail);
+        assertTrue(detail.contains(PINNED_CLASS_DOTTED), "缺的是哪个类要写出来（归因行里用点分名）：" + detail);
         assertTrue(detail.contains("mod=solmaid"), "同一条归因行里要带模组名，读者才知道去问谁：" + detail);
     }
 

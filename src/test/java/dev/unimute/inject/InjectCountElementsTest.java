@@ -88,14 +88,18 @@ class InjectCountElementsTest {
     void requireBelowMinusOneIsStillRefused() {
         InjectionPlanResult result = parse("require", -2);
 
-        InjectionPlanResult.Rejected rejected = assertInstanceOf(
-                InjectionPlanResult.Rejected.class, result,
+        // 一条声明被拒时这条结果既可能是 `Rejected`、也可能是「承载了别的声明、这一条进 rejections」的
+        // `Accepted`——两种形态都合法，判据只看「有没有一条拒绝、码与理由对不对」。
+        List<InjectionRejection> rejections = switch (result) {
+            case InjectionPlanResult.Accepted accepted -> accepted.rejections();
+            case InjectionPlanResult.Rejected rejected -> rejected.rejections();
+        };
+        assertEquals(1, rejections.size(),
                 "require = -2 上游没有定义，按「不确定就拒绝」处理；实际: " + result);
-        assertEquals(InjectionRejectionCode.ELEMENT_UNSUPPORTED, rejected.rejections().get(0).code(),
-                "拒绝码要指向「这个形态我们不承载」；实际: " + rejected.rejections());
-        assertTrue(rejected.rejections().get(0).reason().contains("小于 -1"),
-                "理由里要写出边界是 -1，而不是笼统说「负值没有定义」；实际: "
-                        + rejected.rejections().get(0).reason());
+        assertEquals(InjectionRejectionCode.ELEMENT_UNSUPPORTED, rejections.get(0).code(),
+                "拒绝码要指向「这个形态我们不承载」；实际: " + rejections);
+        assertTrue(rejections.get(0).reason().contains("小于 -1"),
+                "理由里要写出边界是 -1，而不是笼统说「负值没有定义」；实际: " + rejections.get(0).reason());
     }
 
     @Test

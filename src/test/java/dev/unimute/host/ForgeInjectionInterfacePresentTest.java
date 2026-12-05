@@ -8,6 +8,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -15,6 +17,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -39,6 +42,10 @@ class ForgeInjectionInterfacePresentTest {
 
     private static final String TABLE = "dev/unimute/host/forge-interface-injection.tsv";
 
+    /** 垫片面所在的两个包：注入表点名的接口都在这里，类名与文件名同名。 */
+    private static final List<String> SHIM_PACKAGES =
+            List.of("net.minecraftforge.common.extensions", "net.minecraftforge.client.extensions");
+
     /**
      * 表里至少要点名这么多 {@code IForge*}：少于这个数说明表被截断/读错，判据会「轻松通过」。
      * 依据：{@code forge-interface-injection.tsv} 去重后 41 个（{@code common.extensions} 32 +
@@ -50,8 +57,10 @@ class ForgeInjectionInterfacePresentTest {
      * 棘轮：今天注入表点名的 {@code IForge*} 里，能解析到多少个。
      *
      * <p><b>只许增，不许减。</b>减一个就是回归（某个已落的接口从垫片包里消失），用例会红并列出整个缺口。
-     * <b>追平 {@link #MINIMUM_NAMED} 之后必须把这个常量删掉</b>，用例就变成「一个都不许少」的严格形态：
-     * 那时缺口由 {@code named − present} 现算，恒为空，不需要也不允许再留一份清单。
+     * <b>抬升与落类同批</b>：每落一批接口就在同一个 PR 里把它抬到新的 {@code present}，不许留到下一笔——
+     * 留到下一笔的那段时间里，这一段就没有判据。<b>追平 {@link #MINIMUM_NAMED} 之后必须把这个常量删掉</b>，
+     * 用例就变成「一个都不许少」的严格形态：那时缺口由 {@code named − present} 现算，恒为空，
+     * 不需要也不允许再留一份清单。
      */
     private static final int PRESENT_RATCHET = 13;
 
@@ -68,6 +77,58 @@ class ForgeInjectionInterfacePresentTest {
                 "注入表点名 " + named.size() + " 个 IForge*，今天只解析到 " + present + " 个"
                         + "（棘轮 " + PRESENT_RATCHET + "，掉下去就是回归）。"
                         + "\n  缺口（注入表 − 已有类，现算）：" + String.join(", ", absent));
+    }
+
+    /**
+     * 树里存在的垫片类文件 ⇒ 必须能被解析到。**无基线、无棘轮、无豁免。**
+     *
+     * <p>这与计数棘轮合起来才闭合：文件被删掉时两边同时消失（棘轮管那一段）；文件在却解析不到时这里硬红
+     * （这条管这一段）。棘轮只看数量，**集合被换掉而数量不变它看不出来**——这条看得出来。
+     *
+     * <p>它还挡一类将来才会痛的形态：类<b>编译过了、加载期却炸</b>（缺依赖、{@code VerifyError}、
+     * {@code IncompatibleClassChangeError}）。那种红不会在 javac 出现，只会在真实制品第一次调到它时出现，
+     * 而那时症状落在模组或原版类的构造器里。扫描面是 {@code net/minecraftforge/{common,client}/extensions}
+     * 下的每个 {@code *.java}，同名 FQN 逐个 {@code Class.forName}。
+     */
+    @Test
+    void everyShimSourceInTheExtensionPackagesResolves() throws IOException {
+        Path root = sourceRoot();
+        List<String> offenders = new ArrayList<>();
+        int scanned = 0;
+        for (String pkg : SHIM_PACKAGES) {
+            Path dir = root.resolve(pkg.replace('.', '/'));
+            assertTrue(Files.isDirectory(dir),
+                    "垫片包目录不存在：" + dir + " —— 判据不能靠「扫不到」当作通过");
+            List<Path> sources;
+            try (Stream<Path> files = Files.list(dir)) {
+                sources = files.filter(file -> file.toString().endsWith(".java")).sorted().toList();
+            }
+            for (Path file : sources) {
+                String simple = file.getFileName().toString().substring(0, file.getFileName().toString().length() - 5);
+                String fqn = pkg + "." + simple;
+                scanned++;
+                try {
+                    Class.forName(fqn, false, shimLoader());
+                } catch (ClassNotFoundException | LinkageError absent) {
+                    offenders.add(fqn + " → " + absent);
+                }
+            }
+        }
+        assertTrue(scanned > 0, "一个垫片源文件都没扫到：这条用例没验到东西");
+        assertTrue(offenders.isEmpty(), "垫片源文件存在却解析不到：\n  " + String.join("\n  ", offenders));
+    }
+
+    /** 源树根 {@code src/main/java}：从工作目录往上找，找不到就明确失败（不许当成「没有垫片」而通过）。 */
+    private static Path sourceRoot() {
+        for (Path candidate = Path.of("").toAbsolutePath(); candidate != null; candidate = candidate.getParent()) {
+            Path root = candidate.resolve("src").resolve("main").resolve("java");
+            if (Files.isDirectory(root)) {
+                return root;
+            }
+        }
+        throw new IllegalStateException(
+                "找不到 src/main/java（工作目录 " + Path.of("").toAbsolutePath()
+                        + "）：判据的基准不明，不能把「扫不到」当成通过");
     }
 
     /**

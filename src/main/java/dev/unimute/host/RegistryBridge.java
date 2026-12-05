@@ -575,6 +575,30 @@ public final class RegistryBridge {
         }
     }
 
+    /**
+     * 可选标签的默认成员落地时刻（由 {@code DeferredRegister#register(IEventBus)} 调用）。
+     *
+     * <p>与延迟项同一处缺口、同一个码：这批默认值要等标签加载时才用得上，而我们没有那条路径。
+     * 单独记一行，是因为「有 N 条延迟项」与「另有 M 条标签默认值」是两件事实——并进一行之后，
+     * 读日志的人会以为标签默认值已经处理过了。
+     */
+    public static void deferredOptionalTags(String namespace, int tags, int members) {
+        Objects.requireNonNull(namespace, "namespace");
+        synchronized (LOCK) {
+            requireInstalled();
+            String modId = modIdOf(namespace);
+            String declaration = "DeferredRegister@" + modId + " 的可选标签默认值 " + tags + " 个标签 / "
+                    + members + " 条成员（" + namespace + "）";
+            recordedGaps.add(gap(
+                    UNMAPPED_GAP_CODE,
+                    modId,
+                    declaration,
+                    declaration,
+                    "可选标签的默认成员要在标签加载时并入，我们还没有标签加载这条路径；"
+                            + "这批默认值当前只记账、不落地"));
+        }
+    }
+
     /** 一个句柄对应的落地值；没落地时是空的（{@code RegistryObject#get()} 据此按上游语义抛 NPE）。 */
     public static Optional<Object> landedValue(long handle) {
         synchronized (LOCK) {

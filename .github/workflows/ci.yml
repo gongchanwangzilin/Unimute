@@ -396,6 +396,26 @@ jobs:
           set -uo pipefail
           bash scripts/judge-ratchet.sh             --summary build/judge-reports/summary-batch.tsv             --baseline scripts/judge-baseline.tsv             --tree "$(git rev-parse --short=8 HEAD)"
 
+      # 宿主索引**由这里产出**，不手工生成——理由与封掉 donor 手工 JVM 那条一样：可复现性不能靠
+      # 「我记得当时怎么跑的」。输入全按 pin 取（`fetch-mojang-inputs.sh` 已就地核过 sha1/sha256），
+      # 产物按内容寻址（`<源 jar 名>-<命名空间>-<sha8>.jar`），指纹由 `scripts/host-index.sh` 打印成
+      # `HOST_INDEX ok …` 行并写进 `index-pins.txt`，随 artifact 一起上传。
+      # 两种索引都产：Fabric 侧制品读 intermediary、Forge/NeoForge 侧读 mojmap。
+      - name: "Host index (intermediary + mojmap, content-addressed)"
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          set -uo pipefail
+          bash scripts/host-index.sh --out build/host-index
+
+      - name: Upload host index
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-index
+          path: build/host-index
+          retention-days: 7
+          if-no-files-found: warn
+
       - name: Upload judgment-surface reports
         if: always()
         uses: actions/upload-artifact@v4

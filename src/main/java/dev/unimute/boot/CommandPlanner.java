@@ -181,6 +181,9 @@ public final class CommandPlanner {
             throw BootRefusal.refuse(BootCode.LIBRARY_JAR_MISSING,
                     "在 " + layout.libraries() + " 下缺 " + missing.size() + " 个库 jar: " + missing);
         }
+        // 第三方普通库（nightconfig）：Forge 的补丁面直接 import 它们，缺了就是入口点整批 NoClassDefFoundError。
+        // 它们不进我们的 jar，只按钉住的 sha256 从 <libraries> 取，缺件或不符都带码拒绝。
+        entries.addAll(PinnedLibraries.resolve(layout.libraries(), entries));
         for (Path extra : extraEntries) {
             entries.add(extra.toString());
         }

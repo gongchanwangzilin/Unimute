@@ -294,7 +294,9 @@ public record LoadReport(List<Artifact> artifacts, Optional<NothingAssembled> no
             details = List.copyOf(sorted);
             if (verdict == Verdict.UNKNOWN && details.stream().noneMatch(item -> item.status() == StepStatus.UNKNOWN)) {
                 throw new IllegalArgumentException(
-                        "artifact.verdict=UNKNOWN 必须在明细里写出为什么判定不了（" + name + "）：结论是算出来的，不是填的");
+                        "artifact.verdict=UNKNOWN 必须在明细里写出为什么判定不了（" + name + "）：结论是算出来的，不是填的；"
+                                + "该补的是一条 StepStatus.UNKNOWN 明细——产出侧见 host/LoadReportWriter 的装配点，"
+                                + "那里才知道这一步为什么判不了");
             }
             if (verdict == Verdict.PARTIALLY_EFFECTIVE
                     && details.stream().noneMatch(item -> item.status().notEffective())

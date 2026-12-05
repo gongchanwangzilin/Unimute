@@ -303,10 +303,43 @@ final class ModByteProjection {
                                 + " 仍在源命名空间（表里有它的类级行，却没被换掉）；本条按「制品+类」聚合，只报一次");
             }
         }
+        dumpProjected(binaryName, modId, projectedBytes);
         return projectedBytes;
     }
 
+    /**
+     * 诊断开关：{@code -Dunimute.dumpProjection=<目录>} 时把**投影后**的字节落盘，供 {@code javap -s} 复核。
+     *
+     * <p>为什么需要它：{@code MOD_CLASS_NOT_PROJECTED} 那条残留判据只看「还有没有源侧类型名」，答得出
+     * 「有没有漏」，答不出「漏在哪个位置、改成什么样」。真实争议正是这一种——同一个字段引用的描述符
+     * 究竟是 {@code Lnet/minecraft/resources/ResourceKey;} 还是 {@code Lnet/minecraft/class_5321;}，
+     * 只有把投影后的字节拿出来读才算数。开关关着时一个字节都不写、一次属性读都不做。
+     *
+     * <p>落盘失败<b>不吞</b>：记一条 {@code PROJECTION_DUMP_FAILED} 的宿主缺口行，让「dump 了」与
+     * 「dump 失败」在日志里是两个形态，而不是都表现为「目录里没有文件」。
+     */
+    private static void dumpProjected(String binaryName, String modId, byte[] projectedBytes) {
+        String directory = System.getProperty(DUMP_PROPERTY);
+        if (directory == null || directory.isBlank()) {
+            return;
+        }
+        Path target = Path.of(directory).resolve(modId).resolve(binaryName.replace('.', '/') + ".class");
+        try {
+            Files.createDirectories(target.getParent());
+            Files.write(target, projectedBytes);
+        } catch (IOException failed) {
+            recordHostGap("host-gap code=" + DUMP_FAILED + " mod=" + modId + " class=" + binaryName
+                    + " target=" + target + " detail=" + failed);
+        }
+    }
+
     /** 已经报过的「制品 + 官方名」：同一件事只占用一行，不按类刷屏。 */
+    /** 诊断开关的属性名：给了目录就把投影后的字节逐个落盘（缺省关闭）。 */
+    static final String DUMP_PROPERTY = "unimute.dumpProjection";
+
+    /** dump 写不下去时的缺口码：与「没有 dump」区分开，读日志的人不用猜。 */
+    static final String DUMP_FAILED = "PROJECTION_DUMP_FAILED";
+
     private final java.util.Set<String> reportedLeftovers = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** 本次运行尚未进报告的未投影缺口。按「制品 + 官方名」去重，一条声明只占一行。 */

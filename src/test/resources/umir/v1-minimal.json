@@ -1,0 +1,42 @@
+{
+  "umirVersion": "1.0.0",
+  "sourceLoader": "FABRIC",
+  "side": "BOTH",
+  "artifact": {
+    "fileName": "v1-sample.jar",
+    "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sizeBytes": 4096
+  },
+  "mod": {
+    "id": "v1sample",
+    "version": "1.0.0"
+  },
+  "entrypoints": [
+    {
+      "slot": "INIT",
+      "className": "com.example.v1sample.SampleInit",
+      "methodName": "onInitialize",
+      "descriptor": "()V",
+      "classEntry": "com/example/v1sample/SampleInit.class",
+      "origin": {
+        "loader": "FABRIC",
+        "path": "fabric.mod.json",
+        "pointer": "/entrypoints/main/0"
+      }
+    }
+  ],
+  "mixins": [],
+  "dependencies": [
+    {
+      "modId": "minecraft",
+      "kind": "REQUIRED",
+      "versionRange": "[1.20.1,1.21)",
+      "origin": {
+        "loader": "FABRIC",
+        "path": "fabric.mod.json",
+        "pointer": "/depends/minecraft"
+      }
+    }
+  ],
+  "unmappedDeclarations": []
+}

@@ -68,10 +68,10 @@ class CorrectionTargetAmendmentTest {
     /** 样本仓库：子集化的 contracts/schema + 一条把 target 指向「已改名用例」的拒绝记录（可选带勘误）。 */
     private static Path writeSampleRepository(Path root, boolean withAmendment) throws IOException {
         Files.createDirectories(root.resolve("contracts"));
-        Files.createDirectories(root.resolve("schema/decision"));
         copy("contracts/clauses.json", root);
         copy("contracts/verification-commands.json", root);
-        copy("schema/decision/amendment.schema.json", root);
+        // 整个 schema/ 都要在：记录校验自己会去读 rejection.schema.json，只拷 amendment 那份不够。
+        copyTree("schema", root);
 
         Path records = root.resolve("records/r9");
         Files.createDirectories(records);
@@ -114,6 +114,17 @@ class CorrectionTargetAmendmentTest {
                     StandardCharsets.UTF_8);
         }
         return recordFile;
+    }
+
+    private static void copyTree(String relative, Path root) throws IOException {
+        Path source = REPOSITORY_ROOT.resolve(relative);
+        try (java.util.stream.Stream<Path> stream = Files.walk(source)) {
+            for (Path file : stream.filter(Files::isRegularFile).toList()) {
+                Path target = root.resolve(REPOSITORY_ROOT.relativize(file).toString().replace('\\', '/'));
+                Files.createDirectories(target.getParent());
+                Files.copy(file, target);
+            }
+        }
     }
 
     private static void copy(String relative, Path root) throws IOException {

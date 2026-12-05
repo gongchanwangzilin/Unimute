@@ -159,24 +159,25 @@ class ForgePatchDonorMemberProjectionTest {
     @Test
     void synthesizedDonorPassesTheVerifier(@TempDir Path directory) throws Exception {
         Path out = run(directory, forgeJar(directory, true));
-        byte[] donor = read(out, DONOR + ".class");
+        Map<String, byte[]> definitions = stubs();
+        definitions.put(DONOR.replace('/', '.'), read(out, DONOR + ".class"));
 
         Class<?> loaded = Class.forName(
-                DONOR.replace('/', '.'), true, loader(stubs(), Map.of(DONOR.replace('/', '.'), donor)));
+                DONOR.replace('/', '.'), true, loader(directory, definitions));
         assertTrue(loaded != null);
     }
 
     @Test
-    void donorWithoutTheCheckcastIsRejectedByTheVerifier() throws Exception {
-        byte[] withoutCast = Bytecode.delegationWithoutCast();
+    void donorWithoutTheCheckcastIsRejectedByTheVerifier(@TempDir Path directory) throws Exception {
         Map<String, byte[]> definitions = stubs();
-        definitions.put(DONOR.replace('/', '.'), withoutCast);
+        definitions.put(DONOR.replace('/', '.'), Bytecode.delegationWithoutCast());
 
         Throwable thrown = assertThrows(
                 Throwable.class,
-                () -> Class.forName(DONOR.replace('/', '.'), true, loader(definitions, Map.of())));
+                () -> Class.forName(DONOR.replace('/', '.'), true, loader(directory, definitions)));
         assertTrue(
-                thrown instanceof VerifyError || thrown.getCause() instanceof VerifyError,
+                thrown instanceof VerifyError
+                        || (thrown instanceof ExceptionInInitializerError && thrown.getCause() instanceof VerifyError),
                 "校验器必须挡下缺 CHECKCAST 的委托，实际: " + thrown);
     }
 
@@ -212,6 +213,8 @@ class ForgePatchDonorMemberProjectionTest {
                 "net.minecraft.class_4970$class_4971",
                 Bytecode.plain("net/minecraft/class_4970$class_4971", "java/lang/Object", null));
         definitions.put(
+                "net.minecraft.class_4970", Bytecode.plain("net/minecraft/class_4970", "java/lang/Object", null));
+        definitions.put(
                 "net.minecraft.class_2680",
                 Bytecode.classWithMethod(
                         "net/minecraft/class_2680",
@@ -222,19 +225,16 @@ class ForgePatchDonorMemberProjectionTest {
         return definitions;
     }
 
-    private static ClassLoader loader(Map<String, byte[]> definitions, Map<String, byte[]> extra) {
-        Map<String, byte[]> all = new LinkedHashMap<>(definitions);
-        all.putAll(extra);
-        return new ClassLoader(null) {
-            @Override
-            protected Class<?> findClass(String name) throws ClassNotFoundException {
-                byte[] found = all.get(name);
-                if (found == null) {
-                    throw new ClassNotFoundException(name);
-                }
-                return defineClass(name, found, 0, found.length);
-            }
-        };
+    /** 桩与合成类都落成 .class 文件，交给 JDK 自己的 URLClassLoader —— 缺哪个类由它点名，不靠我们猜。 */
+    private static ClassLoader loader(Path directory, Map<String, byte[]> definitions) throws IOException {
+        Path root = Files.createDirectories(directory.resolve("link"));
+        for (Map.Entry<String, byte[]> entry : definitions.entrySet()) {
+            Path file = root.resolve(entry.getKey().replace('.', '/') + ".class");
+            Files.createDirectories(file.getParent());
+            Files.write(file, entry.getValue());
+        }
+        return new java.net.URLClassLoader(
+                new java.net.URL[] {root.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
     }
 
     /** 一个只有 IForgeBlock（6 参）与 IForgeBlockState（5 参）的 Forge 形态 jar，附带 state 的继承关系。 */

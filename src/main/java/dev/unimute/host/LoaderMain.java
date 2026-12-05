@@ -486,13 +486,12 @@ public final class LoaderMain {
             } catch (IllegalArgumentException unusableTable) {
                 // 读不懂的表是参数错（2），不是加载失败、更不是崩溃：表头少于两列时一条投影都建不起来。
                 // 拒绝原文带码（NAMESPACE_HEADER_THIN 那一族），不在这里重拼一句。
-                return usage(err, String.valueOf(unusableTable.getMessage()));
+                return refuseUsage(err, String.valueOf(unusableTable.getMessage()));
             }
-            java.util.Optional<String> unknown = unknownNamespace(namespaceViews, targetNamespace);
-            if (unknown.isPresent()) {
+            if (!namespaceViews.knowsNamespace(targetNamespace)) {
                 // 带码拒绝而不是退回原名：退回原名会让「这个类不存在」落到模组头上，
                 // 而我们其实连它写的那一列都没在读。
-                return usage(err, unknown.get());
+                return refuseUnknownNamespace(namespaceViews, targetNamespace, err);
             }
             out.println("host-index target-namespace " + targetNamespace
                     + " namespaces=" + String.join(",", namespaceViews.namespaces())
@@ -1113,6 +1112,16 @@ public final class LoaderMain {
     }
 
     private static int usage(PrintStream err, String problem) {
+        return refuseUsage(err, problem);
+    }
+
+    /**
+     * 参数错的唯一出口：一行拒绝原文（带码时就是那条码）+ 用法，退出码 2。
+     *
+     * <p>单独有一个名字是因为它是 catch 里唯一的提出路：把「读不懂的映射表」这类例外折成判决而不是崩溃，
+     * 折的地方必须写得出来（静默兜底会让一次参数错误长成一次 exit 3）。
+     */
+    private static int refuseUsage(PrintStream err, String problem) {
         err.println("错误: " + problem);
         err.print(USAGE);
         return EXIT_USAGE;
@@ -1922,18 +1931,18 @@ public final class LoaderMain {
      *
      * <p>为什么借它的异常而不是自己拼一句：{@code NAMESPACE_UNKNOWN} 的产出点只该有一个。
      * 这里拼一份字面量，报表按码聚合时就会出现「同一条事实两个码」，而读的人分不出哪一份是真的。
+     *
+     * <p>探针类名只用来让那条拒绝抛出来：映射表按「源空间 + 目标空间」查对，探针名查不到任何东西，
+     * 于是唯一的例外就是「这一对建不起来」——那正是要报的参数错。
      */
-    static java.util.Optional<String> unknownNamespace(
-            dev.unimute.preflight.host.HostNameMappings.NamespaceViews views, String targetNamespace) {
-        if (views.knowsNamespace(targetNamespace)) {
-            return java.util.Optional.empty();
-        }
+    static int refuseUnknownNamespace(
+            dev.unimute.preflight.host.HostNameMappings.NamespaceViews views, String targetNamespace, PrintStream err) {
         try {
             views.projectClass(
                     targetNamespace, dev.unimute.preflight.host.HostMemberProjection.INTERMEDIARY,
                     NAMESPACE_PROBE_CLASS);
         } catch (IllegalArgumentException refused) {
-            return java.util.Optional.of(String.valueOf(refused.getMessage()));
+            return refuseUsage(err, String.valueOf(refused.getMessage()));
         }
         // 到了这里说明映射表的两条答案互相矛盾：知道的命名空间与投影能否建起不是同一件事。
         // 那是我方的判据错，不许静默放行——放行的后果是拿一个查不到任何名字的空间去跑整轮加载。

@@ -260,7 +260,11 @@ class T1TailsProductionTest {
                 ModJarBuilder.classBytes("com.example.mixin.AbsentCallMixin"));
         Path mod = ModJarBuilder.write(directory.resolve("mods"), "default-require-zero.jar", entries);
 
-        Captured captured = runLoaderMain(host.toString(), mod.toString());
+        // 必须带 `--run`：`skipped.injectionPoint=` 是在 InjectionWiring.apply 之后才印的，
+        // 不带 `--run` 时注入阶段整段不跑，那一行永远不会出现（原夹具就是这样量的空气）。
+        // 依据（L5b 贴的 LoaderMain:697-707 与 :1295）：`--run` 只跑注入 + 装配 + 入口点，
+        // 全路径没有 Main.main / GLFW / Display，CI corpus smoke 与已冻结的 HostNamespaceOwnershipTest 都用它。
+        Captured captured = runLoaderMain("--run", host.toString(), mod.toString());
 
         assertEquals(LoaderMain.EXIT_PLANNED, captured.exitCode(),
                 () -> "defaultRequire=0 时零匹配必须放行: " + captured.out());

@@ -81,7 +81,14 @@ class SliceEndpointFirstMatchTest {
 
         TransformResult.Transformed transformed = assertInstanceOf(TransformResult.Transformed.class, result,
                 "端点缺省是多条取第一条，不是拒绝：" + result);
-        assertEquals(1, transformed.sites().size(), transformed.sites().toString());
+        // 区间是 `from=alpha` 到方法尾（闭区间），方法体里两条 alpha 都在窗口内：
+        // 一处 slice 不是「只注入一次」，所以落点必须是 2 处，且指令序号是 0 与 2
+        // （alpha / beta / alpha / gamma / RETURN 各占一条指令）。原断言写 1 是量错了对象。
+        assertEquals(2, transformed.sites().size(), transformed.sites().toString());
+        assertEquals(0, transformed.sites().get(0).insnIndex(), "第一条 alpha 在方法体的第 0 条指令: "
+                + transformed.sites());
+        assertEquals(2, transformed.sites().get(1).insnIndex(), "第二条 alpha 在方法体的第 2 条指令: "
+                + transformed.sites());
 
         TransformSite site = transformed.sites().get(0);
         String selection = site.selection();

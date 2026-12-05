@@ -40,12 +40,16 @@ class LibraryInventoryWiringTest {
     void aManifestInHandFillsTheRealLibraryCountAndDrivesCoverage(@TempDir Path directory) throws IOException {
         Path host = hostJar(directory);
         Path tiny = tiny(directory);
+        // 库与制品的字节都取 test classpath 上真实存在的类：`classBytes` 只接受能被加载的类型，
+        // 编一个不存在的类名只会在夹具里抛「测试类不在类路径上」，而不是验到索引那一格。
         Path library = ModJarBuilder.write(
-                directory.resolve("libs"), "brigadier.jar",
-                Map.of("com/mojang/brigadier/Command.class", ModJarBuilder.classBytes("com.mojang.brigadier.Command")));
+                directory.resolve("libs"), "probe-lib.jar",
+                Map.of("dev/unimute/host/LoaderMain.class",
+                        ModJarBuilder.classBytes("dev.unimute.host.LoaderMain")));
         Path artifact = ModJarBuilder.write(
                 directory.resolve("mods"), "probe.jar",
-                Map.of("com/example/Mod.class", ModJarBuilder.classBytes("com.example.Mod")));
+                Map.of("dev/unimute/testsupport/ModJarBuilder.class",
+                        ModJarBuilder.classBytes("dev.unimute.testsupport.ModJarBuilder")));
 
         // 4 参重载 = 「调用方直接递来一整份 jar 清单」：声明数 = 解析数 = 这一份的条数。
         JarInjectionTargetRegistry registry =

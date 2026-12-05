@@ -151,7 +151,12 @@ public final class BootProgress implements AutoCloseable {
      * 窗口不至于一直挂着。两条都在 {@code latest.log} 里，都只认本次启动新增的内容。
      */
     private static final java.util.List<String> TITLE_READY_MARKERS = java.util.List.of(
-            "unimute ui button", "Sound engine started");
+            "unimute ui button", "Sound engine started",
+            // 第十六轮实测：这一发进了世界，而上面两条都在观察起点之前就滚过去了，于是门闩始终关着，
+            // 标题一次都没改，汇总记成 `result=absent attempts=0`——那不是「游戏没起来」，是我们在错误的信号上等。
+            // `Preparing spawn area` 说明已经离开标题屏在装载世界：此刻 JVM 的静态初始化早成功了，
+            // 给 WindowTitle 开门是安全的，而且窗口还在，标题仍然该被改掉。
+            "Preparing spawn area");
 
     /** 已经打过「界面置顶」那行没有（只打一次，日志里不刷屏）。 */
     private volatile boolean overlayAnnounced;

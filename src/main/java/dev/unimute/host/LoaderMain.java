@@ -72,7 +72,13 @@ public final class LoaderMain {
               --mappings official→intermediary 的 Tiny v2 映射（Fabric 的 mappings.tiny）。
                          给了它，<hostJar> 就按「原版 jar（混淆名）」使用：装载时改写成 intermediary 再定义，
                          并且宿主索引也建在改写后的名字上（选择器因此按 intermediary 作答）。
-                         它不提供成员级投影：成员级判定需要 mojmap 与 intermediary 两份映射，命令行目前不传
+                         它自己不说模组的目标名写在哪个空间：那由 --target-namespace 指定（默认 intermediary）。
+                         指定成表头里的另一列时，成员级投影与类名归位就从同一份表的两列建起，不再需要 --mojmap
+              --target-namespace <ns> 模组把目标名写在哪个命名空间，默认 intermediary（宿主自己的空间）。
+                         表头里没有这一列时按参数错（2）停，并且带码 NAMESPACE_UNKNOWN —— 不许退回原名，
+                         退回原名会让「这个类不存在」算在模组头上，而我们其实没在读它写的那一列
+              --mojmap <client.txt> 官方（mojmap）映射文本：与 --mappings 同时给，宿主索引换成 mojmap 命名。
+                         它内含的目标空间固定是 mojmap，因此与 --target-namespace 只能二选一
               --dump-unmapped [<path>] 把未承载声明逐条写出（code/declaration/location/reason，制表符分隔，
                          按 code+location 排序）；省略路径写 stdout。不改变判决与退出码
               --diff-trace <path> 跑完把现场 trace 与这份对照，打一行 trace-diff：相同，或第一处分叉在哪一节
@@ -216,6 +222,8 @@ public final class LoaderMain {
         boolean strict = false;
         boolean mappingsPending = false;
         boolean mojmapPending = false;
+        String targetNamespace = null;
+        boolean targetNamespacePending = false;
         boolean librariesPending = false;
         boolean versionPending = false;
         boolean restoreDisabled = false;
@@ -234,6 +242,11 @@ public final class LoaderMain {
             if (mojmapPending) {
                 mojmap = Path.of(argument);
                 mojmapPending = false;
+                continue;
+            }
+            if (targetNamespacePending) {
+                targetNamespace = argument;
+                targetNamespacePending = false;
                 continue;
             }
             if (librariesPending) {
@@ -330,6 +343,13 @@ public final class LoaderMain {
                 mojmapPending = true;
                 continue;
             }
+            if (TARGET_NAMESPACE_FLAG.equals(argument)) {
+                if (targetNamespace != null || targetNamespacePending) {
+                    return usage(err, "重复指定了 " + TARGET_NAMESPACE_FLAG + "：它只需要出现一次");
+                }
+                targetNamespacePending = true;
+                continue;
+            }
             if (EXECUTE_FLAG.equals(argument)) {
                 if (execute) {
                     return usage(err, "重复指定了 " + EXECUTE_FLAG + "：它只需要出现一次");
@@ -356,6 +376,26 @@ public final class LoaderMain {
         }
         if (mojmapPending) {
             return usage(err, MOJMAP_FLAG + " 缺少官方（mojmap）映射文件路径");
+        }
+        if (targetNamespacePending) {
+            return usage(err, TARGET_NAMESPACE_FLAG + " 缺少命名空间名（例：intermediary、mojmap、named）");
+        }
+        if (targetNamespace == null) {
+            // 默认值跟着 --mojmap 走：那个入口的语义本来就是「模组写的是官方名」。
+            targetNamespace = mojmap == null
+                    ? dev.unimute.preflight.host.HostMemberProjection.INTERMEDIARY
+                    : dev.unimute.preflight.host.HostMemberProjection.MOJMAP;
+        }
+        if (mojmap != null
+                && !dev.unimute.preflight.host.HostMemberProjection.MOJMAP.equals(targetNamespace)) {
+            return usage(err, MOJMAP_FLAG + " 的内含目标空间是 "
+                    + dev.unimute.preflight.host.HostMemberProjection.MOJMAP + "（它那条路把官方名当模组目标名），"
+                    + "与显式指定的 " + TARGET_NAMESPACE_FLAG + "=" + targetNamespace
+                    + " 冲突：两个入口只能留一个");
+        }
+        if (!dev.unimute.preflight.host.HostMemberProjection.INTERMEDIARY.equals(targetNamespace) && mappings == null) {
+            return usage(err, TARGET_NAMESPACE_FLAG + "=" + targetNamespace + " 必须与 " + MAPPINGS_FLAG
+                    + " 同时给：目标空间与宿主空间的那两列都在这份 Tiny v2 里，没有它这条投影无从建起");
         }
         // 索引要换成 mojmap 命名、成员级投影要 intermediary 表：缺任何一份都不许退回「只换类名」，
         // 那种半套映射给出的是一份看起来正常、实际答不上成员名的索引。
@@ -437,6 +477,26 @@ public final class LoaderMain {
                     + " root=" + modsRoot);
             return EXIT_PLANNED;
         }
+        // 映射表能回答「哪几个命名空间两两之间投影得动」——这件事由表自己说，不由我们解析表头去猜。
+        // 两种入口共用这一次读：先问它认不认目标空间，再决定要不要建成员投影。
+        if (mappings != null) {
+            dev.unimute.preflight.host.HostNameMappings.NamespaceViews namespaceViews;
+            try {
+                namespaceViews = dev.unimute.preflight.host.HostNameMappings.fromTinyV2AllPairs(mappings);
+            } catch (IllegalArgumentException unusableTable) {
+                // 读不懂的表是参数错（2），不是加载失败、更不是崩溃：表头少于两列时一条投影都建不起来。
+                // 拒绝原文带码（NAMESPACE_HEADER_THIN 那一族），不在这里重拼一句。
+                return refuseUsage(err, String.valueOf(unusableTable.getMessage()));
+            }
+            if (!namespaceViews.knowsNamespace(targetNamespace)) {
+                // 带码拒绝而不是退回原名：退回原名会让「这个类不存在」落到模组头上，
+                // 而我们其实连它写的那一列都没在读。
+                return refuseUnknownNamespace(namespaceViews, targetNamespace, err);
+            }
+            out.println("host-index target-namespace " + targetNamespace
+                    + " namespaces=" + String.join(",", namespaceViews.namespaces())
+                    + " pairs=" + (namespaceViews.namespaces().size() * (namespaceViews.namespaces().size() - 1)));
+        }
         JarInjectionTargetRegistry index;
         // 宿主投影表只建一次：注入索引与转换器用的是同一份（两处各建一份就会出现
         // 「索引说这个类叫 A、转换器说它叫 B」这种谁都想不到的错配）。
@@ -453,9 +513,12 @@ public final class LoaderMain {
         } else if (mappings == null) {
             index = JarInjectionTargetRegistry.fromHostJar(hostJar);
         } else {
+            // 目标空间由命令行指定：两侧都取同一份 Tiny v2 的列，不经 ProGuard 文本。
+            // 默认（intermediary）时这里返回空——宿主自己的空间不需要投影，行为与这个开关出现之前逐字相同。
+            hostProjection = projectionFromTiny(mappings, targetNamespace).orElse(null);
             ResolvedLibraries resolved = resolveLibraries(versionJson, libraryPaths, out, false);
             index = intermediaryIndex(hostJar, mappings,
-                    resolved.jars(), resolved.manifest(), out::println);
+                    resolved.jars(), resolved.manifest(), out::println, hostProjection);
         }
         // 名字表自证：alias 表装没装、回答了多少个名字。它与上面那行 provenance 回答的是同一个问题——
         // 「我们凭什么说某个名字不存在」。没装时打 none 而不是 0：0 是「表在但空」。
@@ -504,8 +567,9 @@ public final class LoaderMain {
                     hostProjection, dev.unimute.preflight.host.MappingProfile.minecraft1201()));
         }
         out.println("target-projection present=" + pipeline.hasTargetProjection()
-                + (hostProjection == null ? " source=absent（没有 --mojmap：目标类名不做命名空间归位）"
-                        : " source=host-index"));
+                + (hostProjection == null
+                        ? " source=absent（目标空间就是宿主自己的 " + targetNamespace + "：目标类名不做命名空间归位）"
+                        : " source=host-index target-namespace=" + targetNamespace));
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
         // 依赖求值的视野：每条依赖落在哪一档、素材覆盖到第几档。判决行只说「谁缺依赖」，
         // 这一行说「我们是带着第几档的视野说这句话的」——两者缺一个，读者分不出误杀与真缺口。
@@ -1048,6 +1112,16 @@ public final class LoaderMain {
     }
 
     private static int usage(PrintStream err, String problem) {
+        return refuseUsage(err, problem);
+    }
+
+    /**
+     * 参数错的唯一出口：一行拒绝原文（带码时就是那条码）+ 用法，退出码 2。
+     *
+     * <p>单独有一个名字是因为它是 catch 里唯一的提出路：把「读不懂的映射表」这类例外折成判决而不是崩溃，
+     * 折的地方必须写得出来（静默兜底会让一次参数错误长成一次 exit 3）。
+     */
+    private static int refuseUsage(PrintStream err, String problem) {
         err.println("错误: " + problem);
         err.print(USAGE);
         return EXIT_USAGE;
@@ -1070,6 +1144,18 @@ public final class LoaderMain {
 
     /** 官方（mojmap）映射文件：给了它，宿主索引换成 mojmap 命名，intermediary 由成员级投影翻译。 */
     static final String MOJMAP_FLAG = "--mojmap";
+
+    /**
+     * 模组把目标名写在哪个命名空间：{@code --target-namespace <ns>}，默认 {@code intermediary}。
+     *
+     * <p>为什么要有这一面：{@link #MOJMAP_FLAG} 那条路要求手里有一份 Mojang 的 ProGuard 文本，
+     * 而同一件事实在 Tiny v2 里往往已经有那一列。那张表能自己回答「哪几个命名空间两两之间投影得动」，
+     * 我们就不该再要求调用方额外准备一份文本、也不该自己去解析 tiny 的头。
+     *
+     * <p>命名空间不在表头时带码拒绝（{@code NAMESPACE_UNKNOWN}）而不是退回原名：退回原名等于
+     * 「模组写的是官方名，我们当成 intermediary 名去查」，查不到时那句「这个类不存在」会算在模组头上。
+     */
+    static final String TARGET_NAMESPACE_FLAG = "--target-namespace";
 
     /** 索引里同名类来自两份不同代字节：带码拒绝，不就近取舍。 */
     static final String HOST_CLASS_CONFLICT = "HOST_CLASS_CONFLICT";
@@ -1169,6 +1255,7 @@ public final class LoaderMain {
      */
     private static final List<String> NEAR_MISS_FLAGS = List.of(
             EXECUTE_FLAG, MAPPINGS_FLAG, LIBRARIES_FLAG, FORGE_INTERFACES_FLAG, MOJMAP_FLAG,
+            TARGET_NAMESPACE_FLAG,
             DUMP_UNMAPPED_FLAG, STRICT_FLAG, DIFF_TRACE_FLAG, VERSION_FLAG, INJECTION_SURFACE_FLAG,
             RESTORE_DISABLED_FLAG);
 
@@ -1809,6 +1896,20 @@ public final class LoaderMain {
     static JarInjectionTargetRegistry intermediaryIndex(
             Path hostJar, Path mappings, List<Path> libraries,
             java.util.Optional<LibraryManifest> manifest, Consumer<String> log) throws IOException {
+        return intermediaryIndex(hostJar, mappings, libraries, manifest, log, null);
+    }
+
+    /**
+     * 同一条建源，另带一张成员投影（{@code --target-namespace} 那条路用）。
+     *
+     * <p>投影只影响「成员坐标怎么换算」，索引仍建在宿主自己的命名空间（{@code naming}）上——
+     * 两件事分开，才不会出现「索引说这个类叫 A、投影把它翻成 B」的错配。给 {@code null}
+     * 就是这条投影出现之前的行为，逐字不变。
+     */
+    static JarInjectionTargetRegistry intermediaryIndex(
+            Path hostJar, Path mappings, List<Path> libraries,
+            java.util.Optional<LibraryManifest> manifest, Consumer<String> log,
+            dev.unimute.preflight.host.HostMemberProjection projection) throws IOException {
         List<Path> kept = deduplicatedLibraries(hostJar, libraries, log);
         List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
         sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(hostJar));
@@ -1820,10 +1921,57 @@ public final class LoaderMain {
         // 索引与「这份索引完不完整」必须由同一个出口给出：两者分两处写时，coverage 那一半迟早没人填，
         // 而它一旦没人填，「这个类本版本确实没有」就只能永远记成我们的债。
         JarInjectionTargetRegistry registry =
-                JarInjectionTargetRegistry.fromClientSources(sources, naming, null);
+                JarInjectionTargetRegistry.fromClientSources(sources, naming, projection);
         reportIndexProvenance(kept, registry.size(), manifest, log);
         return registry;
     }
+
+    /**
+     * 「表头里没有这个命名空间」的拒绝行：码与理由都取自映射表那一侧（{@code NamespaceViews} 的投影入口）。
+     *
+     * <p>为什么借它的异常而不是自己拼一句：{@code NAMESPACE_UNKNOWN} 的产出点只该有一个。
+     * 这里拼一份字面量，报表按码聚合时就会出现「同一条事实两个码」，而读的人分不出哪一份是真的。
+     *
+     * <p>探针类名只用来让那条拒绝抛出来：映射表按「源空间 + 目标空间」查对，探针名查不到任何东西，
+     * 于是唯一的例外就是「这一对建不起来」——那正是要报的参数错。
+     */
+    static int refuseUnknownNamespace(
+            dev.unimute.preflight.host.HostNameMappings.NamespaceViews views, String targetNamespace, PrintStream err) {
+        try {
+            views.projectClass(
+                    targetNamespace, dev.unimute.preflight.host.HostMemberProjection.INTERMEDIARY,
+                    NAMESPACE_PROBE_CLASS);
+        } catch (IllegalArgumentException refused) {
+            return refuseUsage(err, String.valueOf(refused.getMessage()));
+        }
+        // 到了这里说明映射表的两条答案互相矛盾：知道的命名空间与投影能否建起不是同一件事。
+        // 那是我方的判据错，不许静默放行——放行的后果是拿一个查不到任何名字的空间去跑整轮加载。
+        throw new IllegalStateException("映射表自相矛盾：knowsNamespace(" + targetNamespace
+                + ")=false，但投影入口给了答复（探针类 " + NAMESPACE_PROBE_CLASS + "）");
+    }
+
+    /**
+     * 目标空间由命令行指定时的成员投影：两侧都取同一份 Tiny v2 的列，不经 ProGuard 文本。
+     *
+     * <p>{@code intermediary} 返回空是<b>结论</b>而不是省略：模组写的名字就是宿主自己的空间时，
+     * 投影无事可做，硬造一个同名两侧的联结只会让下游多一条「已投影」的假证据。
+     */
+    static java.util.Optional<dev.unimute.preflight.host.HostMemberProjection> projectionFromTiny(
+            Path mappings, String targetNamespace) throws IOException {
+        if (dev.unimute.preflight.host.HostMemberProjection.INTERMEDIARY.equals(targetNamespace)) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(dev.unimute.preflight.host.HostMemberProjection.join(
+                dev.unimute.preflight.host.HostNameMappings.fromTinyV2(targetNamespace, mappings),
+                dev.unimute.preflight.host.HostNameMappings.fromTinyV2(
+                        dev.unimute.preflight.host.HostMemberProjection.INTERMEDIARY, mappings)));
+    }
+
+    /**
+     * 探针类名：只为让映射表把「这对命名空间建不起来」那条拒绝抛出来，不参与任何查表结果。
+     * 取一个不可能出现在任何映射表里的形态——命中任何真类都会让拒绝变成「查得到这个类」。
+     */
+    static final String NAMESPACE_PROBE_CLASS = "dev/unimute/NamespaceProbe$NeverMapped";
 
     /**
      * 本批制品的类表（先到者胜，被丢的那份记在索引的 shadowed 里）。

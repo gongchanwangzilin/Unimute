@@ -386,6 +386,17 @@ public final class CapabilityGapCodes {
          * 落在这一侧之前，本码只登记、无产出点。
          */
         MAPPING_NAMESPACE_COLUMN_ABSENT,
+        /**
+         * 制品字节里带着 <b>SRG 名</b>，而 SRG → 目标命名空间的投影表这次不可用（{@code SrgMapping.shared()} 为空）。
+         *
+         * <p><b>归我方债</b>（{@code LOADER_DEBT}）：表是我们发行物的一部分，缺表是我们没带，不是模组写错——
+         * 归 {@code MOD_DEFECT} 会让玩家去找模组作者，而作者那边一切正常。
+         *
+         * <p>判据与处置写死在这里：「制品里有 SRG 值待投影 + 投影表不可用」⇒ 出本码、判决
+         * {@code REFUSED（我方债）}、进启动摘要「本次放弃了什么」；<b>绝不许</b>把 SRG 名当目标命名空间
+         * 静默交下去——那样注入会落空，而日志里一个字都不会说。
+         */
+        SRG_PROJECTION_UNAVAILABLE,
         /** 元数据里可识别但 v1 无语义的键（custom / showAsResourcePack / modproperties / ordering 等）。 */
         METADATA_KEY_UNSUPPORTED,
         /** 制品没有声明它面向的 MC 版本：不拒，但必须留痕，否则「为哪个版本写的」无从追溯。 */
@@ -712,6 +723,7 @@ public final class CapabilityGapCodes {
             Code.MOD_CLASS_UNRESOLVED.code(),
             Code.MOD_MAPPINGS_ABSENT.code(),
             Code.MAPPING_NAMESPACE_COLUMN_ABSENT.code(),
+            Code.SRG_PROJECTION_UNAVAILABLE.code(),
             Code.METADATA_KEY_UNSUPPORTED.code(),
             Code.MC_VERSION_UNDECLARED.code(),
             Code.DEPENDENCY_RANGE_UNPARSEABLE.code(),
@@ -941,6 +953,7 @@ public final class CapabilityGapCodes {
                 Code.MIXIN_CONFIG_PARENT_UNSUPPORTED,
                 Code.MOD_MAPPINGS_ABSENT,
                 Code.REFMAP_DECLARED_BUT_ABSENT,
+                Code.SRG_PROJECTION_UNAVAILABLE,
                 Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED,
                 Code.UNIQUE_MEMBER_UNSUPPORTED,
                 Code.UNREGISTERED_DECLARATION_FORM);

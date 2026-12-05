@@ -647,6 +647,13 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-006"));
 
+        // evidence: 制品名 + SrgMapping.shared() 为空 + 待投影的 SRG 值个数
+        register(map, new Label(
+                CapabilityGapCodes.Code.SRG_PROJECTION_UNAVAILABLE.code(), Owner.LOADER_DEBT,
+                "这个模组用的是 SRG 名字，而这次我们的 SRG 映射表没带上，名字换不过来；游戏可以继续，换不过去的部分不会生效。",
+                "debt=<待分配>；模组作者无需改动（声明本身是合法上游语义）。",
+                "CLS-006"));
+
         // evidence: 键名 + 描述符路径
         register(map, new Label(
                 CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code(), Owner.LOADER_DEBT,

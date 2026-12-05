@@ -379,7 +379,7 @@ class ForgePatchDonorMemberProjectionTest {
             method.visitMethodInsn(
                     Opcodes.INVOKEINTERFACE, BLOCK_STATE, "getExpDrop", FIVE_ARG_INTERMEDIARY, true);
             method.visitInsn(Opcodes.IRETURN);
-            method.visitMaxs(0, 0);
+            method.visitMaxs(0, 6);
             method.visitEnd();
             writer.visitEnd();
             return writer.toByteArray();

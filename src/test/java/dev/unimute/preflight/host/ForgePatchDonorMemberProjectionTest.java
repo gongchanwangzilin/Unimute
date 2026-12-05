@@ -198,19 +198,27 @@ class ForgePatchDonorMemberProjectionTest {
         return entries;
     }
 
-    /** 隔离加载用的最小桩：只声明被调用的那个方法与它用到的参数类型。 */
+    /** 隔离加载用的最小桩：全用 intermediary 名，类图与真产物一致（父是 class_4970$class_4971）。 */
     private static Map<String, byte[]> stubs() {
         Map<String, byte[]> definitions = new LinkedHashMap<>();
         definitions.put("net.minecraft.class_4538", Bytecode.stubInterface("net/minecraft/class_4538"));
         definitions.put("net.minecraft.class_5819", Bytecode.stubInterface("net/minecraft/class_5819"));
-        definitions.put("net.minecraft.class_2338", Bytecode.plain("net/minecraft/class_2338", "java/lang/Object", null));
+        definitions.put(
+                "net.minecraft.class_2338", Bytecode.plain("net/minecraft/class_2338", "java/lang/Object", null));
         definitions.put(
                 BLOCK_STATE.replace('/', '.'),
                 Bytecode.interfaceWithMethod(BLOCK_STATE, "getExpDrop", FIVE_ARG_INTERMEDIARY));
         definitions.put(
+                "net.minecraft.class_4970$class_4971",
+                Bytecode.plain("net/minecraft/class_4970$class_4971", "java/lang/Object", null));
+        definitions.put(
                 "net.minecraft.class_2680",
-                Bytecode.plain("net/minecraft/class_2680", STATE_BASE, BLOCK_STATE));
-        definitions.put(STATE_BASE.replace('/', '.'), Bytecode.plain(STATE_BASE, "java/lang/Object", null));
+                Bytecode.classWithMethod(
+                        "net/minecraft/class_2680",
+                        "net/minecraft/class_4970$class_4971",
+                        BLOCK_STATE,
+                        "getExpDrop",
+                        FIVE_ARG_INTERMEDIARY));
         return definitions;
     }
 
@@ -313,6 +321,27 @@ class ForgePatchDonorMemberProjectionTest {
         static byte[] stubInterface(String name) {
             ClassWriter writer = new ClassWriter(0);
             writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE, name, null, "java/lang/Object", null);
+            writer.visitEnd();
+            return writer.toByteArray();
+        }
+
+        /** 一个实现接口方法的普通类（桩里 class_2680 必须实现它，否则会变成抽象类）。 */
+        static byte[] classWithMethod(
+                String name, String superName, String implementedInterface, String method, String descriptor) {
+            ClassWriter writer = new ClassWriter(0);
+            writer.visit(
+                    Opcodes.V17,
+                    Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+                    name,
+                    null,
+                    superName,
+                    new String[] {implementedInterface});
+            MethodVisitor visitor = writer.visitMethod(Opcodes.ACC_PUBLIC, method, descriptor, null, null);
+            visitor.visitCode();
+            visitor.visitInsn(Opcodes.ICONST_0);
+            visitor.visitInsn(Opcodes.IRETURN);
+            visitor.visitMaxs(1, 6);
+            visitor.visitEnd();
             writer.visitEnd();
             return writer.toByteArray();
         }

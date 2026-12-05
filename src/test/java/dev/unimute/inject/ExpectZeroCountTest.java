@@ -67,8 +67,8 @@ class ExpectZeroCountTest {
                 "写了 expect = 0 就是要求「一处都不许匹配」，匹配到一处必须拒绝；实际台账: " + outcome.ledger());
         assertEquals(ArgRefusalCode.POINT_EXPECT_MISMATCH.name(), refused.get(0).code(),
                 "拒绝码要指向「与 expect 断言不符」这件事；实际台账: " + outcome.ledger());
-        assertTrue(refused.get(0).detail().contains("至多 0 处"),
-                "理由里要写出作者要求的处数：0；实际: " + refused.get(0).detail());
+        assertTrue(refused.get(0).detail().contains("恰好 0 处"),
+                "理由里要写出作者要求的处数：0（expect 是精确断言）；实际: " + refused.get(0).detail());
         assertTrue(outcome.transformedClasses().isEmpty(), "断言不符时一条字节码都不许交回去");
     }
 

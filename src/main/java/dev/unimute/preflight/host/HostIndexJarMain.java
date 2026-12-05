@@ -38,6 +38,7 @@ public final class HostIndexJarMain {
     private static final String ALIAS_FLAG_TSV = "--alias-table";
     private static final String YARN_FLAG = "--yarn-alias";
     private static final String SRG_INTERMEDIARY_FLAG = "--srg-intermediary";
+    private static final String SHIM_FLAG = "--shim";
 
     private HostIndexJarMain() {}
 
@@ -53,6 +54,7 @@ public final class HostIndexJarMain {
         Path aliasTable = null;
         Path yarnAlias = null;
         Path srgToIntermediaryTable = null;
+        Path shimJar = null;
         for (int index = 4; index < args.length; index += 2) {
             if (index + 1 >= args.length) {
                 usage();
@@ -66,6 +68,7 @@ public final class HostIndexJarMain {
                 case ALIAS_FLAG_TSV -> aliasTable = Path.of(args[index + 1]);
                 case YARN_FLAG -> yarnAlias = Path.of(args[index + 1]);
                 case SRG_INTERMEDIARY_FLAG -> srgToIntermediaryTable = Path.of(args[index + 1]);
+                case SHIM_FLAG -> shimJar = Path.of(args[index + 1]);
                 default -> {
                     usage();
                     return;
@@ -101,14 +104,15 @@ public final class HostIndexJarMain {
                 + " extras=" + extras.size()
                 + " alias.table=" + (aliasTable == null ? "none" : "present")
                 + " srg.table=" + (srgTable == null ? "none" : "present")
-                + " yarn.alias=" + (yarnAlias == null ? "none" : "present"));
+                + " yarn.alias=" + (yarnAlias == null ? "none" : "present")
+                + " shim.jar=" + (shimJar == null ? "none" : "present"));
         HostIndexJarBuilder.Projection projection = java.nio.file.Files.isDirectory(output)
                 ? HostIndexJarBuilder.projectAddressed(
                         Path.of(args[0]), output, naming, extras, officialNames, mojmapToIntermediary,
-                        srgToIntermediary, yarnAlias)
+                        srgToIntermediary, yarnAlias, shimJar)
                 : HostIndexJarBuilder.project(
                         Path.of(args[0]), output, naming, extras, officialNames, mojmapToIntermediary,
-                        srgToIntermediary, yarnAlias);
+                        srgToIntermediary, yarnAlias, shimJar);
         PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
         out.println("namespace=" + projection.namespace());
         out.println("source.classes=" + projection.sourceClasses());
@@ -166,7 +170,7 @@ public final class HostIndexJarMain {
         err.println("REFUSED/USAGE: 参数不足或在解析阶段被拒 —— 用法: HostIndexJarMain <client.jar> <"
                 + MOJMAP + "|" + INTERMEDIARY
                 + "> <mapping-file> <out.jar|目录> [--alias <固定名文件>] [--extra <运行时补进来的 jar>]…"
-                + " [--srg <tsrg2> --mojmap <client.txt>]");
+                + " [--srg <tsrg2> --mojmap <client.txt>] [--shim <我们的 loader-dist jar>]");
         err.println("  --extra 的类按 mojmap 原名写入；给 --srg/--mojmap 时它们的成员名一并从 SRG 换成 mojmap");
         System.exit(EXIT_USAGE);
     }

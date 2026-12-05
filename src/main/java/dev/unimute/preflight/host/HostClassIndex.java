@@ -112,18 +112,40 @@ public final class HostClassIndex {
     }
 
     /**
-     * 一个类由谁提供：宿主（客户端 jar 与 libraries），还是参评集里的某个制品。
+     * 一个类由谁提供：宿主（客户端 jar 与 libraries）、我们自己的垫片 jar，还是参评集里的某个制品。
      *
-     * <p>这两者的失败含义完全不同：宿主里查不到是<b>我们索引漏了</b>；制品里查不到是<b>模组自己缺类</b>。
-     * 混成一栏，缺口就永远说不清归谁。
+     * <p>这三者的失败含义完全不同：宿主/库里查不到是<b>我们索引漏了</b>；垫片里有但成员不全，
+     * 是<b>我们的垫片面按构造就不完整</b>（{@code ForgeHooksClient} 我们只有 2 个方法、上游数百个）；
+     * 制品里查不到是<b>模组自己缺类</b>。混成一栏，缺口就永远说不清归谁。
+     *
+     * <p>实测形态：8 个垫片类、54 条 mixin 点名在索引里查不到，索引自证写着
+     * {@code coverage=HOST_INCOMPLETE libs=68 source=client-jar+libraries}——垫片 jar 不在来源里。
+     * 把垫片并进来之后，它们的成员覆盖仍然是 {@link MemberCoverage#PARTIAL}，不许冒充 COMPLETE。
      */
-    public enum SourceKind { HOST, LIBRARY, ARTIFACT }
+    public enum SourceKind { HOST, LIBRARY, SHIM, ARTIFACT }
+
+    /**
+     * 一个类的**成员覆盖**：这个类的成员表是不是全的。
+     *
+     * <p>与「类在不在场」是两条轴：类在场（我们发得出这个类）不等于成员覆盖完整。
+     * 只有 {@link #COMPLETE} 才允许把「成员 X 不存在」判给模组；{@link #PARTIAL} 一律落「我们没证」。
+     */
+    public enum MemberCoverage {
+        /** 宿主 jar / 库 jar：成员表就是字节里的全部成员。 */
+        COMPLETE,
+        /** 垫片 jar：我们的垫片面按构造不全，缺的成员不代表宿主里没有。 */
+        PARTIAL,
+        /** 这个类不在任何索引源里。 */
+        ABSENT
+    }
 
     /** 归因强弱：同一个类出现在多个源里且字节码事实一致时，取更强的那一种。 */
     private static int rank(SourceKind kind) {
         return switch (kind) {
-            case HOST -> 3;
-            case LIBRARY -> 2;
+            case HOST -> 4;
+            case LIBRARY -> 3;
+            // 垫片与宿主同名时宿主赢：宿主那份成员表是全的，用它判「成员不存在」才成立。
+            case SHIM -> 2;
             case ARTIFACT -> 1;
         };
     }
@@ -154,6 +176,16 @@ public final class HostClassIndex {
         /** 参评集里的制品源：标签是模组 id，用于把「别的制品提供」与我们自己区分开。 */
         public static IndexSource artifact(String modId, Path jar) {
             return new IndexSource(modId, SourceKind.ARTIFACT, jar);
+        }
+
+        /**
+         * 我们自己的垫片源（{@code build/loader-dist/unimute-loader.jar}）。
+         *
+         * <p>单独一种来源而不是并进宿主：垫片类的成员表<b>按构造不全</b>，与宿主 jar 的成员表不能等价使用。
+         * 混进 HOST 会让「成员不存在」的结论指向模组，而那只是我们的垫片面没写全。
+         */
+        public static IndexSource shim(Path jar) {
+            return new IndexSource(jar.toAbsolutePath().normalize().getFileName().toString(), SourceKind.SHIM, jar);
         }
     }
 
@@ -835,6 +867,47 @@ public final class HostClassIndex {
      */
     public Optional<SourceKind> kindOf(String className) {
         return Optional.ofNullable(kinds.get(canonicalOf(normalizeClassName(className))));
+    }
+
+    /**
+     * 这个类的**成员表**全不全：只有宿主 jar 与库 jar 里的类才是 {@link MemberCoverage#COMPLETE}。
+     *
+     * <p>这条判据只回答「成员」，不回答「类在不在场」：垫片类是我们在场的证据（我们发得出这个类），
+     * 但它的成员表按构造不全，所以「它没有成员 X」不许当结论。
+     */
+    public MemberCoverage memberCoverage(String className) {
+        return switch (kindOf(className).orElse(null)) {
+            case HOST, LIBRARY -> MemberCoverage.COMPLETE;
+            case SHIM -> MemberCoverage.PARTIAL;
+            case null, default -> MemberCoverage.ABSENT;
+        };
+    }
+
+    /**
+     * 把一批类标成垫片来源，返回新索引（同一份事实表）。
+     *
+     * <p>为什么需要这条：从**索引 jar** 建索引时，一个 jar 只有一个来源种类，读不到每个类原来的来源。
+     * 索引 jar 因此自带 {@code META-INF/unimute-shim-classes.tsv}，消费方按那张表把对应类重标成
+     * {@link SourceKind#SHIM}——不改任何字节码事实，只改「这个类的成员表算不算全」。
+     */
+    public HostClassIndex withShimClasses(java.util.Set<String> dottedClassNames) {
+        Objects.requireNonNull(dottedClassNames, "垫片类名单不得为空");
+        if (dottedClassNames.isEmpty()) {
+            return this;
+        }
+        Map<String, SourceKind> relabelled = new TreeMap<>(kinds);
+        int relabelledCount = 0;
+        for (String name : dottedClassNames) {
+            String key = canonicalOf(normalizeClassName(name));
+            if (classes.containsKey(key) && relabelled.get(key) != SourceKind.SHIM) {
+                relabelled.put(key, SourceKind.SHIM);
+                relabelledCount++;
+            }
+        }
+        if (relabelledCount == 0) {
+            return this;
+        }
+        return new HostClassIndex(classes, origins, relabelled, interfaces, shadowed, aliases);
     }
 
     /**

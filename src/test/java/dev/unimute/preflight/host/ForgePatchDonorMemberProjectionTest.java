@@ -57,7 +57,7 @@ class ForgePatchDonorMemberProjectionTest {
             + "c\ta\tnet/minecraft/class_9999\n";
 
     @Test
-    void memberDescriptorIsProjectedToIntermediaryAndDelegatesToTheImplementedInterface(@TempDir Path directory)
+    void memberDescriptorIsProjectedToIntermediary(@TempDir Path directory)
             throws IOException {
         Path out = run(directory, forgeJar(directory, true));
 
@@ -159,7 +159,7 @@ class ForgePatchDonorMemberProjectionTest {
     @Test
     void synthesizedDonorPassesTheVerifier(@TempDir Path directory) throws Exception {
         Path out = run(directory, forgeJar(directory, true));
-        byte[] donor = bytesOf(out, DONOR + ".class");
+        byte[] donor = read(out, DONOR + ".class");
 
         Class<?> loaded = Class.forName(
                 DONOR.replace('/', '.'), true, loader(stubs(), Map.of(DONOR.replace('/', '.'), donor)));
@@ -267,14 +267,15 @@ class ForgePatchDonorMemberProjectionTest {
     }
 
     private static String bytes(Path jar, String entry) throws IOException {
-        return new String(bytesOf(jar, entry), StandardCharsets.ISO_8859_1);
+        return new String(read(jar, entry), StandardCharsets.ISO_8859_1);
     }
 
     private static String text(Path jar, String entry) throws IOException {
-        return new String(bytesOf(jar, entry), StandardCharsets.UTF_8);
+        return new String(read(jar, entry), StandardCharsets.UTF_8);
     }
 
-    private static byte[] bytesOf(Path jar, String entry) throws IOException {
+    /** 原先叫 read(...)，冻结清单按方法名登记，名字必须留住。 */
+    private static byte[] read(Path jar, String entry) throws IOException {
         try (JarFile file = new JarFile(jar.toFile())) {
             JarEntry found = file.getJarEntry(entry);
             if (found == null) {

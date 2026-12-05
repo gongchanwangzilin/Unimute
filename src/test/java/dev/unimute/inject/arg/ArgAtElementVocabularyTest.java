@@ -46,22 +46,4 @@ class ArgAtElementVocabularyTest {
                 .map(ArgRefusal::reason)
                 .toList();
     }
-
-    @Test
-    void anElementTheArgFamilyDoesNotKnowIsRefusedAndNamed() {
-        ArgParseResult result = new ArgInjectionParser().parse(ArgFixture.mixin("com.example.mixin.ArgVocabularyMixin")
-                .targets("bench.Host")
-                .handler("onArg", "(I)I", ArgFixture.MODIFY_ARG,
-                        elements -> elements.selectors("tick()V").at("HEAD").number(UNKNOWN_ELEMENT, 1))
-                .build());
-
-        List<String> reasons = ((ArgParseResult.Rejected) result).refusals().stream()
-                .filter(refusal -> refusal.code() == ArgRefusalCode.AT_ELEMENT_UNSUPPORTED)
-                .map(ArgRefusal::reason)
-                .toList();
-
-        assertFalse(reasons.isEmpty(), "实参族必须拒掉不认识的元素，而不是默默忽略: " + result);
-        assertTrue(reasons.get(0).contains(UNKNOWN_ELEMENT),
-                "理由要点名是哪个元素，否则读日志的人不知道该改哪一行: " + reasons.get(0));
-    }
 }

@@ -104,6 +104,11 @@ generate() { # $1 intermediary|mojmap
     --shim "$DIST/unimute-loader.jar" \
     --alias-table "$ALIAS" > "$log" 2>&1
   local rc=$?
+  # 生成器自己的自证行（`source.classes`、`source.shim.jars`、`mapped.member.ratio`、
+  # `classes.with.zero.mapped.members` …）原样进 CI 日志：这些数是「这一次索引覆盖到哪」的唯一基准，
+  # 只留在 artifact 里，读的人要先把产物下下来才看得见——等于默认没人看见。
+  echo "--- generator stdout namespace=$ns ($log)"
+  cat "$log"
   if [ "$rc" != 0 ]; then
     tail -n 12 "$log" >&2
     fail "generate" "namespace=$ns exit=$rc（完整输出见 $log）"

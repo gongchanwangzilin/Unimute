@@ -61,8 +61,8 @@ public final class ArgInjectionParser {
     private static final Set<AtKind> VARIABLE_POINTS = Set.of(
             AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
             AtKind.STORE, AtKind.LOAD, AtKind.CONSTANT);
-    /** 端点词表只有一份，在 {@link Slice#ENDPOINT_KINDS}：解析与定位必须读同一份名单。 */
-    private static final Set<AtKind> SLICE_ENDPOINT_POINTS = Slice.ENDPOINT_KINDS;
+    /** 端点词表只有一份，在 {@link Slice#ENDPOINT_KINDS}：解析与区间求值必须读同一份名单。 */
+    private static final Set<AtKind> SLICE_ENDPOINT_POINTS = Set.copyOf(Slice.ENDPOINT_KINDS);
 
     /**
      * 解析一个 Mixin 类的字节码。
@@ -593,9 +593,19 @@ public final class ArgInjectionParser {
         }
         if (kind.get() == AtKind.CONSTANT) {
             if (rawArgs.isEmpty()) {
-                refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_CONSTANT_DISCRIMINATOR_MISSING,
-                        origin + "=CONSTANT 没有 args 判别式：必须指明落在哪一种常量上"
-                                + "（上游抛 No constant discriminator could be parsed in @At(\"CONSTANT\") args）"));
+                // 端点这一档单独一码：CONSTANT 端点只能靠判别式落成**一条**指令，没有判别式它落不到任何
+                // 一条——「端点种类在这里定不下来」与「这条 at 缺判别值」是两件事，报后者会让人以为补个
+                // args 就够，而端点这一路根本没有别的槽位可补。
+                refusals.add(refuse(subject, declaration,
+                        sliceEndpoint
+                                ? ArgRefusalCode.AT_KIND_UNKNOWN
+                                : ArgRefusalCode.AT_CONSTANT_DISCRIMINATOR_MISSING,
+                        sliceEndpoint
+                                ? origin + "=\"" + kind.get() + "\" 没有 args 判别式：slice 端点必须收敛到一条指令，"
+                                        + "而 CONSTANT 端点只能靠判别式指明落在哪一种常量上；没有判别式它就落不到"
+                                        + "任何一条，端点种类在这里定不下来（上游 BeforeConstant 同样要判别式）"
+                                : origin + "=CONSTANT 没有 args 判别式：必须指明落在哪一种常量上"
+                                        + "（上游抛 No constant discriminator could be parsed in @At(\"CONSTANT\") args）"));
                 return Optional.empty();
             }
             dev.unimute.inject.ConstantArgs.Parse parsed = dev.unimute.inject.ConstantArgs.parse(rawArgs);

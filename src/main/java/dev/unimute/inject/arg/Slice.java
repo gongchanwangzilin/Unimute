@@ -33,14 +33,14 @@ public record Slice(String id, ArgAt from, ArgAt to) {
      * 能当区间端点的 {@code @At} 种类——<b>端点词表只有这一份</b>，解析（能不能写下这条计划）与定位
      * （能不能收敛到一条指令）都读它，两处各存一份名单才会出现「解析收下了、定位时又不认」。
      *
-     * <p>词表里的每一类都能<b>不带判别式</b>就定位到一条指令。{@code CONSTANT} 不在其中：它要靠
-     * {@code args} 判别式才知道落在哪一种常量上，而 slice 端点没有地方表达判别式——收下它只会退化成
-     * 「按第一条常量算」，把区间悄悄挪到另一段代码里。{@code STORE}/{@code LOAD} 这类我们还没解释的
-     * 种类同样不在词表里，但它们不是"没有端点"（见 {@link #hasUnrecognized()}）。
+     * <p>{@code CONSTANT} 端点要靠 {@code args} 判别式才落得到一条常量指令：带判别式时能承载（实参族与
+     * {@code InstructionRange} 都是），不带时端点定不下来——那一档由解析器报「端点种类在这里定不下来」，
+     * 退回「缺判别值」会让读日志的人以为补个 args 就够，而端点这一路根本没有别的槽位可补。
      */
-    public static final java.util.Set<dev.unimute.inject.AtKind> ENDPOINT_KINDS = java.util.Set.of(
+    private static final java.util.Set<dev.unimute.inject.AtKind> ENDPOINT_KINDS = java.util.Set.of(
             dev.unimute.inject.AtKind.HEAD, dev.unimute.inject.AtKind.RETURN, dev.unimute.inject.AtKind.TAIL,
-            dev.unimute.inject.AtKind.INVOKE, dev.unimute.inject.AtKind.FIELD, dev.unimute.inject.AtKind.NEW);
+            dev.unimute.inject.AtKind.INVOKE, dev.unimute.inject.AtKind.FIELD, dev.unimute.inject.AtKind.NEW,
+            dev.unimute.inject.AtKind.CONSTANT);
 
     /**
      * 这个区间里有没有我们<b>还没解释</b>的端点种类。

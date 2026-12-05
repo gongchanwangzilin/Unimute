@@ -125,6 +125,15 @@ public final class LedgerCodes {
     public static final String INJECTION_REQUIRE_COUNT_UNMET = dev.unimute.failure.LedgerCodes.INJECTION_REQUIRE_COUNT_UNMET;
 
     /**
+     * 配置级 {@code defaultRequire: N}（N&gt;1）：我们读得出这个数，但**没有一处按 N 判**。
+     *
+     * <p>缺口而不是拒绝：模组的要求是合法的，只是这项判据我们没实现。台账写「按至少一处处理」，
+     * 字节码也就真的只按一处核——台账与实现一致，读的人不必猜这一行到底生效了没有。
+     */
+    public static final String MIXIN_REQUIRE_COUNT_UNSUPPORTED =
+            dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code();
+
+    /**
      * 这一条本来已经写出字节，但同一个类里另一条注入的要求没满足，整类回退，字节被丢弃。
      *
      * <p>它自己的码不是「为什么整类回退」——那件事由同一目标类下那条具体的失败行（{@code INJECTION_REQUIRE_COUNT_UNMET}

@@ -586,6 +586,9 @@ public final class InjectionEngine {
                 throw new IllegalArgumentException(
                         "mixin " + mixin.className() + " 的下界不能为负（负数表示「用默认值」）：" + bound);
             }
+            // 下界按声明值存：零匹配那一档（{@code MIXIN_REQUIRE_COUNT_UNMET}，要求几处/实际几处都要写出来）
+            // 必须读到配置里那个真实数字。`defaultRequire: N`（N>1）判不了的那部分在类级落地时记缺口，
+            // 见 {@code transformClass}。
             defaultRequireByMixin.putIfAbsent(mixin.className(), bound);
         }
         java.util.function.ToIntFunction<InjectionPlan> defaultRequireOf = plan -> {
@@ -1419,6 +1422,20 @@ public final class InjectionEngine {
             ledger.addAll(withdrawn);
             return new ClassTransform(null, ledger);
         }
+        // 配置级 `defaultRequire: N`（N>1）判不了：落成的这几条按「至少一处」放行，但必须留一行债——
+        // 静默按 1 处理等于把没实现的判据藏起来，读报表的人会以为这份配置的计数要求被核过了。
+        // 一行记一份配置（不是一处注入一行）：事实是「这份配置的计数要求我们没实现」，与落成几处无关。
+        for (InjectionPlan plan : appliedSites.keySet()) {
+            int declared = defaultRequireOf.applyAsInt(plan);
+            if (declared > 1 && plan.require().isEmpty() && plan.expect().isEmpty()) {
+                ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), "", "", plan.targetClass(), "",
+                        "", "", Status.SKIPPED, LedgerCodes.MIXIN_REQUIRE_COUNT_UNSUPPORTED, "",
+                        "这份 mixin 配置写了 defaultRequire=" + declared + "，本骨架不支持计数要求："
+                                + "只按「至少一处」处理，因此要求 " + declared + " 处的注入点不会因少落而被判失败。"
+                                + "这是我们没做到的判据，不是模组写错；功能照常加载，债务记在这一行"));
+                break;
+            }
+        }
         return new ClassTransform(current, ledger);
     }
 
@@ -1587,6 +1604,13 @@ public final class InjectionEngine {
             InjectionPlan plan, int landed, int defaultRequire, String mechanism) {
         int[] bounds = countBounds(plan.require(), plan.expect(), plan.allow(), defaultRequire);
         int least = bounds[0];
+        // 配置级 `defaultRequire: N`（N>1）我们能读懂这个数，但**没有一处按 N 判**：本骨架只核「至少一处」。
+        // 已落成 N 条时不许按 N 回退整类（那是拿没实现的判据当硬失败），债由类级那条缺口行记着；
+        // 一处都没落成的情形不走这里——它在零匹配那一档就按 {@code MIXIN_REQUIRE_COUNT_UNMET} 拒了，
+        // 那一档要读到配置里真实的 N。
+        if (least > 1 && landed >= 1 && plan.require().isEmpty() && plan.expect().isEmpty()) {
+            least = 1;
+        }
         int most = bounds[1];
         boolean below = landed < least;
         boolean above = most >= 0 && landed > most;

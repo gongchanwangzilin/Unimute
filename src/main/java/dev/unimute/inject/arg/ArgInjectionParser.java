@@ -61,9 +61,8 @@ public final class ArgInjectionParser {
     private static final Set<AtKind> VARIABLE_POINTS = Set.of(
             AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
             AtKind.STORE, AtKind.LOAD, AtKind.CONSTANT);
-    private static final Set<AtKind> SLICE_ENDPOINT_POINTS = Set.of(
-            AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
-            AtKind.CONSTANT);
+    /** 端点词表只有一份，在 {@link Slice#ENDPOINT_KINDS}：解析与定位必须读同一份名单。 */
+    private static final Set<AtKind> SLICE_ENDPOINT_POINTS = Slice.ENDPOINT_KINDS;
 
     /**
      * 解析一个 Mixin 类的字节码。
@@ -536,8 +535,17 @@ public final class ArgInjectionParser {
             return Optional.empty();
         }
         if (!allowed.contains(kind.get())) {
-            refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_KIND_UNSUPPORTED,
-                    origin + "=" + kind.get() + " 不被该注解支持，可用种类为 " + joinKinds(allowed)));
+            // slice 端点这一档报「种类不认」而不是「这个注解不支持它」：端点词表以外的种类（例如
+            // CONSTANT）根本没有地方表达定位所需的判别式，报成 AT_CONSTANT_DISCRIMINATOR_MISSING 会让
+            // 读日志的人去翻夹具的 args，而问题在端点种类本身。
+            refusals.add(refuse(subject, declaration,
+                    sliceEndpoint ? ArgRefusalCode.AT_KIND_UNKNOWN : ArgRefusalCode.AT_KIND_UNSUPPORTED,
+                    sliceEndpoint
+                            ? origin + "=\"" + kind.get() + "\" 不在 slice 端点词表内（可用种类为 "
+                                    + joinKinds(allowed) + "）：端点必须能不带判别式就收敛到一条指令，"
+                                    + "而 " + kind.get() + " 要靠 args 判别式才知道落在哪一条——"
+                                    + "收下它只会退化成「按第一条算」，把区间悄悄挪到另一段代码里"
+                            : origin + "=" + kind.get() + " 不被该注解支持，可用种类为 " + joinKinds(allowed)));
             return Optional.empty();
         }
         ArgAt.Specifier specifier = ArgAt.Specifier.DEFAULT;

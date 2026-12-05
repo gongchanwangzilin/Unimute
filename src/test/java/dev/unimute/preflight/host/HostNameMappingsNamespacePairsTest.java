@@ -46,7 +46,7 @@ class HostNameMappingsNamespacePairsTest {
     }
 
     @Test
-    void twoColumnTableRefusesANamespacePairItDoesNotHave(@TempDir Path directory) throws IOException {
+    void twoColumnTableRefusesANamespaceItsHeaderDoesNotHave(@TempDir Path directory) throws IOException {
         HostNameMappings.NamespaceViews views =
                 HostNameMappings.fromTinyV2AllPairs(tiny(directory, "two.tiny", TWO_COLUMN));
 
@@ -57,7 +57,7 @@ class HostNameMappingsNamespacePairsTest {
         IllegalArgumentException thrown = assertThrows(
                 IllegalArgumentException.class,
                 () -> views.projectClass("official", "intermediary", "a"));
-        assertTrue(thrown.getMessage().contains("NAMESPACE_PAIR_ABSENT"), thrown.getMessage());
+        assertTrue(thrown.getMessage().contains("NAMESPACE_UNKNOWN"), thrown.getMessage());
     }
 
     @Test

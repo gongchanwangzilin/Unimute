@@ -266,18 +266,24 @@ public final class HostNameMappings {
                     membersByPair.get(pairKey(from, to)).get(memberKey(owner, name, descriptor)));
         }
 
+        /**
+         * 「这一对不存在」在良构表里只可能由「命名空间不在表头」引起——所有有序对都是按表头建的，
+         * 所以这里不另立一个永远不会触发的码，而是把那句事实写进同一条拒绝里。
+         */
         private void requirePair(String from, String to) {
-            if (!knowsNamespace(from)) {
-                throw new IllegalArgumentException("NAMESPACE_UNKNOWN: 表头里没有命名空间 " + from
-                        + "（表头只有 " + String.join(",", namespaces) + "）");
-            }
-            if (!knowsNamespace(to)) {
-                throw new IllegalArgumentException("NAMESPACE_UNKNOWN: 表头里没有命名空间 " + to
-                        + "（表头只有 " + String.join(",", namespaces) + "）");
-            }
+            requireKnown(from, to);
+            requireKnown(to, from);
             if (!classesByPair.containsKey(pairKey(from, to))) {
                 throw new IllegalArgumentException("NAMESPACE_PAIR_ABSENT: 这张表没有 " + from + "→" + to
                         + " 这一对（表头只有 " + String.join(",", namespaces) + "）");
+            }
+        }
+
+        private void requireKnown(String namespace, String other) {
+            if (!knowsNamespace(namespace)) {
+                throw new IllegalArgumentException("NAMESPACE_UNKNOWN: 表头里没有命名空间 " + namespace
+                        + "，因此也没有 " + namespace + "→" + other + " 这一对（表头只有 "
+                        + String.join(",", namespaces) + "）");
             }
         }
     }

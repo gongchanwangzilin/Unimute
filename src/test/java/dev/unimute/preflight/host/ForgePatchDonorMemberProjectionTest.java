@@ -81,7 +81,7 @@ class ForgePatchDonorMemberProjectionTest {
 
     @Test
     void overloadWithTheSameNameIsSelectedByItsDescriptor(@TempDir Path directory) throws IOException {
-        Path out = run(directory, forgeJar(directory, false, "getExpDrop" + FIVE_ARG, "getExpDrop" + SIX_ARG));
+        Path out = run(directory, forgeJar(directory, true, "getExpDrop" + FIVE_ARG, "getExpDrop" + SIX_ARG));
 
         String donor = bytes(out, "dev/unimute/patch/donor/BlockPatchDonor.class");
         assertTrue(donor.contains(SIX_ARG_INTERMEDIARY), "表要 6 参版，取到的必须是 6 参版");

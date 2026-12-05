@@ -458,23 +458,24 @@ public final class ForgePatchDonorMain {
         pending.add(internalName);
         while (!pending.isEmpty()) {
             String current = pending.removeFirst();
-            if (current == null || "java/lang/Object".equals(current) || !seen.add(current)) {
-                continue;
-            }
-            byte[] bytes = entries.get(current + ".class");
-            if (bytes == null) {
-                throw new IllegalStateException("SHAPE_MISMATCH: 输入 jar 里没有 " + current
-                        + " 的字节，无法证明父子关系与接口实现，拒绝合成");
-            }
-            org.objectweb.asm.ClassReader facts = new org.objectweb.asm.ClassReader(bytes);
-            if (facts.getSuperName() != null) {
+            if (seen.add(current)) {
+                org.objectweb.asm.ClassReader facts = new org.objectweb.asm.ClassReader(bytesRequired(entries, current));
                 pending.add(facts.getSuperName());
-            }
-            for (String implemented : facts.getInterfaces()) {
-                pending.add(implemented);
+                java.util.Collections.addAll(pending, facts.getInterfaces());
             }
         }
+        seen.remove("java/lang/Object");
         return seen;
+    }
+
+    /** 拿不到字节就是「证不了」，直接抛：父子关系宁可不合，也不许猜。 */
+    private static byte[] bytesRequired(Map<String, byte[]> entries, String internalName) {
+        byte[] bytes = entries.get(internalName + ".class");
+        if (bytes == null) {
+            throw new IllegalStateException("SHAPE_MISMATCH: 输入 jar 里没有 " + internalName
+                    + " 的字节，无法证明父子关系与接口实现，拒绝合成");
+        }
+        return bytes;
     }
 
     /** 规则很窄，不满足就抛：接口条去掉首参必须逐字等于目标条，首参必须是宿主类或它的 state 类型。 */

@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "12b9b4840b1dcbf4b4de9e5d1d24db2e5b9e52e8080fce5e192a536070627573",
+  "sha256" : "c3307ccb00264559de4e6ddfa1bd17edbff711a377dc87ed8678fa4f54f62d80",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "窗口 #11 补冻（新增 2 / 变更 0 / 移除 0），涉及条款 CLS-023（记录有效视图：判定字段只认原文、勘误只叠加说明，读取侧不得静默忽略勘误）。新增：src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java —— 两条用例钉「修正指令的 target 认勘误」的两个方向（无勘误必须报引用的符号无法解析并点名旧名；有勘误则原文一字不动必须通过），对应本批 UNIM-110 修掉 RealRecordsTest 的唯一红；src/test/java/dev/unimute/preflight/host/SyntheticMemberIndexTest.java —— 合成成员进索引的用例（L3 已合入 main，本笔只跟着登记）。变更与移除为空。锚在 main 4f682a32。",
-  "chainVersion" : "1.2.259"
+  "lastChangeReason" : "窗口 #11 补冻二（新增 1 / 变更 2 / 移除 0），涉及条款 CLS-023（记录有效视图：判定字段只认原文、勘误只叠加说明，读取侧不得静默忽略勘误）。新增：src/test/java/dev/unimute/inject/ArgConfigCountRequirementTest.java（L4 #271 合入 main 的用例，本笔跟着登记）。变更：src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java（勘误用例的样本树补上被点名的两个源码文件与整树 schema/，判据与断言未改）；src/test/java/dev/unimute/host/ForgeInjectionInterfacePresentTest.java（随 #271 合入 main 的既有用例）。移除为空。锚在 main 4f682a32。",
+  "chainVersion" : "1.2.260"
 }

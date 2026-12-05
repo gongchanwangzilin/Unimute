@@ -2412,5 +2412,17 @@
     "changed" : [ "src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java" ],
     "removed" : [ ],
     "reason" : "窗口 #11 补冻（新增 2 / 变更 0 / 移除 0），涉及条款 CLS-023（记录有效视图：判定字段只认原文、勘误只叠加说明，读取侧不得静默忽略勘误）。新增：src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java —— 两条用例钉「修正指令的 target 认勘误」的两个方向（无勘误必须报引用的符号无法解析并点名旧名；有勘误则原文一字不动必须通过），对应本批 UNIM-110 修掉 RealRecordsTest 的唯一红；src/test/java/dev/unimute/preflight/host/SyntheticMemberIndexTest.java —— 合成成员进索引的用例（L3 已合入 main，本笔只跟着登记）。变更与移除为空。锚在 main 4f682a32。"
+  }, {
+    "seq" : 234,
+    "version" : "1.2.260",
+    "manifestSha256" : "c3307ccb00264559de4e6ddfa1bd17edbff711a377dc87ed8678fa4f54f62d80",
+    "anchorSha256" : "9ff8c9ed3225c0974ec40e025809e83959ef7a7cf85eb810d94dc73b116f9f78",
+    "previousEntrySha256" : "b91aa93565cf0622a6bbbd4a7158c08d06bcde2b73b155d32153ea919cdb2c9b",
+    "commit" : "25342416e7f1b101e52fc3fa76596f5dc9532eff",
+    "parentCommit" : "27429d2123162e1af2bbb1470cd4975385fa7463",
+    "added" : [ "src/test/java/dev/unimute/inject/ArgConfigCountRequirementTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java", "src/test/java/dev/unimute/host/ForgeInjectionInterfacePresentTest.java" ],
+    "removed" : [ ],
+    "reason" : "窗口 #11 补冻二（新增 1 / 变更 2 / 移除 0），涉及条款 CLS-023（记录有效视图：判定字段只认原文、勘误只叠加说明，读取侧不得静默忽略勘误）。新增：src/test/java/dev/unimute/inject/ArgConfigCountRequirementTest.java（L4 #271 合入 main 的用例，本笔跟着登记）。变更：src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java（勘误用例的样本树补上被点名的两个源码文件与整树 schema/，判据与断言未改）；src/test/java/dev/unimute/host/ForgeInjectionInterfacePresentTest.java（随 #271 合入 main 的既有用例）。移除为空。锚在 main 4f682a32。"
   } ]
 }

@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.259",
+  "frozenVersion" : "1.2.260",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "窗口 #11 补冻（新增 2 / 变更 0 / 移除 0），涉及条款 CLS-023（记录有效视图：判定字段只认原文、勘误只叠加说明，读取侧不得静默忽略勘误）。新增：src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java —— 两条用例钉「修正指令的 target 认勘误」的两个方向（无勘误必须报引用的符号无法解析并点名旧名；有勘误则原文一字不动必须通过），对应本批 UNIM-110 修掉 RealRecordsTest 的唯一红；src/test/java/dev/unimute/preflight/host/SyntheticMemberIndexTest.java —— 合成成员进索引的用例（L3 已合入 main，本笔只跟着登记）。变更与移除为空。锚在 main 4f682a32。",
-    "added" : [ "src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java", "src/test/java/dev/unimute/preflight/host/SyntheticMemberIndexTest.java" ],
-    "changed" : [ ],
+    "reason" : "窗口 #11 补冻二（新增 1 / 变更 2 / 移除 0），涉及条款 CLS-023（记录有效视图：判定字段只认原文、勘误只叠加说明，读取侧不得静默忽略勘误）。新增：src/test/java/dev/unimute/inject/ArgConfigCountRequirementTest.java（L4 #271 合入 main 的用例，本笔跟着登记）。变更：src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java（勘误用例的样本树补上被点名的两个源码文件与整树 schema/，判据与断言未改）；src/test/java/dev/unimute/host/ForgeInjectionInterfacePresentTest.java（随 #271 合入 main 的既有用例）。移除为空。锚在 main 4f682a32。",
+    "added" : [ "src/test/java/dev/unimute/inject/ArgConfigCountRequirementTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java（dfbdae3f66ec86baf8144be485faaaebe8d67f46675527187a9d1b1885750566 → 4b2f4c45321dbd7b86663b838c1c34d786c1b93c641e86f7afa03e9b27a13066）", "src/test/java/dev/unimute/host/ForgeInjectionInterfacePresentTest.java（f3c458bb1b853f7462b2094b39b969c7bb02d6dfecd46bb4fd5d03ff16743416 → 9f6f7c677c445e579b961ab9ab77460a1d63cd3e2fd43d76713b943b92d92db6）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1208,6 +1208,11 @@
     "added" : [ "src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java", "src/test/java/dev/unimute/preflight/host/SyntheticMemberIndexTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "窗口 #11 补冻二（新增 1 / 变更 2 / 移除 0），涉及条款 CLS-023（记录有效视图：判定字段只认原文、勘误只叠加说明，读取侧不得静默忽略勘误）。新增：src/test/java/dev/unimute/inject/ArgConfigCountRequirementTest.java（L4 #271 合入 main 的用例，本笔跟着登记）。变更：src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java（勘误用例的样本树补上被点名的两个源码文件与整树 schema/，判据与断言未改）；src/test/java/dev/unimute/host/ForgeInjectionInterfacePresentTest.java（随 #271 合入 main 的既有用例）。移除为空。锚在 main 4f682a32。",
+    "added" : [ "src/test/java/dev/unimute/inject/ArgConfigCountRequirementTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java（dfbdae3f66ec86baf8144be485faaaebe8d67f46675527187a9d1b1885750566 → 4b2f4c45321dbd7b86663b838c1c34d786c1b93c641e86f7afa03e9b27a13066）", "src/test/java/dev/unimute/host/ForgeInjectionInterfacePresentTest.java（f3c458bb1b853f7462b2094b39b969c7bb02d6dfecd46bb4fd5d03ff16743416 → 9f6f7c677c445e579b961ab9ab77460a1d63cd3e2fd43d76713b943b92d92db6）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1520,6 +1525,7 @@
     "src/test/java/dev/unimute/host/patch/ForgePatchMembersTest.java" : [ "aMissingDonorIsRefusedWithTheCodeInsteadOfBeingSkipped", "captureOut", "clearInstalledTable", "targetClassesAreTheTablesTargetClassesVerbatim", "theTableRowReallyLandsTheDonorMemberOnTheTargetClass", "withoutDonorArtifactsNothingIsInstalledAndTheLineSaysSo" ],
     "src/test/java/dev/unimute/inject/AccessorInvokerEngineTest.java" : [ "accessorGetterIsGeneratedAndReadsTheField", "accessorOnAbsentFieldIsRefusedWithItsOwnCode", "accessorOnFieldWithAnotherDescriptorIsRefusedAsMismatch", "accessorSetterIsGeneratedAndWritesTheField", "invokerFactoryCreatesTheTargetClass", "invokerForwardsArgumentsAndReturnValueToThePrivateMethod", "invokerOnAbsentMethodIsRefusedWithItsOwnCode", "invokerOnMethodWithAnotherDescriptorIsRefusedAsMismatch" ],
     "src/test/java/dev/unimute/inject/AccessorInvokerPlanTest.java" : [ "getterWithoutExplicitNameInflectsTheFieldFromItsPrefix", "invokerOnConstructorTargetsTheConstructorWithVoidReturn", "invokerTargetNameAndDescriptorComeFromTheHandlerItself", "invokerWithoutNameAndWithoutInflectablePrefixIsRejected", "setterWithoutExplicitNameInflectsTheFieldFromItsPrefix", "singleArgumentWithReturnValueIsRejectedAsUpstreamDoes" ],
+    "src/test/java/dev/unimute/inject/ArgConfigCountRequirementTest.java" : [ "configBoundAboveTheLandedCountIsRefusedWithBothNumbers", "configBoundSatisfiedByTheLandedCountIsApplied" ],
     "src/test/java/dev/unimute/inject/AtDescGapTest.java" : [ "argHandler", "injectHandler", "injectWithDescIsAGapAndTheOtherDeclarationOfTheSameClassStillPlans", "injectWithoutDescIsUnchanged", "modifyArgWithDescIsAGapAndTheOtherDeclarationOfTheSameClassStillPlans", "modifyArgWithoutDescIsUnchanged", "writeDesc" ],
     "src/test/java/dev/unimute/inject/AtElementVocabularyTest.java" : [ "anElementTheInjectFamilyDoesNotKnowIsRefusedAndNamed", "theSharedVocabularyIsTheSixElementsBothFamiliesExplain" ],
     "src/test/java/dev/unimute/inject/AtZeroMatchSkippedTest.java" : [ "oneMatchIsApplied", "zeroMatchIsSkippedWithItsCodeAndNeverApplied" ],
@@ -2304,7 +2310,7 @@
     "sha256" : "aa2709a4ee094d2359c178fa69fcbb4dbcaf7f41b78eda7c623eada9062e872c"
   }, {
     "path" : "src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java",
-    "sha256" : "dfbdae3f66ec86baf8144be485faaaebe8d67f46675527187a9d1b1885750566"
+    "sha256" : "4b2f4c45321dbd7b86663b838c1c34d786c1b93c641e86f7afa03e9b27a13066"
   }, {
     "path" : "src/test/java/dev/unimute/decision/DecisionRecordSchemaTest.java",
     "sha256" : "183565573da3989c0fc1d28c04ed38ba92c8410faeacccde086c8a608ab45845"
@@ -2490,7 +2496,7 @@
     "sha256" : "ba8b7a147092c764da73b441feaa4de45f63969066bd665a4f449c8a28f068b8"
   }, {
     "path" : "src/test/java/dev/unimute/host/ForgeInjectionInterfacePresentTest.java",
-    "sha256" : "f3c458bb1b853f7462b2094b39b969c7bb02d6dfecd46bb4fd5d03ff16743416"
+    "sha256" : "9f6f7c677c445e579b961ab9ab77460a1d63cd3e2fd43d76713b943b92d92db6"
   }, {
     "path" : "src/test/java/dev/unimute/host/ForgeRegistriesKeysTest.java",
     "sha256" : "d7ee135d555d86cc18023dbdb9e40eb60ff7b009543bed46174bed88fd996040"
@@ -2815,6 +2821,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/inject/AccessorInvokerPlanTest.java",
     "sha256" : "bfde3e79577a1cddace957ca53a9376cd15e54f3292dcfdfe6979d73a687669d"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/ArgConfigCountRequirementTest.java",
+    "sha256" : "046cbf0e43e9b4c571342bef2154c5fb9cb6731ea4691bb66d54e0ff933e650d"
   }, {
     "path" : "src/test/java/dev/unimute/inject/AtDescGapTest.java",
     "sha256" : "1538733841d4fb17ff9a1252808df0b93fd61c430efda0402d8319ee29d76f9a"

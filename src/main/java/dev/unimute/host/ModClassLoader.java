@@ -284,6 +284,7 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
                     modId,
                     what + "：缺少类型 " + absent
                             + "，它既不在制品内，也不在宿主可见范围内（宿主没有提供这个 API）"
+                            + libraryAttribution(absent, modId)
                             + causeChain(broken));
         }
         return HostFailure.refuseModDefect(
@@ -429,6 +430,27 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
     /**
      * 链接错误里被点到名的类型（二进制名）；点不出名字时返回空串，不硬凑一个名字。
      */
+    /**
+     * 缺的这个类是不是**我们这一栏钉住的库**少了——是就把坐标、版本与期望 sha256 并进归因行。
+     *
+     * <p>为什么要有这一句：真机形态是 {@code NoClassDefFoundError: com/electronwill/nightconfig/core/
+     * UnmodifiableConfig} 一路穿到制品归因，读的人只看到「模组链接失败」，看不出**我们少装了一个库**。
+     * 归因行的读者是开发者，他需要的是「缺哪一版、哪个坐标、期望的 sha256 是多少」。
+     *
+     * <p><b>不命中就一个字符都不加</b>：判定交给 {@code PinnedLibraries.attributionFor}（L6 那一栏，
+     * 按包前缀对钉住的坐标），返空说明「不归这几份库管」——那时套上这句话会把所有缺类都说成「库没装」，
+     * 那比不说更坏。所以这里只用它给的原文，不自己按包名拼理由。
+     *
+     * @param internalOrDotted 缺的类名（点分或内部名都行，{@code attributionFor} 自己归一化）
+     * @param modId            谁在链、谁缺——同一个读的人要能立刻知道去问哪个模组
+     * @return 命中时是「；」加一整行原文，未命中是空串
+     */
+    private static String libraryAttribution(String internalOrDotted, String modId) {
+        return dev.unimute.boot.PinnedLibraries.attributionFor(internalOrDotted)
+                .map(line -> "；" + line + " mod=" + modId)
+                .orElse("");
+    }
+
     private static String absentType(LinkageError broken) {
         Throwable current = broken;
         while (current != null) {

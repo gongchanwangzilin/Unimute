@@ -534,13 +534,9 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
             // 于是模组代码里仍是 mojmap 名，撞上宿主 intermediary 类型就报 NoSuchFieldError——
             // 真机形态：`ForgeRegistries$Keys does not have member field
             // 'net.minecraft.resources.ResourceKey ENTITY_DATA_SERIALIZERS'`（类对、类型对不上）。
-            try {
-                loaded = findClass(name);
-            } catch (ClassNotFoundException ownAbsent) {
-                // 集合里登记了却取不到字节：照样交给父层试一次，父层也不行时它抛出的那条 CNFE
-                // 会带着自家理由（父层理由在下面并进消息），不是这里静默吞掉。
-                loaded = null;
-            }
+            // 不捕、不回落：这个类归我们定义，取不到字节就带着理由抛出去。回落父层等于把
+            // 「没有投影过的字节」再放进来一次，那正是这一格要堵的东西。
+            loaded = findClass(name);
         }
         if (loaded == null) {
             try {

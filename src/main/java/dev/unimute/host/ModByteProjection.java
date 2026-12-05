@@ -319,17 +319,24 @@ final class ModByteProjection {
      * 「dump 失败」在日志里是两个形态，而不是都表现为「目录里没有文件」。
      */
     private static void dumpProjected(String binaryName, String modId, byte[] projectedBytes) {
-        String directory = System.getProperty(DUMP_PROPERTY);
-        if (directory == null || directory.isBlank()) {
-            return;
-        }
+        java.util.Optional<String> directory = java.util.Optional.ofNullable(System.getProperty(DUMP_PROPERTY))
+                .filter(configured -> !configured.isBlank());
+        directory.ifPresent(configured -> writeDump(configured, binaryName, modId, projectedBytes));
+    }
+
+    /**
+     * 真正落盘那一步。写不下去就抛——这是个诊断开关，打开它的人要的是「拿到字节」，
+     * 悄悄失败会让他拿着一份空目录以为是「没经过投影」，那是把诊断工具变成假证据。
+     */
+    private static void writeDump(String directory, String binaryName, String modId, byte[] projectedBytes) {
         Path target = Path.of(directory).resolve(modId).resolve(binaryName.replace('.', '/') + ".class");
         try {
             Files.createDirectories(target.getParent());
             Files.write(target, projectedBytes);
         } catch (IOException failed) {
-            recordHostGap("host-gap code=" + DUMP_FAILED + " mod=" + modId + " class=" + binaryName
-                    + " target=" + target + " detail=" + failed);
+            throw new java.io.UncheckedIOException(
+                    DUMP_FAILED + " 投影 dump 写不下去（mod=" + modId + " class=" + binaryName
+                            + " target=" + target + "）：" + failed, failed);
         }
     }
 

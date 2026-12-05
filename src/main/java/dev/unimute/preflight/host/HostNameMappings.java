@@ -235,14 +235,53 @@ public final class HostNameMappings {
         private final List<String> namespaces;
         private final Map<String, Map<String, String>> classesByPair;
         private final Map<String, Map<String, String>> membersByPair;
+        private final Map<String, java.util.Set<String>> descriptorRewriteFallbacks;
 
         private NamespaceViews(
                 List<String> namespaces,
                 Map<String, Map<String, String>> classesByPair,
-                Map<String, Map<String, String>> membersByPair) {
+                Map<String, Map<String, String>> membersByPair,
+                Map<String, java.util.Set<String>> descriptorRewriteFallbacks) {
             this.namespaces = List.copyOf(namespaces);
             this.classesByPair = classesByPair;
             this.membersByPair = membersByPair;
+            this.descriptorRewriteFallbacks = Map.copyOf(descriptorRewriteFallbacks);
+        }
+
+        /**
+         * 「本该翻译、结果原样留着」的计数：按目标命名空间统计描述符里查不到的类型数。
+         *
+         * <p>退回本身有时是对的（那张表本来就没这一行），但**不许静默**：没有这个数，读的人分不出
+         * 「表里就是没有」与「我们的重写没生效」。今天的三个误判（`package + "." + name` 查嵌套条目永远查空、
+         * `hasUnrecognized()` 零调用、`SrgMapping.shared()` 为空时静默不投影）都是同一种形态。
+         */
+        public Map<String, java.util.Set<String>> descriptorRewriteFallbacks() {
+            return descriptorRewriteFallbacks;
+        }
+
+        /**
+         * 原样保留的类型（distinct，全部目标的并集，升序）。
+         *
+         * <p>里面**必然**混着 JDK / 库类型（{@code java/util/List}、{@code org/joml/Matrix4f}）——它们在两套
+         * 命名空间里本来就同名，不该被换。所以判据不是「数=0」，而是「我们的游戏类型一个都不许出现在这里」。
+         */
+        public java.util.Set<String> descriptorRewriteFallbackTypes() {
+            java.util.Set<String> all = new java.util.TreeSet<>();
+            descriptorRewriteFallbacks.values().forEach(all::addAll);
+            return java.util.Set.copyOf(all);
+        }
+
+        /** 退回的 distinct 类型数，给 {@code descriptor.rewrite.fallback=N} 那一行用。 */
+        public int descriptorRewriteFallbackCount() {
+            return descriptorRewriteFallbackTypes().size();
+        }
+
+        /** 一行自述；0 也要印，免得「没印」被读成「没查」。 */
+        public String descriptorRewriteLine() {
+            return "descriptor.rewrite.fallback=" + descriptorRewriteFallbackCount()
+                    + " types=" + (descriptorRewriteFallbackTypes().isEmpty()
+                            ? "none"
+                            : descriptorRewriteFallbackTypes());
         }
 
         public List<String> namespaces() {
@@ -321,23 +360,38 @@ public final class HostNameMappings {
             }
         }
 
+        // 两趟：先把全部类行读进类对照，再读成员行。描述符换空间要用**完整的**类对照——
+        // 单趟会在「描述符里引用的类排在后面」时静默退回原文，于是带参数成员在源命名空间那一侧键就错了
+        // （真表里 class_310 的 clearLevel(Screen;)V 正好踩这条：Screen 的类行在别处）。
         String[] owner = new String[namespaces.size()];
+        java.util.Map<String, java.util.Set<String>> rewriteFallbacks = new LinkedHashMap<>();
         int classRows = 0;
         for (int lineIndex = 1; lineIndex < lines.size(); lineIndex++) {
             String line = lines.get(lineIndex);
             if (line.isBlank()) {
                 continue;
             }
-            String unindented = line.startsWith("\t") ? line.substring(1) : line;
-            String[] parts = unindented.split("\t");
+            String unindented = line.startsWith("	") ? line.substring(1) : line;
+            String[] parts = unindented.split("	");
+            if (!"c".equals(parts[0])) {
+                continue;
+            }
+            requireColumns(parts, 1 + namespaces.size(), namespaces.size(), lineIndex, line, "类行");
+            classRows++;
+            putEveryPair(classesByPair, namespaces, parts, 1);
+        }
+        for (int lineIndex = 1; lineIndex < lines.size(); lineIndex++) {
+            String line = lines.get(lineIndex);
+            if (line.isBlank()) {
+                continue;
+            }
+            String unindented = line.startsWith("	") ? line.substring(1) : line;
+            String[] parts = unindented.split("	");
             switch (parts[0]) {
                 case "c" -> {
-                    requireColumns(parts, 1 + namespaces.size(), namespaces.size(), lineIndex, line, "类行");
                     for (int index = 0; index < namespaces.size(); index++) {
                         owner[index] = parts[1 + index];
                     }
-                    classRows++;
-                    putEveryPair(classesByPair, namespaces, parts, 1);
                 }
                 case "m", "f" -> {
                     requireColumns(parts, 2 + namespaces.size(), 1 + namespaces.size(), lineIndex, line, "成员行");
@@ -346,13 +400,22 @@ public final class HostNameMappings {
                                 "Tiny v2 第 " + (lineIndex + 1) + " 行是成员行，但它前面没有类行: " + line);
                     }
                     for (int from = 0; from < namespaces.size(); from++) {
+                        // 键建在**源命名空间**的写法上：名字取 from 那一列，描述符换成 from 那套类名。
+                        // 实测过的错法：键里写死最后一列的名字、描述符用第 0 列原文，于是
+                        // `mojmap→intermediary` 永远命中 0 条——22 条「带描述符也对不上」就是它。
+                        String descriptorInFrom = descriptorIn(
+                                namespaces,
+                                classesByPair,
+                                namespaces.get(from),
+                                parts[1],
+                                rewriteFallbacks);
                         for (int to = 0; to < namespaces.size(); to++) {
                             if (from == to) {
                                 continue;
                             }
                             membersByPair
                                     .get(pairKey(namespaces.get(from), namespaces.get(to)))
-                                    .put(memberKey(owner[from], parts[1 + namespaces.size()], parts[1]), parts[2 + to]);
+                                    .put(memberKey(owner[from], parts[2 + from], descriptorInFrom), parts[2 + to]);
                         }
                     }
                 }
@@ -364,7 +427,55 @@ public final class HostNameMappings {
         if (classRows == 0) {
             throw new IllegalArgumentException("Tiny v2 映射里没有任何类行: " + mappings.getFileName());
         }
-        return new NamespaceViews(namespaces, classesByPair, membersByPair);
+        return new NamespaceViews(namespaces, classesByPair, membersByPair, rewriteFallbacks);
+    }
+
+    /**
+     * 把描述符里的类名从第 0 列（Tiny v2 的描述符一律写在源命名空间里）换成 {@code to} 那一套。
+     *
+     * <p>不换的话，带参数的成员在任何 from≠表头第 0 列的查询上都对不上：描述符里是另一套类名，
+     * 键就永远不是同一个。查不到的类型**原样保留**（不是漏字，是那张表本来就没这一行），
+     * 这样一次查询最多是「没命中」，不会变成「命中了一个错的」。
+     */
+    private static String descriptorIn(
+            List<String> namespaces,
+            Map<String, Map<String, String>> classesByPair,
+            String to,
+            String descriptor,
+            java.util.Map<String, java.util.Set<String>> fallbacks) {
+        String source = namespaces.get(0);
+        if (source.equals(to)) {
+            return descriptor;
+        }
+        Map<String, String> classes = classesByPair.get(pairKey(source, to));
+        if (classes == null) {
+            return descriptor;
+        }
+        StringBuilder out = new StringBuilder(descriptor.length());
+        int index = 0;
+        while (index < descriptor.length()) {
+            char ch = descriptor.charAt(index);
+            if (ch != 'L') {
+                out.append(ch);
+                index++;
+                continue;
+            }
+            int end = descriptor.indexOf(';', index);
+            if (end < 0) {
+                out.append(descriptor, index, descriptor.length());
+                break;
+            }
+            String type = descriptor.substring(index + 1, end);
+            String mapped = classes.get(type);
+            if (mapped == null) {
+                // 本该翻译、结果原样留着：允许，但要计数。静默退回是今天三个误判的共同形态。
+                fallbacks.computeIfAbsent(to, key -> new java.util.TreeSet<>()).add(type);
+                mapped = type;
+            }
+            out.append('L').append(mapped).append(';');
+            index = end + 1;
+        }
+        return out.toString();
     }
 
     private static void putEveryPair(

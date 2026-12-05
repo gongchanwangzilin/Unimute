@@ -276,4 +276,57 @@ case "$STAMP_BACK" in
 esac
 echo "LOADER_DIST_BUILD sha=$BUILD_SHA time=$BUILD_TIME tree=$BUILD_TREE libs=$copied libs.id=$LIBS_ID"
 
+# 8. 映射表进 jar：资源路径 `META-INF/unimute/maps/`（读取顺序与 L2b 对齐：classpath 资源优先 →
+#    文件系统（开发期）→ 都没有则带码出声）。发行物里没有 `libs/maps` 这个目录，从 CWD 往上找的那条路
+#    在那里永远空，症状是「所有 Forge 制品的 mixin 引用集体失效、日志干干净净」——那正是这一步的理由。
+#    逐份记 sha256 与字节数写进 jar 内 `META-INF/unimute-maps.properties`（每份一行 `map.<文件名>=<sha256> <字节>`），
+#    让消费方自证是哪一版；与 `scripts/mojang-inputs.tsv` 钉的那一行不一致就不许发出去。
+MAP_RES_DIR="META-INF/unimute/maps"
+MAPS_DIR=$(dirname "$MAPS")
+MAP_STAGE=$(mktemp -d 2>/dev/null) || fail "maps-stage" "建不出映射表暂存目录（mktemp -d 失败）"
+mkdir -p "$MAP_STAGE/$MAP_RES_DIR" || { rm -rf "$MAP_STAGE"; fail "maps-stage" "建 $MAP_RES_DIR 失败"; }
+map_names=()
+map_shas=()
+map_total=0
+map_props=()
+for src in "$MAPS_DIR"/*.tiny "$MAPS_DIR"/*.tsrg; do
+  [ -e "$src" ] || continue
+  map_name=$(basename "$src")
+  cp "$src" "$MAP_STAGE/$MAP_RES_DIR/$map_name" || { rm -rf "$MAP_STAGE"; fail "maps-copy" "拷 $map_name 进暂存目录失败"; }
+  map_sha=$(sha256sum "$MAP_STAGE/$MAP_RES_DIR/$map_name" | cut -d' ' -f1)
+  map_bytes=$(wc -c < "$MAP_STAGE/$MAP_RES_DIR/$map_name" | tr -d ' ')
+  [ -n "$map_sha" ] || { rm -rf "$MAP_STAGE"; fail "maps-sha" "$map_name 算不出 sha256"; }
+  # 与 `scripts/mojang-inputs.tsv` 对齐：这两处说的不是同一份，就别发出去。
+  map_pin=$(awk -F'\t' -v want="libs/maps/$map_name" '$1 == want {print $2" "$3}' "$REPO/scripts/mojang-inputs.tsv")
+  [ -n "$map_pin" ] || { rm -rf "$MAP_STAGE"; fail "maps-unpinned" "scripts/mojang-inputs.tsv 里没有 libs/maps/$map_name 这一行"; }
+  [ "$map_pin" = "$map_sha $map_bytes" ] || { rm -rf "$MAP_STAGE"; fail "maps-pin-mismatch" "$map_name 实际 sha256=$map_sha bytes=$map_bytes，清单钉的是 $map_pin"; }
+  map_names+=("$map_name")
+  map_shas+=("$map_sha")
+  map_props+=("map.$map_name=$map_sha $map_bytes")
+  map_total=$((map_total + map_bytes))
+  echo "LOADER_DIST_MAPS file=$map_name sha256=$map_sha bytes=$map_bytes"
+done
+[ "${#map_names[@]}" -gt 0 ] || { rm -rf "$MAP_STAGE"; fail "maps-empty" "libs/maps 下没有任何 .tiny/.tsrg 可打"; }
+{
+  printf 'dir=%s/\n' "$MAP_RES_DIR"
+  printf 'count=%s\n' "${#map_names[@]}"
+  printf 'total.bytes=%s\n' "$map_total"
+  printf '%s\n' "${map_props[@]}"
+} > "$MAP_STAGE/META-INF/unimute-maps.properties"
+# 条目按 `-C 目录 文件` 一组一组给：jar 25.0.1 把一条 `-C` 后面的第二个名字按当前目录解析（实测报「没找到」）。
+map_args=(-C "$MAP_STAGE" META-INF/unimute-maps.properties)
+for map_name in "${map_names[@]}"; do
+  map_args+=(-C "$MAP_STAGE" "$MAP_RES_DIR/$map_name")
+done
+jar --update --file "$OUT/unimute-loader.jar" --date=2026-01-01T00:00:00Z "${map_args[@]}" \
+  || { rm -rf "$MAP_STAGE"; fail "maps-update" "把映射表写进 unimute-loader.jar 失败"; }
+# 回读核对：从读者那一侧重新解出每份、重算 sha256，不信「jar --update 成功了」这句自述。
+for map_i in "${!map_names[@]}"; do
+  map_back=$(unzip -p "$OUT/unimute-loader.jar" "$MAP_RES_DIR/${map_names[$map_i]}" 2>/dev/null | sha256sum | cut -d' ' -f1)
+  [ "$map_back" = "${map_shas[$map_i]}" ] || { rm -rf "$MAP_STAGE"; fail "maps-readback" "${map_names[$map_i]} 从 jar 里读回来的 sha256=${map_back:-<空>}，写进去的是 ${map_shas[$map_i]}"; }
+done
+map_props_back=$(unzip -p "$OUT/unimute-loader.jar" META-INF/unimute-maps.properties 2>/dev/null | grep -c '^map\.')
+[ "$map_props_back" = "${#map_names[@]}" ] || { rm -rf "$MAP_STAGE"; fail "maps-readback" "jar 里的 META-INF/unimute-maps.properties 有 $map_props_back 行 map. 条目，应为 ${#map_names[@]}"; }
+echo "LOADER_DIST_MAPS_BUNDLE dir=$MAP_RES_DIR/ count=${#map_names[@]} bytes=$map_total"
+
 echo "LOADER_DIST ok out=$OUT jar=$(sha256sum "$OUT/unimute-loader.jar" | cut -d' ' -f1) deps=$copied skipped_dirs=$skipped_dirs mappings=$MAP_NAME mappings.sha256=$MAP_SHA classpath.entries=$((copied + 1))"

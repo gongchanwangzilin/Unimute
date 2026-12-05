@@ -183,12 +183,29 @@ v1 形状（`slot` + `className` + `methodName` + `descriptor` + `classEntry` + 
 
 ---
 
-## 8. 需要主导者裁定的三件
+## 8. 主导者裁定（2026-12-05 已定，照此实现）
 
-1. **值名**：`sourceLoader` 用 `UNIMUTE`（本文推荐，理由见 2.1）还是 `NATIVE`。
-2. **原生件要不要进 `LoaderFamily`**：我倾向不进（生态分类只谈上游三族）。但「上游 API 问『你是哪个加载器』时
-   原生件怎么答」是另一件事，需要你定：答 `UNIMUTE`，还是答「没有上游加载器」这类显式值。
-3. **`entrypoints[].order` 的形态**：整数（本文推荐，排序键 `(slot, order, className, methodName)`）
-   还是显式 phase 列表。
+1. **值名 `UNIMUTE`**。理由：「NATIVE」描述的是类别，不是产出者；这个字段要答的是「这份 UMIR 是谁写下的」。
+   同一句理由对 `origin.loader` 也成立。→ 已落进 `schema/umir-v2.schema.json` 的两处枚举。
+2. **原生件不进 `LoaderFamily`**（生态分类只谈上游三族），但**加载器身份查询单独答**：
+   - 我们自己的身份枚举里加 `UNIMUTE`，与三家并列但语义是「宿主自身」，不是第四家上游；
+   - `Platform.isForge()` / `isFabric()` / `isNeoForge()` 对原生件**一律答 `false`**——没有上游加载器是事实，`false` 是答案不是缺省；
+   - `Loader.getModContainer(id)` / `isModLoaded(id)` 这类**必须答**，答的是我们自己的容器（原生件也是模组，只是来源不同）。
+   两类不许混：问「哪个上游加载器」答没有；问「有没有这个模组」照常答。
+3. **`entrypoints[].order` 用整数**，排序键 `(slot, order, className, methodName)`。phase 列表给的是我们暂时用不上的
+   表达力，而这个键要解决的是**确定性**——原生件没有上游「声明顺序」可当隐含裁决，`CLS-007` 在这条路上靠它才有落点。
 
-裁定之后我再出 `schema/umir-v2.schema.json` 与 `docs/ir-spec-v2.md`，两者同批冻结。
+主导者追加的三条，已一并写进 spec 与 schema：
+
+4. `LoadReport.Loader` 同批加 `UNIMUTE`，`loaderOf()` 不许落 `UNKNOWN`——「未知来源」与「原生来源」在报表里必须是两个值；
+   已写进 `docs/ir-spec-v2.md` 第 0.2 节。
+5. **v1 文档必须继续被读**：落 schema 时配一条用例，拿仓库里现有的 v1 样例喂 v2 解析器（用例随冻结批次一起进 `src/test`）。
+6. `unmappedDeclarations` 的归因差别与两道门已写进 spec：schema 的 `maxItems: 0` 是结构门，`CLS-006` 是运行期第二道门；
+   原生来源非空 ⇒ `LOADER_DEFECT`（我们自己的描述符写坏了），**不是** `MOD_DEFECT`。
+
+## 9. 下一步
+
+`schema/umir-v2.schema.json` 与 `docs/ir-spec-v2.md` 已按上述裁定落好（本 PR），**未冻结**。
+冻结批次要带的三样：新增 `schema/umir-v2.schema.json` 与 `docs/ir-spec-v2.md` 的清单条目（`docs/` 不在冻结根里，
+只有 `schema/`、`contracts/`、`records/` 与登记在册的测试文件在册）、`LoadReport.Loader` 的改动、以及第 5 条要求的
+「v1 样例喂 v2 解析器」用例。

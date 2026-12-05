@@ -3,6 +3,7 @@ package dev.unimute.preflight;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -72,9 +73,10 @@ class HostInjectionTargetTest {
         Resolution.Unresolved mismatch =
                 assertInstanceOf(Resolution.Unresolved.class, registry.resolve(MINECRAFT, "tick(I)V"));
         assertEquals(
-                "MIXIN_TARGET_SIGNATURE_MISMATCH",
+                "MIXIN_TARGET_SIGNATURE_NOT_PROVEN",
                 mismatch.refusal().code(),
-                "目标类声明了同名方法但描述符不同：必须是签名不一致，不得退化成成员缺失");
+                "同名不同描述符：签名族，不是成员缺失");
+        assertNotEquals("MIXIN_TARGET_MEMBER_UNRESOLVED", mismatch.refusal().code(), "不得退化成成员缺失");
         assertTrue(mismatch.refusal().detail().contains("tick()V"), "同名候选必须写进 detail");
     }
 

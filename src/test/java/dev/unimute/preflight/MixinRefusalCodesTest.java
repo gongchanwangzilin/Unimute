@@ -103,11 +103,13 @@ class MixinRefusalCodesTest {
     void sameNameDifferentDescriptorReportsSignatureMismatch(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, SIG, "tick(I)V");
 
-        // 我们看到了这个类、也看到了同名成员，只有描述符不一致 → 视野完整，归模组缺陷。
-        // 分档的判据在 `JarInjectionTargetRegistry#untranslatedDescriptorType`：这里描述符全是原始类型，
-        // 换算必然成功，所以落在「描述符已翻译、宿主确实没有这个签名」这一档 = 模组写错了签名。
-        // 我们换算不过去的那一档另有一个码（MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED），归我方债。
-        assertRequiredCode(refusal, "MIXIN_TARGET_SIGNATURE_MISMATCH", FailureKind.MOD_DEFECT);
+        // 我们看到了这个类、也看到了同名成员，只有描述符不一致 → 签名族，但**归因要看视野**。
+        // 这条用例的索引是 `fromHostJar` 的桩索引（只含那一个类），覆盖度不是 COMPLETE；同文件相邻的
+        // `missingMemberOnlyReportedAfterFullChainIsExplored` 早已写明「桩索引下 LOADER_DEFECT 才是与判据一致的答案」。
+        // 所以结局是「原码 + degraded-from + 视野自述」：码降级成 NOT_PROVEN（我方），原码留在 detail 里可复查。
+        assertRequiredCode(refusal, "MIXIN_TARGET_SIGNATURE_NOT_PROVEN", FailureKind.LOADER_DEFECT);
+        assertTrue(refusal.detail().contains("degraded-from=MIXIN_TARGET_SIGNATURE_MISMATCH"));
+        assertTrue(refusal.detail().contains("view=INCOMPLETE"));
         assertTrue(refusal.detail().contains("tick()V"), "detail 必须列出同名候选");
         assertTrue(refusal.detail().contains("tick(J)V"), "detail 必须列出同名候选");
         assertTrue(refusal.detail().contains("描述符不一致"));

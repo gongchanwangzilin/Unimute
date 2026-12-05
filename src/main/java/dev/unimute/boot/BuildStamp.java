@@ -61,6 +61,30 @@ public final class BuildStamp {
         return declared;
     }
 
+    /** 版本串是从哪来的：{@code manifest} 表示这份产物自己带着版本，{@code absent} 表示没有戳。 */
+    public static String versionSource() {
+        Package owner = BuildStamp.class.getPackage();
+        String declared = owner == null ? null : owner.getImplementationVersion();
+        return declared == null || declared.isBlank() ? "absent" : "manifest";
+    }
+
+    /**
+     * 这份类是从哪个位置加载的（jar 文件名或目录名）。
+     *
+     * <p>加它的理由是一次真实的争执：jar manifest 里写着 {@code 0.1.0-beta1}，标题却印出回退值，
+     * 于是「到底跑的是哪个 jar」只能靠翻目录猜。这一行让下一次直接读出文件名——不猜。
+     */
+    public static String origin() {
+        java.security.CodeSource source = BuildStamp.class.getProtectionDomain().getCodeSource();
+        if (source == null || source.getLocation() == null) {
+            return "unknown(no-codesource)";
+        }
+        String path = source.getLocation().getPath();
+        int slash = path.lastIndexOf('/');
+        String name = slash >= 0 ? path.substring(slash + 1) : path;
+        return name.isEmpty() ? "unknown(directory)" : name;
+    }
+
     private static final String KEY_SHA = "sha";
     private static final String KEY_TIME = "time";
     private static final String KEY_TREE = "tree";

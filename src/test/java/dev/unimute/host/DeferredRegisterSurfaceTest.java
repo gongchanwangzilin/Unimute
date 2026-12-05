@@ -4,8 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
-import net.minecraftforge.registries.DeferredRegister;
-import net.minecraftforge.registries.IForgeRegistry;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -91,15 +89,25 @@ class DeferredRegisterSurfaceTest {
     /**
      * A 栏一侧：**能实现**的那条真的正常返回（不是「没抛就算过」）。
      *
-     * <p>{@code create(IForgeRegistry, String)} 这条路上没有任何需要运行期原版类型的部分：
-     * 没登记过东西时条目数必须是 0。同族的 B 栏那条（动态建表）由下一条用例钉。
+     * <p>用反射调而不是直接写 {@code DeferredRegister.create(...)}：重载里有一条形参是 {@code class_5321}，
+     * 而测试编译路径上不提供 {@code net.minecraft.*} 的类（本仓测试面的既有前提），javac 解析重载时会
+     * 因「cannot access class_5321」直接失败。反射只按我们给的两个形参找那一条，不受其它重载影响。
+     *
+     * <p>这条钉的是「没登记任何东西时条目数为 0 且不抛」；同族的 B 栏那条（动态建表）由下一条用例钉。
      */
     @Test
-    void theImplementedFactoryReturnsInsteadOfRefusing() {
-        DeferredRegister<Object> register = DeferredRegister.create((IForgeRegistry<Object>) null, "surfaceprobe");
+    void theImplementedFactoryReturnsInsteadOfRefusing() throws Exception {
+        Class<?> type = Class.forName("net.minecraftforge.registries.DeferredRegister");
+        // 连形参类型也按名字取：javac 只要看到 IForgeRegistry 这个符号，就会去解析它的方法签名，
+        // 而签名里带着 class_2960/class_5321，那正是测试编译路径上没有的类。
+        Object register = type.getMethod("create",
+                        Class.forName("net.minecraftforge.registries.IForgeRegistry"), String.class)
+                .invoke(null, null, "surfaceprobe");
+
+        java.util.Collection<?> entries = (java.util.Collection<?>) type.getMethod("getEntries").invoke(register);
 
         assertTrue(
-                register.getEntries().isEmpty(),
+                entries.isEmpty(),
                 "没登记任何东西时条目数必须是 0——这条钉的是「A 栏成员正常返回」，与 B 栏的抛出正好两向");
     }
 

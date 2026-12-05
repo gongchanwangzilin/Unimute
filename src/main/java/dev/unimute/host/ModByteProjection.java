@@ -548,7 +548,7 @@ final class ModByteProjection {
             TableFile file = requireHeader(path);
             sources.add(piece + "(" + file.role().chinese + ")");
             if (file.role() == Role.PROJECTION) {
-                tables.add(file.table());
+                tables.add(projectionTable(file));
             } else if (file.role() == Role.SPELLING) {
                 spelling.add(file.table());
             } else {
@@ -659,7 +659,7 @@ final class ModByteProjection {
             case MEMBER_OBF -> OBF;
         };
         try {
-            return role == Role.PROJECTION ? projectionTable(path) : HostNameMappings.fromTinyV2(namespace, path);
+            return HostNameMappings.fromTinyV2(namespace, path);
         } catch (IOException | RuntimeException unusable) {
             // 拒绝措辞要能让读的人分清「哪一张坏了、按哪种角色解析的」与「这次启动根本没给表」——
             // 两者都是 MOD_MAPPINGS_ABSENT，只靠码分不开。
@@ -681,28 +681,34 @@ final class ModByteProjection {
      * {@code net/minecraft/resources/ResourceKey} 一个都查不中，整份表装上了却一个类都没改。
      * 这条不是理论风险——第十七轮真机就是这样：{@code tables=1 classes=7423}，dump 与输入逐字节相同。
      *
+     * <p>只换投影这一路用的表，不动 {@link #requireHeader} 交出的那份：角色判读与「第一列 → 目标列」
+     * 的口径由 {@code MappingRoleHeaderTest} 钉着，而投影要的是另一对列。两者是两件事，各用各的。
+     *
      * <p>认不出这一对时<b>大声说</b>再退回老口径：退回本身是合法结局（表可能只有两列），
      * 但「按哪一列做键」决定投影对不对，所以它必须是日志里的一等事实，不许静默。
      */
-    private static HostNameMappings projectionTable(Path path) throws IOException {
-        java.util.Optional<HostNameMappings> pair =
-                HostNameMappings.fromTinyV2AllPairs(path).pair(MOJMAP, INTERMEDIARY);
+    private static HostNameMappings projectionTable(TableFile file) {
+        java.util.Optional<HostNameMappings> pair;
+        try {
+            pair = HostNameMappings.fromTinyV2AllPairs(file.path()).pair(MOJMAP, INTERMEDIARY);
+        } catch (IOException | RuntimeException unreadable) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    MOD_MAPPINGS_ABSENT,
+                    CLAUSE,
+                    "host",
+                    "mod 映射表读不出来（投影视图，期望 " + MOJMAP + " -> " + INTERMEDIARY + "）："
+                            + file.path() + " → " + unreadable));
+        }
         if (pair.isPresent()) {
             return pair.get();
         }
-        System.out.println("mod-mappings.warn direction=source-columns-missing path=" + path
+        System.out.println("mod-mappings.warn direction=source-columns-missing path=" + file.path()
                 + " wanted=" + MOJMAP + "->" + INTERMEDIARY
                 + " fallback=first-column-to-last-column 这张表里没有同时含 " + MOJMAP + " 与 "
-                + INTERMEDIARY + " 的列对（表头命名空间列表=" + namespaceList(path, firstLine(path)) + "）；"
-                + "按老口径（第一列做键）继续，若投影后模组类名一个都没变，原因就在这里");
-        return HostNameMappings.fromTinyV2(INTERMEDIARY, path);
-    }
-
-    private static String firstLine(Path path) throws IOException {
-        try (java.io.BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
-            String line = reader.readLine();
-            return line == null ? "" : line;
-        }
+                + INTERMEDIARY + " 的列对；按老口径（第一列做键）继续，"
+                + "若投影后模组类名一个都没变，原因就在这里");
+        return file.table();
     }
 
     private static String setting() {

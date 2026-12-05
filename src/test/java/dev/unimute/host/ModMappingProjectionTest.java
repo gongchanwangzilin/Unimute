@@ -83,6 +83,50 @@ class ModMappingProjectionTest {
                         + "而不是静默原样输出：" + gaps);
     }
 
+    /**
+     * 属性那条路（{@code -Dunimute.modMappings}）也必须按**命名空间对**取表，不是按列序。
+     *
+     * <p>为什么这一条值钱：真机上第十七轮那发设了 {@code -Dunimute.modMappings}，走的正是这条路，
+     * 于是装好的装配表一次没被用到；而属性那条路此前用 {@code fromTinyV2}（第一列做键 = 混淆名
+     * {@code acp}），查 mojmap 名一个都不中——`tables=1 classes=7423` 与「dump 逐字节相同」同时成立。
+     * 这里断言两件：①投影真的换了名字；②摘要行说得出**哪条路赢了**（{@code source=property}）。
+     */
+    @Test
+    void thePropertyPathAlsoProjectsAndSaysWhichSourceWon(@TempDir Path directory) throws IOException {
+        Path tiny = directory.resolve("property-map.tiny");
+        Files.writeString(tiny, "tiny\t2\t0\tofficial\tmojmap\tintermediary\n"
+                + "c\tacp\t" + MOJMAP_KEY + "\t" + INTERMEDIARY_KEY + "\n");
+        String previous = System.getProperty(ModByteProjection.SETTING_PROPERTY);
+        System.setProperty(ModByteProjection.SETTING_PROPERTY, tiny.toString());
+        try {
+            ModByteProjection.resetForTest();
+
+            String summary = ModByteProjection.summaryLine();
+            assertTrue(
+                    summary.contains("source=property"),
+                    "属性那条路赢了时摘要行必须写出来，否则「哪份数据在生效」只能靠猜：" + summary);
+            assertTrue(
+                    summary.contains("tables=1"),
+                    "属性给的那一张必须被当成投影表用上：" + summary);
+
+            byte[] projected = ModByteProjection.project(referenceBytes(), "com.example.ProbeC", "probe");
+            String descriptors = new String(projected, StandardCharsets.ISO_8859_1);
+            assertTrue(
+                    descriptors.contains("L" + INTERMEDIARY_KEY + ";"),
+                    "属性路径也必须按 mojmap→intermediary 取表，否则投影空转：" + summary);
+            assertFalse(
+                    descriptors.contains("L" + MOJMAP_KEY + ";"),
+                    "属性路径投影后不许留下 mojmap 名");
+        } finally {
+            if (previous == null) {
+                System.clearProperty(ModByteProjection.SETTING_PROPERTY);
+            } else {
+                System.setProperty(ModByteProjection.SETTING_PROPERTY, previous);
+            }
+            ModByteProjection.resetForTest();
+        }
+    }
+
     /** 一个只有一处 mojmap 类型引用的类：字段声明 {@code ResourceKey key}。 */
     private static byte[] referenceBytes() {
         ClassWriter writer = new ClassWriter(0);

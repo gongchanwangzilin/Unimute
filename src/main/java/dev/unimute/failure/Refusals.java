@@ -322,10 +322,15 @@ public final class Refusals {
     /**
      * {@code require = N} 声明了 N 处注入点，实测匹配到 M（M ≠ N）。
      *
-     * <p><b>与 {@code CapabilityGapCodes.MIXIN_REQUIRE_COUNT_UNSUPPORTED} 的分界（这一批里最容易写反的一处）</b>：
-     * 那一枚是 IR 还没有 {@code requiredCount} 槽位时的历史态（「我们还没支持 require&gt;1」），归 {@code LOADER_DEBT}；
-     * 现在那个槽位已存在且被消费，**我们支持了这个声明**，所以「声明了 N 处却只找到 M 处」是模组自己在它声明的
-     * 那个方法上没有那么多匹配点，归 {@code MOD_DEFECT}。把这一枚写成我方债，等于替模组背它的债。
+     * <p><b>两枚的分界（这一批里最容易写反的一处）</b>：
+     *
+     * <ul>
+     *   <li>{@code MIXIN_REQUIRE_COUNT_UNSUPPORTED}：<b>能力缺口（我方债）</b>——{@code requiredCount &gt; 1}
+     *       我们不支持，按「至少一处」处理并逐条列出。IR 里那个槽位已经落了，但产品路径上<b>没有任何一处读它</b>，
+     *       所以「槽位存在 ⇒ 我们支持」这句话是错的，不许再写在注释里（2026-12-05 更正）；</li>
+     *   <li>{@code MIXIN_REQUIRE_COUNT_UNMET}：<b>模组声明的下限没被满足</b>——{@code requiredCount &gt;= 1}
+     *       而实测零匹配，归 {@code MOD_DEFECT}。把这一枚写成我方债，等于替模组背它的债。</li>
+     * </ul>
      *
      * <p>detail 必须同时写出两个数：{@code require=N} 与实测匹配数 {@code M}，缺一个就等于没说差多少。
      */

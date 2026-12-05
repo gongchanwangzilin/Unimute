@@ -20,15 +20,15 @@ class ClassNamespaceProjectionTest {
     @Test
     void shippedTableProjectsOfficialNamesToTheRuntimeNamespace() {
         assertEquals(
-                Optional.of("net/minecraft/class_1297"),
+                Optional.of("net.minecraft.class_1297"),
                 ClassNamespaceProjection.projectClass("net.minecraft.world.entity.Entity"),
                 "Entity → class_1297：offical→intermediary 那一列必须真的被读到");
         assertEquals(
-                Optional.of("net/minecraft/class_327$class_5232"),
+                Optional.of("net.minecraft.class_327$class_5232"),
                 ClassNamespaceProjection.projectClass("net.minecraft.client.gui.Font$StringRenderOutput"),
                 "内嵌类的 `$` 形态要原样保留结构，只换命名空间");
         assertEquals(
-                Optional.of("net/minecraft/class_6396"),
+                Optional.of("net.minecraft.class_6396"),
                 ClassNamespaceProjection.projectClass("net.minecraft.SystemReport"),
                 "SystemReport 是 Jade / patchouli 拒绝原文里点过名的那个目标");
     }

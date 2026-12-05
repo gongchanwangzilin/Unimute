@@ -47,12 +47,15 @@ final class ClassNamespaceProjection {
     /**
      * 一个类名的运行期形态；表里没有就是空。
      *
-     * <p>点分与斜杠都收（调用方给的是注解原文，`$` 内嵌类照旧）。查不到返回空而**不是**原名：
+     * <p>点分与斜杠都收（调用方给的是注解原文，`$` 内嵌类照旧）；返回的是点分形态，与 IR 的
+     * {@link dev.unimute.ir.UmIr.InjectionTarget#targetClass()} 同一个约定。查不到返回空而**不是**原名：
      * 「我们查不到」与「它就叫这个名字」是两件事，退原名会让下游把缺口读成事实。
      */
     static Optional<String> projectClass(String dottedOrInternal) {
         String internal = dottedOrInternal.replace('.', '/');
-        return Holder.VIEWS.flatMap(views -> views.projectClass(SOURCE_NAMESPACE, TARGET_NAMESPACE, internal));
+        return Holder.VIEWS
+                .flatMap(views -> views.projectClass(SOURCE_NAMESPACE, TARGET_NAMESPACE, internal))
+                .map(projected -> projected.replace('/', '.'));
     }
 
     private static Optional<HostNameMappings.NamespaceViews> load() {

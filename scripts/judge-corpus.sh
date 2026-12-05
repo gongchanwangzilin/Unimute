@@ -374,6 +374,12 @@ done
     [ -f "$file" ] || continue
     echo "pass.$label=$(awk -F'	' 'NR>1 && $2=="PASS"' "$file" | wc -l | tr -d ' ')/$(( $(wc -l < "$file") - 1 ))"
   done
+  # 垫片需求面：加载器自己印的那一行，**原样抄**，不重算、不折算、也不预留空格子。
+  # 分母是「本次加载被点名过的 distinct 垫片类」，不是库存总量——库存另印（`shim.face.classes`），
+  # 两者不进同一个比值。没有这一行时一个字都不写：空着比填个假的更糟，读表的人会把上限当结论。
+  shim_batch=$(grep -m1 -E '^shim\.demand ' "$OUT/logs/batch.stdout" 2>/dev/null || true)
+  if [ -n "$shim_batch" ]; then echo "$shim_batch"; fi
+  echo "shim.demand.single.artifacts=$(grep -lE '^shim\.demand ' "$OUT"/logs/*.stdout 2>/dev/null | grep -vc 'batch\.stdout$' || true)/$COUNT"
 } > "$OUT/README.txt"
 
 echo "JUDGE_CORPUS ok artifacts=$COUNT mode=$MODE out=$OUT"

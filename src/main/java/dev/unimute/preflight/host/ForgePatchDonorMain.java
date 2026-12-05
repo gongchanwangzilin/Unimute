@@ -460,12 +460,21 @@ public final class ForgePatchDonorMain {
             String current = pending.removeFirst();
             if (seen.add(current)) {
                 org.objectweb.asm.ClassReader facts = new org.objectweb.asm.ClassReader(bytesRequired(entries, current));
-                pending.add(facts.getSuperName());
-                java.util.Collections.addAll(pending, facts.getInterfaces());
+                enqueue(pending, facts.getSuperName());
+                for (String implemented : facts.getInterfaces()) {
+                    enqueue(pending, implemented);
+                }
             }
         }
         seen.remove("java/lang/Object");
         return seen;
+    }
+
+    /** `java/lang/Object` 是父类链的终点，不是我们要证明的对象；空名不入队。 */
+    private static void enqueue(java.util.ArrayDeque<String> pending, String internalName) {
+        if (internalName != null && !"java/lang/Object".equals(internalName)) {
+            pending.add(internalName);
+        }
     }
 
     /** 拿不到字节就是「证不了」，直接抛：父子关系宁可不合，也不许猜。 */

@@ -7,10 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.unimute.failure.Attribution;
 import dev.unimute.preflight.InjectionTargetRegistry;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -105,6 +109,82 @@ class HostNamespaceDescriptorComparisonTest {
                 !registry.hasProjection(),
                 "夹具前提：这条路没有投影对象（fromHostJar 那条产物路径），换名只能靠索引自己的别名");
         return registry;
+    }
+
+    /**
+     * 归因门槛：索引自己说「库清单没取到」时，签名不一致**不许**记模组（§9.3）。
+     *
+     * <p>实测那条误归因的归因行末尾写着 {@code coverage=INCOMPLETE libs=?}——判据自己在日志里承认没看全，
+     * 却仍然出了 {@code MOD_DEFECT}。两档在数据里必须是两个值：这一条钉住降级后的码与它的留痕。
+     */
+    @Test
+    void incompleteCoverageDowngradesTheBlameInsteadOfNamingTheMod(@TempDir Path directory) throws IOException {
+        JarInjectionTargetRegistry registry = incompleteCoverageRegistry(directory);
+
+        InjectionTargetRegistry.Resolution.Unresolved unresolved = assertInstanceOf(
+                InjectionTargetRegistry.Resolution.Unresolved.class,
+                registry.resolve(HOST_CLASS, "<init>(Lnet/minecraft/class_1795;)V"),
+                "宿主没有这个构造器，不许当命中");
+
+        assertEquals(
+                "MIXIN_TARGET_SIGNATURE_NOT_PROVEN",
+                unresolved.refusal().code(),
+                "coverage=INCOMPLETE 时不许出 SIGNATURE_MISMATCH：看没全的时候这个「不一致」不成立");
+        assertInstanceOf(
+                Attribution.LoaderInternal.class,
+                unresolved.refusal().attribution(),
+                "降级之后归因必须落在我方，而不是换了码还记在模组头上");
+        assertTrue(
+                unresolved.refusal().detail().contains("degraded-from=MIXIN_TARGET_SIGNATURE_MISMATCH"),
+                "降级必须留痕，否则条数凭空挪到我们这一栏: " + unresolved.refusal().detail());
+        assertTrue(
+                unresolved.refusal().detail().contains("view=INCOMPLETE"),
+                "行里要保留覆盖度原值: " + unresolved.refusal().detail());
+        assertTrue(
+                unresolved.refusal().detail().contains("libs=absent"),
+                "行里要保留库条数原值（没取到就是 absent，不是 0）: " + unresolved.refusal().detail());
+    }
+
+    /**
+     * 覆盖度 INCOMPLETE 的注册表：只给客户端 jar、没给库清单，与 `libs=?` 那一行是同一种形态。
+     */
+    private static JarInjectionTargetRegistry incompleteCoverageRegistry(Path directory) throws IOException {
+        Path classes = directory.resolve("incomplete-classes");
+        HostIndexNamespaceAliasTest.writeClass(classes, "net/minecraft/class_1795");
+        HostIndexNamespaceAliasTest.writeClass(classes, "net/minecraft/class_1799");
+        HostIndexNamespaceAliasTest.writeClass(
+                classes, "net/minecraft/class_1792", "<init>(Lnet/minecraft/class_1799;)V");
+        Path hostJar = jar(directory.resolve("host.jar"), classes);
+        Path tiny = directory.resolve("naming.tiny");
+        Files.writeString(
+                tiny,
+                String.join("\n",
+                        "tiny\t2\t0\tofficial\tintermediary",
+                        "c\ta\tnet/minecraft/class_1792",
+                        "c\tb\tnet/minecraft/class_1795",
+                        "c\tc\tnet/minecraft/class_1799"),
+                StandardCharsets.UTF_8);
+        return JarInjectionTargetRegistry.fromClientSources(
+                List.of(HostClassIndex.IndexSource.host(hostJar)),
+                HostNameMappings.fromTinyV2("intermediary", tiny),
+                null);
+    }
+
+    /** 把一个类目录打成 jar：索引源只认 jar（`IndexSource.host` 的契约）。 */
+    private static Path jar(Path jarFile, Path classesRoot) throws IOException {
+        try (OutputStream out = Files.newOutputStream(jarFile);
+                JarOutputStream jar = new JarOutputStream(out);
+                Stream<Path> files = Files.walk(classesRoot)) {
+            for (Path file : files.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().endsWith(".class"))
+                    .sorted()
+                    .toList()) {
+                jar.putNextEntry(new JarEntry(classesRoot.relativize(file).toString().replace('\\', '/')));
+                jar.write(Files.readAllBytes(file));
+                jar.closeEntry();
+            }
+        }
+        return jarFile;
     }
 
     /** 别名表的行数要能对得上，否则上面两条用例验的是「表没读到」而不是判据。 */

@@ -37,9 +37,13 @@ class QualifiedSelectorTargetMappingTest {
     private static final String OWN_TARGET = "com.example.OwnOnlyTarget";
     private static final String QUALIFIED_SELECTOR = "L" + YARN_TARGET.replace('.', '/') + ";tick()V";
 
+    /** 选择器自带 owner 的那个形态：owner 与 @Mixin(targets=) 是同一个名字。 */
+    private static final String OWN_QUALIFIED_SELECTOR = "L" + OWN_TARGET.replace('.', '/') + ";tick()V";
+
     @Test
     void refmapClassEntryAppliesToTheSelectorOwnerToo(@TempDir Path directory) throws Exception {
-        List<UmIr.InjectionTarget> targets = targets(directory, refmapWithClassEntry(), YARN_TARGET, "refmap");
+        List<UmIr.InjectionTarget> targets =
+                targets(directory, refmapWithClassEntry(), YARN_TARGET, QUALIFIED_SELECTOR, "refmap");
 
         assertEquals(1, targets.size(), "一条 @Inject 必须产出一条注入目标，实际: " + targets);
         assertEquals(
@@ -51,7 +55,7 @@ class QualifiedSelectorTargetMappingTest {
     @Test
     void shippedNamespaceTableCatchesWhatTheRefmapDidNot(@TempDir Path directory) throws Exception {
         List<UmIr.InjectionTarget> targets =
-                targets(directory, refmapWithoutClassEntry(), YARN_TARGET, "no-refmap-entry");
+                targets(directory, refmapWithoutClassEntry(), YARN_TARGET, QUALIFIED_SELECTOR, "no-refmap-entry");
 
         assertEquals(1, targets.size(), "一条 @Inject 必须产出一条注入目标，实际: " + targets);
         assertEquals(
@@ -64,7 +68,7 @@ class QualifiedSelectorTargetMappingTest {
     @Test
     void nameThatNobodyKnowsStaysAsWritten(@TempDir Path directory) throws Exception {
         List<UmIr.InjectionTarget> targets =
-                targets(directory, refmapWithoutClassEntry(), OWN_TARGET, "unknown-target");
+                targets(directory, refmapWithoutClassEntry(), OWN_TARGET, OWN_QUALIFIED_SELECTOR, "unknown-target");
 
         assertEquals(1, targets.size(), "一条 @Inject 必须产出一条注入目标，实际: " + targets);
         assertEquals(
@@ -91,12 +95,12 @@ class QualifiedSelectorTargetMappingTest {
     }
 
     private static List<UmIr.InjectionTarget> targets(
-            Path directory, byte[] refmap, String target, String variant) throws Exception {
+            Path directory, byte[] refmap, String target, String selector, String variant) throws Exception {
         Map<String, byte[]> entries = new LinkedHashMap<>();
         entries.put("fabric.mod.json", descriptor());
         entries.put("neomod.mixins.json", mixinConfig());
         entries.put("neomod.refmap.json", refmap);
-        entries.put(MIXIN_CLASS.replace('.', '/') + ".class", mixinClass(target));
+        entries.put(MIXIN_CLASS.replace('.', '/') + ".class", mixinClass(target, selector));
         entries.put("com/example/Mod.class", entrypointClass());
         Path jar = ModJarBuilder.write(directory, "artifact-" + variant + ".jar", entries);
         FabricConverter.Outcome.Converted converted = assertInstanceOf(
@@ -172,7 +176,7 @@ class QualifiedSelectorTargetMappingTest {
                 .getBytes(StandardCharsets.UTF_8);
     }
 
-    private static byte[] mixinClass(String target) {
+    private static byte[] mixinClass(String target, String selector) {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, MIXIN_CLASS.replace('.', '/'), null, "java/lang/Object", null);
         AnnotationVisitor mixin = writer.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", true);
@@ -183,7 +187,7 @@ class QualifiedSelectorTargetMappingTest {
         MethodVisitor method = writer.visitMethod(Opcodes.ACC_PUBLIC, "onTick", "()V", null, null);
         AnnotationVisitor inject = method.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", true);
         AnnotationVisitor selectors = inject.visitArray("method");
-        selectors.visit(null, QUALIFIED_SELECTOR);
+        selectors.visit(null, selector);
         selectors.visitEnd();
         inject.visitEnd();
         method.visitCode();

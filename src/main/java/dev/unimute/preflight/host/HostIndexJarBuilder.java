@@ -564,6 +564,7 @@ public final class HostIndexJarBuilder {
                     .getBytes(StandardCharsets.UTF_8));
         }
         // 只数 .class 条目：这时 entries 里已经混进了对照表（TSV），把它丢进 ClassReader 会直接炸。
+        int syntheticMembers = syntheticMembers(classOnly(entries));
         int methodsWithCode = methodsWithCode(classOnly(entries));
         String provenanceText = new String(provenance(
                         source,
@@ -592,7 +593,11 @@ public final class HostIndexJarBuilder {
                         methodsWithCode), StandardCharsets.UTF_8)
                 + "source.shim.jars=" + (shimJar == null ? 0 : 1) + "\n"
                 + "source.shim.classes=" + shimClasses.size() + "\n"
-                + "source.shim.classes.complete=" + verifiedShimClasses.size() + "\n";
+                + "source.shim.classes.complete=" + verifiedShimClasses.size() + "\n"
+                // 合成成员（lambda 体 / bridge）必须留在索引里，且**数得出来**：模组用 @Inject/@Redirect 打
+                // lambda 体是常见手法，索引里没有它们，这一类注入在我们的视野里根本不存在，
+                // 症状却写成「模组请求的成员不存在」——把我们的债记到模组头上。0 也要印。
+                + "source.synthetic.members=" + syntheticMembers + "\n";
         entries.put(PROVENANCE_ENTRY, provenanceText.getBytes(StandardCharsets.UTF_8));
 
         writeJar(target, entries);
@@ -855,14 +860,14 @@ public final class HostIndexJarBuilder {
         java.util.Set<String> names = new java.util.TreeSet<>();
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file.toFile())) {
             ZipEntry entry = zip.getEntry(SHIM_ENTRY);
-            if (entry == null) {
-                return java.util.Set.of();
-            }
-            try (InputStream raw = zip.getInputStream(entry)) {
-                for (String line : new String(raw.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
-                    String text = line.trim();
-                    if (!text.isEmpty() && !text.startsWith("#")) {
-                        names.add(text);
+            // 没有这张表就是空集合（老格式产物）：这是「选项缺席」，不是被守卫住然后静默返回的空分支。
+            if (entry != null) {
+                try (InputStream raw = zip.getInputStream(entry)) {
+                    for (String line : new String(raw.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
+                        String text = line.trim();
+                        if (!text.isEmpty() && !text.startsWith("#")) {
+                            names.add(text);
+                        }
                     }
                 }
             }
@@ -1450,6 +1455,32 @@ public final class HostIndexJarBuilder {
             }
         }
         return classes;
+    }
+
+    /**
+     * 产物里带 {@code ACC_SYNTHETIC} 的方法数（lambda 体、bridge、编译器生成体）。
+     *
+     * <p>从**落盘前**的条目字节里数，与 {@code source.shim.classes} 同一口径：这一格是「我们有没有
+     * 把合成成员带出来」的唯一凭据。合成成员被静默滤掉时，索引看起来仍然完好——只是那一类注入
+     * 永远解析不到，而拒绝理由会指向模组。
+     */
+    private static int syntheticMembers(Iterable<byte[]> classes) {
+        int[] total = new int[1];
+        for (byte[] bytes : classes) {
+            new ClassReader(bytes).accept(
+                    new ClassVisitor(Opcodes.ASM9) {
+                        @Override
+                        public MethodVisitor visitMethod(
+                                int access, String name, String descriptor, String signature, String[] exceptions) {
+                            if ((access & Opcodes.ACC_SYNTHETIC) != 0) {
+                                total[0]++;
+                            }
+                            return null;
+                        }
+                    },
+                    ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        }
+        return total[0];
     }
 
     private static int methodsWithCode(Iterable<byte[]> classes) {

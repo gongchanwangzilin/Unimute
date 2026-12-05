@@ -2364,5 +2364,17 @@
     "changed" : [ "src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java", "src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结重算（窗口 #8）：新增 0 项、变更 2 项、移除 0 项。变更：src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java（#204 6555fd8d donor 同名但描述符不一致的归因按形态判，重载与命名空间分开，断言加严到带「期望=」「实际=」两个描述符；1d619089 补回静态导入、311a39ff lambda 捕获变量复制成 final）、src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java（#205 5dbbe691 donor 按名字加完整描述符取成员，跨形态走窄合成委托）。新增 0、移除 0。另记：本窗口伴随一次「缺口搬位」（L2c 把缺口从成员位搬到类位），逐件基线在 scripts/judge-baseline.tsv 由 UNIM-112 带理由更新，不涉及契约条款改动、不在冻结清单内。涉及 CLS-007 与 CLS-024。"
+  }, {
+    "seq" : 230,
+    "version" : "1.2.256",
+    "manifestSha256" : "9a2d63408792748f65e15b105e2c139ed77e18dfe5ec2f85fa8f23ad0fade62e",
+    "anchorSha256" : "7aead7f78a0f9169a18b22a3a946412948101f862110cab4df3cf1f2c643e8ff",
+    "previousEntrySha256" : "2d8095cbf9fa2946fa6f98ff371ffdc7f2dd4820edd92d1ffe92ba2d2ccf303c",
+    "commit" : "c6537ad57e90de19823b132f1d5b5a21cded2654",
+    "parentCommit" : "e757cd950375d3fb6c0025e26907ca9097dd0bfe",
+    "added" : [ "schema/umir-v2.schema.json", "src/test/java/dev/unimute/convert/QualifiedSelectorTargetMappingTest.java", "src/test/java/dev/unimute/convert/SrgMappingTinyChainTest.java", "src/test/java/dev/unimute/host/TargetNamespaceFlagTest.java", "src/test/java/dev/unimute/preflight/host/HostNameMappingsNamespacePairsTest.java", "src/test/java/dev/unimute/schema/UmIrSchemaDispatchTest.java", "src/test/resources/umir/v1-minimal.json" ],
+    "changed" : [ "schema/umir-v2.schema.json", "src/test/java/dev/unimute/host/TargetNamespaceFlagTest.java", "src/test/java/dev/unimute/preflight/host/HostNameMappingsNamespacePairsTest.java", "src/test/java/dev/unimute/schema/UmIrSchemaDispatchTest.java", "src/test/resources/umir/v1-minimal.json" ],
+    "removed" : [ ],
+    "reason" : "契约冻结重算（窗口 #9）：新增 7 项、变更 0 项、移除 0 项。新增逐笔来源：schema/umir-v2.schema.json 与 docs 侧的 spec（本次 UMIR v2 落地：sourceLoader 与 origin.loader 加 UNIMUTE、entrypoints 加 side 与 order、umirVersion 固定 2.0.0，v1 的 schema 与 spec 一个字节不改）、src/test/java/dev/unimute/schema/UmIrSchemaDispatchTest.java 与 src/test/resources/umir/v1-minimal.json（按 umirVersion 分派的读取入口，以及「仓里现成的 v1 样例仍走 v1 schema 并通过」这条向后兼容锁）、src/test/java/dev/unimute/convert/QualifiedSelectorTargetMappingTest.java 与 src/test/java/dev/unimute/convert/SrgMappingTinyChainTest.java（b66d2410 选择器 owner 与 @Mixin(targets=) 走同一条投影、SRG 成员走随仓两张 tiny 表）、src/test/java/dev/unimute/host/TargetNamespaceFlagTest.java（fc0b5a58 LoaderMain 加 --target-namespace，默认 intermediary）、src/test/java/dev/unimute/preflight/host/HostNameMappingsNamespacePairsTest.java（c9ac9e1d HostNameMappings 按源命名空间查询）。变更 0、移除 0：本窗口没有既有冻结文件被改写，也没有文件移出清单。另记：L2c 的缺口搬位只改 scripts/judge-baseline.tsv（不在冻结清单内，由 UNIM-112 带理由更新），不涉及契约条款改动。涉及 CLS-007 与 CLS-024（转换确定性与重算链锚定）。"
   } ]
 }

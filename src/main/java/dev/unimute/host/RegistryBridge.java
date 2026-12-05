@@ -622,6 +622,25 @@ public final class RegistryBridge {
         }
     }
 
+    /**
+     * 只给用例读：本次运行记下的缺口行。
+     *
+     * <p><b>产品路径不调</b>——产品读的是 {@link #survey} / {@link #summaryLine} 那一份，
+     * 两者都由同一个 {@code recordedGaps} 派生，不会出现两份事实。
+     */
+    static List<HostRunner.Gap> gapsForTest() {
+        synchronized (LOCK) {
+            return List.copyOf(recordedGaps);
+        }
+    }
+
+    /** 只给用例读：已落地的句柄 → 值。产品路径不调（产品走 {@link #landedValue}）。 */
+    static Map<Long, Object> landedValuesForTest() {
+        synchronized (LOCK) {
+            return Map.copyOf(landedValues);
+        }
+    }
+
     /** 一个句柄对应的落地值；没落地时是空的（{@code RegistryObject#get()} 据此按上游语义抛 NPE）。 */
     public static Optional<Object> landedValue(long handle) {
         synchronized (LOCK) {

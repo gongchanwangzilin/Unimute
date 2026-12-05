@@ -26,10 +26,11 @@ import java.util.List;
  * 并且逐个核 sha256 与字节数：版本错会让 {@code IConfigSpec} 的方法签名对不上，
  * 症状是运行期 {@code AbstractMethodError}，比缺件难查得多。
  */
-final class PinnedLibraries {
+public final class PinnedLibraries {
 
     /** 一条钉住的库：Maven 坐标、落在 {@code <libraries>} 下的相对路径、字节数与 sha256。 */
-    record Pinned(String coordinate, String version, String relativePath, long bytes, String sha256) {
+    record Pinned(String coordinate, String version, String relativePath, long bytes, String sha256,
+            String packagePrefix) {
 
         /** 磁盘上的文件名：去重与排错时用它，证据以磁盘上那一份为准。 */
         String fileName() {
@@ -42,10 +43,12 @@ final class PinnedLibraries {
     private static final List<Pinned> PINNED = List.of(
             new Pinned("com.electronwill.night-config:core", NIGHT_CONFIG_VERSION,
                     "com/electronwill/night-config/core/3.6.4/core-3.6.4.jar", 199_834L,
-                    "1bc71c67b54ba9c8e5030b3ddaef7dee16ae43fee6850368f76b0cffef819700"),
+                    "1bc71c67b54ba9c8e5030b3ddaef7dee16ae43fee6850368f76b0cffef819700",
+                    "com/electronwill/nightconfig/core"),
             new Pinned("com.electronwill.night-config:toml", NIGHT_CONFIG_VERSION,
                     "com/electronwill/night-config/toml/3.6.4/toml-3.6.4.jar", 31_816L,
-                    "3cb3d0ef3352e204cda68215fbe41afdc7f56425ef4fd8e84006964a656117d4"));
+                    "3cb3d0ef3352e204cda68215fbe41afdc7f56425ef4fd8e84006964a656117d4",
+                    "com/electronwill/nightconfig/toml"));
 
     private PinnedLibraries() {}
 
@@ -106,6 +109,28 @@ final class PinnedLibraries {
                     + " " + String.join(" ", absent));
         }
         return entries;
+    }
+
+    /**
+     * 某个加载不到的类是不是这一栏的库缺了——缺件情况下把「我们少装了一个库」说出来。
+     *
+     * <p>留给宿主侧的消费点：出现 {@code NoClassDefFoundError: com/electronwill/**} 时，
+     * 归因行要能读出「缺的是哪一版、哪个坐标」，而不是让它作为一条无归属的链接错误消失在栈里。
+     * 不归这几份库管就返回空——「不是这一栏的锅」同样要说得出口，不能一律套上这个理由。
+     */
+    public static java.util.Optional<String> attributionFor(String internalClassName) {
+        if (internalClassName == null || internalClassName.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        String normalized = internalClassName.replace('.', '/');
+        for (Pinned pinned : PINNED) {
+            if (normalized.startsWith(pinned.packagePrefix())) {
+                return java.util.Optional.of("LIBRARY_SET_MISSING nightconfig=" + NIGHT_CONFIG_VERSION
+                        + " coordinate=" + pinned.coordinate() + " expected.sha256=" + pinned.sha256()
+                        + " internalName=" + internalClassName);
+            }
+        }
+        return java.util.Optional.empty();
     }
 
     private static boolean containsFileName(List<String> entries, String fileName) {

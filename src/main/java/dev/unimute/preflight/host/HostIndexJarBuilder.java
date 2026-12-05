@@ -855,14 +855,14 @@ public final class HostIndexJarBuilder {
         java.util.Set<String> names = new java.util.TreeSet<>();
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file.toFile())) {
             ZipEntry entry = zip.getEntry(SHIM_ENTRY);
-            if (entry == null) {
-                return java.util.Set.of();
-            }
-            try (InputStream raw = zip.getInputStream(entry)) {
-                for (String line : new String(raw.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
-                    String text = line.trim();
-                    if (!text.isEmpty() && !text.startsWith("#")) {
-                        names.add(text);
+            // 没有这张表就是空集合（老格式产物）：这是「选项缺席」，不是被守卫住然后静默返回的空分支。
+            if (entry != null) {
+                try (InputStream raw = zip.getInputStream(entry)) {
+                    for (String line : new String(raw.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
+                        String text = line.trim();
+                        if (!text.isEmpty() && !text.startsWith("#")) {
+                            names.add(text);
+                        }
                     }
                 }
             }

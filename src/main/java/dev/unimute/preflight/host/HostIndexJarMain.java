@@ -169,6 +169,9 @@ public final class HostIndexJarMain {
         if (alias != null) {
             writeAlias(projection, alias, out);
         }
+        // 判决行：进程退出前必须有一行能归因的结论。参数错那一路印的是 HOST_INDEX_USAGE，这一路是做完。
+        // 少了它，`exit 0/1/2` 在日志里都读不出「是参数错、是被拒、还是崩了」。
+        out.println("host-index: verdict=OK");
         return EXIT_PLANNED;
     }
 

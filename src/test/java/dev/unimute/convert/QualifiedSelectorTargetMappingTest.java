@@ -74,6 +74,22 @@ class QualifiedSelectorTargetMappingTest {
         assertEquals("tick()V", targets.get(0).member(), "成员名同样不许被这条用例改动");
     }
 
+    @Test
+    void srgMemberLookupUsesTheNameBeforeProjection() {
+        RefMap empty = RefMap.empty();
+        TargetProjection absent = TargetProjection.absent(
+                dev.unimute.preflight.host.MappingProfile.minecraft1201());
+
+        assertEquals(
+                YARN_TARGET,
+                TargetClassMapping.beforeProjection(empty, MIXIN_CLASS, YARN_TARGET),
+                "查 SRG 成员表要用投影前的那一份（官方名），表就是按官方名索引的");
+        assertEquals(
+                INTERMEDIARY_TARGET,
+                TargetClassMapping.toRuntime(empty, absent, MIXIN_CLASS, YARN_TARGET),
+                "而落点用的是投影后的运行期名——两者不是同一个名字，不许混用");
+    }
+
     private static List<UmIr.InjectionTarget> targets(
             Path directory, byte[] refmap, String target, String variant) throws Exception {
         Map<String, byte[]> entries = new LinkedHashMap<>();

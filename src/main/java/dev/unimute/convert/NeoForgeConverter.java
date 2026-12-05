@@ -1192,7 +1192,12 @@ public final class NeoForgeConverter {
                         // 失败才记账并跳过——「我们投影不了」与「成员不存在」是两种结论，不许合并。
                         String srgSelector = member;
                         java.util.Optional<String> projected =
-                                SrgMapping.shared().flatMap(mapping -> mapping.projectMember(memberTarget, srgSelector));
+                                SrgMapping.shared().flatMap(mapping -> mapping.projectMember(
+                                        TargetClassMapping.beforeProjection(
+                                                activeRefMap,
+                                                className,
+                                                qualified.map(MemberNamespace.QualifiedSelector::owner).orElse(rawTarget)),
+                                        srgSelector));
                         if (projected.isEmpty()) {
                             unmapped.add(new UmIr.UnmappedDeclaration(
                                     "mixinSelector.srg (" + member + ") (" + configEntry + ")",

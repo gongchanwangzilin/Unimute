@@ -39,4 +39,15 @@ public final class TargetClassMapping {
                 .or(() -> ClassNamespaceProjection.projectClass(mapped))
                 .orElse(mapped);
     }
+
+    /**
+     * 同一个目标在**投影之前**的写法（官方名 / 制品自己 refmap 给出的名字）。
+     *
+     * <p>SRG 成员表按官方名索引（`srg_to_official` 与随仓那两张 tiny 的类列都是官方名），所以查成员
+     * 必须用这一份，不能用 {@link #toRuntime} 的结果——那是 intermediary，拿去查必然整批落空，
+     * 而症状会从「类名没投过去」变成「成员名投不过去」，看起来像两张不同的债。
+     */
+    public static String beforeProjection(RefMap refMap, String mixinClass, String rawTarget) {
+        return refMap.renameClass(mixinClass, rawTarget);
+    }
 }

@@ -25,8 +25,18 @@ import java.util.stream.Collectors;
  */
 final class AtReader {
 
-    private static final Set<String> AT_ELEMENTS =
-            Set.of("value", "target", "ordinal", "remap", "shift", "by", "opcode", "args", "id", "slice");
+    /**
+     * 注入点族解释的元素：{@link AtElements#COMMON} 加上本族额外承载的 {@code by}/{@code opcode}/
+     * {@code id} 与作为元素的 {@code slice}。共同那一份读的是同一个常量，不许在这里再抄一遍。
+     */
+    private static final Set<String> AT_ELEMENTS = union(AtElements.COMMON,
+            Set.of("by", "opcode", "id", "slice"));
+
+    private static Set<String> union(Set<String> left, Set<String> right) {
+        java.util.Set<String> both = new java.util.LinkedHashSet<>(left);
+        both.addAll(right);
+        return java.util.Collections.unmodifiableSet(both);
+    }
 
     private AtReader() {}
 

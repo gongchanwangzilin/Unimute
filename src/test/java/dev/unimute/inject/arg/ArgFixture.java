@@ -164,6 +164,12 @@ final class ArgFixture {
             return this;
         }
 
+        /** 任意标量元素：给「两族都不认识的元素」那条一致性用例写输入，不许为它单开一个方法名。 */
+        Elements number(String name, int value) {
+            visitor.visit(name, value);
+            return this;
+        }
+
         Elements print(boolean value) {
             visitor.visit("print", value);
             return this;

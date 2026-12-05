@@ -53,8 +53,8 @@ public final class ArgInjectionParser {
     private static final Set<String> MODIFY_VARIABLE_ELEMENTS =
             union(COMMON_ELEMENTS, Set.of("print", "ordinal", "index", "name", "argsOnly"));
 
-    private static final Set<String> AT_ELEMENTS =
-            Set.of("value", "target", "ordinal", "shift", "remap", "args");
+    /** 实参族解释的 {@code @At} 元素：就是共同词表，{@link dev.unimute.inject.AtElements#COMMON}。 */
+    private static final Set<String> AT_ELEMENTS = dev.unimute.inject.AtElements.COMMON;
     private static final Set<String> SLICE_ELEMENTS = Set.of("id", "from", "to");
 
     private static final Set<AtKind> INVOKE_ONLY = Set.of(AtKind.INVOKE);

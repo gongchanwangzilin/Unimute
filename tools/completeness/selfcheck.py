@@ -189,17 +189,69 @@ def case_absent_needs_the_declaration(tmp):
     return ok
 
 
+def case_landing_carries_many_declarations(tmp):
+    """一个落点携带 M 条声明：carried 必须记 M，不是 1。
+
+    同一方法上三条 `@Inject` 的 `@At` 落在同一处——产品台账只报一个落点，
+    但模组写下了三条声明。把三条压成一条，等于替模组删掉它没删的声明。
+    """
+    root = os.path.join(tmp, "landing-many")
+    declarations = [
+        ("fixture.jar", "injection", "a/B.class#m()V@Inject[at%d]" % i, "no", "")
+        for i in range(3)
+    ]
+    write_fixture(root, [
+        dict(artifact="fixture.jar", level="artifact", category="artifact", status="APPLIED",
+             code="", clause="", subject="fixture.jar", detail="PASS fixture.jar mods=fixture"),
+        dict(artifact="fixture.jar", level="item", category="injection", status="APPLIED",
+             code="", clause="", subject="a/B.class#m()V", detail="injection APPLIED m()V"),
+    ], [dict(group="fixture", artifact="fixture.jar", rc="0", verdict="PASS", first_code="-",
+             verdict_lines="1", raw="fixture")], declarations)
+    run_join(root)
+    row = read_integrity(root)[0]
+    ok = (row["equation"] == "成立" and row["carried"] == "3" and row["landings"] == "1"
+          and row["carried_by_landing"] == "a/B.class#m()V=3")
+    print("[落点携带M条] declared=%s carried=%s landings=%s carried_by_landing=%s equation=%s -> %s" % (
+        row["declared"], row["carried"], row["landings"], row["carried_by_landing"],
+        row["equation"], "OK" if ok else "FAIL"))
+    return ok
+
+
+def case_landing_carries_one_declaration(tmp):
+    """同样的落点，只是声明只有一条：carried 必须是 1。唯一变量是声明条数。"""
+    root = os.path.join(tmp, "landing-one")
+    write_fixture(root, [
+        dict(artifact="fixture.jar", level="artifact", category="artifact", status="APPLIED",
+             code="", clause="", subject="fixture.jar", detail="PASS fixture.jar mods=fixture"),
+        dict(artifact="fixture.jar", level="item", category="injection", status="APPLIED",
+             code="", clause="", subject="a/B.class#m()V", detail="injection APPLIED m()V"),
+    ], [dict(group="fixture", artifact="fixture.jar", rc="0", verdict="PASS", first_code="-",
+             verdict_lines="1", raw="fixture")],
+        [("fixture.jar", "injection", "a/B.class#m()V@Inject[at0]", "no", "")])
+    run_join(root)
+    row = read_integrity(root)[0]
+    ok = (row["equation"] == "成立" and row["carried"] == "1" and row["landings"] == "1"
+          and row["carried_by_landing"] == "a/B.class#m()V=1")
+    print("[落点携带1条] declared=%s carried=%s landings=%s carried_by_landing=%s equation=%s -> %s" % (
+        row["declared"], row["carried"], row["landings"], row["carried_by_landing"],
+        row["equation"], "OK" if ok else "FAIL"))
+    return ok
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="unim106-selfcheck-")
     try:
         results = [case_positive(tmp), case_negative(tmp),
                    case_refused_is_accounted(tmp), case_no_verdict_is_not_refused(tmp),
                    case_absent_is_in_the_equation(tmp),
-                   case_absent_needs_the_declaration(tmp)]
+                   case_absent_needs_the_declaration(tmp),
+                   case_landing_carries_many_declarations(tmp),
+                   case_landing_carries_one_declaration(tmp)]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     if all(results):
-        print("selfcheck OK：该成立的成立、该响的响了、该记缺席的记了、没声明的不许折进缺席（6 条用例）")
+        print("selfcheck OK：该成立的成立、该响的响了、该记缺席的记了、没声明的不许折进缺席、"
+              "一个落点携带 M 条声明记 M 条（8 条用例）")
         return 0
     print("selfcheck FAIL：判据本身有问题，本次报表不许采信")
     return 1

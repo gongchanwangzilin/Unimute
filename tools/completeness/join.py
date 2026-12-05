@@ -51,6 +51,57 @@ def registered_codes(paths):
     return codes
 
 
+def _norm_symbol(text):
+    """把两边的「类 + 成员」写成同一个形状：`a/b/C.class#m()V@Inject[at0]` → `a.b.C#m()V`。
+
+    两边只在形状上不同（斜杠 / 点、`.class` 后缀、注解与 at 序号），投影成一个键才比得起来。
+    """
+    head, _, rest = text.partition("#")
+    head = head.strip().replace("\\", "/").replace("/", ".")
+    if head.endswith(".class"):
+        head = head[: -len(".class")]
+    rest = rest.split("@")[0].strip()
+    return (head + "#" + rest) if rest else head
+
+
+def declared_landing_key(category, unit):
+    """声明这一侧：这条声明落在哪个落点。None = 这一类的投影判据还没有原文，不猜。"""
+    if category == "entrypoint":
+        marker = "#/mods/modId="
+        if marker in unit:
+            return "modid:" + unit.split(marker, 1)[1].strip()
+        if unit.endswith("#@Mod"):
+            return "class:" + _norm_symbol(unit[: -len("#@Mod")])
+        # `fabric.mod.json#/entrypoints/<key>[i]`：unit 里没有类名，硬猜就是伪造投影。
+        return None
+    if category == "injection":
+        return "member:" + _norm_symbol(unit)
+    return None
+
+
+def landing_keys(category, row):
+    """台账这一侧：这个落点能携带哪些声明身份。空集 = 这一类的落点原文还没有，按 1:1 计。"""
+    subject = (row.get("subject") or "").strip()
+    if not subject:
+        return set()
+    if category == "entrypoint":
+        # 产品正文的落点形状：`<modid>@<SLOT> <class>#<method><desc>`
+        head, _, symbol = subject.partition(" ")
+        modid, sep, _slot = head.partition("@")
+        keys = set()
+        if sep and modid:
+            keys.add("modid:" + modid)
+        if symbol:
+            keys.add("class:" + _norm_symbol(symbol))
+            # `@Mod` 那一条声明指的是**类**，不是类里的某个方法：落点里带 `#<init>()V`，
+            # 所以这里再放一个「只到类」的键，两边才对得上。
+            keys.add("class:" + _norm_symbol(symbol.split("#")[0]))
+        return keys
+    if category == "injection":
+        return {"member:" + _norm_symbol(subject)}
+    return set()
+
+
 def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", required=True)
@@ -114,6 +165,9 @@ def main(argv):
                     code = crash
 
         carried = {c: 0 for c in CATEGORIES}
+        landings = {c: [] for c in CATEGORIES}
+        landing_rows = {c: 0 for c in CATEGORIES}
+        carried_by_landing = {c: {} for c in CATEGORIES}
         refused = {c: 0 for c in CATEGORIES}
         absent = {c: 0 for c in CATEGORIES}
         absent_list = {c: [] for c in CATEGORIES}
@@ -158,7 +212,12 @@ def main(argv):
                         # 内置垫片的落点不属于这个制品的声明：单记一栏，不进 carried。
                         builtin[category] = builtin.get(category, 0) + 1
                     else:
-                        carried[category] = carried.get(category, 0) + 1
+                        # 这里只收落点，不急着记 carried：carried 数的是**声明**，
+                        # 一个落点可以携带 N 条声明（下面按声明逐条归位）。
+                        landing_rows[category] += 1
+                        landings[category].append(
+                            ((row.get("subject") or "").strip() or (row.get("detail") or ""),
+                             landing_keys(category, row)))
                 elif row["status"] in ("REFUSED", "GAP", "SKIPPED"):
                     if row["status"] == "SKIPPED" and (row["code"] or "") in absent_codes:
                         # 产品自己说「可选目标缺席，按上游语义跳过」：这是缺席，不是拒绝。
@@ -178,6 +237,31 @@ def main(argv):
                 else:
                     unverified.append("台账行状态不认识: " + row["detail"][:120])
             for c in CATEGORIES:
+                # carried 按**声明**数，不按落点数：Forge 的 `mods.toml#/mods/modId=<id>` 与
+                # `Foo.class#@Mod` 说的是同一个落点；同一个方法上的 N 个 `@At` 也落在同一处。
+                # 所以逐条声明去找「第一个携带它的落点」，一条记一次，并挂到那个落点上——
+                # `carried_by_landing` 的每一项都说得清「哪个落点带了几条声明」。
+                taken = {}
+                for index, (unit, _eligible, _reason) in enumerate(
+                        declared_units.get(art, {}).get(c, [])):
+                    key = declared_landing_key(c, unit)
+                    if key is None:
+                        continue
+                    for landing, keys in landings[c]:
+                        if key in keys:
+                            taken[index] = landing
+                            break
+                if taken:
+                    carried[c] = min(len(taken), counts[c])
+                    for landing in taken.values():
+                        carried_by_landing[c][landing] = carried_by_landing[c].get(landing, 0) + 1
+                elif landing_rows[c]:
+                    # 有落点行、却一条声明都没对上：这一类的投影判据还没有真实原文验过。
+                    # 按 1:1 记（与旧口径一致），并响亮一行——不许静默记成 0。
+                    carried[c] = min(landing_rows[c], counts[c])
+                    unverified.append(
+                        "%s：%d 个落点行一条声明都没对上（投影判据未验证），按 1:1 计"
+                        % (c, landing_rows[c]))
                 # 产品在一类里记的条数超过声明数：多出来的那部分没有声明单元（内置垫片落点、
                 # 整批重复记账）。**截到声明数**，多出的单列，否则 refused 会把等式撑破。
                 # 上限按 **carried + refused** 一起算：只截 refused 会把「已经携带的那一条」
@@ -258,6 +342,9 @@ def main(argv):
             equation="成立" if residue_total == 0 else "不成立", residue=residue_total,
             bucket=bucket,
             counts=counts, carried_by=carried, refused_by=refused, absent_by=absent,
+            landing_rows=sum(landing_rows.values()),
+            carried_by_landing_all={landing: n for c in CATEGORIES
+                                    for landing, n in carried_by_landing[c].items()},
             product_only=product_only_total, product_only_codes=product_only_codes,
             identity=identity,
             absent_list=absent_list, absent_total=absent_total, builtin_by=builtin,
@@ -271,7 +358,7 @@ def main(argv):
         writer = csv.writer(f, delimiter="\t", lineterminator="\n")
         writer.writerow(["artifact", "verdict", "code", "declared", "carried", "refused",
                          "absent", "product_only", "identity", "equation", "residue",
-                         "bucket", "clause"]
+                         "bucket", "clause", "landings", "carried_by_landing"]
                         + ["declared_" + c for c in CATEGORIES]
                         + ["carried_" + c for c in CATEGORIES]
                         + ["refused_" + c for c in CATEGORIES]
@@ -280,7 +367,9 @@ def main(argv):
             writer.writerow([r["artifact"], r["verdict"], r["code"], r["declared"], r["carried"],
                              r["refused"], r["absent_total"], r["product_only"],
                              r["identity"], r["equation"], r["residue"], r["bucket"],
-                             r["clause"]]
+                             r["clause"], r["landing_rows"],
+                             ";".join("%s=%d" % (landing, n) for landing, n in
+                                      sorted(r["carried_by_landing_all"].items()))]
                             + [r["counts"][c] for c in CATEGORIES]
                             + [r["carried_by"][c] for c in CATEGORIES]
                             + [r["refused_by"][c] for c in CATEGORIES]
@@ -292,15 +381,18 @@ def main(argv):
     lines.append("## 每件一行")
     lines.append("")
     lines.append("| 制品 | verdict | 码 | declared | carried | refused | absent | 产品侧独有 | "
-                 "四项等式 | 残差分档 | 产品点名 | 不成立的部分 |")
-    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+                 "四项等式 | 残差分档 | 产品点名 | 落点 | 落点携带 | 不成立的部分 |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for r in report:
         parts = ["%s %d" % (c, len(r["residue_by"][c])) for c in CATEGORIES if r["residue_by"][c]]
-        lines.append("| %s | %s | %s | %d | %d | %d | %d | %d | %s | %s | %s | %s |" % (
+        lines.append("| %s | %s | %s | %d | %d | %d | %d | %d | %s | %s | %s | %d | %s | %s |" % (
             r["artifact"], r["verdict"], r["code"] or "-", r["declared"], r["carried"],
             r["refused"], r["absent_total"], r["product_only"], r["identity"],
             r["bucket"],
             ("%d/%d" % (r["named"], r["claimed"])) if r["claimed"] else "-",
+            r["landing_rows"],
+            ("；".join("%s ×%d" % (landing, n) for landing, n in
+                      sorted(r["carried_by_landing_all"].items()))) or "-",
             "；".join(parts) if parts else "-"))
     lines.append("")
     lines.append("## 六类汇总")

@@ -314,11 +314,19 @@ done
   printf '%s\n' "${map_props[@]}"
 } > "$MAP_STAGE/META-INF/unimute-maps.properties"
 # 条目按 `-C 目录 文件` 一组一组给：jar 25.0.1 把一条 `-C` 后面的第二个名字按当前目录解析（实测报「没找到」）。
-map_args=(-C "$MAP_STAGE" META-INF/unimute-maps.properties)
+# 交给 jar 之前换成原生路径：`jar` 是 Java 工具，不认 Git Bash 的 /c/… 与 /tmp/…（实测报「没有这个文件或目录」）。
+if command -v cygpath >/dev/null 2>&1; then
+  map_stage_native=$(cygpath -w "$MAP_STAGE")
+  map_jar_native=$(cygpath -w "$OUT/unimute-loader.jar")
+else
+  map_stage_native=$MAP_STAGE
+  map_jar_native=$OUT/unimute-loader.jar
+fi
+map_args=(-C "$map_stage_native" META-INF/unimute-maps.properties)
 for map_name in "${map_names[@]}"; do
-  map_args+=(-C "$MAP_STAGE" "$MAP_RES_DIR/$map_name")
+  map_args+=(-C "$map_stage_native" "$MAP_RES_DIR/$map_name")
 done
-jar --update --file "$OUT/unimute-loader.jar" --date=2026-01-01T00:00:00Z "${map_args[@]}" \
+jar --update --file "$map_jar_native" --date=2026-01-01T00:00:00Z "${map_args[@]}" \
   || { rm -rf "$MAP_STAGE"; fail "maps-update" "把映射表写进 unimute-loader.jar 失败"; }
 # 回读核对：从读者那一侧重新解出每份、重算 sha256，不信「jar --update 成功了」这句自述。
 for map_i in "${!map_names[@]}"; do

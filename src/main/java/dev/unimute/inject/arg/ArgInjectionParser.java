@@ -631,9 +631,23 @@ public final class ArgInjectionParser {
     /**
      * {@code require}/{@code expect}/{@code allow} 三个计数元素。
      *
-     * <p>负值一律拒绝：上游只用非负整数表示「至少/恰好/至多几处」，负值没有定义（{@code -1} 只作为
-     * 注解缺省值出现在字节码里，而缺省在 ASM 里表现为「元素不存在」）。写负值又想当缺省，等于作者对
-     * 计数有要求却表达不出来，静默按缺省处理会把他要的检查删掉。
+     * <p>三个元素各自的「没写」由上游注解自己定，口径取自上游源码（{@code Inject.java}，Mixin master）：
+     *
+     * <ul>
+     *   <li>{@code require() default -1} ——「default specified by the containing config」，即用配置的
+     *       {@code defaultRequire}；{@code -1} 就是「按配置来」；</li>
+     *   <li>{@code expect() default 1}，javadoc 写「Like {@link #require()}」，所以 {@code -1} 与 {@code require}
+     *       同义（按配置），{@code 0} 是真实取值（一处都不许匹配）；</li>
+     *   <li>{@code allow() default -1}，javadoc 原话「Setting any value 1 or greater is allowed. <b>Values less
+     *       than 1</b> or less than {@link #require} <b>are ignored</b>」——{@code allow} 上任何小于 1 的值都
+     *       是「忽略」，包括 {@code 0} 与 {@code -2}，它们都不是错误。</li>
+     * </ul>
+     *
+     * <p>此前这里把三个元素的任何负数一律拒成「负值没有定义」：作者显式写 {@code -1}（等于没写、完全合法）的
+     * 模组会被整类拒掉——玩家看到「加载器报错」，模组作者却什么都没写错。误杀比缺口贵，就在这里。
+     *
+     * <p>{@code require}/{@code expect} 上小于 {@code -1} 的值上游没写含义，仍按「不确定就拒绝」处理；
+     * {@code allow} 不拒，因为上游对它的口径是「忽略」而不是「报错」。
      */
     private static OptionalInt countsElement(
             String subject, String declaration, String name, AnnotationValues values, String element,
@@ -642,10 +656,18 @@ public final class ArgInjectionParser {
         if (declared.isEmpty()) {
             return OptionalInt.empty();
         }
-        if (declared.getAsInt() < 0) {
+        int value = declared.getAsInt();
+        if (value == -1) {
+            return OptionalInt.empty();
+        }
+        if ("allow".equals(element)) {
+            // 上游：allow 上「小于 1 的值被忽略」，包括 0——它不是「至多 0 处」，是「没有上限」。
+            return value < 1 ? OptionalInt.empty() : declared;
+        }
+        if (value < -1) {
             refusals.add(refuse(subject, declaration, ArgRefusalCode.ELEMENT_UNSUPPORTED,
-                    "@" + name + " 的 " + element + "=" + declared.getAsInt()
-                            + " 是负数：上游只用非负整数表示计数要求，负值没有定义"));
+                    "@" + name + " 的 " + element + "=" + value
+                            + " 小于 -1：上游只用 -1 表示「按配置/没写」，其余负值没有定义"));
             return OptionalInt.empty();
         }
         return declared;

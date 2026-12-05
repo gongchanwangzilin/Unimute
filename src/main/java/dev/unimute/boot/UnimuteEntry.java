@@ -165,6 +165,10 @@ public final class UnimuteEntry {
             // 所以玩家的 `--strict` 必须在这里出现一次，否则「加了没生效」在日志上仍是空的。
             System.out.println("UNIMUTE_LAUNCH asm version=" + asmVersion()
                     + " strict=" + strict.enabled() + " source=" + strict.source());
+            System.out.println("UNIMUTE_VERSION version=" + BuildStamp.version()
+                    + " source=" + BuildStamp.versionSource()
+                    + " jar=" + BuildStamp.origin()
+                    + " property=" + System.getProperty("minecraft.launcher.version", "absent"));
             brandTheClient(versionString(args), gameDirectory);
             exit = launch(request, args, progress, gameDirectory, strict);
         }
@@ -588,7 +592,15 @@ public final class UnimuteEntry {
      * 我们既不能证实也不能证伪。窗口标题、主菜单左下角读的都是这一串，所以一处拼好就全都带上了。
      */
     static String versionString(String mcVersion) {
-        String launcherVersion = System.getProperty("minecraft.launcher.version", "dev");
+        // 先看**本进程这份产物自己的** manifest：发行件里它一定有（两个打包器都写并从成品 jar 回读核对）。
+        // 系统属性 `minecraft.launcher.version` 是启动计划在**父进程**里渲染好传下来的，
+        // 而父进程可能跑的是 classes 目录（没有 manifest），那一格会是 `0.0.0-unversioned`——
+        // 第十六轮实测就是这么印出来的：jar manifest 写着 0.1.0-beta1，标题却是 0.0.0-unversioned。
+        // 所以「本进程的产物自证」优先，属性只在没有戳时兜底。
+        String launcherVersion = BuildStamp.version();
+        if (BuildStamp.UNVERSIONED.equals(launcherVersion)) {
+            launcherVersion = System.getProperty("minecraft.launcher.version", launcherVersion);
+        }
         return "Unimute " + launcherVersion + " (" + mcVersion + ")" + BuildStamp.titleSuffix();
     }
 

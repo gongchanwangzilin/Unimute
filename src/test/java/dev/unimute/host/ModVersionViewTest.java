@@ -49,12 +49,26 @@ class ModVersionViewTest {
 
     @Test
     void unreadableRangeThrowsWithItsOwnCodeInsteadOfMatchingEverything() {
+        // 这条码在 failure/LedgerCodes 登记（L1 栏），所以断言直接对着登记值：产出的串必须就是那个码，
+        // 不是「看起来像」的另一个前缀。
+        assertUnreadable("1.20.1");
+    }
+
+    @Test
+    void halfWrittenIntervalIsAlsoReportedWithItsCode() {
+        // 真机上最容易写错的一种：左边开了括号、右边没闭合。它必须落在同一个码上，不许被当成「没有限制」。
+        assertUnreadable("[1,");
+    }
+
+    private static void assertUnreadable(String spec) {
         List<IModInfo.ModVersion> views = ModVersionView.fromDependencies(List.of(
-                dependency("broken", UmIr.DependencyKind.REQUIRED, "1.20.1")));
+                dependency("broken", UmIr.DependencyKind.REQUIRED, spec)));
         IllegalStateException failure = assertThrows(IllegalStateException.class, () -> views.get(0).getVersionRange());
+        assertTrue(failure.getMessage().startsWith(dev.unimute.failure.LedgerCodes.MODINFO_DEPENDENCY_RANGE_UNREADABLE),
+                "必须带登记过的那条码，便于按码聚合: " + failure.getMessage());
         assertTrue(failure.getMessage().startsWith(ModVersionView.RANGE_UNREADABLE),
-                "必须带码，便于按码聚合: " + failure.getMessage());
-        assertTrue(failure.getMessage().contains("1.20.1"), "要把原文贴出来: " + failure.getMessage());
+                "消息前缀要与产出点一致: " + failure.getMessage());
+        assertTrue(failure.getMessage().contains(spec), "要把原文贴出来: " + failure.getMessage());
     }
 
     @Test

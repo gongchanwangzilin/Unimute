@@ -1,5 +1,8 @@
 package dev.unimute.host.patch;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.inject.patch.ClassPatchAppender;
@@ -64,8 +67,8 @@ class DonorMemberShapeTest {
         java.util.Optional<String> result = members.shapeMismatch(row.targetClass());
         assertTrue(result.isPresent(), "名字在、描述符不一致时不许报成「没有这个成员」");
         String mismatch = result.get();
-        assertTrue(mismatch.contains(wanted.descriptor()), "必须带补丁表要的那个描述符: " + mismatch);
-        assertTrue(mismatch.contains("(II)I"), "必须带 donor 里同名成员的那个描述符: " + mismatch);
+        assertTrue(mismatch.contains("期望=" + wanted.descriptor()), "必须带期望描述符并标明是期望: " + mismatch);
+        assertTrue(mismatch.contains("实际=(II)I"), "必须带 donor 的实际描述符并标明是实际: " + mismatch);
         assertTrue(mismatch.contains(wanted.name()), "要点名是哪个成员: " + mismatch);
     }
 
@@ -105,6 +108,88 @@ class DonorMemberShapeTest {
         assertTrue(failure.getMessage().contains(wanted.descriptor())
                         && failure.getMessage().contains("(II)I"),
                 "两个描述符都要在消息里: " + failure.getMessage());
+    }
+
+    @Test
+    void sameNameWithADifferentParameterCountIsBlamedOnTheOverloadNotOnNamespaces() {
+        ForgeVanillaPatchTable.Entry row = null;
+        ClassPatchAppender.Member chosenMember = null;
+        for (ForgeVanillaPatchTable.Entry candidateRow : ForgeVanillaPatchTable.entries()) {
+            for (ClassPatchAppender.Member candidate : candidateRow.members()) {
+                if (candidate.descriptor().startsWith("(")
+                        && ForgePatchMembers.parameterCount(candidate.descriptor()) > 1) {
+                    row = candidateRow;
+                    chosenMember = candidate;
+                    break;
+                }
+            }
+            if (chosenMember != null) {
+                break;
+            }
+        }
+        assertNotNull(row, "补丁表里要有一个多参数方法，才能造出「少一个参数」的重载形态");
+        // lambda 只能捕 effectively-final 的局部变量，而上面两个是在循环里赋值的，所以复制一份 final。
+        final ForgeVanillaPatchTable.Entry chosenRow = row;
+        final ClassPatchAppender.Member wanted = chosenMember;
+        String donorDescriptor = dropLastParameter(wanted.descriptor());
+        byte[] donor = donorWith("dev/unimute/patch/donor/OverloadDonor", wanted.name(), donorDescriptor);
+
+        ForgePatchMembers members = new ForgePatchMembers(
+                label -> label.equals(chosenRow.donorClass()) ? donor : null);
+        java.util.Optional<String> result = members.shapeMismatch(chosenRow.targetClass());
+        assertTrue(result.isPresent(), "同名不同参数个数仍然是形态不符");
+        String message = result.get();
+        assertTrue(message.contains("重载"), "参数个数不同要归因到「重载」: " + message);
+        assertFalse(message.contains("命名空间"), "参数个数不同时不许说是命名空间问题: " + message);
+        assertTrue(message.contains("期望=" + wanted.descriptor()) && message.contains("实际=" + donorDescriptor),
+                "两个描述符都要在消息里: " + message);
+    }
+
+    @Test
+    void attributionIsChosenByShapeNotByAHardCodedSentence() {
+        String intermediary = "(Lnet/minecraft/class_4538;Lnet/minecraft/class_5819;Lnet/minecraft/class_2338;II)I";
+        String mojmap = "(Lnet/minecraft/world/level/Level;Lnet/minecraft/util/random/RandomSource;"
+                + "Lnet/minecraft/core/BlockPos;II)I";
+        assertTrue(ForgePatchMembers.attributionOf(intermediary, mojmap).contains("命名空间"),
+                "参数个数相同、只是同一位置的类名拼写不同 → 命名空间未投影");
+
+        String sixParameters = "(Lnet/minecraft/class_2680;Lnet/minecraft/class_4538;Lnet/minecraft/class_5819;"
+                + "Lnet/minecraft/class_2338;II)I";
+        assertTrue(ForgePatchMembers.attributionOf(sixParameters, intermediary).contains("重载"),
+                "参数个数不同 → 同名不同重载（第十一轮真机那一行）");
+        assertFalse(ForgePatchMembers.attributionOf(sixParameters, intermediary).contains("命名空间"),
+                "参数个数不同时不许说命名空间");
+    }
+
+    @Test
+    void parameterCountCountsArraysAndObjectsOnce() {
+        assertEquals(6, ForgePatchMembers.parameterCount(
+                "(Lnet/minecraft/class_2680;Lnet/minecraft/class_4538;Lnet/minecraft/class_5819;"
+                        + "Lnet/minecraft/class_2338;II)I"));
+        assertEquals(2, ForgePatchMembers.parameterCount("([Ljava/lang/String;I)V"), "数组只算一个参数");
+        assertEquals(0, ForgePatchMembers.parameterCount("()V"));
+    }
+
+    /** 把一个方法描述符的最后一个形参去掉（用于造「同名不同重载」的 donor 形态）。 */
+    private static String dropLastParameter(String methodDescriptor) {
+        int close = methodDescriptor.indexOf(')');
+        String parameters = methodDescriptor.substring(1, close);
+        int index = 0;
+        int lastStart = 0;
+        while (index < parameters.length()) {
+            lastStart = index;
+            if (parameters.charAt(index) == '[') {
+                while (parameters.charAt(index) == '[') {
+                    index++;
+                }
+            }
+            if (parameters.charAt(index) == 'L') {
+                index = parameters.indexOf(';', index) + 1;
+            } else {
+                index++;
+            }
+        }
+        return "(" + parameters.substring(0, lastStart) + methodDescriptor.substring(close);
     }
 
     @Test

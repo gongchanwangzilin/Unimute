@@ -41,8 +41,18 @@ class ModMappingProjectionTest {
         Path tiny = directory.resolve("map.tiny");
         Files.writeString(tiny, "tiny\t2\t0\tofficial\tmojmap\tintermediary\n"
                 + "c\tacp\t" + MOJMAP_KEY + "\t" + INTERMEDIARY_KEY + "\n");
-        ModByteProjection.installTableForTest(
-                HostNameMappings.fromTinyV2AllPairs(tiny).pair("mojmap", "intermediary").orElseThrow());
+        HostNameMappings table =
+                HostNameMappings.fromTinyV2AllPairs(tiny).pair("mojmap", "intermediary").orElseThrow();
+        assertEquals(
+                INTERMEDIARY_KEY,
+                table.classNameOrSame(MOJMAP_KEY),
+                "正向：mojmap 名必须给出 intermediary 名（断言具体值）");
+        assertEquals(
+                "acp",
+                table.classNameOrSame("acp"),
+                "反向：obf 键在这张表里必须查不到——将来谁把装配接回 fromTinyV2 那张 obf 表，"
+                        + "这条会红在这里，而不是等真机报 NoSuchFieldError");
+        ModByteProjection.installTableForTest(table);
 
         byte[] projected = ModByteProjection.project(referenceBytes(), "com.example.Probe", "probe");
 

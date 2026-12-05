@@ -1,106 +1,122 @@
 package dev.unimute.host;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
-import java.util.function.Supplier;
-import net.minecraft.class_2960;
-import net.minecraft.class_5321;
-import net.minecraft.class_6862;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.registries.DeferredRegister;
-import net.minecraftforge.registries.ForgeRegistries;
-import net.minecraftforge.registries.IForgeRegistry;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
 /**
- * 垫片 {@code net.minecraftforge.registries.DeferredRegister} 的公开面与上游 47.4.28 逐条对齐。
+ * 垫片 {@code net.minecraftforge.registries.DeferredRegister} 的公开面与上游 47.4.28 的**描述符**逐条对齐。
  *
- * <p>为什么这条用例值得单独存在：真机上女仆那件报的是 {@code MOD_SHIM_MEMBER_ABSENT}，缺的正是
+ * <p>为什么这条用例必须存在：真机上女仆那件报的是 {@code MOD_SHIM_MEMBER_ABSENT}，缺的正是
  * {@code create(ResourceKey, String)} 这一条——垫片编得过、跑不进，因为模组是拿<b>描述符</b>找成员的。
- * 所以这里断言的是<b>反射取到的成员与描述符</b>，不是「类在不在」。
+ * 所以这里断言的是<b>编译产物字节里的 name+descriptor</b>，不是「源码里写了什么」。
  *
- * <p>上游签名来源：{@code javap -p -s forge-1.20.1-47.4.28-universal.jar} 的
+ * <p>为什么读字节而不是反射：本仓测试能编过的前提是不引用 {@code net.minecraft.*} 的类型（那些类只在
+ * 运行时由客户端 jar 提供）。描述符是字符串，字节里看得见，反射反而会把用例绑在运行期类路径上。
+ *
+ * <p>上游签名来源：{@code javap -p -s forge-1.20.1-47.4.28-universal.jar} 里的
  * {@code net/minecraftforge/registries/DeferredRegister.class}。
  */
 class DeferredRegisterSurfaceTest {
 
-    @Test
-    void theMembersTheModsActuallyLinkAgainstExistWithUpstreamDescriptors() throws Exception {
-        Class<?> type = DeferredRegister.class;
+    private static final String OWNER = "net/minecraftforge/registries/DeferredRegister";
 
-        assertEquals(
-                DeferredRegister.class,
-                type.getMethod("create", class_5321.class, String.class).getReturnType(),
-                "create(ResourceKey, String) 就是女仆那件缺的那一条；返回值类型必须同为 DeferredRegister");
-        type.getMethod("createOptional", class_5321.class, String.class);
-        type.getMethod("create", IForgeRegistry.class, String.class);
-        type.getMethod("create", class_2960.class, String.class);
-        type.getMethod("createOptional", class_2960.class, String.class);
-        assertEquals(
-                "net.minecraftforge.registries.RegistryObject",
-                type.getMethod("register", String.class, Supplier.class).getReturnType().getName(),
-                "register 的擦除返回类型必须原样是 RegistryObject");
-        assertEquals(
-                void.class,
-                type.getMethod("register", IEventBus.class).getReturnType(),
-                "register(IEventBus) 是落地时刻，返回 void");
-        assertEquals(
-                class_5321.class, type.getMethod("getRegistryKey").getReturnType(), "getRegistryKey 的返回类型");
-        assertEquals(
-                class_2960.class, type.getMethod("getRegistryName").getReturnType(), "getRegistryName 的返回类型");
-        assertEquals(
-                java.util.Collection.class, type.getMethod("getEntries").getReturnType(), "getEntries 的返回类型");
-        assertEquals(
-                class_6862.class, type.getMethod("createTagKey", String.class).getReturnType(),
-                "createTagKey(String) 的返回类型");
-        assertEquals(
-                class_6862.class, type.getMethod("createTagKey", class_2960.class).getReturnType(),
-                "createTagKey(ResourceLocation) 的返回类型");
-        type.getMethod("createOptionalTagKey", String.class, Set.class);
-        type.getMethod("createOptionalTagKey", class_2960.class, Set.class);
-        type.getMethod("addOptionalTagDefaults", class_6862.class, Set.class);
+    private static final String RESOURCE_KEY = "Lnet/minecraft/class_5321;";
+
+    private static final String RESOURCE_LOCATION = "Lnet/minecraft/class_2960;";
+
+    private static final String TAG_KEY = "Lnet/minecraft/class_6862;";
+
+    private static final String RETURN = "Lnet/minecraftforge/registries/DeferredRegister;";
+
+    @Test
+    void everyMemberAModUsesIsDeclaredWithTheUpstreamDescriptor() throws IOException {
+        Map<String, String> methods = methods();
+
+        require(methods, "create", "(" + RESOURCE_KEY + "Ljava/lang/String;)" + RETURN);
+        require(methods, "createOptional", "(" + RESOURCE_KEY + "Ljava/lang/String;)" + RETURN);
+        require(methods, "create", "(Lnet/minecraftforge/registries/IForgeRegistry;Ljava/lang/String;)" + RETURN);
+        require(methods, "create", "(" + RESOURCE_LOCATION + "Ljava/lang/String;)" + RETURN);
+        require(methods, "createOptional", "(" + RESOURCE_LOCATION + "Ljava/lang/String;)" + RETURN);
+        require(methods, "register",
+                "(Ljava/lang/String;Ljava/util/function/Supplier;)Lnet/minecraftforge/registries/RegistryObject;");
+        require(methods, "register", "(Lnet/minecraftforge/eventbus/api/IEventBus;)V");
+        require(methods, "getRegistryKey", "()" + RESOURCE_KEY);
+        require(methods, "getRegistryName", "()" + RESOURCE_LOCATION);
+        require(methods, "getEntries", "()Ljava/util/Collection;");
+        require(methods, "createTagKey", "(Ljava/lang/String;)" + TAG_KEY);
+        require(methods, "createTagKey", "(" + RESOURCE_LOCATION + ")" + TAG_KEY);
+        require(methods, "createOptionalTagKey", "(Ljava/lang/String;Ljava/util/Set;)" + TAG_KEY);
+        require(methods, "createOptionalTagKey", "(" + RESOURCE_LOCATION + "Ljava/util/Set;)" + TAG_KEY);
+        require(methods, "addOptionalTagDefaults", "(" + TAG_KEY + "Ljava/util/Set;)V");
     }
 
+    /**
+     * {@code register} 的擦除描述符必须与上游同形：模组字节里那条 {@code methodref} 只认描述符，
+     * 泛型写成 {@code <I extends T>} 还是 {@code <T>} 不影响链接，写错的描述符立刻断链。
+     */
     @Test
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    void aRegisterBuiltFromAKeyAnswersThatKeyBack() {
-        // Keys 的字段声明成 class_5321<?>（上游是带泛型参数的 ResourceKey<Registry<T>>）；[T] 在字节里不存在，
-        // 这里按擦除后的形态转一次，验的是「同一个键原样交回」这件事，不是泛型。
-        DeferredRegister<Object> register = DeferredRegister.create(
-                (class_5321) ForgeRegistries.Keys.ENTITY_DATA_SERIALIZERS, "surfaceprobe");
-
-        assertEquals(
-                ForgeRegistries.Keys.ENTITY_DATA_SERIALIZERS,
-                register.getRegistryKey(),
-                "按键建的注册器必须把同一个键交回来——上游也是这么回答的，编一个新键会让模组的判等走错");
-        assertEquals(
-                0,
-                register.getEntries().size(),
-                "没登记任何东西时条目数为 0（不伪造条目）");
-    }
-
-    @Test
-    void creatingANewRegistryRefusesLoudlyBecauseWeCannotCreateOne() {
-        UnsupportedOperationException refused = assertThrows(
-                UnsupportedOperationException.class,
-                () -> DeferredRegister.create(new class_2960("probe", "dynamic"), "surfaceprobe"),
-                "上游这条重载要新建一张注册表；我们没有动态建表能力，必须抛而不是返回假句柄");
+    void theRegisterDescriptorIsTheOneModsActuallyLinkAgainst() throws IOException {
+        Map<String, String> methods = methods();
 
         assertTrue(
-                refused.getMessage().contains("RegistryBuilder"),
-                "拒绝理由要点名缺的是哪一块能力（RegistryBuilder），否则读日志的人只看到一条 UOE：" + refused.getMessage());
+                methods.containsKey("register(Ljava/lang/String;Ljava/util/function/Supplier;)"
+                        + "Lnet/minecraftforge/registries/RegistryObject;"),
+                "register(String, Supplier) 的擦除返回类型必须是 RegistryObject；实际声明的方法表：" + methods.keySet());
     }
 
-    /** {@code Keys} 里的键本身就是 {@code ResourceKey<? extends Registry<…>>}，这条断言顺带钉住它的类型。 */
+    /** 上游这两条会新建注册表（走 RegistryBuilder），我们没有那个能力，必须声明成「调用即抛」而不是缺席。 */
     @Test
-    void theKeysConstantsHandOutResourceKeys() {
-        class_5321<?> key = ForgeRegistries.Keys.ENTITY_DATA_SERIALIZERS;
+    void theDynamicRegistryOverloadsAreDeclaredSoTheRefusalIsOursAndNotALinkError() throws IOException {
+        Map<String, String> methods = methods();
 
         assertTrue(
-                key != null,
-                "Keys.ENTITY_DATA_SERIALIZERS 必须非空；真机上的 NoSuchFieldError 就是因为这一格曾缺失");
+                methods.containsKey("create(" + RESOURCE_LOCATION + "Ljava/lang/String;)" + RETURN),
+                "create(ResourceLocation, String) 必须声明：缺席时模组拿到的是 NoSuchMethodError（看起来像我们的垫片不全），"
+                        + "声明之后它拿到的是我们写清理由的 UnsupportedOperationException");
+    }
+
+    private static void require(Map<String, String> methods, String name, String descriptor) {
+        assertTrue(
+                methods.containsKey(name + descriptor),
+                "垫片必须声明 " + name + descriptor + "（真机按描述符找成员，缺了就是 MOD_SHIM_MEMBER_ABSENT）；"
+                        + "实际方法表：" + methods.keySet());
+    }
+
+    /** 读一遍编译产物，收集 {@code name + descriptor}。 */
+    private static Map<String, String> methods() throws IOException {
+        byte[] bytes;
+        // 按资源名读，不写类字面量：类字面量会触发加载/链接，而本仓测试的前提是不依赖运行期类路径
+        try (InputStream in = DeferredRegisterSurfaceTest.class.getClassLoader()
+                .getResourceAsStream("net/minecraftforge/registries/DeferredRegister.class")) {
+            if (in == null) {
+                throw new IllegalStateException("读不到 " + OWNER + " 的编译产物字节，用例无法判断公开面");
+            }
+            bytes = in.readAllBytes();
+        }
+        Set<String> collected = new LinkedHashSet<>();
+        new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
+                    String[] exceptions) {
+                collected.add(name + descriptor);
+                return null;
+            }
+        }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        Map<String, String> methods = new LinkedHashMap<>();
+        for (String entry : collected) {
+            methods.put(entry, entry);
+        }
+        return methods;
     }
 }

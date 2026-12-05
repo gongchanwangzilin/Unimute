@@ -599,6 +599,29 @@ public final class RegistryBridge {
         }
     }
 
+    /**
+     * 某个垫片成员被调用、而我们实现不了它（缺口码 {@link HostFailure#SHIM_MEMBER_UNIMPLEMENTED}）。
+     *
+     * <p>记一行再抛：抛出点给的是「这一次调用失败了」，台账给的是「本次启动放弃了哪些能力」。
+     * 只抛不记，玩家看到的是一行异常；只记不抛，模组会拿着假值继续走。
+     */
+    public static void shimMemberUnimplemented(String namespace, String member, String capability) {
+        Objects.requireNonNull(namespace, "namespace");
+        Objects.requireNonNull(member, "member");
+        synchronized (LOCK) {
+            requireInstalled();
+            String modId = modIdOf(namespace);
+            String declaration = member + "@" + modId;
+            recordedGaps.add(gap(
+                    HostFailure.SHIM_MEMBER_UNIMPLEMENTED,
+                    modId,
+                    declaration,
+                    declaration,
+                    "这个成员已在垫片上声明（链接得过），但它需要 " + capability + "，我们还没有这一块；"
+                            + "调用处按同一码抛 UnsupportedOperationException，不返回假值"));
+        }
+    }
+
     /** 一个句柄对应的落地值；没落地时是空的（{@code RegistryObject#get()} 据此按上游语义抛 NPE）。 */
     public static Optional<Object> landedValue(long handle) {
         synchronized (LOCK) {

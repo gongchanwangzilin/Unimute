@@ -117,16 +117,22 @@ public final class DeferredRegister<T> {
      * 「注册成功」当成事实，然后在第一次 {@code get()} 时炸在别处。所以这里抛，并且理由就在抛出点上。
      */
     public static <B> DeferredRegister<B> create(class_2960 registryName, String namespace) {
+        RegistryBridge.shimMemberUnimplemented(namespace, "DeferredRegister#create(ResourceLocation,String)",
+                "动态建表（上游走 RegistryBuilder）");
         throw new UnsupportedOperationException(
-                "DeferredRegister.create(ResourceLocation, String) 会新建一张注册表（上游走 RegistryBuilder）；"
+                dev.unimute.host.HostFailure.SHIM_MEMBER_UNIMPLEMENTED
+                        + " DeferredRegister.create(ResourceLocation, String) 会新建一张注册表（上游走 RegistryBuilder）；"
                         + "我们还没有动态建表的能力，因此这条重载不实现。registry=" + registryName
                         + " modid=" + namespace + "。可用的是按 IForgeRegistry 或按 ResourceKey 建的那两条。");
     }
 
     /** 同 {@link #create(class_2960, String)}：<b>未实现</b>，理由同上。 */
     public static <B> DeferredRegister<B> createOptional(class_2960 registryName, String namespace) {
+        RegistryBridge.shimMemberUnimplemented(namespace, "DeferredRegister#createOptional(ResourceLocation,String)",
+                "动态建表（上游走 RegistryBuilder）");
         throw new UnsupportedOperationException(
-                "DeferredRegister.createOptional(ResourceLocation, String) 会新建一张注册表（上游走 RegistryBuilder）；"
+                dev.unimute.host.HostFailure.SHIM_MEMBER_UNIMPLEMENTED
+                        + " DeferredRegister.createOptional(ResourceLocation, String) 会新建一张注册表（上游走 RegistryBuilder）；"
                         + "我们还没有动态建表的能力，因此这条重载不实现。registry=" + registryName
                         + " modid=" + namespace);
     }

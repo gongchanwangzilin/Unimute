@@ -104,6 +104,15 @@ public final class LedgerCodes {
 
     /** 依赖声明的版本范围串读不懂：它指向转换产物里那条范围，不是「没有限制」。 */
     public static final String MODINFO_DEPENDENCY_RANGE_UNREADABLE = "MODINFO_DEPENDENCY_RANGE_UNREADABLE";
+
+    /**
+     * 中间表示的 {@code umirVersion} 不在已知集合里（现在认识 1.0.0 与 2.0.0）。
+     *
+     * <p>它是**能力边界**，不是「文档坏了」：坏文档在取版本那一步就抛（字段缺失/不是字符串），
+     * 到这一步说明版本读得出来、只是我们不认。两者若共用一个结局，报表里就分不清「我们没实现那一版」
+     * 与「调用方给了坏输入」——前者是债，后者是 bug。
+     */
+    public static final String UMIR_VERSION_UNSUPPORTED = "UMIR_VERSION_UNSUPPORTED";
     public static final String ARG_SELECTOR_SHAPE_UNIMPLEMENTED = "ARG_SELECTOR_SHAPE_UNIMPLEMENTED";
     public static final String ARG_SELECTOR_WITHOUT_DESCRIPTOR = "ARG_SELECTOR_WITHOUT_DESCRIPTOR";
     public static final String ARG_AT_TARGET_SHAPE_UNIMPLEMENTED = "ARG_AT_TARGET_SHAPE_UNIMPLEMENTED";
@@ -253,6 +262,7 @@ public final class LedgerCodes {
         map.put(DONOR_MEMBER_SHAPE_MISMATCH, "补丁成员在 donor 里同名但描述符不一致（命名空间未投影）");
         map.put(MODINFO_UNIMPLEMENTED, "垫片的 IModInfo 面还有成员未实现：这是我们没读那一项，不是模组没写");
         map.put(MODINFO_DEPENDENCY_RANGE_UNREADABLE, "依赖的版本范围串读不懂（指向转换产物里那条范围，不是「没有限制」）");
+        map.put(UMIR_VERSION_UNSUPPORTED, "这份中间表示的版本我们不认识：不猜它属于哪一版，也不降级到最像的那份 schema");
         map.put(ARG_SELECTOR_SHAPE_UNIMPLEMENTED, "实参族注解的选择器是合法形态（带量词或正则，{@code name*}、{@code /pattern/}），");
         map.put(ARG_SELECTOR_WITHOUT_DESCRIPTOR, "实参族注解的选择器是合法的不带描述符形态（{@code tick}、{@code <init>}、{@code Owne");
         map.put(ARG_AT_TARGET_SHAPE_UNIMPLEMENTED, "实参族注解的 {@code @At(target=…)} 是合法形态（带量词或正则，{@code name*}、{@co");

@@ -1057,6 +1057,12 @@ public final class ForgeConverter {
             }
             mixinClasses.sort(Comparator.comparing(UmIr.MixinClass::className)
                     .thenComparing(UmIr.MixinClass::classEntry));
+            if (config.path("plugin").isTextual()) {
+                // 配置声明了 plugin：上游由插件的 shouldApplyMixin/shouldApplyEnvironment 决定哪些 mixin 应用，
+                // 插件把可选兼容的 mixin 排除掉时目标类缺席不会报错（modernfix/oculus 打进 sodium、cofh 的那些）。
+                // 我们不执行插件（能力缺口照旧记一条），但适用性按上游那一档走：缺目标类按「条件适用」跳过并留痕。
+                mixinClasses.replaceAll(UmIr.MixinClass::asOptional);
+            }
             mixins.add(new UmIr.MixinConfig(
                     configEntry,
                     configEntry,
@@ -1235,7 +1241,8 @@ public final class ForgeConverter {
                         configEntry + "#/plugin",
                         "配置声明了 Mixin 插件 " + plugin.asText()
                                 + "：它的 shouldApplyMixin/shouldApplyEnvironment 会决定哪些 mixin 应用，"
-                                + "本加载器不调用插件，按配置全文应用");
+                                + "本加载器不调用插件；目标类缺席的 mixin 按上游的「条件适用」跳过并留痕"
+                                + "（不判整件制品），其余 mixin 照配置全部应用");
             }
         }
 

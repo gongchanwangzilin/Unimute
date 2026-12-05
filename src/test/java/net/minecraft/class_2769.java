@@ -7,18 +7,18 @@ import java.util.Collection;
  * （名字、值名、可能的取值），运行期由客户端 jar 提供真类。
  *
  * <p>对应上游：{@code net.minecraft.world.level.block.state.properties.Property}（intermediary
- * {@code class_2769}）。方法签名按真实字节码写：{@code method_11899()} = {@code getName()}、
- * {@code method_11901(T)} = {@code getName(T)}、{@code method_11898()} = {@code getPossibleValues()}；
- * 泛型擦除后与前两者一致，所以 {@code MultiPartBlockStateBuilder} 里那些调用在测试 JVM 上链接得上。
+ * {@code class_2769}）。**它是 class，不是 interface**：真字节码里有构造器 `(String, Class)`，
+ * 我们的产品代码因此用 `invokevirtual` 调它；占位写成 interface 会让测试 JVM 抛
+ * `IncompatibleClassChangeError: Found interface … but class was expected` —— 形态错比缺类更难认。
  *
- * <p>为什么它必须是**行为**而不是空占位：{@code useOr} 那条判据要验的是「写出来的 json 里值是属性登记的
- * 名字」——空占位答不出名字，用例就只能断言一片空白。只为反射读描述符的空占位另有其例（{@code class_2350}）。
+ * <p>方法签名按真实字节码写：{@code method_11899()} = {@code getName()}、{@code method_11901(T)} =
+ * {@code getName(T)}、{@code method_11898()} = {@code getPossibleValues()}。
  */
-public interface class_2769<T extends Comparable<T>> {
+public abstract class class_2769<T extends Comparable<T>> {
 
-    String method_11899();
+    public abstract String method_11899();
 
-    String method_11901(T value);
+    public abstract String method_11901(T value);
 
-    Collection<T> method_11898();
+    public abstract Collection<T> method_11898();
 }

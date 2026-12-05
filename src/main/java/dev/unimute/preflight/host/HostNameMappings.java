@@ -293,18 +293,21 @@ public final class HostNameMappings {
         }
 
         /** 该类名在 from 里查不到时返回空——「查不到」与「这一对不存在」是两种事，分别走两种结局。 */
+        public Optional<String> projectClass(String from, String to, String classInternalName) {
+            requirePair(from, to);
+            return Optional.ofNullable(classesByPair.get(pairKey(from, to)).get(classInternalName));
+        }
+
         /**
          * 取某一对命名空间的**表对象**（key = {@code from} 列原样字符串、value = {@code to} 列）。
          *
          * <p>为什么需要它：{@link #fromTinyV2(String, Path)} 把源列写死成第 0 列，只能给出
          * {@code ns0 → target}；而模组字节里写的是 mojmap 名，那一对必须能取成一张可遍历的表。
-         * 只做这一件事，不改任何既有成员的语义。
          */
         public Optional<HostNameMappings> pair(String from, String to) {
             return Optional.ofNullable(classesByPair.get(pairKey(from, to)))
                     .map(classes -> {
-                        // 成员表按现有键形态原样交出去：方法键带 `(...)`、字段键不带，两个 kind 各查各的表，
-                        // 同一张表同时给 methods 与 fields 是安全的（键形态本身就把两者分开了）。
+                        // 成员键形态自带区分（方法键带 `(...)`），同一张表同时给 methods 与 fields 是安全的。
                         Map<String, String> members = membersByPair.getOrDefault(pairKey(from, to), Map.of());
                         return new HostNameMappings(
                                 to, classes, members, members, Map.of(), Map.of(), Map.of());

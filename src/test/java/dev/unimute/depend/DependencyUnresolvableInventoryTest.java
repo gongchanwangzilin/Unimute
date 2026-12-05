@@ -60,6 +60,42 @@ class DependencyUnresolvableInventoryTest {
                 () -> "素材完整时不许挂「我们没看全」的标记，否则归因就反了，实际: " + refusal.detail());
     }
 
+    /**
+     * 对照：同一份输入、只换清单完整度，两张判决行必须只差「码 / 归因 / inventory 标记」这三样。
+     *
+     * <p>它们的失败消息里都带出两张原文，读的人不用自己拼。
+     */
+    @Test
+    void theOnlyVariableBetweenTheTwoRefusalsIsInventoryCompleteness() {
+        UmIr.Mod mod = mod("needy", "1.0.0", required("nowhere", ">=1.0"));
+        DependencySources complete =
+                new DependencySources(DependencySources.loadedOnly(List.of(mod)).candidates(), Map.of(), true);
+
+        LoadRefusal incomplete = single(DependencyGraph.evaluate(List.of(mod)));
+        LoadRefusal finished = single(DependencyGraph.resolve(List.of(mod), complete).verdict());
+
+        assertEquals(Refusals.DEPENDENCY_UNRESOLVABLE, incomplete.code());
+        assertEquals(DependencyGraph.CODE_DEPENDENCY_MISSING, finished.code());
+        assertTrue(
+                incomplete.detail().contains("nowhere") && finished.detail().contains("nowhere"),
+                () -> "两张原文都必须点名同一个缺失 id：
+  incomplete=" + incomplete.detail()
+                        + "
+  complete=" + finished.detail());
+        assertTrue(
+                incomplete.detail().contains(">=1.0") && finished.detail().contains(">=1.0"),
+                () -> "两张原文都必须带上声明的范围：
+  incomplete=" + incomplete.detail()
+                        + "
+  complete=" + finished.detail());
+        assertTrue(
+                incomplete.detail().contains("inventory=incomplete") && !finished.detail().contains("inventory="),
+                () -> "唯一变量就是清单完整度：
+  incomplete=" + incomplete.detail()
+                        + "
+  complete=" + finished.detail());
+    }
+
     private static LoadRefusal single(DependencyGraph.Verdict verdict) {
         DependencyGraph.Verdict.Refused refused =
                 assertInstanceOf(DependencyGraph.Verdict.Refused.class, verdict, () -> "期望一条拒绝: " + verdict);

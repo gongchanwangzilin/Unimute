@@ -747,15 +747,25 @@ public interface IForgeBlock {
      * （见 {@code host/at/forge-47.4.28.cfg}）。我们的运行期字节若没被那条 AT 加宽，直接调会以
      * {@code IllegalAccessError} 崩在玩家那里——无码、无法归因。所以调用前先判可访问性，
      * 不可访问就走带码出口。**这是判据，不是保险**：把一次无法归因的崩溃换成一行可归因的拒绝。
+     *
+     * <p>用 {@code getMethods()} 而不是 {@code getDeclaredMethod()}：前者只列 public 成员、不抛异常，
+     * 正好就是「运行期是不是 public」这个问题本身；后者要靠 catch 兜异常，那会变成一条以默认值收尾的
+     * 静默分支（SC002/SC004）。
      */
     private static boolean fireOddsArePublic() {
-        try {
-            return java.lang.reflect.Modifier.isPublic(net.minecraft.class_2358.class
-                            .getDeclaredMethod("method_10190", net.minecraft.class_2680.class).getModifiers())
-                    && java.lang.reflect.Modifier.isPublic(net.minecraft.class_2358.class
-                            .getDeclaredMethod("method_10191", net.minecraft.class_2680.class).getModifiers());
-        } catch (NoSuchMethodException gone) {
-            return false;
+        return fireHomonymIsPublic("method_10190") && fireHomonymIsPublic("method_10191");
+    }
+
+    /** {@code class_2358}（{@code FireBlock}）里有没有一个 public、且带 {@code (BlockState)} 的同名方法。 */
+    private static boolean fireHomonymIsPublic(String name) {
+        java.lang.Class<?> owner = net.minecraft.class_2358.class;
+        for (java.lang.reflect.Method method : owner.getMethods()) {
+            if (method.getDeclaringClass() == owner && method.getName().equals(name)
+                    && java.util.Arrays.equals(method.getParameterTypes(),
+                            new java.lang.Class<?>[] {net.minecraft.class_2680.class})) {
+                return true;
+            }
         }
+        return false;
     }
 }

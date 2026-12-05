@@ -305,8 +305,11 @@ public final class HostNameMappings {
             if (classes == null) {
                 return Optional.empty();
             }
+            // 成员表按现有键形态原样交出去：方法键带 `(...)`、字段键不带，两个 kind 各自查自己的表，
+            // 因此同一张成员表同时给 methods 与 fields 是安全的（键形态本身就把两者分开了）。
+            Map<String, String> members = membersByPair.getOrDefault(pairKey(from, to), Map.of());
             return Optional.of(new HostNameMappings(
-                    to, classes, Map.of(), Map.of(), Map.of(), Map.of(), Map.of()));
+                    to, classes, members, members, Map.of(), Map.of(), Map.of()));
         }
 
         public Optional<String> projectClass(String from, String to, String classInternalName) {

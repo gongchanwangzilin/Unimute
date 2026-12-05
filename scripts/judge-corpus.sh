@@ -208,7 +208,8 @@ if [ "$MODE" = single ] || [ "$MODE" = both ]; then
     started=$(date +%s)
     read -r art_format art_ns art_reason <<< "$(artifact_namespace "$jar")"
     echo "target-namespace=$art_ns artifact=$name format=$art_format reason=$art_reason" | tee -a "$NSTRACE"
-    ( cd "$rundir" || exit 3; timeout "$LIMIT" java -cp "$CP" dev.unimute.host.LoaderMain "${ARGS[@]}" "$HOST" "$jar" ) \
+    per_args=("${ARGS[@]}" --target-namespace "$art_ns")
+    ( cd "$rundir" || exit 3; timeout "$LIMIT" java -cp "$CP" dev.unimute.host.LoaderMain "${per_args[@]}" "$HOST" "$jar" ) \
       > "$OUT/logs/$name.stdout" 2> "$OUT/logs/$name.stderr"
     rc=$?
     seconds=$(( $(date +%s) - started ))
@@ -252,7 +253,8 @@ if [ "$MODE" = batch ] || [ "$MODE" = both ]; then
     fi
   done <<< "$ARTIFACTS"
   echo "target-namespace=$batch_ns scope=batch reason=$batch_reason" | tee -a "$NSTRACE"
-  ( cd "$OUT/runs/batch" || exit 3; timeout "$BATCH_LIMIT" java -cp "$CP" dev.unimute.host.LoaderMain "${ARGS[@]}" "$HOST" $ARTIFACTS ) \
+  batch_args=("${ARGS[@]}" --target-namespace "$batch_ns")
+  ( cd "$OUT/runs/batch" || exit 3; timeout "$BATCH_LIMIT" java -cp "$CP" dev.unimute.host.LoaderMain "${batch_args[@]}" "$HOST" $ARTIFACTS ) \
     > "$OUT/logs/batch.stdout" 2> "$OUT/logs/batch.stderr"
   brc=$?
   bseconds=$(( $(date +%s) - started ))

@@ -91,13 +91,12 @@ final class AtReader {
         }
         Optional<AtKind> kind = AtKind.byName(literal.get());
         if (kind.isEmpty()) {
-            sink.add(refuse(context, customKindCode(literal.get()),
-                    origin + " 的 value=\"" + literal.get() + "\" 是自定义注入点：上游把这里当作"
-                            + "「Mixin 配置 plugin 里注册的注入点 id」或「InjectionPoint 实现的全限定类名」，"
-                            + "由那个类自己决定落在哪条指令上。我们不执行模组的注入点实现，也拿不到它的语义，"
-                            + "所以这条注入我们做不了——这是我方缺口，模组没写错；"
-                            + "若这其实是拼写错误，在上游同样会失败。内置的注入点是 "
-                            + joinNames(java.util.EnumSet.allOf(AtKind.class)) + " 这些；"
+            sink.add(refuseUnreadable(context, customKindCode(literal.get()),
+                    origin + " 的 value=\"" + literal.get() + "\" 不在内置注入点词表里，也不是类名形态："
+                            + "上游 @At 只认内置种类、Mixin 配置 plugin 里注册的注入点 id、或 InjectionPoint 实现的"
+                            + "全限定类名；这一串对不上任何一类，上游同样会硬失败（InvalidInjectionPointException）。"
+                            + "我们不替它猜一个落点——猜出来的位置会看起来注入成功、实际打在没人要求的地方。"
+                            + "内置的注入点是 " + joinNames(java.util.EnumSet.allOf(AtKind.class)) + " 这些；"
                             + "若只想注入普通调用点，把 value 改成 INVOKE/FIELD/NEW 并给 target"));
             return Optional.empty();
         }
@@ -124,8 +123,9 @@ final class AtReader {
         if (shiftName.isPresent() && !"NONE".equals(shiftName.get())) {
             Optional<AtShift> parsed = AtShift.byName(shiftName.get());
             if (parsed.isEmpty()) {
-                sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
-                        origin + " 的 shift=\"" + shiftName.get() + "\" 不在 BEFORE/AFTER/BY/NONE 之内"));
+                sink.add(refuseUnreadable(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
+                        origin + " 的 shift=\"" + shiftName.get() + "\" 不在 BEFORE/AFTER/BY/NONE 之内："
+                                + "读不出落点位置，按「没写 shift」处理会把注入放在调用之前"));
                 return Optional.empty();
             }
             if ("Redirect".equals(annotationName) && parsed.get() != AtShift.BY) {
@@ -285,6 +285,12 @@ final class AtReader {
             ParseContext context, InjectionRejectionCode code, String reason) {
         return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason,
                 context.soleTargetOrEmpty());
+    }
+
+    /** 原文读不懂（词表外的字面量）：整类不成立，见 {@link InjectionRejection#unreadable()}。 */
+    private static InjectionRejection refuseUnreadable(
+            ParseContext context, InjectionRejectionCode code, String reason) {
+        return refuse(context, code, reason).unreadable();
     }
 
     /** {@code desc} 是否真的写了筛选条件：缺省 {@code @Desc("")} 与不写等价。 */

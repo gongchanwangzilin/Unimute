@@ -72,6 +72,10 @@ class CorrectionTargetAmendmentTest {
         copy("contracts/verification-commands.json", root);
         // 整个 schema/ 都要在：记录校验自己会去读 rejection.schema.json，只拷 amendment 那份不够。
         copyTree("schema", root);
+        // 记录里点名的两个符号必须在这棵样本树里解析得到，否则「能通过」的那些问题与被测判据无关：
+        // 校验器按 repositoryRoot 找源码范围，样本树不拷源码就会把每条引用都判成 UNKNOWN_CLASS。
+        copy("src/main/java/dev/unimute/decision/DecisionRecordValidator.java", root);
+        copy("src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java", root);
 
         Path records = root.resolve("records/r9");
         Files.createDirectories(records);

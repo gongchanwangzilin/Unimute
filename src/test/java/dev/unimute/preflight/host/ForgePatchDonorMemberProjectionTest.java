@@ -306,7 +306,15 @@ class ForgePatchDonorMemberProjectionTest {
 
         static byte[] interfaces(String name, String[] nameAndDescriptors) {
             ClassWriter writer = new ClassWriter(0);
-            writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE, name, null, "java/lang/Object", null);
+            // 接口必带 ACC_ABSTRACT（JVMS 4.1）：只有 PUBLIC|INTERFACE 的 0x201 会被 JVM 直接判
+            // 「Illegal class modifiers」，而那会把「校验器放行了」验成一条夹具错误。
+            writer.visit(
+                    Opcodes.V17,
+                    Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT,
+                    name,
+                    null,
+                    "java/lang/Object",
+                    null);
             for (String nameAndDescriptor : nameAndDescriptors) {
                 addMethod(writer, nameAndDescriptor, false);
             }
@@ -320,7 +328,13 @@ class ForgePatchDonorMemberProjectionTest {
 
         static byte[] stubInterface(String name) {
             ClassWriter writer = new ClassWriter(0);
-            writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE, name, null, "java/lang/Object", null);
+            writer.visit(
+                    Opcodes.V17,
+                    Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT,
+                    name,
+                    null,
+                    "java/lang/Object",
+                    null);
             writer.visitEnd();
             return writer.toByteArray();
         }
@@ -387,8 +401,11 @@ class ForgePatchDonorMemberProjectionTest {
 
         private static void addMethod(ClassWriter writer, String nameAndDescriptor, boolean hasBody) {
             int split = nameAndDescriptor.indexOf('(');
+            // 接口里没有方法体的方法必须带 ACC_ABSTRACT（JVMS 4.6）：缺了它 JVM 报
+            // 「Absent Code attribute in method that is not native or abstract」，同样是夹具错误。
+            int access = hasBody ? Opcodes.ACC_PUBLIC : Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT;
             MethodVisitor method = writer.visitMethod(
-                    Opcodes.ACC_PUBLIC, nameAndDescriptor.substring(0, split), nameAndDescriptor.substring(split), null, null);
+                    access, nameAndDescriptor.substring(0, split), nameAndDescriptor.substring(split), null, null);
             if (hasBody) {
                 method.visitCode();
                 method.visitInsn(Opcodes.ICONST_0);

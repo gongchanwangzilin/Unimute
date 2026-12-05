@@ -98,6 +98,8 @@ class CapabilityGapCodesTest {
             // 多了 MIXIN_TARGETS_UNDECLARED——它已由 NOT_A_CAPABILITY_GAP 移出缺口桶（没声明 targets 是模组的事）。
             "MOD_MAPPINGS_ABSENT",
             "MAPPING_NAMESPACE_COLUMN_ABSENT",
+            // 2026-12-05：制品带 SRG 名而 SRG 投影表不可用（产出点在 L2b，归我方债）。
+            "SRG_PROJECTION_UNAVAILABLE",
             // 2026-12-02：转换期读到没登记过的声明形态（把「我们不认识」从 CLS-006 里分出来）。
             "UNREGISTERED_DECLARATION_FORM",
             // 2026-12-02 第四批：事件面与注册面的四处缺口。

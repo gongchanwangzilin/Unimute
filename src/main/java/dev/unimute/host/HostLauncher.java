@@ -378,7 +378,7 @@ public final class HostLauncher {
         out.accept(identitySelfEvidence());
         // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
         // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
-        ModByteProjection.useIndexAliasesFromJar(hostJar);
+        ModByteProjection.installStartupMappings(hostJar, names == null ? null : names.parsedMappings());
         // 类型层级端口接本次启动真正在用的那份索引：{@code @Coerce} 的宽返回靠它判三态，
         // 没有它就永远落 UNKNOWN（我方债），有它才能在确知可赋值时补 CHECKCAST。
         // 玩家的 --strict 原样往下传：宿主不解释它，引擎按这一个布尔定结局（缺口继续记 vs 带同一个码拒绝）。

@@ -93,6 +93,7 @@ ARGS=(--mappings "$MAPPINGS" --libraries "$LIBRARIES")
 [ -n "$VERSION_JSON" ] && ARGS+=(--version-json "$VERSION_JSON")
 
 rm -rf "$OUT"; mkdir -p "$OUT/logs" "$OUT/runs"
+NSTRACE="$OUT/logs/namespace.log"; : > "$NSTRACE"
 
 ARTIFACTS=$(find "$CORPUS" -type f -name '*.jar' | sort)
 COUNT=$(printf '%s\n' "$ARTIFACTS" | grep -c . || true)
@@ -108,6 +109,28 @@ if [ "$selfcheck_rc" != "2" ]; then
   echo "JUDGE_CORPUS_FAILED kind=classpath-unresolved exit=$selfcheck_rc detail=$(head -n1 "$OUT/logs/selfcheck.stderr")"
   exit 3
 fi
+
+# 这件制品的目标名按哪个命名空间写：**按制品自己的描述符判**，不按文件名、不按默认。
+#   Forge / NeoForge 料的目标名按 mojmap 写（META-INF/mods.toml 或 neoforge.mods.toml 在）；
+#   Fabric 料按 intermediary 写（只有 fabric.mod.json）。
+#   两种描述符都在的跨平台制品并存时按 Mojang 面走，理由打进日志（不静默选一个）。
+# 输出三个字段：<格式> <mojmap|intermediary> <理由>
+#
+# 判据与喂法分开：这里只回答「这件制品的目标名是哪个空间」，逐件一行 `target-namespace=` 打进
+# `logs/namespace.log` 并进产物抬头。谁把它交给加载器是另一件事（`LoaderMain --target-namespace`），
+# 判据不该因为喂法还没接就不出声——看不到判据，就分不清「判成 intermediary」与「从没判过」。
+artifact_namespace() { # $1 jar
+  local entries forge=0 neo=0 fabric=0
+  entries=$(unzip -Z1 "$1" 2>/dev/null || true)
+  grep -qx 'META-INF/mods.toml' <<< "$entries" && forge=1
+  grep -qx 'META-INF/neoforge.mods.toml' <<< "$entries" && neo=1
+  grep -qx 'fabric.mod.json' <<< "$entries" && fabric=1
+  if [ "$fabric" = 1 ] && { [ "$forge" = 1 ] || [ "$neo" = 1 ]; }; then printf 'multi mojmap 跨平台描述符并存，按 Mojang 面走'; return; fi
+  if [ "$neo" = 1 ]; then printf 'neoforge mojmap neoforge.mods.toml 在'; return; fi
+  if [ "$forge" = 1 ]; then printf 'forge mojmap mods.toml 在'; return; fi
+  if [ "$fabric" = 1 ]; then printf 'fabric intermediary 只有 fabric.mod.json'; return; fi
+  printf 'none intermediary 没有描述符，按 intermediary 目标名处理'
+}
 
 # 拒绝桶与码：`refusal BUCKET/CODE …` 优先，其次判决行上的 `code=…`；空码按 class 单列，不并格。
 classify() { # $1 verdict-line(或空) $2 bucket $3 code $4 gaps
@@ -183,6 +206,8 @@ if [ "$MODE" = single ] || [ "$MODE" = both ]; then
     rundir="$OUT/runs/$name"
     mkdir -p "$rundir"
     started=$(date +%s)
+    read -r art_format art_ns art_reason <<< "$(artifact_namespace "$jar")"
+    echo "target-namespace=$art_ns artifact=$name format=$art_format reason=$art_reason" | tee -a "$NSTRACE"
     ( cd "$rundir" || exit 3; timeout "$LIMIT" java -cp "$CP" dev.unimute.host.LoaderMain "${ARGS[@]}" "$HOST" "$jar" ) \
       > "$OUT/logs/$name.stdout" 2> "$OUT/logs/$name.stderr"
     rc=$?
@@ -214,6 +239,19 @@ if [ "$MODE" = batch ] || [ "$MODE" = both ]; then
   mkdir -p "$OUT/runs/batch"
   started=$(date +%s)
   # shellcheck disable=SC2086
+  # 整批只给一次命名空间：只要集合里有 Forge/NeoForge 面制品就走 mojmap，理由打进日志。
+  # 这条是**取舍**不是判据：混合集合里必然有一面拿不到自己的空间，所以把「为什么选这一面、
+  # 是哪一件让它选的」写出来，读的人才判得出 batch 那个数该信到什么程度。
+  batch_ns=intermediary; batch_reason="整批没有 Forge/NeoForge 面制品"
+  while IFS= read -r any_jar; do
+    [ -n "$any_jar" ] || continue
+    read -r any_format any_ns _rest <<< "$(artifact_namespace "$any_jar")"
+    if [ "$any_ns" = mojmap ]; then
+      batch_ns=mojmap; batch_reason="整批里有 $any_format 面制品（$(basename "$any_jar")）"
+      break
+    fi
+  done <<< "$ARTIFACTS"
+  echo "target-namespace=$batch_ns scope=batch reason=$batch_reason" | tee -a "$NSTRACE"
   ( cd "$OUT/runs/batch" || exit 3; timeout "$BATCH_LIMIT" java -cp "$CP" dev.unimute.host.LoaderMain "${ARGS[@]}" "$HOST" $ARTIFACTS ) \
     > "$OUT/logs/batch.stdout" 2> "$OUT/logs/batch.stderr"
   brc=$?
@@ -291,6 +329,11 @@ done
   echo "host=$(sha256sum "$HOST" | cut -d' ' -f1)"
   echo "mappings=$(sha256sum "$MAPPINGS" | cut -d' ' -f1)"
   if [ -n "$VERSION_JSON" ]; then echo "version-json=$(sha256sum "$VERSION_JSON" | cut -d' ' -f1)"; fi
+  # 命名空间判据要能自证：几件判成 mojmap、几件判成 intermediary、batch 那一份选了哪面。
+  # 没有这几行，「判成 intermediary」与「从没判过」在读数上分不出来。
+  echo "target-namespace.mojmap.artifacts=$(grep -c '^target-namespace=mojmap artifact=' "$NSTRACE" || true)"
+  echo "target-namespace.intermediary.artifacts=$(grep -c '^target-namespace=intermediary artifact=' "$NSTRACE" || true)"
+  echo "target-namespace.batch=$(sed -n 's/^target-namespace=\([a-z]*\) scope=batch.*/\1/p' "$NSTRACE" | head -n1)"
   echo "libraries.jar=$(find "$LIBRARIES" -name '*.jar' | wc -l | tr -d ' ')"
   echo "artifacts=$COUNT"
 } > "$OUT/README.txt"

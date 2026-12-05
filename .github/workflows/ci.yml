@@ -374,6 +374,10 @@ jobs:
         if: always() && steps.build.outcome == 'success'
         run: |
           set -uo pipefail
+          # 逐件判出的目标命名空间在这里「记账」：Forge/NeoForge 面按 mojmap、Fabric 面按 intermediary，
+          # 判据与理由由 `judge-corpus.sh` 逐件写进 `logs/namespace.log` 与产物抬头。
+          # 把它交给加载器是另一件事——`LoaderMain --target-namespace <ns>`（L5 正在加）；那个参数进 main
+          # 之后这里补一行 `--target-namespace`，上面的判据不动。
           bash scripts/judge-corpus.sh \
             --corpus "$UNIMUTE_MC_CORPUS_1_20_1" \
             --dist build/loader-dist \

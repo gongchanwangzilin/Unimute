@@ -301,20 +301,14 @@ public final class HostNameMappings {
          * 只做这一件事，不改任何既有成员的语义。
          */
         public Optional<HostNameMappings> pair(String from, String to) {
-            Map<String, String> classes = classesByPair.get(pairKey(from, to));
-            if (classes == null) {
-                return Optional.empty();
-            }
-            // 成员表按现有键形态原样交出去：方法键带 `(...)`、字段键不带，两个 kind 各自查自己的表，
-            // 因此同一张成员表同时给 methods 与 fields 是安全的（键形态本身就把两者分开了）。
-            Map<String, String> members = membersByPair.getOrDefault(pairKey(from, to), Map.of());
-            return Optional.of(new HostNameMappings(
-                    to, classes, members, members, Map.of(), Map.of(), Map.of()));
-        }
-
-        public Optional<String> projectClass(String from, String to, String classInternalName) {
-            requirePair(from, to);
-            return Optional.ofNullable(classesByPair.get(pairKey(from, to)).get(classInternalName));
+            return Optional.ofNullable(classesByPair.get(pairKey(from, to)))
+                    .map(classes -> {
+                        // 成员表按现有键形态原样交出去：方法键带 `(...)`、字段键不带，两个 kind 各查各的表，
+                        // 同一张表同时给 methods 与 fields 是安全的（键形态本身就把两者分开了）。
+                        Map<String, String> members = membersByPair.getOrDefault(pairKey(from, to), Map.of());
+                        return new HostNameMappings(
+                                to, classes, members, members, Map.of(), Map.of(), Map.of());
+                    });
         }
 
         /** 成员按「源命名空间里的 owner + 名字」定位；不同重载请用 {@link #projectMethod}。 */

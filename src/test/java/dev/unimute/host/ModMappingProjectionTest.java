@@ -41,7 +41,8 @@ class ModMappingProjectionTest {
         Path tiny = directory.resolve("map.tiny");
         Files.writeString(tiny, "tiny\t2\t0\tofficial\tmojmap\tintermediary\n"
                 + "c\tacp\t" + MOJMAP_KEY + "\t" + INTERMEDIARY_KEY + "\n");
-        ModByteProjection.installTableForTest(HostNameMappings.fromTinyV2("intermediary", tiny));
+        ModByteProjection.installTableForTest(
+                HostNameMappings.fromTinyV2AllPairs(tiny).pair("mojmap", "intermediary").orElseThrow());
 
         byte[] projected = ModByteProjection.project(referenceBytes(), "com.example.Probe", "probe");
 

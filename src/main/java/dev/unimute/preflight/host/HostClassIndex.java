@@ -939,6 +939,45 @@ public final class HostClassIndex {
     }
 
     /**
+     * 这些成员选择器里，哪些**不在这份索引的这个类上**（{@code name(desc)} 或裸名）。
+     *
+     * <p>给 {@link ShimCoverage} 回答「差哪些成员」用：只给计数的话，下一次要补垫片面的人还得再查一遍。
+     * 判据只看这个类自己的成员表（方法键是 {@code name+descriptor}），不走继承链——这里要的是
+     * 「我们手上有没有写这个成员」，不是「运行期能不能调到它」。
+     *
+     * <p>类不在索引里时，被要过的每一个成员都答不上——这是 {@code ABSENT} 那一档的本义。
+     */
+    public java.util.List<String> absentMembers(String className, java.util.Collection<String> selectors) {
+        Optional<ClassFacts> facts = facts(className);
+        Set<String> methods = facts.map(ClassFacts::methods).orElseGet(Set::of);
+        Set<String> fields = facts.map(ClassFacts::fields).orElseGet(Set::of);
+        java.util.List<String> missing = new ArrayList<>();
+        for (String selector : selectors) {
+            String text = selector.trim();
+            int paren = text.indexOf('(');
+            boolean present = paren >= 0
+                    ? methods.contains(text.substring(0, paren) + text.substring(paren))
+                    : methods.stream().anyMatch(key -> key.startsWith(text + "(")) || fields.contains(text);
+            if (!present) {
+                missing.add(text);
+            }
+        }
+        return java.util.List.copyOf(missing);
+    }
+
+    /**
+     * 垫片面的**库存**：索引里被标成垫片的类数（含已核对过的那一批）。
+     *
+     * <p>只作库存，**不进任何比值**：垫片面越大，「已核对面 / 垫片面」越不动，谁看都会以为没进展。
+     * 真正的刻度是 {@link ShimCoverage}（分母取需求面）。
+     */
+    public int shimFaceClasses() {
+        return (int) kinds.values().stream()
+                .filter(kind -> kind == SourceKind.SHIM || kind == SourceKind.SHIM_VERIFIED)
+                .count();
+    }
+
+    /**
      * 该类字节码里声明的直接接口（点分）。
      *
      * <p>接口是独立的一栏而不是塞进 {@link ClassFacts}：父类只有一条，接口有多条，而且注入目标经接口继承

@@ -21,6 +21,9 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * 垫片类的成员覆盖**会升级**：同一个类、同一份字节，只换产出方的那一句声明，{@code PARTIAL} 就变 {@code COMPLETE}。
  *
+ * <p>用的是注入表真的点名的那一层（{@code IForgeBlockState} 这类挂到原版类上的
+ * {@code IForge*} 补丁接口，41 名、今天解析到 13），不是随手造一个类名。
+ *
  * <p>为什么需要这条用例：垫片面按构造不全是常态（{@code ForgeHooksClient} 我们只有 2 个方法、上游数百个），
  * 所以一上来就整片 {@code PARTIAL} 是对的。但垫片面会按类补齐（L5e 正在补 29 个），补完之后
  * 「这个类没有成员 X」就已经是真结论了。没有升级路径，{@code cov(shim)} 永远只有一个值——
@@ -32,8 +35,8 @@ import org.junit.jupiter.api.io.TempDir;
 class ShimCoverageUpgradeTest {
 
     private static final String HOST_CLASS = "net.minecraft.class_100";
-    private static final String SHIM_CLASS = "net.minecraftforge.common.ForgeHooksClient";
-    private static final String SHIM_INTERNAL = "net/minecraftforge/common/ForgeHooksClient";
+    private static final String SHIM_CLASS = "net.minecraftforge.common.extensions.IForgeBlockState";
+    private static final String SHIM_INTERNAL = "net/minecraftforge/common/extensions/IForgeBlockState";
 
     @Test
     void declaringTheSurfaceCompleteUpgradesTheSameClassFromPartialToComplete(@TempDir Path directory)

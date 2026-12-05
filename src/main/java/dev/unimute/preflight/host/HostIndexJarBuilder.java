@@ -98,6 +98,18 @@ public final class HostIndexJarBuilder {
             "net/neoforged/");
 
     /**
+     * 这个类名是不是落在垫片包里（{@code net/minecraftforge/**} 这类）。
+     *
+     * <p>给「索引里查不到的点名」用：查不到时 {@code kindOf} 为空，判不出它是不是我们的垫片面，
+     * 只能按包前缀判。前缀表与生成器取垫片面时是同一份，两处各写一份就会出现
+     * 「生成器算它是垫片、统计算它不是」这种对不上的刻度。
+     */
+    public static boolean isShimPackage(String className) {
+        String internal = className.replace('.', '/');
+        return SHIM_PREFIXES.stream().anyMatch(internal::startsWith);
+    }
+
+    /**
      * 同一类型的两个名字：{@code mojmap<TAB>intermediary}，逐行升序。
      *
      * <p>为什么必须是产物内部的一张表：overlay 带进来的类（{@code com/mojang/blaze3d/vertex/PoseStack}）

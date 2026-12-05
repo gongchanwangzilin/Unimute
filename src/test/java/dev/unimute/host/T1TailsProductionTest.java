@@ -275,13 +275,16 @@ class T1TailsProductionTest {
     }
 
     /**
-     * a2：{@code defaultRequire: 2} 是**计数要求**——只落到 1 处就是硬拒。
+     * a2：{@code injectors.defaultRequire: 2} 是**计数要求**——只落到 1 处就在注入台账上落 {@code REFUSED}。
      *
-     * <p>旧口径（「IR 还没有 {@code requiredCount} 槽位，所以按能力缺口拒」）已经过期：那个槽位现在被
-     * {@code host/InjectionWiring:420} 交给引擎当下界，现行结局是 {@code REFUSED} +
-     * {@code MIXIN_REQUIRE_COUNT_UNMET} + {@code require=2 matched=1}。这个口径由三条绿用例钉着
-     * （{@code RequireCountProductionPathTest} / {@code RequireCountRefusalTest} / {@code RequireSourceInLedgerTest}），
-     * 本条只是从生产入口再验一遍。用例名跟着改：名字里的「UnsupportedCapability」已经不是事实。
+     * <p>夹具必须是**有注入点的**混合类：{@code ExampleMixin} 是 {@code @Overwrite}，它没有「匹配到几处」
+     * 这一档，配置里写 {@code defaultRequire} 多少都看不出差别（本用例改成 {@code @Inject(at = RETURN)}，
+     * 目标方法里恰好一处 {@code RETURN}）。旧夹具量的是空气——那正是这条用例此前只能报「能力缺口被拒」的原因。
+     *
+     * <p>旧口径（「IR 还没有 {@code requiredCount} 槽位，所以转换期按能力缺口拒」）已经过期：槽位与
+     * {@code InjectionEngine.apply(..., requiredCount)} 都已就位，{@code InjectionWiring} 把每份配置自己的
+     * {@code requiredCount} 作为下界递进引擎。本条钉的是**这一份配置的数从真实 mixin 配置一路走到引擎**，
+     * 证据取台账行本身（{@code code=} + {@code site=1/2}）。
      */
     @Test
     void defaultRequireCountAboveOneIsRefusedWhenTheMatchCountFallsShort(@TempDir Path directory)
@@ -291,20 +294,26 @@ class T1TailsProductionTest {
                 {
                   "required": true,
                   "package": "com.example.mixin",
-                  "mixins": ["ExampleMixin"],
+                  "mixins": ["OneMatchMixin"],
                   "injectors": {"defaultRequire": 2}
                 }
                 """);
+        entries.remove("com/example/mixin/ExampleMixin.class");
+        entries.put("com/example/mixin/OneMatchMixin.class", oneMatchMixin());
         Path mod = ModJarBuilder.write(directory.resolve("mods"), "default-require-two.jar", entries);
 
-        // `--run`：计数判定发生在注入阶段，不带它连注入都不跑，refusal 行不会出现。
+        // `--run`：计数判定发生在注入阶段，不带它连注入都不跑，台账行不会出现。
         Captured captured = runLoaderMain("--run", host.toString(), mod.toString());
 
-        // 现行口径：计数不符是模组声明的下限没被满足（MOD_DEFECT），不是「我们没承载这个声明」。
-        assertRefusal(captured, "MIXIN_REQUIRE_COUNT_UNMET");
-        assertTrue(
-                refusalLine(captured).contains("require=2 matched=1"),
-                "拒绝理由必须带 require=2 matched=1（只写「数量不符」等于没说差多少）: " + refusalLine(captured));
+        String line = injectionLine(captured, "MIXIN_REQUIRE_COUNT_UNMET");
+        assertFalse(line.isEmpty(),
+                "defaultRequire=2 只落到 1 处，台账里必须有这枚码（本条钉的是配置级下界真的进了引擎）: "
+                        + captured.out());
+        assertTrue(line.contains("REFUSED"), "计数不足是硬失败，不许记成 SKIPPED/LOCATED: " + line);
+        assertTrue(line.contains("site=1/2"),
+                "落在几处/要求几处必须印在这一行上（只写「数量不符」等于没说差多少）: " + line);
+        assertNotEquals(LoaderMain.EXIT_ERROR, captured.exitCode(),
+                "计数不符不是加载器崩溃: " + captured.err());
     }
 
     /**
@@ -436,6 +445,16 @@ class T1TailsProductionTest {
         return "";
     }
 
+    /** 注入台账里带指定码的那一行（台账行以 {@code injection } 开头，与拒绝对外的一行是两个位置）。 */
+    private static String injectionLine(Captured captured, String code) {
+        for (String line : captured.out().split("\\R")) {
+            if (line.startsWith("injection ") && line.contains(code)) {
+                return line;
+            }
+        }
+        return "";
+    }
+
     private static String detailOf(String refusalLine) {
         int marker = refusalLine.indexOf(" detail=");
         return marker < 0 ? "" : refusalLine.substring(marker + " detail=".length());
@@ -539,6 +558,41 @@ class T1TailsProductionTest {
         AnnotationVisitor inject =
                 body.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", true);
         inject.visit("method", "tick(");
+        inject.visitEnd();
+        body.visitCode();
+        body.visitInsn(Opcodes.RETURN);
+        body.visitMaxs(0, 1);
+        body.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /**
+     * {@code @Mixin(MinecraftClient.class)} + {@code @Inject(method = "tick()V", at = @At("RETURN"))}：
+     * 目标方法体里恰好一处 {@code RETURN}，所以这个注入点只能落 1 处——配置的 {@code defaultRequire: 2}
+     * 在它身上是可判定的落差（{@code site=1/2}），而不是「没有注入点所以怎么写都一样」。
+     */
+    private static byte[] oneMatchMixin() {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(
+                Opcodes.V21,
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+                "com/example/mixin/OneMatchMixin",
+                null,
+                "java/lang/Object",
+                null);
+        AnnotationVisitor mixin = writer.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", true);
+        AnnotationVisitor targets = mixin.visitArray("value");
+        targets.visit(null, Type.getObjectType("net/minecraft/client/MinecraftClient"));
+        targets.visitEnd();
+        mixin.visitEnd();
+        MethodVisitor body = writer.visitMethod(Opcodes.ACC_PUBLIC, "onReturn", "()V", null, null);
+        AnnotationVisitor inject =
+                body.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", true);
+        inject.visit("method", "tick()V");
+        AnnotationVisitor at = inject.visitAnnotation("at", "Lorg/spongepowered/asm/mixin/injection/At;");
+        at.visit("value", "RETURN");
+        at.visitEnd();
         inject.visitEnd();
         body.visitCode();
         body.visitInsn(Opcodes.RETURN);

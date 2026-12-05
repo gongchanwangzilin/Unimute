@@ -38,7 +38,13 @@ class DependencyGraphTest {
     void absentRequiredDependencyIsRefusedAsAModDefect() {
         UmIr.Mod mod = mod("needy", "1.0.0", "FABRIC", required("nowhere", ">=1.0"));
 
-        LoadRefusal refusal = singleRefusal(List.of(mod));
+        // 输入换成清单完整的一侧：`loadedOnly` 里鞍带/垫片两档没参与判定，"从没出现"在那条路上不可判定
+        // （那条断言由 DependencyTierVisibilityTest 钉住）。这条要验的是「清单完整时确实判 MISSING」。
+        LoadRefusal refusal = singleRefusalOf(DependencyGraph.resolve(
+                        List.of(mod),
+                        new DependencySources(
+                                DependencySources.loadedOnly(List.of(mod)).candidates(), Map.of(), true))
+                .verdict());
 
         assertEquals(DependencyGraph.CODE_DEPENDENCY_MISSING, refusal.code());
         assertEquals(FailureKind.MOD_DEFECT, refusal.kind(), "缺失依赖只有一方，不能造出两方见证");
@@ -192,6 +198,15 @@ class DependencyGraphTest {
     // ------------------------------------------------------------------ 夹具
 
     private static final UmIr.Origin ORIGIN = new UmIr.Origin("FABRIC", "fabric.mod.json", "/depends/lib");
+
+    /** 同一个夹具，输入换成判据已经给定的判决：断言与期望值不动，只换输入形状。 */
+    private static LoadRefusal singleRefusalOf(DependencyGraph.Verdict verdict) {
+        List<LoadRefusal> refusals = verdict instanceof DependencyGraph.Verdict.Refused refused
+                ? refused.refusals()
+                : List.of();
+        assertEquals(1, refusals.size(), () -> "期望恰好一条拒绝: " + refusals);
+        return refusals.get(0);
+    }
 
     private static LoadRefusal singleRefusal(List<UmIr.Mod> mods) {
         List<LoadRefusal> refusals = refusals(mods);

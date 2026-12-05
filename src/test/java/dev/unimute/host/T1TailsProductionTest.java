@@ -260,7 +260,11 @@ class T1TailsProductionTest {
                 ModJarBuilder.classBytes("com.example.mixin.AbsentCallMixin"));
         Path mod = ModJarBuilder.write(directory.resolve("mods"), "default-require-zero.jar", entries);
 
-        Captured captured = runLoaderMain(host.toString(), mod.toString());
+        // 必须带 `--run`：`skipped.injectionPoint=` 是在 InjectionWiring.apply 之后才印的，
+        // 不带 `--run` 时注入阶段整段不跑，那一行永远不会出现（原夹具就是这样量的空气）。
+        // 依据（L5b 贴的 LoaderMain:697-707 与 :1295）：`--run` 只跑注入 + 装配 + 入口点，
+        // 全路径没有 Main.main / GLFW / Display，CI corpus smoke 与已冻结的 HostNamespaceOwnershipTest 都用它。
+        Captured captured = runLoaderMain("--run", host.toString(), mod.toString());
 
         assertEquals(LoaderMain.EXIT_PLANNED, captured.exitCode(),
                 () -> "defaultRequire=0 时零匹配必须放行: " + captured.out());
@@ -270,27 +274,46 @@ class T1TailsProductionTest {
                 "这条声明没有被计划跳过，两个作用域的数各记各的，不许合起来报: " + captured.out());
     }
 
-    /** a2 的反面：{@code defaultRequire: 2} 是 UMIR 表达不了的计数要求，必须按未映射拒绝而不是折成 true。 */
+    /**
+     * a2：{@code injectors.defaultRequire: 2} 是**计数要求**——只落到 1 处就在注入台账上落 {@code REFUSED}。
+     *
+     * <p>夹具必须是**有注入点的**混合类：{@code ExampleMixin} 是 {@code @Overwrite}，它没有「匹配到几处」
+     * 这一档，配置里写 {@code defaultRequire} 多少都看不出差别（本用例改成 {@code @Inject(at = RETURN)}，
+     * 目标方法里恰好一处 {@code RETURN}）。旧夹具量的是空气——那正是这条用例此前只能报「能力缺口被拒」的原因。
+     *
+     * <p>旧口径（「IR 还没有 {@code requiredCount} 槽位，所以转换期按能力缺口拒」）已经过期：槽位与
+     * {@code InjectionEngine.apply(..., requiredCount)} 都已就位，{@code InjectionWiring} 把每份配置自己的
+     * {@code requiredCount} 作为下界递进引擎。本条钉的是**这一份配置的数从真实 mixin 配置一路走到引擎**，
+     * 证据取台账行本身（{@code code=} + {@code site=1/2}）。
+     */
     @Test
-    void defaultRequireCountAboveOneIsRefusedAsAnUnsupportedCapability(@TempDir Path directory)
+    void defaultRequireCountAboveOneIsRefusedWhenTheMatchCountFallsShort(@TempDir Path directory)
             throws IOException {
         Path host = hostJar(directory.resolve("host"));
         Map<String, byte[]> entries = fabricEntries("""
                 {
                   "required": true,
                   "package": "com.example.mixin",
-                  "mixins": ["ExampleMixin"],
+                  "mixins": ["OneMatchMixin"],
                   "injectors": {"defaultRequire": 2}
                 }
                 """);
+        entries.remove("com/example/mixin/ExampleMixin.class");
+        entries.put("com/example/mixin/OneMatchMixin.class", oneMatchMixin());
         Path mod = ModJarBuilder.write(directory.resolve("mods"), "default-require-two.jar", entries);
 
-        Captured captured = runLoaderMain(host.toString(), mod.toString());
+        // `--run`：计数判定发生在注入阶段，不带它连注入都不跑，台账行不会出现。
+        Captured captured = runLoaderMain("--run", host.toString(), mod.toString());
 
-        // 码从 UNMAPPED_DECLARATIONS 换成能力缺口专用码：那个码的意思是「有声明我们没承载」，
-        // 会把「模型缺一个整数字段」说成「这份制品有声明没被转换」，性质从我们的债变成制品的账。
-        assertRefusal(captured, "MIXIN_REQUIRE_COUNT_UNSUPPORTED");
-        assertTrue(refusalLine(captured).contains("defaultRequire"), refusalLine(captured));
+        String line = injectionLine(captured, "MIXIN_REQUIRE_COUNT_UNMET");
+        assertFalse(line.isEmpty(),
+                "defaultRequire=2 只落到 1 处，台账里必须有这枚码（本条钉的是配置级下界真的进了引擎）: "
+                        + captured.out());
+        assertTrue(line.contains("REFUSED"), "计数不足是硬失败，不许记成 SKIPPED/LOCATED: " + line);
+        assertTrue(line.contains("site=1/2"),
+                "落在几处/要求几处必须印在这一行上（只写「数量不符」等于没说差多少）: " + line);
+        assertNotEquals(LoaderMain.EXIT_ERROR, captured.exitCode(),
+                "计数不符不是加载器崩溃: " + captured.err());
     }
 
     /**
@@ -422,6 +445,16 @@ class T1TailsProductionTest {
         return "";
     }
 
+    /** 注入台账里带指定码的那一行（台账行以 {@code injection } 开头，与拒绝对外的一行是两个位置）。 */
+    private static String injectionLine(Captured captured, String code) {
+        for (String line : captured.out().split("\\R")) {
+            if (line.startsWith("injection ") && line.contains(code)) {
+                return line;
+            }
+        }
+        return "";
+    }
+
     private static String detailOf(String refusalLine) {
         int marker = refusalLine.indexOf(" detail=");
         return marker < 0 ? "" : refusalLine.substring(marker + " detail=".length());
@@ -525,6 +558,41 @@ class T1TailsProductionTest {
         AnnotationVisitor inject =
                 body.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", true);
         inject.visit("method", "tick(");
+        inject.visitEnd();
+        body.visitCode();
+        body.visitInsn(Opcodes.RETURN);
+        body.visitMaxs(0, 1);
+        body.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /**
+     * {@code @Mixin(MinecraftClient.class)} + {@code @Inject(method = "tick()V", at = @At("RETURN"))}：
+     * 目标方法体里恰好一处 {@code RETURN}，所以这个注入点只能落 1 处——配置的 {@code defaultRequire: 2}
+     * 在它身上是可判定的落差（{@code site=1/2}），而不是「没有注入点所以怎么写都一样」。
+     */
+    private static byte[] oneMatchMixin() {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(
+                Opcodes.V21,
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+                "com/example/mixin/OneMatchMixin",
+                null,
+                "java/lang/Object",
+                null);
+        AnnotationVisitor mixin = writer.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", true);
+        AnnotationVisitor targets = mixin.visitArray("value");
+        targets.visit(null, Type.getObjectType("net/minecraft/client/MinecraftClient"));
+        targets.visitEnd();
+        mixin.visitEnd();
+        MethodVisitor body = writer.visitMethod(Opcodes.ACC_PUBLIC, "onReturn", "()V", null, null);
+        AnnotationVisitor inject =
+                body.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", true);
+        inject.visit("method", "tick()V");
+        AnnotationVisitor at = inject.visitAnnotation("at", "Lorg/spongepowered/asm/mixin/injection/At;");
+        at.visit("value", "RETURN");
+        at.visitEnd();
         inject.visitEnd();
         body.visitCode();
         body.visitInsn(Opcodes.RETURN);

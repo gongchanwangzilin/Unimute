@@ -81,7 +81,17 @@ class SliceEndpointFirstMatchTest {
 
         TransformResult.Transformed transformed = assertInstanceOf(TransformResult.Transformed.class, result,
                 "端点缺省是多条取第一条，不是拒绝：" + result);
-        assertEquals(1, transformed.sites().size(), transformed.sites().toString());
+        // 区间是闭区间（{@code InstructionRange}：端点匹配到的指令本身属于区间），而注入点没写 ordinal
+        // 就是「区间内全部匹配」：夹具里 alpha 在第 0、2 条指令各一次，所以落点是 2 处。
+        // 这条用例量的是**端点怎么选**（选第 0 条并留痕），不是「区间里有几处命中」——此前拿 1 来量，
+        // 量错了对象。
+        assertEquals(2, transformed.sites().size(), transformed.sites().toString());
+        // 这两处的序号是 0、1：{@code InjectTransform} 按「第几个匹配」建站点（{@code TransformSite} 的
+        // 七参构造把 {@code insnIndex} 取成 {@code matchIndex}），只有承载「匹配序号 ≠ 指令序号」的
+        // 变换器才会传第八个值。断言序号是为了让「有两处、各是第几个」在台账文本里可读，
+        // 不是在断绝对指令下标。
+        assertEquals(List.of(0, 1), transformed.sites().stream().map(TransformSite::insnIndex).toList(),
+                "两处落点各是第几个匹配必须写清: " + transformed.sites());
 
         TransformSite site = transformed.sites().get(0);
         String selection = site.selection();

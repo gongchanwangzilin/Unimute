@@ -121,14 +121,16 @@ public final class LedgerCodes {
      */
     public static final String AT_TARGET_ABSENT_IN_METHOD = dev.unimute.failure.LedgerCodes.AT_TARGET_ABSENT_IN_METHOD;
 
-    /** 注解上的 {@code require} 要求至少 N 处匹配，实际落到的处数不足。 */
-    public static final String INJECTION_REQUIRE_COUNT_UNMET = dev.unimute.failure.LedgerCodes.INJECTION_REQUIRE_COUNT_UNMET;
+    // 「匹配数不足 require」这一件事只有一个码：{@link dev.unimute.failure.Refusals#MIXIN_REQUIRE_COUNT_UNMET}。
+    // 这里曾有一枚 {@code INJECTION_REQUIRE_COUNT_UNMET} 的别名，登记在码表里、产品从没产出过——
+    // 两个名字说同一件事，读者按码聚合时会以为它们是两档。改名成同一枚之后别名没有存在的理由。
 
     /**
      * 这一条本来已经写出字节，但同一个类里另一条注入的要求没满足，整类回退，字节被丢弃。
      *
-     * <p>它自己的码不是「为什么整类回退」——那件事由同一目标类下那条具体的失败行（{@code INJECTION_REQUIRE_COUNT_UNMET}
-     * / {@code INJECTION_ALLOW_COUNT_EXCEEDED} / {@code GROUP_MIN_UNMET} …）承担。撤回行如果沿用原因的码，
+     * <p>它自己的码不是「为什么整类回退」——那件事由同一目标类下那条具体的失败行
+     * （{@link dev.unimute.failure.Refusals#MIXIN_REQUIRE_COUNT_UNMET} / {@code INJECTION_ALLOW_COUNT_EXCEEDED}
+     * / {@code GROUP_MIN_UNMET} …）承担。撤回行如果沿用原因的码，
      * 报表按码聚合时会把「原因」与「被连累」算成一类的数量。
      */
     public static final String INJECTION_CLASS_ROLLED_BACK = dev.unimute.failure.LedgerCodes.INJECTION_CLASS_ROLLED_BACK;

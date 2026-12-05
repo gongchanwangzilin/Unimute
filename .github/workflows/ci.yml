@@ -55,6 +55,10 @@ on:
         description: '跨版本矩阵：true = 真实制品 × 1.20.1/1.21.1 两张表，按三种答案分组'
         required: false
         default: ''
+      gametest:
+        description: 'gameTest：true = 跑 src/gameTest 里需要真原版类型的用例（要客户端类型，默认不跑）'
+        required: false
+        default: ''
 
 jobs:
   # `build` 在**所有**事件上跑，`workflow_dispatch` 也是。理由：2026-12-04 那一发只带了
@@ -100,6 +104,20 @@ jobs:
           --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           compileJava compileTestJava staticCheck
+
+      # `src/gameTest` 是**唯一能拿到真原版类型**的源集（`build.gradle` 里 `gameTest` 的 classpath 带 client jar）。
+      # 它以前从没进过 CI 的任务图，于是 `ForgeEventFactory` 这类整体带原版类型的类无法被任何用例覆盖：
+      # `src/test` 只有手写桩，一旦链到 `class_1936` 就 NoClassDefFoundError。
+      # 这里**只编译、不运行**——`compileGameTestJava` 的依赖链实测全是编译期任务
+      # （`compileAtgenJava/processAtgenResources/verifyMapSnapshots/widenCompileView/compileJava/processResources`），
+      # 不含任何拉起客户端的任务。跑用例是下面 `gameTest` 那个手动 job 的事。
+      - name: Compile gameTest source set (real Minecraft types)
+        if: always() && steps.build.outcome == 'success'
+        run: >
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          compileGameTestJava
 
       # IDE（UNID-1）要的 API 目录面板 / 节点库输入：**只读 `build/classes/java/main`**，
       # 不解析源码（源码写的是意图，class 文件才是运行期真有的成员）。列序写死在
@@ -396,6 +414,26 @@ jobs:
           set -uo pipefail
           bash scripts/judge-ratchet.sh             --summary build/judge-reports/summary-batch.tsv             --baseline scripts/judge-baseline.tsv             --tree "$(git rev-parse --short=8 HEAD)"
 
+      # 宿主索引**由这里产出**，不手工生成——理由与封掉 donor 手工 JVM 那条一样：可复现性不能靠
+      # 「我记得当时怎么跑的」。输入全按 pin 取（`fetch-mojang-inputs.sh` 已就地核过 sha1/sha256），
+      # 产物按内容寻址（`<源 jar 名>-<命名空间>-<sha8>.jar`），指纹由 `scripts/host-index.sh` 打印成
+      # `HOST_INDEX ok …` 行并写进 `index-pins.txt`，随 artifact 一起上传。
+      # 两种索引都产：Fabric 侧制品读 intermediary、Forge/NeoForge 侧读 mojmap。
+      - name: "Host index (intermediary + mojmap, content-addressed)"
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          set -uo pipefail
+          bash scripts/host-index.sh --out build/host-index
+
+      - name: Upload host index
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-index
+          path: build/host-index
+          retention-days: 7
+          if-no-files-found: warn
+
       - name: Upload judgment-surface reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -476,7 +514,7 @@ jobs:
   # 等于每次手动跑都在 main 上留一条「拒绝」——那不是我们拒了一份坏输入，是我们没给它输入。
   # 判据在任务里，不在这一行：`reason` 是空白串时任务照样拒。
   freeze:
-    if: github.event_name == 'workflow_dispatch' && inputs.reason != '' && inputs.tests == '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.reason != '' && inputs.tests == '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == '' && inputs.gametest == ''
     runs-on: ubuntu-latest
     steps:
       # 必须与 build job 一样取全历史：`freezeContract` 的写端要按段算出「谁改过什么」，
@@ -909,8 +947,52 @@ jobs:
   # 还是投影把 super 丢了。两个结论对应相反的修法，而本机不许构建，于是「跑一条测试」
   # 在很长一段时间里没有合规做法，只能靠猜。它不是闸门：不改 main、不挡任何合并、
   # 只有人点名时才跑；tests 留空时本 job 直接跳过（那时跑的是 freeze）。
+  # 手动触发：跑 `src/gameTest` 的用例（唯一能看见真原版类型的源集）。
+  #
+  # 为什么手动：这个 task 的 classpath 带客户端类型，历史上没人验证过它在 runner 上会不会去拉客户端；
+  # 而「一次只许一个 MC 启动」这条纪律在这里同样适用——它不归 CI 自动跑，由人点名。
+  gameTest:
+    if: github.event_name == 'workflow_dispatch' && inputs.gametest != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Run gameTest
+        run: >
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          gameTest
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gametest-report-${{ github.sha }}
+          path: |
+            build/reports/tests
+            build/test-results
+          retention-days: 7
+          if-no-files-found: warn
+
   probe:
-    if: github.event_name == 'workflow_dispatch' && inputs.tests != '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.tests != '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == '' && inputs.gametest == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

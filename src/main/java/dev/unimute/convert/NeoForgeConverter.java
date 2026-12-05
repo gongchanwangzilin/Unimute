@@ -351,13 +351,13 @@ public final class NeoForgeConverter {
                         "neoforge-converter",
                         "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",
                         "CLS-006",
-                        "UNMAPPED_DECLARATIONS",
+                        Refusals.UNMAPPED_DECLARATIONS,
                         jar.fileName(),
                         dev.unimute.failure.RefusalDetails.summarise(
                                 "存在 " + split.blocked().size() + " 条既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载",
                                 split.blocked().stream()
                                         .map(item -> new dev.unimute.failure.RefusalDetails.Item(
-                                                "UNMAPPED_DECLARATIONS", item.declaration(),
+                                                Refusals.UNMAPPED_DECLARATIONS, item.declaration(),
                                                 item.declaration() + " @ " + item.pointer(),
                                                 item.reason()))
                                         .toList()));
@@ -798,6 +798,18 @@ public final class NeoForgeConverter {
          * <p>任何非负值都**原样承载**（上游语义就是「至少匹配 N 处」）：{@code >1} 曾由
          * {@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 拒绝，那是 IR 还没有 {@code requiredCount} 槽位时的过渡码；
          * 槽位与 {@code InjectionEngine.apply(..., requiredCount)} 都已就位，按主导者 2026-11-29 的决定退役。
+         *
+         * <p>退役的只是**配置级 N&gt;1 的拒绝**，这枚码本身还活着，管的是另一件事：一条注入的**注解级**
+         * {@code require} 与配置级 {@code defaultRequire} 不相等时，IR 只有配置级一个槽位，这个逐注解覆盖
+         * 表达不出来，于是写一条 {@code mixinRequire.override (<config>)} 未承载声明，
+         * {@code GapLedger} 把它映射到 {@code MIXIN_REQUIRE_COUNT_UNSUPPORTED}——**能力缺口**（我方债，
+         * 继续加载并在启动摘要里逐条点名，{@code --strict} 才中止）。
+         *
+         * <p>这两枚码经常被混，分界写在这里：
+         * <ul>
+         *   <li>{@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} = 逐注解与配置级**不一致**，我们表达不出来 → 缺口；</li>
+         *   <li>{@code MIXIN_REQUIRE_COUNT_UNMET} = 计数要求**没满足** → 硬拒（{@code MOD_DEFECT}）。</li>
+         * </ul>
          */
         private int resolveRequiredCount(JsonNode config, String configEntry) {
             return java.util.Optional.ofNullable(config.get("injectors"))

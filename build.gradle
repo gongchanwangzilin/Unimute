@@ -167,6 +167,11 @@ dependencies {
     // （sha256 4241c14a…，与上面 compileOnly 那一行同源），不新增数据资产、不动版本。
     testImplementation files('libs/gson-2.10.1.jar')
 
+    // guava 同理（build.gradle 上面那份 compileOnly 的注释里写着版本取自 1.20.1 version json 原文）：
+    // `PartBuilder.conditions` 的字段类型上游就是 Guava `Multimap`，不能为测试换成 java.util——
+    // 换掉等于测一个我们不发货的形态。用仓里同一份 jar（sha256 a42edc9c…），不新增数据资产、不动版本。
+    testImplementation files('libs/guava-31.1-jre.jar')
+
 }
 
 java {

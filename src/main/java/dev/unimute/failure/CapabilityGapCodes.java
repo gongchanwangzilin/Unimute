@@ -386,6 +386,17 @@ public final class CapabilityGapCodes {
          * 落在这一侧之前，本码只登记、无产出点。
          */
         MAPPING_NAMESPACE_COLUMN_ABSENT,
+        /**
+         * 制品字节里带着 <b>SRG 名</b>，而 SRG → 目标命名空间的投影表这次不可用（{@code SrgMapping.shared()} 为空）。
+         *
+         * <p><b>归我方债</b>（{@code LOADER_DEBT}）：表是我们发行物的一部分，缺表是我们没带，不是模组写错——
+         * 归 {@code MOD_DEFECT} 会让玩家去找模组作者，而作者那边一切正常。
+         *
+         * <p>判据与处置写死在这里：「制品里有 SRG 值待投影 + 投影表不可用」⇒ 出本码、判决
+         * {@code REFUSED（我方债）}、进启动摘要「本次放弃了什么」；<b>绝不许</b>把 SRG 名当目标命名空间
+         * 静默交下去——那样注入会落空，而日志里一个字都不会说。
+         */
+        SRG_PROJECTION_UNAVAILABLE,
         /** 元数据里可识别但 v1 无语义的键（custom / showAsResourcePack / modproperties / ordering 等）。 */
         METADATA_KEY_UNSUPPORTED,
         /** 制品没有声明它面向的 MC 版本：不拒，但必须留痕，否则「为哪个版本写的」无从追溯。 */
@@ -712,6 +723,7 @@ public final class CapabilityGapCodes {
             Code.MOD_CLASS_UNRESOLVED.code(),
             Code.MOD_MAPPINGS_ABSENT.code(),
             Code.MAPPING_NAMESPACE_COLUMN_ABSENT.code(),
+            Code.SRG_PROJECTION_UNAVAILABLE.code(),
             Code.METADATA_KEY_UNSUPPORTED.code(),
             Code.MC_VERSION_UNDECLARED.code(),
             Code.DEPENDENCY_RANGE_UNPARSEABLE.code(),
@@ -807,6 +819,174 @@ public final class CapabilityGapCodes {
                     Code.DEPENDENCY_METADATA_INVALID.code());
 
     /**
+     * 缺口码的家族：这笔债<b>归哪一栏修</b>。
+     *
+     * <p>为什么家族住在产品里而不是测试里：它曾经是 {@code CapabilityGapCodesTest} 里的一堆静态清单，
+     * 于是「码表加了码、家族表没加」只能靠一条断言去撞——2026-12-05 就是这样红的（两个
+     * {@code MIXIN_TARGET_*_NOT_PROVEN} 进了枚举，两份清单各自过期）。**两处各存一份名单，迟早分叉。**
+     * 现在族归属只在这里定义一次：新增码若没归族，下面 {@code static} 块直接抛，测试只验结构。
+     */
+    public enum Family {
+        ACCESS_TRANSFORMER,
+        ACCESS_WIDENER,
+        ARG_TRANSFORM,
+        DIAGNOSTIC_SIDE,
+        ENTRYPOINT_ARGUMENT,
+        HANDLER_COERCION,
+        HOST_LEVEL,
+        HOST_SIDE,
+        INDEX_SIDE,
+        INJECTION_SURFACE,
+        INJECTOR,
+        INJECT_LAYER,
+        LANGUAGE_ADAPTER,
+        LAUNCH_SIDE,
+        MIXIN_PLUGIN,
+        NESTED_JAR,
+        REQUIRE_COUNT,
+        RESOURCE_SIDE,
+        SELECTOR_ARBITRATION,
+        SLICE_FORM,
+        SLOT_RESOLUTION,
+        SOURCE_LOADER,
+        SOURCE_SIDE;
+    }
+
+    /** 码 → 家族。每个缺口码恰好一家；被排除的码（模组的事）不在这里。 */
+    private static final Map<String, Family> FAMILIES = families();
+
+    private static Map<String, Family> families() {
+        Map<String, Family> map = new java.util.LinkedHashMap<>();
+        put(
+                map,
+                Family.ACCESS_TRANSFORMER,
+                Code.ACCESS_TRANSFORMER_SOURCE_MISSING,
+                Code.ACCESS_TRANSFORMER_UNRESOLVED,
+                Code.ACCESS_TRANSFORMER_UNSUPPORTED);
+        put(map, Family.ACCESS_WIDENER, Code.ACCESS_WIDENER_UNSUPPORTED);
+        put(map, Family.ARG_TRANSFORM, Code.ARG_TRANSFORM_UNIMPLEMENTED);
+        put(
+                map,
+                Family.DIAGNOSTIC_SIDE,
+                Code.CLAUSE_REGISTRY_UNAVAILABLE,
+                Code.MOD_IDENTITY_UNKNOWN,
+                Code.UI_BRAND_TITLE_FAILED,
+                Code.UI_BRAND_TITLE_THREAD_UNPROVEN);
+        put(map, Family.ENTRYPOINT_ARGUMENT, Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED);
+        put(map, Family.HANDLER_COERCION, Code.HANDLER_COERCION_UNSUPPORTED);
+        put(map, Family.HOST_LEVEL, Code.CAPABILITY_DATA_NOT_PERSISTED, Code.STATIC_MEMBER_PATCH_UNAVAILABLE);
+        put(
+                map,
+                Family.HOST_SIDE,
+                Code.CLIENT_HOOK_UNRESOLVED,
+                Code.CLIENT_UNMAPPED,
+                Code.ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED,
+                Code.EVENT_DISPATCH_INCOMPLETE,
+                Code.EVENT_LISTENER_UNRESOLVED,
+                Code.EVENT_PAYLOAD_UNAVAILABLE,
+                Code.EVENT_TYPE_UNSUPPORTED,
+                Code.EVENT_UNMAPPED,
+                Code.INJECTION_NO_PLAN,
+                Code.MIXIN_CLASS_BYTES_ABSENT,
+                Code.MOD_ARTIFACT_UNRESOLVED,
+                Code.MOD_CLASS_UNRESOLVED,
+                Code.NESTED_LIBRARY_SKIPPED,
+                Code.NESTED_LIBRARY_UNISOLATED,
+                Code.REGISTRY_SLOT_UNSUPPORTED,
+                Code.REGISTRY_UNMAPPED,
+                Code.REGISTRY_VALUE_ABSENT,
+                Code.REGISTRY_VALUE_CLASS_UNSUPPORTED);
+        put(map, Family.INDEX_SIDE, Code.HOST_INDEX_PROVENANCE_MISMATCH);
+        put(
+                map,
+                Family.INJECTION_SURFACE,
+                Code.BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED,
+                Code.CLIENT_GUI_CUSTOMIZE_UNDISPATCHED,
+                Code.INTERFACE_INJECTION_REFERENCE_UNREACHED,
+                Code.INTERFACE_INJECTION_SUPER_UNSUPPORTED);
+        put(map, Family.INJECTOR, Code.MIXIN_INJECTOR_UNSUPPORTED);
+        put(
+                map,
+                Family.INJECT_LAYER,
+                Code.AT_ELEMENT_UNSUPPORTED,
+                Code.AT_KIND_UNKNOWN,
+                Code.AT_SHIFT_BY_UNSUPPORTED,
+                Code.ELEMENT_UNSUPPORTED,
+                Code.SELECTOR_TARGET_ARRAY_UNSUPPORTED,
+                Code.SLICE_ELEMENT_UNSUPPORTED,
+                Code.SLICE_SPECIFIER_UNSUPPORTED);
+        put(map, Family.LANGUAGE_ADAPTER, Code.LANGUAGE_ADAPTER_UNSUPPORTED);
+        put(map, Family.LAUNCH_SIDE, Code.LAUNCH_PLUGIN_UNSUPPORTED);
+        put(map, Family.MIXIN_PLUGIN, Code.MIXIN_PLUGIN_UNSUPPORTED);
+        put(map, Family.NESTED_JAR, Code.NESTED_JAR_UNSUPPORTED);
+        put(map, Family.REQUIRE_COUNT, Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED);
+        put(map, Family.RESOURCE_SIDE, Code.RESOURCE_PACK_FORMAT_INCOMPATIBLE);
+        put(map, Family.SELECTOR_ARBITRATION, Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION, Code.INJECT_TARGET_AMBIGUOUS);
+        put(map, Family.SLICE_FORM, Code.MIXIN_SLICE_FORM_UNIMPLEMENTED, Code.MIXIN_SLICE_UNSUPPORTED);
+        put(
+                map,
+                Family.SLOT_RESOLUTION,
+                Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT,
+                Code.MIXIN_TARGET_CLASS_UNRESOLVED,
+                Code.MIXIN_TARGET_COVERAGE_UNPROVEN,
+                Code.MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED,
+                Code.MIXIN_TARGET_INHERITED_UNSUPPORTED,
+                Code.MIXIN_TARGET_MEMBER_AMBIGUOUS,
+                Code.MIXIN_TARGET_MEMBER_NOT_PROVEN,
+                Code.MIXIN_TARGET_MEMBER_UNRESOLVED,
+                Code.MIXIN_TARGET_NAME_NOT_PROJECTED,
+                Code.MIXIN_TARGET_NOT_ACCESSIBLE,
+                Code.MIXIN_TARGET_SCOPE_UNSUPPORTED,
+                Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN,
+                Code.MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED,
+                Code.MIXIN_TARGET_SIGNATURE_NOT_PROVEN,
+                Code.MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED,
+                Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED);
+        put(map, Family.SOURCE_LOADER, Code.SOURCE_LOADER_UNSUPPORTED);
+        put(
+                map,
+                Family.SOURCE_SIDE,
+                Code.DEPENDENCY_RANGE_UNPARSEABLE,
+                Code.MAPPING_NAMESPACE_COLUMN_ABSENT,
+                Code.MC_VERSION_UNDECLARED,
+                Code.METADATA_KEY_UNSUPPORTED,
+                Code.MIXIN_CONFIG_PARENT_UNSUPPORTED,
+                Code.MOD_MAPPINGS_ABSENT,
+                Code.REFMAP_DECLARED_BUT_ABSENT,
+                Code.SRG_PROJECTION_UNAVAILABLE,
+                Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED,
+                Code.UNIQUE_MEMBER_UNSUPPORTED,
+                Code.UNREGISTERED_DECLARATION_FORM);
+        return Collections.unmodifiableMap(map);
+    }
+
+    private static void put(Map<String, Family> map, Family family, Code... codes) {
+        for (Code code : codes) {
+            Family previous = map.put(code.code(), family);
+            if (previous != null) {
+                throw new IllegalStateException(
+                        "缺口码不许同时属于两个家族: " + code.code() + "（" + previous + " 与 " + family + "）");
+            }
+        }
+    }
+
+    /** 该码的家族；不是缺口码（含排除表里那些）返回空——「没有这一项」本身就是答案。 */
+    public static java.util.Optional<Family> familyOf(String code) {
+        return java.util.Optional.ofNullable(code == null ? null : FAMILIES.get(code));
+    }
+
+    /** 某个家族的全部码（按家族枚举顺序与码字典序无关，结果稳定）。 */
+    public static Set<String> codesOf(Family family) {
+        Set<String> codes = new java.util.TreeSet<>();
+        FAMILIES.forEach((code, owner) -> {
+            if (owner == family) {
+                codes.add(code);
+            }
+        });
+        return Collections.unmodifiableSet(codes);
+    }
+
+    /**
      * 缺口归属的两级：这一条债<b>点不点得名</b>。
      *
      * <p>为什么不并进 {@link Code}：级别是<b>行的属性</b>，不是码的属性——同一条码在归属数据接上之前
@@ -877,6 +1057,20 @@ public final class CapabilityGapCodes {
             }
         }
         ALL = Collections.unmodifiableSet(gaps);
+        // 家族自检：每个缺口码恰好一家；家族表里的键必须是真码，且不许把「不是缺口」的码拉进来。
+        for (String code : ALL) {
+            if (!FAMILIES.containsKey(code)) {
+                throw new IllegalStateException("缺口码没有归族——家族表漏了它: " + code);
+            }
+        }
+        for (String code : FAMILIES.keySet()) {
+            if (!all.contains(code)) {
+                throw new IllegalStateException("家族表里的码不在枚举里: " + code);
+            }
+            if (NOT_A_CAPABILITY_GAP.contains(code)) {
+                throw new IllegalStateException("不是缺口的码不许有缺口家族（那是给模组的事编一笔债）: " + code);
+            }
+        }
     }
 
     private CapabilityGapCodes() {}

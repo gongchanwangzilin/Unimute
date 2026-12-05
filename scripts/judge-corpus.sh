@@ -374,6 +374,17 @@ done
     [ -f "$file" ] || continue
     echo "pass.$label=$(awk -F'	' 'NR>1 && $2=="PASS"' "$file" | wc -l | tr -d ' ')/$(( $(wc -l < "$file") - 1 ))"
   done
+  # 垫片需求面：加载器自己印的那一行，**原样抄**，不重算、不折算、也不预留空格子。
+  # 分母是「本次加载被点名过的 distinct 垫片类」，不是库存总量——库存另印（`shim.face.classes`），
+  # 两者不进同一个比值。没有这一行时一个字都不写：空着比填个假的更糟，读表的人会把上限当结论。
+  #
+  # `shim.demand.single.artifacts` 的分母是 `COUNT`（第 98-99 行）：`--corpus` 目录下 `*.jar` 的件数，
+  # 与抬头 `artifacts=` 是同一个数。**刻意不用 summary 行数**：某件读不到时不进 summary，分母会跟着变小，
+  # 于是「45 件全产出这一行」与「只有 40 件可读」在读数上长得一模一样——那是这一格唯一会静默骗人的地方。
+  # 语料增删时这个分母自动跟着变，无需改脚本；改的是 `--corpus` 指向哪份清单。
+  shim_batch=$(grep -m1 -E '^shim\.demand ' "$OUT/logs/batch.stdout" 2>/dev/null || true)
+  if [ -n "$shim_batch" ]; then echo "$shim_batch"; fi
+  echo "shim.demand.single.artifacts=$(grep -lE '^shim\.demand ' "$OUT"/logs/*.stdout 2>/dev/null | grep -vc 'batch\.stdout$' || true)/$COUNT"
 } > "$OUT/README.txt"
 
 echo "JUDGE_CORPUS ok artifacts=$COUNT mode=$MODE out=$OUT"

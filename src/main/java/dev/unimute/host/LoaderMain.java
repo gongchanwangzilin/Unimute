@@ -2166,6 +2166,10 @@ public final class LoaderMain {
                     + " declaredBy=" + skipped.declaredBy() + " origin=" + skipped.origin().path() + " "
                     + skipped.origin().pointer());
         }
+        // plugin 门控跳过的**汇总**行：逐条留痕在上面已经有，缺的是「本次一共跳过几条」这一句。
+        // 只有用例在调它等于「算得出、没人看得见」。N=0 也要印（那时它自带 reason），
+        // 否则「没有跳过」与「没打印」在日志里是同一个形态。
+        out.println(planned.plan().conditionalSkipLine());
         // 计划期攒下的宿主缺口（跨父同名库未隔离等）：与启动摘要同一个台账，谁先读到谁打印，
         // 这样「只出计划不启动」的那条路上这些行也不会消失——否则同一批制品走两条路径会有两份不同的话。
         for (String gap : ModByteProjection.drainHostGaps()) {

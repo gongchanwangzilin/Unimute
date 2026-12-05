@@ -1,15 +1,23 @@
 package dev.unimute.convert;
 
+import dev.unimute.failure.CapabilityGapCodes;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Properties;
+import java.util.TreeSet;
 
 /**
  * SRG → 官方名（mojmap）的<b>成员级</b>投影，数据源是 Forge 的 {@code srg_to_official_1.20.1.tsrg}（TSRG2）。
@@ -100,6 +108,160 @@ public final class SrgMapping {
             return tsrg;
         }
         return resolveTinyPair().map(pair -> parseTinyChainOrFail(pair[0], pair[1]));
+    }
+
+    /** jar 内的映射表清单：打包脚本逐份写一行 {@code map.<文件名>=<sha256> <字节>}。 */
+    private static final String BUNDLED_MANIFEST = "META-INF/unimute-maps.properties";
+
+    /** 清单里 {@code dir=} 的缺省值：资源目录（发行物里映射表只在 jar 内，没有 {@code libs/maps}）。 */
+    private static final String BUNDLED_DIR = "META-INF/unimute/maps/";
+
+    /**
+     * jar 内可能带的两张表：refmap 里的 SRG 名要折到运行时命名空间，缺哪一张这条链都不成立。
+     *
+     * <p>按<b>文件名前缀</b>认，不按清单键名认：文件名带内容 sha，与 {@code libs/maps/} 里那一份同名同内容；
+     * 键名由打包脚本生成，改一次键名不该让消费方跟着改。
+     */
+    public enum Bundled {
+        MOJMAP_SRG("mojmap-srg-", ".tiny"),
+        SRG_INTERMEDIARY("srg-intermediary-", ".tiny");
+
+        private final String prefix;
+        private final String suffix;
+
+        Bundled(String prefix, String suffix) {
+            this.prefix = prefix;
+            this.suffix = suffix;
+        }
+    }
+
+    /** 进程内每张表只抽一次：映射表是只读常量数据，抽两遍只是多写一次临时文件。 */
+    private static final Map<Bundled, Optional<Path>> BUNDLED = new java.util.EnumMap<>(Bundled.class);
+
+    /**
+     * jar 内 {@code META-INF/unimute/maps/} 里的那一张表，解到临时文件并按清单里的<b>完整 sha256</b> 校验后返回。
+     *
+     * <p>为什么必须走资源：发行物里没有 {@code libs/maps}，从工作目录往上找的那条路在玩家机器上永远是空的，
+     * 症状是「所有 Forge 制品的 mixin 引用集体失效、日志干干净净」——正是这条要堵的形态。
+     *
+     * <p>返回 {@code Optional<Path>} 而不是流：现有消费方（同一类的 {@code parseTinyChain}、宿主侧的
+     * {@code IntermediaryNames}）都吃 {@code Path}；临时文件对调用方只是「一个可读路径」，
+     * 将来换成流实现只改这里，调用方签名不变。临时目录由 {@code Files.createTempFile} 决定，不写死任何路径。
+     *
+     * <p><b>三种结局各自不同</b>：清单里根本没有这一类 ⇒ {@link Optional#empty()}（没打包，调用方继续走文件系统）；
+     * 清单登记了而 jar 里没有那一份、或抽出来的字节与清单 sha256 不符 ⇒ 带
+     * {@code SRG_PROJECTION_UNAVAILABLE} 抛出。发行物坏了不许降级成「没打包」——
+     * 那会让玩家机器上的坏包看起来像正常件。
+     */
+    public static Optional<Path> bundledMapPath(Bundled kind) {
+        synchronized (BUNDLED) {
+            return BUNDLED.computeIfAbsent(kind, key -> extractBundled(key, SrgMapping.class.getClassLoader()));
+        }
+    }
+
+    /** 测试入口：拿一份合成的 jar 当资源来源，走的是与产品同一条路。 */
+    static Optional<Path> bundledMapPath(Bundled kind, ClassLoader resources) {
+        synchronized (BUNDLED) {
+            return extractBundled(kind, resources);
+        }
+    }
+
+    private static Optional<Path> extractBundled(Bundled kind, ClassLoader resources) {
+        Properties manifest = bundledManifest(resources);
+        if (manifest.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<String> name = bundledName(kind, manifest);
+        if (name.isEmpty()) {
+            return Optional.empty();
+        }
+        String directory = manifest.getProperty("dir", BUNDLED_DIR);
+        String resourcePath = directory.endsWith("/") ? directory + name.get() : directory + "/" + name.get();
+        Path extracted;
+        try (InputStream body = resources.getResourceAsStream(resourcePath)) {
+            if (body == null) {
+                throw bundledBroken("清单登记了 " + name.get() + "，但 jar 里没有 " + resourcePath
+                        + "：清单与资源对不上，这份发行物本身是坏的");
+            }
+            extracted = Files.createTempFile("unimute-map-", kind.suffix);
+            extracted.toFile().deleteOnExit();
+            Files.copy(body, extracted, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException unreadable) {
+            throw bundledBroken("jar 内映射表 " + resourcePath + " 抽不出来：" + unreadable.getMessage());
+        }
+        String pinned = pinnedDigest(manifest, name.get());
+        String actual = sha256Of(extracted);
+        if (!pinned.equalsIgnoreCase(actual)) {
+            throw bundledBroken("jar 内映射表 " + name.get() + " 的 sha256 是 " + actual + "，清单钉的是 " + pinned
+                    + "：抽出来的字节与发行物自己声明的不是同一份，不许拿去投影"
+                    + "（接过期或被改过的表会让整批成员名查空，而表面一切正常）");
+        }
+        return Optional.of(extracted);
+    }
+
+    private static Properties bundledManifest(ClassLoader resources) {
+        Properties manifest = new Properties();
+        try (InputStream stream = resources.getResourceAsStream(BUNDLED_MANIFEST)) {
+            if (stream == null) {
+                return manifest;
+            }
+            manifest.load(stream);
+        } catch (IOException unreadable) {
+            throw bundledBroken("jar 内清单 " + BUNDLED_MANIFEST + " 读不出来：" + unreadable.getMessage());
+        }
+        return manifest;
+    }
+
+    /** 清单里该类表的第一份（按名字排序，结果与线程调度无关）。 */
+    private static Optional<String> bundledName(Bundled kind, Properties manifest) {
+        TreeSet<String> names = new TreeSet<>();
+        for (String key : manifest.stringPropertyNames()) {
+            if (!key.startsWith("map.")) {
+                continue;
+            }
+            String name = key.substring("map.".length());
+            if (name.startsWith(kind.prefix) && name.endsWith(kind.suffix)) {
+                names.add(name);
+            }
+        }
+        return names.isEmpty() ? Optional.empty() : Optional.of(names.first());
+    }
+
+    /** 清单里 {@code map.<文件名>} 的值是「sha256 字节数」两段；缺段或段不成立即拒绝，不给「没有校验依据」留口子。 */
+    private static String pinnedDigest(Properties manifest, String name) {
+        String value = manifest.getProperty("map." + name);
+        if (value == null || value.isBlank()) {
+            throw bundledBroken("清单里 " + name + " 没有 sha256（值='" + value + "'）：没有校验依据，不许当成「表在」");
+        }
+        String[] parts = value.trim().split("\\s+");
+        if (parts.length < 2) {
+            throw bundledBroken("清单里 " + name + " 的记录是 '" + value + "'，不是「sha256 字节数」两段");
+        }
+        if (parts[0].length() != 64) {
+            throw bundledBroken("清单里 " + name + " 的 sha256 是 '" + parts[0] + "'，不是 64 位十六进制");
+        }
+        return parts[0];
+    }
+
+    private static String sha256Of(Path file) {
+        try (InputStream stream = Files.newInputStream(file)) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[1 << 16];
+            int read = stream.read(buffer);
+            while (read >= 0) {
+                digest.update(buffer, 0, read);
+                read = stream.read(buffer);
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (IOException | NoSuchAlgorithmException failure) {
+            throw bundledBroken("算 " + file + " 的 sha256 失败：" + failure.getMessage());
+        }
+    }
+
+    private static UncheckedIOException bundledBroken(String detail) {
+        return new UncheckedIOException(new IOException(
+                CapabilityGapCodes.Code.SRG_PROJECTION_UNAVAILABLE.code() + ": " + detail
+                        + "；随 loader 发出的映射表坏了是我们的发行物问题，归加载器缺陷，不许静默降级成「没打包」"));
     }
 
     /** 两表合成链读取失败：**表在**（我们刚在 libs/maps 里找到它），读不出来就是我们的数据问题。 */

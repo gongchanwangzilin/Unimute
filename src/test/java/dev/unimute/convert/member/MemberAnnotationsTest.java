@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.convert.FabricConverter;
+import dev.unimute.convert.GapLedger;
 import dev.unimute.failure.CapabilityGap;
 import dev.unimute.failure.CapabilityGapCodes;
+import dev.unimute.failure.LoadReport;
 import dev.unimute.convert.MixinClassReader;
 import dev.unimute.testsupport.ModJarBuilder;
 import java.io.IOException;
@@ -108,20 +110,24 @@ class MemberAnnotationsTest {
     }
 
     @Test
-    void descriptorlessSelectorIsRecordedExactlyOnceAndStillRefused() {
+    void descriptorlessSelectorIsCarriedInsteadOfRecordedInTheConverter() {
         MemberAnnotations.Enrichment enrichment = MemberAnnotations.enrich(
                 "FABRIC", MIXIN_CLASS, MIXIN_ENTRY, mixinWithDescriptorlessSelector());
 
-        List<MixinClassReader.Unmapped> selectors = enrichment.declared().unmappable().stream()
-                .filter(item -> item.declaration().equals("injection-selector-without-descriptor"))
-                .toList();
-        assertEquals(1, selectors.size(), () -> "同一处裸名选择器只能记一条，两处各记一次账会虚增台账: " + selectors);
+        // 裸名选择器（`method = "tick"`）是上游合规写法：转换层把它原样下发成一条注入，落点唯一性由
+        // 预检层的宿主索引判（承接用例 dev.unimute.preflight.host.JarInjectionTargetBareNameTest，
+        // 码 MIXIN_TARGET_MEMBER_AMBIGUOUS，我方债、继续加载并逐条点名）。转换层再记一条未承载声明就是
+        // 同一件事记两遍，而清单非空即 CLS-006——重复记账会把正常制品判死。
         assertTrue(
-                selectors.get(0).reason().contains("\"tick\""),
-                () -> "拒绝理由必须原样引用被拒的选择器: " + selectors.get(0).reason());
-        assertTrue(
-                enrichment.declared().injections().isEmpty(),
-                () -> "裸名选择器不许被猜成一个注入点: " + enrichment.declared().injections());
+                enrichment.declared().unmappable().stream()
+                        .noneMatch(item -> item.declaration().equals("injection-selector-without-descriptor")),
+                () -> "转换层不许为裸名选择器记未承载声明，那一栏由预检层承接: "
+                        + enrichment.declared().unmappable());
+        assertEquals(
+                List.of("tick"),
+                enrichment.declared().injections().stream().map(MixinClassReader.Injection::targetMember).toList(),
+                () -> "裸名选择器必须原样下发成注入，不许被猜成别的落点、也不许被丢掉: "
+                        + enrichment.declared().injections());
     }
 
     @Test
@@ -146,19 +152,38 @@ class MemberAnnotationsTest {
     }
 
     @Test
-    void unimplementedMixinMemberAnnotationStaysUnmapped(@TempDir Path directory) throws IOException {
+    void unimplementedMixinMemberAnnotationBecomesAGapInsteadOfRefusingTheArtifact(@TempDir Path directory) throws IOException {
         byte[] bytes = mixinWithUnimplementedMixinMemberAnnotation();
         MemberAnnotations.Enrichment enrichment = MemberAnnotations.enrich("FABRIC", MIXIN_CLASS, MIXIN_ENTRY, bytes);
 
         List<MixinClassReader.Unmapped> wrapOperations = enrichment.declared().unmappable().stream()
                 .filter(item -> item.declaration().equals("WrapOperation"))
                 .toList();
-        assertEquals(1, wrapOperations.size(), () -> "Mixin 家族里 v1 没实现的成员注解必须仍记成未映射: " + wrapOperations);
+        assertEquals(1, wrapOperations.size(), () -> "Mixin 家族里 v1 没实现的成员注解必须仍记成未承载: " + wrapOperations);
 
-        FabricConverter.Outcome outcome = new FabricConverter().convert(modJar(directory, bytes));
-        FabricConverter.Outcome.Refused refused = assertInstanceOf(
-                FabricConverter.Outcome.Refused.class, outcome, () -> "未实现的 Mixin 家族成员注解必须整件拒绝: " + outcome);
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
+        // 未实现的 Mixin 家族成员注解是**我方债**（码已登记：MIXIN_INJECTOR_UNSUPPORTED），按缺口台账继续加载，
+        // 判决 REFUSED（我方债）、不进通过率分子；整件拒绝会把「我们没实现」写成制品的缺陷。
+        FabricConverter.Outcome.Converted converted = assertInstanceOf(
+                FabricConverter.Outcome.Converted.class,
+                new FabricConverter().convert(modJar(directory, bytes)),
+                () -> "未实现的 Mixin 家族成员注解不许把整件判死");
+        assertTrue(
+                converted.ir().unmappedDeclarations().isEmpty(),
+                () -> "缺口不进 unmappedDeclarations，否则按 CLS-006 拒绝: " + converted.ir().unmappedDeclarations());
+        CapabilityGap gap = converted.gaps().stream()
+                .filter(item -> item.declaration().equals("WrapOperation"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("WrapOperation 必须进缺口台账: " + converted.gaps()));
+        assertEquals("MIXIN_INJECTOR_UNSUPPORTED", gap.code(), "挂的必须是已登记的那一枚码");
+        LoadReport.Detail line = GapLedger.reportDetails(converted.gaps()).stream()
+                .filter(detail -> detail.subject().contains("WrapOperation"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("启动摘要必须逐条列出这条缺口: " + converted.gaps()));
+        assertEquals("MIXIN_INJECTOR_UNSUPPORTED", line.code());
+        assertEquals(
+                LoadReport.Verdict.PARTIALLY_EFFECTIVE,
+                LoadReport.Artifact.deriveDelivered(List.of(line)),
+                "进了运行期但带债：落地程度是 PARTIALLY_EFFECTIVE，通过率口径记 REFUSED（我方债）");
     }
 
     @Test

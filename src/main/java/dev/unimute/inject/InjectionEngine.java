@@ -1548,7 +1548,10 @@ public final class InjectionEngine {
         if (require.isPresent()) {
             return "ANNOTATION";
         }
-        if (!expect.isEmpty()) {
+        // 与 CountRequirement.bounds 同一条判据：expect < 0 是「没写」（上游缺省 -1），下界来自配置。
+        // 两处各写一条，就会印出「数字来自配置、来源写成 EXPECT」的自相矛盾行——而这一行正是
+        // 有人要相信我们那句「是模组的计数写错了」时唯一的依据。
+        if (!expect.isEmpty() && expect.getAsInt() >= 0) {
             return "EXPECT";
         }
         return "CONFIG(default=" + defaultRequire + ")";

@@ -166,12 +166,15 @@ public final class CapabilityGapCodes {
         /** MixinExtras 注入族（WrapOperation / ModifyExpressionValue / ModifyReturnValue / WrapMethod 等）：v1 只做五类原版注解。 */
         MIXIN_INJECTOR_UNSUPPORTED,
         /**
-         * 配置写的是「每条注入至少匹配 N 处」（{@code injectors.defaultRequire > 1}），v1 的 {@code required}
-         * 布尔槽装不下计数。
+         * 一条注入的**注解级** {@code require} 与配置级 {@code defaultRequire} 不一致：IR 只有配置级
+         * {@code requiredCount} 一个槽位，逐注解覆盖做不到。
+         *
+         * <p><b>它不是历史态</b>（2026-12-05 更正）：配置级的「至少匹配 N 处」已经由
+         * {@code MIXIN_REQUIRE_COUNT_UNMET} 硬拒承载，但逐注解覆盖仍然做不到——三处转换器各写一条
+         * {@code mixinRequire.override (<config>)} 未承载声明，{@code GapLedger} 映射到这一枚。
          *
          * <p>它不能记成 {@code UNMAPPED_DECLARATIONS}：那个码的意思是「有声明我们没承载」，会把
-         * 「模型缺一个整数字段」说成「这份制品有声明没被转换」，性质从我们的债变成制品的账。
-         * 强制点（按匹配数核对 {@code require}）上线后这个码退役，届时 {@code requiredCount} 直接承载。
+         * 「模型缺一个逐注解的整数字段」说成「这份制品有声明没被转换」，性质从我们的债变成制品的账。
          */
         MIXIN_REQUIRE_COUNT_UNSUPPORTED,
         /**

@@ -23,7 +23,7 @@ class ArgAtElementVocabularyTest {
         ArgParseResult shared = new ArgInjectionParser().parse(ArgFixture.mixin("com.example.mixin.ArgSharedElementMixin")
                 .targets("bench.Host")
                 .handler("onArg", "(I)I", ArgFixture.MODIFY_ARG,
-                        elements -> elements.selectors("tick()V").at("HEAD").ordinal(0))
+                        elements -> elements.selectors("tick()V").atElement("INVOKE", "ordinal", 0))
                 .build());
         assertTrue(sharedRefusals(shared).isEmpty(),
                 "ordinal 在共同词表里，实参族必须解释它而不是当成未知元素: " + shared);
@@ -32,7 +32,7 @@ class ArgAtElementVocabularyTest {
         ArgParseResult unknown = new ArgInjectionParser().parse(ArgFixture.mixin("com.example.mixin.ArgVocabularyMixin")
                 .targets("bench.Host")
                 .handler("onArg", "(I)I", ArgFixture.MODIFY_ARG,
-                        elements -> elements.selectors("tick()V").at("HEAD").number("wibble", 1))
+                        elements -> elements.selectors("tick()V").atElement("HEAD", "wibble", 1))
                 .build());
         assertFalse(sharedRefusals(unknown).isEmpty(), "词表外的元素必须被拒: " + unknown);
     }

@@ -36,7 +36,7 @@ class AtElementVocabularyTest {
                 MixinFixture.of("com.example.mixin.VocabularyMixin")
                         .targets("bench.Host")
                         .handler("onTick", "()V", Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, INJECT,
-                                elements -> elements.selectors("tick()V").at("HEAD").number(UNKNOWN_ELEMENT, 1))
+                                elements -> elements.selectors("tick()V").atElement("HEAD", UNKNOWN_ELEMENT, 1))
                         .build(),
                 TargetMethodInventory.of(Map.of("bench.Host", Set.of("tick()V"))));
 

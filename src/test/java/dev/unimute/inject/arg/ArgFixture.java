@@ -126,6 +126,15 @@ final class ArgFixture {
             return at("at", value, target, ordinal, null);
         }
 
+        /** 往嵌套的 {@code @At} 上写一个任意标量元素：给「@At 元素词表」那条一致性用例写输入。 */
+        Elements atElement(String value, String element, int scalar) {
+            AnnotationVisitor at = visitor.visitAnnotation("at", AT);
+            at.visit("value", value);
+            at.visit(element, scalar);
+            at.visitEnd();
+            return this;
+        }
+
         Elements atShift(String value, String target, String shift) {
             return at("at", value, target, null, shift);
         }

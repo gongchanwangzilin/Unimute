@@ -565,12 +565,36 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      *
      * <p>继承链上有类型没索引到时走不到这里（那条路是 {@code refuseHierarchyIncomplete}），
      * 所以到达本方法时链已完整探查，降级只会把有证据的否定改写成「我们没证」。
+     *
+     * <p><b>第三条轴：成员覆盖</b>（2026-12-05 主导者裁定）。「事实表在手上」还要问一句「这张表全不全」：
+     * 宿主 jar 与库 jar 里的类，成员表就是字节里的全部成员（{@link HostClassIndex.MemberCoverage#COMPLETE}）；
+     * 我们自己的垫片 jar 里的类，成员表<b>按构造不全</b>（{@code ForgeHooksClient} 我们只有 2 个方法、
+     * 上游数百个），所以它的「没有成员 X」只能记我方未证。
+     * <b>垫片类仍然在场</b>——它确实是我们发的类，{@code CLASS_UNRESOLVED} 对它不该出现，这一条不改。
      */
     private ViewEvidence viewForFactsInHand(String targetClass) {
         if (index.facts(targetClass).isEmpty()) {
             return viewForNamespace();
         }
+        if (index.memberCoverage(targetClass) == HostClassIndex.MemberCoverage.PARTIAL) {
+            return viewOf(ViewEvidence.Completeness.INCOMPLETE);
+        }
         return viewOf(ViewEvidence.Completeness.COMPLETE);
+    }
+
+    /**
+     * 成员级拒绝的随行自述：这个类的成员覆盖与事实来源。
+     *
+     * <p>没有这一行，读日志的人分不出「模组写错的成员」与「我们垫片面没写到的成员」——两者的修法完全相反。
+     * 只有成员覆盖不是 {@code COMPLETE} 时才加，避免把每一行都撑长。
+     */
+    private String memberCoverageNote(String className) {
+        HostClassIndex.MemberCoverage coverage = index.memberCoverage(className);
+        if (coverage == HostClassIndex.MemberCoverage.COMPLETE) {
+            return "";
+        }
+        String source = index.kindOf(className).map(Enum::name).orElse("ABSENT").toLowerCase(java.util.Locale.ROOT);
+        return "；member-coverage=" + coverage + " source=" + source;
     }
 
     /** 建源自述（建源类型 + provenance 三态）。 */
@@ -682,9 +706,12 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         String expected = HostIndexJarBuilder.generatorFingerprint();
         String recorded = claimed.getOrDefault("generator.class.sha256", "none");
         String classes = claimed.getOrDefault("source.classes", "?");
+        String format = claimed.getOrDefault("format", "none");
         String detail = "generator.class.sha256 期望 " + expected + "，索引里记的是 " + recorded
+                + "；index.format 期望 " + HostIndexJarBuilder.INDEX_FORMAT + "，索引里记的是 " + format
                 + "；索引文件 " + jar.toAbsolutePath() + "；类数 " + classes
-                + "。指纹对不上说明这份索引由别的生成器版本产出，拿它当基准会把我们的索引缺口读成「模组声明不存在」";
+                + "。指纹或格式对不上说明这份索引不是本版生成器按本版判据产出的，"
+                + "拿它当基准会把我们的索引缺口读成「模组声明不存在」";
         return Refusals.capabilityGap(
                 "host-index",
                 "索引 jar 的自证指纹必须与当前生成器一致",
@@ -709,7 +736,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     private record AliasedIndex(HostClassIndex index, Optional<String> audit) {}
 
     private static AliasedIndex aliasedIndex(Path jarPath) throws IOException {
-        HostClassIndex base = HostClassIndex.ofJar(jarPath);
+        // 来源维度：产物自带垫片类清单时，把这些类重标成 SHIM——它们的成员覆盖是 PARTIAL，
+        // 「它没有成员 X」不许当结论。老格式产物没有这张表，读出来是空集合，行为与上一版逐字相同。
+        HostClassIndex base = HostClassIndex.ofJar(jarPath)
+                .withShimClasses(HostIndexJarBuilder.shimClassesOf(jarPath));
         HostTypeAliases aliases = HostTypeAliases.ofJar(jarPath);
         if (aliases.isEmpty()) {
             return new AliasedIndex(base, Optional.empty());
@@ -2348,7 +2378,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className + "#" + member,
                 "宿主类 " + className + " 的继承链已完整探查（" + explored.size() + " 个类型，含接口与其父类型: "
                         + describe(explored) + "），成员 " + member + " 确实不存在；"
-                        + "该类已声明的方法: " + describe(declared),
+                        + "该类已声明的方法: " + describe(declared)
+                        + memberCoverageNote(className),
                 viewForFactsInHand(className));
     }
 
@@ -2442,7 +2473,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
                 className + "#" + member,
                 "宿主类 " + className + " 声明了 " + describe(candidates) + "，与目标 " + member
-                        + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标",
+                        + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标"
+                        + memberCoverageNote(className),
                 // 凭据是**这个类自己的事实表**：成员名与描述符都在手上。库清单那一轴管的是「类在不在场」，
                 // 不是「这个类里有没有这个成员」——拿它来降级，会把有证据的否定改写成「我们没证」。
                 viewForFactsInHand(className));

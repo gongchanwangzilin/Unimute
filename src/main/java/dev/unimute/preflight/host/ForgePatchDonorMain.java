@@ -67,21 +67,21 @@ public final class ForgePatchDonorMain {
             new Target("net/minecraft/world/entity/ai/Brain", "copyFromBuilder",
                     "(Lnet/minecraftforge/common/util/BrainBuilder;)V",
                     "(Lnet/minecraftforge/common/util/BrainBuilder;)V",
-                    "net/minecraft/world/entity/ai/Brain", null, "BrainPatchDonor"),
+                    "net/minecraft/world/entity/ai/Brain", null, false, "BrainPatchDonor"),
             new Target("net/minecraft/world/level/storage/PlayerDataStorage", "getPlayerDataFolder",
                     "()Ljava/io/File;", "()Ljava/io/File;",
-                    "net/minecraft/world/level/storage/PlayerDataStorage", null, "PlayerDataStoragePatchDonor"),
+                    "net/minecraft/world/level/storage/PlayerDataStorage", null, false, "PlayerDataStoragePatchDonor"),
             new Target("net/minecraftforge/common/extensions/IForgeItem", "getEntityLifespan",
                     "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;)I",
                     "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;)I",
-                    "net/minecraft/world/item/Item", null, "ItemPatchDonor"),
+                    "net/minecraft/world/item/Item", null, false, "ItemPatchDonor"),
             new Target("net/minecraftforge/common/extensions/IForgeBlock", "getExpDrop",
                     SIX_ARG_GET_EXP_DROP, SIX_ARG_GET_EXP_DROP,
-                    "net/minecraft/world/level/block/Block", null, "BlockPatchDonor"),
-            new Target("net/minecraftforge/common/extensions/IForgeBlock", "getExpDrop",
-                    SIX_ARG_GET_EXP_DROP, FIVE_ARG_GET_EXP_DROP,
+                    "net/minecraft/world/level/block/Block", null, false, "BlockPatchDonor"),
+            new Target("net/minecraftforge/common/extensions/IForgeBlockState", "getExpDrop",
+                    FIVE_ARG_GET_EXP_DROP, FIVE_ARG_GET_EXP_DROP,
                     "net/minecraft/world/level/block/state/BlockBehaviour$BlockStateBase",
-                    "net/minecraft/world/level/block/state/BlockState", "BlockStateBasePatchDonor"));
+                    "net/minecraft/world/level/block/state/BlockState", true, "BlockStateBasePatchDonor"));
 
     /** donor 条目名 = 前缀 + 标签 + ".class"；标签与 ForgeVanillaPatchTable 的 donorClass 逐字一致。 */
     static final String DONOR_PREFIX = "dev/unimute/patch/donor/";
@@ -104,6 +104,7 @@ public final class ForgePatchDonorMain {
             String targetDescriptor,
             String hostClass,
             String hostState,
+            boolean delegate,
             String donorLabel) {
 
         String donorClass() {
@@ -111,7 +112,7 @@ public final class ForgePatchDonorMain {
         }
 
         boolean synthesized() {
-            return !sourceDescriptor.equals(targetDescriptor);
+            return delegate || !sourceDescriptor.equals(targetDescriptor);
         }
     }
 
@@ -199,6 +200,7 @@ public final class ForgePatchDonorMain {
             int mappedNames,
             int identityNames,
             int synthesized,
+            int receiverCastSynthesized,
             Map<String, String> synthesizedNotes,
             String sourceJarSha256,
             String srgTableSha256) {
@@ -217,6 +219,7 @@ public final class ForgePatchDonorMain {
         Map<String, String> synthesizedNotes = new LinkedHashMap<>();
         int mapped = 0;
         int synthesized = 0;
+        int receiverCastSynthesized = 0;
         int identity = 0;
         Map<String, byte[]> entries = new LinkedHashMap<>();
         for (Path source : sources) {
@@ -291,14 +294,18 @@ public final class ForgePatchDonorMain {
             }
             byte[] donorBytes = writer.toByteArray();
             if (target.synthesized()) {
-                donorBytes = synthesizeDelegation(donorBytes, target, remapper);
+                donorBytes = synthesizeDelegation(donorBytes, target, remapper, entries);
                 names.clear();
                 names.add(target.sourceMember() + remapper.mapMethodDesc(target.targetDescriptor()));
                 synthesized++;
+                if (target.delegate()) {
+                    receiverCastSynthesized++;
+                }
                 synthesizedNotes.put(
                         donorClass,
                         "delegation source=" + target.sourceClass() + "#" + target.sourceMember()
-                                + target.sourceDescriptor() + " rule=" + SYNTHESIS_RULE);
+                                + target.sourceDescriptor() + " rule="
+                                + (target.delegate() ? RECEIVER_CAST_RULE : SYNTHESIS_RULE));
             }
             kept.put(donorClass, new Kept(donorClass, donorBytes, List.copyOf(names)));
         }
@@ -313,6 +320,7 @@ public final class ForgePatchDonorMain {
                 mapped,
                 identity,
                 synthesized,
+                receiverCastSynthesized,
                 synthesizedNotes,
                 sha256(sources.get(0)),
                 sha256(srgToIntermediary));
@@ -369,15 +377,23 @@ public final class ForgePatchDonorMain {
     /** 合成规则的唯一编号：只允许「目标 = 接口条去掉首参，首参是宿主类或它的 state 类型」。 */
     static final String SYNTHESIS_RULE = "delegation-drop-self";
 
+    /** 源与目标同形、只是接收者需要强转到 state 类型时的那一档。 */
+    static final String RECEIVER_CAST_RULE = "delegation-receiver-cast";
+
     /**
      * 把「接口那条成员」显式化成宿主类上要的那条重载：this.<接口>.<name>(this, 其余参数…)。
      * 只做直委托，不返回默认值、不填空实现——合成出来的东西必须能被执行，不能是占位。
      */
-    private static byte[] synthesizeDelegation(byte[] base, Target target, DonorRemapper remapper) {
-        requireDropSelfRule(target);
+    private static byte[] synthesizeDelegation(
+            byte[] base, Target target, DonorRemapper remapper, Map<String, byte[]> entries) {
         String owner = remapper.map(target.sourceClass());
         String interfaceDescriptor = remapper.mapMethodDesc(target.sourceDescriptor());
         String targetDescriptor = remapper.mapMethodDesc(target.targetDescriptor());
+        if (target.delegate()) {
+            requireReceiverCast(target, entries);
+        } else {
+            requireDropSelfRule(target);
+        }
         ClassReader reader = new ClassReader(base);
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         reader.accept(writer, 0);
@@ -389,7 +405,11 @@ public final class ForgePatchDonorMain {
                 null);
         method.visitCode();
         method.visitVarInsn(org.objectweb.asm.Opcodes.ALOAD, 0);
-        method.visitVarInsn(org.objectweb.asm.Opcodes.ALOAD, 0);
+        if (target.delegate()) {
+            method.visitTypeInsn(org.objectweb.asm.Opcodes.CHECKCAST, remapper.map(target.hostState()));
+        } else {
+            method.visitVarInsn(org.objectweb.asm.Opcodes.ALOAD, 0);
+        }
         int slot = 1;
         for (String type : parameterTypes(targetDescriptor)) {
             method.visitVarInsn(
@@ -407,6 +427,54 @@ public final class ForgePatchDonorMain {
         method.visitEnd();
         writer.visitEnd();
         return writer.toByteArray();
+    }
+
+    /**
+     * 接收者强转那一档的证明：state 是宿主的子类、且 state 实现了要调的那个接口。差一条就抛。
+     *
+     * <p>为什么不能只看第一条：`BlockState` 实现的是 `IForgeBlockState` 而不是 `IForgeBlock`，
+     * 只看父子关系会让 `INVOKEINTERFACE IForgeBlock` 在装载期被 Verifier 挡下（真实事故）。
+     */
+    static void requireReceiverCast(Target target, Map<String, byte[]> entries) {
+        if (target.hostState() == null) {
+            throw new IllegalStateException("SHAPE_MISMATCH: 接收者强转需要宿主 state 类型，"
+                    + target.hostClass() + " 那一行没写");
+        }
+        java.util.Set<String> supertypes = supertypes(entries, target.hostState());
+        if (!supertypes.contains(target.hostClass())) {
+            throw new IllegalStateException("SHAPE_MISMATCH: " + target.hostState() + " 的父类链里没有 "
+                    + target.hostClass() + "，不能把 this 强转成它");
+        }
+        if (!supertypes.contains(target.sourceClass())) {
+            throw new IllegalStateException("SHAPE_MISMATCH: " + target.hostState() + " 没有实现 "
+                    + target.sourceClass() + "，强转过去也派发不到这条 default 方法");
+        }
+    }
+
+    /** 沿 superName 与 interfaces 走一遍（表里的名字都是 mojmap，输入 jar 也是 mojmap）。 */
+    private static java.util.Set<String> supertypes(Map<String, byte[]> entries, String internalName) {
+        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        java.util.ArrayDeque<String> pending = new java.util.ArrayDeque<>();
+        pending.add(internalName);
+        while (!pending.isEmpty()) {
+            String current = pending.removeFirst();
+            if (current == null || "java/lang/Object".equals(current) || !seen.add(current)) {
+                continue;
+            }
+            byte[] bytes = entries.get(current + ".class");
+            if (bytes == null) {
+                throw new IllegalStateException("SHAPE_MISMATCH: 输入 jar 里没有 " + current
+                        + " 的字节，无法证明父子关系与接口实现，拒绝合成");
+            }
+            org.objectweb.asm.ClassReader facts = new org.objectweb.asm.ClassReader(bytes);
+            if (facts.getSuperName() != null) {
+                pending.add(facts.getSuperName());
+            }
+            for (String implemented : facts.getInterfaces()) {
+                pending.add(implemented);
+            }
+        }
+        return seen;
     }
 
     /** 规则很窄，不满足就抛：接口条去掉首参必须逐字等于目标条，首参必须是宿主类或它的 state 类型。 */
@@ -478,6 +546,7 @@ public final class ForgePatchDonorMain {
         text.append("member.descriptors.mapped=").append(projection.mappedNames()).append('\n');
         text.append("member.descriptors.identity=").append(projection.identityNames()).append('\n');
         text.append("synthesized=").append(projection.synthesized()).append('\n');
+        text.append("synthesized.cast=").append(projection.receiverCastSynthesized()).append('\n');
         projection.synthesizedNotes()
                 .forEach((donor, note) -> text.append("synthesized.")
                         .append(donor)

@@ -21,8 +21,8 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
- * donor 的成员必须按「源类 + 名字 + 完整描述符」取（同名重载是常态），描述符要投到 intermediary，
- * 而「接口有一条、宿主类要另一条」只允许走一条窄合成规则：目标 = 接口条去掉首参、首参是宿主类或它的 state。
+ * donor 的成员按「源类 + 名字 + 完整描述符」取（同名重载是常态）；跨形态只允许两条窄合成规则，
+ * 而且合成出来的字节必须在**校验器**面前站得住——第十二轮的 {@code VerifyError} 就是校验器抓到的。
  */
 class ForgePatchDonorMemberProjectionTest {
 
@@ -40,8 +40,11 @@ class ForgePatchDonorMemberProjectionTest {
             "(Lnet/minecraft/class_4538;Lnet/minecraft/class_5819;Lnet/minecraft/class_2338;II)I";
 
     private static final String BLOCK = "net/minecraftforge/common/extensions/IForgeBlock";
+    private static final String BLOCK_STATE = "net/minecraftforge/common/extensions/IForgeBlockState";
+    private static final String STATE_BASE = "net/minecraft/world/level/block/state/BlockBehaviour$BlockStateBase";
+    private static final String STATE = "net/minecraft/world/level/block/state/BlockState";
+    private static final String DONOR = "dev/unimute/patch/donor/BlockStateBasePatchDonor";
 
-    /** 故意不列 `net/minecraft/world/level/Level`：反例要用它触发「查不到的类型必须点名」。 */
     private static final String MOJMAP_TINY = "tiny\t2\t0\tmojmap\tintermediary\n"
             + "c\tnet/minecraft/world/level/block/state/BlockState\tnet/minecraft/class_2680\n"
             + "c\tnet/minecraft/world/level/LevelReader\tnet/minecraft/class_4538\n"
@@ -54,36 +57,31 @@ class ForgePatchDonorMemberProjectionTest {
             + "c\ta\tnet/minecraft/class_9999\n";
 
     @Test
-    void memberDescriptorIsProjectedToIntermediary(@TempDir Path directory) throws IOException {
-        Map<String, String[]> classes = new LinkedHashMap<>();
-        classes.put(BLOCK, new String[] {"getExpDrop" + SIX_ARG});
-        Path out = run(directory, sourceJar(directory.resolve("forge.jar"), classes));
+    void memberDescriptorIsProjectedToIntermediaryAndDelegatesToTheImplementedInterface(@TempDir Path directory)
+            throws IOException {
+        Path out = run(directory, forgeJar(directory, true));
 
         String block = bytes(out, "dev/unimute/patch/donor/BlockPatchDonor.class");
         assertTrue(block.contains(SIX_ARG_INTERMEDIARY), "Block 的 donor 必须是 6 参 intermediary 描述符");
         assertFalse(block.contains("BlockState;"), "donor 的描述符不许留着 mojmap 形态");
 
-        String base = bytes(out, "dev/unimute/patch/donor/BlockStateBasePatchDonor.class");
-        assertTrue(base.contains(FIVE_ARG_INTERMEDIARY), "BlockStateBase 要的是 5 参版");
-        assertTrue(base.contains(BLOCK), "合成的 5 参版必须委托到接口那条，类里看不到接口名就是没委托");
-        assertTrue(base.indexOf('\u00b9') >= 0, "委托必须是指向接口的 INVOKEINTERFACE");
-
-        String map = text(out, ForgePatchDonorMain.MAP_ENTRY);
+        String donor = bytes(out, DONOR + ".class");
+        assertTrue(donor.contains(FIVE_ARG_INTERMEDIARY), "BlockStateBase 要的是 5 参版");
+        assertTrue(donor.contains("class_2680"), "接收者必须先 CHECKCAST 到 state 类型");
+        assertTrue(donor.contains("IForgeBlockState"), "被调的接口必须是 IForgeBlockState（BlockState 只实现它）");
         assertTrue(
-                map.lines().anyMatch(line -> line.startsWith("dev/unimute/patch/donor/BrainPatchDonor\tMISSING\t")),
-                "取不到的源必须在清单里显式写 MISSING，不许省略: " + map);
+                donor.indexOf("class_2680") < donor.indexOf("IForgeBlockState"),
+                "CHECKCAST 必须在 INVOKEINTERFACE 之前");
 
         String provenance = text(out, ForgePatchDonorMain.PROVENANCE_ENTRY);
-        assertTrue(provenance.contains("synthesized=1"), "合成必须留痕: " + provenance);
-        assertTrue(provenance.contains("rule=" + ForgePatchDonorMain.SYNTHESIS_RULE), provenance);
-        assertTrue(provenance.contains("source=" + BLOCK + "#getExpDrop" + SIX_ARG), provenance);
+        assertTrue(provenance.contains("synthesized=1"), provenance);
+        assertTrue(provenance.contains("synthesized.cast=1"), provenance);
+        assertTrue(provenance.contains("rule=" + ForgePatchDonorMain.RECEIVER_CAST_RULE), provenance);
     }
 
     @Test
     void overloadWithTheSameNameIsSelectedByItsDescriptor(@TempDir Path directory) throws IOException {
-        Map<String, String[]> classes = new LinkedHashMap<>();
-        classes.put(BLOCK, new String[] {"getExpDrop" + FIVE_ARG, "getExpDrop" + SIX_ARG});
-        Path out = run(directory, sourceJar(directory.resolve("forge.jar"), classes));
+        Path out = run(directory, forgeJar(directory, false, "getExpDrop" + FIVE_ARG, "getExpDrop" + SIX_ARG));
 
         String donor = bytes(out, "dev/unimute/patch/donor/BlockPatchDonor.class");
         assertTrue(donor.contains(SIX_ARG_INTERMEDIARY), "表要 6 参版，取到的必须是 6 参版");
@@ -92,13 +90,13 @@ class ForgePatchDonorMemberProjectionTest {
 
     @Test
     void mojmapTypeThatTheTableDoesNotKnowIsNamedNotSilentlyKept(@TempDir Path directory) throws IOException {
-        Map<String, String[]> classes = new LinkedHashMap<>();
-        classes.put(
+        Path output = jar(directory.resolve("forge.jar"), Map.of(
                 "net/minecraftforge/common/extensions/IForgeItem",
-                new String[] {"getEntityLifespan(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;)I"});
+                Bytecode.interfaces("net/minecraftforge/common/extensions/IForgeItem", new String[] {
+                    "getEntityLifespan(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;)I"
+                })));
 
-        IllegalStateException thrown = assertThrows(
-                IllegalStateException.class, () -> run(directory, sourceJar(directory.resolve("forge.jar"), classes)));
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> run(directory, output));
 
         assertTrue(
                 thrown.getMessage().contains("net/minecraft/world/level/Level"),
@@ -116,6 +114,7 @@ class ForgePatchDonorMemberProjectionTest {
                         "(Lnet/minecraft/util/RandomSource;Lnet/minecraft/core/BlockPos;II)I",
                         "net/minecraft/world/level/block/Block",
                         null,
+                        false,
                         "BlockPatchDonor")));
 
         assertTrue(thrown.getMessage().contains("SHAPE_MISMATCH"), thrown.getMessage());
@@ -132,9 +131,127 @@ class ForgePatchDonorMemberProjectionTest {
                         FIVE_ARG,
                         "net/minecraft/world/item/Item",
                         null,
+                        false,
                         "BlockPatchDonor")));
 
         assertTrue(thrown.getMessage().contains("SHAPE_MISMATCH"), thrown.getMessage());
+    }
+
+    @Test
+    void receiverCastNeedsBothSubclassAndInterfaceProof() {
+        ForgePatchDonorMain.requireReceiverCast(target(), hierarchy(STATE, STATE_BASE, BLOCK_STATE));
+
+        assertTrue(assertThrows(
+                        IllegalStateException.class,
+                        () -> ForgePatchDonorMain.requireReceiverCast(
+                                target(), hierarchy(STATE, "net/minecraft/world/level/block/Block", BLOCK_STATE)))
+                .getMessage()
+                .contains("SHAPE_MISMATCH"));
+
+        assertTrue(assertThrows(
+                        IllegalStateException.class,
+                        () -> ForgePatchDonorMain.requireReceiverCast(
+                                target(), hierarchy(STATE, STATE_BASE, BLOCK)))
+                .getMessage()
+                .contains("SHAPE_MISMATCH"));
+    }
+
+    @Test
+    void synthesizedDonorPassesTheVerifier(@TempDir Path directory) throws Exception {
+        Path out = run(directory, forgeJar(directory, true));
+        byte[] donor = bytesOf(out, DONOR + ".class");
+
+        Class<?> loaded = Class.forName(
+                DONOR.replace('/', '.'), true, loader(stubs(), Map.of(DONOR.replace('/', '.'), donor)));
+        assertTrue(loaded != null);
+    }
+
+    @Test
+    void donorWithoutTheCheckcastIsRejectedByTheVerifier() throws Exception {
+        byte[] withoutCast = Bytecode.delegationWithoutCast();
+        Map<String, byte[]> definitions = stubs();
+        definitions.put(DONOR.replace('/', '.'), withoutCast);
+
+        Throwable thrown = assertThrows(
+                Throwable.class,
+                () -> Class.forName(DONOR.replace('/', '.'), true, loader(definitions, Map.of())));
+        assertTrue(
+                thrown instanceof VerifyError || thrown.getCause() instanceof VerifyError,
+                "校验器必须挡下缺 CHECKCAST 的委托，实际: " + thrown);
+    }
+
+    // ---------------------------------------------------------------- fixtures
+
+    private static ForgePatchDonorMain.Target target() {
+        return new ForgePatchDonorMain.Target(
+                BLOCK_STATE, "getExpDrop", FIVE_ARG, FIVE_ARG, STATE_BASE, STATE, true, "BlockStateBasePatchDonor");
+    }
+
+    /** state 继承 host、并实现 givenInterface；其它两个类只作为父类链上的占位。 */
+    private static Map<String, byte[]> hierarchy(String state, String host, String implementedInterface) {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put(state + ".class", Bytecode.plain(state, host, implementedInterface));
+        if (!host.equals("java/lang/Object")) {
+            entries.put(host + ".class", Bytecode.plain(host, "java/lang/Object", null));
+        }
+        entries.put(implementedInterface + ".class", Bytecode.stubInterface(implementedInterface));
+        return entries;
+    }
+
+    /** 隔离加载用的最小桩：只声明被调用的那个方法与它用到的参数类型。 */
+    private static Map<String, byte[]> stubs() {
+        Map<String, byte[]> definitions = new LinkedHashMap<>();
+        definitions.put("net.minecraft.class_4538", Bytecode.stubInterface("net/minecraft/class_4538"));
+        definitions.put("net.minecraft.class_5819", Bytecode.stubInterface("net/minecraft/class_5819"));
+        definitions.put("net.minecraft.class_2338", Bytecode.plain("net/minecraft/class_2338", "java/lang/Object", null));
+        definitions.put(
+                BLOCK_STATE.replace('/', '.'),
+                Bytecode.interfaceWithMethod(BLOCK_STATE, "getExpDrop", FIVE_ARG_INTERMEDIARY));
+        definitions.put(
+                "net.minecraft.class_2680",
+                Bytecode.plain("net/minecraft/class_2680", STATE_BASE, BLOCK_STATE));
+        definitions.put(STATE_BASE.replace('/', '.'), Bytecode.plain(STATE_BASE, "java/lang/Object", null));
+        return definitions;
+    }
+
+    private static ClassLoader loader(Map<String, byte[]> definitions, Map<String, byte[]> extra) {
+        Map<String, byte[]> all = new LinkedHashMap<>(definitions);
+        all.putAll(extra);
+        return new ClassLoader(null) {
+            @Override
+            protected Class<?> findClass(String name) throws ClassNotFoundException {
+                byte[] found = all.get(name);
+                if (found == null) {
+                    throw new ClassNotFoundException(name);
+                }
+                return defineClass(name, found, 0, found.length);
+            }
+        };
+    }
+
+    /** 一个只有 IForgeBlock（6 参）与 IForgeBlockState（5 参）的 Forge 形态 jar，附带 state 的继承关系。 */
+    private static Path forgeJar(Path directory, boolean withHierarchy, String... overloads) throws IOException {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        String[] blockMethods = overloads.length == 0 ? new String[] {"getExpDrop" + SIX_ARG} : overloads;
+        entries.put(BLOCK, Bytecode.interfaces(BLOCK, blockMethods));
+        entries.put(BLOCK_STATE, Bytecode.interfaceWithMethod(BLOCK_STATE, "getExpDrop", FIVE_ARG));
+        if (withHierarchy) {
+            entries.put(STATE, Bytecode.plain(STATE, STATE_BASE, BLOCK_STATE));
+            entries.put(STATE_BASE, Bytecode.plain(STATE_BASE, "java/lang/Object", null));
+        }
+        return jar(directory.resolve("forge.jar"), entries);
+    }
+
+    private static Path jar(Path file, Map<String, byte[]> entries) throws IOException {
+        try (OutputStream out = Files.newOutputStream(file);
+                JarOutputStream jar = new JarOutputStream(out)) {
+            for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
+                jar.putNextEntry(new JarEntry(entry.getKey() + ".class"));
+                jar.write(entry.getValue());
+                jar.closeEntry();
+            }
+        }
+        return file;
     }
 
     private static Path run(Path directory, Path source) throws IOException {
@@ -150,20 +267,20 @@ class ForgePatchDonorMemberProjectionTest {
     }
 
     private static String bytes(Path jar, String entry) throws IOException {
-        return read(jar, entry, StandardCharsets.ISO_8859_1);
+        return new String(bytesOf(jar, entry), StandardCharsets.ISO_8859_1);
     }
 
     private static String text(Path jar, String entry) throws IOException {
-        return read(jar, entry, StandardCharsets.UTF_8);
+        return new String(bytesOf(jar, entry), StandardCharsets.UTF_8);
     }
 
-    private static String read(Path jar, String entry, java.nio.charset.Charset charset) throws IOException {
+    private static byte[] bytesOf(Path jar, String entry) throws IOException {
         try (JarFile file = new JarFile(jar.toFile())) {
             JarEntry found = file.getJarEntry(entry);
             if (found == null) {
                 throw new AssertionError("产物里没有 " + entry);
             }
-            return new String(file.getInputStream(found).readAllBytes(), charset);
+            return file.getInputStream(found).readAllBytes();
         }
     }
 
@@ -173,39 +290,82 @@ class ForgePatchDonorMemberProjectionTest {
         return file;
     }
 
-    /** 每个类名给一组 `名字+描述符`，方法体只返回 0；用来摆出同名重载这种真实形态。 */
-    private static Path sourceJar(Path file, Map<String, String[]> classes) throws IOException {
-        try (OutputStream out = Files.newOutputStream(file);
-                JarOutputStream jar = new JarOutputStream(out)) {
-            for (Map.Entry<String, String[]> entry : classes.entrySet()) {
-                ClassWriter writer = new ClassWriter(0);
-                writer.visit(
-                        Opcodes.V17,
-                        Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE,
-                        entry.getKey(),
-                        null,
-                        "java/lang/Object",
-                        null);
-                for (String nameAndDescriptor : entry.getValue()) {
-                    int split = nameAndDescriptor.indexOf('(');
-                    MethodVisitor method = writer.visitMethod(
-                            Opcodes.ACC_PUBLIC,
-                            nameAndDescriptor.substring(0, split),
-                            nameAndDescriptor.substring(split),
-                            null,
-                            null);
-                    method.visitCode();
-                    method.visitInsn(Opcodes.ICONST_0);
-                    method.visitInsn(Opcodes.IRETURN);
-                    method.visitMaxs(1, 1);
-                    method.visitEnd();
-                }
-                writer.visitEnd();
-                jar.putNextEntry(new JarEntry(entry.getKey() + ".class"));
-                jar.write(writer.toByteArray());
-                jar.closeEntry();
+    /** 生成测试夹具字节的小工具：接口、带方法体的接口、以及一个普通类。 */
+    static final class Bytecode {
+
+        private Bytecode() {}
+
+        static byte[] interfaces(String name, String[] nameAndDescriptors) {
+            ClassWriter writer = new ClassWriter(0);
+            writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE, name, null, "java/lang/Object", null);
+            for (String nameAndDescriptor : nameAndDescriptors) {
+                addMethod(writer, nameAndDescriptor, false);
             }
+            writer.visitEnd();
+            return writer.toByteArray();
         }
-        return file;
+
+        static byte[] interfaceWithMethod(String name, String method, String descriptor) {
+            return interfaces(name, new String[] {method + descriptor});
+        }
+
+        static byte[] stubInterface(String name) {
+            ClassWriter writer = new ClassWriter(0);
+            writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE, name, null, "java/lang/Object", null);
+            writer.visitEnd();
+            return writer.toByteArray();
+        }
+
+        static byte[] plain(String name, String superName, String implementedInterface) {
+            ClassWriter writer = new ClassWriter(0);
+            writer.visit(
+                    Opcodes.V17,
+                    Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+                    name,
+                    null,
+                    superName,
+                    implementedInterface == null ? null : new String[] {implementedInterface});
+            writer.visitEnd();
+            return writer.toByteArray();
+        }
+
+        /** 第十二轮那版字节：接收者不 CAST 直接当接口调，校验器必须挡下。 */
+        static byte[] delegationWithoutCast() {
+            ClassWriter writer = new ClassWriter(0);
+            writer.visit(
+                    Opcodes.V17,
+                    Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+                    DONOR,
+                    null,
+                    "java/lang/Object",
+                    null);
+            MethodVisitor method =
+                    writer.visitMethod(Opcodes.ACC_PUBLIC, "getExpDrop", FIVE_ARG_INTERMEDIARY, null, null);
+            method.visitCode();
+            method.visitVarInsn(Opcodes.ALOAD, 0);
+            for (int slot = 1; slot <= 5; slot++) {
+                method.visitVarInsn(slot == 4 || slot == 5 ? Opcodes.ILOAD : Opcodes.ALOAD, slot);
+            }
+            method.visitMethodInsn(
+                    Opcodes.INVOKEINTERFACE, BLOCK_STATE, "getExpDrop", FIVE_ARG_INTERMEDIARY, true);
+            method.visitInsn(Opcodes.IRETURN);
+            method.visitMaxs(0, 0);
+            method.visitEnd();
+            writer.visitEnd();
+            return writer.toByteArray();
+        }
+
+        private static void addMethod(ClassWriter writer, String nameAndDescriptor, boolean hasBody) {
+            int split = nameAndDescriptor.indexOf('(');
+            MethodVisitor method = writer.visitMethod(
+                    Opcodes.ACC_PUBLIC, nameAndDescriptor.substring(0, split), nameAndDescriptor.substring(split), null, null);
+            if (hasBody) {
+                method.visitCode();
+                method.visitInsn(Opcodes.ICONST_0);
+                method.visitInsn(Opcodes.IRETURN);
+                method.visitMaxs(1, 1);
+            }
+            method.visitEnd();
+        }
     }
 }

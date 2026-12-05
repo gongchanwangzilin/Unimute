@@ -322,10 +322,18 @@ public final class Refusals {
     /**
      * {@code require = N} 声明了 N 处注入点，实测匹配到 M（M ≠ N）。
      *
-     * <p><b>与 {@code CapabilityGapCodes.MIXIN_REQUIRE_COUNT_UNSUPPORTED} 的分界（这一批里最容易写反的一处）</b>：
-     * 那一枚是 IR 还没有 {@code requiredCount} 槽位时的历史态（「我们还没支持 require&gt;1」），归 {@code LOADER_DEBT}；
-     * 现在那个槽位已存在且被消费，**我们支持了这个声明**，所以「声明了 N 处却只找到 M 处」是模组自己在它声明的
-     * 那个方法上没有那么多匹配点，归 {@code MOD_DEFECT}。把这一枚写成我方债，等于替模组背它的债。
+     * <p><b>两枚的分界（这一批里最容易写反的一处）</b>：
+     *
+     * <ul>
+     *   <li>{@code MIXIN_REQUIRE_COUNT_UNSUPPORTED}：<b>能力缺口（我方债）</b>——一条注入的注解级
+     *       {@code require} 与配置级 {@code defaultRequire} <b>不一致</b>时，三处转换器各写一条
+     *       {@code mixinRequire.override (<config>)} 未承载声明，由 {@code GapLedger} 映射到这一枚。
+     *       IR 只有<b>配置级</b> {@code requiredCount} 一个槽位，逐注解覆盖确实做不到——所以它是活的债，
+     *       不是历史态：继续加载并逐条列出（2026-12-05 更正，此前注释写「已退役」只对一半）；</li>
+     *   <li>{@code MIXIN_REQUIRE_COUNT_UNMET}：<b>计数要求没被满足</b>——配置级 {@code requiredCount >= 1}
+     *       而实测匹配数不足（含零匹配），硬拒，归 {@code MOD_DEFECT}。把这一枚写成我方债，
+     *       等于替模组背它的债。</li>
+     * </ul>
      *
      * <p>detail 必须同时写出两个数：{@code require=N} 与实测匹配数 {@code M}，缺一个就等于没说差多少。
      */

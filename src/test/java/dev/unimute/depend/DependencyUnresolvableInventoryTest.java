@@ -78,22 +78,16 @@ class DependencyUnresolvableInventoryTest {
         assertEquals(DependencyGraph.CODE_DEPENDENCY_MISSING, finished.code());
         assertTrue(
                 incomplete.detail().contains("nowhere") && finished.detail().contains("nowhere"),
-                () -> "两张原文都必须点名同一个缺失 id：
-  incomplete=" + incomplete.detail()
-                        + "
-  complete=" + finished.detail());
+                () -> "两张原文都必须点名同一个缺失 id: incomplete=" + incomplete.detail()
+                        + " / complete=" + finished.detail());
         assertTrue(
                 incomplete.detail().contains(">=1.0") && finished.detail().contains(">=1.0"),
-                () -> "两张原文都必须带上声明的范围：
-  incomplete=" + incomplete.detail()
-                        + "
-  complete=" + finished.detail());
+                () -> "两张原文都必须带上声明的范围: incomplete=" + incomplete.detail()
+                        + " / complete=" + finished.detail());
         assertTrue(
                 incomplete.detail().contains("inventory=incomplete") && !finished.detail().contains("inventory="),
-                () -> "唯一变量就是清单完整度：
-  incomplete=" + incomplete.detail()
-                        + "
-  complete=" + finished.detail());
+                () -> "唯一变量就是清单完整度: incomplete=" + incomplete.detail()
+                        + " / complete=" + finished.detail());
     }
 
     private static LoadRefusal single(DependencyGraph.Verdict verdict) {

@@ -739,7 +739,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         // 来源维度：产物自带垫片类清单时，把这些类重标成 SHIM——它们的成员覆盖是 PARTIAL，
         // 「它没有成员 X」不许当结论。老格式产物没有这张表，读出来是空集合，行为与上一版逐字相同。
         HostClassIndex base = HostClassIndex.ofJar(jarPath)
-                .withShimClasses(HostIndexJarBuilder.shimClassesOf(jarPath));
+                .withShimClasses(HostIndexJarBuilder.shimClassesOf(jarPath))
+                .withVerifiedShimClasses(HostIndexJarBuilder.verifiedShimClassesOf(jarPath));
         HostTypeAliases aliases = HostTypeAliases.ofJar(jarPath);
         if (aliases.isEmpty()) {
             return new AliasedIndex(base, Optional.empty());

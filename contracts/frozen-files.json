@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.254",
+  "frozenVersion" : "1.2.255",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算（窗口 #7）：新增 6 项、变更 2 项、移除 0 项。新增逐笔来源：src/test/java/dev/unimute/host/IModInfoSurfaceTest.java（IModInfo 面按上游全声明、答不了抛带码异常 a8a040d4，依赖表接真值 f3f3469c）、src/test/java/dev/unimute/host/ModVersionViewTest.java（f3f3469c 依赖表来自转换产物）、src/test/java/dev/unimute/host/ServerLifecycleHooksShapeTest.java（48c23120 补 net.minecraftforge.server.ServerLifecycleHooks，c8d944f6 钩子按名字加形参前缀比）、src/test/java/dev/unimute/host/VersionRangeShimTest.java（68d8f386 补 maven VersionRange / Restriction / InvalidVersionSpecificationException）、src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java（df4fb3b4 把「donor 里没有」与「同名但描述符不同」拆成两个码）、src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java（53ccf859 查不到的 mojmap 类型必须点名并配正反两条用例）。变更两条，均由主导者批准：src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（aff4c357 #198：把「台账文件必须存在」的硬断言换成台账缺席时先打 corpus-absent 再 skip——缺席记 skipped 而不是 PASS，没有放宽通过判据）；src/test/java/dev/unimute/host/logging/LogBuilderKindTest.java（302caaa6 #192：垫片形态表补齐到 18 个类型，既有断言一行未动，删掉的是两行过期的 javadoc 注记）。移除 0 项：本窗口没有文件被移出清单，也没有冻结测试方法消失。涉及 CLS-007 与 CLS-024（转换确定性与重算链锚定）。",
-    "added" : [ "src/test/java/dev/unimute/host/IModInfoSurfaceTest.java", "src/test/java/dev/unimute/host/ModVersionViewTest.java", "src/test/java/dev/unimute/host/ServerLifecycleHooksShapeTest.java", "src/test/java/dev/unimute/host/VersionRangeShimTest.java", "src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java", "src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（4ec02147840dcf2a984c407683c1efbe363b063a215240813b86fde9adb6e8ab → 74f55b1ed7b23507e242ed1cc7fa479deebafc62c95222d01e3867f8eac6aba2）", "src/test/java/dev/unimute/host/logging/LogBuilderKindTest.java（5f309a84269160e17049bd6e49661ee2c886c138b2af81f186bcad069ce65ec5 → 907052f56226e9f52b320ddf48f6745a3a69cd11fb2e340b97a571435b8efb5b）" ],
+    "reason" : "契约冻结重算（窗口 #8）：新增 0 项、变更 2 项、移除 0 项。变更：src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java（#204 6555fd8d donor 同名但描述符不一致的归因按形态判，重载与命名空间分开，断言加严到带「期望=」「实际=」两个描述符；1d619089 补回静态导入、311a39ff lambda 捕获变量复制成 final）、src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java（#205 5dbbe691 donor 按名字加完整描述符取成员，跨形态走窄合成委托）。新增 0、移除 0。另记：本窗口伴随一次「缺口搬位」（L2c 把缺口从成员位搬到类位），逐件基线在 scripts/judge-baseline.tsv 由 UNIM-112 带理由更新，不涉及契约条款改动、不在冻结清单内。涉及 CLS-007 与 CLS-024。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java（59d203b574df36138db12915ee69e3d91912d7526cba673aff93acce9008c0fa → 28297dd201ee34b0365dd6f99fd1010698ea55b42291e6d258687b753cba064d）", "src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java（3bcb8acb709b364c7e860f00bdd67d35be0bb1b4ef3394c4b58731577d54159f → 4db2bfa19abfc45aa9a89dee6046bc91f5895249ad536ced62dabbf2c6c84b5c）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1183,6 +1183,11 @@
     "added" : [ "src/test/java/dev/unimute/host/IModInfoSurfaceTest.java", "src/test/java/dev/unimute/host/ModVersionViewTest.java", "src/test/java/dev/unimute/host/ServerLifecycleHooksShapeTest.java", "src/test/java/dev/unimute/host/VersionRangeShimTest.java", "src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java", "src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（4ec02147840dcf2a984c407683c1efbe363b063a215240813b86fde9adb6e8ab → 74f55b1ed7b23507e242ed1cc7fa479deebafc62c95222d01e3867f8eac6aba2）", "src/test/java/dev/unimute/host/logging/LogBuilderKindTest.java（5f309a84269160e17049bd6e49661ee2c886c138b2af81f186bcad069ce65ec5 → 907052f56226e9f52b320ddf48f6745a3a69cd11fb2e340b97a571435b8efb5b）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算（窗口 #8）：新增 0 项、变更 2 项、移除 0 项。变更：src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java（#204 6555fd8d donor 同名但描述符不一致的归因按形态判，重载与命名空间分开，断言加严到带「期望=」「实际=」两个描述符；1d619089 补回静态导入、311a39ff lambda 捕获变量复制成 final）、src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java（#205 5dbbe691 donor 按名字加完整描述符取成员，跨形态走窄合成委托）。新增 0、移除 0。另记：本窗口伴随一次「缺口搬位」（L2c 把缺口从成员位搬到类位），逐件基线在 scripts/judge-baseline.tsv 由 UNIM-112 带理由更新，不涉及契约条款改动、不在冻结清单内。涉及 CLS-007 与 CLS-024。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java（59d203b574df36138db12915ee69e3d91912d7526cba673aff93acce9008c0fa → 28297dd201ee34b0365dd6f99fd1010698ea55b42291e6d258687b753cba064d）", "src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java（3bcb8acb709b364c7e860f00bdd67d35be0bb1b4ef3394c4b58731577d54159f → 4db2bfa19abfc45aa9a89dee6046bc91f5895249ad536ced62dabbf2c6c84b5c）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1480,7 +1485,7 @@
     "src/test/java/dev/unimute/host/logging/LogBuilderKindTest.java" : [ "accessFlags", "atInfoBuilderSubstitutesParameters", "classImplementingLogBuilderLinks", "close", "detach", "everyRegisteredShimIsReadable", "flush", "getFormattedMessage", "getMessage", "getName", "logBuilderBytesDeclareInterface", "logMessageUsesFormattedTextAndItsOwnThrowable", "markerAndLocationRaiseInsteadOfPretending", "probeDetectsConcreteClassInInterfaces", "publish", "shippedShimsKeepUpstreamClassOrInterfaceKind", "withThrowableKeepsMessageAndAttachesCause" ],
     "src/test/java/dev/unimute/host/packs/ModResourceLedgerTest.java" : [ "illegalEntryNameIsRecordedButNeverServed", "malformedArchiveIsRefusedWithArtifactAndEntryNames", "samePathFromTwoModsIsAnOverrideAndTagsLangAreMerges", "twoBuildsOfTheSameModAreOneCountedLineNotAFakeOverride" ],
     "src/test/java/dev/unimute/host/patch/DonorMapCoverageTest.java" : [ "aMalformedMapLineIsRefusedInsteadOfBeingDropped", "aMissingRowIsNamedWithItsTargetClassInsteadOfBeingSkipped", "anEntryMissingFromTheArchiveIsRefusedWithTheCodeNotSkipped", "completeProvenancePassesWithoutComplaint", "provenanceMissingARequiredKeyIsRefused", "theLookupTakesTheEntryNameFromTheMapNotFromTheLabel", "theRealShapedMapCoversEveryTableRow" ],
-    "src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java" : [ "descriptorTableSeesBothMethodsAndFields", "missingDonorBytesAreNotBlamedOnTheShape", "patchThrowsTheMismatchCodeEndToEnd", "sameNameWithADifferentDescriptorIsReportedAsAShapeMismatch", "trulyAbsentMemberIsNotReportedAsAShapeMismatch" ],
+    "src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java" : [ "attributionIsChosenByShapeNotByAHardCodedSentence", "descriptorTableSeesBothMethodsAndFields", "dropLastParameter", "missingDonorBytesAreNotBlamedOnTheShape", "parameterCountCountsArraysAndObjectsOnce", "patchThrowsTheMismatchCodeEndToEnd", "sameNameWithADifferentDescriptorIsReportedAsAShapeMismatch", "sameNameWithADifferentParameterCountIsBlamedOnTheOverloadNotOnNamespaces", "trulyAbsentMemberIsNotReportedAsAShapeMismatch" ],
     "src/test/java/dev/unimute/host/patch/DonorResourceResolutionTest.java" : [ "aPackageRelativeOnlyLayoutIsNotWhatWeLookFor", "text", "thePublishedLayoutIsFoundByRootRelativeNames" ],
     "src/test/java/dev/unimute/host/patch/ForgePatchMembersTest.java" : [ "aMissingDonorIsRefusedWithTheCodeInsteadOfBeingSkipped", "captureOut", "clearInstalledTable", "targetClassesAreTheTablesTargetClassesVerbatim", "theTableRowReallyLandsTheDonorMemberOnTheTargetClass", "withoutDonorArtifactsNothingIsInstalledAndTheLineSaysSo" ],
     "src/test/java/dev/unimute/inject/AccessorInvokerEngineTest.java" : [ "accessorGetterIsGeneratedAndReadsTheField", "accessorOnAbsentFieldIsRefusedWithItsOwnCode", "accessorOnFieldWithAnotherDescriptorIsRefusedAsMismatch", "accessorSetterIsGeneratedAndWritesTheField", "invokerFactoryCreatesTheTargetClass", "invokerForwardsArgumentsAndReturnValueToThePrivateMethod", "invokerOnAbsentMethodIsRefusedWithItsOwnCode", "invokerOnMethodWithAnotherDescriptorIsRefusedAsMismatch" ],
@@ -1581,7 +1586,7 @@
     "src/test/java/dev/unimute/preflight/host/CrossArtifactTargetTest.java" : [ "hostClassesStillAnswerHost", "targetInsideAnotherArtifactResolvesInsteadOfBecomingOurGap", "withoutArtifactTableTheAnswerIsUnknownNotAbsent" ],
     "src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java" : [ "literalHitWinsEvenWhenTheDescriptorTypeHasNoProjection", "translatableDescriptorThatHostDoesNotDeclareStaysAModDefect", "unprojectableDescriptorAgainstADifferentDeclarationIsOurDebt" ],
     "src/test/java/dev/unimute/preflight/host/FieldSelectorResolutionTest.java" : [ "declaredFieldResolvesWithItsRealKey", "fieldDeclaredOnSuperTypeIsResolvedThroughTheChain", "genuinelyAbsentFieldStillReportsAnAbsence", "sameNameWithAnotherDescriptorIsASignatureMismatchNotAnAbsence" ],
-    "src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java" : [ "memberDescriptorIsProjectedToIntermediary", "mojmapTypeThatTheTableDoesNotKnowIsNamedNotSilentlyKept" ],
+    "src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java" : [ "bytes", "firstParameterThatIsNeitherHostNorItsStateIsRefused", "memberDescriptorIsProjectedToIntermediary", "mojmapTypeThatTheTableDoesNotKnowIsNamedNotSilentlyKept", "overloadWithTheSameNameIsSelectedByItsDescriptor", "read", "targetThatIsNotTheInterfaceMemberMinusItsFirstParameterIsRefused", "text" ],
     "src/test/java/dev/unimute/preflight/host/HostArtifactIndexTest.java" : [ "artifactClassesAreIndexedAndSayTheyComeFromTheArtifact", "classesInsideANestedBundleJarAreIndexed", "hostWinsWhenTheSameClassIsAlsoShippedByAnArtifact", "sameClassWithDifferentBytecodeIsRejectedNamingBothSides" ],
     "src/test/java/dev/unimute/preflight/host/HostClassBoundaryTest.java" : [ "missingMiddleClassStaysAGap", "platformSuperTypeIsABoundaryNotAGap" ],
     "src/test/java/dev/unimute/preflight/host/HostClassBridgeTest.java" : [ "aPresentAnswerThatTheLoaderCannotLoadIsADefectNotASilentFallback", "anEmptyIndexIsUncoveredRatherThanAbsent", "intermediarySpellingMissingFromACompleteIndexIsAnAbsentWithEvidence", "officialSpellingReceivesTheMidnamedClassThatExists", "theSameClassUnderItsOwnSpellingIsPresentNotAbsent", "withoutAnAliasTableAnOfficialNameCannotBeAnsweredAndSaysSo" ],
@@ -2713,7 +2718,7 @@
     "sha256" : "00c8e50ada02821823672f53ebf3910a95721a39cfbf7997aa7db0a53c088ae9"
   }, {
     "path" : "src/test/java/dev/unimute/host/patch/DonorMemberShapeTest.java",
-    "sha256" : "59d203b574df36138db12915ee69e3d91912d7526cba673aff93acce9008c0fa"
+    "sha256" : "28297dd201ee34b0365dd6f99fd1010698ea55b42291e6d258687b753cba064d"
   }, {
     "path" : "src/test/java/dev/unimute/host/patch/DonorResourceResolutionTest.java",
     "sha256" : "87603c0d51b8083419a5be8488ff69435807d056dfce580b2e37db26628d9429"
@@ -3016,7 +3021,7 @@
     "sha256" : "2dc99c67b757f951e6b71acf5aecbd6675e241da1e85b9d379467bbd4d300d95"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java",
-    "sha256" : "3bcb8acb709b364c7e860f00bdd67d35be0bb1b4ef3394c4b58731577d54159f"
+    "sha256" : "4db2bfa19abfc45aa9a89dee6046bc91f5895249ad536ced62dabbf2c6c84b5c"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/HostArtifactIndexTest.java",
     "sha256" : "04b19ed1df1b7dcc10a3086f7153fe412447c57f3e882894a5900e3638cdf248"

@@ -631,9 +631,12 @@ public final class ArgInjectionParser {
     /**
      * {@code require}/{@code expect}/{@code allow} 三个计数元素。
      *
-     * <p>负值一律拒绝：上游只用非负整数表示「至少/恰好/至多几处」，负值没有定义（{@code -1} 只作为
-     * 注解缺省值出现在字节码里，而缺省在 ASM 里表现为「元素不存在」）。写负值又想当缺省，等于作者对
-     * 计数有要求却表达不出来，静默按缺省处理会把他要的检查删掉。
+     * <p><b>{@code -1} 是注解自己的缺省值，写成它等于没写</b>：上游三个元素的缺省都是 {@code -1}
+     * （{@code require = -1} 表示用配置的 {@code defaultRequire}、{@code expect = -1} 表示不断言、
+     * {@code allow = -1} 表示没有上限）。作者显式写 {@code -1} 是完全合法的写法，此前这里一律当「负值没有定义」
+     * 拒绝，等于把合法写法判成不支持的形态——玩家看到「加载器报错」，模组作者却什么都没写错。
+     *
+     * <p>小于 {@code -1} 的值上游确实没有定义，仍按「不确定就拒绝」处理：既不猜成缺省，也不当非负值用。
      */
     private static OptionalInt countsElement(
             String subject, String declaration, String name, AnnotationValues values, String element,
@@ -642,10 +645,13 @@ public final class ArgInjectionParser {
         if (declared.isEmpty()) {
             return OptionalInt.empty();
         }
-        if (declared.getAsInt() < 0) {
+        if (declared.getAsInt() == -1) {
+            return OptionalInt.empty();
+        }
+        if (declared.getAsInt() < -1) {
             refusals.add(refuse(subject, declaration, ArgRefusalCode.ELEMENT_UNSUPPORTED,
                     "@" + name + " 的 " + element + "=" + declared.getAsInt()
-                            + " 是负数：上游只用非负整数表示计数要求，负值没有定义"));
+                            + " 小于 -1：上游只用 -1 表示「没写」，其余负值没有定义"));
             return OptionalInt.empty();
         }
         return declared;

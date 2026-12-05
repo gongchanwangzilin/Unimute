@@ -37,7 +37,7 @@ public record Slice(String id, ArgAt from, ArgAt to) {
      * {@code InstructionRange} 都是），不带时端点定不下来——那一档由解析器报「端点种类在这里定不下来」，
      * 退回「缺判别值」会让读日志的人以为补个 args 就够，而端点这一路根本没有别的槽位可补。
      */
-    private static final java.util.Set<dev.unimute.inject.AtKind> ENDPOINT_KINDS = java.util.Set.of(
+    static final java.util.Set<dev.unimute.inject.AtKind> ENDPOINT_KINDS = java.util.Set.of(
             dev.unimute.inject.AtKind.HEAD, dev.unimute.inject.AtKind.RETURN, dev.unimute.inject.AtKind.TAIL,
             dev.unimute.inject.AtKind.INVOKE, dev.unimute.inject.AtKind.FIELD, dev.unimute.inject.AtKind.NEW,
             dev.unimute.inject.AtKind.CONSTANT);

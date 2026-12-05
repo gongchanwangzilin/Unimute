@@ -274,9 +274,17 @@ class T1TailsProductionTest {
                 "这条声明没有被计划跳过，两个作用域的数各记各的，不许合起来报: " + captured.out());
     }
 
-    /** a2 的反面：{@code defaultRequire: 2} 是 UMIR 表达不了的计数要求，必须按未映射拒绝而不是折成 true。 */
+    /**
+     * a2：{@code defaultRequire: 2} 是**计数要求**——只落到 1 处就是硬拒。
+     *
+     * <p>旧口径（「IR 还没有 {@code requiredCount} 槽位，所以按能力缺口拒」）已经过期：那个槽位现在被
+     * {@code host/InjectionWiring:420} 交给引擎当下界，现行结局是 {@code REFUSED} +
+     * {@code MIXIN_REQUIRE_COUNT_UNMET} + {@code require=2 matched=1}。这个口径由三条绿用例钉着
+     * （{@code RequireCountProductionPathTest} / {@code RequireCountRefusalTest} / {@code RequireSourceInLedgerTest}），
+     * 本条只是从生产入口再验一遍。用例名跟着改：名字里的「UnsupportedCapability」已经不是事实。
+     */
     @Test
-    void defaultRequireCountAboveOneIsRefusedAsAnUnsupportedCapability(@TempDir Path directory)
+    void defaultRequireCountAboveOneIsRefusedWhenTheMatchCountFallsShort(@TempDir Path directory)
             throws IOException {
         Path host = hostJar(directory.resolve("host"));
         Map<String, byte[]> entries = fabricEntries("""
@@ -289,12 +297,14 @@ class T1TailsProductionTest {
                 """);
         Path mod = ModJarBuilder.write(directory.resolve("mods"), "default-require-two.jar", entries);
 
-        Captured captured = runLoaderMain(host.toString(), mod.toString());
+        // `--run`：计数判定发生在注入阶段，不带它连注入都不跑，refusal 行不会出现。
+        Captured captured = runLoaderMain("--run", host.toString(), mod.toString());
 
-        // 码从 UNMAPPED_DECLARATIONS 换成能力缺口专用码：那个码的意思是「有声明我们没承载」，
-        // 会把「模型缺一个整数字段」说成「这份制品有声明没被转换」，性质从我们的债变成制品的账。
-        assertRefusal(captured, "MIXIN_REQUIRE_COUNT_UNSUPPORTED");
-        assertTrue(refusalLine(captured).contains("defaultRequire"), refusalLine(captured));
+        // 现行口径：计数不符是模组声明的下限没被满足（MOD_DEFECT），不是「我们没承载这个声明」。
+        assertRefusal(captured, "MIXIN_REQUIRE_COUNT_UNMET");
+        assertTrue(
+                refusalLine(captured).contains("require=2 matched=1"),
+                "拒绝理由必须带 require=2 matched=1（只写「数量不符」等于没说差多少）: " + refusalLine(captured));
     }
 
     /**

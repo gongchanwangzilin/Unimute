@@ -141,6 +141,50 @@ generate() { # $1 intermediary|mojmap
   [ -n "$shim_classes" ] || fail "provenance" "namespace=$ns 的产物没有 source.shim.classes（垫片面在这份索引里不可见）"
   [ "$shim_classes" = "$shim_rows" ] || fail "shim-rows" "namespace=$ns 的 source.shim.classes=$shim_classes，但垫片清单 $shim_rows 行"
 
+  # 垫片面**按包前缀拆开**。`shim.classes` 这一个数会被当成「垫片面有多大」的刻度（L3 的 `cov(shim)`
+  # 就靠它算），而它把 `org/spongepowered` 的 mixin 桩和 `net/minecraftforge` 的 Forge 垫片算在一起时，
+  # 将来补了 29 个 `IForge*`、这个刻度几乎不动——失灵的那一栏恰好是唯一能证明「垫片族在推进」的证据。
+  # 所以这里给分组表，不替读的人把 847 当一件事。
+  local shim_list="$OUT/logs/shim-$ns.tsv"
+  if unzip -p "$jar" META-INF/unimute-shim-classes.tsv > "$shim_list" 2>/dev/null; then
+    echo "SHIM_GROUP namespace=$ns shim.classes=$shim_classes"
+    awk -F'\t' '
+      {
+        internal = $1
+        gsub(/[.]/, "/", internal)
+        if (internal ~ /^net\/minecraftforge\//) bucket = "net/minecraftforge/**"
+        else if (internal ~ /^net\/fabricmc\//) bucket = "net/fabricmc/**"
+        else if (internal ~ /^org\/spongepowered\//) bucket = "org/spongepowered/**"
+        else if (internal ~ /^org\/apache\/logging\//) bucket = "org/apache/logging/**"
+        else {
+          bucket = "其它"
+          package = internal
+          sub(/\/[^\/]*$/, "", package)
+          other[package]++
+        }
+        count[bucket]++
+        total++
+      }
+      END {
+        split("net/minecraftforge/** net/fabricmc/** org/spongepowered/** org/apache/logging/** 其它", order, " ")
+        for (i = 1; i <= 5; i++) printf "  %-24s %d\n", order[i], count[order[i]]
+        nk = 0
+        for (package in other) nk++
+        printf "  其它分布：%d 个包", nk
+        split("", shown)
+        for (round = 0; round < 3; round++) {
+          best = ""; bestn = -1
+          for (package in other) if (!(package in shown) && other[package] > bestn) { best = package; bestn = other[package] }
+          if (best == "") break
+          printf "，%s=%d", best, bestn
+          shown[best] = 1
+        }
+        printf "\n"
+      }' "$shim_list"
+  else
+    echo "SHIM_GROUP namespace=$ns shim.classes=$shim_classes detail=产物里没有 META-INF/unimute-shim-classes.tsv"
+  fi
+
   # member-coverage 这一族键是「每类成员覆盖率」的自证。现在只**报告在场与否**，不在这里断言：
   # 断言一个还没定型的键名，会把「产物少写了键」和「我写错了键名」混成同一种红。
   local coverage=absent

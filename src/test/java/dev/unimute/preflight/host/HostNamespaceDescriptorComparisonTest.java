@@ -112,24 +112,35 @@ class HostNamespaceDescriptorComparisonTest {
     }
 
     /**
-     * 归因门槛：索引自己说「库清单没取到」时，签名不一致**不许**记模组（§9.3）。
+     * 降级那一半的触发条件：**宿主索引里根本没有这个类**（这个类由本批某个制品提供）时，签名族的否定不成立。
      *
-     * <p>实测那条误归因的归因行末尾写着 {@code coverage=INCOMPLETE libs=?}——判据自己在日志里承认没看全，
-     * 却仍然出了 {@code MOD_DEFECT}。两档在数据里必须是两个值：这一条钉住降级后的码与它的留痕。
+     * <p>分轴写死在这里（Captain 2026-12-05 02:37 的裁定）：
+     * <ul>
+     *   <li><b>「这个类里有没有这个成员、描述符是否一致」</b>凭据是该类自己的事实表——宿主索引里有它就
+     *       算 COMPLETE，与库清单取没取到无关（那两条冻结用例问的就是这一轴）；</li>
+     *   <li><b>「这个类在不在场」</b>才需要库清单；宿主索引不认这个类时，签名级的否定就只能是「我们没证」。</li>
+     * </ul>
+     *
+     * <p>所以这一条把夹具造成后一种：目标类只在本批制品的类表里，宿主索引没有它。
      */
     @Test
-    void incompleteCoverageDowngradesTheBlameInsteadOfNamingTheMod(@TempDir Path directory) throws IOException {
-        JarInjectionTargetRegistry registry = incompleteCoverageRegistry(directory);
+    void aClassOutsideTheHostIndexDowngradesTheBlameToNotProven(@TempDir Path directory) throws IOException {
+        JarInjectionTargetRegistry registry = artifactOwnedClassRegistry(directory);
+
+        assertEquals(
+                InjectionTargetRegistry.ClassCoverage.INCOMPLETE,
+                registry.classCoverage(HOST_CLASS),
+                "夹具前提：宿主索引不认这个类（它由制品提供），覆盖度就不是 COMPLETE");
 
         InjectionTargetRegistry.Resolution.Unresolved unresolved = assertInstanceOf(
                 InjectionTargetRegistry.Resolution.Unresolved.class,
                 registry.resolve(HOST_CLASS, "<init>(Lnet/minecraft/class_1795;)V"),
-                "宿主没有这个构造器，不许当命中");
+                "制品里的类没有这个构造器，不许当命中");
 
         assertEquals(
                 "MIXIN_TARGET_SIGNATURE_NOT_PROVEN",
                 unresolved.refusal().code(),
-                "coverage=INCOMPLETE 时不许出 SIGNATURE_MISMATCH：看没全的时候这个「不一致」不成立");
+                "宿主索引不认这个类时，签名级的否定只能是「我们没证」，不许记模组缺陷");
         assertInstanceOf(
                 Attribution.LoaderInternal.class,
                 unresolved.refusal().attribution(),
@@ -139,10 +150,7 @@ class HostNamespaceDescriptorComparisonTest {
                 "降级必须留痕，否则条数凭空挪到我们这一栏: " + unresolved.refusal().detail());
         assertTrue(
                 unresolved.refusal().detail().contains("view=INCOMPLETE"),
-                "行里要保留覆盖度原值: " + unresolved.refusal().detail());
-        assertTrue(
-                unresolved.refusal().detail().contains("libs=absent"),
-                "行里要保留库条数原值（没取到就是 absent，不是 0）: " + unresolved.refusal().detail());
+                "行里要保留视野原值: " + unresolved.refusal().detail());
     }
 
     /**
@@ -205,29 +213,19 @@ class HostNamespaceDescriptorComparisonTest {
                         .index());
     }
 
-    /**
-     * 覆盖度 INCOMPLETE 的注册表：只给客户端 jar、没给库清单，与 `libs=?` 那一行是同一种形态。
-     */
-    private static JarInjectionTargetRegistry incompleteCoverageRegistry(Path directory) throws IOException {
-        Path classes = directory.resolve("incomplete-classes");
-        HostIndexNamespaceAliasTest.writeClass(classes, "net/minecraft/class_1795");
-        HostIndexNamespaceAliasTest.writeClass(classes, "net/minecraft/class_1799");
+    /** 目标类只在本批制品的类表里、宿主索引不认它：签名级否定因此只能是「我们没证」。 */
+    private static JarInjectionTargetRegistry artifactOwnedClassRegistry(Path directory) throws IOException {
+        Path hostClasses = directory.resolve("host-only");
+        HostIndexNamespaceAliasTest.writeClass(hostClasses, "com/example/HostOnly");
+        Path hostJar = jar(directory.resolve("host-only.jar"), hostClasses);
+        Path artifactClasses = directory.resolve("artifact-owned");
+        HostIndexNamespaceAliasTest.writeClass(artifactClasses, "net/minecraft/class_1795");
+        HostIndexNamespaceAliasTest.writeClass(artifactClasses, "net/minecraft/class_1799");
         HostIndexNamespaceAliasTest.writeClass(
-                classes, "net/minecraft/class_1792", "<init>(Lnet/minecraft/class_1799;)V");
-        Path hostJar = jar(directory.resolve("host.jar"), classes);
-        Path tiny = directory.resolve("naming.tiny");
-        Files.writeString(
-                tiny,
-                String.join("\n",
-                        "tiny\t2\t0\tofficial\tintermediary",
-                        "c\ta\tnet/minecraft/class_1792",
-                        "c\tb\tnet/minecraft/class_1795",
-                        "c\tc\tnet/minecraft/class_1799"),
-                StandardCharsets.UTF_8);
-        return JarInjectionTargetRegistry.fromClientSources(
-                List.of(HostClassIndex.IndexSource.host(hostJar)),
-                HostNameMappings.fromTinyV2("intermediary", tiny),
-                null);
+                artifactClasses, "net/minecraft/class_1792", "<init>(Lnet/minecraft/class_1799;)V");
+        Path artifactJar = jar(directory.resolve("artifact-owned.jar"), artifactClasses);
+        return JarInjectionTargetRegistry.fromHostJar(hostJar)
+                .withArtifactClasses(HostClassIndex.ofJar(artifactJar));
     }
 
     /** 把一个类目录打成 jar：索引源只认 jar（`IndexSource.host` 的契约）。 */

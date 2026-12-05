@@ -2398,8 +2398,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      *   <li>描述符里有类型投不过去（映射表没有、索引没有、也不是本批制品自有的类）⇒
      *       {@code MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED}，归我方——换算没做完，那个「不一致」不成立；</li>
      *   <li>投得过去、投出来就是不一样 ⇒ 模组写了宿主里不存在的签名，{@code MIXIN_TARGET_SIGNATURE_MISMATCH}。
-     *       这一档还要过<a href="#viewForSignatureBlame">归因门槛</a>：索引自己说库清单没取到时，
-     *       就算差一格也降级成我方未证。</li>
+     *       这一档的视野凭据是<b>那个类自己的事实表</b>（{@link #viewForFactsInHand(String)}）：成员名与描述符
+     *       就在我们手上，与「库清单取没取到」无关——「类在不在场」才需要库清单。</li>
      * </ol>
      *
      * <p>不做第一步的后果在报表上分不出来：同一个码既表示「我们没看懂」又表示「模组写错」，
@@ -2443,32 +2443,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className + "#" + member,
                 "宿主类 " + className + " 声明了 " + describe(candidates) + "，与目标 " + member
                         + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标",
-                viewForSignatureBlame(className));
-    }
-
-    /**
-     * 「模组写错」这一档的归因门槛：**索引自己说它没看全时，不许把责任归给模组**。
-     *
-     * <p>实测那条误归因的归因行末尾写着 {@code coverage=INCOMPLETE libs=? source=client-jar+libraries
-     * provenance=present}——判据自己在日志里承认库清单没取到，却仍然出了 {@code MOD_DEFECT}。
-     * 原因是这一档此前按「那个类的事实表在手上」回答 {@code COMPLETE}，而整命名空间的覆盖度是另一件事：
-     * {@code INCOMPLETE} 是我们**点得出缺什么**的那一档（没拿到库清单 / 没接制品表 / 索引没有指纹）。
-     *
-     * <p>回答 {@code INCOMPLETE} 之后，{@link Refusals#capabilityGap} 会把
-     * {@code MIXIN_TARGET_SIGNATURE_MISMATCH} 换成本方未证的 {@code MIXIN_TARGET_SIGNATURE_NOT_PROVEN}，
-     * 并在 detail 末尾带上 {@code degraded-from=…} 与视野自述（{@code view=… libs=… source=…}）——
-     * 降级是换码，不是把条数悄悄挪到我们这一栏。
-     *
-     * <p><b>这一档只收 {@code INCOMPLETE}，不收 {@code UNKNOWN}</b>：{@code UNKNOWN} 是「调用方自建索引」
-     * 的形态，产品入口（{@code fromClientSources} / {@code fromClientJarWithLibraries} / {@code fromHostJar}）
-     * 一个都不产出它；把「成员表就在手上」也一并压成「我们没证」，会让成员级判据在没有客户端 jar 的场景里
-     * 失去可判性，而那时我们其实看得清那一格。要收紧到只看 {@code COMPLETE}，得同时改
-     * {@code DescriptorUntranslatedCodeTest} 与 {@code HostInitializerTargetTest} 这两条冻结用例——那是主的批次。
-     */
-    private ViewEvidence viewForSignatureBlame(String targetClass) {
-        return coverage() == ClassCoverage.INCOMPLETE
-                ? viewOf(ViewEvidence.Completeness.INCOMPLETE)
-                : viewForFactsInHand(targetClass);
+                // 凭据是**这个类自己的事实表**：成员名与描述符都在手上。库清单那一轴管的是「类在不在场」，
+                // 不是「这个类里有没有这个成员」——拿它来降级，会把有证据的否定改写成「我们没证」。
+                viewForFactsInHand(className));
     }
 
     /**

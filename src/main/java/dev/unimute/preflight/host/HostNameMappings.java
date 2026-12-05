@@ -298,6 +298,22 @@ public final class HostNameMappings {
             return Optional.ofNullable(classesByPair.get(pairKey(from, to)).get(classInternalName));
         }
 
+        /**
+         * 取某一对命名空间的**表对象**（key = {@code from} 列原样字符串、value = {@code to} 列）。
+         *
+         * <p>为什么需要它：{@link #fromTinyV2(String, Path)} 把源列写死成第 0 列，只能给出
+         * {@code ns0 → target}；而模组字节里写的是 mojmap 名，那一对必须能取成一张可遍历的表。
+         */
+        public Optional<HostNameMappings> pair(String from, String to) {
+            return Optional.ofNullable(classesByPair.get(pairKey(from, to)))
+                    .map(classes -> {
+                        // 成员键形态自带区分（方法键带 `(...)`），同一张表同时给 methods 与 fields 是安全的。
+                        Map<String, String> members = membersByPair.getOrDefault(pairKey(from, to), Map.of());
+                        return new HostNameMappings(
+                                to, classes, members, members, Map.of(), Map.of(), Map.of());
+                    });
+        }
+
         /** 成员按「源命名空间里的 owner + 名字」定位；不同重载请用 {@link #projectMethod}。 */
         public Optional<String> projectMethod(String from, String to, String owner, String name, String descriptor) {
             requirePair(from, to);

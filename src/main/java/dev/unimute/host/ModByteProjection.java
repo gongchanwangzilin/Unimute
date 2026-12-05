@@ -136,6 +136,81 @@ final class ModByteProjection {
      * 名字表在建索引时生成、完整性由构造保证，而旧别名表有洞（7413 个有条目的类里 5992 个没有行）。
      * 两条都缺就是空表：那时投影仍不可用，拒绝消息会写「索引里也是 0 行」。
      */
+    /**
+     * 启动路径装表：**两个调用点（{@code LoaderMain} / {@code HostLauncher}）只调这一个方法**。
+     *
+     * <p>为什么必须合成一处：产品路径过去只装别名表（{@link #useIndexAliasesFromJar}），`tables` 恒为空，
+     * 于是 {@code OfficialNames.map} 全程 identity——真机形态是「投影被调到、写盘正常、输出与输入逐字节相同」。
+     * 装配分两处写，就会出现一处装了、一处没装，而症状是两个类名。
+     *
+     * @param hostJar    宿主索引 jar（别名表来源）
+     * @param projection 已经解析好的 {@code official → intermediary} 投影表；为 {@code null} 表示这次没有
+     */
+    static void installStartupMappings(Path hostJar, Path mappingsTiny) throws IOException {
+        useIndexAliasesFromJar(hostJar);
+        HostNameMappings projection = mappingsTiny == null
+                ? null
+                : HostNameMappings.fromTinyV2AllPairs(mappingsTiny).pair("mojmap", "intermediary").orElse(null);
+        installedTables = projection == null ? List.of() : List.of(projection);
+        installedSource = projection == null ? "host-index" : "tiny";
+        loaded = null;
+    }
+
+    /**
+     * 只给用例复位静态装配：静态状态在同一个 JVM 里会串味，两向用例必须各自从干净状态起跑。
+     *
+     * <p><b>产品路径不调</b>——产品只有 {@link #installStartupMappings} 一个装配入口。
+     */
+    static void resetForTest() {
+        installedTables = List.of();
+        installedSource = "none";
+        indexAliases = Map.of();
+        loaded = null;
+    }
+
+    /**
+     * 只给用例装一张投影表（不读索引 jar）。
+     *
+     * <p><b>产品路径不调</b>：产品走 {@link #installStartupMappings}，那里别名表与投影表必须同一次装上。
+     */
+    static void installTableForTest(HostNameMappings projection) {
+        installedTables = projection == null ? List.of() : List.of(projection);
+        installedSource = projection == null ? "host-index" : "tiny";
+        loaded = null;
+    }
+
+    /** 装进来的投影表（{@code -Dunimute.modMappings} 缺省时用它）。 */
+    private static volatile List<HostNameMappings> installedTables = List.of();
+
+    /** 这批表从哪儿来：{@code tiny} / {@code host-index} / {@code none}。 */
+    private static volatile String installedSource = "none";
+
+    /**
+     * 启动摘要那一行（格式固定）：{@code mod-mappings tables=<N> classes=<C> methods=<M> fields=<F> source=…}。
+     *
+     * <p>{@code tables=0} 也印，且那时 {@code source=none}——「没有表」与「有表」在日志里必须是两个形态，
+     * 否则「表没装上」只能靠 dump 与逐字节相同才看得出来。
+     */
+    static String summaryLine() {
+        Optional<ModByteProjection> ready = loaded().projection();
+        if (ready.isEmpty()) {
+            return "mod-mappings tables=0 classes=0 methods=0 fields=0 source=none";
+        }
+        ModByteProjection projection = ready.get();
+        int classes = 0;
+        int methods = 0;
+        int fields = 0;
+        for (HostNameMappings table : projection.tables) {
+            classes += table.classCount();
+            methods += table.methodCount();
+            fields += table.fieldCount();
+        }
+        String source = projection.tables.isEmpty() ? (indexAliases.isEmpty() ? "none" : "host-index")
+                : ("tiny".equals(installedSource) ? "tiny" : installedSource);
+        return "mod-mappings tables=" + projection.tables.size() + " classes=" + classes
+                + " methods=" + methods + " fields=" + fields + " source=" + source;
+    }
+
     static void useIndexAliasesFromJar(Path indexJar) throws IOException {
         dev.unimute.preflight.host.HostTypeAliases aliases =
                 dev.unimute.preflight.host.HostTypeAliases.ofJar(indexJar);
@@ -278,6 +353,11 @@ final class ModByteProjection {
                                 + " fields=" + memberObf.fieldCount());
     }
 
+    /** 这批表从哪儿来（摘要与 describe 同一口径）。 */
+    private String sourceLabel() {
+        return tables.isEmpty() ? "host-index" : installedSource;
+    }
+
     private byte[] projectCached(byte[] classBytes, String binaryName, String modId) {
         return projected.computeIfAbsent(binaryName, name -> projectBytes(classBytes, binaryName, modId));
     }
@@ -294,6 +374,12 @@ final class ModByteProjection {
         // 表里没有类级行的名字（例如 net/minecraft/server/MinecraftServer）本来就该保留原名，
         // 把它算成「未投影」会凭空造出几百条假债；而 com/mojang/blaze3d/** 这类
         // 「被 intermediary 搬进 net/minecraft/」的名字按前缀筛又会漏。两头都靠查表才分得清。
+        if (tables.isEmpty() && aliasMapsOursIsEmpty()) {
+            // 「没有表」是明确事实，不该表现为「所有名字都是源名」：那会让这道闸永远静默。
+            recordHostGap("host-gap code=" + MOD_MAPPINGS_ABSENT + " mod=" + modId + " class=" + binaryName
+                    + " detail=启动路径没有装进任何 mojmap→intermediary 投影表（tables=0），"
+                    + "本类原样输出，运行期引用 mojmap 名会解析不到");
+        }
         Optional<String> leftover = firstUnprojected(projectedBytes, tables);
         if (leftover.isPresent()) {
             String key = modId + "|" + leftover.get();
@@ -432,12 +518,12 @@ final class ModByteProjection {
         String setting = setting();
         if (setting.isBlank()) {
             // 没有 -D/环境变量不算「没有表」：默认来源是宿主索引自带的别名表。
-            if (indexAliases.isEmpty()) {
+            if (indexAliases.isEmpty() && installedTables.isEmpty()) {
                 return new Loaded(Optional.empty(), "系统属性 -D" + SETTING_PROPERTY + " 与环境变量 "
                         + SETTING_ENVIRONMENT + " 都没有给，宿主索引里的别名表也是 0 行");
             }
-            ModByteProjection indexed = new ModByteProjection(List.of(), Map.of(), Map.of(), null, null, null);
-            System.out.println("mod-mappings source=host-index " + indexed.describe());
+            ModByteProjection indexed = new ModByteProjection(installedTables, Map.of(), Map.of(), null, null, null);
+            System.out.println("mod-mappings source=" + indexed.sourceLabel() + " " + indexed.describe());
             return new Loaded(Optional.of(indexed), "");
         }
         List<HostNameMappings> tables = new ArrayList<>();
@@ -802,6 +888,10 @@ final class ModByteProjection {
      * 不是「漏投影」——按「名字没变」判，这些类会被记成 {@code MOD_CLASS_NOT_PROJECTED}，
      * 而玩家看到的那句话会把我们自己的视野缺口算到模组头上。
      */
+    private static boolean aliasMapsOursIsEmpty() {
+        return indexAliases.isEmpty();
+    }
+
     private static boolean isSourceName(List<HostNameMappings> tables, String internalName) {
         if (aliasMaps(internalName)) {
             return true;

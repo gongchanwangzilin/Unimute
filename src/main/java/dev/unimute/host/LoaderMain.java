@@ -1382,7 +1382,7 @@ public final class LoaderMain {
         // 不静默跳过——否则模组撞到的 NoSuchMethodError 会被读成它自己的问题。
         // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
         // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
-        ModByteProjection.useIndexAliasesFromJar(hostJar);
+        ModByteProjection.installStartupMappings(hostJar, mappings);
         // 类型层级端口接的是本次加载真正在用的那份索引（{@code index()} 而不是另建一份）：
         // {@code @Coerce} 的宽返回靠它判「真能赋值 / 确知不能 / 查不到」，三态一一对应、不许折。
         // 玩家开关的**最后一跳**要自己出声：这一行说的就是这个值从哪来、往下传的是什么。
@@ -2177,6 +2177,9 @@ public final class LoaderMain {
             allClaims.addAll(claims);
         }
         out.println(ShimDemandReport.pendingLine(ShimDemandReport.collect(allClaims)));
+        // 模组类投影用的是哪份表：`tables=0` 也要印（那时 source=none）——「表没装上」必须是一个可见形态，
+        // 否则它只能靠 dump 与输入逐字节相同才看得出来。
+        out.println(ModByteProjection.summaryLine());
         // 计划期攒下的宿主缺口（跨父同名库未隔离等）：与启动摘要同一个台账，谁先读到谁打印，
         // 这样「只出计划不启动」的那条路上这些行也不会消失——否则同一批制品走两条路径会有两份不同的话。
         for (String gap : ModByteProjection.drainHostGaps()) {

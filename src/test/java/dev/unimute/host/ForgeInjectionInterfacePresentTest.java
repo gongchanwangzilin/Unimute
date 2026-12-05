@@ -62,7 +62,7 @@ class ForgeInjectionInterfacePresentTest {
      * 用例就变成「一个都不许少」的严格形态：那时缺口由 {@code named − present} 现算，恒为空，
      * 不需要也不允许再留一份清单。
      */
-    private static final int PRESENT_RATCHET = 15;
+    private static final int PRESENT_RATCHET = 17;
 
     @Test
     void everyIForgeInterfaceNamedByTheInjectionTableIsInTheShimPackage() throws IOException {

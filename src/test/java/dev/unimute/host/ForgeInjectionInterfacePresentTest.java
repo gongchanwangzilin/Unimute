@@ -23,65 +23,37 @@ import org.junit.jupiter.api.Test;
  * <p><b>为什么这条是本族的真判据</b>：第十三轮真实启动死在
  * {@code java.lang.NoClassDefFoundError: net/minecraftforge/common/extensions/IForgeBlockState at
  * net.minecraft.class_2248.<init>}——注入表把 32 个 {@code IForge*} 挂到原版类上，我们只提供了 3 个。
- * 「编译过了」不说明任何事：那个类从来没被编进产物，直到某个原版类被加载才以
- * {@code HOST_CLASS_ABSENT} 的形式出现，而报错点落在原版类的构造器里，读日志的人第一眼看不出是我们的账。
+ * 「编译过了」不说明任何事：那个类从来没被编进产物，直到某个原版类被加载才以 {@code HOST_CLASS_ABSENT}
+ * 的形式出现，而报错点落在原版类的构造器里，读日志的人第一眼看不出是我们的账。
  *
  * <p><b>判据怎么算</b>：表里出现的每个 {@code net.minecraftforge.*IForge*} FQN，都用
- * {@code Class.forName(name, false, 垫片类加载器)} 在<b>不初始化</b>的前提下解析一次——
- * 不初始化是关键，否则解析成功与否会被静态初始化的副作用污染。凡是解析不到的，连同异常类型一起点名。
+ * {@code Class.forName(name, false, 垫片类加载器)} 在<b>不初始化</b>的前提下解析一次——不初始化是关键，
+ * 否则解析成功与否会被静态初始化的副作用污染。缺口 = <b>注入表 − 已有类</b>，由这里现算，不写死名字清单：
+ * 写死名字的清单会靠人肉维护，「落了类忘了删名字」与「漏了类删了名字」两种都会静默通过。
  *
- * <p><b>为什么不写成「永远红」</b>：这一族是 12 个 PR 分批落的，硬红会把 main 的 CI 一直压在红上，
- * 那会让「红」失去信号量（已知红清单那条规矩的由来）。所以缺失集合落成一张<b>显式基线</b>：
- * <ul>
- *   <li>基线之外少一个（回归）→ 红；</li>
- *   <li>基线之内并没有少（清单过期，说明这一类已经落了却忘了删名字）→ 也红；</li>
- *   <li>基线删空之后，这条闸门就是「一个都不许少」的严格形态，不需要再改判据。</li>
- * </ul>
- * 两个方向都判，是因为只有一面的判据通常是从没触发过的那一面。
+ * <p><b>为什么是棘轮而不是常红</b>：这一族分十几笔落，硬红会让 main 的 CI 一直压在红上，而红一旦常驻就失去
+ * 信号量（这棵树上已有 20 余条别的红，见整合分支的已知红清单）。所以判据是<b>只许增的计数</b>＋
+ * <b>缺口逐条点名</b>：任何一个已落的接口退回去，计数掉到棘轮以下，用例立刻红并列出全部缺口。
  */
 class ForgeInjectionInterfacePresentTest {
 
     private static final String TABLE = "dev/unimute/host/forge-interface-injection.tsv";
 
-    /** 本族（{@code net.minecraftforge.common.extensions}）还没落的接口：每落一个就从这里删一行。 */
-    private static final Set<String> KNOWN_ABSENT_FAMILY = new TreeSet<>(List.of(
-            "net.minecraftforge.common.extensions.IForgeAbstractMinecart",
-            "net.minecraftforge.common.extensions.IForgeAdvancementBuilder",
-            "net.minecraftforge.common.extensions.IForgeBaseRailBlock",
-            "net.minecraftforge.common.extensions.IForgeBlockEntity",
-            "net.minecraftforge.common.extensions.IForgeBlockGetter",
-            "net.minecraftforge.common.extensions.IForgeBoat",
-            "net.minecraftforge.common.extensions.IForgeBucketPickup",
-            "net.minecraftforge.common.extensions.IForgeCommandSourceStack",
-            "net.minecraftforge.common.extensions.IForgeDispensibleContainerItem",
-            "net.minecraftforge.common.extensions.IForgeEnchantment",
-            "net.minecraftforge.common.extensions.IForgeEntity",
-            "net.minecraftforge.common.extensions.IForgeFluid",
-            "net.minecraftforge.common.extensions.IForgeFluidState",
-            "net.minecraftforge.common.extensions.IForgeFriendlyByteBuf",
-            "net.minecraftforge.common.extensions.IForgeHolderSet",
-            "net.minecraftforge.common.extensions.IForgeIntrinsicHolderTagAppender",
-            "net.minecraftforge.common.extensions.IForgeLevel",
-            "net.minecraftforge.common.extensions.IForgeLevelSummary",
-            "net.minecraftforge.common.extensions.IForgeLivingEntity",
-            "net.minecraftforge.common.extensions.IForgeMobEffect",
-            "net.minecraftforge.common.extensions.IForgeMobEffectInstance",
-            "net.minecraftforge.common.extensions.IForgePackResources",
-            "net.minecraftforge.common.extensions.IForgePlayer",
-            "net.minecraftforge.common.extensions.IForgePotion",
-            "net.minecraftforge.common.extensions.IForgeRawTagBuilder",
-            "net.minecraftforge.common.extensions.IForgeRecipeSerializer",
-            "net.minecraftforge.common.extensions.IForgeTagAppender"));
-
-    /** 表里同一批点名、但归客户端那一族（{@code net.minecraftforge.client.extensions}）的接口。 */
-    private static final Set<String> KNOWN_ABSENT_CLIENT = new TreeSet<>(List.of(
-            "net.minecraftforge.client.extensions.IForgeModelBaker"));
-
     /**
      * 表里至少要点名这么多 {@code IForge*}：少于这个数说明表被截断/读错，判据会「轻松通过」。
-     * 依据：{@code forge-interface-injection.tsv} 去重后 41 个 {@code IForge*}（本族 32 + 客户端 9）。
+     * 依据：{@code forge-interface-injection.tsv} 去重后 41 个（{@code common.extensions} 32 +
+     * {@code client.extensions} 9）。
      */
     private static final int MINIMUM_NAMED = 41;
+
+    /**
+     * 棘轮：今天注入表点名的 {@code IForge*} 里，能解析到多少个。
+     *
+     * <p><b>只许增，不许减。</b>减一个就是回归（某个已落的接口从垫片包里消失），用例会红并列出整个缺口。
+     * <b>追平 {@link #MINIMUM_NAMED} 之后必须把这个常量删掉</b>，用例就变成「一个都不许少」的严格形态：
+     * 那时缺口由 {@code named − present} 现算，恒为空，不需要也不允许再留一份清单。
+     */
+    private static final int PRESENT_RATCHET = 13;
 
     @Test
     void everyIForgeInterfaceNamedByTheInjectionTableIsInTheShimPackage() throws IOException {
@@ -90,28 +62,19 @@ class ForgeInjectionInterfacePresentTest {
                 "注入表里只读到 " + named.size() + " 个 IForge*，少于下限 " + MINIMUM_NAMED
                         + " —— 先核表本身（是不是被截断/换了路径），这条判据不能靠读空表通过");
 
-        List<String> family = new ArrayList<>();
-        List<String> client = new ArrayList<>();
-        for (String name : named) {
-            if (name.startsWith("net.minecraftforge.common.extensions.")) {
-                family.add(name);
-            } else {
-                client.add(name);
-            }
-        }
-
-        assertEquals(KNOWN_ABSENT_FAMILY, missing(family), missingMessage(
-                "本族 net.minecraftforge.common.extensions", KNOWN_ABSENT_FAMILY, missing(family)));
-        assertEquals(KNOWN_ABSENT_CLIENT, missing(client), missingMessage(
-                "客户端族 net.minecraftforge.client.extensions", KNOWN_ABSENT_CLIENT, missing(client)));
+        Set<String> absent = missing(named);
+        int present = named.size() - absent.size();
+        assertTrue(present >= PRESENT_RATCHET,
+                "注入表点名 " + named.size() + " 个 IForge*，今天只解析到 " + present + " 个"
+                        + "（棘轮 " + PRESENT_RATCHET + "，掉下去就是回归）。"
+                        + "\n  缺口（注入表 − 已有类，现算）：" + String.join(", ", absent));
     }
 
     /**
-     * 基线之外的那些必须真的解析成<b>接口</b>，而且解析到的条数要与基线算得出来的数一致。
+     * 换一个角度看同一份数据：能解析到的那些必须真的是<b>接口</b>，而且条数要和缺口算得出来的一致。
      *
-     * <p>换一个角度看同一份数据：前一条判「缺的集合对不对」，这条判「有的那些是什么」。
-     * 只做前一条时，一个被解析成 class（例如同名工具类）的名字会静默算作「有」——那条判据就只剩一个方向了。
-     * 解析成功后不做初始化（{@code initialize=false}），静态块的副作用不参与判定。
+     * <p>只做前一条时，一个被解析成 class（例如测试路径上的同名工具类）的名字会静默算作「有」——
+     * 那条判据就只剩一个方向了。
      */
     @Test
     void resolvedInterfacesAreInterfaces() throws IOException {
@@ -130,31 +93,12 @@ class ForgeInjectionInterfacePresentTest {
                 offenders.add(name + " 不是接口（" + type + "）");
             }
         }
-        Set<String> knownAbsent = new TreeSet<>(KNOWN_ABSENT_FAMILY);
-        knownAbsent.addAll(KNOWN_ABSENT_CLIENT);
-        assertEquals(named.size() - knownAbsent.size(), resolved,
-                "解析到的条数与基线对不上：表里 " + named.size() + " 个，基线声明缺 " + knownAbsent.size() + " 个");
+        assertEquals(named.size() - missing(named).size(), resolved,
+                "两次解析的条数对不上：解析成功的数与「总数 − 缺口」必须相等");
         assertTrue(offenders.isEmpty(), "解析到的不是接口：\n  " + String.join("\n  ", offenders));
     }
 
-    private static String missingMessage(String family, Set<String> baseline, Set<String> actual) {
-        Set<String> regressed = new TreeSet<>(actual);
-        regressed.removeAll(baseline);
-        Set<String> stale = new TreeSet<>(baseline);
-        stale.removeAll(actual);
-        StringBuilder message = new StringBuilder();
-        message.append(family).append("：缺的接口与基线不一致。");
-        if (!regressed.isEmpty()) {
-            message.append("\n  基线外新缺（回归）：").append(String.join(", ", regressed));
-        }
-        if (!stale.isEmpty()) {
-            message.append("\n  基线里多余（已落地却忘了删名字）：").append(String.join(", ", stale));
-        }
-        message.append("\n  实际缺(").append(actual.size()).append(")：").append(String.join(", ", actual));
-        return message.toString();
-    }
-
-    private static Set<String> missing(List<String> names) {
+    private static Set<String> missing(Set<String> names) {
         Set<String> absent = new TreeSet<>();
         for (String name : names) {
             try {

@@ -483,7 +483,10 @@ public interface IForgeBlock {
             net.minecraft.class_1922 level,
             net.minecraft.class_2338 pos,
             net.minecraft.class_2350 direction) {
-        return ((net.minecraft.class_2358)net.minecraft.class_2246.field_10036).method_10190(state);
+        if (!fireOddsArePublic()) {
+         throw unimplemented("getFlammability", "FireBlock#getBurnOdds 在运行期字节里不是 public：AT 加宽没生效");
+        }
+        return ((net.minecraft.class_2358) net.minecraft.class_2246.field_10036).method_10190(state);
     }
 
     /**
@@ -517,7 +520,10 @@ public interface IForgeBlock {
             net.minecraft.class_1922 level,
             net.minecraft.class_2338 pos,
             net.minecraft.class_2350 direction) {
-        return ((net.minecraft.class_2358)net.minecraft.class_2246.field_10036).method_10191(state);
+        if (!fireOddsArePublic()) {
+         throw unimplemented("getFireSpreadSpeed", "FireBlock#getIgniteOdds 在运行期字节里不是 public：AT 加宽没生效");
+        }
+        return ((net.minecraft.class_2358) net.minecraft.class_2246.field_10036).method_10191(state);
     }
 
     /**
@@ -734,5 +740,22 @@ public interface IForgeBlock {
     private static UnsupportedOperationException unimplemented(String member, String why) {
         return new UnsupportedOperationException(
                 "BLOCK_EXTENSION_UNIMPLEMENTED: IForgeBlock#" + member + " —— " + why);
+    }
+
+    /**
+     * Forge 用 AT 把 {@code FireBlock#getBurnOdds} / {@code getIgniteOdds} 加宽成 {@code public}
+     * （见 {@code host/at/forge-47.4.28.cfg}）。我们的运行期字节若没被那条 AT 加宽，直接调会以
+     * {@code IllegalAccessError} 崩在玩家那里——无码、无法归因。所以调用前先判可访问性，
+     * 不可访问就走带码出口。**这是判据，不是保险**：把一次无法归因的崩溃换成一行可归因的拒绝。
+     */
+    private static boolean fireOddsArePublic() {
+        try {
+            return java.lang.reflect.Modifier.isPublic(net.minecraft.class_2358.class
+                            .getDeclaredMethod("method_10190", net.minecraft.class_2680.class).getModifiers())
+                    && java.lang.reflect.Modifier.isPublic(net.minecraft.class_2358.class
+                            .getDeclaredMethod("method_10191", net.minecraft.class_2680.class).getModifiers());
+        } catch (NoSuchMethodException gone) {
+            return false;
+        }
     }
 }

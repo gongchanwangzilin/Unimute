@@ -205,10 +205,8 @@ final class ModByteProjection {
             methods += table.methodCount();
             fields += table.fieldCount();
         }
-        String source = projection.tables.isEmpty() ? (indexAliases.isEmpty() ? "none" : "host-index")
-                : ("tiny".equals(installedSource) ? "tiny" : installedSource);
         return "mod-mappings tables=" + projection.tables.size() + " classes=" + classes
-                + " methods=" + methods + " fields=" + fields + " source=" + source;
+                + " methods=" + methods + " fields=" + fields + " source=" + loaded().source();
     }
 
     static void useIndexAliasesFromJar(Path indexJar) throws IOException {
@@ -236,6 +234,15 @@ final class ModByteProjection {
     private static final String CLAUSE = "CLS-004";
 
     private static final String INTERMEDIARY = "intermediary";
+
+    /**
+     * 模组字节里出现的命名空间：Forge 官方映射（mojmap）。模组类名投影的**源侧**就是它。
+     *
+     * <p>为什么方向要写死在常量里：表里有三列以上时，「第一列」是混淆名、mojmap 在中间。
+     * 按列序取（`fromTinyV2` 的老口径）拿到的是混淆名做键，查官方名一个都查不中——
+     * 症状是「表装上了、投影却一个类都没改」，而日志里看不出方向错了。
+     */
+    private static final String MOJMAP = "mojmap";
 
     /** 拼写表的目标命名空间：只用来把描述符翻成 srg 拼写，不参与模组类名投影。 */
     private static final String SRG = "srg";
@@ -485,7 +492,7 @@ final class ModByteProjection {
     }
 
     /** 一次加载的结果：表可用、或不可用且带上理由（两个状态在类型上分开，不用 null 兼表两意）。 */
-    private record Loaded(Optional<ModByteProjection> projection, String detail) {}
+    private record Loaded(Optional<ModByteProjection> projection, String detail, String source) {}
 
     /**
      * 一份表在本次启动里的**角色**。两个角色的用法完全不同，混起来就是静默投到错的命名空间。
@@ -520,11 +527,13 @@ final class ModByteProjection {
             // 没有 -D/环境变量不算「没有表」：默认来源是宿主索引自带的别名表。
             if (indexAliases.isEmpty() && installedTables.isEmpty()) {
                 return new Loaded(Optional.empty(), "系统属性 -D" + SETTING_PROPERTY + " 与环境变量 "
-                        + SETTING_ENVIRONMENT + " 都没有给，宿主索引里的别名表也是 0 行");
+                        + SETTING_ENVIRONMENT + " 都没有给，宿主索引里的别名表也是 0 行", "none");
             }
             ModByteProjection indexed = new ModByteProjection(installedTables, Map.of(), Map.of(), null, null, null);
             System.out.println("mod-mappings source=" + indexed.sourceLabel() + " " + indexed.describe());
-            return new Loaded(Optional.of(indexed), "");
+            // 摘要行的 source 只回答「哪条路赢了」：装配（assembled）还是属性覆盖（property）。
+            // 装配进来的是 tiny 还是索引别名，由上一行的 describe 说清，两个问题不挤在一格。
+            return new Loaded(Optional.of(indexed), "", "assembled");
         }
         List<HostNameMappings> tables = new ArrayList<>();
         List<HostNameMappings> spelling = new ArrayList<>();
@@ -539,7 +548,7 @@ final class ModByteProjection {
             TableFile file = requireHeader(path);
             sources.add(piece + "(" + file.role().chinese + ")");
             if (file.role() == Role.PROJECTION) {
-                tables.add(file.table());
+                tables.add(projectionTable(file));
             } else if (file.role() == Role.SPELLING) {
                 spelling.add(file.table());
             } else {
@@ -595,9 +604,9 @@ final class ModByteProjection {
         ModByteProjection projection = new ModByteProjection(tables, srgMethods, srgFields, srgTable,
                 spelling.isEmpty() ? null : spelling.get(0),
                 memberObf.isEmpty() ? null : memberObf.get(0));
-        System.out.println("mod-mappings loaded files=" + sources.size() + " " + projection.describe()
-                + " sources=" + String.join(",", sources));
-        return new Loaded(Optional.of(projection), "");
+        System.out.println("mod-mappings loaded source=property files=" + sources.size() + " "
+                + projection.describe() + " sources=" + String.join(",", sources));
+        return new Loaded(Optional.of(projection), "", "property");
     }
 
     /**
@@ -662,6 +671,44 @@ final class ModByteProjection {
                     "mod 映射表解析失败（角色=" + role.chinese + "，目标命名空间=" + namespace + "）："
                             + path + " → " + unusable));
         }
+    }
+
+    /**
+     * 投影表按**命名空间对**取（{@code mojmap → intermediary}），不按列序取。
+     *
+     * <p>为什么必须按对取：真实映射表有三列以上（{@code official / mojmap / intermediary}），
+     * {@code fromTinyV2} 取的是「第一列 → 目标列」，于是键是混淆名 {@code acp}；模组字节里的
+     * {@code net/minecraft/resources/ResourceKey} 一个都查不中，整份表装上了却一个类都没改。
+     * 这条不是理论风险——第十七轮真机就是这样：{@code tables=1 classes=7423}，dump 与输入逐字节相同。
+     *
+     * <p>只换投影这一路用的表，不动 {@link #requireHeader} 交出的那份：角色判读与「第一列 → 目标列」
+     * 的口径由 {@code MappingRoleHeaderTest} 钉着，而投影要的是另一对列。两者是两件事，各用各的。
+     *
+     * <p>认不出这一对时<b>大声说</b>再退回老口径：退回本身是合法结局（表可能只有两列），
+     * 但「按哪一列做键」决定投影对不对，所以它必须是日志里的一等事实，不许静默。
+     */
+    private static HostNameMappings projectionTable(TableFile file) {
+        java.util.Optional<HostNameMappings> pair;
+        try {
+            pair = HostNameMappings.fromTinyV2AllPairs(file.path()).pair(MOJMAP, INTERMEDIARY);
+        } catch (IOException | RuntimeException unreadable) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    MOD_MAPPINGS_ABSENT,
+                    CLAUSE,
+                    "host",
+                    "mod 映射表读不出来（投影视图，期望 " + MOJMAP + " -> " + INTERMEDIARY + "）："
+                            + file.path() + " → " + unreadable));
+        }
+        if (pair.isPresent()) {
+            return pair.get();
+        }
+        System.out.println("mod-mappings.warn direction=source-columns-missing path=" + file.path()
+                + " wanted=" + MOJMAP + "->" + INTERMEDIARY
+                + " fallback=first-column-to-last-column 这张表里没有同时含 " + MOJMAP + " 与 "
+                + INTERMEDIARY + " 的列对；按老口径（第一列做键）继续，"
+                + "若投影后模组类名一个都没变，原因就在这里");
+        return file.table();
     }
 
     private static String setting() {

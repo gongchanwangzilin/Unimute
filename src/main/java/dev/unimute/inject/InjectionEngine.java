@@ -1556,16 +1556,7 @@ public final class InjectionEngine {
 
     private static int[] countBounds(
             OptionalInt require, OptionalInt expect, OptionalInt allow, int defaultRequire) {
-        int least = require.isPresent() ? require.getAsInt() : !expect.isEmpty() ? expect.getAsInt() : defaultRequire;
-        int most;
-        if (!allow.isEmpty() && allow.getAsInt() >= 0) {
-            most = allow.getAsInt();
-        } else if (require.isEmpty() && !expect.isEmpty() && expect.getAsInt() >= 0) {
-            most = expect.getAsInt();
-        } else {
-            most = -1;
-        }
-        return new int[] {least, most};
+        return dev.unimute.inject.arg.CountRequirement.bounds(require, expect, allow, defaultRequire);
     }
 
     /**

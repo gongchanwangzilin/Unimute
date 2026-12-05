@@ -429,6 +429,37 @@ public final class UmIr {
         }
 
         /**
+         * 同一个 mixin，但标上「目标类可以不存在」。
+         *
+         * <p>这个槽有两个来源，判据上是同一件事——**目标类缺席时不是拒绝，是跳过**：
+         *
+         * <ol>
+         *   <li>{@code @Pseudo}：上游明写「目标类可以不在」（{@code MixinClassReader} 直接看注解）；</li>
+         *   <li><b>带 {@code plugin} 的配置</b>：上游由插件的 {@code shouldApplyMixin}/{@code shouldApplyEnvironment}
+         *       决定这条 mixin 到底应不应用，插件把可选兼容的 mixin 排除掉时，目标类缺席不会报错，只是那条注入不落地
+         *       （例：modernfix / oculus 打进 sodium 与 cofh 的 mixin）。</li>
+         * </ol>
+         *
+         * <p>为什么共用一个布尔而不是加第二个：两者的消费后果逐字相同（跳过并留痕），而第二份布尔会让
+         * 「哪一档跳过」变成两份判据。区别只在留痕的 reason 上，由转换器写在配置级说明里，不写在这里。
+         */
+        public MixinClass asOptional() {
+            if (optional) {
+                return this;
+            }
+            return new MixinClass(
+                    className,
+                    classEntry,
+                    side,
+                    injectionTargets,
+                    origin,
+                    true,
+                    shadowMembers,
+                    finalMembers,
+                    priority);
+        }
+
+        /**
          * 本类对<b>某个目标成员</b>的生效优先级——注入层与预检的唯一取值点，不许各处各写一遍。
          *
          * <p>两个来源、两个作用域，顺序是上游定的：

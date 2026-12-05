@@ -496,6 +496,8 @@ public final class HostClassIndex {
         Map<String, SourceKind> kinds = new TreeMap<>();
         Map<String, Set<String>> interfaces = new TreeMap<>();
         List<Shadowed> shadowed = new ArrayList<>();
+        Set<String> declaredShims = new TreeSet<>();
+        Set<String> declaredVerifiedShims = new TreeSet<>();
         for (IndexSource source : sources) {
             Path jar = requirePath(source.path(), "source.path");
             if (!Files.isRegularFile(jar)) {
@@ -504,8 +506,15 @@ public final class HostClassIndex {
             try (InputStream raw = Files.newInputStream(jar)) {
                 indexJarStream(raw, 0, source, index, origins, kinds, interfaces, shadowed, false);
             }
+            // 索引 jar 自己带着「哪些类是垫片」的两张表（由 HostIndexJarBuilder 写）。读它才算消费了产出方的事实：
+            // 不读的话，从索引 jar 建出来的索引一律把垫片类当成宿主字节原文，于是「垫片少一个成员」会被判成
+            // 「宿主没有这个成员」，最后记到模组头上。老格式产物没有这两张表，那就是空集合——不影响任何判据。
+            declaredShims.addAll(HostIndexJarBuilder.shimClassesOf(jar));
+            declaredVerifiedShims.addAll(HostIndexJarBuilder.verifiedShimClassesOf(jar));
         }
-        return new HostClassIndex(index, origins, kinds, interfaces, shadowed);
+        return new HostClassIndex(index, origins, kinds, interfaces, shadowed)
+                .withShimClasses(declaredShims)
+                .withVerifiedShimClasses(declaredVerifiedShims);
     }
 
     /**
@@ -975,6 +984,35 @@ public final class HostClassIndex {
         return (int) kinds.values().stream()
                 .filter(kind -> kind == SourceKind.SHIM || kind == SourceKind.SHIM_VERIFIED)
                 .count();
+    }
+
+    /**
+     * 垫片面库存的**自证行**：有就是既给条数又点名，没有就写清为什么没有。
+     *
+     * <p>为什么不许只印一个 {@code 0}：{@code 0} 分不清「这次加载确实没有垫片源」与「垫片源并了但没人读」
+     * ——后者是我们自己的判据没接上，看报表的人会以为垫片面本来是空的。两种形态在今天各出现过一次，
+     * 所以缺席必须带 {@code state=absent} 与原因，在场必须点名到具体类。
+     *
+     * <p>这条只是库存，**不进任何比值**：刻度是 {@link ShimCoverage}（分母取需求面）。
+     */
+    public String shimFaceLine() {
+        int sample = 12;
+        List<String> shimNames = new ArrayList<>();
+        for (Map.Entry<String, SourceKind> entry : kinds.entrySet()) {
+            if (entry.getValue() == SourceKind.SHIM || entry.getValue() == SourceKind.SHIM_VERIFIED) {
+                shimNames.add(entry.getKey());
+            }
+        }
+        Collections.sort(shimNames);
+        if (shimNames.isEmpty()) {
+            return "shim.face.classes=0 state=absent reason=no-shim-source"
+                    + " detail=本次索引里没有任何垫片来源：调用方没有并 --shim 的 loader-dist jar，"
+                    + "或那份索引 jar 是老格式（没有 META-INF/unimute-shim-classes.tsv）";
+        }
+        int shown = Math.min(shimNames.size(), sample);
+        String tail = shimNames.size() > shown ? ",…(+" + (shimNames.size() - shown) + ")" : "";
+        return "shim.face.classes=" + shimNames.size() + " state=present classes=["
+                + String.join(",", shimNames.subList(0, shown)) + tail + "]";
     }
 
     /**

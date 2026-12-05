@@ -110,6 +110,13 @@ public final class HostIndexCoverageMain {
             }
         }
 
+        List<Path> shimJars = new ArrayList<>();
+        for (String shim : options.getOrDefault("shim", List.of())) {
+            Path shimJar = Path.of(shim);
+            shimJars.add(shimJar);
+            sources.add(HostClassIndex.IndexSource.shim(shimJar));
+        }
+
         HostClassIndex index = HostClassIndex.ofSources(sources);
 
         HostNameMappings mojmapSide = HostNameMappings.fromProguardText("mojmap", mojmapMappings);
@@ -137,6 +144,8 @@ public final class HostIndexCoverageMain {
         for (String absent : missing) {
             out.append("  missing.library=").append(absent).append('\n');
         }
+        out.append("index.shim.jars=").append(shimJars.size()).append('\n');
+        out.append("index.shimFace=").append(index.shimFaceLine()).append('\n');
         out.append("projection.mojmap->intermediary=").append(projection.mojmapToIntermediaryCount()).append('\n');
         out.append("projection.intermediary->mojmap=").append(projection.intermediaryToMojmapCount()).append('\n');
         out.append("projection.unjoined=").append(projection.unjoinedCount()).append('\n');

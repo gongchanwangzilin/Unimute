@@ -623,6 +623,12 @@ public final class MixinClassReader {
                         && simple.startsWith(prefix)
                         && Character.isUpperCase(simple.charAt(prefix.length()))) {
                     String rest = simple.substring(prefix.length());
+                    // 全大写是常量名，不是驼峰：`getMAX_COUNT` 推成 `mAX_COUNT` 在任何命名空间里都拼不出来，
+                    // 那不是「目标不存在」，是我们自己把名字改坏了。`inject/GeneratedNames` 里同一件事早就
+                    // 带着这道保护（`allUpperCase ? rest : …`），这里补齐成同一判据。
+                    if (rest.equals(rest.toUpperCase(java.util.Locale.ROOT))) {
+                        return rest;
+                    }
                     return Character.toLowerCase(rest.charAt(0)) + rest.substring(1);
                 }
             }

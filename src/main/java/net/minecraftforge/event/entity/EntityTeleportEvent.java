@@ -6,8 +6,6 @@ import net.minecraft.class_1309;
 import net.minecraft.class_1684;
 import net.minecraft.class_239;
 import net.minecraft.class_243;
-import net.minecraft.class_3131;
-import net.minecraft.class_3143;
 import net.minecraft.class_3222;
 
 /**
@@ -40,19 +38,29 @@ public class EntityTeleportEvent extends EntityEvent
     public double getPrevZ() { return getEntity().method_23321(); }
     public class_243 getPrev() { return getEntity().method_19538(); }
 
+    /**
+     * {@code /teleport} 传送之前投递；取消即不传送。
+     *
+     * <p><b>名字必须是 {@code TeleportCommand}</b>：上游这个嵌套类就叫这个名字（它 extends
+     * {@code EntityTeleportEvent}，不是原版那个 {@code class_3143}）。模组字节码里的键是
+     * {@code EntityTeleportEvent$TeleportCommand}，早先这里照着原版类名写成 {@code class_3143}，
+     * 于是 {@code ForgeEventFactory#onEntityTeleportCommand} 的返回类型也跟着错——模组一引用就是
+     * {@code NoClassDefFoundError}。
+     */
     @Cancelable
-    public static class class_3143 extends EntityTeleportEvent
+    public static class TeleportCommand extends EntityTeleportEvent
     {
-        public class_3143(class_1297 entity, double targetX, double targetY, double targetZ)
+        public TeleportCommand(class_1297 entity, double targetX, double targetY, double targetZ)
         {
             super(entity, targetX, targetY, targetZ);
         }
     }
 
+    /** {@code /spreadplayers} 传送之前投递；取消即不传送。名字同上，必须是 {@code SpreadPlayersCommand}。 */
     @Cancelable
-    public static class class_3131 extends EntityTeleportEvent
+    public static class SpreadPlayersCommand extends EntityTeleportEvent
     {
-        public class_3131(class_1297 entity, double targetX, double targetY, double targetZ)
+        public SpreadPlayersCommand(class_1297 entity, double targetX, double targetY, double targetZ)
         {
             super(entity, targetX, targetY, targetZ);
         }

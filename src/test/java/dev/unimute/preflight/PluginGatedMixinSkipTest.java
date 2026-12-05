@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.Refusals;
 import dev.unimute.ir.UmIr;
+import dev.unimute.testsupport.IrFixtures;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 

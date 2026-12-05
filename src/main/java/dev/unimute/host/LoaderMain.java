@@ -1920,8 +1920,14 @@ public final class LoaderMain {
                 dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings);
         // 索引与「这份索引完不完整」必须由同一个出口给出：两者分两处写时，coverage 那一半迟早没人填，
         // 而它一旦没人填，「这个类本版本确实没有」就只能永远记成我们的债。
+        //
+        // `manifest` 在手时它**就是**那一格的事实：声明几条、解析几条。此前这里调的是不带 inventory 的重载，
+        // 于是归因行里的库条数永远是 `?`——不是没取到，是取到了没填。三态仍然保留：
+        //   manifest 缺席 → `?`（我们没拿到清单，算不出）；在册 0 条 → `0`（清单说这一版没有库）；在册 N 条 → `N`。
+        java.util.Optional<JarInjectionTargetRegistry.LibraryInventory> inventory = manifest.map(
+                known -> new JarInjectionTargetRegistry.LibraryInventory(known.declared(), known.resolved()));
         JarInjectionTargetRegistry registry =
-                JarInjectionTargetRegistry.fromClientSources(sources, naming, projection);
+                JarInjectionTargetRegistry.fromClientSources(sources, naming, projection, inventory.orElse(null));
         reportIndexProvenance(kept, registry.size(), manifest, log);
         return registry;
     }

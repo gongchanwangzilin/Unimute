@@ -82,9 +82,10 @@ public final class InjectionWiring {
      *
      * <p><b>零匹配那一档的台账条目现在没有原因码</b>（{@code InjectionEngine} 建它时 {@code code=""}），
      * 所以那一行印出来只有 {@code absent … owner=}，说不出为什么缺席。这一格不在这里补：补它要挑一枚
-     * 台账码，而{@link dev.unimute.failure.LedgerCodes#INJECTION_ZERO_MATCH_TOLERATED} 虽然登记了、
-     * 产品里一个产出点都没有——补码是产出方（{@code inject/**}）的活，装配层替它编一个等于把「我们不知道」
-     * 写成结论。
+     * 台账码，而{@code LedgerCodes#INJECTION_ZERO_MATCH_TOLERATED} 那个码**曾经登记过、已经删了**——
+     * 删的理由是零匹配本身不构成缺口（{@code require=0} 下它正是模组要的宽容，不是我们没做到）。
+     * 所以这里没有码可挂，也不许替产出方编一枚：{@code inject/**} 要真需要区分「零匹配」与别的缺席，
+     * 该由它自己产出带语义的码，装配层只负责原样印出来。
      *
      * <p><b>这三份行为什么分字段，而不是塞进一个 {@code ledgerLines}：</b>那个字段的行形被冻结用例钉着——
      * 每行都以 {@code injection } 开头，且「含 {@code REFUSED} 的行数」必须恰好等于 {@code refused()}。

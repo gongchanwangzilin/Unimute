@@ -822,7 +822,7 @@ class ForgeConverterTest {
     }
 
     @Test
-    void mixinMemberAnnotationsAreCarriedAndDescriptorlessSelectorsAreStillRefused(@TempDir Path directory)
+    void mixinMemberAnnotationsAreCarriedAndDescriptorlessSelectorsAreHandedToPreflight(@TempDir Path directory)
             throws IOException {
         Path jar = new ForgeTomlFixtures.Spec("memberforge-1.0.0.jar", ForgeTomlFixtures.MINIMAL_TOML)
                 .entry(ForgeTomlFixtures.MIXIN_CONFIG_PATH, ForgeTomlFixtures.MIXIN_CONFIG)
@@ -833,35 +833,29 @@ class ForgeConverterTest {
                         List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
                 .write(directory);
 
-        ForgeConverter.Outcome.Refused refused = refused(jar);
+        ForgeConverter.Outcome.Converted outcome = convertedOutcome(jar);
+        UmIr.Mod ir = outcome.ir();
 
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
-        UmIr.Mod audit = assertInstanceOf(UmIr.Mod.class, refused.auditIr().orElseThrow());
-        List<String> declarations = audit.unmappedDeclarations().stream()
-                .map(UmIr.UnmappedDeclaration::declaration)
+        // ① @Shadow/@Final 已由承载层落进 shadowMembers / finalMembers，并被三家转换器消费：
+        // 它们再出现在未映射清单里就是重复记账（清单非空即 CLS-006），这里连清单为空一起钉住。
+        assertTrue(
+                ir.unmappedDeclarations().isEmpty(),
+                () -> "已承载的成员注解 + 裸名选择器都不许留在未映射清单里: " + ir.unmappedDeclarations());
+        // ② 裸名选择器是上游合规写法：转换层原样下发成注入，落点唯一性由预检层判
+        // （承接用例 dev.unimute.preflight.host.JarInjectionTargetBareNameTest，码 MIXIN_TARGET_MEMBER_AMBIGUOUS）。
+        // 转换层再记一条未承载声明就是同一件事记两遍。
+        assertFalse(
+                outcome.gaps().stream()
+                        .anyMatch(gap -> gap.declaration().equals("injection-selector-without-descriptor")),
+                () -> "转换层不许为裸名选择器记缺口，那一栏由预检层承接: " + outcome.gaps());
+        List<String> selectors = ir.mixins().stream()
+                .flatMap(config -> config.mixins().stream())
+                .flatMap(mixin -> mixin.injectionTargets().stream())
+                .map(UmIr.InjectionTarget::member)
                 .toList();
         assertTrue(
-                declarations.contains("injection-selector-without-descriptor"),
-                () -> "裸名选择器必须仍记成未映射并拒绝: " + audit.unmappedDeclarations());
-        // 同族判据：@Shadow/@Final 的事实已由承载层落进 shadowMembers / finalMembers 并被三家转换器消费，
-        // 它们出现在未映射清单里就是重复记账（清单非空即 CLS-006）。这里断言的是「只剩真实缺口」，
-        // 不是「清单里出现了哪两个字符串」——名字会在理由被改写时漂移。
-        assertFalse(
-                declarations.contains("Shadow") || declarations.contains("Final"),
-                () -> "@Shadow/@Final 是已承载的成员事实，不许再进未映射清单: " + audit.unmappedDeclarations());
-        assertEquals(
-                List.of("injection-selector-without-descriptor"),
-                declarations,
-                () -> "Forge 路径剩下的未映射声明只能是那条真实缺口（裸名选择器）: "
-                        + audit.unmappedDeclarations());
-        String selectorReason = audit.unmappedDeclarations().stream()
-                .filter(item -> item.declaration().equals("injection-selector-without-descriptor"))
-                .map(UmIr.UnmappedDeclaration::reason)
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("缺少裸名选择器的拒绝条目: " + audit.unmappedDeclarations()));
-        assertTrue(
-                selectorReason.contains("\"tick\""),
-                () -> "拒绝理由必须原样引用被拒的选择器: " + selectorReason);
+                selectors.contains("tick"),
+                () -> "裸名选择器必须原样下发成注入，不许被丢掉: " + selectors);
     }
 
     /** 成员级注解 + 一条裸名选择器：Forge 路径必须与 Fabric / NeoForge 走同一套承载。 */

@@ -120,13 +120,16 @@ while [ "$i" -le "$RUNS" ]; do
     atlas=$(printf '%s' "$line" | grep -o 'atlas=[0-9]*' | cut -d= -f2)
     spawn=$(printf '%s' "$line" | grep -o 'spawn=[0-9]*' | cut -d= -f2)
     exc=$(printf '%s' "$line" | grep -o 'main_exceptions=[0-9]*' | cut -d= -f2)
+    # 链接期异常单独数：它们不进 `main_exceptions`（不是抛在 main 上），却同样是「跑起来了然后炸」。
+    linkerr=$(grep -a -cE 'VerifyError|AbstractMethodError|IncompatibleClassChangeError|NoSuchMethodError' "$LOG" 2>/dev/null)
     last_spawn=$(grep -a -o -E 'Preparing spawn area: [0-9]+%|准备生成区域中[:：] *[0-9]+%' "$log" 2>/dev/null | grep -o -E '[0-9]+%' | tail -1 | tr -d '%')
     good=yes
     [ "${verdict:-}" = "RAN" ] || good=no
     [ "${atlas:-0}" = "12" ] || good=no
     [ "${exc:-1}" = "0" ] || good=no
+    [ "${linkerr:-1}" = "0" ] || good=no
     [ -n "${last_spawn:-}" ] && [ "${last_spawn:-0}" -ge "$FLOOR" ] || good=no
-    rows+=("run=$i rc=$rc verdict=${verdict:-none} atlas=${atlas:-none} spawn=${spawn:-none} last_spawn=${last_spawn:-none}% main_exceptions=${exc:-none} ok=$good")
+    rows+=("run=$i rc=$rc verdict=${verdict:-none} atlas=${atlas:-none} spawn=${spawn:-none} last_spawn=${last_spawn:-none}% main_exceptions=${exc:-none} link_errors=${linkerr:-none} ok=$good")
     if [ "$good" = "yes" ]; then
         ok=$((ok + 1))
     else

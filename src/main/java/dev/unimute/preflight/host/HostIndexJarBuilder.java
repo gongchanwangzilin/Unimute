@@ -80,6 +80,18 @@ public final class HostIndexJarBuilder {
      */
     public static final String SHIM_ENTRY = "META-INF/unimute-shim-classes.tsv";
 
+    /**
+     * 垫片类里**成员面已按上游核对过**的那一批（点分、一行一个、升序）。
+     *
+     * <p>两份名单是两条轴：{@link #SHIM_ENTRY} 回答「哪个类是我们的垫片」（覆盖一律 {@code PARTIAL}），
+     * 这张表回答「哪几个垫片类的成员面已经核全」（覆盖可以当 {@code COMPLETE}）。只有已经在
+     * {@link #SHIM_ENTRY} 里的类才可能进这张表——免得凭一张手写清单把一个宿主类升级成我们的垫片面。
+     *
+     * <p>声明由**产出方**给：loader-dist 里同名的 {@code META-INF/unimute-shim-complete.tsv}，
+     * 生成器读到它才照抄进索引。生成器自己不看上游 API 面，它没有核对的资格。
+     */
+    public static final String SHIM_COMPLETE_ENTRY = "META-INF/unimute-shim-complete.tsv";
+
     /** 垫片包前缀（L5 给的事实：同一只 loader jar 里 {@code dev/unimute/**} 是加载器本体，不是垫片）。 */
     private static final List<String> SHIM_PREFIXES = List.of(
             "net/minecraftforge/", "net/fabricmc/", "org/spongepowered/", "org/apache/", "cpw/mods/",
@@ -451,8 +463,10 @@ public final class HostIndexJarBuilder {
         }
         // 垫片：并进索引让「类在场」答对，同时写出成员覆盖为 PARTIAL 的那张名单。
         Set<String> shimClasses = new TreeSet<>();
+        Set<String> verifiedShimClasses = new TreeSet<>();
         if (shimJar != null) {
             Path shim = requireFile(shimJar, "shimJar");
+            Set<String> declaredComplete = tsvNamesOf(shim, SHIM_COMPLETE_ENTRY);
             for (SourceClass sourceClass : readClasses(shim).values()) {
                 // 同一只 jar 里还有 dev/unimute/**（加载器本体）与 donor：按前缀只取垫片那几栏。
                 if (SHIM_PREFIXES.stream().noneMatch(sourceClass.name()::startsWith)) {
@@ -464,10 +478,19 @@ public final class HostIndexJarBuilder {
                     continue;
                 }
                 entries.put(entryName, emit(naming, sourceClass, sourceClass.name()));
-                shimClasses.add(sourceClass.name().replace('/', '.'));
+                String dotted = sourceClass.name().replace('/', '.');
+                shimClasses.add(dotted);
+                if (declaredComplete.contains(dotted)) {
+                    verifiedShimClasses.add(dotted);
+                }
             }
             if (!shimClasses.isEmpty()) {
                 entries.put(SHIM_ENTRY, (String.join("\n", shimClasses) + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+            if (!verifiedShimClasses.isEmpty()) {
+                entries.put(
+                        SHIM_COMPLETE_ENTRY,
+                        (String.join("\n", verifiedShimClasses) + "\n").getBytes(StandardCharsets.UTF_8));
             }
         }
         if (extraRejected[0] > 0) {
@@ -556,7 +579,8 @@ public final class HostIndexJarBuilder {
                         members,
                         methodsWithCode), StandardCharsets.UTF_8)
                 + "source.shim.jars=" + (shimJar == null ? 0 : 1) + "\n"
-                + "source.shim.classes=" + shimClasses.size() + "\n";
+                + "source.shim.classes=" + shimClasses.size() + "\n"
+                + "source.shim.classes.complete=" + verifiedShimClasses.size() + "\n";
         entries.put(PROVENANCE_ENTRY, provenanceText.getBytes(StandardCharsets.UTF_8));
 
         writeJar(target, entries);
@@ -791,6 +815,29 @@ public final class HostIndexJarBuilder {
     /**
      * 产物里的垫片类清单（点分）；没有这张表时是空集合（老格式产物，消费方据此按 COVER 处理）。
      */
+    public static java.util.Set<String> verifiedShimClassesOf(Path jar) throws IOException {
+        return tsvNamesOf(requireFile(jar, "jar"), SHIM_COMPLETE_ENTRY);
+    }
+
+    /** 读一只 jar 里的点名表（一行一个、忽略空行与 {@code #} 注释）；没有这张表就是空集合。 */
+    private static Set<String> tsvNamesOf(Path jar, String entryName) throws IOException {
+        Set<String> names = new TreeSet<>();
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
+            ZipEntry entry = zip.getEntry(entryName);
+            if (entry != null) {
+                try (InputStream raw = zip.getInputStream(entry)) {
+                    for (String line : new String(raw.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
+                        String text = line.trim();
+                        if (!text.isEmpty() && !text.startsWith("#")) {
+                            names.add(text);
+                        }
+                    }
+                }
+            }
+        }
+        return Set.copyOf(names);
+    }
+
     public static java.util.Set<String> shimClassesOf(Path jar) throws IOException {
         Path file = requireFile(jar, "jar");
         java.util.Set<String> names = new java.util.TreeSet<>();

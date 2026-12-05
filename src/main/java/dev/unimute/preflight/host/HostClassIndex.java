@@ -122,7 +122,7 @@ public final class HostClassIndex {
      * {@code coverage=HOST_INCOMPLETE libs=68 source=client-jar+libraries}——垫片 jar 不在来源里。
      * 把垫片并进来之后，它们的成员覆盖仍然是 {@link MemberCoverage#PARTIAL}，不许冒充 COMPLETE。
      */
-    public enum SourceKind { HOST, LIBRARY, SHIM, ARTIFACT }
+    public enum SourceKind { HOST, LIBRARY, SHIM, SHIM_VERIFIED, ARTIFACT }
 
     /**
      * 一个类的**成员覆盖**：这个类的成员表是不是全的。
@@ -133,7 +133,7 @@ public final class HostClassIndex {
     public enum MemberCoverage {
         /** 宿主 jar / 库 jar：成员表就是字节里的全部成员。 */
         COMPLETE,
-        /** 垫片 jar：我们的垫片面按构造不全，缺的成员不代表宿主里没有。 */
+        /** 垫片 jar，且这个类的垫片面没有逐成员核对过：缺的成员不代表宿主里没有。 */
         PARTIAL,
         /** 这个类不在任何索引源里。 */
         ABSENT
@@ -142,8 +142,10 @@ public final class HostClassIndex {
     /** 归因强弱：同一个类出现在多个源里且字节码事实一致时，取更强的那一种。 */
     private static int rank(SourceKind kind) {
         return switch (kind) {
-            case HOST -> 4;
-            case LIBRARY -> 3;
+            case HOST -> 5;
+            case LIBRARY -> 4;
+            // 核对过的垫片面与库同级：它的成员表也被逐成员核过，但同名时仍让给宿主与库（那两份是字节原文）。
+            case SHIM_VERIFIED -> 3;
             // 垫片与宿主同名时宿主赢：宿主那份成员表是全的，用它判「成员不存在」才成立。
             case SHIM -> 2;
             case ARTIFACT -> 1;
@@ -877,7 +879,7 @@ public final class HostClassIndex {
      */
     public MemberCoverage memberCoverage(String className) {
         return switch (kindOf(className).orElse(null)) {
-            case HOST, LIBRARY -> MemberCoverage.COMPLETE;
+            case HOST, LIBRARY, SHIM_VERIFIED -> MemberCoverage.COMPLETE;
             case SHIM -> MemberCoverage.PARTIAL;
             case null, default -> MemberCoverage.ABSENT;
         };
@@ -891,6 +893,29 @@ public final class HostClassIndex {
      * {@link SourceKind#SHIM}——不改任何字节码事实，只改「这个类的成员表算不算全」。
      */
     public HostClassIndex withShimClasses(java.util.Set<String> dottedClassNames) {
+        return relabelShim(dottedClassNames, SourceKind.SHIM);
+    }
+
+    /**
+     * 把一批垫片类标成**已核对**：它们的成员表按上游 API 面逐成员核过，覆盖可以当 {@link MemberCoverage#COMPLETE}。
+     *
+     * <p>为什么需要第二档：{@link #withShimClasses} 把整个垫片面按 {@code PARTIAL} 处理是对的——我们手写的
+     * 垫片类普遍不全。但垫片面是会补齐的（L5e 正在按类补），补完之后「这个类没有成员 X」就已经是真结论了。
+     * 没有这一档，{@code cov(shim)} 永远只有 PARTIAL 一个值，那个刻度就不是判据，只是一个数。
+     *
+     * <p>核对的事实由**产出方**声明（loader-dist 里的 {@code META-INF/unimute-shim-complete.tsv}），不由消费方猜：
+     * 索引自己不许把一个类升级成 COMPLETE，它没有核对上游 API 面的能力。
+     */
+    public HostClassIndex withVerifiedShimClasses(java.util.Set<String> dottedClassNames) {
+        return relabelShim(dottedClassNames, SourceKind.SHIM_VERIFIED);
+    }
+
+    /**
+     * 重标来源种类。名单**只由产出方给**（索引 jar 里的两张垫片表），这里不再判「这个类像不像垫片」：
+     * 从索引 jar 建索引时全部条目都只有一个来源（HOST），判不出来，而判错的方向是把我们自己的垫片面
+     * 当成字节原文——那正是这一整条线要修的病。
+     */
+    private HostClassIndex relabelShim(java.util.Set<String> dottedClassNames, SourceKind target) {
         Objects.requireNonNull(dottedClassNames, "垫片类名单不得为空");
         if (dottedClassNames.isEmpty()) {
             return this;
@@ -899,8 +924,11 @@ public final class HostClassIndex {
         int relabelledCount = 0;
         for (String name : dottedClassNames) {
             String key = canonicalOf(normalizeClassName(name));
-            if (classes.containsKey(key) && relabelled.get(key) != SourceKind.SHIM) {
-                relabelled.put(key, SourceKind.SHIM);
+            if (!classes.containsKey(key)) {
+                continue;
+            }
+            if (relabelled.get(key) != target) {
+                relabelled.put(key, target);
                 relabelledCount++;
             }
         }

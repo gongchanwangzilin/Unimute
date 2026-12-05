@@ -101,9 +101,9 @@ class DeferredRegisterSurfaceTest {
                         + "Lnet/minecraftforge/registries/DeferredRegister;");
 
         assertTrue(
-                !implemented.containsKey("SHIM_MEMBER_UNIMPLEMENTED"),
-                "create(IForgeRegistry, String) 是真实现（建一个空注册器），它的方法体里不该出现缺口码；"
-                        + "出现了说明它被悄悄改成了拒绝路径");
+                !implemented.containsKey("DeferredRegister#create(IForgeRegistry,String)"),
+                "create(IForgeRegistry, String) 是真实现（建一个空注册器），它不该走「先记账再抛」那条路；"
+                        + "方法体里出现台账成员名，说明它被悄悄改成了拒绝路径。实际方法体字符串：" + implemented);
     }
 
     /**
@@ -116,14 +116,30 @@ class DeferredRegisterSurfaceTest {
         Map<String, String> unimplemented = bodyStrings(
                 "create", "(Lnet/minecraft/class_2960;Ljava/lang/String;)"
                         + "Lnet/minecraftforge/registries/DeferredRegister;");
+        String whole = compiledClassAsText();
 
         assertTrue(
-                unimplemented.containsKey("SHIM_MEMBER_UNIMPLEMENTED"),
-                "动态建表那条重载的异常消息必须以缺口码 SHIM_MEMBER_UNIMPLEMENTED 开头；"
-                        + "读日志的人靠它区分「我们漏了成员」与「我们明知故犯」。实际消息片段：" + unimplemented);
+                unimplemented.containsKey("DeferredRegister#create(ResourceLocation,String)"),
+                "这条重载的方法体必须<b>先记账再抛</b>：台账那一行点名的是这个成员，缺了它就只剩一句异常。"
+                        + "实际方法体字符串：" + unimplemented);
         assertTrue(
-                String.join("|", unimplemented.values()).contains("RegistryBuilder"),
+                whole.contains("SHIM_MEMBER_UNIMPLEMENTED"),
+                "异常消息必须以缺口码 SHIM_MEMBER_UNIMPLEMENTED 开头；读日志的人靠它区分"
+                        + "「我们漏了成员」与「我们明知故犯」");
+        assertTrue(
+                whole.contains("RegistryBuilder"),
                 "消息必须点名缺的是哪块能力（RegistryBuilder），否则只剩一句 UOE");
+    }
+
+    /** 编译产物按 ISO-8859-1 读成文本：常量池里的 ASCII 字符串（码、类名、消息片段）直接可见。 */
+    private static String compiledClassAsText() throws IOException {
+        try (InputStream in = DeferredRegisterSurfaceTest.class.getClassLoader()
+                .getResourceAsStream("net/minecraftforge/registries/DeferredRegister.class")) {
+            if (in == null) {
+                throw new IllegalStateException("读不到 DeferredRegister 的编译产物字节");
+            }
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1);
+        }
     }
 
     /** 某个方法体内的字符串常量（{@code LDC} 直接量），按出现顺序。 */

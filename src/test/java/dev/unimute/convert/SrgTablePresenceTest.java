@@ -1,8 +1,12 @@
 package dev.unimute.convert;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * 随仓的 SRG 表必须能被加载器找到。
@@ -17,15 +21,16 @@ import org.junit.jupiter.api.Test;
 class SrgTablePresenceTest {
 
     @Test
-    void repositoryRootPropertyIsTheFirstRootTried() {
+    void repositoryRootPropertyIsTheFirstRootTried(@TempDir Path unrelated) {
         String previous = System.getProperty("unimute.repoRoot");
         try {
-            System.setProperty("unimute.repoRoot", java.nio.file.Path.of("").toAbsolutePath().toString());
-            java.util.List<java.nio.file.Path> roots = SrgMapping.layoutRoots();
-            assertTrue(
-                    !roots.isEmpty() && roots.get(0).equals(java.nio.file.Path.of("").toAbsolutePath().normalize())
-                            || roots.get(0).toString().equals(System.getProperty("unimute.repoRoot")),
-                    () -> "构建系统转发的 unimute.repoRoot 必须是第一个候选根，否则换工作目录后表就找不到: " + roots);
+            System.setProperty("unimute.repoRoot", unrelated.toString());
+            List<Path> roots = SrgMapping.layoutRoots();
+            assertEquals(
+                    unrelated.toAbsolutePath(),
+                    roots.get(0),
+                    () -> "构建系统转发的 unimute.repoRoot 必须是第一个候选根，否则换工作目录后随仓表就找不到: " + roots);
+            assertTrue(roots.size() > 1, () -> "属性之外仍要保留「CWD 往上」那几层，两路都试: " + roots);
         } finally {
             if (previous == null) {
                 System.clearProperty("unimute.repoRoot");

@@ -336,6 +336,7 @@ done
   echo "target-namespace.mojmap.artifacts=$(grep -c '^target-namespace=mojmap artifact=' "$NSTRACE" || true)"
   echo "target-namespace.intermediary.artifacts=$(grep -c '^target-namespace=intermediary artifact=' "$NSTRACE" || true)"
   echo "target-namespace.batch=$(sed -n 's/^target-namespace=\([a-z]*\) scope=batch.*/\1/p' "$NSTRACE" | head -n1)"
+  echo "namespace-fed=$(grep -c '^target-namespace=.* artifact=' "$NSTRACE")/$COUNT"
   echo "libraries.jar=$(find "$LIBRARIES" -name '*.jar' | wc -l | tr -d ' ')"
   echo "artifacts=$COUNT"
 } > "$OUT/README.txt"

@@ -322,13 +322,13 @@ public final class FabricConverter {
                         "fabric-converter",
                         "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",
                         "CLS-006",
-                        "UNMAPPED_DECLARATIONS",
+                        Refusals.UNMAPPED_DECLARATIONS,
                         jar.fileName(),
                         dev.unimute.failure.RefusalDetails.summarise(
                                 "存在 " + blockedEvidence + " 既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载",
                                 split.blocked().stream()
                                         .map(item -> new dev.unimute.failure.RefusalDetails.Item(
-                                                "UNMAPPED_DECLARATIONS", item.declaration(),
+                                                Refusals.UNMAPPED_DECLARATIONS, item.declaration(),
                                                 item.declaration() + " @ " + item.pointer(),
                                                 item.reason()))
                                         .toList()));

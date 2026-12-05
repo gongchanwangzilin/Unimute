@@ -9,8 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.unimute.contract.ClauseRegistry;
+import dev.unimute.convert.GapLedger;
+import dev.unimute.failure.CapabilityGap;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.LoadReport;
 import dev.unimute.failure.RefusalTally;
 import dev.unimute.ir.UmIr;
 import dev.unimute.schema.JsonSchemaLite;
@@ -654,15 +657,22 @@ class ForgeConverterTest {
                 .modClass(ForgeTomlFixtures.MOD_CLASS, "exampleforge", List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
                 .write(directory);
 
-        ForgeConverter.Outcome.Refused refused = refused(jar);
+        ForgeConverter.Outcome.Converted outcome = convertedOutcome(jar);
 
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
-        UmIr.Mod audit = assertInstanceOf(UmIr.Mod.class, refused.auditIr().orElseThrow());
-        assertEquals(1, audit.unmappedDeclarations().size());
-        UmIr.UnmappedDeclaration item = audit.unmappedDeclarations().get(0);
-        assertEquals("[[mods]].mysteryKey", item.declaration());
-        assertTrue(item.pointer().startsWith(MODS_TOML + "#line "), "未映射声明必须能定位回原文行号");
-        assertFalse(item.reason().isBlank(), "未映射声明必须带具体理由（CLS-006）");
+        assertTrue(
+                outcome.irs().get(0).unmappedDeclarations().isEmpty(),
+                "可加载的中间表示里 unmappedDeclarations 必须为空（schema umir-v1：非空即不许加载）");
+        CapabilityGap gap = onlyGapFor(outcome, "[[mods]].mysteryKey");
+        assertEquals("METADATA_KEY_UNSUPPORTED", gap.code(), "陌生元数据键挂的必须是已登记的那一枚码，不许临时编一个");
+        assertTrue(gap.location().startsWith(MODS_TOML + "#line "), "缺口必须能定位回原文行号");
+        assertFalse(gap.reason().isBlank(), "缺口必须带具体理由（CLS-006）");
+
+        LoadReport.Detail line = onlyDetailFor(outcome, "[[mods]].mysteryKey");
+        assertEquals("METADATA_KEY_UNSUPPORTED", line.code());
+        assertEquals(
+                LoadReport.Verdict.PARTIALLY_EFFECTIVE,
+                LoadReport.Artifact.deriveDelivered(List.of(line)),
+                "进了运行期但带债：判决是 PARTIALLY_EFFECTIVE（通过率口径里记 REFUSED 我方债），既不是完全生效也不是没进去");
     }
 
     @Test
@@ -678,11 +688,21 @@ class ForgeConverterTest {
                 .modClass(ForgeTomlFixtures.MOD_CLASS, "exampleforge", List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
                 .write(directory);
 
-        ForgeConverter.Outcome.Refused refused = refused(jar);
+        ForgeConverter.Outcome.Converted outcome = convertedOutcome(jar);
 
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
-        UmIr.Mod audit = assertInstanceOf(UmIr.Mod.class, refused.auditIr().orElseThrow());
-        assertEquals("[[accessTransformers]]", audit.unmappedDeclarations().get(0).declaration());
+        assertTrue(
+                outcome.irs().get(0).unmappedDeclarations().isEmpty(),
+                "可加载的中间表示里 unmappedDeclarations 必须为空（schema umir-v1：非空即不许加载）");
+        CapabilityGap gap = onlyGapFor(outcome, "[[accessTransformers]]");
+        assertEquals("ACCESS_TRANSFORMER_UNSUPPORTED", gap.code(), "访问放宽表挂的必须是已登记的那一枚码");
+        assertFalse(gap.reason().isBlank(), "缺口必须带具体理由（CLS-006）");
+
+        LoadReport.Detail line = onlyDetailFor(outcome, "[[accessTransformers]]");
+        assertEquals("ACCESS_TRANSFORMER_UNSUPPORTED", line.code());
+        assertEquals(
+                LoadReport.Verdict.PARTIALLY_EFFECTIVE,
+                LoadReport.Artifact.deriveDelivered(List.of(line)),
+                "进了运行期但带债：判决是 PARTIALLY_EFFECTIVE（通过率口径里记 REFUSED 我方债），既不是完全生效也不是没进去");
     }
 
     /** {@code [modproperties.<modid>]} 是模组私有数据，加载器不按它判定：逐键留痕、不拒绝。 */
@@ -887,6 +907,26 @@ class ForgeConverterTest {
         inject.visitEnd();
         writer.visitEnd();
         return writer.toByteArray();
+    }
+
+    private static CapabilityGap onlyGapFor(ForgeConverter.Outcome.Converted outcome, String declarationPrefix) {
+        List<CapabilityGap> matched = outcome.gaps().stream()
+                .filter(gap -> gap.declaration().startsWith(declarationPrefix))
+                .toList();
+        assertEquals(1, matched.size(), () -> "这一条声明必须恰好记一条缺口: " + outcome.gaps());
+        return matched.get(0);
+    }
+
+    private static LoadReport.Detail onlyDetailFor(ForgeConverter.Outcome.Converted outcome, String declarationPrefix) {
+        List<LoadReport.Detail> matched = GapLedger.reportDetails(outcome.gaps()).stream()
+                .filter(detail -> detail.subject().contains(declarationPrefix))
+                .toList();
+        assertEquals(1, matched.size(), () -> "启动摘要里这一条必须逐条列出: " + matched);
+        return matched.get(0);
+    }
+
+    private ForgeConverter.Outcome.Converted convertedOutcome(Path jar) throws IOException {
+        return assertInstanceOf(ForgeConverter.Outcome.Converted.class, converter.convert(jar));
     }
 
     private UmIr.Mod converted(Path jar) throws IOException {

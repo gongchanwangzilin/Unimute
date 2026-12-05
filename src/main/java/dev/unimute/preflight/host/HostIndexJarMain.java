@@ -22,13 +22,34 @@ import java.nio.file.Path;
  * <p>第四个参数给**目录**时按内容寻址命名（{@code <源 jar 名>-<命名空间>-<sha8>.jar}），
  * 这是推荐用法：固定文件名的产物只有内容没有版本，被多方重写时「我验的是哪一份」就说不清。
  *
- * <p>失败一律以未捕获异常结束（进程非零退出，栈里带着原因），不做「打印一句然后继续」的把戏：
- * 与 {@code ContractFreezerMain} 同一口径，失败必须是可判定的退出码，而不是一行日志。
+ * <p>退出码三档，与产品路同一套数：{@value #EXIT_PLANNED} 做完并产出；{@value #EXIT_USAGE} 命令行不成立
+ * （参数不足、选项不成对、选项不认识、输入文件不在）——stdout 一行 {@code 码: 证据}、用法进 stderr；
+ * 其余未捕获异常按环境故障让进程非零退出，栈里带着原因。**参数错不许以 1 结束**：1 是「拒绝了某个产物」，
+ * 两者混在一处，CI 一挂就会被读成「索引生成拒绝了一批模组」。
  * 产物不是可运行宿主 jar，只作 {@link HostClassIndex} 的输入（见 {@link HostIndexJarBuilder}）。
  */
 public final class HostIndexJarMain {
 
-    private static final int EXIT_USAGE = 2;
+    /**
+     * 参数错（调用方写错命令行）的退出码：与 {@code LoaderMain#EXIT_USAGE} 同一个数，**不与
+     * {@code EXIT_REFUSED=1}、崩溃 3 撞**。
+     *
+     * <p>为什么必须分开：缺一个输入文件既不是「我们拒绝了某个产物」，也不是「我们崩了」。此前它抛未捕获的
+     * {@code IllegalArgumentException}，退出码 1 与拒绝同数、stdout 又没有判决行——正好落进「exit=1 且无判决行
+     * 就是没跑起来」那条判据的盲区里。CI 上这个 job 一挂，读日志的人会以为索引生成拒绝了一批模组。
+     */
+    public static final int EXIT_USAGE = 2;
+
+    /**
+     * 参数错的码名。进 stdout 的一行 {@code 码: 证据}，让「这个 job 为什么挂」一眼可判，而不是去读栈。
+     *
+     * <p>它不是拒绝码：拒绝码回答「哪个产物因为哪条条款被拒」，这条回答「命令行本身不成立」。
+     * 所以它不登记进 {@code Refusals}——那张表按码聚合出的是「拒绝了多少件」，混进参数错会把分母判死。
+     */
+    public static final String USAGE_CODE = "HOST_INDEX_USAGE";
+    /** 全部做完的退出码：与 {@code LoaderMain#EXIT_PLANNED} 同一个数。 */
+    public static final int EXIT_PLANNED = 0;
+
     private static final String MOJMAP = "mojmap";
     private static final String INTERMEDIARY = "intermediary";
     private static final String ALIAS_FLAG = "--alias";
@@ -43,9 +64,20 @@ public final class HostIndexJarMain {
     private HostIndexJarMain() {}
 
     public static void main(String[] args) throws IOException {
+        PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
+        PrintStream err = new PrintStream(System.err, true, StandardCharsets.UTF_8);
+        System.exit(run(args, out, err));
+    }
+
+    /**
+     * 跑一次生成，返回退出码。分成「返回码」与「{@code main} 里 exit」两段是为了可测：参数错的四种形态
+     * （参数不足、选项不成对、选项不认识、输入文件不在）必须能用一条用例断言「码 2 + stdout 一行 {@code 码: 证据}」，
+     * 而不是靠去 spawn 一个进程读它的退出码。
+     */
+    static int run(String[] args, PrintStream out, PrintStream err) throws IOException {
         if (args.length < 4) {
-            usage();
-            return;
+            return usage(out, err, "参数不足：需要 <client.jar> <" + MOJMAP + "|" + INTERMEDIARY
+                    + "> <mapping-file> <out.jar|目录>，收到 " + args.length + " 个参数");
         }
         java.util.List<Path> extras = new java.util.ArrayList<>();
         Path alias = null;
@@ -57,8 +89,7 @@ public final class HostIndexJarMain {
         Path shimJar = null;
         for (int index = 4; index < args.length; index += 2) {
             if (index + 1 >= args.length) {
-                usage();
-                return;
+                return usage(out, err, "选项没有取值: " + args[index]);
             }
             switch (args[index]) {
                 case ALIAS_FLAG -> alias = Path.of(args[index + 1]);
@@ -70,20 +101,28 @@ public final class HostIndexJarMain {
                 case SRG_INTERMEDIARY_FLAG -> srgToIntermediaryTable = Path.of(args[index + 1]);
                 case SHIM_FLAG -> shimJar = Path.of(args[index + 1]);
                 default -> {
-                    usage();
-                    return;
+                    return usage(out, err, "不认识的选项: " + args[index]);
                 }
             }
         }
-        HostNameMappings naming = switch (args[1]) {
-            case MOJMAP -> HostNameMappings.fromProguardText(MOJMAP, Path.of(args[2]));
-            case INTERMEDIARY -> HostNameMappings.fromTinyV2(INTERMEDIARY, Path.of(args[2]));
-            default -> throw new IllegalArgumentException(
-                    "命名空间只能是 " + MOJMAP + " 或 " + INTERMEDIARY + "，收到: " + args[1]);
-        };
-        if ((srgTable == null) != (mojmapTable == null)) {
-            throw new IllegalArgumentException("--srg 与 --mojmap 必须同时给：只有一边就答不出 SRG 成员的官方名");
+        if (!MOJMAP.equals(args[1]) && !INTERMEDIARY.equals(args[1])) {
+            return usage(out, err, "命名空间只能是 " + MOJMAP + " 或 " + INTERMEDIARY + "，收到: " + args[1]);
         }
+        if ((srgTable == null) != (mojmapTable == null)) {
+            return usage(out, err, "--srg 与 --mojmap 必须同时给：只有一边就答不出 SRG 成员的官方名");
+        }
+        Path clientJar = Path.of(args[0]);
+        Path mappingFile = Path.of(args[2]);
+        String unusable = firstMissingInput(
+                clientJar, mappingFile, extras, srgTable, mojmapTable, aliasTable, yarnAlias,
+                srgToIntermediaryTable, shimJar);
+        if (unusable != null) {
+            return usage(out, err, unusable);
+        }
+        HostNameMappings naming = switch (args[1]) {
+            case MOJMAP -> HostNameMappings.fromProguardText(MOJMAP, mappingFile);
+            default -> HostNameMappings.fromTinyV2(INTERMEDIARY, mappingFile);
+        };
         HostSrgMappings officialNames =
                 srgTable == null ? null : HostSrgMappings.withOfficialNames(srgTable, mojmapTable);
         HostNameMappings mojmapToIntermediary = aliasTable == null
@@ -95,12 +134,11 @@ public final class HostIndexJarMain {
         Path output = Path.of(args[3]);
         // 启动自证：把这次产出绑到它的输入上。少了这一行，两份用不同客户端 jar / 不同映射表跑出来的日志
         // 长得一模一样，「我验的是哪一份」就说不清——索引这种产物只有内容，没有版本。
-        PrintStream attest = new PrintStream(System.out, true, StandardCharsets.UTF_8);
-        attest.println("host-index: source.jar=" + Path.of(args[0]).getFileName()
-                + " source.jar.sha256=" + HostIndexJarBuilder.sha256(Path.of(args[0]))
+        out.println("host-index: source.jar=" + clientJar.getFileName()
+                + " source.jar.sha256=" + HostIndexJarBuilder.sha256(clientJar)
                 + " mapping=" + args[1]
-                + " mapping.file=" + Path.of(args[2]).getFileName()
-                + " mapping.sha256=" + HostIndexJarBuilder.sha256(Path.of(args[2]))
+                + " mapping.file=" + mappingFile.getFileName()
+                + " mapping.sha256=" + HostIndexJarBuilder.sha256(mappingFile)
                 + " extras=" + extras.size()
                 + " alias.table=" + (aliasTable == null ? "none" : "present")
                 + " srg.table=" + (srgTable == null ? "none" : "present")
@@ -108,12 +146,11 @@ public final class HostIndexJarMain {
                 + " shim.jar=" + (shimJar == null ? "none" : "present"));
         HostIndexJarBuilder.Projection projection = java.nio.file.Files.isDirectory(output)
                 ? HostIndexJarBuilder.projectAddressed(
-                        Path.of(args[0]), output, naming, extras, officialNames, mojmapToIntermediary,
+                        clientJar, output, naming, extras, officialNames, mojmapToIntermediary,
                         srgToIntermediary, yarnAlias, shimJar)
                 : HostIndexJarBuilder.project(
-                        Path.of(args[0]), output, naming, extras, officialNames, mojmapToIntermediary,
+                        clientJar, output, naming, extras, officialNames, mojmapToIntermediary,
                         srgToIntermediary, yarnAlias, shimJar);
-        PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
         out.println("namespace=" + projection.namespace());
         out.println("source.classes=" + projection.sourceClasses());
         out.println("mapping.table.classes=" + naming.classCount());
@@ -132,6 +169,7 @@ public final class HostIndexJarMain {
         if (alias != null) {
             writeAlias(projection, alias, out);
         }
+        return EXIT_PLANNED;
     }
 
     /**
@@ -165,13 +203,62 @@ public final class HostIndexJarMain {
         out.println("alias.provenance=" + state.label());
     }
 
-    private static void usage() {
-        PrintStream err = new PrintStream(System.err, true, StandardCharsets.UTF_8);
-        err.println("REFUSED/USAGE: 参数不足或在解析阶段被拒 —— 用法: HostIndexJarMain <client.jar> <"
+    /**
+     * 命令行不成立：**stdout 一行 {@code 码: 证据}**、用法进 stderr、返回 {@link #EXIT_USAGE}。
+     *
+     * <p>码走 stdout 而不是 stderr，与产品路的判决行同一侧：读日志的人先看到相同的位置，再决定要不要读用法。
+     * 用法本身留在 stderr——它是给人改命令用的，不是判决的一部分。
+     */
+    private static int usage(PrintStream out, PrintStream err, String problem) {
+        out.println(USAGE_CODE + ": " + problem);
+        err.println("用法: HostIndexJarMain <client.jar> <"
                 + MOJMAP + "|" + INTERMEDIARY
                 + "> <mapping-file> <out.jar|目录> [--alias <固定名文件>] [--extra <运行时补进来的 jar>]…"
                 + " [--srg <tsrg2> --mojmap <client.txt>] [--shim <我们的 loader-dist jar>]");
         err.println("  --extra 的类按 mojmap 原名写入；给 --srg/--mojmap 时它们的成员名一并从 SRG 换成 mojmap");
-        System.exit(EXIT_USAGE);
+        return EXIT_USAGE;
+    }
+
+    /**
+     * 第一个不在场的输入文件，没有就返回 {@code null}。
+     *
+     * <p>为什么要在这里判一次而不是让生成器抛：生成器抛的 {@code IllegalArgumentException} 会以退出码 1 结束，
+     * 与 {@code EXIT_REFUSED} 同数、又没有判决行。输入文件不在是**调用方的命令行错了**，必须与「我们拒绝了某个产物」
+     * 分开成两个数。判据与生成器的 {@code requireFile} 一致（普通文件），免得两层对同一个路径给出两种结论。
+     */
+    private static String firstMissingInput(
+            Path clientJar,
+            Path mappingFile,
+            java.util.List<Path> extras,
+            Path srgTable,
+            Path mojmapTable,
+            Path aliasTable,
+            Path yarnAlias,
+            Path srgToIntermediary,
+            Path shimJar) {
+        java.util.LinkedHashMap<String, Path> inputs = new java.util.LinkedHashMap<>();
+        recordInput(inputs, "clientJar", clientJar);
+        recordInput(inputs, "mappingFile", mappingFile);
+        for (int index = 0; index < extras.size(); index++) {
+            recordInput(inputs, "--extra[" + index + "]", extras.get(index));
+        }
+        recordInput(inputs, "--srg", srgTable);
+        recordInput(inputs, "--mojmap", mojmapTable);
+        recordInput(inputs, "--alias-table", aliasTable);
+        recordInput(inputs, "--yarn-alias", yarnAlias);
+        recordInput(inputs, "--srg-intermediary", srgToIntermediary);
+        recordInput(inputs, "--shim", shimJar);
+        for (java.util.Map.Entry<String, Path> entry : inputs.entrySet()) {
+            Path absolute = entry.getValue().toAbsolutePath().normalize();
+            if (!java.nio.file.Files.isRegularFile(absolute)) {
+                return entry.getKey() + " 不是普通文件（不存在或不是文件）: " + absolute;
+            }
+        }
+        return null;
+    }
+
+    /** 没给这个选项就不进表：这是「选项缺席」，不是「守卫住一个 null 然后静默返回」。 */
+    private static void recordInput(java.util.Map<String, Path> inputs, String what, Path path) {
+        java.util.Optional.ofNullable(path).ifPresent(present -> inputs.put(what, present));
     }
 }

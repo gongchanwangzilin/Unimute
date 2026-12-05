@@ -4,11 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.unimute.inject.arg.ArgFixture;
-import dev.unimute.inject.arg.ArgInjectionParser;
-import dev.unimute.inject.arg.ArgParseResult;
-import dev.unimute.inject.arg.ArgRefusal;
-import dev.unimute.inject.arg.ArgRefusalCode;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,7 +15,8 @@ import org.objectweb.asm.Opcodes;
  *
  * <p>此前注入点族与实参族各写一份白名单，今天一致是因为写的人还记得；加一个新元素时改一处忘另一处，
  * 症状是「同一个 {@code @At} 在两条解析路径下判得不一样」——两边单独跑都绿，合起来才现形。
- * 这条用例从两侧各打一发同样的输入（一个两族都不认识的元素），把「同源」钉成行为而不是钉成注释。
+ * 两侧各有一条用例打同样的输入（一个两族都不认识的元素 {@code wibble}）：注入点族在本类，
+ * 实参族在 {@code arg/ArgAtElementVocabularyTest}（那一族的夹具是包内可见的）。
  */
 class AtElementVocabularyTest {
 
@@ -61,19 +57,6 @@ class AtElementVocabularyTest {
         return rejections.stream()
                 .filter(rejection -> rejection.code() == InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED)
                 .map(InjectionRejection::reason)
-                .toList();
-    }
-
-    private static List<String> argPathRefusals() {
-        ArgParseResult result = new ArgInjectionParser().parse(ArgFixture.mixin("com.example.mixin.ArgVocabularyMixin")
-                .targets("bench.Host")
-                .handler("onArg", "(I)I", ArgFixture.MODIFY_ARG,
-                        elements -> elements.selectors("tick()V").at("HEAD").number(UNKNOWN_ELEMENT, 1))
-                .build());
-
-        return ((ArgParseResult.Rejected) result).refusals().stream()
-                .filter(refusal -> refusal.code() == ArgRefusalCode.AT_ELEMENT_UNSUPPORTED)
-                .map(ArgRefusal::reason)
                 .toList();
     }
 }

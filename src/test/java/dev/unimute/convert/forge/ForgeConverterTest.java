@@ -883,6 +883,10 @@ class ForgeConverterTest {
         return writer.toByteArray();
     }
 
+    private ForgeConverter.Outcome.Converted convertedOutcome(Path jar) throws IOException {
+        return assertInstanceOf(ForgeConverter.Outcome.Converted.class, converter.convert(jar));
+    }
+
     private UmIr.Mod converted(Path jar) throws IOException {
         return assertInstanceOf(ForgeConverter.Outcome.Converted.class, converter.convert(jar))
                 .ir();

@@ -38,7 +38,9 @@ class ExpectZeroCountTest {
                                             .selectors("run()V")
                                             .at("INVOKE", SINK_CALL, 0)
                                             .number("index", 0);
-                                    return expectWritten ? selected.number("expect", 0) : selected;
+                                    if (expectWritten) {
+                                        selected.number("expect", 0);
+                                    }
                                 })
                         .build(),
                 0);

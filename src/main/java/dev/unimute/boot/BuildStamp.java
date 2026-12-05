@@ -32,6 +32,24 @@ public final class BuildStamp {
     /** 拿不到构建戳时的取值：明确的「不知道」，不是空串。 */
     public static final String UNKNOWN = "unknown";
 
+    /**
+     * 产物自报的版本号：读自己这份 jar 的 {@code Implementation-Version}。
+     *
+     * <p>它只有一处来源——{@code build.gradle} 的 {@code version = '…'}，由打包脚本渲染进 manifest
+     * 与 {@code META-INF/unimute-shim.json}。**不许在这里再写一个字面量**：玩家在窗口标题上看到的
+     * 与产物自证必须永远是同一串，两处各写一份就会出现「标题说 beta1、产物说 0.1.0」。
+     *
+     * <p>拿不到时返回 {@link #UNKNOWN}（明确不知道），不编一个像版本号的串。
+     */
+    public static String version() {
+        Package owner = BuildStamp.class.getPackage();
+        String declared = owner == null ? null : owner.getImplementationVersion();
+        if (declared == null || declared.isBlank()) {
+            return UNKNOWN;
+        }
+        return declared;
+    }
+
     private static final String KEY_SHA = "sha";
     private static final String KEY_TIME = "time";
     private static final String KEY_TREE = "tree";

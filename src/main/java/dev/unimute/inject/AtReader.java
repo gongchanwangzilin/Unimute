@@ -287,10 +287,10 @@ final class AtReader {
                 context.soleTargetOrEmpty());
     }
 
-    /** 原文读不懂（词表外的字面量）：整类不成立，见 {@link InjectionRejection#unreadable()}。 */
+    /** 原文读不懂（词表外的字面量）：整类不成立，见 {@link InjectionRejection#asUnreadable()}。 */
     private static InjectionRejection refuseUnreadable(
             ParseContext context, InjectionRejectionCode code, String reason) {
-        return refuse(context, code, reason).unreadable();
+        return refuse(context, code, reason).asUnreadable();
     }
 
     /** {@code desc} 是否真的写了筛选条件：缺省 {@code @Desc("")} 与不写等价。 */

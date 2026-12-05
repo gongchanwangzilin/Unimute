@@ -12,7 +12,7 @@ import java.util.Objects;
  * @param mixinClass  出问题的 Mixin 类（点分二进制名；字节码不可解析时为 {@code <unreadable>}）
  * @param declaration 定位：方法成员 {@code name+descriptor}、字段名或 {@code <class>}
  * @param reason      具体理由，含被拒绝的原始字面量
- * @param unreadable  这条拒绝是不是「原文读不懂」——见 {@link #unreadable()}
+ * @param unreadable  这条拒绝是不是「原文读不懂」——见 {@link #asUnreadable()}
  */
 public record InjectionRejection(
         InjectionRejectionCode code,
@@ -42,7 +42,7 @@ public record InjectionRejection(
      * <p>上游对后者是硬失败（{@code InvalidInjectionPointException}、无法解释的 shift 值），
      * 所以这一档让整类不成立；台账码不变，归因也不变。
      */
-    public InjectionRejection unreadable() {
+    public InjectionRejection asUnreadable() {
         return unreadable ? this : new InjectionRejection(code, mixinClass, declaration, reason, targetClass, true);
     }
 

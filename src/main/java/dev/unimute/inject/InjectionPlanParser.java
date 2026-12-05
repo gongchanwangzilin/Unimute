@@ -261,7 +261,7 @@ public final class InjectionPlanParser {
     /**
      * 每一条拒绝都登记为能力缺口时才算「全是我们的债」：一条不是，就不能按缺口放行。
      *
-     * <p>「是缺口」还要求**这条声明读得懂**（{@link InjectionRejection#unreadable()}）：
+     * <p>「是缺口」还要求**这条声明读得懂**（{@link InjectionRejection#asUnreadable()}）：
      * 缺口档的语义是「知道作者要什么、我们做不到」，读不懂的声明落点完全未知，按缺口放行会把
      * 「我们没解释的注入点」写成「少一处功能」，作者与玩家都会被引到错的方向。
      */

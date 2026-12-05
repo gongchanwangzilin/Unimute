@@ -38,7 +38,7 @@ public enum InjectionRejectionCode {
      *
      * <p>理由行必须把两种可能都写出来（拼写错误 / 插件注入点），不许只记成「模组写了个不存在的注入点」——
      * 但也**不许**因此按缺口放行：这一串读不出落点，按缺口放行等于把「我们没解释的注入点」写成
-     * 「少一处功能」，作者会照着在错误的方向找。见 {@code InjectionRejection#unreadable()}。
+     * 「少一处功能」，作者会照着在错误的方向找。见 {@link InjectionRejection#asUnreadable()}。
      */
     AT_KIND_UNKNOWN,
 

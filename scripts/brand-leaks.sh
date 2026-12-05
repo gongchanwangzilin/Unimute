@@ -59,6 +59,12 @@ BEGIN {
   # 模组入口点/类名形态：FlywheelForge#<init>、net.createmod.ponder.ForgePonder#<init>()
   gsub(/[A-Za-z0-9_.$]*Forge[A-Za-z0-9_.$]*#/, "", line)
   gsub(/[A-Za-z0-9_.$]*Forge[A-Za-z0-9_.$]*\(/, "", line)
+  # **FQN 不是品牌面**：`net/minecraftforge/...`、`net/neoforged/...`、`net/fabricmc/...` 这些是包名，
+  # 出现在我们自己的拒绝证据行里（「拒绝必须给证据」那条义务）与模组的反射名里，与「谁在当门面」无关。
+  # 不剥掉它们，`brand_leaks` 会被我们**越诚实**的证据推得越高——那正是这个尺子最初要消灭的东西。
+  # 斜杠形式（JVM 内部名）与点号形式（源码/日志里的 FQN）两种都要剥。
+  gsub(/net\/(minecraftforge|neoforged|fabricmc)\/[A-Za-z0-9_$/.]*/, "", line)
+  gsub(/net\.(minecraftforge|neoforged|fabricmc)\.[A-Za-z0-9_$.]*/, "", line)
   low = tolower(line)
 
   hit = 0

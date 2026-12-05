@@ -19,8 +19,12 @@ import net.minecraft.class_5321;
  * <p><b>实现范围</b>：字段全部提供（覆盖 1.20.1 的主要注册表）；{@code IForgeRegistry#register(String,T)}
  * 转成同一条延迟落地路径；{@code getValue}/{@code getKey}/{@code containsKey}/{@code getKeys}/
  * {@code getValues}/{@code getEntries} 读这一次运行的原版注册表（真值）。
- * 上游的 {@code Keys} 内部类（{@code ResourceKey} 字段）<b>不在这里声明</b>：它的描述符里是 mojmap 的
- * {@code net.minecraft.resources.ResourceKey}，我们运行期是 intermediary 名，等映射投影落地后再补。
+ *
+ * <p>{@code Keys} 内部类的 39 个字段全部声明（按上游 {@code javap -p} 逐条对过，名字一个不缺）。
+ * 类型是本仓运行期的 {@code net.minecraft.class_5321<?>}（= {@code ResourceKey}）：这里写的是
+ * intermediary 拼写，<b>不是</b> mojmap——我们运行期加载的游戏类就是 intermediary 名，写成
+ * {@code net.minecraft.resources.ResourceKey} 会得到两个不同的类型身份。模组点 mojmap 名时由
+ * {@code host/ModByteProjection} 投影到这里，名字齐 + 类型对齐，字段解析才成立。
  */
 public final class ForgeRegistries {
 

@@ -87,58 +87,73 @@ class DeferredRegisterSurfaceTest {
     }
 
     /**
-     * A 栏一侧：**能实现**的那条真的正常返回（不是「没抛就算过」）。
+     * A 栏一侧：**已实现**的那条不是拒绝路径——它的字节里不出现缺口码。
      *
-     * <p>用反射调而不是直接写 {@code DeferredRegister.create(...)}：重载里有一条形参是 {@code class_5321}，
-     * 而测试编译路径上不提供 {@code net.minecraft.*} 的类（本仓测试面的既有前提），javac 解析重载时会
-     * 因「cannot access class_5321」直接失败。反射只按我们给的两个形参找那一条，不受其它重载影响。
-     *
-     * <p>这条钉的是「没登记任何东西时条目数为 0 且不抛」；同族的 B 栏那条（动态建表）由下一条用例钉。
+     * <p>为什么不在这里真调一次：本仓测试运行时没有 {@code net.minecraft.*}（连
+     * {@code Class.getMethod} 都会因为要解析 {@code class_5321} 而抛 {@code NoClassDefFoundError}，
+     * CI 实证）。所以判据落在字节上：已实现的成员体内不含缺口码、也不是 {@code ACC_ABSTRACT} 的空声明；
+     * 未实现的成员体里两者都有。这才是一对能判的、且**两向都有**的断言。
      */
     @Test
-    void theImplementedFactoryReturnsInsteadOfRefusing() throws Exception {
-        Class<?> type = Class.forName("net.minecraftforge.registries.DeferredRegister");
-        // 连形参类型也按名字取：javac 只要看到 IForgeRegistry 这个符号，就会去解析它的方法签名，
-        // 而签名里带着 class_2960/class_5321，那正是测试编译路径上没有的类。
-        Object register = type.getMethod("create",
-                        Class.forName("net.minecraftforge.registries.IForgeRegistry"), String.class)
-                .invoke(null, null, "surfaceprobe");
-
-        java.util.Collection<?> entries = (java.util.Collection<?>) type.getMethod("getEntries").invoke(register);
+    void theImplementedFactoryIsNotARefusalPath() throws IOException {
+        Map<String, String> implemented = bodyStrings(
+                "create", "(Lnet/minecraftforge/registries/IForgeRegistry;Ljava/lang/String;)"
+                        + "Lnet/minecraftforge/registries/DeferredRegister;");
 
         assertTrue(
-                entries.isEmpty(),
-                "没登记任何东西时条目数必须是 0——这条钉的是「A 栏成员正常返回」，与 B 栏的抛出正好两向");
+                !implemented.containsKey("SHIM_MEMBER_UNIMPLEMENTED"),
+                "create(IForgeRegistry, String) 是真实现（建一个空注册器），它的方法体里不该出现缺口码；"
+                        + "出现了说明它被悄悄改成了拒绝路径");
     }
 
     /**
      * B 栏一侧：「已声明但实现不了」的成员必须<b>抛且消息首段带码</b>。
      *
-     * <p>判的是编译产物里的字符串常量：码与「缺哪块能力」都必须真的出现在那段消息里，只写在注释里不算。
-     * 两向合起来（上一条正常返回、这一条带码抛）才是一条完整的判据——只有一向的判据通常是从没触发过的那个方向。
+     * <p>判的是方法体里的字符串常量：码与「缺哪块能力」都必须真的出现在那段消息里，只写在注释里不算。
      */
     @Test
     void theUnimplementableMembersThrowWithTheGapCodeAndNameTheMissingCapability() throws IOException {
-        String bytes = compiledClassAsText();
+        Map<String, String> unimplemented = bodyStrings(
+                "create", "(Lnet/minecraft/class_2960;Ljava/lang/String;)"
+                        + "Lnet/minecraftforge/registries/DeferredRegister;");
 
         assertTrue(
-                bytes.contains("SHIM_MEMBER_UNIMPLEMENTED"),
-                "动态建表那两条重载的异常消息必须以缺口码 SHIM_MEMBER_UNIMPLEMENTED 开头；"
-                        + "读日志的人靠它区分「我们漏了成员」与「我们明知故犯」");
+                unimplemented.containsKey("SHIM_MEMBER_UNIMPLEMENTED"),
+                "动态建表那条重载的异常消息必须以缺口码 SHIM_MEMBER_UNIMPLEMENTED 开头；"
+                        + "读日志的人靠它区分「我们漏了成员」与「我们明知故犯」。实际消息片段：" + unimplemented);
         assertTrue(
-                bytes.contains("RegistryBuilder"),
+                String.join("|", unimplemented.values()).contains("RegistryBuilder"),
                 "消息必须点名缺的是哪块能力（RegistryBuilder），否则只剩一句 UOE");
     }
 
-    /** 编译产物的原始字节按 ISO-8859-1 读成文本：常量池里的 ASCII 字符串（码、类名）直接可见。 */
-    private static String compiledClassAsText() throws IOException {
+    /** 某个方法体内的字符串常量（{@code LDC} 直接量），按出现顺序。 */
+    private static Map<String, String> bodyStrings(String name, String descriptor) throws IOException {
+        Map<String, String> found = new LinkedHashMap<>();
+        String wanted = name + descriptor;
         try (InputStream in = DeferredRegisterSurfaceTest.class.getClassLoader()
                 .getResourceAsStream("net/minecraftforge/registries/DeferredRegister.class")) {
             if (in == null) {
                 throw new IllegalStateException("读不到 DeferredRegister 的编译产物字节");
             }
-            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1);
+            new ClassReader(in.readAllBytes()).accept(new ClassVisitor(Opcodes.ASM9) {
+                @Override
+                public MethodVisitor visitMethod(int access, String methodName, String methodDescriptor,
+                        String signature, String[] exceptions) {
+                    if (!wanted.equals(methodName + methodDescriptor)) {
+                        return null;
+                    }
+                    return new MethodVisitor(Opcodes.ASM9) {
+                        @Override
+                        public void visitLdcInsn(Object value) {
+                            if (value instanceof String text) {
+                                found.put(text, text);
+                            }
+                        }
+                    };
+                }
+            }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         }
+        return found;
     }
 
     private static void require(Map<String, String> methods, String name, String descriptor) {

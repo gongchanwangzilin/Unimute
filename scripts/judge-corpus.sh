@@ -23,8 +23,8 @@
 #   codes-batch.tsv / table-batch.txt（batch），README.txt（口径 + 输入指纹），logs/（每份 stdout / stderr）
 set -uo pipefail
 
-USAGE="用法: judge-corpus.sh --corpus <dir> --dist <dir> --libraries <dir> [--version-json <json>] [--host <client.jar>] [--mappings <tiny>] [--mojmap <proguard>] [--out <dir>] [--timeout <秒>] [--batch-timeout <秒>] [--mode single|batch|both]"
-CORPUS=""; DIST=""; LIBRARIES=""; VERSION_JSON=""; HOST=""; MAPPINGS=""; MOJMAP=""
+USAGE="用法: judge-corpus.sh --corpus <dir> --dist <dir> --libraries <dir> [--version-json <json>] [--host <client.jar>] [--mappings <tiny>] [--out <dir>] [--timeout <秒>] [--batch-timeout <秒>] [--mode single|batch|both]"
+CORPUS=""; DIST=""; LIBRARIES=""; VERSION_JSON=""; HOST=""; MAPPINGS=""
 OUT="build/judge-reports"; LIMIT=180; BATCH_LIMIT=1800; MODE=both
 
 fail() { echo "JUDGE_CORPUS_FAILED kind=$1 $2" >&2; exit 3; }
@@ -49,7 +49,6 @@ while [ $# -gt 0 ]; do
     --version-json) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; VERSION_JSON=$2; shift 2 ;;
     --host) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; HOST=$2; shift 2 ;;
     --mappings) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; MAPPINGS=$2; shift 2 ;;
-    --mojmap) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; MOJMAP=$2; shift 2 ;;
     --out) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; OUT=$2; shift 2 ;;
     --timeout) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; LIMIT=$2; shift 2 ;;
     --batch-timeout) [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; BATCH_LIMIT=$2; shift 2 ;;
@@ -67,7 +66,6 @@ LIBRARIES=$(abspath "$LIBRARIES") || fail "path-unresolved" "libraries=$LIBRARIE
 HOST=$(abspath "$HOST") || fail "path-unresolved" "host=$HOST"
 if [ -n "$MAPPINGS" ]; then MAPPINGS=$(abspath "$MAPPINGS") || fail "path-unresolved" "mappings=$MAPPINGS"; fi
 if [ -n "$VERSION_JSON" ]; then VERSION_JSON=$(abspath "$VERSION_JSON") || fail "path-unresolved" "version-json=$VERSION_JSON"; fi
-if [ -n "$MOJMAP" ]; then MOJMAP=$(abspath "$MOJMAP") || fail "path-unresolved" "mojmap=$MOJMAP"; fi
 
 [ -d "$CORPUS" ] || fail "corpus-absent" "语料目录不存在：$CORPUS"
 [ -f "$DIST/unimute-loader.jar" ] || fail "dist-absent" "$DIST 下没有 unimute-loader.jar"
@@ -77,9 +75,6 @@ if [ -n "$MOJMAP" ]; then MOJMAP=$(abspath "$MOJMAP") || fail "path-unresolved" 
 if [ -z "$MAPPINGS" ] || [ ! -f "$MAPPINGS" ]; then fail "meta-absent" "映射表取不到：${MAPPINGS:-<未给>}"; fi
 if [ -n "$VERSION_JSON" ] && [ ! -f "$VERSION_JSON" ]; then
   fail "meta-absent" "版本 json 取不到：$VERSION_JSON"
-fi
-if [ -n "$MOJMAP" ] && [ ! -f "$MOJMAP" ]; then
-  fail "meta-absent" "mojmap（ProGuard 文本）取不到：$MOJMAP"
 fi
 
 # classpath：dist 的 classpath.txt 是**相对 dist 目录**的一行一路径，逐条接成绝对路径；
@@ -118,8 +113,12 @@ fi
 # 这件制品的目标名按哪个命名空间写：**按制品自己的描述符判**，不按文件名、不按默认。
 #   Forge / NeoForge 料的目标名按 mojmap 写（META-INF/mods.toml 或 neoforge.mods.toml 在）；
 #   Fabric 料按 intermediary 写（只有 fabric.mod.json）。
-#   两种描述符都在的跨平台制品按 Forge/NeoForge 面走 mojmap，理由打进日志（不静默选一个）。
+#   两种描述符都在的跨平台制品并存时按 Mojang 面走，理由打进日志（不静默选一个）。
 # 输出三个字段：<格式> <mojmap|intermediary> <理由>
+#
+# 判据与喂法分开：这里只回答「这件制品的目标名是哪个空间」，逐件一行 `target-namespace=` 打进
+# `logs/namespace.log` 并进产物抬头。谁把它交给加载器是另一件事（`LoaderMain --target-namespace`），
+# 判据不该因为喂法还没接就不出声——看不到判据，就分不清「判成 intermediary」与「从没判过」。
 artifact_namespace() { # $1 jar
   local entries forge=0 neo=0 fabric=0
   entries=$(unzip -Z1 "$1" 2>/dev/null || true)
@@ -207,15 +206,9 @@ if [ "$MODE" = single ] || [ "$MODE" = both ]; then
     rundir="$OUT/runs/$name"
     mkdir -p "$rundir"
     started=$(date +%s)
-    per_args=("${ARGS[@]}")
-    if [ -n "$MOJMAP" ]; then
-      read -r art_format art_mojmap art_reason <<< "$(artifact_namespace "$jar")"
-      [ "$art_mojmap" = mojmap ] && per_args+=(--mojmap "$MOJMAP")
-      echo "namespace artifact=$name format=$art_format mojmap=$art_mojmap reason=$art_reason" | tee -a "$NSTRACE"
-    else
-      echo "namespace artifact=$name mojmap=no reason=调用方没有给 --mojmap（目标类名不做命名空间归位）" | tee -a "$NSTRACE"
-    fi
-    ( cd "$rundir" || exit 3; timeout "$LIMIT" java -cp "$CP" dev.unimute.host.LoaderMain "${per_args[@]}" "$HOST" "$jar" ) \
+    read -r art_format art_ns art_reason <<< "$(artifact_namespace "$jar")"
+    echo "target-namespace=$art_ns artifact=$name format=$art_format reason=$art_reason" | tee -a "$NSTRACE"
+    ( cd "$rundir" || exit 3; timeout "$LIMIT" java -cp "$CP" dev.unimute.host.LoaderMain "${ARGS[@]}" "$HOST" "$jar" ) \
       > "$OUT/logs/$name.stdout" 2> "$OUT/logs/$name.stderr"
     rc=$?
     seconds=$(( $(date +%s) - started ))
@@ -247,21 +240,19 @@ if [ "$MODE" = batch ] || [ "$MODE" = both ]; then
   started=$(date +%s)
   # shellcheck disable=SC2086
   # 整批只给一次命名空间：只要集合里有 Forge/NeoForge 面制品就走 mojmap，理由打进日志。
-  batch_mojmap=no; batch_reason="调用方没有给 --mojmap"
-  if [ -n "$MOJMAP" ]; then
-    while IFS= read -r any_jar; do
-      [ -n "$any_jar" ] || continue
-      read -r any_format any_mojmap _rest <<< "$(artifact_namespace "$any_jar")"
-      if [ "$any_mojmap" = mojmap ]; then
-        batch_mojmap=yes; batch_reason="整批里有 $any_format 面制品（$(basename "$any_jar")）"
-        break
-      fi
-    done <<< "$ARTIFACTS"
-  fi
-  echo "namespace batch mojmap=$batch_mojmap reason=$batch_reason" | tee -a "$NSTRACE"
-  batch_args=("${ARGS[@]}")
-  [ "$batch_mojmap" = yes ] && batch_args+=(--mojmap "$MOJMAP")
-  ( cd "$OUT/runs/batch" || exit 3; timeout "$BATCH_LIMIT" java -cp "$CP" dev.unimute.host.LoaderMain "${batch_args[@]}" "$HOST" $ARTIFACTS ) \
+  # 这条是**取舍**不是判据：混合集合里必然有一面拿不到自己的空间，所以把「为什么选这一面、
+  # 是哪一件让它选的」写出来，读的人才判得出 batch 那个数该信到什么程度。
+  batch_ns=intermediary; batch_reason="整批没有 Forge/NeoForge 面制品"
+  while IFS= read -r any_jar; do
+    [ -n "$any_jar" ] || continue
+    read -r any_format any_ns _rest <<< "$(artifact_namespace "$any_jar")"
+    if [ "$any_ns" = mojmap ]; then
+      batch_ns=mojmap; batch_reason="整批里有 $any_format 面制品（$(basename "$any_jar")）"
+      break
+    fi
+  done <<< "$ARTIFACTS"
+  echo "target-namespace=$batch_ns scope=batch reason=$batch_reason" | tee -a "$NSTRACE"
+  ( cd "$OUT/runs/batch" || exit 3; timeout "$BATCH_LIMIT" java -cp "$CP" dev.unimute.host.LoaderMain "${ARGS[@]}" "$HOST" $ARTIFACTS ) \
     > "$OUT/logs/batch.stdout" 2> "$OUT/logs/batch.stderr"
   brc=$?
   bseconds=$(( $(date +%s) - started ))
@@ -338,15 +329,11 @@ done
   echo "host=$(sha256sum "$HOST" | cut -d' ' -f1)"
   echo "mappings=$(sha256sum "$MAPPINGS" | cut -d' ' -f1)"
   if [ -n "$VERSION_JSON" ]; then echo "version-json=$(sha256sum "$VERSION_JSON" | cut -d' ' -f1)"; fi
-  # 喂表要能自证：哪份 ProGuard 文本（sha256）、有几件制品真的拿到了 `--mojmap`、
-  # 有几件按 intermediary 走。没有这几行，「补了喂表」与「喂了但没人收」在读数上分不出来。
-  if [ -n "$MOJMAP" ]; then
-    echo "mojmap(ProGuard)=$(sha256sum "$MOJMAP" | cut -d' ' -f1)"
-    echo "mojmap-fed.artifacts=$(grep -c ' mojmap=mojmap ' "$NSTRACE" || true)"
-    echo "mojmap-skipped.artifacts=$(grep -c ' mojmap=intermediary ' "$NSTRACE" || true)"
-  else
-    echo "mojmap=none (调用方没有给 --mojmap)"
-  fi
+  # 命名空间判据要能自证：几件判成 mojmap、几件判成 intermediary、batch 那一份选了哪面。
+  # 没有这几行，「判成 intermediary」与「从没判过」在读数上分不出来。
+  echo "target-namespace.mojmap.artifacts=$(grep -c '^target-namespace=mojmap artifact=' "$NSTRACE" || true)"
+  echo "target-namespace.intermediary.artifacts=$(grep -c '^target-namespace=intermediary artifact=' "$NSTRACE" || true)"
+  echo "target-namespace.batch=$(sed -n 's/^target-namespace=\([a-z]*\) scope=batch.*/\1/p' "$NSTRACE" | head -n1)"
   echo "libraries.jar=$(find "$LIBRARIES" -name '*.jar' | wc -l | tr -d ' ')"
   echo "artifacts=$COUNT"
 } > "$OUT/README.txt"

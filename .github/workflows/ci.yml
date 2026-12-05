@@ -374,20 +374,10 @@ jobs:
         if: always() && steps.build.outcome == 'success'
         run: |
           set -uo pipefail
-          # LoaderMain 只吃 ProGuard 文本；仓里那份是 tiny v2，先按内容寻址的那一份转一次。
-          # 转换失败或产出为空就停在这里——没有表的评测会把「我方喂法缺口」读成「模组缺陷」。
-          map_tinys=(libs/maps/official-mojmap-intermediary-*.tiny)
-          if [ "${#map_tinys[@]}" -ne 1 ] || [ ! -f "${map_tinys[0]}" ]; then
-            echo "MOJMAP_TABLE_FAILED kind=tiny-not-unique hits=${#map_tinys[@]}"
-            exit 1
-          fi
-          python3 scripts/tiny-to-proguard.py \
-            --tiny "${map_tinys[0]}" \
-            --out build/mojmap-proguard.txt
-          if [ ! -s build/mojmap-proguard.txt ]; then
-            echo "MOJMAP_TABLE_FAILED kind=empty out=build/mojmap-proguard.txt"
-            exit 1
-          fi
+          # 逐件判出的目标命名空间在这里「记账」：Forge/NeoForge 面按 mojmap、Fabric 面按 intermediary，
+          # 判据与理由由 `judge-corpus.sh` 逐件写进 `logs/namespace.log` 与产物抬头。
+          # 把它交给加载器是另一件事——`LoaderMain --target-namespace <ns>`（L5 正在加）；那个参数进 main
+          # 之后这里补一行 `--target-namespace`，上面的判据不动。
           bash scripts/judge-corpus.sh \
             --corpus "$UNIMUTE_MC_CORPUS_1_20_1" \
             --dist build/loader-dist \
@@ -395,7 +385,6 @@ jobs:
             --version-json "$GITHUB_WORKSPACE/libs/version-json/1.20.1-47.4.28.json" \
             --host build/mojang-inputs/artifacts/1.20.1/client.jar \
             --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" \
-            --mojmap build/mojmap-proguard.txt \
             --out build/judge-reports
 
       # 判定面**棘轮**：只判两件事——「基线里 PASS 的件这次不再 PASS」与「出现基线里没有的码」。

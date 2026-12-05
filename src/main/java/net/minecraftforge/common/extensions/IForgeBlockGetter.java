@@ -29,8 +29,18 @@ import net.minecraftforge.client.model.data.ModelDataManager;
  * （本族下一批才落）；它的实现就是 {@code getBlockEntities().get(pos)}，所以这里展开成同一个调用——
  * **语义等价，不是降级**：两条路径读的是同一个字段。
  *
- * <p><b>会抛的成员</b>：无。{@code getModelDataManager()} 上游默认返回 {@code null}，语义是「这个接收者没有
- * 模型数据管理器」（服务端就是这一种），不是占位——返回非 {@code null} 才是错。
+ * <p><b>为什么这里绝不回落到 {@code Level#getBlockEntity}</b>：这个接口存在的唯一理由就是「查有没有」不能变成
+ * 「造一个出来」。原版 {@code Level#getBlockEntity(pos)} 在方块还没有实例时会<b>现场新建一个</b>，世界加载期那一步
+ * 会把一个从没被放进世界的实例交给模组——模组随后把它当已存在的方块实体改状态、写 NBT，症状却落在别处。
+ * 所以本接口的三条路径全都只读既有实例：区块未加载 → {@code null}；能取到区块 → 查它的方块实体表；
+ * 取不到表（{@code ProtoChunk} 这类） → **带码抛**。宁可让调用方拿到一行可归因的拒绝，也不给它一种
+ * 「看起来查到了、其实是我们刚造出来的」的返回。
+ *
+ * <p><b>会抛的成员</b>：{@link #getExistingBlockEntity} 在区块类型既不是 {@code LevelChunk} 也不是
+ * {@code ImposterProtoChunk} 时抛 {@code BLOCK_EXTENSION_UNIMPLEMENTED}（理由同上：上游读的是补丁进
+ * {@code ChunkAccess} 的成员，我们没有成员注入；回落就会走到「造一个出来」那条路）。
+ * {@link #getModelDataManager()} 不抛：上游默认返回 {@code null}，语义是「这个接收者没有模型数据管理器」
+ * （服务端就是这一种），不是占位——返回非 {@code null} 才是错。
  */
 public interface IForgeBlockGetter {
 

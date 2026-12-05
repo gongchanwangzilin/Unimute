@@ -249,7 +249,14 @@ public final class ForgePatchDonorMain {
                                 String signature,
                                 String superName,
                                 String[] interfaces) {
-                            super.visit(version, access, donorClass, signature, superName, interfaces);
+                            // donor 是「载体」不是接口：照抄源接口的访问标志会产出
+                            // ClassFormatError: Illegal class modifiers（0x201 = PUBLIC|INTERFACE 而缺 ABSTRACT）。
+                            int carrier = (access | org.objectweb.asm.Opcodes.ACC_SUPER)
+                                    & ~(org.objectweb.asm.Opcodes.ACC_INTERFACE
+                                            | org.objectweb.asm.Opcodes.ACC_ABSTRACT
+                                            | org.objectweb.asm.Opcodes.ACC_ANNOTATION
+                                            | org.objectweb.asm.Opcodes.ACC_ENUM);
+                            super.visit(version, carrier, donorClass, signature, superName, interfaces);
                         }
 
                         @Override

@@ -1,6 +1,5 @@
 package net.minecraftforge.client.event;
 
-import java.util.Objects;
 import net.minecraft.class_1041;
 import net.minecraft.class_332;
 import net.minecraftforge.client.gui.overlay.NamedGuiOverlay;
@@ -28,10 +27,16 @@ public class RenderGuiOverlayEvent extends Event {
 
     public RenderGuiOverlayEvent(class_1041 window, class_332 guiGraphics, float partialTick,
             NamedGuiOverlay overlay) {
-        this.window = Objects.requireNonNull(window, "窗口");
-        this.guiGraphics = Objects.requireNonNull(guiGraphics, "绘制上下文");
+        // 上游四行都是**纯赋值**，一格校验都没有（sources jar 里 @ApiStatus.Internal protected
+        // RenderGuiOverlayEvent(Window, GuiGraphics, float, NamedGuiOverlay) 的方法体只有四个 putfield）。
+        // 这里曾经加过 requireNonNull(window/guiGraphics/overlay)，代价不是「更严」：
+        // ForgeGui#dispatchOverlays 的契约就写着「窗口与绘制上下文是 GL 侧的东西，测试里给 null」，
+        // 于是那条判据自己把「不建窗口也能测派发」这条路堵死——实测形态是
+        // NullPointerException at RenderGuiOverlayEvent.<init>，出在我们自己的派发器里。
+        this.window = window;
+        this.guiGraphics = guiGraphics;
         this.partialTick = partialTick;
-        this.overlay = Objects.requireNonNull(overlay, "叠加层");
+        this.overlay = overlay;
     }
 
     public class_1041 getWindow() {

@@ -846,7 +846,11 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         // 带码的 CNFE，而是一句与缺类无关的 ISE，读的人无从知道缺的是哪一环。
         return new ClassNotFoundException(CLASS_ABSENT + ": " + missing
                 + " 解析 " + name + " 的过程中缺这一环，取不到字节；请求方 " + requesterOf()
-                + "；逐条查过：" + absenceReport(internal), absent);
+                + "；逐条查过：" + absenceReport(internal)
+                + dev.unimute.boot.PinnedLibraries.attributionFor(internal)
+                        .map(line -> "；" + line + " requester=" + requesterOf())
+                        .orElse(""),
+                absent);
     }
 
     /**

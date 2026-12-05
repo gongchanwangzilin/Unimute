@@ -1617,6 +1617,17 @@ public final class InjectionEngine {
      * <p>机制只是原因，不占码位：同一行挂两枚码（{@code MIXIN_REQUIRE_COUNT_UNMET} 加
      * {@code AT_TARGET_ABSENT_IN_METHOD}）会把一次落空在报表里数两遍，而码位该回答的是「结局是什么」这一件事。
      */
+    private static Optional<LedgerEntry> countViolation(
+            InjectionPlan plan, int landed, int defaultRequire, String mechanism) {
+        return countViolation(
+                new CountSubject(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                        plan.kind().name(), plan.targetClass(), plan.targetSelector(),
+                        plan.at().map(InjectionPoint::describe).orElse(""),
+                        plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                        plan.require(), plan.expect(), plan.allow()),
+                landed, defaultRequire, mechanism);
+    }
+
     /**
      * 实参族取<b>同一份</b>判决：{@code @ModifyArg} 一族的配置级下界（{@code injectors.defaultRequire}）
      * 此前没有任何一处读过——注解级的 {@code require}/{@code expect} 由 {@code ArgPointResolver} 判，

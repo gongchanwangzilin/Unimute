@@ -146,6 +146,66 @@ class HostNamespaceDescriptorComparisonTest {
     }
 
     /**
+     * 归因门槛的另一半：覆盖完整时，同一个形态必须仍是 `SIGNATURE_MISMATCH` + 归模组。
+     *
+     * <p>只有降级那一支有用例、正例只活在探针里，等于这条码在 CI 上没有产出点——「登记了却没产出点」
+     * 是本项目清过三次的账。这一条把正例钉进 CI：索引完整（客户端 jar + 已解析库清单 + 制品表 + 指纹）。
+     */
+    @Test
+    void completeCoverageKeepsTheMismatchAsAModDefect(@TempDir Path directory) throws IOException {
+        JarInjectionTargetRegistry registry = completeCoverageRegistry(directory);
+
+        assertEquals(
+                InjectionTargetRegistry.ClassCoverage.COMPLETE,
+                registry.classCoverage(HOST_CLASS),
+                "夹具前提：这一条要验的是覆盖完整的那一半，覆盖不完整就验不到它");
+
+        InjectionTargetRegistry.Resolution.Unresolved unresolved = assertInstanceOf(
+                InjectionTargetRegistry.Resolution.Unresolved.class,
+                registry.resolve(HOST_CLASS, "<init>(Lnet/minecraft/class_1795;)V"),
+                "宿主没有这个构造器，不许当命中");
+
+        assertEquals(
+                "MIXIN_TARGET_SIGNATURE_MISMATCH",
+                unresolved.refusal().code(),
+                "覆盖完整时同一个形态必须是模组缺陷，不许被降级口径吞掉");
+        assertInstanceOf(
+                Attribution.SingleModArtifact.class,
+                unresolved.refusal().attribution(),
+                "覆盖完整时归因必须落模组");
+    }
+
+    /** 覆盖完整的注册表：客户端 jar + 已解析库清单（零条）+ 制品表 + 指纹，四样齐才算 COMPLETE。 */
+    private static JarInjectionTargetRegistry completeCoverageRegistry(Path directory) throws IOException {
+        Path classes = directory.resolve("complete-classes");
+        HostIndexNamespaceAliasTest.writeClass(classes, "net/minecraft/class_1795");
+        HostIndexNamespaceAliasTest.writeClass(classes, "net/minecraft/class_1799");
+        HostIndexNamespaceAliasTest.writeClass(
+                classes, "net/minecraft/class_1792", "<init>(Lnet/minecraft/class_1799;)V");
+        Path hostJar = jar(directory.resolve("complete-host.jar"), classes);
+        Path artifactClasses = directory.resolve("complete-artifacts");
+        HostIndexNamespaceAliasTest.writeClass(artifactClasses, "com/example/Probe");
+        Path artifactJar = jar(directory.resolve("complete-artifact.jar"), artifactClasses);
+        Path tiny = directory.resolve("complete-naming.tiny");
+        Files.writeString(
+                tiny,
+                String.join("\n",
+                        "tiny\t2\t0\tofficial\tintermediary",
+                        "c\ta\tnet/minecraft/class_1792",
+                        "c\tb\tnet/minecraft/class_1795",
+                        "c\tc\tnet/minecraft/class_1799"),
+                StandardCharsets.UTF_8);
+        return JarInjectionTargetRegistry.fromClientSources(
+                        List.of(HostClassIndex.IndexSource.host(hostJar)),
+                        HostNameMappings.fromTinyV2("intermediary", tiny),
+                        null,
+                        new JarInjectionTargetRegistry.LibraryInventory(0, 0))
+                .withArtifactClasses(HostClassIndex.ofArtifacts(List.of(
+                                HostClassIndex.IndexSource.artifact("probe-artifact.jar", artifactJar)))
+                        .index());
+    }
+
+    /**
      * 覆盖度 INCOMPLETE 的注册表：只给客户端 jar、没给库清单，与 `libs=?` 那一行是同一种形态。
      */
     private static JarInjectionTargetRegistry incompleteCoverageRegistry(Path directory) throws IOException {

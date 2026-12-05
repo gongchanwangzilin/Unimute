@@ -274,6 +274,11 @@ public final class ForgePatchDonorMain {
                                 descMapped[0]++;
                             }
                             names.add(remapper.mapMethodName(reader.getClassName(), name, projected) + projected);
+                            if (target.delegate()) {
+                                // 接口里那条是没有 Code 的抽象方法，照抄进普通类就是
+                                // ClassFormatError: Absent Code attribute；这一档只留合成出来的那条。
+                                return null;
+                            }
                             return super.visitMethod(access, name, descriptor, signature, exceptions);
                         }
 

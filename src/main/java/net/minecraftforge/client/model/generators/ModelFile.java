@@ -45,10 +45,6 @@ public abstract class ModelFile {
             this.existingHelper = java.util.Objects.requireNonNull(existingFileHelper, "existingFileHelper");
         }
 
-        /** 上游用它回答「这个文件在不在」的那个校验器。 */
-        public net.minecraftforge.common.data.ExistingFileHelper existingHelper() {
-            return existingHelper;
-        }
     }
 
     /** 不检查存在性的模型文件：模组用它引用「运行时一定有」的模型（原版的、或别的模组生成的）。 */

@@ -45,10 +45,6 @@ public class ItemModelBuilder extends ModelBuilder<ItemModelBuilder> {
         return builder;
     }
 
-    /** 已经开过的条件覆盖条数（诊断用；不产出任何 json）。 */
-    public int overrideCount() {
-        return overrides.size();
-    }
 
     /** 上游 {@code ItemModelBuilder$OverrideBuilder} 的类型身份（构造器形状照抄：包内可见、收本构建器）。 */
     public static final class OverrideBuilder {
@@ -59,9 +55,5 @@ public class ItemModelBuilder extends ModelBuilder<ItemModelBuilder> {
             this.parent = Objects.requireNonNull(parent, "parent");
         }
 
-        /** 这条覆盖挂在哪个物品模型上（诊断用）。 */
-        public ItemModelBuilder parent() {
-            return parent;
-        }
     }
 }

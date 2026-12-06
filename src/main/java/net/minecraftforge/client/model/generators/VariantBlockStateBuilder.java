@@ -70,10 +70,6 @@ public class VariantBlockStateBuilder {
             this.owner = Objects.requireNonNull(owner, "owner");
         }
 
-        /** 这份状态描述属于哪个构建器（诊断用）。 */
-        public VariantBlockStateBuilder owner() {
-            return owner;
-        }
     }
 
     /** 本构建器收到过的状态生成声明数（诊断用；真正生成是另一件事）。 */

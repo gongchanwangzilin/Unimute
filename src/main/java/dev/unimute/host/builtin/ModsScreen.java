@@ -52,7 +52,22 @@ public final class ModsScreen {
     /** 滚动一步几行（滚轮一格）。 */
     private static final int SCROLL_LINES = 3;
     private static final int LIST_WIDTH = 210;
-    private static final int FOOTER_HEIGHT = 46;
+
+    /**
+     * 底栏高度：**两行说明字 + 一行按钮**。
+     *
+     * <p>此前是 46 而按钮固定画在 {@code height - 26}，于是说明文字从底栏顶部一路往下画，正好压住
+     * 「Done / Open Folder」——截图里那处「Source: … 压住按钮」就是这么来的。现在底栏按内容定高：
+     * 上方留两行（每行一个字高），按钮各占一行，两者之间留 2px，谁也进不了谁的矩形。
+     */
+    private static final int FOOTER_HEIGHT = 64;
+
+    /** 排序按钮（A-Z / Z-A）的宽度：搜索框的右边界由它扣出来，文字因此不会压到按钮上。 */
+    private static final int SORT_WIDTH = 44;
+
+    /** 底栏按钮行的高度与它离窗口底的距离（与 {@code buildWidgets} 里那两个按钮同一份）。 */
+    private static final int BUTTON_HEIGHT = 20;
+    private static final int BUTTON_BOTTOM_GAP = 6;
     /** 面板内边距：底色不许顶到窗口边，字也不许贴着面板边起笔。 */
     private static final int PADDING = 8;
     /** 两块面板之间的缝：左侧列表与右侧详情各占一块，谁也不压谁。 */
@@ -64,6 +79,14 @@ public final class ModsScreen {
     private static final int TEXT_COLOR = 0xFFFFFF;
     private static final int HEADLINE_COLOR = 0xFFFF80;
     private static final int FOOTER_COLOR = 0xA0A0A0;
+
+    /**
+     * 右栏摘要里「放弃了多少能力」那一行的前缀：**第三方口吻**（主语是加载器，不是「我们」）。
+     *
+     * <p>玩家可见文案的口径是第三方口吻；这一行此前写 {@code Capabilities we gave up}，
+     * 与 UNIM-132 在 {@code #370} 里定下的那句不一致。措辞只留这一处，用例钉住它没有第一人称。
+     */
+    static final String CAPABILITIES_LINE = "Capabilities the loader could not apply: ";
 
     /** 底栏那句话：一个字都不省，靠折行与裁剪装进框里。 */
     private static final String FOOTER_TEXT =
@@ -142,6 +165,21 @@ public final class ModsScreen {
      * → 本字段；过滤在 {@link #rows()} 一处生效。
      */
     private static String filter = "";
+
+    /**
+     * 搜索框是否处于编辑态：只有这里为真时字符才进过滤串，光标才画出来。
+     *
+     * <p>此前没有这个状态：搜索框永远「看起来能输入」，但没有任何点击路径把它激活，玩家点它、
+     * 屏幕没有任何反应——「看着能点、点了没反应」比没有更糟。现在点进输入框（或直接开始打字）
+     * 才进入编辑态，点别处 / Esc / Enter 退出。
+     */
+    private static boolean searchFocused;
+
+    /** 编辑态下搜索框的高亮色：光标与颜色一起变，玩家才看得出「现在打字进这里」。 */
+    private static final int SEARCH_FOCUS_COLOR = 0xFFFFFF;
+
+    /** 编辑态搜索框的底色（半透明亮块）：焦点在界面上有一个看得见的形状。 */
+    private static final int SEARCH_FIELD_COLOR = 0x30FFFFFF;
 
     /** 上一次真正重排时用的过滤串（变了才重建，与 Forge 的 {@code lastFilterText} 同一语义）。 */
     private static String lastFilterText = "";
@@ -266,7 +304,8 @@ public final class ModsScreen {
         ScreenSupport.Api api = ScreenSupport.api();
         Object font = ScreenSupport.field(screen, "field_22793");
         int height = ScreenSupport.intField(screen, "field_22790");
-        int top = rowsTop(api, font);
+        Layout layout = layoutOf(screen);
+        int top = layout.summary().top();
         int room = visibleRows(top, height);
         listWindow = room;
         int count = Math.min(rows.size(), room);
@@ -274,8 +313,9 @@ public final class ModsScreen {
         ScreenSupport.invoke(ScreenSupport.declaredMethod(screen.getClass(), "method_37067"), screen);
         // 第一行是报告摘要（进入这一屏先看到「进了多少 / 共多少 / 带缺口多少」），制品从第二行起。
         String summaryLabel = summaryLabel();
-        ScreenSupport.addButton(screen, api.fit(font, summaryLabel, rowLabelWidth()), rowsLeft(), top,
-                rowLabelWidth(), ROW_HEIGHT - 4, ModsScreen::selectSummary);
+        ScreenSupport.addButton(screen, api.fit(font, summaryLabel, layout.summary().width()),
+                layout.summary().left(), layout.summary().top(),
+                layout.summary().width(), layout.summary().height(), ModsScreen::selectSummary);
         rowLabels = new String[rows.size()];
         rowLabelsElided = new boolean[rows.size()];
         rowSubtitles = new String[rows.size()];
@@ -296,12 +336,14 @@ public final class ModsScreen {
         // 底部按钮按 Forge ModListScreen.init() 的排法：Done 在最左那一块（Forge: dimensions(listWidth+6,
         // height-26, 200, 20)），其余动作排在它右边。文案用英文（门面默认英文）。
         // 排序按钮贴左列表头右上角：文案就是**当前**方向（点一下换向），与 Forge 的排序控件同一语义。
+        // 排序按钮落在搜索行右端、由同一个矩形给出位置：搜索文字因此永远画不到它上面。
         ScreenSupport.addButton(screen, descending ? "Z-A" : "A-Z",
-                listPanelRight() - 46, PADDING - 4, 44, 16, ModsScreen::toggleSort);
-        ScreenSupport.addButton(screen, "Done", listPanelLeft() + 6, height - 26, 120, 20,
+                layout.sort().left(), layout.sort().top(), layout.sort().width(), layout.sort().height(),
+                ModsScreen::toggleSort);
+        ScreenSupport.addButton(screen, "Done", listPanelLeft() + 6, layout.buttonsTop(), 120, BUTTON_HEIGHT,
                 ModsScreen::closeScreen);
-        ScreenSupport.addButton(screen, "Open Folder", listPanelLeft() + 132, height - 26, 120, 20,
-                ModsScreen::openModsFolder);
+        ScreenSupport.addButton(screen, "Open Folder", listPanelLeft() + 132, layout.buttonsTop(), 120,
+                BUTTON_HEIGHT, ModsScreen::openModsFolder);
         listOverflow = rows.size() - count;
         if (!trace) {
             return;
@@ -337,19 +379,29 @@ public final class ModsScreen {
         int detailTextLeft = detailLeft + PADDING;
         int detailTextWidth = Math.max(40, detailRight - PADDING - detailTextLeft);
 
+        Layout layout = layoutOf(screen);
         api.fill(graphics, listPanelLeft(), PADDING, listPanelRight(), bottom, PANEL_COLOR);
         api.fill(graphics, detailLeft, PADDING, detailRight, bottom, PANEL_COLOR);
-        api.draw(graphics, font, filter.isEmpty() ? "Search… (type to filter)" : "Search: " + filter + "_",
-                listPanelLeft() + PADDING, PADDING,
-                HEADLINE_COLOR);
+        // 编辑态：给搜索框垫一层浅底，玩家一眼看出「现在打字进这里」，而不是只有光标在跳。
+        if (searchFocused) {
+            api.fill(graphics, layout.search().left() - 2, layout.search().top() - 1,
+                    layout.search().right() + 2, layout.search().bottom() + 1, SEARCH_FIELD_COLOR);
+        }
+        // 搜索行：文字按搜索框的宽度省略，右边界已经扣掉排序按钮——曾经这一串直接画到按钮上面。
+        api.draw(graphics, font,
+                api.fit(font, searchText(searchFocused, filter, rows.size(), totalRows()), layout.search().width()),
+                layout.search().left(), layout.search().top(),
+                searchFocused ? SEARCH_FOCUS_COLOR : HEADLINE_COLOR);
         api.draw(graphics, font, detailHeadline(rows, detailLayout(api, font, rows, detailTextWidth).size()),
                 detailTextLeft, PADDING, HEADLINE_COLOR);
         if (rows.isEmpty()) {
-            api.draw(graphics, font, "Nothing was loaded (see report)", listPanelLeft() + PADDING,
-                    rowsTop(api, font), TEXT_COLOR);
+            // 空状态画在**列表第一格**（汇总行下面那一格），不再和汇总行抢同一个 y。
+            api.draw(graphics, font,
+                    api.fit(font, emptyListText(filter, rows.size(), totalRows()), rowLabelWidth()),
+                    rowsLeft(), layout.firstRowTop(), TEXT_COLOR);
         }
-        drawSubtitles(api, font, graphics, rows, height, bottom);
-        drawListScrollbar(api, graphics, rows.size(), rowsTop(api, font), bottom);
+        drawSubtitles(api, font, graphics, layout, rows, height, bottom);
+        drawListScrollbar(api, graphics, rows.size(), layout.summary().top(), bottom);
         int below = Math.max(0, rows.size() - listOffset - listWindow);
         if (below > 0 || listOffset > 0) {
             // 看得见才算不静默：玩家必须知道左列不是全部，也要知道上面还有。
@@ -365,14 +417,14 @@ public final class ModsScreen {
             }
             // 提示画在「最后一条看得见的行」的下一格：同一个 rowTop 算，别在这里再写一遍乘法。
             int noticeY = Math.min(bottom - PADDING - api.fontHeight(font),
-                    rowTop(rowsTop(api, font), listOffset, listOffset + listWindow));
+                    rowTop(layout.summary().top(), listOffset, listOffset + listWindow));
             api.draw(graphics, font, notice.toString(), listPanelLeft() + PADDING, noticeY, FOOTER_COLOR);
         }
 
         // 详情区：有下界。底栏那行「自己叠字」的真因就是这里没有下界——缺口多了以后，
         // 详情行一路画到窗口底部，正好落在底栏那句上。
         List<String> detail = detailLayout(api, font, rows, detailTextWidth);
-        int detailTop = rowsTop(api, font);
+        int detailTop = layout.summary().top();
         int detailBottom = bottom - PADDING;
         visibleRows = Math.max(1, (detailBottom - detailTop) / pitch);
         clampScroll(detail.size());
@@ -389,19 +441,22 @@ public final class ModsScreen {
         api.scissorOff(graphics);
         // 滚动条（Forge 的 ObjectSelectionList / ScrollPanel 都自带一条）：让「还有下文」在界面上有形状。
         drawScrollbar(api, graphics, detail.size(), detailTop, detailBottom, detailRight);
-        reportGeometry(api, font, width, height, rows.size(), pitch, detailTextLeft, detailTextWidth, detail);
+        reportGeometry(api, font, layout, width, height, rows.size(), pitch, detailTextLeft, detailTextWidth, detail);
 
-        int footerTop = height - FOOTER_HEIGHT;
-        api.fill(graphics, listPanelLeft(), footerTop, detailRight, height - PADDING, PANEL_COLOR);
-        api.scissorOn(graphics, listPanelLeft() + PADDING, footerTop + 2, detailRight - PADDING, height - PADDING);
-        int footerY = footerTop + 6;
-        for (String line : LoadOutcomeModel.wrap(FOOTER_TEXT, api.measurer(font), detailRight - listPanelLeft() - PADDING * 2)) {
-            api.draw(graphics, font, line, listPanelLeft() + PADDING, footerY, FOOTER_COLOR);
+        api.fill(graphics, layout.footer().left(), layout.footer().top(), layout.footer().right(),
+                layout.footer().bottom(), PANEL_COLOR);
+        // 说明文字只画在按钮行**之上**那块矩形里，最多两行——此前它从底栏顶部一路往下画，
+        // 正好压住 Done / Open Folder（截图里那处叠字）。
+        api.scissorOn(graphics, layout.footerText().left(), layout.footerText().top(),
+                layout.footerText().right(), layout.footerText().bottom());
+        int footerY = layout.footerText().top();
+        for (String line : footerLines(api, font, layout)) {
+            api.draw(graphics, font, line, layout.footerText().left(), footerY, FOOTER_COLOR);
             footerY += pitch;
         }
         api.scissorOff(graphics);
 
-        tooltip(api, font, graphics, width, height, mouseX, mouseY, pitch);
+        tooltip(api, font, graphics, layout, width, height, mouseX, mouseY, pitch);
     }
 
     /**
@@ -487,7 +542,7 @@ public final class ModsScreen {
      *
      * <p>几何没变就不再打；行尾 {@code repeat=N} 是「同一份几何被排过 N 次、只打了这一条」的自证。
      */
-    private static void reportGeometry(ScreenSupport.Api api, Object font, int width, int height, int rows,
+    private static void reportGeometry(ScreenSupport.Api api, Object font, Layout layout, int width, int height, int rows,
                                        int pitch, int detailTextLeft, int detailTextWidth, List<String> detail) {
         // 先去重再量宽度：量宽度是逐行反射调用，没变化时一帧都不该做。
         String key = width + "x" + height + "|rows=" + rows + "|pitch=" + pitch + "|detail=" + detail.size()
@@ -513,14 +568,14 @@ public final class ModsScreen {
         System.out.println("unimute ui mods layout"
                 + " list=[" + listPanelLeft() + "," + PADDING + "," + listPanelRight() + "," + bottom + "]"
                 + " detail=[" + detailPanelLeft() + "," + PADDING + "," + (width - PADDING) + "," + bottom + "]"
-                + " detailText=[" + detailTextLeft + "," + rowsTop(api, font) + "," + detailTextWidth + "]"
-                + " rowsTop=" + rowsTop(api, font)
+                + " detailText=[" + detailTextLeft + "," + layout.summary().top() + "," + detailTextWidth + "]"
+                + " rowsTop=" + layout.summary().top()
                 + " rowWidth=" + rowLabelWidth()
                 + " maxRowLabelWidth=" + rowMax
                 + " lineHeight=" + pitch
                 + " footer=[" + listPanelLeft() + "," + footerTop + "," + (width - PADDING) + ","
                 + (height - PADDING) + "]"
-                + " scissor=detail[" + detailTextLeft + "," + rowsTop(api, font) + ","
+                + " scissor=detail[" + detailTextLeft + "," + layout.summary().top() + ","
                 + (width - PADDING * 2) + "," + (bottom - PADDING) + "]"
                 + ",footer[" + (listPanelLeft() + PADDING) + "," + (footerTop + 2) + ","
                 + (width - PADDING * 2) + "," + (height - PADDING) + "]"
@@ -551,9 +606,97 @@ public final class ModsScreen {
         return height - FOOTER_HEIGHT - PADDING;
     }
 
-    /** 列表行的起点：标题那一行之下。 */
-    private static int rowsTop(ScreenSupport.Api api, Object font) {
-        return PADDING + api.fontHeight(font) + 6;
+    /** 一块矩形（左闭右闭的整数格点）：面板、搜索行、按钮都按它画、按它命中。 */
+    record Rect(int left, int top, int right, int bottom) {
+
+        Rect {
+            if (right < left || bottom < top) {
+                throw new IllegalArgumentException(
+                        "矩形右下角不得小于左上角: [" + left + "," + top + "," + right + "," + bottom + "]");
+            }
+        }
+
+        int width() {
+            return right - left;
+        }
+
+        int height() {
+            return bottom - top;
+        }
+
+        /** 点是否落在这块里：点击搜索框、悬停行都用它，坐标判据只有这一份。 */
+        boolean contains(double x, double y) {
+            return x >= left && x <= right && y >= top && y <= bottom;
+        }
+
+    }
+
+    /**
+     * 这一屏各块的矩形：**唯一一处**算「哪块画在哪」。
+     *
+     * <p>存在的理由是三处真实重叠：搜索文字画到排序按钮上、空状态那行与汇总行同一个 y、
+     * 底栏说明压住 Done。三处都来自「同一个位置在绘制与命中两边各算一次」，所以现在先算矩形，
+     * 再按矩形画、按矩形命中，两块若重叠用例会当场红。
+     *
+     * @param search     搜索框（右边界已扣掉排序按钮与间距）
+     * @param sort       排序按钮（A-Z / Z-A）
+     * @param summary    汇总行（左列第一格，可点选）
+     * @param list       左列整块（含汇总行与滚动提示的可用高度）
+     * @param footer     底栏整块
+     * @param footerText 底栏说明文字（按钮行之上，最多两行）
+     * @param buttonsTop 底栏按钮行的上边界
+     * @param pitch      行距（字高 + 间隙），说明文字的折行与行数由它算
+     */
+    record Layout(
+            Rect search, Rect sort, Rect summary, Rect list, Rect footer, Rect footerText,
+            int buttonsTop, int pitch) {
+
+        Layout {
+            java.util.Objects.requireNonNull(search, "layout.search");
+            java.util.Objects.requireNonNull(sort, "layout.sort");
+            java.util.Objects.requireNonNull(summary, "layout.summary");
+            java.util.Objects.requireNonNull(list, "layout.list");
+            java.util.Objects.requireNonNull(footer, "layout.footer");
+            java.util.Objects.requireNonNull(footerText, "layout.footerText");
+        }
+
+        /** 第一件制品所在行的上边界：汇总行占的是它上面那一格。 */
+        int firstRowTop() {
+            return summary.top() + ROW_HEIGHT;
+        }
+    }
+
+    /** 按窗口与字体算出这一屏的矩形。绘制、命中、建控件三处都调它，不各算一遍。 */
+    static Layout layout(int width, int height, int fontHeight, int lineGap) {
+        int pitch = Math.max(1, fontHeight + lineGap);
+        int searchTop = PADDING;
+        int searchBottom = searchTop + pitch;
+        int sortLeft = listPanelRight() - SORT_WIDTH - 2;
+        int sortRight = listPanelRight() - 2;
+        int sortHeight = Math.max(fontHeight + 8, 16);
+        Rect search = new Rect(listPanelLeft() + PADDING, searchTop, sortLeft - GAP, searchBottom);
+        Rect sort = new Rect(sortLeft, searchTop, sortRight, searchTop + sortHeight);
+        int summaryTop = Math.max(searchBottom, sort.bottom()) + 2;
+        // 汇总块的行高由字高算（字高 + 上下各 2，至少 16），并且不大于一行的高度：
+        // 写死 26 的后果是高 DPI / 大字号下字被裁、行与行相撞。
+        int summaryHeight = Math.min(ROW_HEIGHT - 2, Math.max(fontHeight + 4, 16));
+        Rect summary = new Rect(rowsLeft(), summaryTop, listPanelRight() - PADDING, summaryTop + summaryHeight);
+        Rect list = new Rect(listPanelLeft(), summaryTop, listPanelRight(), contentBottom(height));
+        int footerTop = height - FOOTER_HEIGHT;
+        Rect footer = new Rect(listPanelLeft(), footerTop, width - PADDING, height - PADDING);
+        int buttonsTop = height - BUTTON_BOTTOM_GAP - BUTTON_HEIGHT;
+        Rect footerText = new Rect(
+                listPanelLeft() + PADDING, footerTop + 4,
+                width - PADDING * 2, Math.max(footerTop + 4, buttonsTop - 2));
+        return new Layout(search, sort, summary, list, footer, footerText, buttonsTop, pitch);
+    }
+
+    /** 从屏幕对象取宽度/高度/字体，算出矩形：命中（点击）与绘制走同一个入口。 */
+    private static Layout layoutOf(Object screen) {
+        ScreenSupport.Api api = ScreenSupport.api();
+        Object font = ScreenSupport.field(screen, "field_22793");
+        return layout(ScreenSupport.intField(screen, "field_22789"),
+                ScreenSupport.intField(screen, "field_22790"), api.fontHeight(font), LINE_GAP);
     }
 
     /**
@@ -620,9 +763,9 @@ public final class ModsScreen {
      * <p>这是「行内可以省略」这条规矩的配套——省略不许等于藏信息，全文必须能读到；提示框自己也折行、
      * 也夹在窗口内，绝不越界。
      */
-    private static void tooltip(ScreenSupport.Api api, Object font, Object graphics, int width, int height,
-                                int mouseX, int mouseY, int pitch) {
-        int top = rowsTop(api, font);
+    private static void tooltip(ScreenSupport.Api api, Object font, Object graphics, Layout layout,
+                                int width, int height, int mouseX, int mouseY, int pitch) {
+        int top = layout.summary().top();
         if (mouseX < rowsLeft() || mouseX > rowsLeft() + rowLabelWidth() || mouseY < top) {
             return;
         }
@@ -651,7 +794,18 @@ public final class ModsScreen {
     }
 
     /** 生成类的 {@code close}：退回标题屏。 */
+    /**
+     * 原版的 {@code close}（ESC 与「返回上一屏」都走这里）：**编辑态下先退出编辑，不关屏**。
+     *
+     * <p>这是 Esc 的语义：清空过滤串、退出编辑态、留在本屏。再按一次 Esc 才离开——
+     * 「按 Esc 直接把我刚筛好的列表连屏一起关掉」是玩家最不想要的那种「顺手」。
+     * 按钮 {@code Done} 走 {@link #closeScreen}，那条路不变。
+     */
     static void close(Object screen) {
+        if (searchFocused || !filter.isEmpty()) {
+            clearSearch("escape");
+            return;
+        }
         closeScreen();
     }
 
@@ -685,6 +839,8 @@ public final class ModsScreen {
     }
 
     private static void closeScreen() {
+        // 离开这一屏时退出编辑态：下次再打开时不该带着一个半截的搜索焦点。
+        searchFocused = false;
         // 同因聚合的自证：整局被打过几条、被压掉几条。没有这一行，「去重在跑」就只是自述。
         System.out.println("unimute ui mods log aggregate detailRepeats=" + detailSuppressed
                 + " geometryRepeats=" + geometrySuppressed + " geometryPrinted=" + geometryPrinted);
@@ -699,19 +855,23 @@ public final class ModsScreen {
      * 不另造一份索引。
      */
     private static List<LoadOutcomeModel.Row> rows() {
-        List<LoadOutcomeModel.Row> rows = new java.util.ArrayList<>();
-        String needle = filter.toLowerCase(java.util.Locale.ROOT);
-        for (LoadOutcomeModel.Row row : LoadOutcomeModel.from(LoadReportHandle.current()).rows()) {
-            if (needle.isEmpty() || row.artifact().toLowerCase(java.util.Locale.ROOT).contains(needle)) {
-                rows.add(row);
-            }
-        }
+        List<LoadOutcomeModel.Row> rows = filtered(totalRowsList(), filter);
         if (!descending) {
-            return List.copyOf(rows);
+            return rows;
         }
         List<LoadOutcomeModel.Row> reversed = new java.util.ArrayList<>(rows);
         java.util.Collections.reverse(reversed);
         return List.copyOf(reversed);
+    }
+
+    /** 过滤前的全部行：搜索框要写「命中/总数」，总数不许跟着过滤一起变。 */
+    private static List<LoadOutcomeModel.Row> totalRowsList() {
+        return LoadOutcomeModel.from(LoadReportHandle.current()).rows();
+    }
+
+    /** 报告里一共有几件：{@code searchText} 的 {@code (n/N)} 那一栏读它。 */
+    static int totalRows() {
+        return totalRowsList().size();
     }
 
     /** 左列一行的标签：制品名 + 状态。状态列就是「我们只多出来的一栏」。 */
@@ -897,7 +1057,7 @@ public final class ModsScreen {
         // 「有缺口的件数」与下面那条「放弃的能力条数」是两个量，各自写清标签，不共用一个名字。
         counts.ifPresent(item -> lines.addAll(LoadOutcomeModel.wrap(
                 "Artifacts with gaps: " + item.gaps(), api.measurer(font), maxWidth)));
-        lines.addAll(LoadOutcomeModel.wrap("Capabilities we gave up: " + model.gaps(),
+        lines.addAll(LoadOutcomeModel.wrap(CAPABILITIES_LINE + model.gaps(),
                 api.measurer(font), maxWidth));
         lines.addAll(LoadOutcomeModel.wrap("Refused artifacts: " + model.refused(),
                 api.measurer(font), maxWidth));
@@ -1062,8 +1222,8 @@ public final class ModsScreen {
      * 字符输入：{@code Element#method_25400}（{@code charTyped}）转发进来。
      *
      * <p>可打印字符追加、退格删除；过滤串真的变了才重建这一屏（按钮是按过滤后的行建的），
-     * 并打一行 {@code unimute ui mods filter=… matches=N}——「打了字却没反应」与「过滤后没有一行」
-     * 在界面上长得一样，只有这一行能分开。
+     * 并打一行 {@code mods-screen search focus=… query="…" results=N}——「打了字却没反应」与
+     * 「过滤后没有一行」在界面上长得一样，只有这一行能分开。
      *
      * @return 这一次输入是否被本屏消费
      */
@@ -1080,6 +1240,8 @@ public final class ModsScreen {
                     + Integer.toHexString(typed).toUpperCase(java.util.Locale.ROOT)
                     + "），本版字库未就绪，屏幕上是方框、匹配只按字节包含");
         }
+        // 打字即进入编辑态：玩家不点输入框直接敲键盘也照常过滤，界面与日志里的 focus 都跟着变 true。
+        setSearchFocus(true, "typed");
         String next = filter + typed;
         if (next.equalsIgnoreCase(filter)) {
             return false;
@@ -1089,14 +1251,117 @@ public final class ModsScreen {
         return true;
     }
 
-    /** 退格：过滤串非空时删掉最后一个字符并重排。 */
+    /** 退格：编辑态且过滤串非空时删掉最后一个字符并重排。 */
     static boolean backspace() {
-        if (filter.isEmpty()) {
+        if (!searchFocused || filter.isEmpty()) {
             return false;
         }
         filter = filter.substring(0, filter.length() - 1);
         applyFilter("backspace");
         return true;
+    }
+
+    /**
+     * 点击：左键落在搜索框里 → 进入编辑态；落在别处 → 退出编辑态（点按钮仍然交给原版子控件）。
+     *
+     * <p>判据来自 {@link #layout}——与绘制同一个矩形，所以「画在哪儿」和「点得到哪儿」永远是同一块。
+     *
+     * @return 这一次点击是否被本屏消费（搜索框那一下算消费，避免下层再当成别的动作）
+     */
+    static boolean mouseClicked(Object screen, double mouseX, double mouseY, int button) {
+        if (button != 0) {
+            return false;
+        }
+        Layout layout = layoutOf(screen);
+        if (layout.search().contains(mouseX, mouseY)) {
+            setSearchFocus(true, "click");
+            return true;
+        }
+        if (searchFocused) {
+            setSearchFocus(false, "click-outside");
+            return true;
+        }
+        return false;
+    }
+
+    /** 聚焦态变化：留一行可核日志（每次变化一行，不每帧打）。 */
+    private static void setSearchFocus(boolean focused, String how) {
+        boolean changed = searchFocused != focused;
+        searchFocused = focused;
+        if (changed || "click".equals(how)) {
+            reportSearch(how);
+        }
+    }
+
+    /**
+     * 搜索的自证行：{@code mods-screen search focus=<bool> query="…" results=<n>}。
+     *
+     * <p>场上的三种病症——「点不动」「打了字没反应」「过滤后一件不剩却什么都不显示」——
+     * 在这一行上分别是 {@code focus=false}、{@code results} 不变、{@code results=0}，一眼能分开。
+     */
+    private static void reportSearch(String how) {
+        System.out.println(searchLogLine(searchFocused, filter, rows().size())
+                + " how=" + how + " total=" + totalRows());
+    }
+
+    /**
+     * 搜索状态的一行文本（纯函数，用例钉住）：焦点 / 文本 / 命中数。
+     *
+     * <p>写成静态纯函数是因为它是**日志契约**：{@code mods-screen search focus=true query="maid" results=1}
+     * 这一行要能被验收脚本按字段读，拼在打印语句里就没法在用例里钉住。
+     */
+    static String searchLogLine(boolean focused, String query, int results) {
+        return "mods-screen search focus=" + focused + " query=\"" + query + "\" results=" + results;
+    }
+
+    /**
+     * 搜索框里画什么（纯函数）。
+     *
+     * <p>过滤时后面带 {@code (命中/总数)}：命中 0 时显示 {@code (0/15)}，
+     * 而不是把列表清空后什么都不说——「一件都不剩」与「这件模组不在报告里」是两件事。
+     */
+    static String searchText(boolean focused, String query, int results, int total) {
+        if (query.isEmpty()) {
+            return focused ? "Search: _" : "Search… (type to filter)";
+        }
+        return "Search: " + query + (focused ? "_" : "") + " (" + results + "/" + total + ")";
+    }
+
+    /** 列表空的时候那一行（纯函数）：有过滤串时写 0/N，没有过滤串时才是「什么都没加载」。 */
+    static String emptyListText(String query, int results, int total) {
+        if (query.isEmpty()) {
+            return "Nothing was loaded (see report)";
+        }
+        return "No mods match \"" + query + "\" (" + results + "/" + total + ")";
+    }
+
+    /**
+     * 过滤判据（纯函数）：**模组 id 与显示名（制品名）都参与匹配，不区分大小写**。
+     *
+     * <p>只匹配制品名会让「按 id 找」失效（玩家记住的是 {@code touhou_little_maid}，屏幕上写的是 jar 名）；
+     * 只匹配 id 会让「按看到的字找」失效。两条都算，空串全命中。
+     */
+    static boolean matches(String query, String artifact, String modId) {
+        if (query == null || query.isEmpty()) {
+            return true;
+        }
+        String needle = query.toLowerCase(java.util.Locale.ROOT);
+        boolean byArtifact = artifact != null
+                && artifact.toLowerCase(java.util.Locale.ROOT).contains(needle);
+        boolean byModId = modId != null && modId.toLowerCase(java.util.Locale.ROOT).contains(needle);
+        return byArtifact || byModId;
+    }
+
+    /** 过滤后的行（纯函数）：顺序与传入顺序一致，空串原样返回。 */
+    static List<LoadOutcomeModel.Row> filtered(List<LoadOutcomeModel.Row> rows, String query) {
+        // 空串由 matches 判定为「全命中」，这里不再单开一条早退分支：一条判据只写一遍。
+        List<LoadOutcomeModel.Row> kept = new java.util.ArrayList<>();
+        for (LoadOutcomeModel.Row row : rows) {
+            if (matches(query, row.artifact(), row.identity().modId())) {
+                kept.add(row);
+            }
+        }
+        return List.copyOf(kept);
     }
 
     /** 过滤串变了：重建这一屏（行与按钮按新过滤建）并留一行可见的自证。 */
@@ -1105,11 +1370,20 @@ public final class ModsScreen {
             return;
         }
         lastFilterText = filter;
-        int matches = rows().size();
-        System.out.println("unimute ui mods filter=" + (filter.isEmpty() ? "<empty>" : filter)
-                + " matches=" + matches + " how=" + how
-                + (matches == 0 ? " reason=没有任何制品的名字包含这个串" : ""));
+        reportSearch(how);
         open();
+    }
+
+    /** 清空搜索：Esc 语义（清空 + 退出编辑态），留在本屏。 */
+    private static void clearSearch(String how) {
+        boolean had = !filter.isEmpty() || searchFocused;
+        filter = "";
+        lastFilterText = "";
+        searchFocused = false;
+        if (had) {
+            reportSearch(how);
+            open();
+        }
     }
 
     /** 左列第二行：加载器 + 版本（报告没带版本就写「报告未携带」，不拿文件名冒充）。 */
@@ -1122,17 +1396,37 @@ public final class ModsScreen {
     }
 
     /**
+     * 底栏说明文字：按可用宽度折行，**最多两行**，超出的部分在第 2 行尾部省略。
+     *
+     * <p>「最多两行」不是排版偏好：底栏高度按「两行 + 一行按钮」算（{@link #FOOTER_HEIGHT}），
+     * 多画一行就必然压到按钮上。这里连行数上限也从矩形算出来，不写死。
+     */
+    static List<String> footerLines(ScreenSupport.Api api, Object font, Layout layout) {
+        int pitch = Math.max(1, layout.pitch());
+        int room = layout.footerText().height() / pitch;
+        int maxLines = Math.min(2, Math.max(1, room));
+        List<String> wrapped = LoadOutcomeModel.wrap(FOOTER_TEXT, api.measurer(font), layout.footerText().width());
+        if (wrapped.size() <= maxLines) {
+            return wrapped;
+        }
+        List<String> shown = new java.util.ArrayList<>(wrapped.subList(0, maxLines));
+        String rest = String.join(" ", wrapped.subList(maxLines - 1, wrapped.size()));
+        shown.set(maxLines - 1, api.fit(font, rest, layout.footerText().width()));
+        return List.copyOf(shown);
+    }
+
+    /**
      * 画左列每行的第二行文字（Forge 的 ModEntry 两行）。
      *
      * <p>为什么不把它塞进按钮文案：原版按钮只画一行、居中、不折行。第二行由我们画在同一个矩形里
      * （按钮 26 高、字 9 高），位置固定在第 16 像素，与按钮自己的居中标签错开。
      */
-    private static void drawSubtitles(ScreenSupport.Api api, Object font, Object graphics,
+    private static void drawSubtitles(ScreenSupport.Api api, Object font, Object graphics, Layout layout,
                                       List<LoadOutcomeModel.Row> rows, int height, int bottom) {
         if (rowSubtitles.length == 0) {
             return;
         }
-        int top = rowsTop(api, font);
+        int top = layout.summary().top();
         int room = visibleRows(top, height);
         int count = Math.max(0, Math.min(rowSubtitles.length - listOffset, room));
         api.scissorOn(graphics, listPanelLeft() + PADDING, top, listPanelRight() - PADDING, bottom);
@@ -1338,6 +1632,11 @@ public final class ModsScreen {
     static boolean keyPressed(int keyCode) {
         if (keyCode == 259) {
             return backspace();
+        }
+        if (keyCode == 257 && searchFocused) {
+            // Enter：保留过滤结果、退出编辑态（不关屏、不清空）。
+            setSearchFocus(false, "enter");
+            return true;
         }
         if (keyCode >= 49 && keyCode <= 57) {
             int index = keyCode - 49;

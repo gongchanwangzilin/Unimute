@@ -11,7 +11,8 @@ package dev.unimute.inject.at;
  *       （成员级：规则在这份字节里没命中）。</li>
  *   <li>{@link #SOURCE_MISSING}：随加载器发布的那份 Forge widening 集没读到。已登记在
  *       {@code CapabilityGapCodes.ACCESS_TRANSFORMER_SOURCE_MISSING}。</li>
- *   <li>{@link #SYNTAX}：行不成形，模组缺陷（{@code MOD_DEFECT}），拒绝并把原文行贴出来。</li>
+ *   <li>语法错误的归属码是 {@code MOD_DEFECT}，唯一登记点是
+ *       {@link AccessTransformerParser.Defect#CODE}（同一个码不许在两个文件里各定义一次）。</li>
  * </ul>
  */
 public final class AccessTransformerCodes {
@@ -21,9 +22,6 @@ public final class AccessTransformerCodes {
 
     /** 随加载器发布的 Forge AT 数据资产没读到（已登记）。 */
     public static final String SOURCE_MISSING = "ACCESS_TRANSFORMER_SOURCE_MISSING";
-
-    /** 语法错误的归属码：模组的事，不是我们的缺口。 */
-    public static final String SYNTAX = "MOD_DEFECT";
 
     private AccessTransformerCodes() {}
 }

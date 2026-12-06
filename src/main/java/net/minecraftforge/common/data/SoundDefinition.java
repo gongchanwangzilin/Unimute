@@ -102,6 +102,9 @@ public final class SoundDefinition {
     /** 一个声音条目（上游 {@code SoundDefinition$Sound}）。 */
     public static final class Sound {
 
+        /** {@code sounds.json} 里的默认命名空间前缀。 */
+        private static final String MINECRAFT_PREFIX = "minecraft:";
+
         private static final SoundType DEFAULT_TYPE = SoundType.SOUND;
         private static final float DEFAULT_VOLUME = 1.0F;
         private static final float DEFAULT_PITCH = 1.0F;
@@ -226,9 +229,16 @@ public final class SoundDefinition {
                     && !preload;
         }
 
-        /** {@code minecraft:} 前缀在 {@code sounds.json} 里是默认命名空间，上游会去掉它。 */
+        /**
+         * {@code minecraft:} 前缀在 {@code sounds.json} 里是默认命名空间，上游会去掉它。
+         *
+         * <p>判据写在 {@code toString()} 上而不是 {@code getNamespace()}/{@code getPath()}：这两个访问器在
+         * 我们运行期的 {@code class_2960} 上叫的是 mojmap 名（{@code m_135827_}/{@code m_135815_}），
+         * 直接写 intermediary 名会在运行期 {@code NoSuchMethodError}；{@code toString()} 是三种命名空间里都存在的唯一共同面。
+         */
         private static String stripMcPrefix(net.minecraft.class_2960 name) {
-            return "minecraft".equals(name.method_12836()) ? name.method_12832() : name.toString();
+            String text = name.toString();
+            return text.startsWith(MINECRAFT_PREFIX) ? text.substring(MINECRAFT_PREFIX.length()) : text;
         }
     }
 

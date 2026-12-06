@@ -368,8 +368,8 @@ public final class HostLauncher {
         // 装配的自证（files=/classes=/rules=/sources=）由 HostClassLoader 打开时无条件打印——
         // 曾经这一行只挂在 LoaderMain 这条入口上，而产品走 HostLauncher.launch，于是日志里连「AT 读了 0 个文件」
         // 都看不见，与「AT 根本没被装配」长得一模一样。
-        HostClassLoader.installAccessTransformers(
-                AccessTransformers.parse(List.copyOf(jarsByFileName.values())));
+        dev.unimute.inject.at.AccessTransformerEngine.install(mappings,
+                List.copyOf(jarsByFileName.values()), index.hostView().internalNames());
         // access 位白名单（Ingredient 的 FINAL、EnchantmentCategory 的 ABSTRACT）：与 AT 同一个时机。
         ClassTransforms.install();
         // 往原版类里补成员（Forge 补丁面）：与 AT 同一个时机——任何原版类被定义之前。装晚了就是静默少补，

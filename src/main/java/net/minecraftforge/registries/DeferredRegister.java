@@ -151,9 +151,24 @@ public final class DeferredRegister<T> {
         Objects.requireNonNull(path, "path");
         Objects.requireNonNull(supplier, "supplier");
         RegistryObject<I> object = new RegistryObject<>(
-                namespace, path, RegistryBridge.deferred(namespace, path, registry, supplier));
+                namespace, path, RegistryBridge.deferred(namespace, path, registry, supplier), registryId());
         entries.add(castEntry(object));
         return object;
+    }
+
+    /**
+     * 这张表的名字（{@code minecraft:item} 这类），给延迟项句柄算 {@code ResourceKey} 用。
+     *
+     * <p>两条构造路各有一个来源：按 {@code IForgeRegistry} 建的从实例读，按 {@code ResourceKey} 建的从键上读
+     * （{@code ResourceKey#registry()}，intermediary {@code method_41185}）。读不出来时给 {@code null}——
+     * 句柄那边遇 null 会显式抛（不编一个注册表名），与改动前「句柄不携带注册表身份」的边界一致。
+     */
+    private String registryId() {
+        if (registry != null) {
+            class_2960 name = registry.getRegistryName();
+            return name == null ? null : name.toString();
+        }
+        return registryKey == null ? null : registryKey.method_41185().toString();
     }
 
     /**

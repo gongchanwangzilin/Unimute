@@ -100,8 +100,11 @@ public final class AccessTransformerParser {
                     "分段过多（最多四段：<access> <class> <member> [<descriptor>]，实际 " + parts.length + " 段）"));
             return null;
         }
-        AccessTransformerRule.AccessLevel access = accessOf(parts[0], raw, source, lineNumber, defects);
+        AccessTransformerRule.AccessLevel access = accessOf(parts[0]);
         if (access == null) {
+            // 拒绝点就在这个分支里：把码、原文行与「为什么」一起写出来，不是静默退出。
+            defects.add(new Defect(source, lineNumber, raw,
+                    "修饰符不认识（只接受 public/protected/private/default，可带 -f 或 +f）：" + parts[0]));
             return null;
         }
         AccessTransformerRule.FinalMode finalMode = finalModeOf(parts[0]);
@@ -146,24 +149,19 @@ public final class AccessTransformerParser {
                 name, descriptor, source, lineNumber, raw);
     }
 
-    private static AccessTransformerRule.AccessLevel accessOf(String token, String raw, String source, int lineNumber,
-            List<Defect> defects) {
+    /** 修饰符归一；认不出来返回 {@code null}，由调用点连同原文行一起拒绝。 */
+    private static AccessTransformerRule.AccessLevel accessOf(String token) {
         String level = token;
         if (level.endsWith("-f") || level.endsWith("+f")) {
             level = level.substring(0, level.length() - 2);
         }
-        AccessTransformerRule.AccessLevel access = switch (level.toLowerCase(Locale.ROOT)) {
+        return switch (level.toLowerCase(Locale.ROOT)) {
             case "public" -> AccessTransformerRule.AccessLevel.PUBLIC;
             case "protected" -> AccessTransformerRule.AccessLevel.PROTECTED;
             case "private" -> AccessTransformerRule.AccessLevel.PRIVATE;
             case "default" -> AccessTransformerRule.AccessLevel.DEFAULT;
             default -> null;
         };
-        if (access == null) {
-            defects.add(new Defect(source, lineNumber, raw,
-                    "修饰符不认识（只接受 public/protected/private/default，可带 -f 或 +f）：" + token));
-        }
-        return access;
     }
 
     private static AccessTransformerRule.FinalMode finalModeOf(String token) {

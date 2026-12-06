@@ -141,8 +141,25 @@ public final class ForgeConfigSpec {
     /** 枚举值。 */
     public static final class EnumValue<T extends Enum<T>> extends ConfigValue<T> {
 
-        EnumValue(String path, T defaultValue) {
+        private final com.electronwill.nightconfig.core.EnumGetMethod converter;
+
+        private final Class<T> clazz;
+
+        EnumValue(String path, T defaultValue, com.electronwill.nightconfig.core.EnumGetMethod converter,
+                Class<T> clazz) {
             super(path, defaultValue);
+            this.converter = converter;
+            this.clazz = clazz;
+        }
+
+        /** 声明时指定的取值方式（上游同名成员 {@code converter} 的语义）。 */
+        public com.electronwill.nightconfig.core.EnumGetMethod getConverter() {
+            return this.converter;
+        }
+
+        /** 这个枚举项的类型。 */
+        public Class<T> getClazz() {
+            return this.clazz;
         }
     }
 
@@ -243,9 +260,27 @@ public final class ForgeConfigSpec {
             return value;
         }
 
-        /** 声明一个枚举项。 */
+        /**
+         * 声明一个枚举项（取默认方式 {@link com.electronwill.nightconfig.core.EnumGetMethod#NAME}）。
+         */
         public <T extends Enum<T>> EnumValue<T> defineEnum(String key, T defaultValue) {
-            EnumValue<T> value = new EnumValue<>(key(key), defaultValue);
+            return defineEnum(key, defaultValue, com.electronwill.nightconfig.core.EnumGetMethod.NAME);
+        }
+
+        /**
+         * 声明一个枚举项，并指定「配置文件里的值怎么读成枚举」。
+         *
+         * <p>上游签名是 {@code (String, T, EnumGetMethod)}，第三个参数是 nightconfig 的枚举取值方式；
+         * 本类的取值模型是「只出默认值」（见类注释），所以 {@code converter} 在此不被消费，
+         * 但它**必须被保存并可读回**：模组会在 {@code EnumValue} 上按上游语义取它，
+         * 而「声明时说了怎么读、事后读回却是 null」是我们绝不能制造的形态。
+         */
+        @SuppressWarnings("unchecked")
+        public <T extends Enum<T>> EnumValue<T> defineEnum(String key, T defaultValue,
+                com.electronwill.nightconfig.core.EnumGetMethod converter) {
+            Objects.requireNonNull(converter, "defineEnum.converter");
+            EnumValue<T> value = new EnumValue<>(key(key), defaultValue, converter,
+                    (Class<T>) defaultValue.getDeclaringClass());
             values.add(value);
             return value;
         }

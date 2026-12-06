@@ -302,17 +302,22 @@ public final class MappingTables {
         candidates.add(MANIFEST_RESOURCE);
         candidates.add(prefix + MANIFEST_FILE);
         try (ZipFile zip = new ZipFile(jar.toFile(), StandardCharsets.UTF_8)) {
-            for (String candidate : candidates) {
-                ZipEntry entry = zip.getEntry(candidate);
-                if (entry == null) {
-                    continue;
-                }
-                try (InputStream stream = zip.getInputStream(entry)) {
-                    return Optional.of(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
-                }
-            }
+            return candidates.stream()
+                    .map(zip::getEntry)
+                    .filter(java.util.Objects::nonNull)
+                    .findFirst()
+                    .map(entry -> readEntry(zip, entry));
         }
-        return Optional.empty();
+    }
+
+    /** 读 jar 条目：读不出来是坏包（不是「清单不在」），所以显式失败而不是返回空。 */
+    private static String readEntry(ZipFile zip, ZipEntry entry) {
+        try (InputStream stream = zip.getInputStream(entry)) {
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException unreadable) {
+            throw new java.io.UncheckedIOException(
+                    new IOException("映射表清单读不出来：" + entry.getName() + " → " + unreadable, unreadable));
+        }
     }
 
     private static Optional<String> manifestInDirectory(Path manifest) throws IOException {

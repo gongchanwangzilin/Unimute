@@ -9,10 +9,10 @@ net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientTickEvents$EndTick		skip
 net/fabricmc/fabric/api/networking/v1/ServerPlayNetworking		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/keybinding/v1/KeyBindingHelper		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/rendering/v1/HudRenderCallback		skipped	skipped=hand-written	0
-net/fabricmc/fabric/api/command/v2/CommandRegistrationCallback	src/main/java/net/fabricmc/fabric/api/command/v2/CommandRegistrationCallback.java	generated	upstream=META-INF/jars/fabric-command-api-v2-0.92.2.jar	1
+net/fabricmc/fabric/api/command/v2/CommandRegistrationCallback		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/transfer/v1/fluid/FluidVariant		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/fluid/FluidVariant,net/fabricmc/fabric/api/transfer/v1/storage/TransferVariant	0
 net/fabricmc/fabric/api/transfer/v1/storage/StorageView		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/storage/StorageView,net/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext	0
-org/apache/logging/log4j/util/TriConsumer	src/main/java/org/apache/logging/log4j/util/TriConsumer.java	generated	upstream=log4j-api-2.19.0.jar	0
+org/apache/logging/log4j/util/TriConsumer		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientLifecycleEvents		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientLifecycleEvents$ClientStarted		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/client/screen/v1/ScreenEvents		skipped	skipped=hand-written	0
@@ -44,7 +44,7 @@ net/fabricmc/fabric/api/renderer/v1/mesh/MutableQuadView		skipped	types-unresolv
 net/fabricmc/fabric/api/renderer/v1/model/ForwardingBakedModel		skipped	types-unresolved:net/fabricmc/fabric/api/renderer/v1/model/WrapperBakedModel,net/fabricmc/fabric/api/renderer/v1/render/RenderContext	0
 net/fabricmc/fabric/api/renderer/v1/model/SpriteFinder		skipped	types-unresolved:net/fabricmc/fabric/api/renderer/v1/mesh/QuadView,net/fabricmc/fabric/api/renderer/v1/model/SpriteFinder	0
 net/fabricmc/fabric/api/renderer/v1/render/RenderContext		skipped	types-unresolved:net/fabricmc/fabric/api/renderer/v1/mesh/QuadEmitter,net/fabricmc/fabric/api/renderer/v1/render/RenderContext$BakedModelConsumer,net/fabricmc/fabric/api/renderer/v1/render/RenderContext$QuadTransform	0
-net/fabricmc/fabric/api/resource/ResourceReloadListenerKeys	src/main/java/net/fabricmc/fabric/api/resource/ResourceReloadListenerKeys.java	generated	upstream=META-INF/jars/fabric-resource-loader-v0-0.92.2.jar	10
+net/fabricmc/fabric/api/resource/ResourceReloadListenerKeys		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/resource/SimpleSynchronousResourceReloadListener	src/main/java/net/fabricmc/fabric/api/resource/SimpleSynchronousResourceReloadListener.java	generated	upstream=META-INF/jars/fabric-resource-loader-v0-0.92.2.jar	0
 net/fabricmc/fabric/api/transfer/v1/context/ContainerItemContext		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/context/ContainerItemContext,net/fabricmc/fabric/api/transfer/v1/item/ItemVariant,net/fabricmc/fabric/api/transfer/v1/storage/base/SingleSlotStorage,net/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext	0
 net/fabricmc/fabric/api/transfer/v1/transaction/Transaction		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/transaction/Transaction,net/fabricmc/fabric/api/transfer/v1/transaction/Transaction$Lifecycle,net/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext	0
@@ -206,3 +206,11 @@ net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientChunkEvents	src/main/jav
 net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientChunkEvents$Unload		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientTickEvents$EndWorldTick		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/client/message/v1/ClientReceiveMessageEvents	src/main/java/net/fabricmc/fabric/api/client/message/v1/ClientReceiveMessageEvents.java	generated	upstream=META-INF/jars/fabric-message-api-v1-0.92.2.jar	7
+net/fabricmc/fabric/api/client/message/v1/ClientReceiveMessageEvents$AllowChat		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/client/networking/v1/ClientLoginConnectionEvents		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/client/networking/v1/ClientLoginConnectionEvents$Init		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/client/networking/v1/ClientPlayConnectionEvents$Disconnect		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/client/particle/v1/FabricSpriteProvider	src/main/java/net/fabricmc/fabric/api/client/particle/v1/FabricSpriteProvider.java	generated	upstream=META-INF/jars/fabric-particles-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/client/rendering/v1/ArmorRenderer		skipped	types-unresolved:net/fabricmc/fabric/api/client/rendering/v1/ArmorRenderer	0
+net/fabricmc/fabric/api/client/rendering/v1/WorldRenderContext	src/main/java/net/fabricmc/fabric/api/client/rendering/v1/WorldRenderContext.java	generated	upstream=META-INF/jars/fabric-rendering-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents	src/main/java/net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents.java	generated	upstream=META-INF/jars/fabric-rendering-v1-0.92.2.jar	10

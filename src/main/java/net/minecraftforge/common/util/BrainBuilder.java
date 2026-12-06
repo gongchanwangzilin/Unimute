@@ -126,7 +126,8 @@ public class BrainBuilder<E extends class_1309> {
     }
 
     public void setActiveActivites(Set<class_4168> activeActivites) {
-        this.activeActivites = activeActivites;
+        this.activeActivites.clear();
+        this.activeActivites.addAll(activeActivites);
     }
 
     public void addBehaviorToActivityByPriority(Integer priority, class_4168 activity, class_7893<? super E> behavior) {

@@ -47,16 +47,31 @@ if [ "$MODE" = s2 ]; then
   v_manifest=$(grep -c 'UNIMUTE_VERSION version=0\.1\.0-beta1 source=manifest' "$LOG" || true)
   t_set=$(grep -c 'UNIMUTE_TITLE summary .*result=set' "$LOG" || true)
   t_absent=$(grep -c 'UNIMUTE_TITLE summary .*result=absent' "$LOG" || true)
+  t_title=$(grep -c 'UNIMUTE_TITLE summary .*title="' "$LOG" || true)
+  t_pending=$(grep -c 'UNIMUTE_TITLE pending ' "$LOG" || true)
+  t_summary=$(grep -c 'UNIMUTE_TITLE summary ' "$LOG" || true)
+  ui_logo=$(grep -c 'UNIMUTE_UI .*logo=1024x256' "$LOG" || true)
+  ui_splash=$(grep -c 'UNIMUTE_UI .*splash=unimute-' "$LOG" || true)
   brand=$(grep -o 'Unimute 0\.1\.0-beta1 (1\.20\.1)' "$LOG" | head -n1 || true)
 
-  echo "SMOKE_S2 log=$LOG version.manifest=$v_manifest title.set=$t_set title.absent=$t_absent brand=${brand:-<none>}"
+  echo "SMOKE_S2 log=$LOG version.manifest=$v_manifest title.set=$t_set title.absent=$t_absent title.string=$t_title pending=$t_pending summary=$t_summary ui.logo=$ui_logo ui.splash=$ui_splash brand=${brand:-<none>}"
+
+  # 只有 pending、没有 summary：这一格**不是失败，是没跑完**。收尾行由进程退出钩子兜底，
+  # 它都不在说明进程被强杀或日志被截断——「没判决行 = 没跑起来」，不许记成「没改名」。
+  if [ "$t_summary" -eq 0 ] && [ "$t_pending" -ge 1 ]; then
+    fail "no-summary-line" "日志里只有 pending、没有任何 summary 收尾行：记「未跑」，不是失败（$LOG）"
+  fi
+
   rc=0
   [ "$v_manifest" -ge 1 ] || { echo "SMOKE_S2 criterion=version-source-named ok=false"; rc=1; }
   [ "$t_set" -ge 1 ] || { echo "SMOKE_S2 criterion=title-renamed ok=false"; rc=1; }
   [ "$t_absent" -eq 0 ] || { echo "SMOKE_S2 criterion=no-absent ok=false"; rc=1; }
+  [ "$t_title" -ge 1 ] || { echo "SMOKE_S2 criterion=title-string ok=false"; rc=1; }
+  [ "$ui_logo" -ge 1 ] || { echo "SMOKE_S2 criterion=ui-logo ok=false"; rc=1; }
+  [ "$ui_splash" -ge 1 ] || { echo "SMOKE_S2 criterion=ui-splash ok=false"; rc=1; }
   [ -n "$brand" ] || { echo "SMOKE_S2 criterion=brand-string ok=false"; rc=1; }
   [ "$rc" -eq 0 ] || fail "criteria" "见上面逐条 ok=false 的那几行（日志：$LOG）"
-  echo "SMOKE_S2 ok=4/4"
+  echo "SMOKE_S2 ok=7/7"
   exit 0
 fi
 

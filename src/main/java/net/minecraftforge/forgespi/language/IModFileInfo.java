@@ -19,4 +19,14 @@ public interface IModFileInfo {
 
     /** 这个文件里声明的全部模组。 */
     List<IModInfo> getMods();
+
+    /**
+     * 这个文件的版本串（上游 {@code javap -p -s}: {@code ()Ljava/lang/String;}）。
+     *
+     * <p>它的语义由实现决定，而且是<b>第一个模组的版本</b>——见
+     * {@code ModFileInfo#versionString} 的上游字节码：{@code getMods().get(0).getVersion().toString()}。
+     * 不是「Forge 版本」、也不是「MC 版本」：模组 {@code InfoGetManager} 拿它去显示/比对，
+     * 我们自己编一个 {@code 47.4.28} 就会让它显示成错的版本。
+     */
+    String versionString();
 }

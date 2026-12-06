@@ -90,7 +90,23 @@ public final class ProgrammaticDonors {
     static final String UNKNOWN_LOOT_TABLE = "UNKNOWN_LOOT_TABLE";
 
     /** 全部程序化 donor 的标签，顺序稳定。 */
-    private static final List<String> LABELS = List.of(ENCHANTMENT_CATEGORY, LOOT_CONTEXT);
+    /** 目标原版类内部名：{@code ArgumentTypeInfos}（intermediary 名）。 */
+    static final String ARGUMENT_TYPE_INFOS_TARGET = "net/minecraft/class_2316";
+
+    /** 这份 donor 的标签，与 {@code ForgeVanillaPatchTable} 该行的 {@code donorClass()} 逐字一致。 */
+    public static final String ARGUMENT_TYPE_INFOS = "dev/unimute/patch/donor/ArgumentTypeInfosPatchDonor";
+
+    /** 原版已有的静态表：{@code ArgumentTypeInfos.BY_CLASS}（{@code private static final Map}）。 */
+    static final String BY_CLASS = "field_10921";
+    static final String BY_CLASS_DESCRIPTOR = "Ljava/util/Map;";
+
+    static final String REGISTER_BY_CLASS = "registerByClass";
+    static final String REGISTER_BY_CLASS_DESCRIPTOR =
+            "(Ljava/lang/Class;Lnet/minecraft/class_2314;)Lnet/minecraft/class_2314;";
+
+    /** 全部程序化 donor 的标签，顺序稳定。 */
+    private static final List<String> LABELS =
+            List.of(ENCHANTMENT_CATEGORY, LOOT_CONTEXT, ARGUMENT_TYPE_INFOS);
 
     private ProgrammaticDonors() {}
 
@@ -111,6 +127,9 @@ public final class ProgrammaticDonors {
         }
         if (LOOT_CONTEXT.equals(label)) {
             return Optional.of(lootContext());
+        }
+        if (ARGUMENT_TYPE_INFOS.equals(label)) {
+            return Optional.of(argumentTypeInfos());
         }
         return Optional.empty();
     }
@@ -268,5 +287,48 @@ public final class ProgrammaticDonors {
         set.visitInsn(Opcodes.RETURN);
         set.visitMaxs(0, 0);
         set.visitEnd();
+    }
+
+    /**
+     * {@code ArgumentTypeInfos} 这一条 donor 的字节：Forge 给原版命令参数类型登记表补的
+     * {@code registerByClass(Class, ArgumentTypeInfo)}。
+     *
+     * <p><b>体是「写进原版那张表再把自己返回」</b>，上游 47.4.28 client jar 的字节（{@code fcf268af…}）逐条是：
+     * {@code getstatic ArgumentTypeInfos.BY_CLASS Ljava/util/Map;; aload_0; aload_1;
+     * invokeinterface java/util/Map.put(Object,Object)Object; pop; aload_1; areturn}——
+     * 也就是 {@code BY_CLASS.put(clazz, serializer); return serializer;}。返回类型是
+     * {@code ArgumentTypeInfo} 而不是 {@code void}，模组普遍写成
+     * {@code ArgumentTypeInfos.registerByClass(X.class, XInfo.INSTANCE)} 再把这个返回值存进字段。
+     *
+     * <p><b>donor 只声明这一个方法，不声明字段</b>：{@code BY_CLASS} 是原版就有的
+     * {@code private static final Map}（intermediary 名 {@code field_10921}），再声明一遍就是把已有字段塞第二
+     * 份。体里对它的引用用 intermediary 名，因为这是原版成员。
+     *
+     * <p>体里没有分支，所以不需要显式帧。
+     */
+    static byte[] argumentTypeInfos() {
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER | Opcodes.ACC_SYNTHETIC,
+                ARGUMENT_TYPE_INFOS, null, "java/lang/Object", null);
+        registerByClass(writer);
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /** {@code registerByClass(Class, ArgumentTypeInfo)}：{@code BY_CLASS.put(clazz, serializer); return serializer;}。 */
+    private static void registerByClass(ClassWriter writer) {
+        MethodVisitor register = writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+                REGISTER_BY_CLASS, REGISTER_BY_CLASS_DESCRIPTOR, null, null);
+        register.visitCode();
+        register.visitFieldInsn(Opcodes.GETSTATIC, ARGUMENT_TYPE_INFOS_TARGET, BY_CLASS, BY_CLASS_DESCRIPTOR);
+        register.visitVarInsn(Opcodes.ALOAD, 0);
+        register.visitVarInsn(Opcodes.ALOAD, 1);
+        register.visitMethodInsn(Opcodes.INVOKEINTERFACE, "java/util/Map", "put",
+                "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", true);
+        register.visitInsn(Opcodes.POP);
+        register.visitVarInsn(Opcodes.ALOAD, 1);
+        register.visitInsn(Opcodes.ARETURN);
+        register.visitMaxs(0, 0);
+        register.visitEnd();
     }
 }

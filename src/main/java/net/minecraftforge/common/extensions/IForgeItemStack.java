@@ -1,5 +1,6 @@
 package net.minecraftforge.common.extensions;
 
+import net.minecraft.class_1309;
 import net.minecraft.class_1792;
 import net.minecraft.class_1799;
 import net.minecraft.class_3956;
@@ -36,6 +37,17 @@ public interface IForgeItemStack {
      * 我们这边不往原版类里塞成员，所以这里先按接口收窄再调——**收窄失败会抛
      * {@code ClassCastException}（响亮），而不是被默认值悄悄吞掉**。
      */
+    /**
+     * 盾失效判定，转调物品侧（上游 {@code self().getItem().canDisableShield(self(), shield, entity, attacker)}）。
+     *
+     * <p>要点：{@code getItem()} 返回的是原版 {@code Item}，它本身没有这个方法——上游靠
+     * interface injection 让 {@code Item} implements {@code IForgeItem}，那条 {@code default} 才解析得到。
+     * 所以这里按 {@link IForgeItem} 转型调用，不按 {@code class_1792} 自己的成员名找。
+     */
+    default boolean canDisableShield(class_1799 shield, class_1309 entity, class_1309 attacker) {
+        return ((IForgeItem) (Object) self().method_26204()).canDisableShield(self(), shield, entity, attacker);
+    }
+
     default int getBurnTime(class_3956<?> recipeType) {
         class_1799 stack = self();
         class_1792 item = stack.method_7909();

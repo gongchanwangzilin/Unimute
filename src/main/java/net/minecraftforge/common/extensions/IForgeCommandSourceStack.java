@@ -38,14 +38,19 @@ public interface IForgeCommandSourceStack {
      * 服务端那半边在里面只是桩（同类里 {@code method_3851} 返回成就管理器、{@code method_3772} 返回配方管理器都在，
      * 唯独计分板那一格不在）。
      *
-     * <p>这不是模组的错，也不是「原版没有计分板」，而是**我们的索引缺这一格**；返回 null 会让调用方在自己的
-     * 代码里 NPE，归因就跑到模组头上了。
+     * <p>归类是 <b>B（我方视野缺口）</b>：我们是客户端加载器，计分板在服务端路径上，客户端 jar 里的
+     * {@code MinecraftServer} 是桩，服务端独有成员天生不在我们的视野里。**不能写成「原版没有计分板」**——那是事实错误；
+     * 也不是模组缺陷。返回 null 会让调用方在自己的代码里 NPE，归因就跑到模组头上了。
+     *
+     * <p>证据（同一份 {@code MinecraftServer}，2026-12-06 核）：{@code method_3851()} 返回 {@code class_2989}、
+     * {@code method_3772()} 返回 {@code class_1863}，两条服务端管理器都在；整类里 grep 不到任何 {@code class_269}。
      */
     default class_269 getScoreboard() {
         throw new UnsupportedOperationException(
                 "COMMAND_SOURCE_SCOREBOARD_UNRESOLVED: IForgeCommandSourceStack#getScoreboard —— 上游经 "
                         + "MinecraftServer#getScoreboard()，该成员不在我们据以建索引的客户端 jar 里"
-                        + "（服务端类在客户端 jar 中是桩），我方索引缺口，不是模组缺陷");
+                        + "（客户端 jar 里的 MinecraftServer 是桩，服务端独有成员不在我们的视野里）；"
+                        + "归类 B(视野)，不是模组缺陷，也不是「原版没有计分板」");
     }
 
     /** 按 id 取成就；上游是 {@code getServer().getAdvancements().getAdvancement(id)}。 */

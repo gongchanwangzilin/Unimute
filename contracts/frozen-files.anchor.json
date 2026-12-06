@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "2aab6b3fff1aa832ab2d066728bb1a9bf57b760695048321bdd083e6868afe0e",
+  "sha256" : "601c7d50b7768cac996671309dd7fa868029d175605819ade6ddf9528585a0e5",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "收口冻结：新增 1 项、变更 1 项、移除 0 项，涉及条款 CLS-023。新增：src/test/java/net/minecraftforge/common/util/MavenVersionStringHelperTest.java。变更：src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java。移除栏只报「清单里有、树里没有」：改名或换位置的路径不算移除，只在变更栏出现。锚在 c55918ea。",
-  "chainVersion" : "1.2.262"
+  "lastChangeReason" : "收口冻结：新增 2 项、变更 1 项、移除 0 项，涉及条款 CLS-023。新增：src/test/java/dev/unimute/host/InjectMethodElementTypeTest.java、src/test/java/dev/unimute/host/SrgMemberNameProjectionTest.java。变更：src/test/java/dev/unimute/host/ShimSurfaceParityTest.java。移除栏只报「清单里有、树里没有」：改名或换位置的路径不算移除，只在变更栏出现。锚在 a678d179。",
+  "chainVersion" : "1.2.263"
 }

@@ -2448,5 +2448,17 @@
     "changed" : [ "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java" ],
     "removed" : [ ],
     "reason" : "收口冻结：新增 1 项、变更 1 项、移除 0 项，涉及条款 CLS-023。新增：src/test/java/net/minecraftforge/common/util/MavenVersionStringHelperTest.java。变更：src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java。移除栏只报「清单里有、树里没有」：改名或换位置的路径不算移除，只在变更栏出现。锚在 c55918ea。"
+  }, {
+    "seq" : 237,
+    "version" : "1.2.263",
+    "manifestSha256" : "601c7d50b7768cac996671309dd7fa868029d175605819ade6ddf9528585a0e5",
+    "anchorSha256" : "054961f30b088bbe6e7bfb097ebc659fee90a90f27f6933110a78dd5e6a29b9f",
+    "previousEntrySha256" : "f0e506ed115a4a6b0d73817c6515387a37bdee68e25a89137926f4ad6b91d264",
+    "commit" : "a678d179da529d17c048da70f9e3164fc7bae27c",
+    "parentCommit" : "8ef553c59ed5f35272ab043905890a932a27cb4b",
+    "added" : [ "src/test/java/dev/unimute/host/InjectMethodElementTypeTest.java", "src/test/java/dev/unimute/host/SrgMemberNameProjectionTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/InjectMethodElementTypeTest.java", "src/test/java/dev/unimute/host/ShimSurfaceParityTest.java" ],
+    "removed" : [ ],
+    "reason" : "收口冻结：新增 2 项、变更 1 项、移除 0 项，涉及条款 CLS-023。新增：src/test/java/dev/unimute/host/InjectMethodElementTypeTest.java、src/test/java/dev/unimute/host/SrgMemberNameProjectionTest.java。变更：src/test/java/dev/unimute/host/ShimSurfaceParityTest.java。移除栏只报「清单里有、树里没有」：改名或换位置的路径不算移除，只在变更栏出现。锚在 a678d179。"
   } ]
 }

@@ -43,13 +43,13 @@ public final class ClientTickDispatch {
     }
 
     /** 原版 {@code Minecraft#tick} 的 HEAD：客户端 tick 开始。 */
-    public static void start(Object client) {
-        dispatch(START, client);
+    public static void start(Object client, int forgeDelivered) {
+        dispatch(START, client, forgeDelivered);
     }
 
     /** 原版 {@code Minecraft#tick} 的 RETURN：客户端 tick 结束。 */
-    public static void end(Object client) {
-        dispatch(END, client);
+    public static void end(Object client, int forgeDelivered) {
+        dispatch(END, client, forgeDelivered);
     }
 
     /**
@@ -58,26 +58,34 @@ public final class ClientTickDispatch {
      * <p>参数收 {@code Object} 而不是 {@code class_310}：注入处理器由引擎按 public 成员解析，
      * 而那个解析面看不到 {@code net.minecraft}；上下文对象原样交给监听器（上游语义就是它）。
      *
+     * @param forgeDelivered 同一 tick 里 Forge 总线（{@code TickEvent.ClientTickEvent}）真的投出去的条数
      * @return 三栏结果（调用成功 / 接不到监听器 / 监听器抛异常），调用方要判决时读它
      */
-    static ClientHooks.TickDispatch dispatch(String point, Object client) {
+    static ClientHooks.TickDispatch dispatch(String point, Object client, int forgeDelivered) {
         ClientHooks.TickDispatch dispatched = HostBridge.fireClientTick(point, client);
         long dispatchNumber = DISPATCHES.incrementAndGet();
         boolean first = LOGGED_FIRST.add(point);
         boolean failing = !dispatched.failures().isEmpty();
         if (first || failing || dispatchNumber % (THROTTLE_TICKS * 2) == 0) {
-            System.out.println(line(point, dispatched, dispatchNumber));
+            System.out.println(line(point, dispatched, dispatchNumber, forgeDelivered));
         }
         return dispatched;
     }
 
-    /** 自证行的唯一形态：装了 N 条、调到 M 条、没接上 K 条、抛了 J 条，都在这行上。 */
-    private static String line(String point, ClientHooks.TickDispatch dispatched, long dispatchNumber) {
+    /**
+     * 自证行的唯一形态：装了 N 条、调到 M 条、没接上 K 条、抛了 J 条，外加 Forge 总线这一 tick 投出去几条。
+     *
+     * <p>{@code forge=0} 是结论而不是缺省：它说明这一 tick 没有任何 Forge 监听器收到
+     * {@code TickEvent.ClientTickEvent}——要么没有模组订阅，要么订阅登记没进总线。两者都该被看见。
+     */
+    private static String line(String point, ClientHooks.TickDispatch dispatched, long dispatchNumber,
+            int forgeDelivered) {
         return "client-tick point=" + point
                 + " dispatched=" + dispatched.delivered().size()
                 + " hooks=" + HostBridge.clientHookCount()
                 + " unresolved=" + dispatched.unresolved().size()
                 + " failures=" + dispatched.failures().size()
+                + " forge=" + forgeDelivered
                 + " n=" + dispatchNumber;
     }
 

@@ -47,15 +47,19 @@ final class ShimSurfaceGapTable {
 
     static final String KEEP = "keep";
 
+    /** 多出来的成员里「上游真没有、我们实现需要」的那一档：保留，但必须写清为什么模组不会链接到它。 */
+    static final String INTENTIONAL = "intentional";
+
     static final String ABSENT_CLASS = "absent-class";
 
     static final String OWN_CLASS = "own-class";
 
-    private static final Set<String> DISPOSITIONS = Set.of(FILL, DEFERRED, DECLARED_GAP, KEEP, ABSENT_CLASS, OWN_CLASS);
+    private static final Set<String> DISPOSITIONS =
+            Set.of(FILL, DEFERRED, DECLARED_GAP, KEEP, INTENTIONAL, ABSENT_CLASS, OWN_CLASS);
 
     /** 一行处置。{@code kind} 是表里的 kind 列（MEMBER/CLASS），与差异栏不是一回事。 */
     record Entry(String kind, String owner, String member, String descriptor, String disposition, String code,
-            String ownerThread, String criterion, String reason, int line) {
+            String ownerThread, String criterion, String reason, int line, int refs) {
 
         boolean isClassRow() {
             return "CLASS".equals(kind);
@@ -121,7 +125,7 @@ final class ShimSurfaceGapTable {
                         + " 列）: " + line);
             }
             Entry entry = new Entry(columns[0], columns[1], columns[3], columns[4], columns[7], columns[8],
-                    columns[9], columns[10], columns[11], lineNumber);
+                    columns[9], columns[10], columns[11], lineNumber, parseRefs(columns[6], lineNumber));
             validate(entry);
             Entry previous = rows.put(entry.key(), entry);
             if (previous != null) {
@@ -130,6 +134,15 @@ final class ShimSurfaceGapTable {
             }
         }
         return new ShimSurfaceGapTable(rows);
+    }
+
+    /** refs 列是 45 件 1.20.1 语料的引用面计数；解析不出来就抛，不当 0。 */
+    private static int parseRefs(String text, int lineNumber) {
+        try {
+            return Integer.parseInt(text.strip());
+        } catch (NumberFormatException notANumber) {
+            throw new IllegalStateException(FILE + " 第 " + lineNumber + " 行的 refs 列不是整数: " + text, notANumber);
+        }
     }
 
     private static void validate(Entry entry) {

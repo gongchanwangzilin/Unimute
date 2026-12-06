@@ -81,7 +81,7 @@ class ShimSurfaceCompletenessTest {
             case MISSING -> Set.of(ShimSurfaceGapTable.FILL, ShimSurfaceGapTable.DEFERRED,
                     ShimSurfaceGapTable.DECLARED_GAP).contains(entry.disposition());
             case EXTRA -> Set.of(ShimSurfaceGapTable.FILL, ShimSurfaceGapTable.KEEP,
-                    ShimSurfaceGapTable.DEFERRED).contains(entry.disposition());
+                    ShimSurfaceGapTable.INTENTIONAL, ShimSurfaceGapTable.DEFERRED).contains(entry.disposition());
             case ABSENT_CLASS -> ShimSurfaceGapTable.ABSENT_CLASS.equals(entry.disposition());
             case OWN_CLASS -> ShimSurfaceGapTable.OWN_CLASS.equals(entry.disposition());
         };
@@ -106,7 +106,9 @@ class ShimSurfaceCompletenessTest {
         Map<Kind, Integer> tally = ShimSurfaceDiff.tally(rows);
         List<Judgement> red = judge(rows, table).stream().filter(Judgement::red).toList();
 
-        System.out.println(reportLine(tally, table));
+        System.out.println(reportLine(rows, table)
+                + " missing=" + tally.get(Kind.MISSING) + " absent-class=" + tally.get(Kind.ABSENT_CLASS)
+                + " own-class=" + tally.get(Kind.OWN_CLASS));
         assertTrue(red.isEmpty(), () -> report(red, tally, table));
     }
 
@@ -295,9 +297,9 @@ class ShimSurfaceCompletenessTest {
                 "类级差异没登记就红：类缺了整个类型时模组会 NoClassDefFoundError");
         Map<String, Entry> registered = new LinkedHashMap<>();
         registered.put("CLASS\t" + absent, new Entry("CLASS", absent, "", "", ShimSurfaceGapTable.ABSENT_CLASS,
-                "SHIM_CLASS_NOT_PROVIDED", "", "", "反例用：登记为「上游有、我们不提供」", 1));
+                "SHIM_CLASS_NOT_PROVIDED", "", "", "反例用：登记为「上游有、我们不提供」", 1, 0));
         registered.put("CLASS\t" + own, new Entry("CLASS", own, "", "", ShimSurfaceGapTable.OWN_CLASS,
-                "CLASS_NOT_UPSTREAM", "", "", "反例用：登记为我们自己的实现助手", 2));
+                "CLASS_NOT_UPSTREAM", "", "", "反例用：登记为我们自己的实现助手", 2, 0));
         assertTrue(judge(rows, ShimSurfaceGapTable.ofForTest(registered)).stream().noneMatch(Judgement::red),
                 "登记了 absent-class / own-class 之后不再红：这两栏是下一阶段的工作面，与成员面这条闸门分开计");
     }
@@ -335,6 +337,10 @@ class ShimSurfaceCompletenessTest {
         return root;
     }
 
+    private static List<Row> rowsOf(List<Judgement> judgements) {
+        return judgements.stream().map(Judgement::row).toList();
+    }
+
     private static ShimSurfaceGapTable emptyTable() {
         return ShimSurfaceGapTable.ofForTest(Map.of());
     }
@@ -342,14 +348,41 @@ class ShimSurfaceCompletenessTest {
     private static ShimSurfaceGapTable tableOf(String owner, Member member, String disposition) {
         String code = ShimSurfaceGapTable.DECLARED_GAP.equals(disposition) ? "SHIM_MEMBER_GAP" : "";
         Entry entry = new Entry("MEMBER", owner, member.name(), member.descriptor(), disposition, code,
-                "unassigned", "反例用判据", "反例用：这条登记只在本用例里存在", 1);
+                "unassigned", "反例用判据", "反例用：这条登记只在本用例里存在", 1, 0);
         return ShimSurfaceGapTable.ofForTest(Map.of(entry.key(), entry));
     }
 
-    private static String reportLine(Map<Kind, Integer> tally, ShimSurfaceGapTable table) {
-        return "shim.surface missing=" + tally.get(Kind.MISSING) + " extra=" + tally.get(Kind.EXTRA)
-                + " absent-class=" + tally.get(Kind.ABSENT_CLASS) + " own-class=" + tally.get(Kind.OWN_CLASS)
-                + " table=" + table.tallyLine();
+    /**
+     * 给合并摘要用的那一行：四个数一眼看全，不用去翻 TSV。
+     *
+     * <p>{@code fill} 是还没处置的缺失、{@code referenced} 是其中被 1.20.1 语料真正引用过的条数、
+     * {@code unassigned} 是没人认领的 open 行、{@code extra} 是多出来的可见成员。
+     */
+    private static String reportLine(List<Row> rows, ShimSurfaceGapTable table) {
+        int fill = 0;
+        int referenced = 0;
+        int unassigned = 0;
+        int extra = 0;
+        for (Row row : rows) {
+            if (row.kind() != Kind.MISSING && row.kind() != Kind.EXTRA) {
+                continue;
+            }
+            Entry entry = table.find(row).orElse(null);
+            boolean open = entry == null || ShimSurfaceGapTable.FILL.equals(entry.disposition());
+            if (row.kind() == Kind.EXTRA) {
+                extra++;
+            } else if (open) {
+                fill++;
+            }
+            if (entry != null && row.kind() == Kind.MISSING && entry.refs() > 0) {
+                referenced++;
+            }
+            if (open && (entry == null || "unassigned".equals(entry.ownerThread()))) {
+                unassigned++;
+            }
+        }
+        return "shim.surface fill=" + fill + " referenced=" + referenced + " unassigned=" + unassigned
+                + " extra=" + extra + " table=" + table.tallyLine();
     }
 
     private static String report(List<Judgement> red, Map<Kind, Integer> tally, ShimSurfaceGapTable table) {
@@ -365,7 +398,7 @@ class ShimSurfaceCompletenessTest {
                 .map(entry -> "  " + entry.getValue() + "\t" + entry.getKey())
                 .toList();
         List<String> sample = red.stream().limit(40).map(Judgement::reason).toList();
-        return "垫片面没对齐：" + reportLine(tally, table) + "，其中红 " + red.size() + " 条。\n"
+        return "垫片面没对齐：" + reportLine(rowsOf(red), table) + "，其中红 " + red.size() + " 条。\n"
                 + "红线按包分布（前 20）：\n" + String.join("\n", packages) + "\n"
                 + "红线样本（前 40，完整的在 " + ShimSurfaceGapTable.FILE + "）：\n" + String.join("\n", sample)
                 + (red.size() > 40 ? "\n… 共 " + red.size() + " 条" : "");

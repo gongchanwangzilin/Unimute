@@ -2,6 +2,6 @@
 # the gate requires EXACT equality: more than this is a new gap, fewer means the table was not updated
 # update this file in the same commit that changes the table
 missing.total=1658
-missing.open=1064
+missing.open=1043
 extra.total=249
-extra.open=249
+extra.open=106

@@ -56,4 +56,14 @@ net/minecraftforge/common/ForgeConfigSpec$Builder	pop	(I)Lnet/minecraftforge/com
 net/minecraftforge/common/ForgeConfigSpec$Builder	push	(Ljava/util/List;)Lnet/minecraftforge/common/ForgeConfigSpec$Builder;	deferred	SHIM_MEMBER_DEFERRED	UNIM-133	UNIM-133 补完后删掉这一行，并同批改小 handoffs/shim-surface-fill-baseline.txt	ForgeConfigSpec$Builder 的 defineEnum/define 重载由 UNIM-133 补齐，本线程不碰这个文件
 net/minecraftforge/common/ForgeConfigSpec$Builder	translation	(Ljava/lang/String;)Lnet/minecraftforge/common/ForgeConfigSpec$Builder;	deferred	SHIM_MEMBER_DEFERRED	UNIM-133	UNIM-133 补完后删掉这一行，并同批改小 handoffs/shim-surface-fill-baseline.txt	ForgeConfigSpec$Builder 的 defineEnum/define 重载由 UNIM-133 补齐，本线程不碰这个文件
 net/minecraftforge/common/ForgeConfigSpec$Builder	worldRestart	()Lnet/minecraftforge/common/ForgeConfigSpec$Builder;	deferred	SHIM_MEMBER_DEFERRED	UNIM-133	UNIM-133 补完后删掉这一行，并同批改小 handoffs/shim-surface-fill-baseline.txt	ForgeConfigSpec$Builder 的 defineEnum/define 重载由 UNIM-133 补齐，本线程不碰这个文件
+RULE	net/minecraftforge/common/ForgeConfigSpec	deferred	-	UNIM-133	UNIM-133 补完后删掉这一行，并同批改小 handoffs/shim-surface-fill-baseline.txt	ForgeConfigSpec$Builder 的 defineEnum/define 重载由 UNIM-133 补齐，本线程不碰这个文件	member
 RULE	org/spongepowered/asm/	deferred	SHIM_INTERNAL_API_UNREFERENCED	unassigned	整族语料零引用期间保持 deferred；任何一个模组开始引用（refs>0）这一行立刻回落成 fill 并被棘轮拦住	mixin 内部 API：由我们自己的注入引擎内部消费，45 件语料零引用，模组不直接链接它	missing,refs=0
+RULE	cpw/mods/	fill	-	UNIM-117	补上这条成员（或按码登记不做）之后删掉本行	主导者 2026-12-06 分派：cpw/mods/** 归 UNIM-117（迁移管线那条线）	member
+RULE	net/minecraftforge/common/	fill	-	UNIM-114	补上这条成员（或按码登记不做）之后删掉本行	主导者 2026-12-06 分派：forge/common 与 forge/fluids 归 UNIM-114	member
+RULE	net/minecraftforge/fluids/	fill	-	UNIM-114	补上这条成员（或按码登记不做）之后删掉本行	主导者 2026-12-06 分派：forge/common 与 forge/fluids 归 UNIM-114	member
+RULE	net/minecraftforge/client/	fill	-	UNIM-119	补上这条成员（或按码登记不做）之后删掉本行	主导者 2026-12-06 分派：forge/client 与 forge/event 归 UNIM-119	member
+RULE	net/minecraftforge/event/	fill	-	UNIM-119	补上这条成员（或按码登记不做）之后删掉本行	主导者 2026-12-06 分派：forge/client 与 forge/event 归 UNIM-119	member
+RULE	net/minecraftforge/fml/	fill	-	UNIM-117	补上这条成员（或按码登记不做）之后删掉本行	主导者 2026-12-06 分派：fml 与 forgespi 归 UNIM-117	member
+RULE	net/minecraftforge/forgespi/	fill	-	UNIM-117	补上这条成员（或按码登记不做）之后删掉本行	主导者 2026-12-06 分派：fml 与 forgespi 归 UNIM-117	member
+RULE	net/minecraftforge/registries/	fill	-	UNIM-120	补上这条成员（或按码登记不做）之后删掉本行	主导者 2026-12-06 分派：registries 与 network 归 UNIM-120	member
+RULE	net/minecraftforge/network/	fill	-	UNIM-120	补上这条成员（或按码登记不做）之后删掉本行	主导者 2026-12-06 分派：registries 与 network 归 UNIM-120	member

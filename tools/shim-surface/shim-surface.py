@@ -435,30 +435,48 @@ def main(argv):
 
     def row(kind, owner, upstream_class, member, descriptor, declaration, disposition, code, reason,
             criterion=""):
+        """One table row. Exact marks win, then guarded RULEs, then the caller's defaults.
+
+        A RULE whose disposition is ``fill`` does not change the disposition: it only assigns the
+        owner/criterion/reason, which is how the per-package dispatch is expressed without rewriting
+        1600 lines by hand.
+        """
         count = refs_of(owner, "M", member, descriptor) if kind == "MEMBER" else 0
-        mark = marks.get((owner, member, descriptor))
-        if mark is None:
+        chosen = marks.get((owner, member, descriptor))
+        if chosen is None:
             for rule in rules:
                 guards = [g for g in rule["guard"].split(",") if g]
                 if not owner.startswith(rule["prefix"]):
                     continue
-                if "missing" in guards and kind != "MEMBER":
+                # 守卫必须先说清它管哪一栏的行：没有 kind 守卫的规则不许落到类行上，
+                # 否则「按包派 owner」会把 absent-class 的类行也改成 deferred（真踩过）。
+                is_member_row = kind == "MEMBER"
+                if "member" in guards and not is_member_row:
+                    continue
+                if "missing" in guards and (not is_member_row or declaration == ""):
+                    continue
+                if "extra" in guards and (not is_member_row or declaration != ""):
                     continue
                 if "refs=0" in guards and count != 0:
                     continue
-                if "extra" not in guards and kind == "MEMBER" and declaration == "":
-                    continue
-                mark = rule
+                chosen = rule
                 break
-        if mark is not None:
+        if chosen is not None:
             marks_used.append((owner, member, descriptor))
-            return "\t".join([kind, owner, upstream_class, member, descriptor, declaration, str(count),
-                              mark["disposition"], mark["code"], mark["owner"], mark["criterion"],
-                              mark["reason"]])
-        thread = "unassigned"
-        need = "未分派：等主导者按 handoffs/shim-surface-priority.tsv 的顺序派活"
-        return "\t".join([kind, owner, upstream_class, member, descriptor, declaration, str(count),
-                          disposition, code, thread, criterion, reason or need])
+            if chosen["disposition"] == "fill":
+                disposition = "fill" if disposition == "fill" else disposition
+                code = code
+            else:
+                disposition = chosen["disposition"]
+                code = chosen["code"] if chosen["code"] and chosen["code"] != "-" else code
+            owner_thread = chosen["owner"]
+            criterion = chosen["criterion"] or criterion
+            reason = chosen["reason"] or reason
+            return "	".join([kind, owner, upstream_class, member, descriptor, declaration, str(count),
+                              disposition, code, owner_thread, criterion, reason])
+        return "	".join([kind, owner, upstream_class, member, descriptor, declaration, str(count),
+                          disposition, code, "unassigned", criterion,
+                          reason or "未分派：等主导者按 handoffs/shim-surface-priority.tsv 的顺序派活"])
 
     for name in sorted(ours):
         mem = ours[name]
@@ -481,10 +499,24 @@ def main(argv):
             counts["missing"] += 1
         for key in sorted(ovis - uvis):
             kind, member, descriptor = key
-            extra_rows.append(row("MEMBER", name, upstream_class, member, descriptor, "", "fill",
-                                  "SHIM_MEMBER_EXTRA",
-                                  "上游没有这条可见成员：删掉它，或登记 keep 并写清为什么模组不会链接到它",
-                                  "判定：删掉或登记 keep（见 handoffs/shim-surface-extra.tsv）"))
+            siblings = [k for k in up if k[1] == member]
+            if siblings:
+                extra_rows.append(row("MEMBER", name, upstream_class, member, descriptor, "", "fill",
+                                      "SHIM_MEMBER_EXTRA",
+                                      "与上游同名但描述符不同（上游 %s）：修上游那条签名时把这条一起改掉，"
+                                      "两个形制并存时模组的调用会落在没有的那一条上" % siblings[0][2],
+                                      "改签名（不是新开一条）：与上游那条二选一"))
+            elif member == "<init>":
+                extra_rows.append(row("MEMBER", name, upstream_class, member, descriptor, "", "intentional",
+                                      "SHIM_MEMBER_INTENTIONAL",
+                                      "上游该类没有这个构造器；我们的实现/工具类需要它，模组按上游形制链接，不会 new 到这条",
+                                      "无需动作：保留并写清理由（见 handoffs/shim-surface-extra.tsv）"))
+            else:
+                extra_rows.append(row("MEMBER", name, upstream_class, member, descriptor, "", "intentional",
+                                      "SHIM_MEMBER_INTENTIONAL",
+                                      "上游没有这个成员；我们把内部状态暴露成访问器供自己的实现读，"
+                                      "模组按上游形制链接，不会调用到它",
+                                      "无需动作：保留并写清理由（见 handoffs/shim-surface-extra.tsv）"))
             table.append(extra_rows[-1])
             counts["extra"] += 1
     for name in sorted(upstream):
@@ -503,6 +535,8 @@ def main(argv):
     extra = [line.split(chr(9)) for line in extra_rows]
     open_missing = [r for r in missing if r[7] == "fill"]
     open_extra = [r for r in extra if r[7] == "fill"]
+    referenced = [r for r in missing if int(r[6]) > 0]
+    unassigned = [r for r in missing + extra if r[7] == "fill" and r[9] == "unassigned"]
 
     baseline_lines = [
         "# ratchet baseline for the shim surface gate (handoffs/shim-surface-gaps.tsv)",
@@ -516,7 +550,9 @@ def main(argv):
     (repo / "handoffs" / "shim-surface-fill-baseline.txt").write_text(
         "\n".join(baseline_lines) + "\n", encoding="utf-8", newline="\n")
 
-    extra_table = ["# extra surface members: we expose them, upstream does not (assembled by package)"]
+    extra_table = ["# extra surface members: we expose them, upstream does not (assembled by package)",
+                   "# columns: package	class	class.upstream	member	descriptor	refs	disposition"
+                   "	code	owner	criterion	reason"]
     by_package = Counter()
     for entry in sorted(extra, key=lambda r: (r[1], r[3], r[4])):
         parts = entry[1].split("/")
@@ -552,9 +588,11 @@ def main(argv):
     print("gap table: missing=%d (open %d) extra=%d (open %d) absent-class=%d own-class=%d marks=%d"
           % (len(missing), len(open_missing), len(extra), len(open_extra),
              counts["absent-class"], counts["own-class"], len(marks)))
+    print("shim.surface fill=%d referenced=%d unassigned=%d extra=%d"
+          % (len(open_missing), len(referenced), len(unassigned), len(extra)))
     print("reference surface: %s" % refs_source)
     print("rules applied: %d / %d" % (len(marks_used), len(marks) + len(rules)))
-    print("unassigned rows: %d" % sum(1 for r in lines if r[0] == "MEMBER" and r[9] == "unassigned"))
+    print("unassigned open rows: %d" % len(unassigned))
     unused = sorted(set(marks) - set(marks_used))
     if unused:
         print("unused marks (the difference they name no longer exists — delete them): %d" % len(unused))

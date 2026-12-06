@@ -44,6 +44,33 @@ class LoggerSurfaceTest {
         }
     }
 
+    /**
+     * Marker 档只补语料真引用的那几条（`handoffs/shim-member-demand.tsv` 里带 Marker 的 7 行）。
+     *
+     * <p>上游 {@code Logger} 带 Marker 的成员有 177 条，但「上游有」不是补的理由——按被真实制品引用排序
+     * 是本项目既定规矩。这里钉的就是那 7 条的名字+描述符，多一条也不断言。
+     */
+    @Test
+    void onlyTheMarkerMembersTheCorpusActuallyReferencesAreDeclared() throws IOException {
+        Map<String, String> methods = methods();
+        String marker = "Lorg/apache/logging/log4j/Marker;";
+
+        String[] expected = {
+            "getMarker(" + marker + ")Lorg/apache/logging/log4j/Marker;",
+            "debug(" + marker + "Ljava/lang/String;)V",
+            "debug(" + marker + "Ljava/lang/String;Ljava/lang/Object;)V",
+            "warn(" + marker + "Ljava/lang/String;Ljava/lang/Object;)V",
+            "warn(" + marker + "Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Object;)V",
+            "error(" + marker + "Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Object;)V",
+            "error(" + marker + "Ljava/lang/String;Ljava/lang/Throwable;)V",
+        };
+        for (String descriptor : expected) {
+            assertTrue(
+                    methods.containsKey(descriptor),
+                    "语料真引用过这一条，必须声明：" + descriptor + "；实际：" + methods.keySet());
+        }
+    }
+
     @Test
     void placeholdersAreReplacedInsteadOfSwallowed() {
         StringBuilder output = new StringBuilder();

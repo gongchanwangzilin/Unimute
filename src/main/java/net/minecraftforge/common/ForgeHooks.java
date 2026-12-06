@@ -5,12 +5,13 @@ import net.minecraft.class_1297;
 import net.minecraft.class_1309;
 import net.minecraft.class_1657;
 import net.minecraft.class_1890;
+import net.minecraft.class_2960;
 import net.minecraftforge.event.entity.living.LootingLevelEvent;
 
 /**
  * Forge 给原版各处留的钩子入口（对标 {@code net.minecraftforge:forge:1.20.1-47.4.28} 里同名类）。
  *
- * <p><b>这一版只声明了两个接得上的成员</b>，其余**故意不声明**——理由写在下面那张接缝表里，
+ * <p><b>这一版只声明了三个接得上的成员</b>，其余**故意不声明**——理由写在下面那张接缝表里，
  * 并整理成给 L5 的需求单 {@code handoffs/UNIM-80-forgehooks-seam-requests.md}。原则仍是那条：
  * 缺一个方法会在模组链接期**响亮**失败；写一个假实现是**静默**错（燃烧时间全变 0、骨粉判定全放行），后者贵得多。
  *
@@ -22,6 +23,8 @@ import net.minecraftforge.event.entity.living.LootingLevelEvent;
  *   <li>{@link #getLootingLevel(class_1297, class_1297, class_1282)}：上游语义 = 「先取击杀者的抢夺附魔等级，
  *       再让 {@code LootingLevelEvent} 覆盖它，最后返回事件里的值」。三句都照抄；
  *       击杀者不是生物时不取附魔（{@code looting} 保持 0），目标不是生物时不发事件。</li>
+ *   <li>{@link #prefixNamespace(class_2960)}：上游两分支照抄——命名空间等于 {@code forge} 时只给路径，
+ *       否则 {@code 命名空间:路径}。由补丁面搬到原版类上的 {@code TagsProvider} 六参构造器体消费。</li>
  * </ul>
  *
  * <p><b>未声明（等接缝）</b>，括号是语料引用类数：
@@ -74,6 +77,20 @@ public class ForgeHooks {
             MinecraftForge.EVENT_BUS.post(event);
             looting = event.getLootingLevel();
         }
-        return looting;
+    /**
+     * 把资源位置写成「带命名空间的路径串」：命名空间是 {@code forge} 时只给路径，否则给 {@code 命名空间:路径}。
+     *
+     * <p>上游语义（47.4.28 universal jar 反汇编，`ForgeHooks.class#prefixNamespace`）：
+     * {@code if (location.getNamespace().equals("forge")) return location.getPath(); else return location.getNamespace() + ":" + location.getPath();}
+     * ——比较写的是常量的 {@code equals}，两个分支取的是同一个对象的两种串，没有别的分支。
+     *
+     * <p><b>谁消费它</b>：补丁面把 Forge 的 {@code TagsProvider} 六参构造器搬到原版类上，那条体在尾部用它
+     * 拼 {@code existingFileHelper} 的元素资源前缀（见 `handoffs/patch-face-findings.md`）。仓内暂无人直接调——
+     * 它和本类其它成员一样，由模组字节码与补丁体消费，不是「定义了没人看」。
+     */
+    public static String prefixNamespace(class_2960 location) {
+        String namespace = location.method_12836();
+        String path = location.method_12832();
+        return namespace.equals("forge") ? path : namespace + ":" + path;
     }
 }

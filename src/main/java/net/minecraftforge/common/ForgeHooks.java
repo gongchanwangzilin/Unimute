@@ -1,13 +1,20 @@
 package net.minecraftforge.common;
 
 import net.minecraft.class_1268;
+import net.minecraft.class_1269;
 import net.minecraft.class_1282;
 import net.minecraft.class_1297;
 import net.minecraft.class_1309;
 import net.minecraft.class_1657;
 import net.minecraft.class_1799;
 import net.minecraft.class_1890;
+import net.minecraft.class_1937;
+import net.minecraft.class_2338;
+import net.minecraft.class_2350;
+import net.minecraft.class_2680;
+import net.minecraft.class_2846;
 import net.minecraft.class_2960;
+import net.minecraft.class_3965;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
@@ -18,12 +25,14 @@ import net.minecraftforge.event.entity.living.LivingKnockBackEvent;
 import net.minecraftforge.event.entity.living.LivingUseTotemEvent;
 import net.minecraftforge.event.entity.living.LootingLevelEvent;
 import net.minecraftforge.event.entity.player.CriticalHitEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.eventbus.api.Event;
 
 /**
  * Forge 给原版各处留的钩子入口（对标 {@code net.minecraftforge:forge:1.20.1-47.4.28} 里同名类）。
  *
- * <p><b>这一版声明了接得上的成员</b>（合成/抢夺/命名空间三个 + 战斗族十条），其余**故意不声明**——理由写在下面那张接缝表里，
+ * <p><b>这一版声明了接得上的成员</b>（合成/抢夺/命名空间三个 + 战斗族十条 + 交互与作物族六条），其余**故意不声明**——理由写在下面那张接缝表里，
  * 并整理成给 L5 的需求单 {@code handoffs/UNIM-80-forgehooks-seam-requests.md}。原则仍是那条：
  * 缺一个方法会在模组链接期**响亮**失败；写一个假实现是**静默**错（燃烧时间全变 0、骨粉判定全放行），后者贵得多。
  *
@@ -42,6 +51,9 @@ import net.minecraftforge.eventbus.api.Event;
  *       {@code onLivingUseTotem}、{@code onLivingTick}、{@code getCriticalHit}）：逐条按
  *       {@code javap -p -c} 的 47.4.28 字节码移植，语义见各自 javadoc。它们**只负责发事件与把结果折回调用方**；
  *       vanilla 调用点（谁在什么时候调它）属于补丁面，不在这里。</li>
+ *   <li><b>交互与作物族六条</b>（{@code onRightClickBlock}、{@code onLeftClickBlock} 两个重载、{@code onInteractEntity}、
+ *       {@code onCropsGrowPre}、{@code onCropsGrowPost}）：同上按字节码移植；左键三参重载固定传
+ *       {@code ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK}，与上游一致。</li>
  * </ul>
  *
  * <p><b>未声明（等接缝）</b>，括号是语料引用类数：
@@ -54,14 +66,15 @@ import net.minecraftforge.eventbus.api.Event;
  *       而这个方法挂在 {@code IForgeItem} 上、要求原版 {@code class_1792} 实现该接口；接口归 UNIM-118，
  *       原版类那侧要补丁面（把 {@code Item implements IForgeItem} 落到 {@code class_1792}）</td>
  *       <td>补丁面 / UNIM-118</td></tr>
- *   <tr><td>{@code onCropsGrowPre}(5)、{@code onCropsGrowPost}(6)</td>
- *       <td>{@code BlockEvent.CropGrowEvent.Pre/Post} 类型 + 生长调用点接线</td><td>L5（{@code event/**}、{@code host/**}）</td></tr>
- *   <tr><td>{@code onRightClickBlock}(2)、{@code onLeftClickBlock}(1)</td>
- *       <td>类型我们有，缺 vanilla 调用点派发</td><td>L5</td></tr>
- *   <tr><td>{@code onInteractEntity}(1)、{@code onBlockBreakEvent}(1)、
- *       {@code isLivingOnLadder}(1)</td><td>各自的 vanilla 调用点与事件短路</td><td>L5</td></tr>
- *   <tr><td>{@code isCorrectToolForDrops}(1)、{@code loadLootTable}(1)</td>
- *       <td>前者要 {@code BlockState} 的 Forge patch 成员，后者要数据包战利品表解析链</td><td>投影债 / L5</td></tr>
+ *   <tr><td>{@code onBlockBreakEvent}(1)</td><td>体里串了 {@code Item#canAttackBlock}、
+ *       {@code ItemStack#canDestroySpecial}、{@code GameType} 三档与 {@code BreakEvent} 短路，
+ *       全都要原版类的 Forge 补丁成员</td><td>补丁面 / L5</td></tr>
+ *   <tr><td>{@code isLivingOnLadder}(1)</td><td>体读 {@code BlockState} 的 Forge 补丁成员与
+ *       {@code LivingEntity} 的姿态判定，两者都要补丁视图</td><td>投影债</td></tr>
+ *   <tr><td>{@code isCorrectToolForDrops}(1)</td><td>要 {@code BlockState#isCorrectToolForDrops}
+ *       这类 Forge 给原版加的成员（投影/补丁视图）</td><td>投影债</td></tr>
+ *   <tr><td>{@code loadLootTable}(1)</td><td>要数据包战利品表反序列化链（{@code LootTable} 的
+ *       Forge 补丁构造与 {@code LootTableContext} 栈）</td><td>L5 数据链</td></tr>
  * </table>
  *
  * <p>这些成员一旦接缝到位就补上，补的时候语义仍以 `javap -p -c` 为准，不按印象。
@@ -210,5 +223,70 @@ public class ForgeHooks {
             return event;
         }
         return null;
+    }
+
+    /**
+     * 右键方块钩子：发 {@link PlayerInteractEvent.RightClickBlock} 并**始终返回事件对象**——调用方按
+     * {@code getUseBlock()}/{@code getUseItem()} 三态各自决定怎么继续，所以这里不折成布尔。
+     */
+    public static PlayerInteractEvent.RightClickBlock onRightClickBlock(class_1657 player, class_1268 hand,
+            class_2338 pos, class_3965 hitVec) {
+        PlayerInteractEvent.RightClickBlock event = new PlayerInteractEvent.RightClickBlock(player, hand, pos, hitVec);
+        MinecraftForge.EVENT_BUS.post(event);
+        return event;
+    }
+
+    /**
+     * 左键方块钩子（三参形态）：上游是同一条的重载，动作固定为 {@code START_DESTROY_BLOCK}。
+     */
+    public static PlayerInteractEvent.LeftClickBlock onLeftClickBlock(class_1657 player, class_2338 pos,
+            class_2350 face) {
+        return onLeftClickBlock(player, pos, face, class_2846.class_2847.field_12968);
+    }
+
+    /**
+     * 左键方块钩子：把网络包的动作折成事件里的 {@code Action} 之后发事件，并始终返回事件对象。
+     */
+    public static PlayerInteractEvent.LeftClickBlock onLeftClickBlock(class_1657 player, class_2338 pos,
+            class_2350 face, class_2846.class_2847 action) {
+        PlayerInteractEvent.LeftClickBlock event =
+                new PlayerInteractEvent.LeftClickBlock(player, pos, face,
+                        PlayerInteractEvent.LeftClickBlock.Action.convert(action));
+        MinecraftForge.EVENT_BUS.post(event);
+        return event;
+    }
+
+    /**
+     * 右键实体钩子：事件被取消时返回调用方先前设进事件的「取消结果」（模组说这次交互算什么），
+     * 否则返回 {@code null} 表示「没意见，继续原版流程」。{@code null} 是上游这条判据的合法结局之一。
+     */
+    public static class_1269 onInteractEntity(class_1657 player, class_1297 target, class_1268 hand) {
+        PlayerInteractEvent.EntityInteract event = new PlayerInteractEvent.EntityInteract(player, hand, target);
+        MinecraftForge.EVENT_BUS.post(event);
+        return event.isCanceled() ? event.getCancellationResult() : null;
+    }
+
+    /**
+     * 作物生长前钩子：上游判据是 {@code result == ALLOW || (result == DEFAULT && defaultValue)}。
+     *
+     * <p>{@code ALLOW} 只是「允许长」，真正的推进仍由原版随机刻决定；我们这条判据只回一个布尔，
+     * 与上游同义。{@code DENY} 时返回 {@code false}，调用点据此取消这次随机刻。
+     */
+    public static boolean onCropsGrowPre(class_1937 level, class_2338 pos, class_2680 state, boolean defaultValue) {
+        BlockEvent.CropGrowEvent.Pre event = new BlockEvent.CropGrowEvent.Pre(level, pos, state);
+        MinecraftForge.EVENT_BUS.post(event);
+        if (event.getResult() == Event.Result.ALLOW) {
+            return true;
+        }
+        return event.getResult() == Event.Result.DEFAULT && defaultValue;
+    }
+
+    /**
+     * 作物生长后通知：{@code originalState} 取调用方传进来的「生长前状态」，当前状态从世界里现读
+     * ——上游字节码就是把 {@code level.getBlockState(pos)} 当第四个构造参数。
+     */
+    public static void onCropsGrowPost(class_1937 level, class_2338 pos, class_2680 state) {
+        MinecraftForge.EVENT_BUS.post(
+                new BlockEvent.CropGrowEvent.Post(level, pos, state, level.method_8320(pos)));
     }
 }

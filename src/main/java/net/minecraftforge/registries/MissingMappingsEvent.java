@@ -159,14 +159,15 @@ public class MissingMappingsEvent extends Event {
          * 上游：先比表名、再比缺项名。
          *
          * <p>与上游的差异只有一处：上游用 {@code ResourceLocation#compareNamespaced}（先命名空间、再路径），
-         * 我们用 {@code compareTo}（整串比较）。它只影响诊断里的排序顺序，不影响任何判定；我们把这条写出来，
-         * 因为它确实不是逐字节相同。
+         * 我们比 {@code toString()}（整串，即 {@code namespace:path}）。它只影响诊断里的排序顺序，
+         * 不影响任何判定；我们把这条写出来，因为它确实不是逐字节相同。
          */
         @Override
         public int compareTo(Mapping<T> other) {
-            int result = this.registry.getRegistryName().compareTo(other.registry.getRegistryName());
+            int result = this.registry.getRegistryName().toString()
+                    .compareTo(other.registry.getRegistryName().toString());
             if (result == 0) {
-                result = this.key.compareTo(other.key);
+                result = this.key.toString().compareTo(other.key.toString());
             }
             return result;
         }

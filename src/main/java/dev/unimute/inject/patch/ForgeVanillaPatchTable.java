@@ -265,6 +265,28 @@ public final class ForgeVanillaPatchTable {
                         vanillaJar + " 里 class_29 的方法表只有构造器与 method_262/method_261/method_263，"
                                 + "getPlayerDataFolder 命中 0 条"),
                 new Entry(
+                        "net/minecraft/class_47",
+                        "net.minecraft.world.level.storage.loot.LootContext",
+                        "dev/unimute/patch/donor/LootContextPatchDonor",
+                        List.of(
+                                new ClassPatchAppender.Member("queriedLootTableId",
+                                        "Lnet/minecraft/class_2960;"),
+                                new ClassPatchAppender.Member("getQueriedLootTableId",
+                                        "()Lnet/minecraft/class_2960;"),
+                                new ClassPatchAppender.Member("setQueriedLootTableId",
+                                        "(Lnet/minecraft/class_2960;)V")),
+                        Kind.PATCHED_MEMBER,
+                        "net/minecraft/class_47",
+                        "Forge 47.4.28 给 LootContext 补了 private queriedLootTableId 字段与"
+                                + " getQueriedLootTableId/setQueriedLootTableId：getter 在字段为空时返回 "
+                                + "LootTableIdCondition.UNKNOWN_LOOT_TABLE（不是 null），setter 先写者胜"
+                                + "（已设过不覆盖、传 null 不写）。体取自 client jar 反汇编，"
+                                + "模组侧引用点：net/minecraftforge/common/loot/LootTableIdCondition#test "
+                                + "的 context.getQueriedLootTableId().equals(targetLootTableId)",
+                        vanillaJar + " 里 class_47 的字段只有 field_44881/field_923/field_44490/field_927，"
+                                + "方法表里 queriedLootTableId、getQueriedLootTableId、setQueriedLootTableId "
+                                + "三样命中 0 条（整个类里没有任何名字含 Queried）"),
+                new Entry(
                         "net/minecraft/class_4095",
                         "net.minecraft.world.entity.ai.Brain",
                         "dev/unimute/patch/donor/BrainPatchDonor",

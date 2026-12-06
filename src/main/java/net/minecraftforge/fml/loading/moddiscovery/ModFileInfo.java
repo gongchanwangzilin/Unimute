@@ -5,7 +5,7 @@ import net.minecraftforge.forgespi.language.IModFileInfo;
 import net.minecraftforge.forgespi.language.IModInfo;
 
 /**
- * 一个模组文件的信息（对标 Forge 1.20.1 / 47.4.x 的
+ * 一个模组文件的信息（对标 Forge 1.20.1-47.4.28 的
  * {@code net.minecraftforge.fml.loading.moddiscovery.ModFileInfo}）。
  *
  * <p>上游 javap 原文：{@code public class ModFileInfo implements IModFileInfo, IConfigurable}，
@@ -16,21 +16,31 @@ import net.minecraftforge.forgespi.language.IModInfo;
  * 所以类型缺席不是「少一个便利方法」，而是那条 {@code invokevirtual} 在解析返回类型时就
  * {@code NoClassDefFoundError}。
  *
- * <p><b>答得出什么</b>：{@link #getMods()} 如实返回我们这个制品里声明的模组；其余成员暂不声明
- * （声明了也只能返回假值）。
+ * <p><b>答得出什么</b>：{@link #getMods()}（这个文件里声明的模组）、{@link #getFile()}（真实制品视图）、
+ * {@link #versionString()}（第一个模组的版本串）。其余上游成员读的是 {@code mods.toml} 原始树
+ * （{@code getLicense}/{@code getConfigElement}/{@code getIssueURL}），转换期作为展示性键丢弃了，
+ * 运行期没有真值 —— 它们按具名缺口登记，不在这里声明。
  */
 public final class ModFileInfo implements IModFileInfo {
 
     private final List<IModInfo> mods;
+    private final ModFile file;
 
-    /** 只由 {@link net.minecraftforge.fml.loading.LoadingModList} 构造：答案来自我们自己的装载台账。 */
-    public ModFileInfo(List<IModInfo> mods) {
+    /** 只由 {@link ModFile} 构造：文件视图与模组表必须是同一份，否则两者会各说一套。 */
+    ModFileInfo(List<IModInfo> mods, ModFile file) {
         this.mods = List.copyOf(mods);
+        this.file = java.util.Objects.requireNonNull(file, "file");
     }
 
     @Override
     public List<IModInfo> getMods() {
         return mods;
+    }
+
+    /** 这个文件本身（与 {@link ModFile#getModFileInfo()} 指向同一个对象）。 */
+    @Override
+    public ModFile getFile() {
+        return file;
     }
 
     /**

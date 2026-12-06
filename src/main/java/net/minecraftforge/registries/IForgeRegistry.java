@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.Set;
 import net.minecraft.class_2960;
 import net.minecraft.class_5321;
+import net.minecraft.class_6880;
 
 /**
  * Forge 注册表句柄（对标 Forge 1.20.1 / 47.4.x 的 {@code net.minecraftforge.registries.IForgeRegistry}，
@@ -106,4 +107,83 @@ public interface IForgeRegistry<T> extends Iterable<T> {
 
     /** 本表的注册表名，上游返回 {@code ResourceLocation}（上游:30）。 */
     class_2960 getRegistryName();
+
+    // ---- 上游的 default 成员：Holder / delegate / slaveMap ----
+    //
+    // 这 10 条在上游是 default 实现（不是 abstract），所以「按 abstract 方法做 diff」会整批漏掉——
+    // 我第一版差分就是这么漏的。它们要回答的是「这张表给某个值/某个 id 的 Holder 句柄」。
+    //
+    // 我们现在没有这条查询：拿 Holder.direct(value) 顶替是**另一个对象**，模组对它做判等、
+    // unwrap() 的分支都会走错——那是本仓已经否过一次的静默错。所以这一批按 B 栏声明即抛，
+    // 消息与台账都带 SHIM_MEMBER_UNIMPLEMENTED 并点名缺的是「Holder 查询」。
+    // 等注册桥的 Holder 入口接上（RegistryBridge 里已有 Holder 相关路径），这批再从 B 升 A。
+
+    default Optional<class_6880<V>> getHolder(class_5321<V> key) {
+        return holderUnavailable("IForgeRegistry#getHolder(ResourceKey)", key);
+    }
+
+    default Optional<class_6880<V>> getHolder(class_2960 key) {
+        return holderUnavailable("IForgeRegistry#getHolder(ResourceLocation)", key);
+    }
+
+    default Optional<class_6880<V>> getHolder(V value) {
+        return holderUnavailable("IForgeRegistry#getHolder(V)", value);
+    }
+
+    default Optional<class_6880$class_6883<V>> getDelegate(class_5321<V> key) {
+        return delegateUnavailable("IForgeRegistry#getDelegate(ResourceKey)", key);
+    }
+
+    default Optional<class_6880$class_6883<V>> getDelegate(class_2960 key) {
+        return delegateUnavailable("IForgeRegistry#getDelegate(ResourceLocation)", key);
+    }
+
+    default Optional<class_6880$class_6883<V>> getDelegate(V value) {
+        return delegateUnavailable("IForgeRegistry#getDelegate(V)", value);
+    }
+
+    default class_6880$class_6883<V> getDelegateOrThrow(class_5321<V> key) {
+        return delegateUnavailable("IForgeRegistry#getDelegateOrThrow(ResourceKey)", key)
+                .orElseThrow(() -> holderRefusal("IForgeRegistry#getDelegateOrThrow(ResourceKey)", key));
+    }
+
+    default class_6880$class_6883<V> getDelegateOrThrow(class_2960 key) {
+        return delegateUnavailable("IForgeRegistry#getDelegateOrThrow(ResourceLocation)", key)
+                .orElseThrow(() -> holderRefusal("IForgeRegistry#getDelegateOrThrow(ResourceLocation)", key));
+    }
+
+    default class_6880$class_6883<V> getDelegateOrThrow(V value) {
+        return delegateUnavailable("IForgeRegistry#getDelegateOrThrow(V)", value)
+                .orElseThrow(() -> holderRefusal("IForgeRegistry#getDelegateOrThrow(V)", value));
+    }
+
+    /**
+     * Forge 内部的「从属表」（{@code getSlaveMap}）。上游只在几个内部注册表上用，模组侧极少调；
+     * 我们没有任何从属表，因此声明即抛而不是给空——空表会让调用方以为「有这张表、只是没内容」。
+     */
+    default <T> T getSlaveMap(class_2960 id, Class<T> type) {
+        dev.unimute.host.RegistryBridge.shimMemberUnimplemented(
+                "forge", "IForgeRegistry#getSlaveMap(ResourceLocation, Class)", "从属表（slave map）");
+        throw new UnsupportedOperationException(
+                dev.unimute.host.HostFailure.SHIM_MEMBER_UNIMPLEMENTED
+                        + " IForgeRegistry.getSlaveMap 需要一个从属表，我们没有；id=" + id + " type=" + type
+                        + "。给一张空表会让调用方以为「表在、只是空」");
+    }
+
+    private static <V> Optional<class_6880<V>> holderUnavailable(String member, Object subject) {
+        throw holderRefusal(member, subject);
+    }
+
+    private static <V> Optional<class_6880$class_6883<V>> delegateUnavailable(String member, Object subject) {
+        throw holderRefusal(member, subject);
+    }
+
+    private static UnsupportedOperationException holderRefusal(String member, Object subject) {
+        dev.unimute.host.RegistryBridge.shimMemberUnimplemented("forge", member, "Holder 查询");
+        return new UnsupportedOperationException(
+                dev.unimute.host.HostFailure.SHIM_MEMBER_UNIMPLEMENTED
+                        + " " + member + " 需要从原版注册表取 Holder 句柄，我们还没有这条查询；subject=" + subject
+                        + "。用 Holder.direct 顶替是另一个对象，会让模组的判等与 unwrap 走错分支，因此不顶替");
+    }
+
 }

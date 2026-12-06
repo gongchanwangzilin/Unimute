@@ -50,12 +50,21 @@ final class ShimSurfaceGapTable {
     /** 多出来的成员里「上游真没有、我们实现需要」的那一档：保留，但必须写清为什么模组不会链接到它。 */
     static final String INTENTIONAL = "intentional";
 
+    /**
+     * 「上游有两个形制、我们必须都答」那一档：例如 mixin 0.8.5 是 {@code (String, Selector, String)}、
+     * 0.8.7 是 {@code (String, Specifier, String)}。并存是兼容，不是冲突。
+     *
+     * <p>三档含义必须分开：{@link #INTENTIONAL} 上游没有、我们必需；{@link #INTENTIONAL_DUAL} 上游有两个形制、
+     * 我们都答；{@link #FILL} 该改成上游那一条。含义合并了，下一个人就分不清哪一条是债。
+     */
+    static final String INTENTIONAL_DUAL = "intentional-dual";
+
     static final String ABSENT_CLASS = "absent-class";
 
     static final String OWN_CLASS = "own-class";
 
     private static final Set<String> DISPOSITIONS =
-            Set.of(FILL, DEFERRED, DECLARED_GAP, KEEP, INTENTIONAL, ABSENT_CLASS, OWN_CLASS);
+            Set.of(FILL, DEFERRED, DECLARED_GAP, KEEP, INTENTIONAL, INTENTIONAL_DUAL, ABSENT_CLASS, OWN_CLASS);
 
     /** 一行处置。{@code kind} 是表里的 kind 列（MEMBER/CLASS），与差异栏不是一回事。 */
     record Entry(String kind, String owner, String member, String descriptor, String disposition, String code,

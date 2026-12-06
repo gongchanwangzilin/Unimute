@@ -81,7 +81,8 @@ class ShimSurfaceCompletenessTest {
             case MISSING -> Set.of(ShimSurfaceGapTable.FILL, ShimSurfaceGapTable.DEFERRED,
                     ShimSurfaceGapTable.DECLARED_GAP).contains(entry.disposition());
             case EXTRA -> Set.of(ShimSurfaceGapTable.FILL, ShimSurfaceGapTable.KEEP,
-                    ShimSurfaceGapTable.INTENTIONAL, ShimSurfaceGapTable.DEFERRED).contains(entry.disposition());
+                    ShimSurfaceGapTable.INTENTIONAL, ShimSurfaceGapTable.INTENTIONAL_DUAL,
+                    ShimSurfaceGapTable.DEFERRED).contains(entry.disposition());
             case ABSENT_CLASS -> ShimSurfaceGapTable.ABSENT_CLASS.equals(entry.disposition());
             case OWN_CLASS -> ShimSurfaceGapTable.OWN_CLASS.equals(entry.disposition());
         };

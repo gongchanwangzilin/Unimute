@@ -176,6 +176,12 @@ public final class RegistryBridge {
     private static Summary lastSummary;
     private static Map<Long, Object> landedValues = new HashMap<>();
 
+    /**
+     * 本次运行的缺口首因账：同一条首因只展开一次（{@code #N} / {@code （同 #N）}），并在汇总里按首因分组计数。
+     * 与 {@code pendings} 同寿命——一次运行一份，{@link #install()} 与 {@link #reset()} 都清空。
+     */
+    private static RootCauses rootCauses = new RootCauses();
+
     /** 「键 → 注册表实例」索引与产出它的加载器：同一个判断只算一次，换加载器才重算。 */
     private static volatile Map<String, Object> vanillaIndex;
 
@@ -480,6 +486,7 @@ public final class RegistryBridge {
             lastSummary = null;
             afterEntrypoints = null;
             nextHandle = 1L;
+            rootCauses = new RootCauses();
         }
     }
 
@@ -494,6 +501,7 @@ public final class RegistryBridge {
             lastSummary = null;
             afterEntrypoints = null;
             nextHandle = 1L;
+            rootCauses = new RootCauses();
         }
     }
 
@@ -1097,19 +1105,40 @@ public final class RegistryBridge {
             refuseLanding(gaps, pending, absent.code, absent.detail);
         } catch (InvocationTargetException thrown) {
             refuseLanding(gaps, pending, LANDING_GAP_CODE,
-                    "原版注册入口 " + REGISTER_METHOD + " 抛了异常: " + thrown.getCause());
+                    "原版注册入口 " + REGISTER_METHOD + " 抛了异常；首因 " + rootCause(thrown.getCause(), thrown));
         } catch (IllegalAccessException denied) {
-            refuseLanding(gaps, pending, LANDING_GAP_CODE, "原版注册入口不可访问: " + denied);
+            refuseLanding(gaps, pending, LANDING_GAP_CODE,
+                    "原版注册入口不可访问；首因 " + rootCause(denied, denied));
         } catch (FactoryFailed failed) {
             // 模组自己的工厂失败：折成这条注册的缺口，其余条目继续落，绝不穿到 Main.main。
-            refuseLanding(gaps, pending, LANDING_GAP_CODE, failed.getMessage());
+            refuseLanding(gaps, pending, LANDING_GAP_CODE, failed.getMessage()
+                    + (failed.getCause() == null ? "" : "；首因 " + rootCause(failed.getCause(), failed)));
         } catch (LinkageError broken) {
-            refuseLanding(gaps, pending, LANDING_GAP_CODE,
-                    "落地时链接失败: " + broken.getClass().getName() + ": " + broken.getMessage());
+            refuseLanding(gaps, pending, LANDING_GAP_CODE, "落地时链接失败；首因 " + rootCause(broken, broken));
         } catch (RuntimeException broken) {
             refuseLanding(gaps, pending, LANDING_GAP_CODE,
-                    "这条注册在取值或落地时抛了异常: " + broken);
+                    "这条注册在取值或落地时抛了异常；首因 " + rootCause(broken, broken));
         }
+    }
+
+    /**
+     * 一条缺口行的首因片段：{@code #N <最内层类: 消息 @ 前 3 帧>}，同一首因第二次起写 {@code （同 #N）}。
+     *
+     * <p>{@code fallback} 只在原始异常为空时用（{@code InvocationTargetException} 没有 cause 这种形态）：
+     * 那说明失败发生在反射层本身，原因就是这条包装异常，不许把「没有首因」写成空串。
+     */
+    private static String rootCause(Throwable thrown, Throwable fallback) {
+        return rootCauses.describe(thrown == null ? fallback : thrown);
+    }
+
+    /**
+     * 本次运行「按首因分组」的计数行，供启动输出在缺口之后打印一行。
+     *
+     * <p>为什么不逐行给：209 行各带一份完整首因会淹掉日志，而逐行只写「（同 #3）」又读不出有几族——
+     * 分组计数是唯一能同时回答「一共几族」「每族几条」的那一行。
+     */
+    static List<String> rootCauseSummary() {
+        return rootCauses.summary();
     }
 
     /**
@@ -1131,23 +1160,30 @@ public final class RegistryBridge {
         try {
             value = pending.factory().get();
         } catch (LinkageError broken) {
-            throw new FactoryFailed("模组自己的工厂在链接期失败（" + broken.getClass().getName() + ": "
-                    + broken.getMessage() + "）；这条注册没有落地，但不再是加载器崩溃");
+            throw new FactoryFailed("模组自己的工厂在链接期失败（" + broken.getClass().getName() + "）；"
+                    + "这条注册没有落地，但不再是加载器崩溃", broken);
         } catch (RuntimeException broken) {
-            throw new FactoryFailed("模组自己的工厂抛了异常（" + broken + "）；这条注册没有落地，但不再是加载器崩溃");
+            throw new FactoryFailed("模组自己的工厂抛了异常（" + broken.getClass().getName() + "）；"
+                    + "这条注册没有落地，但不再是加载器崩溃", broken);
         }
         if (value == null) {
-            throw new FactoryFailed("模组自己的工厂返回了 null：没有值可落，这条注册没有落地");
+            throw new FactoryFailed("模组自己的工厂返回了 null：没有值可落，这条注册没有落地", null);
         }
         return value;
     }
 
-    /** 「这条延迟项的值取不到」：只为把异常路径换成一条带证据的缺口，不出本类。 */
+    /**
+     * 「这条延迟项的值取不到」：只为把异常路径换成一条带证据的缺口，不出本类。
+     *
+     * <p><b>原始异常必须带上</b>：缺口的可读性全在首因链上——r31 的 209 条缺口里有 200 多条只写着
+     * {@code ExceptionInInitializerError: null}，因为这一层当初把 cause 丢掉了，{@code getException()} 里
+     * 那个真正的类再也读不回来。
+     */
     private static final class FactoryFailed extends RuntimeException {
         private static final long serialVersionUID = 1L;
 
-        FactoryFailed(String detail) {
-            super(detail, null, false, false);
+        FactoryFailed(String detail, Throwable cause) {
+            super(detail, cause, false, false);
         }
     }
 

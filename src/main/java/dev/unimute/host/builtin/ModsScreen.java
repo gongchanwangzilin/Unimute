@@ -1057,6 +1057,7 @@ public final class ModsScreen {
         // 「有缺口的件数」与下面那条「放弃的能力条数」是两个量，各自写清标签，不共用一个名字。
         counts.ifPresent(item -> lines.addAll(LoadOutcomeModel.wrap(
                 "Artifacts with gaps: " + item.gaps(), api.measurer(font), maxWidth)));
+        // 措辞只留一处（常量）：main 的 #370 也是这一句，常量化的版本与它逐字相同。
         lines.addAll(LoadOutcomeModel.wrap(CAPABILITIES_LINE + model.gaps(),
                 api.measurer(font), maxWidth));
         lines.addAll(LoadOutcomeModel.wrap("Refused artifacts: " + model.refused(),

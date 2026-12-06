@@ -99,8 +99,8 @@ public final class GapNotice {
                     artifact.name(),
                     modId,
                     UNCOMPUTED,
-                    "这一件有没有缺口我们没算出来（不是「没有缺口」）",
-                    "功能是否正常我们还说不准，逐条原因见加载报告",
+                    "加载器没有算出这一件有没有缺口（不是「没有缺口」）",
+                    "加载器还无法判断功能是否正常，逐条原因见加载报告",
                     artifact.details().stream()
                             .filter(detail -> detail.code() != null)
                             .map(LoadReport.Detail::code)

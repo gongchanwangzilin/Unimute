@@ -197,8 +197,8 @@ public final class BootFailure {
     /**
      * 措辞按「用户接下来该做什么」分三类，码不变（`INTERNAL_DEFECT` / `HOST_LOADER_UNRESOLVED` 已登记）。
      *
-     * <p>内存不足单列，因为它的处置与「我们自己的前提被破坏」完全不同：这一进程的堆用光了，
-     * 用户能自己做的是把游戏内存调大；写成「前提被破坏」会让他把崩溃记录交上来等我们查一个不存在的缺陷。
+     * <p>内存不足单列，因为它的处置与「加载器内部前提被破坏」完全不同：这一进程的堆用光了，
+     * 用户能自己做的是把游戏内存调大；写成「前提被破坏」会让他把崩溃记录交上来等一个不存在的缺陷。
      * 16 GB 的机器上跑带模组的 1.20.1，这是最可能的那一类失败。
      */
     private static String attributionOf(Throwable broken) {
@@ -207,7 +207,7 @@ public final class BootFailure {
         }
         return broken instanceof OutOfMemoryError
                 ? "内存不足（这一进程的堆用光了，先把游戏内存调大再试）: "
-                : "我们自己的前提被破坏: ";
+                : "加载器内部前提被破坏: ";
     }
 
     /**

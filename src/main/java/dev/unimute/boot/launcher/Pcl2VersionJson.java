@@ -152,7 +152,7 @@ public final class Pcl2VersionJson {
         if (assetIndexId.isBlank()) {
             throw BootRefusal.refuse(BootCode.VERSION_JSON_INVALID,
                     "assetIndex.id 既不在 " + source.path("id").asText("?") + " 也不在 " + baseId
-                            + " 里；我们的解析器不做继承合并，读不回这份 json");
+                            + " 里；加载器不做继承合并，读不回这份 json");
         }
         json.put("assets", assetIndexId);
         json.putObject("assetIndex").put("id", assetIndexId);

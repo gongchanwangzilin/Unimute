@@ -1005,7 +1005,7 @@ public final class HostLauncher {
         List<HostBridge.FacadeGap> facadeGaps = HostBridge.gaps();
         out.accept("abandoned-host gaps=" + facadeGaps.size());
         if (facadeGaps.isEmpty()) {
-            out.accept("abandoned-host none（宿主门面本次没有缺口：AT、界面、事件派发面上没有「我们没做到」的事）");
+            out.accept("abandoned-host none（宿主门面本次没有缺口：AT、界面、事件派发面上没有「加载器未做到」的事）");
         } else {
             for (HostBridge.FacadeGap gap : facadeGaps) {
                 out.accept("abandoned-host " + gap.line());

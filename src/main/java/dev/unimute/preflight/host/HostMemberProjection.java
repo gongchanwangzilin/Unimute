@@ -394,6 +394,90 @@ public final class HostMemberProjection {
         return Map.copyOf(counts);
     }
 
+    /** 制品侧成员引用 → 我们侧的同一个成员；两个方向都靠投影，不靠两份重载。 */
+    public sealed interface Reference {
+
+        /** 归位成功：{@code owner} 与描述符都已在我们侧的命名空间里。 */
+        record Resolved(String owner, String member, String declaredBy, Projection projection) implements Reference {}
+
+        /** 归不到位：原因与证据，消费方据此带码拒绝，不许自己再猜一次。 */
+        record Unresolved(Reason reason, String detail) implements Reference {}
+    }
+
+    /**
+     * 把制品侧的成员引用（{@code owner} 与{@code descriptor} 都可能写着 mojmap）归位到我们侧（intermediary）。
+     *
+     * <h2>为什么必须有这一处</h2>
+     *
+     * <p>真实 Forge 制品里，字节码引用的是 mojmap 名与 mojmap 描述符，例如
+     * {@code net/minecraftforge/registries/IForgeRegistry#getKey(Ljava/lang/Object;)Lnet/minecraft/resources/ResourceLocation;}
+     * （13 件语料里出现 26 次）、{@code NetworkRegistry#newSimpleChannel(Lnet/minecraft/resources/ResourceLocation;…)}。
+     * 而我们的垫片按 intermediary 声明。**同一个语义在一份 classpath 上是同一个方法**——
+     * 写两份重载在 JVM 里是两个方法，模组拿到的是链接错误，而错误信息会指向垫片本身。
+     *
+     * <h2>三种输入，一个答案</h2>
+     *
+     * <ol>
+     *   <li><b>MC 类型 + 在索引里</b>：成员名与描述符都过投影，成员名还要沿继承链归位；</li>
+     *   <li><b>MC 类型 + 不在索引里</b>：{@link Reference.Unresolved}，理由是「我们有映射但没索引到它」，
+     *       <b>不是</b>「这个成员不存在」；</li>
+     *   <li><b>非 MC 类型</b>（我们自己的垫片、库、模组自身）：类名与成员名原样，只把<b>描述符</b>换到
+     *       intermediary —— 那些类型不在映射表里，它们的名字本身就是最终名。</li>
+     * </ol>
+     *
+     * @param owner      制品侧写的类型，内部名（{@code net/minecraftforge/network/NetworkRegistry}）或点分都可
+     * @param memberName 成员名（制品侧写法）
+     * @param descriptor 描述符（制品侧写法：里面的 MC 类型可能是 mojmap）
+     */
+    public Reference locateReference(
+            HostClassIndex index, String owner, String memberName, String descriptor, HostNameMappings.MemberKind kind) {
+        Objects.requireNonNull(index, "宿主索引不得为空");
+        Objects.requireNonNull(owner, "成员引用的 owner 不得为空");
+        Objects.requireNonNull(memberName, "成员名不得为空");
+        Objects.requireNonNull(descriptor, "描述符不得为空");
+        String ownerIntermediary = projectClassTo(intermediaryNamespace, owner);
+        String descriptorIntermediary = remapDescriptorTo(intermediaryNamespace, descriptor);
+        String memberIntermediary = kind == HostNameMappings.MemberKind.METHOD
+                ? memberName + descriptorIntermediary
+                : memberName + ":" + descriptorIntermediary;
+        String ownerDotted = ownerIntermediary.replace('/', '.');
+
+        if (index.facts(ownerDotted).isEmpty() && !index.facts(owner.replace('/', '.')).isPresent()) {
+            if (!isMappedClass(mojmapNamespace, ownerDotted) && !isMappedClass(intermediaryNamespace, ownerDotted)) {
+                // 非 MC 类型：名字是最终名，只有描述符需要翻译。
+                return new Reference.Resolved(
+                        ownerIntermediary, memberIntermediary, ownerDotted, Projection.IDENTITY);
+            }
+            return new Reference.Unresolved(
+                    Reason.CLASS_MAPPED_BUT_NOT_INDEXED,
+                    "映射表认得 " + owner + "，但宿主索引里没有它：这是我们没索引到，" +
+                            "不是这条引用不存在");
+        }
+
+        // MC 类型的成员名也要换（{@code getBlockState} → {@code method_8320}），所以把**原文**交给解析器，
+        // 由它按 mojmap → intermediary 归位；描述符的翻译在候选构造里已经覆盖。
+        String memberText = kind == HostNameMappings.MemberKind.METHOD
+                ? memberName + descriptor
+                : memberName + ":" + descriptor;
+        Resolution resolved = resolve(index, mojmapNamespace, intermediaryNamespace, owner, memberText);
+        if (resolved instanceof Resolution.Resolved hit) {
+            return new Reference.Resolved(
+                    hit.className().replace('.', '/'), hit.member(), hit.declaredBy(), hit.projection());
+        }
+        if (resolved instanceof Resolution.Multiple multiple) {
+            // 引用这一档是单值的（refmap 一条键对应一条坐标），多命中在这里表达不了：如实记成歧义，
+            // 不挑一条。裸名选择器不走这条路径，它由 {@code JarInjectionTargetRegistry} 按 Multiple 展开。
+            return new Reference.Unresolved(
+                    Reason.MEMBER_NAME_AMBIGUOUS,
+                    "引用 " + memberName + " 在 " + owner + " 上对应 " + multiple.matches().size()
+                            + " 个成员: " + describe(multiple.matches().stream()
+                                    .map(Resolution.Resolved::member)
+                                    .collect(java.util.stream.Collectors.toCollection(TreeSet::new))));
+        }
+        Resolution.Unresolved miss = (Resolution.Unresolved) resolved;
+        return new Reference.Unresolved(miss.reason(), miss.detail());
+    }
+
     /**
      * 类级投影：把 {@code fromNamespace} 里的类名换到另一命名空间。
      *
@@ -708,8 +792,8 @@ public final class HostMemberProjection {
         // memberNamespace 决定：制品常把类写成 intermediary、成员写成 mojmap（refmap 产物），也常反过来。
         // 两张表各自按自己的拼写建键（forward 是 mojmap、backward 是 intermediary），查不中的那条自然是空，
         // 所以两条都试没有代价。此前 forward 只在 memberNamespace==intermediary 时试——而那正是它的键
-        // （mojmap 名字 + mojmap 描述符）永远对不上的那一格，于是「成员声明在父类上、写得是 mojmap 名」
-        // 这一类规划外的输入只能落到 IDENTITY，报成 MEMBER_NOT_MAPPED（假缺口，责任还翻给模组）。
+        // （mojmap 名字 + mojmap 描述符）永远对不上的那一格，于是「类名与成员名都写 mojmap」这一类
+        // 只能落到 IDENTITY，再被报成 MEMBER_NOT_MAPPED（假缺口，责任还翻给模组）。
         Key mapped = lookupWithAncestors(index, mojmapClass, text);
         if (mapped == null) {
             mapped = lookupIntermediaryWithAncestors(index, mojmapClass, text);

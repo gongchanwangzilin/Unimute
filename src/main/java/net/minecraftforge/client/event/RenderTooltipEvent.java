@@ -33,7 +33,7 @@ public abstract class RenderTooltipEvent extends Event {
 
     protected final class_1799 itemStack;
 
-    protected final class_332 guiGraphics;
+    protected final class_332 graphics;
 
     protected int x;
 
@@ -53,7 +53,7 @@ public abstract class RenderTooltipEvent extends Event {
     protected RenderTooltipEvent(class_1799 itemStack, class_332 guiGraphics, int x, int y, class_327 font,
             List<class_5684> components) {
         this.itemStack = itemStack;
-        this.guiGraphics = Objects.requireNonNull(guiGraphics, "绘制上下文");
+        this.graphics = Objects.requireNonNull(guiGraphics, "绘制上下文");
         this.components = Collections.unmodifiableList(Objects.requireNonNull(components, "提示框组件"));
         this.x = x;
         this.y = y;
@@ -65,8 +65,9 @@ public abstract class RenderTooltipEvent extends Event {
         return itemStack;
     }
 
-    public class_332 getGuiGraphics() {
-        return guiGraphics;
+    /** 上游 {@code getGraphics()}（47.4.28 字节码里的名字就是它）。 */
+    public class_332 getGraphics() {
+        return graphics;
     }
 
     public int getX() {

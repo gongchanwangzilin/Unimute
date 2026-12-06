@@ -135,7 +135,8 @@ public final class ModProjectionTables {
             requireDirection(namespacesOf(found.text()), sourceNamespace, found.label());
             return Optional.of(HostNameMappings.fromTinyV2(targetNamespace, found.text(), found.label()));
         }
-        notes.add(prefix + "*=absent searched=" + directoryOf(mappingsTiny) + "," + MAPS_RESOURCE
+        notes.add(prefix + "*=absent searched=" + directoryOf(mappingsTiny).map(Path::toString).orElse("none")
+                + "," + MAPS_RESOURCE
                 + " —— 缺这一张时模组字节里的"
                 + (SRG.equals(sourceNamespace) ? " SRG 成员名" : " mojmap 描述符拼写")
                 + "翻不过去，运行期会以 NoSuchFieldError/NoSuchMethodError 出现在模组身上");
@@ -144,58 +145,64 @@ public final class ModProjectionTables {
 
     /** 同一目录下同前缀的表；同前缀多份不猜。 */
     private static List<Path> siblings(Path mappingsTiny, String prefix) throws IOException {
-        Path directory = directoryOf(mappingsTiny);
-        if (directory == null || !Files.isDirectory(directory)) {
-            return List.of();
-        }
         List<Path> matches = new ArrayList<>();
+        List<Path> directories = directoryOf(mappingsTiny).stream().filter(Files::isDirectory).toList();
+        for (Path directory : directories) {
+            listMatching(directory, prefix, matches);
+        }
+        matches.sort(Comparator.comparing(Path::toString));
+        return matches;
+    }
+
+    /** 启动行那张表所在的目录；没有父目录时为空（那也是「第二个位置不在这里」的一个值）。 */
+    private static Optional<Path> directoryOf(Path mappingsTiny) {
+        return Optional.ofNullable(mappingsTiny.toAbsolutePath().getParent());
+    }
+
+    /** 目录里同前缀的 {@code *.tiny}；路径是数据、条数是事实，按文件名排序保证确定性。 */
+    private static void listMatching(Path directory, String prefix, List<Path> into) throws IOException {
         try (java.util.stream.Stream<Path> listing = Files.list(directory)) {
             listing.filter(Files::isRegularFile)
                     .filter(candidate -> {
                         String name = candidate.getFileName().toString();
                         return name.startsWith(prefix) && name.endsWith(".tiny");
                     })
-                    .forEach(matches::add);
+                    .forEach(into::add);
         }
-        matches.sort(Comparator.comparing(Path::toString));
-        return matches;
-    }
-
-    private static Path directoryOf(Path mappingsTiny) {
-        Path absolute = mappingsTiny.toAbsolutePath();
-        return absolute.getParent();
     }
 
     /** 加载器 jar（或开发目录）里的随仓映射表；同前缀多份不猜。 */
     private static Optional<Packaged> packaged(String prefix) throws IOException {
-        Path source = codeSource();
-        if (source == null) {
-            return Optional.empty();
+        Optional<Path> source = codeSource();
+        List<Path> directories = source.stream()
+                .map(base -> base.resolve(MAPS_RESOURCE))
+                .filter(Files::isDirectory)
+                .toList();
+        List<Path> matches = new ArrayList<>();
+        for (Path directory : directories) {
+            listMatching(directory, prefix, matches);
         }
-        if (Files.isDirectory(source)) {
-            List<Path> matches = new ArrayList<>();
-            Path maps = source.resolve(MAPS_RESOURCE);
-            if (Files.isDirectory(maps)) {
-                try (java.util.stream.Stream<Path> listing = Files.list(maps)) {
-                    listing.filter(Files::isRegularFile)
-                            .filter(candidate -> {
-                                String name = candidate.getFileName().toString();
-                                return name.startsWith(prefix) && name.endsWith(".tiny");
-                            })
-                            .forEach(matches::add);
-                }
-            }
-            matches.sort(Comparator.comparing(Path::toString));
-            if (matches.size() > 1) {
-                throw new IllegalStateException("加载器目录里的成套表不唯一：" + matches + "（前缀 " + prefix + "）");
-            }
-            return matches.isEmpty()
-                    ? Optional.empty()
-                    : Optional.of(new Packaged(matches.get(0).toString(),
-                            Files.readString(matches.get(0), StandardCharsets.UTF_8)));
+        matches.sort(Comparator.comparing(Path::toString));
+        if (matches.size() > 1) {
+            throw new IllegalStateException("加载器目录里的成套表不唯一：" + matches + "（前缀 " + prefix + "）");
         }
-        List<String> names = new ArrayList<>();
-        try (ZipFile zip = new ZipFile(source.toFile(), StandardCharsets.UTF_8)) {
+        List<Packaged> fromDirectories = new ArrayList<>();
+        for (Path match : matches) {
+            fromDirectories.add(new Packaged(match.toString(), Files.readString(match, StandardCharsets.UTF_8)));
+        }
+        List<Path> jars = source.stream().filter(Files::isRegularFile).toList();
+        List<Packaged> found = new ArrayList<>(fromDirectories);
+        for (Path jar : jars) {
+            found.addAll(readFromJar(jar, prefix));
+        }
+        return found.stream().findFirst();
+    }
+
+    /** 从加载器 jar 里取一张随仓表；同前缀多份不猜。 */
+    private static List<Packaged> readFromJar(Path jar, String prefix) throws IOException {
+        List<Packaged> found = new ArrayList<>();
+        try (ZipFile zip = new ZipFile(jar.toFile(), StandardCharsets.UTF_8)) {
+            List<String> names = new ArrayList<>();
             var entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
@@ -212,25 +219,35 @@ public final class ModProjectionTables {
             if (names.size() > 1) {
                 throw new IllegalStateException("加载器 jar 里的成套表不唯一：" + names + "（前缀 " + prefix + "）");
             }
-            if (names.isEmpty()) {
-                return Optional.empty();
-            }
-            try (InputStream stream = zip.getInputStream(zip.getEntry(names.get(0)))) {
-                return Optional.of(new Packaged(source + "!" + names.get(0),
-                        new String(stream.readAllBytes(), StandardCharsets.UTF_8)));
+            for (String name : names) {
+                try (InputStream stream = zip.getInputStream(zip.getEntry(name))) {
+                    found.add(new Packaged(jar + "!" + name,
+                            new String(stream.readAllBytes(), StandardCharsets.UTF_8)));
+                }
             }
         }
+        return found;
     }
 
     private record Packaged(String label, String text) {}
 
-    /** 本类所在的代码来源（开发目录或加载器 jar）；取不到不是缺陷，只是随仓表的第二个位置不存在。 */
-    private static Path codeSource() {
+    /**
+     * 本类所在的代码来源（开发目录或加载器 jar）；没有代码来源时为空，那是「第二个位置不存在」的值。
+     *
+     * <p>位置读不出来（URL 不是文件系统路径）**不许**降级成「没有表」：随仓映射表就在这个位置的
+     * {@code META-INF/unimute/maps/} 下，说不清位置与没有表在日志上必须能分开。
+     */
+    private static Optional<Path> codeSource() {
+        return Optional.ofNullable(ModProjectionTables.class.getProtectionDomain().getCodeSource())
+                .flatMap(source -> pathOf(source.getLocation()));
+    }
+
+    private static Optional<Path> pathOf(java.net.URL location) {
         try {
-            java.security.CodeSource source = ModProjectionTables.class.getProtectionDomain().getCodeSource();
-            return source == null ? null : Path.of(source.getLocation().toURI());
-        } catch (URISyntaxException | RuntimeException unresolvable) {
-            return null;
+            return Optional.of(Path.of(location.toURI()));
+        } catch (URISyntaxException | IllegalArgumentException unusable) {
+            throw new IllegalStateException("加载器自身的位置读不出来（" + location + "）：" + unusable
+                    + "；随仓映射表在 " + MAPS_RESOURCE + " 下，位置说不清不等于没有表，带码拒而不是继续");
         }
     }
 

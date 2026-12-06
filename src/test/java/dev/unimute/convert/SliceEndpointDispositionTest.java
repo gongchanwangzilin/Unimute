@@ -206,12 +206,17 @@ class SliceEndpointDispositionTest {
         return writer.toByteArray();
     }
 
-    /** 带 {@code @Mod("slicemod")} 与 public 无参构造器：NeoForge 没有这个类就整件拒绝，与 slice 无关。 */
+    /**
+     * 带 {@code @Mod("neomod")} 与 public 无参构造器：NeoForge 没有这个类就整件拒绝，与 slice 无关。
+     *
+     * <p>{@code @Mod} 的值必须与 {@code neoforge.mods.toml} 的 {@code modId} 一致——否则转换器先按身份
+     * 不匹配拒绝，测的就不是 slice 那一档了（第一版夹具正是这么红的）。
+     */
     private static byte[] modAnnotatedClass(String internalName) {
         ClassWriter writer = new ClassWriter(0);
         writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, "java/lang/Object", null);
         AnnotationVisitor mod = writer.visitAnnotation("Lnet/neoforged/fml/common/Mod;", true);
-        mod.visit("value", "slicemod");
+        mod.visit("value", "neomod");
         mod.visitEnd();
         MethodVisitor init = writer.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
         init.visitCode();

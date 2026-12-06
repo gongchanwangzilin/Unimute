@@ -12,24 +12,25 @@ import org.objectweb.asm.Type;
 /**
  * 一个模组文件的扫描结果，对标 {@code forgespi 7.0.1} 的 {@code ModFileScanData}。
  *
- * <h2>语料用到的是哪几项</h2>
+ * <h2>谁在产出这份数据</h2>
  *
- * <p>45 件里 4 件引用本类、6 处成员调用：{@link #getAnnotations()} 5 次、{@link #getClasses()} 1 次；
- * 另一个高频类型是嵌套的 {@link AnnotationData}（15 处，含一次 {@code new}）。也就是说：
- * **注解表必须能交出去，类表与目标表今天没有真值可交。**
+ * <p>{@code net.minecraftforge.fml.loading.moddiscovery.ModFile#getScanResult()}：用 ASM 逐类读那个 jar 的
+ * {@code .class} 条目（跳过 {@code META-INF/}、{@code module-info}、{@code package-info}），把类、字段、
+ * 方法上的注解记进 {@link #getAnnotations()}。这与上游 {@code Scanner} 读的是同一批字节，因此
+ * {@code ModList#getAllScanData()} 交给模组的是**这个制品真实声明过的注解**，不是一张空表。
  *
  * <h2>答得出 / 答不出</h2>
  *
  * <ul>
- *   <li>{@link #getAnnotations()}：真实记账——这个对象自己持有的集合，谁往里加就有什么。**不返回空集冒充
- *       「没有注解」**：空集的意义是「扫描过、确实没有」，而我们还没把扫描结果灌进这份数据。</li>
- *   <li>{@link #getClasses()}、{@link #getTargets()}、{@link #getIModInfoData()}、{@link #interestingAnnotations()}：
- *       抛 {@link UnsupportedOperationException}。理由同上——返回空集合/空表会被读成「这个文件里没有类」。</li>
+ *   <li>{@link #getAnnotations()}：真实记账，由扫描填进来。空集在这里的含义是「扫描过、确实没有」，
+ *       而不是「我们没扫」。</li>
+ *   <li>{@link #getClasses()}、{@link #getTargets()}、{@link #getIModInfoData()}：
+ *       抛 {@link UnsupportedOperationException}。类表要整类的父类/接口表，目标表要语言加载器实例——
+ *       这两栏还没有写进这份数据；返回空集合/空表会被读成「这个文件里没有类 / 没有目标」。</li>
  *   <li>{@link #addLanguageLoader(Map)}、{@link #addModFileInfo(IModFileInfo)}：真实追加，上游就是两个 setter。</li>
+ *   <li>{@link ClassData}：上游的嵌套记录，模组会自己 {@code new} 它（modernfix 就构造过一批），
+ *       所以类型必须在，与 {@link #getClasses()} 有没有产出方是两件事。</li>
  * </ul>
- *
- * <p><b>本宿主今天不产出本类的实例</b>（没有人调上面两个 setter 把扫描结果填进来），所以这几条判据现在
- * 只在「将来谁建了实例」时生效；写在这里是为了让那个产出方照做，而不是让它自己挑一种语意。
  */
 public final class ModFileScanData {
 
@@ -41,6 +42,17 @@ public final class ModFileScanData {
     public record AnnotationData(
             Type annotationType, ElementType targetType, Type clazz, String memberName, Map<String, Object> annotationData) {}
 
+    /**
+     * 上游的扫描期类记录（{@code javap -p} 原文：{@code record ClassData(Type clazz, Type parent, Set<Type> interfaces)}）。
+     *
+     * <p>模组自己构造它（modernfix 构造过一批再传给别人的接口），所以这个嵌套类型必须在。
+     */
+    public record ClassData(Type clazz, Type parent, Set<Type> interfaces) {
+        public ClassData {
+            interfaces = Set.copyOf(interfaces);
+        }
+    }
+
     public ModFileScanData() {}
 
     /** 扫描到的注解（真实记账：谁加了就有，没加就是空）。 */
@@ -51,8 +63,8 @@ public final class ModFileScanData {
     /**
      * 扫描到的类表。
      *
-     * @throws UnsupportedOperationException 恒抛：本宿主还没有把扫描结果灌进这份数据，
-     *         返回空集会被读成「这个文件里没有类」
+     * @throws UnsupportedOperationException 恒抛：那栏还没有写进这份数据（父类/接口表要整类的结构），
+     *         返回空集会被读成「这个文件里没有类」，那是假值而不是「我们没做」
      */
     public Set<?> getClasses() {
         throw new UnsupportedOperationException(

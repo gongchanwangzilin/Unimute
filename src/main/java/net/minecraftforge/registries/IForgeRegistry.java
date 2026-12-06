@@ -163,4 +163,20 @@ public interface IForgeRegistry<T> extends Iterable<T> {
 
     /** 本表的注册表名，上游返回 {@code ResourceLocation}（上游:30）。 */
     class_2960 getRegistryName();
+
+    /**
+     * 上游:102——「这个值刚被加进表」的回调。
+     *
+     * <p>它由 {@code RegistryBuilder.add(...)} 挂到装填期；我们没有装填期，所以<b>没有任何地方会调它</b>。
+     * 声明它是为了让把这些接口写进签名的模组（例如用 {@code RegistryBuilder.add(callback)} 的那类）
+     * 能链接——缺了它是 {@code NoClassDefFoundError}，而模组只是想做一次校验。
+     *
+     * <p>描述符照 {@code javap -p -s}：
+     * {@code (IForgeRegistryInternal, RegistryManager, int, ResourceKey, Object, Object)}。
+     */
+    interface AddCallback<V> {
+
+        void onAdd(IForgeRegistryInternal<V> owner, RegistryManager stage, int id, class_5321<V> key, V obj,
+                V oldObj);
+    }
 }

@@ -25,6 +25,52 @@ import net.minecraftforge.network.simple.SimpleChannel;
  */
 public class NetworkRegistry {
 
+    /**
+     * 上游 {@code NetworkRegistry$LoginPayload}：登录期要发的一段通道数据（成员按 {@code javap -p -s} 抄）。
+     *
+     * <p>它是纯数据载体：包体、通道名、一段给人看的上文、以及「对端必须回应」的标记。上游在登录握手时
+     * 把这些攒起来发出去；我们<b>没有登录通道</b>（{@code gatherLoginPayloads} 那一族同样没实现），
+     * 所以这个类现在只会由模组自己构造与读取——它的取值语义是真的，发送那一步不在。
+     */
+    public static class LoginPayload {
+
+        private final net.minecraft.class_2540 data;
+
+        private final class_2960 channelName;
+
+        private final String messageContext;
+
+        private final boolean needsResponse;
+
+        public LoginPayload(net.minecraft.class_2540 data, class_2960 channelName, String messageContext) {
+            this(data, channelName, messageContext, true);
+        }
+
+        public LoginPayload(net.minecraft.class_2540 data, class_2960 channelName, String messageContext,
+                boolean needsResponse) {
+            this.data = Objects.requireNonNull(data, "data");
+            this.channelName = Objects.requireNonNull(channelName, "channelName");
+            this.messageContext = messageContext;
+            this.needsResponse = needsResponse;
+        }
+
+        public net.minecraft.class_2540 getData() {
+            return this.data;
+        }
+
+        public class_2960 getChannelName() {
+            return this.channelName;
+        }
+
+        public String getMessageContext() {
+            return this.messageContext;
+        }
+
+        public boolean needsResponse() {
+            return this.needsResponse;
+        }
+    }
+
     /** 上游用于「接受原版」的标记串（模组会拿它的值做版本比较）。 */
     public static final String ACCEPTVANILLA = "ACCEPTVANILLA";
 

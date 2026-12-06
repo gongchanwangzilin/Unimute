@@ -34,8 +34,9 @@ import net.fabricmc.loader.api.FabricLoader;
  *   <li>{@link #getEnvironmentType()}、{@link #isDevelopment()}：实现，转发
  *       {@link FabricLoader#getInstance()} 的同一答案（侧别与开发标志只能有一处来源）。</li>
  *   <li>{@link #getResourceAsStream(String)}：实现，走目标加载器——与上游「转发 parent」同一个语义。</li>
- *   <li>{@link #propose(URL)}：实现——目标加载器是 {@link URLClassLoader} 时真把 URL 加进去；
- *       否则抛 {@code SHIM_MEMBER_UNIMPLEMENTED}（加不进去就是加不进去，不许装作加了）。</li>
+ *   <li>{@link #propose(URL)}：<b>不实现</b>，抛 {@code SHIM_MEMBER_UNIMPLEMENTED}——往加载器里加 URL
+ *       只有 {@code URLClassLoader#addURL} 一条路，而它是 {@code protected}：从外部调不到，
+ *       反射又要 {@code --add-opens}。装作加了会让模组以为依赖已经在类路径上。</li>
  *   <li>{@link #getLoadTimeDependencies()}：实现——同上，取目标加载器自己的 URL 列表；
  *       不是 {@code URLClassLoader} 时抛缺口码，不许返回空表（空表会被读成「没有依赖」）。</li>
  *   <li>{@link #isClassLoaded(String)}：<b>不实现</b>，抛 {@code SHIM_MEMBER_UNIMPLEMENTED}。
@@ -67,13 +68,10 @@ public class FabricLauncherBase implements FabricLauncher {
     public void propose(URL url) {
         ClassLoader target = getTargetClassLoader();
 
-        if (target instanceof URLClassLoader) {
-            ((URLClassLoader) target).addURL(url);
-            return;
-        }
-
         throw unimplemented("propose(URL)", "运行期把 URL 加进类路径",
-                "目标加载器不是 URLClassLoader（" + target.getClass().getName() + "），加不进去");
+                "把 URL 加进加载器只有 URLClassLoader#addURL 这一条路，而它是 protected——"
+                        + "从外部调不到，反射又要 --add-opens；目标加载器是 "
+                        + target.getClass().getName() + "，我们没有任何公开入口能加（url=" + url + "）");
     }
 
     @Override

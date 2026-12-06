@@ -80,8 +80,10 @@ public final class DefaultLanguageAdapter implements LanguageAdapter {
                 methodList.add(m);
             }
 
-            try {
-                Field field = c.getDeclaredField(methodSplit[1]);
+            Optional<Field> declared = declaredField(c, methodSplit[1]);
+
+            if (declared.isPresent()) {
+                Field field = declared.get();
                 Class<?> fType = field.getType();
 
                 if ((field.getModifiers() & Modifier.STATIC) == 0) {
@@ -96,11 +98,11 @@ public final class DefaultLanguageAdapter implements LanguageAdapter {
                     throw new LanguageAdapterException("Field " + value + " cannot be cast to " + type.getName() + "!");
                 }
 
-                return (T) field.get(null);
-            } catch (NoSuchFieldException e) {
-                // 上游在这里继续走方法引用那条路：字段不存在不是错误，是另一种声明形态。
-            } catch (IllegalAccessException e) {
-                throw new LanguageAdapterException("Field " + value + " cannot be accessed!", e);
+                try {
+                    return (T) field.get(null);
+                } catch (IllegalAccessException e) {
+                    throw new LanguageAdapterException("Field " + value + " cannot be accessed!", e);
+                }
             }
 
             if (!type.isInterface()) {

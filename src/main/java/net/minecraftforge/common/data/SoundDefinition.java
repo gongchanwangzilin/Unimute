@@ -4,245 +4,283 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
-
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import net.minecraft.class_2960;
 
 /**
- * 一个 {@code sounds.json} 条目（对标 Forge 47.4.28 {@code net.minecraftforge.common.data.SoundDefinition}）。
+ * 声音事件定义（对标 Forge 1.20.1 / 47.4.28 的 {@code net.minecraftforge.common.data.SoundDefinition}）。
  *
- * <p>upstream: {@code forge-1.20.1-47.4.28-universal.jar} 的
- * {@code javap -p -c net/minecraftforge/common/data/SoundDefinition}、{@code SoundDefinition$Sound}、
- * {@code SoundDefinition$SoundType}——成员面按签名，序列化按字节码里的字段顺序与默认值判定。
+ * <p>上游形状（{@code javap -p -s} 原文）：{@code public final class SoundDefinition}，私有构造器，
+ * 入口是静态 {@link #definition()}；三个可写字段 {@code sounds}/{@code replace}/{@code subtitle}，
+ * 以及两个包内可见方法 {@code soundList()} 与 {@code serialize()}——后者只由 {@code SoundDefinitionsProvider}
+ * 写 {@code sounds.json} 时消费，所以不是 public。
  *
- * <p><b>为什么需要它</b>：模组做数据生成时要写 {@code assets/<modid>/sounds.json}。上游给的是一个不可变链式
- * 构造器（{@code definition().subtitle("…").with(sound(...))}），最后由 {@code SoundDefinitionsProvider}
- * 统一 {@code serialize()} 成 JSON。模组在入口点或数据生成阶段就会构造它，缺这个类等于当场
- * {@code NoClassDefFoundError}。
- *
- * <p><b>与上游一致的两处细节</b>（都来自字节码，不是猜的）：
+ * <p>语义逐条照 47.4.28 {@code javap -p -c}：
  * <ul>
- *   <li><b>短形式</b>：一个 {@code Sound} 只有在「类型是 {@link SoundType#SOUND}、音量/音高/权重都是 1、
- *       不 stream、不减衰距离（16）、不 preload」时才写成裸字符串；否则写成对象，且只写<b>偏离默认值</b>的键
- *       （{@code type}/{@code volume}/{@code pitch}/{@code weight}/{@code stream}/{@code preload}/
- *       {@code attenuation_distance}）。多写一个等于把默认值钉死，模组以后改默认就改不动了。</li>
- *   <li><b>空定义是错误</b>：没有任何 {@code sound} 的定义在序列化时抛
- *       {@link IllegalStateException}——上游原话 {@code "Unable to serialize a sound definition that has no sounds!"}。
- *       静默产出空数组会让玩家的音效库里多一个「声明了但没声音」的条目。</li>
+ *   <li>{@code serialize()} 在没有声音时抛 {@code IllegalStateException("Unable to serialize a sound definition that has no sounds!")}
+ *       ——上游就是这么拒绝空定义，不写一个空 {@code sounds} 数组去骗数据包加载器；</li>
+ *   <li>{@code replace} 只在为 {@code true} 时写进 JSON（缺这个键的原版语义是「合并」）；</li>
+ *   <li>{@code subtitle} 只在非 {@code null} 时写；</li>
+ *   <li>每个声音元素交给 {@link Sound#serialize()}。</li>
  * </ul>
+ *
+ * <p><b>谁消费它</b>：模组的 {@code SoundDefinitionsProvider} 子类构造 {@link SoundDefinition} 并交给
+ * {@code SoundDefinitionsProvider} 写盘；{@code definition()} 与三个 setter 是模组直接调的公开面，
+ * {@code serialize()} 只由本包内的 provider 调。
  */
 public final class SoundDefinition {
 
     private final List<Sound> sounds = new ArrayList<>();
+
     private boolean replace;
+
     private String subtitle;
 
-    private SoundDefinition() {}
+    private SoundDefinition() {
+    }
 
-    /** 上游入口：一个空定义，随后用 {@link #with(Sound...)} 追加。 */
+    /** 上游入口：一个新的空定义（必须至少 {@code with} 一个声音才能序列化）。 */
     public static SoundDefinition definition() {
         return new SoundDefinition();
     }
 
-    /** 是否整表替换原版同名的 {@code sounds.json} 条目（上游直接写成 JSON 的 {@code "replace": true}）。 */
+    /** 覆盖同名声音事件（{@code true} 写进 JSON 的 {@code replace} 键）。 */
     public SoundDefinition replace(boolean replace) {
         this.replace = replace;
         return this;
     }
 
-    /** 字幕的翻译键。 */
+    /** 字幕翻译键。 */
     public SoundDefinition subtitle(String subtitle) {
         this.subtitle = subtitle;
         return this;
     }
 
-    /** 追加一个声音。 */
+    /** 加一个声音条目。 */
     public SoundDefinition with(Sound sound) {
         this.sounds.add(sound);
         return this;
     }
 
-    /** 追加多个声音。 */
+    /** 加多个声音条目（上游就是逐个 {@code add}，顺序即传入顺序）。 */
     public SoundDefinition with(Sound... sounds) {
-        for (Sound sound : sounds) {
-            with(sound);
-        }
+        this.sounds.addAll(Arrays.asList(sounds));
         return this;
     }
 
-    /** 本定义里的声音（{@code SoundDefinitionsProvider} 读它）。 */
+    /** 包内可见：{@code SoundDefinitionsProvider} 读它决定这一条要不要单独成文件。 */
     List<Sound> soundList() {
         return sounds;
     }
 
     /**
-     * 序列化成 {@code sounds.json} 里的一个条目。
-     *
-     * @throws IllegalStateException 定义里一个声音都没有（上游同此，见类注释）
+     * 包内可见：折成 {@code sounds.json} 里的一段。空定义直接抛，与上游同一条消息。
      */
     JsonObject serialize() {
         if (sounds.isEmpty()) {
-            throw new IllegalStateException("无法序列化没有任何声音的 SoundDefinition（上游同此）");
+            throw new IllegalStateException("Unable to serialize a sound definition that has no sounds!");
         }
-        JsonObject object = new JsonObject();
+        JsonObject json = new JsonObject();
         if (replace) {
-            object.addProperty("replace", Boolean.TRUE);
+            json.addProperty("replace", true);
         }
         if (subtitle != null) {
-            object.addProperty("subtitle", subtitle);
+            json.addProperty("subtitle", subtitle);
         }
         JsonArray array = new JsonArray();
         for (Sound sound : sounds) {
             array.add(sound.serialize());
         }
-        object.add("sounds", array);
-        return object;
+        json.add("sounds", array);
+        return json;
     }
 
-    /** 一个声音条目（上游 {@code SoundDefinition$Sound}）。 */
+    /**
+     * 一个声音条目（对标上游 {@code SoundDefinition$Sound}）。
+     *
+     * <p>默认值取自上游构造器字节码：{@code volume=1f}、{@code pitch=1f}、{@code weight=1}、
+     * {@code stream=false}、{@code attenuationDistance=16}、{@code preload=false}，类型缺省
+     * {@link SoundType#SOUND}。三个 setter 的非法值判定是同一条消息的三个变体（原文见各处 javadoc）。
+     */
     public static final class Sound {
 
-        /** {@code sounds.json} 里的默认命名空间前缀。 */
+        private static final SoundType DEFAULT_TYPE = SoundType.SOUND;
+
         private static final String MINECRAFT_PREFIX = "minecraft:";
 
-        private static final SoundType DEFAULT_TYPE = SoundType.SOUND;
         private static final float DEFAULT_VOLUME = 1.0F;
+
         private static final float DEFAULT_PITCH = 1.0F;
+
         private static final int DEFAULT_WEIGHT = 1;
+
         private static final boolean DEFAULT_STREAM = false;
+
         private static final int DEFAULT_ATTENUATION_DISTANCE = 16;
+
         private static final boolean DEFAULT_PRELOAD = false;
 
-        private final net.minecraft.class_2960 name;
+        private final class_2960 name;
+
         private final SoundType type;
+
         private float volume = DEFAULT_VOLUME;
+
         private float pitch = DEFAULT_PITCH;
+
         private int weight = DEFAULT_WEIGHT;
+
         private boolean stream = DEFAULT_STREAM;
+
         private int attenuationDistance = DEFAULT_ATTENUATION_DISTANCE;
+
         private boolean preload = DEFAULT_PRELOAD;
 
-        private Sound(net.minecraft.class_2960 name, SoundType type) {
+        private Sound(class_2960 name, SoundType type) {
             this.name = name;
             this.type = type;
         }
 
-        /** 一个声音：名字（资源位置）与类型。 */
-        public static Sound sound(net.minecraft.class_2960 name, SoundType type) {
+        /** 入口：声音资源位置 + 事件类型。 */
+        public static Sound sound(class_2960 name, SoundType type) {
             return new Sound(name, type);
         }
 
+        /** 音量（{@code double} 形态：上游先窄化成 {@code float} 再走校验）。 */
         public Sound volume(double volume) {
-            this.volume = (float) volume;
-            return this;
+            return volume((float) volume);
         }
 
+        /** 音量；非正数抛 {@code IllegalArgumentException}（上游门上写的是「必须为正」）。 */
         public Sound volume(float volume) {
+            if (volume <= 0.0F) {
+                throw new IllegalArgumentException(
+                        "Volume must be positive for sound " + name + ", but instead got " + volume);
+            }
             this.volume = volume;
             return this;
         }
 
+        /** 音高（{@code double} 形态：同上先窄化）。 */
         public Sound pitch(double pitch) {
-            this.pitch = (float) pitch;
-            return this;
+            return pitch((float) pitch);
         }
 
+        /** 音高；非正数抛（消息与上游一致，只换了参数）。 */
         public Sound pitch(float pitch) {
+            if (pitch <= 0.0F) {
+                throw new IllegalArgumentException(
+                        "Pitch must be positive for sound " + name + ", but instead got " + pitch);
+            }
             this.pitch = pitch;
             return this;
         }
 
+        /** 权重；非正数抛（上游原文 {@code Weight has to be a positive number in sound …}）。 */
         public Sound weight(int weight) {
+            if (weight <= 0) {
+                throw new IllegalArgumentException(
+                        "Weight has to be a positive number in sound " + name + ", but instead got " + weight);
+            }
             this.weight = weight;
             return this;
         }
 
+        /** 标记为流式播放。 */
         public Sound stream() {
             return stream(true);
         }
 
+        /** 流式播放开关。 */
         public Sound stream(boolean stream) {
             this.stream = stream;
             return this;
         }
 
+        /** 衰减距离（默认 16）。 */
         public Sound attenuationDistance(int attenuationDistance) {
             this.attenuationDistance = attenuationDistance;
             return this;
         }
 
+        /** 标记为预加载。 */
         public Sound preload() {
             return preload(true);
         }
 
+        /** 预加载开关。 */
         public Sound preload(boolean preload) {
             this.preload = preload;
             return this;
         }
 
-        net.minecraft.class_2960 name() {
-            return name;
-        }
-
-        SoundType type() {
-            return type;
-        }
-
-        /** 写成一个条目：能写短形式就写裸字符串，否则只写偏离默认值的键（见类注释）。 */
-        JsonElement serialize() {
-            if (canBeInShortForm()) {
-                return new JsonPrimitive(stripMcPrefix(name));
-            }
-            JsonObject object = new JsonObject();
-            object.addProperty("name", stripMcPrefix(name));
-            if (type != DEFAULT_TYPE) {
-                object.addProperty("type", type.jsonString);
-            }
-            if (volume != DEFAULT_VOLUME) {
-                object.addProperty("volume", Float.valueOf(volume));
-            }
-            if (pitch != DEFAULT_PITCH) {
-                object.addProperty("pitch", Float.valueOf(pitch));
-            }
-            if (weight != DEFAULT_WEIGHT) {
-                object.addProperty("weight", Integer.valueOf(weight));
-            }
-            if (stream) {
-                object.addProperty("stream", Boolean.valueOf(stream));
-            }
-            if (preload) {
-                object.addProperty("preload", Boolean.valueOf(preload));
-            }
-            if (attenuationDistance != DEFAULT_ATTENUATION_DISTANCE) {
-                object.addProperty("attenuation_distance", Integer.valueOf(attenuationDistance));
-            }
-            return object;
-        }
-
+        /**
+         * 包内可见：能不能写成短形态（一个字符串）。
+         *
+         * <p>上游判据是「类型是缺省、且六个值全都是缺省值」，任一不同就走对象形态——所以短形态不是
+         * 「只写了名字」的简写，而是「什么都没改」的精确等价。
+         */
         private boolean canBeInShortForm() {
             return type == DEFAULT_TYPE
                     && volume == DEFAULT_VOLUME
                     && pitch == DEFAULT_PITCH
                     && weight == DEFAULT_WEIGHT
-                    && !stream
+                    && stream == DEFAULT_STREAM
                     && attenuationDistance == DEFAULT_ATTENUATION_DISTANCE
-                    && !preload;
+                    && preload == DEFAULT_PRELOAD;
         }
 
         /**
-         * {@code minecraft:} 前缀在 {@code sounds.json} 里是默认命名空间，上游会去掉它。
+         * 缺省命名空间（{@code minecraft}）时只写路径，否则写完整 {@code 命名空间:路径}（上游同形）。
          *
-         * <p>判据写在 {@code toString()} 上而不是 {@code getNamespace()}/{@code getPath()}：这两个访问器在
-         * 我们运行期的 {@code class_2960} 上叫的是 mojmap 名（{@code m_135827_}/{@code m_135815_}），
-         * 直接写 intermediary 名会在运行期 {@code NoSuchMethodError}；{@code toString()} 是三种命名空间里都存在的唯一共同面。
+         * <p><b>判据为什么写在 {@code toString()} 上</b>：{@code getNamespace()}/{@code getPath()} 在运行期那份
+         * {@code class_2960} 上是 mojmap 名（{@code m_135827_}/{@code m_135815_}），照 intermediary 名调用会在运行期
+         * 抛 {@code NoSuchMethodError: 'String net.minecraft.class_2960.method_12836()'}——CI 上实测过这条；
+         * {@code toString()} 是三种命名空间里都存在的唯一共同面，语义等价（{@code namespace:path}）。
          */
-        private static String stripMcPrefix(net.minecraft.class_2960 name) {
-            String text = name.toString();
+        private String stripMcPrefix(class_2960 location) {
+            String text = location.toString();
             return text.startsWith(MINECRAFT_PREFIX) ? text.substring(MINECRAFT_PREFIX.length()) : text;
+        }
+
+        JsonElement serialize() {
+            if (canBeInShortForm()) {
+                return new JsonPrimitive(stripMcPrefix(name));
+            }
+            JsonObject json = new JsonObject();
+            json.addProperty("name", stripMcPrefix(name));
+            if (type != DEFAULT_TYPE) {
+                json.addProperty("type", type.jsonString);
+            }
+            if (volume != DEFAULT_VOLUME) {
+                json.addProperty("volume", volume);
+            }
+            if (pitch != DEFAULT_PITCH) {
+                json.addProperty("pitch", pitch);
+            }
+            if (weight != DEFAULT_WEIGHT) {
+                json.addProperty("weight", weight);
+            }
+            if (stream) {
+                json.addProperty("stream", stream);
+            }
+            if (preload) {
+                json.addProperty("preload", preload);
+            }
+            if (attenuationDistance != DEFAULT_ATTENUATION_DISTANCE) {
+                json.addProperty("attenuation_distance", attenuationDistance);
+            }
+            return json;
         }
     }
 
-    /** 声音条目的类型：普通音效还是事件引用（上游 {@code "sound"} / {@code "event"}）。 */
+    /**
+     * 声音条目类型（对标上游 {@code SoundDefinition$SoundType}）。
+     *
+     * <p>{@code jsonString} 的取值取自上游 {@code <clinit>} 原文：{@code SOUND("sound")}、{@code EVENT("event")}。
+     */
     public enum SoundType {
 
         SOUND("sound"),

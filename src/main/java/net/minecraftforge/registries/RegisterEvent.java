@@ -4,6 +4,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import dev.unimute.host.RegistryBridge;
+import net.minecraft.class_2378;
 import net.minecraft.class_2960;
 import net.minecraft.class_5321;
 import net.minecraftforge.eventbus.api.Event;
@@ -28,8 +29,10 @@ import net.minecraftforge.fml.event.IModBusEvent;
  *       （{@code Registry} 的 {@code Keyable} 父接口在 datafixerupper 里，那个包不在编译期可见范围）。
  *       模组用到的两个 {@code register(ResourceKey, …)} 重载描述符里只有 {@code ResourceKey} 与
  *       {@code Supplier}/{@code Consumer}，与上游逐字一致；</li>
- *   <li>{@code getVanillaRegistry()} <b>不声明</b>：它的描述符要求 {@code net.minecraft.class_2378} 出现在
- *       我们的编译期，模组调它会得到 {@code NoSuchMethodError}（明确），而不是一个编造的返回值；</li>
+ *   <li>{@code getVanillaRegistry()} 已声明：返回的就是事件身上那张原版注册表，与上游 {@code javap -c}
+ *       的 {@code aload_0 / getfield vanillaRegistry / areturn} 同义；泛型擦除后描述符是
+ *       {@code ()Lnet/minecraft/class_2378;}，与上游 {@code ()Lnet/minecraft/core/Registry;} 逐字对齐
+ *       （语料引用实证：{@code architectury-9.2.14-forge}）；</li>
  *   <li>{@code getForgeRegistry()} 返回我们的表句柄。</li>
  * </ul>
  */
@@ -71,6 +74,18 @@ public class RegisterEvent extends Event implements IModBusEvent {
     @SuppressWarnings("unchecked")
     public <T> IForgeRegistry<T> getForgeRegistry() {
         return (IForgeRegistry<T>) (IForgeRegistry<?>) forgeRegistry;
+    }
+
+    /**
+     * 上游 {@code getVanillaRegistry()}：事件身上那张原版注册表本身。
+     *
+     * <p>上游字节码只有三条：{@code aload_0 / getfield vanillaRegistry / areturn}——没有查询、没有兜底。
+     * 所以我们返回构造时拿到的那一个实例，而不是「按 key 再去查一次」：查回来的可能是另一份，
+     * 模组拿它注册就会落到别的表上。泛型参数只活在签名里，擦除后与上游同为 {@code ()L...Registry;}。
+     */
+    @SuppressWarnings("unchecked")
+    public <T> class_2378<T> getVanillaRegistry() {
+        return (class_2378<T>) vanillaRegistry;
     }
 
     @Override

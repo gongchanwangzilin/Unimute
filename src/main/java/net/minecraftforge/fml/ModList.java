@@ -41,6 +41,19 @@ public final class ModList {
         return dev.unimute.host.FabricModIndex.container(modId).map(ForgeContainers::wrap);
     }
 
+    /**
+     * 按 modId 取它所在的模组文件（上游描述符 {@code (Ljava/lang/String;)Lnet/minecraftforge/forgespi/language/IModFileInfo;}）。
+     *
+     * <p>答案来自与 {@link #isLoaded(String)} 同一张表（{@code LoadingModList}），不另建一份：
+     * 一个 modId 对应一个 {@code ModFileInfo}，两者分家只会在某次装配改动后给出互相矛盾的答案。
+     *
+     * <p>找不到时返回 {@code null}——上游就是 {@code null}（不是 {@code Optional}），
+     * 模组代码里大量写 {@code if (ModList.get().getModFileById("x") != null)}。
+     */
+    public net.minecraftforge.forgespi.language.IModFileInfo getModFileById(String modId) {
+        return net.minecraftforge.fml.loading.LoadingModList.get().getModFileById(modId);
+    }
+
     /** 本次加载的全部容器，顺序即装配顺序。 */
     public List<ModContainer> getMods() {
         List<ModContainer> containers = new ArrayList<>();

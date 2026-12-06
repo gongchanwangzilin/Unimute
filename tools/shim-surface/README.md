@@ -32,7 +32,17 @@ python tools/shim-surface/shim-surface.py --repo . --classes-from <dir>
 
 ## 补完成员之后
 
-谁往垫片里补了成员，闸门就会因为「计数与基线不符」而红——这是设计如此。**那一批里必须同时重生这五张表**（或通知基线维护者重生），否则闸门会一直红到有人来做。补完的成员对应的行会被脚本自动删掉，`marks` 里指向它的精确裁定会以 `unused marks` 打出来，一并删掉。
+闸门**只拦涨**：计数超过基线是红（新增缺口，先处置再改基线）；计数低于基线放行，但会打一行 `ratchet stale` 提醒下调基线，并按 `owner.missing.*` 那一栏点名**是哪个 owner 降的、降的是「补掉」还是「改判」**（总数同额下降=补掉，总数不变=这些行被改判成 `deferred`/`declared-gap`）。补完的成员对应的行会被脚本自动删掉，`marks` 里指向它的精确裁定会以 `unused marks` 打出来，一并删掉。
+
+基线维护批的规矩：**补完成员的那一批里重生这五张表**（或通知基线维护者重生），把基线一起降下来；不降不会红，但 `ratchet stale` 会一直挂着。
+
+合并摘要读一行就够：
+
+```
+shim.surface missing=1601 referenced=245 extra=252 gaps=1059 unassigned=98 table=…
+```
+
+`missing` 对不齐的缺失成员、`referenced` 其中被 1.20.1 语料引用过的、`extra` 多出来的可见成员、`gaps` 还没处置的缺失（债）。这四个数的单位都是**成员条**，与模组屏按**件**数的 `gaps` 不是一回事，报表里不许混着报。
 
 ## 引用面（`refs` / `refs_source` 的口径）
 

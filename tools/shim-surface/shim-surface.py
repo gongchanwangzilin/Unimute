@@ -605,13 +605,22 @@ def main(argv):
 
     baseline_lines = [
         "# ratchet baseline for the shim surface gate (handoffs/shim-surface-gaps.tsv)",
-        "# the gate requires EXACT equality: more than this is a new gap, fewer means the table was not updated",
+        "# the gate only blocks growth: above these numbers is a new gap, below them is a stale baseline"
+        " the gate names out loud",
         "# update this file in the same commit that changes the table",
         "missing.total=%d" % len(missing),
         "missing.open=%d" % len(open_missing),
         "extra.total=%d" % len(extra),
         "extra.open=%d" % len(open_extra),
+        "",
+        "# per-owner missing counts: aggregate numbers say a gap closed, these say which owner closed it",
+        "# owner.missing.total.<thread> counts every missing row of that owner, open only the fill ones",
     ]
+    owner_total = Counter(r[10] for r in missing)
+    owner_open = Counter(r[10] for r in open_missing)
+    for owner in sorted(owner_total):
+        baseline_lines.append("owner.missing.total.%s=%d" % (owner, owner_total[owner]))
+        baseline_lines.append("owner.missing.open.%s=%d" % (owner, owner_open[owner]))
     (repo / "handoffs" / "shim-surface-fill-baseline.txt").write_text(
         "\n".join(baseline_lines) + "\n", encoding="utf-8", newline="\n")
 
@@ -661,8 +670,8 @@ def main(argv):
     print("gap table: missing=%d (open %d) extra=%d (open %d) absent-class=%d own-class=%d marks=%d"
           % (len(missing), len(open_missing), len(extra), len(open_extra),
              counts["absent-class"], counts["own-class"], len(marks)))
-    print("shim.surface fill=%d referenced=%d unassigned=%d extra=%d"
-          % (len(open_missing), len(referenced), len(unassigned), len(extra)))
+    print("shim.surface missing=%d referenced=%d extra=%d gaps=%d unassigned=%d"
+          % (len(missing), len(referenced), len(extra), len(open_missing), len(unassigned)))
     print("reference surface: %s" % refs_source)
     print("refs by source: %s" % {src: sum(1 for r in missing if r[7] == src) for src in REFERENCE_SOURCES})
     print("rules applied: %d / %d" % (len(marks_used), len(marks) + len(rules)))

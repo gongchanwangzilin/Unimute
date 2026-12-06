@@ -108,13 +108,16 @@ class ShimSurfaceCompletenessTest {
         List<Judgement> red = judge(rows, table).stream().filter(Judgement::red).toList();
 
         System.out.println(reportLine(rows, table)
-                + " missing=" + tally.get(Kind.MISSING) + " absent-class=" + tally.get(Kind.ABSENT_CLASS)
+                + " absent-class=" + tally.get(Kind.ABSENT_CLASS)
                 + " own-class=" + tally.get(Kind.OWN_CLASS));
         assertTrue(red.isEmpty(), () -> report(red, tally, table));
     }
 
     /**
      * 棘轮：**只拦涨**。计数涨了红；计数降了放行并打一行 {@code ratchet stale} 提醒下调基线。
+     *
+     * <p>聚合计数降了要能说出是哪个 owner 降的：基线里的 {@code owner.missing.*} 那一栏只用于这句话，
+     * **不进红/绿判断**——否则把某一行从 {@code unassigned} 派给某个 owner 这种改派也会变成红。
      */
     @Test
     void surfaceCountsDoNotExceedTheRatchetBaseline() {
@@ -123,15 +126,84 @@ class ShimSurfaceCompletenessTest {
                 ShimSurfaceBaseline.ourClasses());
         ShimSurfaceGapTable table = ShimSurfaceGapTable.read(repo);
         Map<String, Integer> current = counters(rows, table);
-        ShimSurfaceGapTable.Ratchet ratchet = ShimSurfaceGapTable.ratchet(current,
-                ShimSurfaceGapTable.readBaseline(repo));
+        Map<String, Integer> baseline = ShimSurfaceGapTable.readBaseline(repo);
+        Map<String, Integer> aggregates = new TreeMap<>();
+        Map<String, Integer> ownerBaseline = new TreeMap<>();
+        for (Map.Entry<String, Integer> entry : baseline.entrySet()) {
+            (entry.getKey().startsWith(OWNER_PREFIX) ? ownerBaseline : aggregates)
+                    .put(entry.getKey(), entry.getValue());
+        }
+        if (ownerBaseline.isEmpty()) {
+            throw new IllegalStateException(ShimSurfaceGapTable.BASELINE_FILE + " 里没有 " + OWNER_PREFIX
+                    + "* 计数：ratchet stale 就说不清是哪个 owner 的缺口降了");
+        }
+        ShimSurfaceGapTable.Ratchet ratchet = ShimSurfaceGapTable.ratchet(current, aggregates);
 
         System.out.println("ratchet " + current);
         if (!ratchet.stale().isEmpty()) {
             System.out.println(ratchet.staleLine());
+            for (String line : ownerStale(ownerCounters(rows, table), ownerBaseline)) {
+                System.out.println("ratchet stale owner: " + line);
+            }
         }
         assertTrue(ratchet.holds(), () -> "缺口涨了（" + ShimSurfaceGapTable.BASELINE_FILE + "）：\n"
                 + String.join("\n", ratchet.growth()));
+    }
+
+    /** 基线里 owner 那一栏的键前缀；与 {@code tools/shim-surface/shim-surface.py} 写出的行一一对应。 */
+    private static final String OWNER_PREFIX = "owner.missing.";
+
+    /**
+     * 每个 owner 的缺失计数：{@code owner.missing.total.<thread>} 是该 owner 的全部缺失行，
+     * {@code owner.missing.open.<thread>} 是其中仍 {@code fill} 的。
+     */
+    private static Map<String, Integer> ownerCounters(List<Row> rows, ShimSurfaceGapTable table) {
+        Map<String, Integer> counters = new TreeMap<>();
+        for (Row row : rows) {
+            if (row.kind() != Kind.MISSING) {
+                continue;
+            }
+            Entry entry = table.find(row).orElse(null);
+            String owner = entry == null ? "unregistered" : entry.ownerThread();
+            counters.merge(OWNER_PREFIX + "total." + owner, 1, Integer::sum);
+            if (entry == null || ShimSurfaceGapTable.FILL.equals(entry.disposition())) {
+                counters.merge(OWNER_PREFIX + "open." + owner, 1, Integer::sum);
+            }
+        }
+        return counters;
+    }
+
+    /**
+     * 「哪个 owner 少了、为什么会少」：总数同额下降是成员被补掉，总数不变是这些行被改判成
+     * {@code deferred}/{@code declared-gap}。两个数都打出来，读的人不用猜是哪一种。
+     */
+    private static List<String> ownerStale(Map<String, Integer> current, Map<String, Integer> baseline) {
+        Set<String> owners = new TreeSet<>();
+        for (String key : baseline.keySet()) {
+            if (key.startsWith(OWNER_PREFIX + "open.")) {
+                owners.add(key.substring((OWNER_PREFIX + "open.").length()));
+            }
+        }
+        for (String key : current.keySet()) {
+            if (key.startsWith(OWNER_PREFIX + "open.")) {
+                owners.add(key.substring((OWNER_PREFIX + "open.").length()));
+            }
+        }
+        List<String> lines = new ArrayList<>();
+        for (String owner : owners) {
+            int openBefore = baseline.getOrDefault(OWNER_PREFIX + "open." + owner, 0);
+            int openNow = current.getOrDefault(OWNER_PREFIX + "open." + owner, 0);
+            if (openNow >= openBefore) {
+                continue;
+            }
+            int totalBefore = baseline.getOrDefault(OWNER_PREFIX + "total." + owner, 0);
+            int totalNow = current.getOrDefault(OWNER_PREFIX + "total." + owner, 0);
+            int fixed = totalBefore - totalNow;
+            lines.add(owner + " open " + openBefore + "→" + openNow + "（总数 " + totalBefore + "→" + totalNow
+                    + "）：已补掉 " + fixed + " 条、改判为 deferred/declared-gap "
+                    + ((openBefore - openNow) - fixed) + " 条");
+        }
+        return lines;
     }
 
     /** 本次四个计数：缺口总数、其中仍 open 的、多出来总数、其中仍 open 的。 */
@@ -371,11 +443,13 @@ class ShimSurfaceCompletenessTest {
     /**
      * 给合并摘要用的那一行：四个数一眼看全，不用去翻 TSV。
      *
-     * <p>{@code fill} 是还没处置的缺失、{@code referenced} 是其中被 1.20.1 语料真正引用过的条数、
-     * {@code unassigned} 是没人认领的 open 行、{@code extra} 是多出来的可见成员。
+     * <p>{@code missing} 是对不齐的缺失成员总数、{@code referenced} 是其中被 1.20.1 语料真正引用过的条数、
+     * {@code extra} 是多出来的可见成员、{@code gaps} 是还没处置（{@code fill}）的缺失条数——那是债。
+     * 条数单位是「成员条」，与模组屏按「件」数的 {@code gaps} 不是一回事，报表里不许混。
      */
     private static String reportLine(List<Row> rows, ShimSurfaceGapTable table) {
-        int fill = 0;
+        int missing = 0;
+        int gaps = 0;
         int referenced = 0;
         int unassigned = 0;
         int extra = 0;
@@ -387,8 +461,11 @@ class ShimSurfaceCompletenessTest {
             boolean open = entry == null || ShimSurfaceGapTable.FILL.equals(entry.disposition());
             if (row.kind() == Kind.EXTRA) {
                 extra++;
-            } else if (open) {
-                fill++;
+            } else {
+                missing++;
+                if (open) {
+                    gaps++;
+                }
             }
             if (entry != null && row.kind() == Kind.MISSING && entry.refs() > 0) {
                 referenced++;
@@ -397,8 +474,8 @@ class ShimSurfaceCompletenessTest {
                 unassigned++;
             }
         }
-        return "shim.surface fill=" + fill + " referenced=" + referenced + " unassigned=" + unassigned
-                + " extra=" + extra + " table=" + table.tallyLine();
+        return "shim.surface missing=" + missing + " referenced=" + referenced + " extra=" + extra
+                + " gaps=" + gaps + " unassigned=" + unassigned + " table=" + table.tallyLine();
     }
 
     private static String report(List<Judgement> red, Map<Kind, Integer> tally, ShimSurfaceGapTable table) {

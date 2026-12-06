@@ -9,6 +9,7 @@ import dev.unimute.convert.MemberNamespace;
 import dev.unimute.convert.TargetProjection;
 import dev.unimute.convert.MixinClassReader;
 import dev.unimute.convert.MixinOrdering;
+import dev.unimute.convert.MixinSliceEndpoint;
 import dev.unimute.convert.ModAuthors;
 import dev.unimute.convert.MixinVersion;
 import dev.unimute.convert.RefMap;

@@ -243,6 +243,9 @@ public final class ForgeVanillaPatchTable {
                         "net/minecraft/class_1886",
                         "Forge 47.4.28 给 EnchantmentCategory 补了 private Predicate delegate 字段、"
                                 + "static create(String, Predicate<Item>) 与具体的 canEnchant；"
+                                + "模组侧调用点：touhoulittlemaid-1.5.3 的 InitEnchantments.<clinit> 里 "
+                                + "ldc \"gohei\" → invokedynamic lambda(Item)Z → "
+                                + "invokestatic EnchantmentCategory.create(String,Predicate) 存进静态字段 GOHEI；"
                                 + "该补丁只在补丁段，Forge 47.4.28 universal jar 里没有 class_1886 的字节，"
                                 + "签名取自真机 NoSuchMethodError 错误串 "
                                 + "net.minecraft.class_1886.create(java.lang.String, java.util.function.Predicate)"

@@ -32,14 +32,48 @@ public class VariantBlockStateBuilder {
         return this;
     }
 
-    /** 除某几个属性外，其余状态用同一个函数生成。 */
-    public VariantBlockStateBuilder forAllStatesExcept(
-            Function<Object, ConfiguredModel[]> stateFunction, Object... ignoredProperties) {
+    /**
+     * 除某几个属性外，其余状态用同一个函数生成。
+     *
+     * <p>可变参数的类型必须是 {@code Property<?>...}（上游描述符 {@code [Lnet/minecraft/class_2769;}）。
+     * 之前写成 {@code Object...} 擦除成 {@code Object[]}，模组按 {@code (Function;[Lclass_2769;)V}
+     * 调用就是 {@code NoSuchMethodError}——看起来像「我们没实现」，实际是我们签名写错了。
+     */
+    @SafeVarargs
+    public final VariantBlockStateBuilder forAllStatesExcept(
+            Function<Object, ConfiguredModel[]> stateFunction, net.minecraft.class_2769<?>... ignoredProperties) {
         Objects.requireNonNull(stateFunction, "stateFunction");
         Objects.requireNonNull(ignoredProperties, "ignoredProperties");
         declaredStates++;
         reportGenerationGap();
         return this;
+    }
+
+    /**
+     * 上游的逐状态构建入口：{@code partialState()} 交出一份「只描述了一部分属性」的状态描述。
+     *
+     * <p>上游返回值上还有 {@code with(...)}/{@code modelForAllStates(...)} 那一族，它们在本仓**零引用**
+     * （这一批只做 refs>0 的成员），所以 {@link PartialBlockstate} 目前只有类型身份：拿到它再往下链
+     * 得到的是 {@code NoSuchMethodError}，不是假值。方块状态生成本身仍未承载（{@link #GENERATION_GAP}）。
+     */
+    public PartialBlockstate partialState() {
+        reportGenerationGap();
+        return new PartialBlockstate(this);
+    }
+
+    /** 上游 {@code VariantBlockStateBuilder$PartialBlockstate} 的类型身份（成员见 {@link #partialState()}）。 */
+    public static final class PartialBlockstate {
+
+        private final VariantBlockStateBuilder owner;
+
+        PartialBlockstate(VariantBlockStateBuilder owner) {
+            this.owner = Objects.requireNonNull(owner, "owner");
+        }
+
+        /** 这份状态描述属于哪个构建器（诊断用）。 */
+        public VariantBlockStateBuilder owner() {
+            return owner;
+        }
     }
 
     /** 本构建器收到过的状态生成声明数（诊断用；真正生成是另一件事）。 */

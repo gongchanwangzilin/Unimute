@@ -897,7 +897,7 @@ public final class ModsScreen {
         // 「有缺口的件数」与下面那条「放弃的能力条数」是两个量，各自写清标签，不共用一个名字。
         counts.ifPresent(item -> lines.addAll(LoadOutcomeModel.wrap(
                 "Artifacts with gaps: " + item.gaps(), api.measurer(font), maxWidth)));
-        lines.addAll(LoadOutcomeModel.wrap("Capabilities we gave up: " + model.gaps(),
+        lines.addAll(LoadOutcomeModel.wrap("Capabilities the loader could not apply: " + model.gaps(),
                 api.measurer(font), maxWidth));
         lines.addAll(LoadOutcomeModel.wrap("Refused artifacts: " + model.refused(),
                 api.measurer(font), maxWidth));

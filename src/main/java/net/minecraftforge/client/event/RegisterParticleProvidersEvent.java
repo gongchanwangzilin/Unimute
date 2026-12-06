@@ -12,9 +12,8 @@ import net.minecraftforge.fml.event.IModBusEvent;
  * 登记粒子工厂（对标 Forge 1.20.1 / 47.4.x 的
  * {@code net.minecraftforge.client.event.RegisterParticleProvidersEvent}）。
  *
- * <p>语料里用的是 {@code registerSpriteSet} 8 次（贴图集驱动的粒子）；另外两档
- * （{@code registerSpecial} / {@code registerSprite}）一并实现——它们是同一个问题的三种形态，
- * 只做一档会让用另一档的模组静默没有粒子。
+ * <p>三档全部实现：{@code registerSpriteSet}（贴图集，语料引用 8 次）、{@code registerSpecial}、
+ * {@code registerSprite}——它们是同一个问题的三种形态，只做一档会让用另一档的模组静默没有粒子。
  *
  * <p><b>已实现</b>：三档都真写进同一张表，同一个 {@code ParticleType} 重复登记立刻拒绝（模组冲突）。
  * <b>未实现</b>：把表交给 {@code ParticleEngine}（那一步在客户端装配里，本层还没有消费点）。
@@ -36,34 +35,26 @@ public class RegisterParticleProvidersEvent extends Event implements IModBusEven
         registerProvider(type, provider, "registerSprite");
     }
 
-    /*
-     * 暂时缺一档：registerSpriteSet(ParticleType, ParticleEngine$SpriteParticleRegistration)（语料里 8 处引用）。
+    /**
+     * 用「贴图集」工厂（一张 atlas 上切多个 sprite，语料里引用最多的一档）。
      *
-     * <p><b>真因已查明（2026-11-30）</b>：三处证据一起看才定下来，不是索引 jar 的错。
-     * <ol>
-     *   <li>构建用的 libs/minecraft-1.20.1-intermediary.jar 里，{@code javap -v} 原文
-     *       {@code flags: (0x0600) ACC_INTERFACE, ACC_ABSTRACT}、{@code InnerClasses} 条目里是 private——
-     *       这就是**未加宽的原版形态**，不是谁丢了一位。</li>
-     *   <li>上游把它变公开靠的是 AT：{@code forge-47.4.28.cfg} 第 98 行
-     *       {@code public net.minecraft.client.particle.ParticleEngine$SpriteParticleRegistration}。</li>
-     *   <li>我们的 AT 引擎此前**没有真的应用类级规则**：{@code apply} 里虽然改了 {@code visit} 的 access，
-     *       却没把 {@code changed} 置真，于是「只带类级规则、没有成员规则」的类走的是原样返回那条路
-     *       （这类恰好 34 个，上一版加宽视图 231/265 就是这个缺口）。已修：类级改动也计入 changed，
-     *       并同时加宽 {@code InnerClasses} 条目（javac 判嵌套类可见性读的是它，只改类自身 access 时
-     *       {@code javap} 显示 public、源码里照样「不可见」）。</li>
-     * </ol>
+     * <p><b>这一档先前缺着，真因是编译视图没加宽</b>：{@code class_702$class_4091}
+     * （上游 {@code ParticleEngine.SpriteParticleRegistration}）在未加宽的原版字节里是
+     * package-private（{@code javap} 原文 {@code interface ...} 无 {@code public}），
+     * 上游靠 AT 第 98 行 {@code public net.minecraft.client.particle.ParticleEngine$SpriteParticleRegistration}
+     * 把它变成公开；我们的加宽视图（{@code widenCompileView} 的产物）已排在 compileOnly 的第一位，
+     * 所以现在可以照抄描述符。
      *
-     * <p>现成的加宽视图（{@code CompileView} 的产物）对 {@code class_702$class_4091} 已给出
-     * {@code flags: (0x0601) ACC_PUBLIC}，同一份探针源码在未加宽 jar 上报「private 访问控制」、
-     * 在加宽视图上编译通过——双向对照都验过。
-     *
-     * <p>仍不声明的原因只剩一条**装配**：{@code build.gradle} 的 compileOnly 还指向未加宽的 jar。
-     * 主把加宽视图接到 {@code libs/} 之前，这里加回来会让本分支 compileJava 立刻红（红线不许留分支上）。
-     *
-     * <p>不用 Object 顶替：Object 会改描述符，模组按
-     * {@code (ParticleType, SpriteParticleRegistration)V} 调用照样 NoSuchMethodError，而公开面却宣称支持了它
-     * ——自述与事实不一致，比缺这一档更贵。加宽的装配一落地，这一档就是下面这三行。
+     * <p><b>语义与上游的差别写在这里</b>：上游这个方法把登记**直接转给**
+     * {@code ParticleEngine.m_107378_(type, registration)}（字节码 {@code invokevirtual}）；
+     * 我们在事件构造时手上没有 {@code ParticleEngine} 实例（我们的构造器是无参的），
+     * 所以和本类另外两档一样先收进 {@link #particleProviders()} 那张表，由客户端装配点交给引擎。
+     * 表项重复按冲突显式拒绝——这条是我们自己的口径，上游是后到覆盖。
      */
+    public <T extends net.minecraft.class_2394> void registerSpriteSet(class_2396 type,
+            net.minecraft.class_702.class_4091 provider) {
+        registerProvider(type, provider, "registerSpriteSet");
+    }
 
     private void registerProvider(class_2396 type, Object provider, String slot) {
         Objects.requireNonNull(type, "粒子类型");

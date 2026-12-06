@@ -16,7 +16,6 @@ net/minecraftforge/client/gui/overlay	net/minecraftforge/client/gui/overlay/Forg
 net/minecraftforge/common/capabilities	net/minecraftforge/common/capabilities/Capability	net/minecraftforge/common/capabilities/Capability	toString	()Ljava/lang/String;	4	SHIM_MEMBER_INTENTIONAL	UNIM-114	descriptor
 net/minecraftforge/common	net/minecraftforge/common/SoundAction	net/minecraftforge/common/SoundAction	<init>	(Ljava/lang/String;)V	2	SHIM_MEMBER_EXTRA	UNIM-114	descriptor
 net/minecraftforge/common/capabilities	net/minecraftforge/common/capabilities/CapabilityProvider	net/minecraftforge/common/capabilities/CapabilityProvider	<init>	()V	2	SHIM_MEMBER_EXTRA	UNIM-114	descriptor
-net/minecraftforge/fml/loading/moddiscovery	net/minecraftforge/fml/loading/moddiscovery/ModFileInfo	net/minecraftforge/fml/loading/moddiscovery/ModFileInfo	<init>	(Ljava/util/List;)V	2	SHIM_MEMBER_EXTRA	UNIM-117	descriptor
 net/minecraftforge/common	net/minecraftforge/common/SoundAction	net/minecraftforge/common/SoundAction	equals	(Ljava/lang/Object;)Z	2	SHIM_MEMBER_INTENTIONAL	UNIM-114	descriptor
 net/minecraftforge/common	net/minecraftforge/common/SoundAction	net/minecraftforge/common/SoundAction	getName	()Ljava/lang/String;	2	SHIM_MEMBER_INTENTIONAL	UNIM-114	descriptor
 net/minecraftforge/common	net/minecraftforge/common/SoundAction	net/minecraftforge/common/SoundAction	hashCode	()I	2	SHIM_MEMBER_INTENTIONAL	UNIM-114	descriptor
@@ -38,16 +37,6 @@ org/spongepowered/asm/mixin/transformer/ext	org/spongepowered/asm/mixin/transfor
 org/spongepowered/asm/mixin/transformer/ext	org/spongepowered/asm/mixin/transformer/ext/IExtensionRegistry	org/spongepowered/asm/mixin/transformer/ext/IExtensionRegistry	postApply	(Lorg/spongepowered/asm/mixin/transformer/ext/ITargetClassContext;)V	1	SHIM_MEMBER_INTENTIONAL	unassigned	descriptor
 org/spongepowered/asm/mixin/transformer/ext	org/spongepowered/asm/mixin/transformer/ext/IExtensionRegistry	org/spongepowered/asm/mixin/transformer/ext/IExtensionRegistry	preApply	(Lorg/spongepowered/asm/mixin/transformer/ext/ITargetClassContext;)V	1	SHIM_MEMBER_INTENTIONAL	unassigned	descriptor
 org/spongepowered/asm/mixin/injection	org/spongepowered/asm/mixin/injection/InjectionPoint	org/spongepowered/asm/mixin/injection/InjectionPoint	<init>	(Ljava/lang/String;Lorg/spongepowered/asm/mixin/injection/InjectionPoint$Specifier;Ljava/lang/String;)V	1	SHIM_MEMBER_INTENTIONAL_DUAL	unassigned	owner
-net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec	net/minecraftforge/common/ForgeConfigSpec	DEFAULTS_ONLY	Ljava/lang/String;	0	SHIM_MEMBER_INTENTIONAL	UNIM-133	-
-net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec	net/minecraftforge/common/ForgeConfigSpec	entries	()Ljava/util/Map;	0	SHIM_MEMBER_INTENTIONAL	UNIM-133	-
-net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec	net/minecraftforge/common/ForgeConfigSpec	size	()I	0	SHIM_MEMBER_INTENTIONAL	UNIM-133	-
-net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec$ConfigValue	net/minecraftforge/common/ForgeConfigSpec$ConfigValue	getSpec	()Lnet/minecraftforge/common/ForgeConfigSpec$ValueSpec;	0	SHIM_MEMBER_INTENTIONAL	UNIM-133	-
-net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec$EnumValue	net/minecraftforge/common/ForgeConfigSpec$EnumValue	getAllowedValues	()Ljava/util/List;	0	SHIM_MEMBER_INTENTIONAL	UNIM-133	-
-net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec$EnumValue	net/minecraftforge/common/ForgeConfigSpec$EnumValue	getClazz	()Ljava/lang/Class;	0	SHIM_MEMBER_INTENTIONAL	UNIM-133	-
-net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec$EnumValue	net/minecraftforge/common/ForgeConfigSpec$EnumValue	getConverter	()Lcom/electronwill/nightconfig/core/EnumGetMethod;	0	SHIM_MEMBER_INTENTIONAL	UNIM-133	-
-net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec$EnumValue	net/minecraftforge/common/ForgeConfigSpec$EnumValue	hasAllowedValues	()Z	0	SHIM_MEMBER_INTENTIONAL	UNIM-133	-
-net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec$EnumValue	net/minecraftforge/common/ForgeConfigSpec$EnumValue	resolve	(Ljava/lang/Object;)Ljava/lang/Enum;	0	SHIM_MEMBER_INTENTIONAL	UNIM-133	-
-net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec$EnumValue	net/minecraftforge/common/ForgeConfigSpec$EnumValue	set	(Ljava/lang/Enum;)V	0	SHIM_MEMBER_INTENTIONAL	UNIM-133	-
 cpw/mods/jarhandling/impl	cpw/mods/jarhandling/impl/Jar	cpw/mods/jarhandling/impl/Jar	<init>	()V	0	SHIM_MEMBER_EXTRA	UNIM-117	-
 cpw/mods/modlauncher/api	cpw/mods/modlauncher/api/NamedPath	cpw/mods/modlauncher/api/NamedPath	<init>	(Ljava/lang/String;Ljava/nio/file/Path;)V	0	SHIM_MEMBER_EXTRA	UNIM-117	-
 cpw/mods/modlauncher/serviceapi	cpw/mods/modlauncher/serviceapi/ILaunchPluginService	cpw/mods/modlauncher/serviceapi/ILaunchPluginService	offerResource	(Ljava/nio/file/Path;Ljava/lang/String;)Z	0	SHIM_MEMBER_EXTRA	UNIM-117	-
@@ -168,6 +157,16 @@ net/minecraftforge/client/model/obj	net/minecraftforge/client/model/obj/ObjModel
 net/minecraftforge/client/model/obj	net/minecraftforge/client/model/obj/ObjModel	net/minecraftforge/client/model/obj/ObjModel	method_4753	(Lnet/minecraft/class_7775;Ljava/util/function/Function;Lnet/minecraft/class_3665;Lnet/minecraft/class_2960;)Lnet/minecraft/class_1087;	0	SHIM_MEMBER_INTENTIONAL	UNIM-119	-
 net/minecraftforge/client/model/obj	net/minecraftforge/client/model/obj/ObjModel	net/minecraftforge/client/model/obj/ObjModel	method_4755	()Ljava/util/Collection;	0	SHIM_MEMBER_INTENTIONAL	UNIM-119	-
 net/minecraftforge/client/textures	net/minecraftforge/client/textures/ForgeTextureMetadata$Serializer	net/minecraftforge/client/textures/ForgeTextureMetadata$Serializer	method_14421	(Lcom/google/gson/JsonObject;)Lnet/minecraftforge/client/textures/ForgeTextureMetadata;	0	SHIM_MEMBER_INTENTIONAL	UNIM-119	-
+net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec	net/minecraftforge/common/ForgeConfigSpec	DEFAULTS_ONLY	Ljava/lang/String;	0	SHIM_MEMBER_INTENTIONAL	UNIM-114	-
+net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec	net/minecraftforge/common/ForgeConfigSpec	entries	()Ljava/util/Map;	0	SHIM_MEMBER_INTENTIONAL	UNIM-114	-
+net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec	net/minecraftforge/common/ForgeConfigSpec	size	()I	0	SHIM_MEMBER_INTENTIONAL	UNIM-114	-
+net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec$ConfigValue	net/minecraftforge/common/ForgeConfigSpec$ConfigValue	getSpec	()Lnet/minecraftforge/common/ForgeConfigSpec$ValueSpec;	0	SHIM_MEMBER_INTENTIONAL	UNIM-114	-
+net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec$EnumValue	net/minecraftforge/common/ForgeConfigSpec$EnumValue	getAllowedValues	()Ljava/util/List;	0	SHIM_MEMBER_INTENTIONAL	UNIM-114	-
+net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec$EnumValue	net/minecraftforge/common/ForgeConfigSpec$EnumValue	getClazz	()Ljava/lang/Class;	0	SHIM_MEMBER_INTENTIONAL	UNIM-114	-
+net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec$EnumValue	net/minecraftforge/common/ForgeConfigSpec$EnumValue	getConverter	()Lcom/electronwill/nightconfig/core/EnumGetMethod;	0	SHIM_MEMBER_INTENTIONAL	UNIM-114	-
+net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec$EnumValue	net/minecraftforge/common/ForgeConfigSpec$EnumValue	hasAllowedValues	()Z	0	SHIM_MEMBER_INTENTIONAL	UNIM-114	-
+net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec$EnumValue	net/minecraftforge/common/ForgeConfigSpec$EnumValue	resolve	(Ljava/lang/Object;)Ljava/lang/Enum;	0	SHIM_MEMBER_INTENTIONAL	UNIM-114	-
+net/minecraftforge/common	net/minecraftforge/common/ForgeConfigSpec$EnumValue	net/minecraftforge/common/ForgeConfigSpec$EnumValue	set	(Ljava/lang/Enum;)V	0	SHIM_MEMBER_INTENTIONAL	UNIM-114	-
 net/minecraftforge/common	net/minecraftforge/common/ForgeSpawnEggItem	net/minecraftforge/common/ForgeSpawnEggItem	method_45322	()Lnet/minecraft/class_7699;	0	SHIM_MEMBER_INTENTIONAL	UNIM-114	-
 net/minecraftforge/common	net/minecraftforge/common/MinecraftForge	net/minecraftforge/common/MinecraftForge	register	(Ljava/lang/Object;)V	0	SHIM_MEMBER_INTENTIONAL	UNIM-114	-
 net/minecraftforge/common	net/minecraftforge/common/MinecraftForge	net/minecraftforge/common/MinecraftForge	unregister	(Ljava/lang/Object;)V	0	SHIM_MEMBER_INTENTIONAL	UNIM-114	-
@@ -252,3 +251,4 @@ org/spongepowered/asm/util	org/spongepowered/asm/util/VersionNumber	org/spongepo
 org/spongepowered/asm/util/logging	org/spongepowered/asm/util/logging/MessageRouter	org/spongepowered/asm/util/logging/MessageRouter	error	(Ljava/lang/String;[Ljava/lang/Object;)V	0	SHIM_MEMBER_INTENTIONAL	unassigned	-
 org/spongepowered/asm/util/logging	org/spongepowered/asm/util/logging/MessageRouter	org/spongepowered/asm/util/logging/MessageRouter	info	(Ljava/lang/String;[Ljava/lang/Object;)V	0	SHIM_MEMBER_INTENTIONAL	unassigned	-
 org/spongepowered/asm/util/logging	org/spongepowered/asm/util/logging/MessageRouter	org/spongepowered/asm/util/logging/MessageRouter	warn	(Ljava/lang/String;[Ljava/lang/Object;)V	0	SHIM_MEMBER_INTENTIONAL	unassigned	-
+net/minecraftforge/fml/loading/moddiscovery	net/minecraftforge/fml/loading/moddiscovery/ModFile	net/minecraftforge/fml/loading/moddiscovery/ModFile	<init>	(Ljava/nio/file/Path;Ljava/util/List;)V	0	SHIM_MEMBER_EXTRA	UNIM-117	-

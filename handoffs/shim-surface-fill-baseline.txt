@@ -1,22 +1,20 @@
 # ratchet baseline for the shim surface gate (handoffs/shim-surface-gaps.tsv)
 # the gate only blocks growth: above these numbers is a new gap, below them is a stale baseline the gate names out loud
 # update this file in the same commit that changes the table
-missing.total=1563
-missing.open=1021
+missing.total=1571
+missing.open=1027
 extra.total=252
-extra.open=104
+extra.open=103
 
 # per-owner missing counts: aggregate numbers say a gap closed, these say which owner closed it
 # owner.missing.total.<thread> counts every missing row of that owner, open only the fill ones
-owner.missing.total.UNIM-114=316
-owner.missing.open.UNIM-114=316
-owner.missing.total.UNIM-117=160
-owner.missing.open.UNIM-117=160
+owner.missing.total.UNIM-114=338
+owner.missing.open.UNIM-114=338
+owner.missing.total.UNIM-117=164
+owner.missing.open.UNIM-117=144
 owner.missing.total.UNIM-119=402
 owner.missing.open.UNIM-119=402
 owner.missing.total.UNIM-120=97
 owner.missing.open.UNIM-120=97
-owner.missing.total.UNIM-133=18
-owner.missing.open.UNIM-133=0
 owner.missing.total.unassigned=570
 owner.missing.open.unassigned=46

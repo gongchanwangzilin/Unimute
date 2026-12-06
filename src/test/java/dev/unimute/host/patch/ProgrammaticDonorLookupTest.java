@@ -158,7 +158,7 @@ class ProgrammaticDonorLookupTest {
 
     /** 发布形态的那份名表：从真实 donor 产物里读，不抄一份进来。 */
     private static Map<String, String> publishedNameTable() throws IOException {
-        try (ZipFile jar = new ZipFile(donorJar())) {
+        try (ZipFile jar = new ZipFile(donorJar().toFile())) {
             ZipEntry entry = jar.getEntry(ForgePatchMembers.DONOR_MAP);
             assertTrue(entry != null, "donor 产物里必须有名表 " + ForgePatchMembers.DONOR_MAP);
             return new LinkedHashMap<>(ForgePatchMembers.parseDonorMap(

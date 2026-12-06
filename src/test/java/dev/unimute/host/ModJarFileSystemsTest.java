@@ -39,29 +39,31 @@ class ModJarFileSystemsTest {
     void sameUriIsResolvableTwiceWhileWeHoldItAndGoneAfterWeReleaseIt(@TempDir Path directory) throws IOException {
         Path jar = jarWithEntry(directory, "twice.jar", "assets/probe.txt", "probe");
         URI uri = ModJarFileSystems.jarUri(jar);
+        // 模组写的是「jar:file:…!/条目」这个形态（真机里 GetJarResources 就是拿它去 Paths.get）；
+        // Path.of(URI) 对 zipfs 要求 URI 带条目段，不带就被 provider 判成「没有 path info」。
+        URI inside = URI.create(uri + "!/assets/probe.txt");
 
         ModJarFileSystems.acquire(jar);
         try {
-            Path first = Paths.get(uri);
-            Path second = Paths.get(uri);
+            Path first = Paths.get(inside);
+            Path second = Paths.get(inside);
             assertNotNull(first, "第一次 Paths.get 必须给出路径");
             assertNotNull(second, "第二次同样必须成功——关掉再读就是模组那边那个异常");
             assertEquals(first.toAbsolutePath().normalize(), second.toAbsolutePath().normalize(),
                     "同一个 URI 两次解析必须是同一条路径");
-            assertTrue(Files.exists(second.resolve("assets/probe.txt")),
-                    "解析出来的文件系统里真的有这个条目：" + second);
+            assertTrue(Files.exists(second), "解析出来的路径必须真的存在：" + second);
         } finally {
             ModJarFileSystems.release(jar);
         }
 
-        assertThrows(FileSystemNotFoundException.class, () -> Paths.get(uri),
+        assertThrows(FileSystemNotFoundException.class, () -> Paths.get(inside),
                 "归还之后文件系统真的关掉了——否则上面那条断言证明不了「我们留着它」这件事");
     }
 
     @Test
     void aSecondLoaderReusesTheOpenFileSystemAndOnlyTheLastOneClosesIt(@TempDir Path directory) throws IOException {
         Path jar = jarWithEntry(directory, "shared.jar", "mod.json", "{}");
-        URI uri = ModJarFileSystems.jarUri(jar);
+        URI inside = URI.create(ModJarFileSystems.jarUri(jar) + "!/mod.json");
         int reusedBefore = ModJarFileSystems.reusedCount();
 
         ModJarFileSystems.acquire(jar);
@@ -73,12 +75,10 @@ class ModJarFileSystemsTest {
             ModJarFileSystems.release(jar);
         }
 
-        assertTrue(Files.exists(Paths.get(uri).resolve("mod.json")),
-                "还剩一个持有者时，文件系统必须仍然开着");
+        assertTrue(Files.exists(Paths.get(inside)), "还剩一个持有者时，文件系统必须仍然开着");
 
         ModJarFileSystems.release(jar);
-        assertThrows(FileSystemNotFoundException.class, () -> Paths.get(uri),
-                "最后一个持有者归还后才关");
+        assertThrows(FileSystemNotFoundException.class, () -> Paths.get(inside), "最后一个持有者归还后才关");
     }
 
     private static Path jarWithEntry(Path directory, String name, String entry, String content) throws IOException {

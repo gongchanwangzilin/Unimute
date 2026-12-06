@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystemAlreadyExistsException;
-import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.util.Map;
@@ -69,9 +68,9 @@ public final class ModJarFileSystems {
     /**
      * 打开（或复用）一个制品的文件系统，并把持有者计数加一。
      *
-     * <p>判「已经开着」的方式是 {@code FileSystems.getFileSystem} 命中——**不是**吞掉
-     * {@code FileSystemAlreadyExistsException}：前者回答「有没有」，后者只能回答「刚才有人抢先」，
-     * 两者分不清就会把一次真实失败念成一次成功。
+     * <p>判「已经开着」只认**我们自己的账**（{@link #OPEN}）：本类是这个进程里唯一为模组制品打开文件系统的地方。
+     * 若遇到不在我们账上的 {@code FileSystemAlreadyExistsException}（别人抢先建了），**不静默复用**——
+     * 复用就要替别人承担「什么时候关」的账，关早了模组下一次读又是同一个异常；那种形态响亮拒绝并点名 URI。
      *
      * @return 该制品的文件系统（调用方只读，不许关闭；由 {@link #release(Path)} 归还）
      */
@@ -89,12 +88,11 @@ public final class ModJarFileSystems {
             }
             FileSystem opened;
             try {
-                opened = FileSystems.getFileSystem(uri);
-            } catch (FileSystemNotFoundException absent) {
-                // 「这个 URI 还没有打开的文件系统」——这是本方法存在的理由，不是异常路径。
                 opened = FileSystems.newFileSystem(uri, Map.of());
-            } catch (FileSystemAlreadyExistsException raced) {
-                opened = FileSystems.getFileSystem(uri);
+            } catch (FileSystemAlreadyExistsException foreign) {
+                // 有人在我们之外为同一个制品建过文件系统。那份不归我们关，复用它就要替别人承担「什么时候关」的账，
+                // 而关早了模组下一次读又是 FileSystemNotFoundException。这里响亮拒绝并点名 URI，不静默复用。
+                throw new IllegalStateException("制品文件系统已存在但不在我们的账上（属加载器缺陷）：" + uri, foreign);
             }
             OPEN.put(uri, new Opened(opened));
             OPENED.incrementAndGet();

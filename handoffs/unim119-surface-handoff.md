@@ -89,3 +89,40 @@
 实测是 1557/1017——差的 1 条来自 main 二十个提交同时改了 `fml/common` 的计数（`ModFile` 新增 15 条 MISSING、
 `LootTableIdCondition` 4 条），两边叠在一起，只能以合并树上的 CI 实测为准。
 另有：**PR 与 main 冲突时 GitHub 不产 run**（算不出 merge ref），三次「等 CI 等不到」都是它。
+
+## C. 16 条我这栏自己的行（#385 的新格式下表里没有，需要登记 owner=l5）
+
+取数依据换成了合并树 CI run `47664208629`，head `58c05081ca1e8c91ccbf3fca127fcbea7fad3384`，
+合并树上的 main 是 `1cd1a0b68`（#385 之后）。这一版闸门口径已变：
+
+```
+垫片面没对齐：shim.surface missing=16 referenced=0 extra=0 gaps=16 unassigned=16
+table={absent-class=2928, declared-gap=26, deferred=524, fill=1130, intentional=147, intentional-dual=1, keep=1, own-class=76}
+```
+
+16 条红**全部是本分支新增的成员**（`net/minecraftforge/client/model/generators/**` 里 1 条、
+`ItemModelBuilder$OverrideBuilder` 3 条、`VariantBlockStateBuilder$PartialBlockstate` 12 条）。
+它们 refs=0，我按「refs=0 只登记不实现」的口径处理，处置填 `fill`，owner 归 `l5`（本栏）。
+
+| class | member | descriptor | disposition |
+| --- | --- | --- | --- |
+| net/minecraftforge/client/model/generators/BlockStateProvider$1 | method_10319 | (Lnet/minecraft/class_7403;)Ljava/util/concurrent/CompletableFuture; | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/ItemModelBuilder$OverrideBuilder | end | ()Lnet/minecraftforge/client/model/generators/ItemModelBuilder; | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/ItemModelBuilder$OverrideBuilder | model | (Lnet/minecraftforge/client/model/generators/ModelFile;)Lnet/minecraftforge/client/model/generators/ItemModelBuilder$OverrideBuilder; | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/ItemModelBuilder$OverrideBuilder | predicate | (Lnet/minecraft/class_2960;F)Lnet/minecraftforge/client/model/generators/ItemModelBuilder$OverrideBuilder; | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate | with | (Lnet/minecraft/class_2769;Ljava/lang/Comparable;)Lnet/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate; | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate | modelForState | ()Lnet/minecraftforge/client/model/generators/ConfiguredModel$Builder; | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate | addModels | ([Lnet/minecraftforge/client/model/generators/ConfiguredModel;)Lnet/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate; | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate | setModels | ([Lnet/minecraftforge/client/model/generators/ConfiguredModel;)Lnet/minecraftforge/client/model/generators/VariantBlockStateBuilder; | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate | partialState | ()Lnet/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate; | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate | equals | (Ljava/lang/Object;)Z | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate | hashCode | ()I | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate | getOwner | ()Lnet/minecraft/class_2248; | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate | getSetStates | ()Ljava/util/SortedMap; | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate | test | (Lnet/minecraft/class_2680;)Z | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate | toString | ()Ljava/lang/String; | fill（owner=l5） |
+| net/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate | comparingByProperties | ()Ljava/util/Comparator; | fill（owner=l5） |
+
+注：`override()` 返回类型那条与 `PartialBlockstate` 的构造器已在本分支实现或本就不是可见成员，不在红里；
+本分支另外三条形状修正（`RenderTooltipEvent#graphics`/`getGraphics()`、`OverrideBuilder` 构造器 public）
+在上表这一版里已经不再产生差异，说明它们确实按上游对齐了。

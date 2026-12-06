@@ -296,7 +296,25 @@ public final class ForgeVanillaPatchTable {
                         "Forge 47.4.28 的补丁把 copyFromBuilder(BrainBuilder) 加在 Brain 上，体在字节里可反汇编："
                                 + "builder.addAvailableBehaviorsByPriorityTo(memories)、setSchedule(builder.getSchedule())、"
                                 + "灌 activeActivities/activityRequirements/coreActivities/defaultActivity",
-                        vanillaJar + " 里 class_4095 的方法表按名字+描述符搜 copyFromBuilder 命中 0 条"));
+                        vanillaJar + " 里 class_4095 的方法表按名字+描述符搜 copyFromBuilder 命中 0 条"),
+                new Entry(
+                        "net/minecraft/class_1792$class_1793",
+                        "net.minecraft.world.item.Item$Properties",
+                        "dev/unimute/patch/donor/ItemPropertiesPatchDonor",
+                        List.of(
+                                new ClassPatchAppender.Member("canRepair", "Z"),
+                                new ClassPatchAppender.Member("setNoRepair",
+                                        "()Lnet/minecraft/class_1792$class_1793;")),
+                        Kind.PATCHED_MEMBER,
+                        "net/minecraft/class_1792$class_1793",
+                        "Forge 47.4.28 给 Item$Properties 补了 private boolean canRepair 与"
+                                + " setNoRepair()——体是 this.canRepair = false; return this;（返回 this 才能链式调用）。"
+                                + "模组侧引用点：touhoulittlemaid-1.5.3 的物品注册里 11 条"
+                                + " NoSuchMethodError: net.minecraft.class_1792$class_1793.setNoRepair()，"
+                                + "挡掉 11 条物品注册，进而 59 条 unknown string 与 38 条成就解析失败。"
+                                + "体取自 client jar 反汇编（putfield 的目标字段名是 canRepair，不是 noRepair）",
+                        vanillaJar + " 里 class_1792$class_1793 的字段共 7 个、方法共 9 个，"
+                                + "canRepair 与 setNoRepair 两样按名字命中 0 条"));
     }
 
     private static List<Entry> sorted(List<Entry> entries) {

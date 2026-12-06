@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Optional;
 import dev.unimute.boot.BuildStamp;
 import dev.unimute.failure.LoadReport;
+import dev.unimute.host.ClientBrand;
+import dev.unimute.host.shims.LoaderIdentity;
 import dev.unimute.report.CrashPage;
 
 /**
@@ -242,9 +244,10 @@ public final class BootFailure {
         String evidence = detail == null || detail.isBlank()
                 ? "启动侧没有拿到更多明细；原始异常见崩溃记录"
                 : detail;
+        String gameVersion = declaredGameVersion();
         try {
             Path file = new CrashPage(new CrashPage.Facts(
-                    "Unimute dev (1.20.1) build=" + BuildStamp.titleSuffix().replace("-", "").trim(),
+                    ClientBrand.brand(gameVersion) + " build=" + BuildStamp.titleSuffix().replace("-", "").trim(),
                     Instant.now().toString(),
                     kind == Kind.CRASHED ? CrashPage.Outcome.CRASHED : CrashPage.Outcome.REFUSED,
                     "(尚未定位到具体制品)",
@@ -254,12 +257,33 @@ public final class BootFailure {
                     List.of("首帧: " + firstFrame(original, detail)),
                     gameDirectory.resolve(REPORT_FILE).toString(),
                     kind == Kind.CRASHED ? "崩溃记录见 crash-reports/unimute-boot-*.txt" : "(没有写出)",
-                    List.of("minecraft=1.20.1"),
+                    List.of("minecraft=" + gameVersion),
                     List.of("这一页由启动侧写出：装配还没开始就失败了，所以没有逐件明细")))
                     .write(gameDirectory);
             return new Written(Optional.of(file), "");
         } catch (IOException unwritable) {
             return reportDefect("玩家页写不出来: " + gameDirectory.resolve(CrashPage.FILE_NAME) + " · " + unwritable);
+        }
+    }
+
+    /**
+     * 目标游戏版本：唯一来源是版本声明表 {@code contracts/version-identity.json}（{@link LoaderIdentity}），
+     * 这一层不写版本字面量。
+     *
+     * <p>为什么不在这里写 {@code 1.20.1}：版本号在仓库里只许有一处（契约表），两处各写一份，
+     * 换版本时就会「页上写 1.20.1、实际加载的是别的」，而失败页正是玩家拿来贴给别人的那张纸——
+     * 上面的数字必须是证据，不是誊抄。
+     *
+     * <p>取不到时**不抛**：这个方法本身跑在失败路径上，抛出去等于把「还有一页纸可看」变成「什么都没有」。
+     * 也不编一个号——写「取不到」并点明是哪份契约，读者才不会把它当成事实。
+     */
+    private static String declaredGameVersion() {
+        try {
+            return LoaderIdentity.minecraft();
+        } catch (RuntimeException unavailable) {
+            reportDefect("版本声明表读不到（" + LoaderIdentity.CONTRACT + "）：失败页上的游戏版本写「取不到」，"
+                    + "不编一个号 · " + unavailable.getMessage());
+            return "unresolved(" + LoaderIdentity.CONTRACT + ")";
         }
     }
 

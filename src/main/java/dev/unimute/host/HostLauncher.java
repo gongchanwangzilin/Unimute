@@ -465,22 +465,26 @@ public final class HostLauncher {
         List<HostRunner.Gap> adapterGaps = binding.gaps();
         // 空集合 = 归属暂时算不出来（宿主级）；接入监听者→模组归属后只改这个实参。
         List<HostRunner.Gap> capabilityGaps = capabilityPersistenceGap(Set.of());
-        // 绑定阶段的逐条失败：这些制品**已经放行**（真拒绝会让整次启动在这一步之前停），所以它们走
-        // partialRefusals 那一栏，在报表里各自一行；摘要另印一行总数与码，别让人为了看一眼码去开文件。
-        // 此前这批失败没有任何读者——等于「我们看见了却没写下来」，也正是审计器标的「有回读但无决策」。
-        // 这里不重算判据，只把已经算好的事实挪到能被读到的地方。
+        // 绑定阶段的逐条失败（同模组重复注册 / 重复订阅 / 重复客户端钩子）：这些制品**已经在运行期**——
+        // 上面的模组类加载器建好了、入口点也登记了，所以它们**不许**进 partialRefusals 那条「没进运行期」的通道：
+        // 写盘前的不变式 requireRefusedNotDelivered 见到「REFUSED 且已交付」会直接抛，于是任何有重复注册的模组
+        // 都会把整场启动打成 EXIT=3「加载器崩了」，而真因只是模组自己写重了一条。
+        // 正确的那一栏是「已交付 + 部分生效」：报告里它们仍是进运行期的一行（结论 PARTIALLY_EFFECTIVE），
+        // 每条失败进缺口台账——启动摘要的 abandoned 一节、unimute-report.json、Mods 屏读的是同一份明细，
+        // 所以「玩家会看到什么」在这里只印一行指路，不另写一份文案。
         List<LoadRefusal> bindingFailures = binding.failures();
         if (!bindingFailures.isEmpty()) {
-            partialRefusals.addAll(bindingFailures);
             out.accept("game-binding failures=" + bindingFailures.size() + " codes="
                     + bindingFailures.stream()
                             .map(LoadRefusal::code)
                             .distinct()
                             .sorted()
                             .collect(java.util.stream.Collectors.joining(","))
-                    + "（制品已放行，逐条在报告的 artifacts 段里）");
+                    + "（制品已放行、启动不中止：游戏照常进；重复的那几项只生效先声明的一份，其余功能不受影响"
+                    + "（结论 PARTIALLY_EFFECTIVE，逐条在报告的 artifacts 段与 abandoned 段）");
         }
         reportSource.partialRefusals(partialRefusals);
+        reportSource.deliveredFailures(bindingFailures);
         reportSource.facts(
                 planned.mods(), injection.ledger(), PendingEntrypoints::outcomesSnapshot,
                 combine(injection.gaps(), adapterGaps, capabilityGaps,
@@ -708,6 +712,14 @@ public final class HostLauncher {
         private volatile Supplier<List<PendingEntrypoints.EntrypointOutcome>> entrypoints = List::of;
         private volatile List<HostRunner.Gap> gaps = List.of();
         private volatile List<LoadRefusal> partialRefusals = List.of();
+        /**
+         * 绑定阶段失败：制品**已经进了运行期**，所以它们不改「进没进运行期」这一轴，
+         * 只把「这一项没生效」挂到对应制品行上（{@link LoadReportWriter#bindingFailures}）。
+         *
+         * <p>与 {@link #partialRefusals} 分成两个字段的理由写死在这里：混成一个列表，就等于允许一条
+         * 「已交付」的失败被写成 {@code REFUSED}——那是本仓库明令禁止的并轨，而它的显形方式是启动直接崩。
+         */
+        private volatile List<LoadRefusal> deliveredFailures = List.of();
 
         ReportSource(List<Path> modJars) {
             this.modJars = List.copyOf(modJars);
@@ -728,6 +740,17 @@ public final class HostLauncher {
         /** 组模式里有几件被拒、其余放行：被拒的那几件在报表里各自一行，不许因为整组装上了就消失。 */
         void partialRefusals(List<LoadRefusal> refusals) {
             this.partialRefusals = List.copyOf(refusals);
+        }
+
+        /**
+         * 已交付制品的绑定阶段失败：合并进「进运行期」的那份报表，不另起一份、也不改判决轴。
+         *
+         * <p>与 {@link #partialRefusals} 的分界只有一条判据：这张纸到底进没进运行期。
+         * 这里进来的都是进过的（类加载器已建、入口点已登记），所以它们只能是
+         * {@code PARTIALLY_EFFECTIVE} + 缺口台账。
+         */
+        void deliveredFailures(List<LoadRefusal> refusals) {
+            this.deliveredFailures = List.copyOf(refusals);
         }
 
         /**
@@ -773,6 +796,16 @@ public final class HostLauncher {
             }
             try {
                 LoadReport delivered = LoadReportWriter.delivered(mods, ledger, entrypoints.get(), gaps);
+                if (!deliveredFailures.isEmpty()) {
+                    // 绑定阶段失败挂在已经进运行期的那一行上：结论仍是「进了运行期」，只是这一项没生效。
+                    // 挂不上的失败照打一行——编一行制品或塞进别人的行都会让报表说出不存在的事实。
+                    LoadReportWriter.BindFailures bindFailure =
+                            LoadReportWriter.bindingFailures(delivered, deliveredFailures, mods, modJars);
+                    for (LoadRefusal unattached : bindFailure.unattached()) {
+                        System.out.println("game-binding-unattached " + unattached);
+                    }
+                    delivered = bindFailure.report();
+                }
                 if (partialRefusals.isEmpty()) {
                     return delivered;
                 }

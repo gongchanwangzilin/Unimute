@@ -8,6 +8,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import net.fabricmc.loader.api.LanguageAdapter;
 import net.fabricmc.loader.api.LanguageAdapterException;
 import net.fabricmc.loader.api.ModContainer;
@@ -145,6 +146,15 @@ public final class DefaultLanguageAdapter implements LanguageAdapter {
             } catch (Exception ex) {
                 throw new LanguageAdapterException(ex);
             }
+        }
+    }
+
+    /** 找类自己声明的字段；没有就是 {@code Optional.empty()}——那表示「这份声明走方法引用那条路」。 */
+    private static Optional<Field> declaredField(Class<?> owner, String name) {
+        try {
+            return Optional.of(owner.getDeclaredField(name));
+        } catch (NoSuchFieldException absent) {
+            return Optional.empty();
         }
     }
 }

@@ -189,14 +189,16 @@ public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int re
      * 而那时没人知道该信哪一个。
      *
      * <p><b>这里 {@code gaps} 是「有缺口的件数」，不是「放弃的能力条数」。</b>后者在详情面板里
-     * （「Capabilities we gave up」）。两个数不同名不同量，屏幕上一处写件数、一处写条数，各自的标签说清楚。
+     * （「Capabilities we gave up」），启动早期那一行写的是 {@code Gaps N items}（条）。
+     * 同一个词根 {@code gap} 两处都在用，靠**量词**消歧：这里 {@code mods}（件），那里 {@code items}（条）。
+     * 不发明新词——新词会让日志、码表、界面三处各叫一个名字。
      *
      * <p><b>搜索过滤不影响这一行</b>：它写的是这次加载的全体，不是当前筛出来的那几件。
      * 筛过以后显示成「3/15」会让人以为只加载了三件。
      */
     public static String countsLine(LoadReport.Summary summary) {
         Objects.requireNonNull(summary, "summary");
-        return "Mods: " + summary.loaded() + "/" + summary.total() + " (gaps: " + summary.gaps() + ")";
+        return "Mods: " + summary.loaded() + "/" + summary.total() + " (gaps: " + summary.gaps() + " mods)";
     }
 
     /** 报告对象不可用时那一行：三个数全部 {@code UNKNOWN}，不写 0。 */

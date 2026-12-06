@@ -9,7 +9,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * 模组屏左列第一行：{@code Mods: <loaded>/<total> (gaps: N)}。
+ * 模组屏左列第一行：{@code Mods: <loaded>/<total> (gaps: N mods)}。
  *
  * <h2>修的是什么</h2>
  *
@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
  * <ol>
  *   <li>正例：{@code FULLY_EFFECTIVE + PARTIALLY_EFFECTIVE} 进 {@code loaded}，带缺口件数进 {@code gaps}；</li>
  *   <li>反例：被拒的那件**不许**算进 {@code loaded}——把它算成「已加载」是玩家唯一能看见的那行数字在撒谎；</li>
- *   <li>报告对象缺失时整行 {@code UNKNOWN}，而不是看起来一切正常的 {@code 0/0 (gaps: 0)}。</li>
+ *   <li>报告对象缺失时整行 {@code UNKNOWN}，而不是看起来一切正常的 {@code 0/0 (gaps: 0 mods)}。</li>
  * </ol>
  */
 class ModsCountsLineTest {
@@ -64,7 +64,7 @@ class ModsCountsLineTest {
         assertEquals(3, summary.total(), "三件制品都在报告里");
         assertEquals(1, summary.gaps(), "带缺口的是那件部分生效的");
         assertEquals(
-                "Mods: 2/3 (gaps: 1)",
+                "Mods: 2/3 (gaps: 1 mods)",
                 LoadOutcomeModel.countsLine(summary),
                 "这一行的三个数必须就是报告算出来的那三个");
     }
@@ -78,7 +78,7 @@ class ModsCountsLineTest {
                 summary.loaded(),
                 "三件里有一件被拒：把它算成已加载，界面上的 loaded/total 就在撒谎");
         String line = LoadOutcomeModel.countsLine(summary);
-        assertEquals("Mods: 2/3 (gaps: 1)", line, "被拒那件既不在分子里，也不在 gaps 里" + line);
+        assertEquals("Mods: 2/3 (gaps: 1 mods)", line, "被拒那件既不在分子里，也不在 gaps 里：" + line);
     }
 
     @Test
@@ -87,7 +87,7 @@ class ModsCountsLineTest {
 
         assertEquals("Mods: UNKNOWN/UNKNOWN (gaps: UNKNOWN)", line);
         assertNotEquals(
-                "Mods: 0/0 (gaps: 0)",
+                "Mods: 0/0 (gaps: 0 mods)",
                 line,
                 "报告没发布时写 0/0 是最坏的假话：玩家会以为自己什么都没少");
     }

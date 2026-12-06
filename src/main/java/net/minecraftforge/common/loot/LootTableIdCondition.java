@@ -30,6 +30,13 @@ import net.minecraft.class_5342;
  * 绝不 catch 后返回 {@code null}/返回 {@link #UNKNOWN_LOOT_TABLE} 兜底——那是把「我们没补上」伪装成
  * 「模组没设表 id」，两种结论对玩家的意义完全相反。
  *
+ * <p><b>这份依赖的边界</b>（写在类上，免得后人把「测试里必然抛」当成产品坏了）：
+ * 本类的 {@code test} 依赖 donor 在运行期补进 {@code class_47} 的 {@code getQueriedLootTableId()}。
+ * 测试编译/运行视图里没有该成员（AT 只放访问、不加成员），所以单测只能验「缺失时响亮失败」。
+ * 正向语义（{@code UNKNOWN ⇒ test} 为 {@code false}）由真机探针与本条件的消费者（战利品条件求值）验证，
+ * 不由单测自证。**不许为了让它可测而在 {@code src/test/java/net/minecraft/} 下造 {@code class_47} 桩**：
+ * 影子桩会遮蔽真类，今天已因此产出过一条假结论。
+ *
  * <p><b>本类没有条件求值</b>：{@code Serializer} 只读写 {@code {"loot_table_id": "<id>"}}，
  * 不含 {@code ICondition} 那一套（那是 {@code ConditionalRecipe} 一族的东西）。
  */

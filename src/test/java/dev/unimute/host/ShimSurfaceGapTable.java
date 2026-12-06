@@ -29,8 +29,13 @@ import java.util.TreeSet;
  *   <li>{@code keep}：只用于 {@code EXTRA}——这个成员是我们实现必需的，必须写一句为什么模组不会链接它。</li>
  * </ul>
  *
- * <p>类级两栏（{@code absent-class} / {@code own-class}）只登记、不判红：它们回答「上游哪些类型我们整类没有」，
- * 是下一阶段按包补垫片类的工作面，与本轮「成员面」那条闸门分开。**分开不等于不算**——两栏都逐条列出。
+ * <p>类级行（{@code absent-class} / {@code own-class}，以及 {@code declared-gap}）只登记、不判红：它们回答
+ * 「上游哪些类型我们整类没有」，是下一阶段按包补垫片类的工作面，与本轮「成员面」那条闸门分开。
+ * **分开不等于不算**——两栏都逐条列出。
+ *
+ * <p>为什么类级也收 {@code declared-gap}：一整族类可以按裁定「不做」，理由写清（例如
+ * {@code common/ticket/**} 这一族要先建五个前置类，主动押后）。只收 {@code absent-class} 的话，
+ * 这种裁定在表里无处落地——标记文件写了、生成器也照着写了，读表的口却抛异常，闸门红在格式上而不是事实上。
  *
  * <p>反垃圾桶的两道机器约束：①每一行都必须对得上一条**当前真实存在**的差异（{@code 过期行}会红，
  * 所以补完成员必须同时删行）；②{@code declared-gap}/{@code deferred}/{@code keep} 的 reason 不能为空。
@@ -162,9 +167,9 @@ final class ShimSurfaceGapTable {
         if (!"MEMBER".equals(entry.kind()) && !"CLASS".equals(entry.kind())) {
             throw new IllegalStateException(FILE + " 第 " + entry.line() + " 行的 kind 只有 MEMBER/CLASS: " + entry.kind());
         }
-        if (entry.isClassRow() && !Set.of(ABSENT_CLASS, OWN_CLASS).contains(entry.disposition())) {
+        if (entry.isClassRow() && !Set.of(ABSENT_CLASS, OWN_CLASS, DECLARED_GAP).contains(entry.disposition())) {
             throw new IllegalStateException(FILE + " 第 " + entry.line() + " 行是类级行，处置只能是 "
-                    + ABSENT_CLASS + "/" + OWN_CLASS + ": " + entry.disposition());
+                    + ABSENT_CLASS + "/" + OWN_CLASS + "/" + DECLARED_GAP + ": " + entry.disposition());
         }
         if (!entry.isClassRow() && Set.of(ABSENT_CLASS, OWN_CLASS).contains(entry.disposition())) {
             throw new IllegalStateException(FILE + " 第 " + entry.line() + " 行是成员行，不能用类级处置 "

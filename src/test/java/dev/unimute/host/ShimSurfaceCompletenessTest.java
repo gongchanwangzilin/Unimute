@@ -83,7 +83,8 @@ class ShimSurfaceCompletenessTest {
             case EXTRA -> Set.of(ShimSurfaceGapTable.FILL, ShimSurfaceGapTable.KEEP,
                     ShimSurfaceGapTable.INTENTIONAL, ShimSurfaceGapTable.INTENTIONAL_DUAL,
                     ShimSurfaceGapTable.DEFERRED).contains(entry.disposition());
-            case ABSENT_CLASS -> ShimSurfaceGapTable.ABSENT_CLASS.equals(entry.disposition());
+            case ABSENT_CLASS -> Set.of(ShimSurfaceGapTable.ABSENT_CLASS, ShimSurfaceGapTable.DECLARED_GAP)
+                    .contains(entry.disposition());
             case OWN_CLASS -> ShimSurfaceGapTable.OWN_CLASS.equals(entry.disposition());
         };
     }
@@ -355,6 +356,36 @@ class ShimSurfaceCompletenessTest {
         IllegalStateException thrown = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                 () -> ShimSurfaceGapTable.read(repo));
         assertTrue(thrown.getMessage().contains("owner"), "必须点名缺的是 owner 与判据: " + thrown.getMessage());
+    }
+
+    /**
+     * 类级行的处置：{@code declared-gap} 该放（整族按裁定不做，码与理由齐），{@code fill} 该拒
+     * （类级没有「补一个成员」这回事）。
+     */
+    @Test
+    void classRowAcceptsDeclaredGapButNotFill(@TempDir Path directory) throws IOException {
+        Path repo = directory;
+        Files.createDirectories(repo.resolve("handoffs"));
+        String header = String.join("\t", "# k", "class", "class.upstream", "member",
+                "descriptor", "decl", "refs", "refs_source", "disposition", "code", "owner",
+                "criterion", "reason");
+        String declared = String.join("\t", "CLASS", "net/minecraftforge/common/ticket/SimpleTicket",
+                "net/minecraftforge/common/ticket/SimpleTicket", "", "", "", "1", "-",
+                ShimSurfaceGapTable.DECLARED_GAP, "SHIM_MEMBER_ABSENT", "unassigned",
+                "不建 common/ticket/** 包，整族押后", "整族缺口：只做它就是个「类在、行为不在」的垫片");
+        Files.writeString(repo.resolve(ShimSurfaceGapTable.FILE), header + "\n" + declared + "\n");
+        assertEquals(ShimSurfaceGapTable.DECLARED_GAP,
+                ShimSurfaceGapTable.read(repo).count(ShimSurfaceGapTable.DECLARED_GAP),
+                "按裁定不做的整族类必须能落进表里，否则标记文件写了、生成器写了，读表的口却抛异常");
+
+        String fill = String.join("\t", "CLASS", "net/minecraftforge/common/ticket/SimpleTicket",
+                "net/minecraftforge/common/ticket/SimpleTicket", "", "", "", "1", "-",
+                ShimSurfaceGapTable.FILL, "SHIM_CLASS_NOT_PROVIDED", "unassigned",
+                "补这个类", "类级没有「补一个成员」这回事");
+        Files.writeString(repo.resolve(ShimSurfaceGapTable.FILE), header + "\n" + fill + "\n");
+        IllegalStateException thrown = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> ShimSurfaceGapTable.read(repo));
+        assertTrue(thrown.getMessage().contains("类级行"), "类级行用成员级处置要拒: " + thrown.getMessage());
     }
 
     /** 私有成员不参与比对：上游的私有助手我们本来就不该照抄，拿它判红会让闸门永远补不掉。 */

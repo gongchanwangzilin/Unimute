@@ -552,7 +552,7 @@ public final class LoaderMain {
                 // 一个制品类表都没有时不许冒充「并进来了」：这行要说清退回到了哪一档，
                 // 否则读者会把「索引里没有制品类」读成「这批制品的类都在宿主里」。
                 out.println("host-index artifact-classes=none reason=本批制品一个都打不开，索引不含制品类表；"
-                        + "依赖制品自有类的目标一律答 UNKNOWN（我方未证），不归模组");
+                        + "依赖制品自有类的目标一律答 UNKNOWN（加载器未证实），不归模组");
             } else {
                 // 半张制品表不许拿去声称 COMPLETE：少看一件就等于少看一批，而 COMPLETE 是「归因给模组」的举证门槛。
                 out.println("host-index coverage=INCOMPLETE reasons:artifact-unreadable="
@@ -734,7 +734,7 @@ public final class LoaderMain {
             return;
         }
         throw new IllegalStateException(CrashDiagnostic.CODE
-                + " 放行前 trace 不自洽（这是我们自己的装配 bug，不是模组被拒）："
+                + " 放行前 trace 不自洽（这是加载器自身的装配缺陷，不是模组被拒）："
                 + String.join(" | ", problems));
     }
 
@@ -779,7 +779,7 @@ public final class LoaderMain {
                         + dev.unimute.failure.CapabilityGapCodes.Code.EVENT_UNMAPPED.code() + "）");
             }
         }
-        out.println("=== 本次加载我们放弃了什么（共 " + (debt.size() + notApplicable.size()) + " 条）===");
+        out.println("=== 本次加载放弃了什么（共 " + (debt.size() + notApplicable.size()) + " 条）===");
         for (String line : debt) {
             out.println("DEBT " + line);
         }
@@ -886,7 +886,7 @@ public final class LoaderMain {
                 out.println("REFUSED " + dev.unimute.failure.RefusalLine.fields().code(LaunchChoice.UNAVAILABLE)
                         .subject(finding.subject())
                         .reason("有冲突需要玩家裁决，但当前没有可用的选择界面（无头启动或界面未装上）；"
-                                + "我们不替你挑边")
+                                + "加载器不替玩家挑边")
                         .detail(finding.logLine()).render());
                 return EXIT_REFUSED;
             }
@@ -896,7 +896,7 @@ public final class LoaderMain {
             if (picked < 0) {
                 out.println("REFUSED " + dev.unimute.failure.RefusalLine.fields().code(LaunchChoice.UNAVAILABLE)
                         .subject(finding.subject())
-                        .reason("玩家关窗或没有选择；我们不替你挑边")
+                        .reason("玩家关窗或没有选择；加载器不替玩家挑边")
                         .detail(finding.logLine()).render());
                 return EXIT_REFUSED;
             }
@@ -2066,7 +2066,7 @@ public final class LoaderMain {
         return head + "HOST_INCOMPLETE libs=" + libraries.size() + " source=" + source
                 + " provenance=none indexed=" + indexed
                 + " declared=" + known.declared() + " resolved=" + known.resolved() + " missing=" + missing
-                + " reason=清单里有 " + missing + " 条没解析成文件，我们没看全，不许据此判「宿主里没有这个类」";
+                + " reason=清单里有 " + missing + " 条没解析成文件，加载器没有看全，不许据此判「宿主里没有这个类」";
     }
 
 
@@ -2141,17 +2141,17 @@ public final class LoaderMain {
             if (reconciliation == null) {
                 // 明细行不再以 PASS/REFUSED 开头：判决已在首行给出，明细只报事实，避免被误读成判决。
                 out.println("mod " + modId + " registeredMixins=unaccounted carriedMixins=unaccounted"
-                        + " gaps=unaccounted (对账缺失，按我方债计入分母)");
+                        + " gaps=unaccounted (对账缺失，按加载器能力缺口计入分母)");
                 continue;
             }
             // 缺口是债不是通过：gaps>0 的制品在我们的明细里明确标成我方债，首行判决也随之变 REFUSED。
             // registeredMixins 说的是「进了对账面的条数」（carried + gaps 恰好等于它），不是「制品声明了多少」——
             // 一个字段答两个问题的那种错，读的人会把这一栏当分母。
             boolean clean = reconciliation.gaps() == 0;
-            out.println("mod " + modId + (clean ? "" : " [我方债]")
+            out.println("mod " + modId + (clean ? "" : " [加载器能力缺口]")
                     + " registeredMixins=" + reconciliation.declarations()
                     + " carriedMixins=" + reconciliation.carried() + " gaps=" + reconciliation.gaps()
-                    + (clean ? "" : " (我方债：缺口未承载，按 REFUSED 计入通过率分母，不进分子)"));
+                    + (clean ? "" : " (加载器能力缺口：缺口未承载，按 REFUSED 计入通过率分母，不进分子)"));
         }
         out.println("modIds: " + String.join(", ", planned.modIds()));
         for (Map.Entry<String, List<MixinPreflight.SlotClaim>> slot :

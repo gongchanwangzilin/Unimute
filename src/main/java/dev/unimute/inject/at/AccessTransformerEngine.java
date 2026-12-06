@@ -55,6 +55,9 @@ public final class AccessTransformerEngine {
 
     private static volatile Pending pending;
 
+    private static final java.util.concurrent.atomic.AtomicBoolean shutdownHookInstalled =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
     private static final java.util.concurrent.atomic.AtomicBoolean defineWalked =
             new java.util.concurrent.atomic.AtomicBoolean();
 
@@ -84,10 +87,11 @@ public final class AccessTransformerEngine {
         }
         pending = new Pending(List.copyOf(rules), mappings, Set.copyOf(hostClasses), modFiles, bundledFiles);
         program = null;
-        System.out.println("access-transformers files=" + (modFiles + bundledFiles) + " bundled=" + bundledFiles
-                + " mod=" + modFiles + " rules=" + rules.size() + " resolved=pending defects=" + defects.size()
-                + "（来源：制品 AT + 随加载器发布的 Forge widening 集；名字投影推迟到第一次定义原版类——"
-                + "装配阶段不读那张 3.9MB 映射表，启动早期不再多解析一遍）");
+        System.out.println("access-transformers installed files=" + (modFiles + bundledFiles) + " bundled="
+                + bundledFiles + " mod=" + modFiles + " rules=" + rules.size() + " defects=" + defects.size()
+                + "（**这不是应用结果**：本行只说读到了什么。名字投影在第一次定义原版类时做，"
+                + "应用计数见进程退出时的 `access-transformers applied` 行）");
+        installSummaryHook();
     }
 
     /**
@@ -175,6 +179,27 @@ public final class AccessTransformerEngine {
             return bytes;
         }
         return current.apply(internalName, bytes);
+    }
+
+    /**
+     * 进程退出时打一行应用结果。
+     *
+     * <p>为什么必须另起一行、而不是复用装配那行：装配发生在任何原版类被定义之前，那时
+     * {@code applied} 必然是 0；把它和「读到了多少条」印在一起，读的人会当成「一条都没应用」
+     * （r24 就是这么被误读了一轮）。
+     *
+     * <p>边界：{@code kill -9} 不会走到这里。正常退出、游戏崩溃退出都会走到。
+     */
+    private static void installSummaryHook() {
+        if (!shutdownHookInstalled.compareAndSet(false, true)) {
+            return;
+        }
+        Runtime.getRuntime().addShutdownHook(new Thread(AccessTransformerEngine::printSummary,
+                "unimute-access-transform-summary"));
+    }
+
+    private static void printSummary() {
+        System.out.println(summary());
     }
 
     /** 首次真正要用规则时才投影名字；投影结果与缺口只报一次。 */

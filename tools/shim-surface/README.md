@@ -34,6 +34,15 @@ python tools/shim-surface/shim-surface.py --repo . --classes-from <dir>
 
 谁往垫片里补了成员，闸门就会因为「计数与基线不符」而红——这是设计如此。**那一批里必须同时重生这五张表**（或通知基线维护者重生），否则闸门会一直红到有人来做。补完的成员对应的行会被脚本自动删掉，`marks` 里指向它的精确裁定会以 `unused marks` 打出来，一并删掉。
 
-## 引用面
+## 引用面（`refs` / `refs_source` 的口径）
 
-`--refs` 默认读 `~/.capy/work/corpus-scan/refs.<artifact>.tsv`（45 件 1.20.1 语料的逐制品引用表）。语料的 sha 摘要印在缺口表的表头里；换过语料就要重跑。
+`--refs` 默认读 `~/.capy/work/corpus-scan/` 下的逐制品扫描表（45 件 1.20.1 语料），语料摘要印在缺口表表头。**引用面必须同时算三处**，否则会漏掉一类真需求：
+
+| `refs_source` | 证据 | 数据来源 |
+| --- | --- | --- |
+| `owner` | 模组里有一条成员引用打到这个成员（`getstatic`/`new`/`checkcast`/`invoke*`） | `refs.<artifact>.tsv` |
+| `descriptor` | 这个**类**出现在被引用成员的描述符里（参数、返回、字段类型） | `classrefs.*.tsv` 的 `method-param` / `method-return` / `field-type` |
+| `hierarchy` | 这个类出现在模组类的父类或接口上 | `classrefs.*.tsv` 的 `super` / `interface` |
+| `-` | 三处都没有证据 | — |
+
+第一版只算了 `owner`，于是 `PlayMessages$SpawnEntity` 被记成 `refs=0`——它其实被 create 的 `PackageEntity#spawn` 签名引用（`descriptor` 那一档）。**排序派活前先看 `refs_source`**：`descriptor` 档的成员同样是真需求，只是调用点在签名里。`refs` 取「有证据的制品数」，同一成员三类证据取最强的一档（`owner` > `descriptor` > `hierarchy`）。

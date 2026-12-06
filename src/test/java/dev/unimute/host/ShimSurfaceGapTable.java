@@ -129,12 +129,12 @@ final class ShimSurfaceGapTable {
                 continue;
             }
             String[] columns = line.split("\t", -1);
-            if (columns.length != 12) {
-                throw new IllegalStateException(FILE + " 第 " + lineNumber + " 行不是 12 列（实际 " + columns.length
+            if (columns.length != 13) {
+                throw new IllegalStateException(FILE + " 第 " + lineNumber + " 行不是 13 列（实际 " + columns.length
                         + " 列）: " + line);
             }
-            Entry entry = new Entry(columns[0], columns[1], columns[3], columns[4], columns[7], columns[8],
-                    columns[9], columns[10], columns[11], lineNumber, parseRefs(columns[6], lineNumber));
+            Entry entry = new Entry(columns[0], columns[1], columns[3], columns[4], columns[8], columns[9],
+                    columns[10], columns[11], columns[12], lineNumber, parseRefs(columns[6], lineNumber));
             validate(entry);
             Entry previous = rows.put(entry.key(), entry);
             if (previous != null) {
@@ -208,31 +208,48 @@ final class ShimSurfaceGapTable {
 
     static final String BASELINE_FILE = "handoffs/shim-surface-fill-baseline.txt";
 
+    /** 棘轮的两种结果：涨（红）与落后（只提醒）。 */
+    record Ratchet(List<String> growth, List<String> stale) {
+
+        boolean holds() {
+            return growth.isEmpty();
+        }
+
+        String staleLine() {
+            return stale.isEmpty() ? "" : "ratchet stale: " + String.join("；", stale)
+                    + "（下次维护批请下调 handoffs/shim-surface-fill-baseline.txt）";
+        }
+    }
+
     /**
-     * 棘轮：本次计数必须**逐项等于**入库基线。
+     * 棘轮：**只拦涨**。
      *
-     * <p>比基线大 = 新增缺口（立刻拦住）；比基线小 = 修好了却没把基线改小——那一项以后就再也拦不住
-     * 新增缺口，数目会一直骗人。两个方向都红，所以这道台阶只能往下走。
+     * <p>{@code > 基线} = 新增缺口或新增多余成员，红。{@code < 基线} = 有人把缺口补掉了，**放行**，
+     * 只打一行 {@code ratchet stale} 提醒下次维护批把基线降下来。
+     *
+     * <p>为什么不是「必须相等」：每一次补成员都会让计数变小，若「变小也红」，任何补成员的 PR 都必须
+     * 与基线重生同批——那是结构性死锁（UNIM-133 的 #387 就撞在上面）。提醒负责让基线不落后，
+     * 红负责拦住新增；两件事分开，谁都不用等谁。
      */
-    static List<String> ratchet(Map<String, Integer> current, Map<String, Integer> baseline) {
-        List<String> findings = new ArrayList<>();
+    static Ratchet ratchet(Map<String, Integer> current, Map<String, Integer> baseline) {
+        List<String> growth = new ArrayList<>();
+        List<String> stale = new ArrayList<>();
         Set<String> keys = new TreeSet<>(baseline.keySet());
         keys.addAll(current.keySet());
         for (String key : keys) {
             Integer expected = baseline.get(key);
             Integer actual = current.get(key);
             if (expected == null) {
-                findings.add(key + " 在 " + BASELINE_FILE + " 里没有这一项（实际 " + actual + "）");
+                growth.add(key + " 在 " + BASELINE_FILE + " 里没有这一项（实际 " + actual + "）：新增一栏就得进基线");
             } else if (actual == null) {
-                findings.add(key + "=" + expected + " 在基线里，但本次算不出来");
+                growth.add(key + "=" + expected + " 在基线里，但本次算不出来");
             } else if (actual > expected) {
-                findings.add(key + " 从 " + expected + " 涨到 " + actual + "：新增缺口，先处置再改基线");
+                growth.add(key + " 从 " + expected + " 涨到 " + actual + "：新增缺口，先处置再改基线");
             } else if (actual < expected) {
-                findings.add(key + " 从 " + expected + " 降到 " + actual + "：修好了就要同批把 "
-                        + BASELINE_FILE + " 这一项改小，否则棘轮以后拦不住新增");
+                stale.add(key + " baseline=" + expected + " actual=" + actual);
             }
         }
-        return findings;
+        return new Ratchet(growth, stale);
     }
 
     static Map<String, Integer> readBaseline(Path repo) {

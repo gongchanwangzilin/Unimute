@@ -114,20 +114,24 @@ class ShimSurfaceCompletenessTest {
     }
 
     /**
-     * 棘轮：本次计数必须逐项等于入库基线。多加一条缺口立刻红；补完了却没把基线改小，同样红。
+     * 棘轮：**只拦涨**。计数涨了红；计数降了放行并打一行 {@code ratchet stale} 提醒下调基线。
      */
     @Test
-    void surfaceCountsMatchTheRatchetBaseline() {
+    void surfaceCountsDoNotExceedTheRatchetBaseline() {
         Path repo = ShimSurfaceBaseline.repoRoot();
         List<Row> rows = ShimSurfaceDiff.diff(ShimSurfaceBaseline.read(repo).members(),
                 ShimSurfaceBaseline.ourClasses());
         ShimSurfaceGapTable table = ShimSurfaceGapTable.read(repo);
         Map<String, Integer> current = counters(rows, table);
-        List<String> findings = ShimSurfaceGapTable.ratchet(current, ShimSurfaceGapTable.readBaseline(repo));
+        ShimSurfaceGapTable.Ratchet ratchet = ShimSurfaceGapTable.ratchet(current,
+                ShimSurfaceGapTable.readBaseline(repo));
 
         System.out.println("ratchet " + current);
-        assertTrue(findings.isEmpty(), () -> "棘轮对不上（" + ShimSurfaceGapTable.BASELINE_FILE + "）：\n"
-                + String.join("\n", findings));
+        if (!ratchet.stale().isEmpty()) {
+            System.out.println(ratchet.staleLine());
+        }
+        assertTrue(ratchet.holds(), () -> "缺口涨了（" + ShimSurfaceGapTable.BASELINE_FILE + "）：\n"
+                + String.join("\n", ratchet.growth()));
     }
 
     /** 本次四个计数：缺口总数、其中仍 open 的、多出来总数、其中仍 open 的。 */
@@ -158,21 +162,30 @@ class ShimSurfaceCompletenessTest {
         return counters;
     }
 
-    /** 棘轮两个方向各一条用例：涨了要红、降了也要红。只有一条的判据通常是从没触发过的那个方向。 */
+    /**
+     * 棘轮两个方向各一条用例：涨了要红、降了要放行但留提醒。
+     *
+     * <p>「降了也红」曾经是判据，结果是任何补成员的 PR 都必须与基线重生同批（UNIM-133 的 #387 死在这上面）。
+     * 现在降了只提醒：提醒让基线不落后，红只拦新增。
+     */
     @Test
-    void ratchetIsTwoWay() {
+    void ratchetOnlyBlocksGrowth() {
         Map<String, Integer> baseline = Map.of("missing.total", 10, "missing.open", 7);
-        assertTrue(ShimSurfaceGapTable.ratchet(Map.of("missing.total", 11, "missing.open", 7), baseline)
-                        .stream().anyMatch(finding -> finding.contains("涨到 11")),
-                "缺口变多必须红");
-        assertTrue(ShimSurfaceGapTable.ratchet(Map.of("missing.total", 9, "missing.open", 7), baseline)
-                        .stream().anyMatch(finding -> finding.contains("降到 9")),
-                "缺口变少也必须红：不改基线，棘轮以后就拦不住新增");
-        assertTrue(ShimSurfaceGapTable.ratchet(Map.of("missing.total", 10, "missing.open", 7), baseline).isEmpty(),
-                "与基线一致才算过");
-        assertTrue(ShimSurfaceGapTable.ratchet(Map.of("missing.total", 10, "missing.open", 7, "extra.total", 3),
-                        baseline).stream().anyMatch(finding -> finding.contains("没有这一项")),
-                "基线里没有的计数项同样是红：新增一栏却没进基线，等于没人看它");
+        ShimSurfaceGapTable.Ratchet grown = ShimSurfaceGapTable.ratchet(
+                Map.of("missing.total", 11, "missing.open", 7), baseline);
+        assertFalse(grown.holds(), "缺口变多必须红");
+        assertTrue(grown.growth().stream().anyMatch(finding -> finding.contains("涨到 11")), grown.growth().toString());
+
+        ShimSurfaceGapTable.Ratchet shrunk = ShimSurfaceGapTable.ratchet(
+                Map.of("missing.total", 9, "missing.open", 7), baseline);
+        assertTrue(shrunk.holds(), "缺口变少必须放行：补成员不该被基线挡住");
+        assertTrue(shrunk.staleLine().contains("baseline=10 actual=9"), shrunk.staleLine());
+
+        assertTrue(ShimSurfaceGapTable.ratchet(Map.of("missing.total", 10, "missing.open", 7), baseline).holds(),
+                "与基线一致当然通过");
+        assertFalse(ShimSurfaceGapTable.ratchet(
+                        Map.of("missing.total", 10, "missing.open", 7, "extra.total", 3), baseline).holds(),
+                "基线里没有的计数项仍然是红：新增一栏却没进基线，等于没人看它");
     }
 
     /** 表不能被当成垃圾桶：补上的成员必须把行删掉，否则表里会积着「已经不存在」的缺口。 */
@@ -260,10 +273,12 @@ class ShimSurfaceCompletenessTest {
     void fillRowWithoutOwnerOrCriterionIsRejected(@TempDir Path directory) throws IOException {
         Path repo = directory;
         Files.createDirectories(repo.resolve("handoffs"));
-        String header = "# k\tclass\tclass.upstream\tmember\tdescriptor\tdecl\trefs\tdisposition\tcode\towner"
-                + "\tcriterion\treason";
-        Files.writeString(repo.resolve(ShimSurfaceGapTable.FILE), header + "\n"
-                + "MEMBER\tnet/minecraftforge/common/X\tX\tcreate\t()V\t\t0\tfill\tSHIM_MEMBER_ABSENT\t\t\t占位\n");
+        String header = String.join("\t", "# k", "class", "class.upstream", "member",
+                "descriptor", "decl", "refs", "refs_source", "disposition", "code", "owner",
+                "criterion", "reason");
+        String row = String.join("\t", "MEMBER", "net/minecraftforge/common/X", "X", "create", "()V",
+                "", "0", "-", "fill", "SHIM_MEMBER_ABSENT", "", "", "占位");
+        Files.writeString(repo.resolve(ShimSurfaceGapTable.FILE), header + "\n" + row + "\n");
 
         IllegalStateException thrown = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                 () -> ShimSurfaceGapTable.read(repo));

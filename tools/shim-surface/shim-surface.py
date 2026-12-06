@@ -554,7 +554,8 @@ def main(argv):
                    "# columns: package	class	class.upstream	member	descriptor	refs	disposition"
                    "	code	owner	criterion	reason"]
     by_package = Counter()
-    for entry in sorted(extra, key=lambda r: (r[1], r[3], r[4])):
+    # 先按引用面降序：被语料引用过的那几条会真的炸，零引用的跟着包走
+    for entry in sorted(extra, key=lambda r: (-int(r[6]), r[7], r[1], r[3], r[4])):
         parts = entry[1].split("/")
         package = "/".join(parts[:-1])
         by_package[package] += 1
@@ -578,6 +579,12 @@ def main(argv):
         priority.append("%d\t%s\t%d\t%d\t%d" % (index, pkg, package_gaps[pkg], package_refs[pkg],
                                                 package_gaps[pkg] * package_refs[pkg]))
     top_members = sorted(missing, key=lambda r: (-int(r[6]), r[1], r[3], r[4]))[:20]
+    conflicts = [r for r in extra if r[7] == "fill"]
+    priority.append("# signature conflicts (same name, different descriptor): fix by reference surface first,"
+                    " never keep two shapes")
+    priority.append("# columns: rank	class	member	descriptor	refs	owner")
+    for index, entry in enumerate(sorted(conflicts, key=lambda r: (-int(r[6]), r[1], r[3])), start=1):
+        priority.append("%d	%s	%s	%s	%s	%s" % (index, entry[1], entry[3], entry[4], entry[6], entry[9]))
     priority.append("# top 20 individual members by reference count (the next parallel batch)")
     priority.append("# columns: rank\tclass\tclass.upstream\tmember\tdescriptor\trefs")
     for index, entry in enumerate(top_members, start=1):

@@ -67,3 +67,4 @@ RULE	net/minecraftforge/fml/	fill	-	UNIM-117	补上这条成员（或按码登�
 RULE	net/minecraftforge/forgespi/	fill	-	UNIM-117	补上这条成员（或按码登记不做）之后删掉本行	主导者 2026-12-06 分派：fml 与 forgespi 归 UNIM-117	member
 RULE	net/minecraftforge/registries/	fill	-	UNIM-120	补上这条成员（或按码登记不做）之后删掉本行	主导者 2026-12-06 分派：registries 与 network 归 UNIM-120	member
 RULE	net/minecraftforge/network/	fill	-	UNIM-120	补上这条成员（或按码登记不做）之后删掉本行	主导者 2026-12-06 分派：registries 与 network 归 UNIM-120	member
+org/spongepowered/asm/mixin/injection/InjectionPoint	<init>	(Ljava/lang/String;Lorg/spongepowered/asm/mixin/injection/InjectionPoint$Specifier;Ljava/lang/String;)V	fill	SHIM_MEMBER_EXTRA	unassigned	补成两个形制都提供（0.8.5 的 Selector 版 + 0.8.7 的 Specifier 版），不是二选一：语料里真的引用了 Specifier 版	语料里这一条被引用过：它来自 mixin 0.8.7 的成员形制（Selector$Specifier），而上游基线是 0.8.5（Selector）。这是版本形制差异，不是我们多写——两个版本都得提供

@@ -235,13 +235,16 @@ public final class SoundDefinition {
         /**
          * 缺省命名空间（{@code minecraft}）时只写路径，否则写完整 {@code 命名空间:路径}（上游同形）。
          *
-         * <p><b>判据为什么写在 {@code toString()} 上</b>：{@code getNamespace()}/{@code getPath()} 在运行期那份
-         * {@code class_2960} 上是 mojmap 名（{@code m_135827_}/{@code m_135815_}），照 intermediary 名调用会在运行期
-         * 抛 {@code NoSuchMethodError: 'String net.minecraft.class_2960.method_12836()'}——CI 上实测过这条；
-         * {@code toString()} 是三种命名空间里都存在的唯一共同面，语义等价（{@code namespace:path}）。
+         * <p><b>判据为什么写在 {@code toString()} 上</b>：{@code toString()} 不依赖被映射的访问器名，
+         * 在 official / intermediary / yarn 三种视图下都成立（语义就是 {@code namespace:path}）；
+         * 而 {@code getNamespace()}/{@code getPath()} 是两个要经过映射的名字，写死任何一种名字都会在
+         * 换视图时变成 {@code NoSuchMethodError}。不带 {@code :} 的串按上游语义当成缺省命名空间下的路径。
          */
         private String stripMcPrefix(class_2960 location) {
             String text = location.toString();
+            if (!text.contains(":")) {
+                return text;
+            }
             return text.startsWith(MINECRAFT_PREFIX) ? text.substring(MINECRAFT_PREFIX.length()) : text;
         }
 

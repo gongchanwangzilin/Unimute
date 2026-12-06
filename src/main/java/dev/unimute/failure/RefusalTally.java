@@ -44,13 +44,18 @@ public final class RefusalTally {
 
     private final Map<Bucket, List<LoadRefusal>> refusalsByBucket;
     private final Map<String, Integer> countByCode;
-    private final int skippedOptional;
+    private final int planSkipped;
+    private final int injectionPointSkipped;
 
     private RefusalTally(
-            Map<Bucket, List<LoadRefusal>> refusalsByBucket, Map<String, Integer> countByCode, int skippedOptional) {
+            Map<Bucket, List<LoadRefusal>> refusalsByBucket,
+            Map<String, Integer> countByCode,
+            int planSkipped,
+            int injectionPointSkipped) {
         this.refusalsByBucket = refusalsByBucket;
         this.countByCode = countByCode;
-        this.skippedOptional = skippedOptional;
+        this.planSkipped = planSkipped;
+        this.injectionPointSkipped = injectionPointSkipped;
     }
 
     public static RefusalTally of(List<LoadRefusal> refusals) {
@@ -65,12 +70,39 @@ public final class RefusalTally {
      *
      * @param skippedOptional required=false 且目标缺失、被静态计划跳过的注入数；不得为负
      */
-    public static RefusalTally of(List<LoadRefusal> refusals, int skippedOptional) {
+    public static RefusalTally of(List<LoadRefusal> refusals, int planSkipped) {
+        return of(refusals, planSkipped, 0);
+    }
+
+    /**
+     * 两个<b>互不相干</b>的跳过计数：说清它们为什么要分开，比说清它们各是多少重要。
+     *
+     * <ul>
+     *   <li>{@code planSkipped}：{@code required=false} 且<b>目标类不在</b>，静态计划把整条声明跳过了
+     *       ——「可选目标不在」；</li>
+     *   <li>{@code injectionPointSkipped}：目标类<b>在</b>，但注入点一处都没找到，注入台账里记 SKIPPED
+     *       ——「目标在但注入点没找到」。</li>
+     * </ul>
+     *
+     * <p>合成一个数会让玩家的「本次放弃了什么」少一整类：一个制品有 5 处 {@code @At} 零匹配、我们一处都
+     * 没注入，判决行仍印 {@code skipped=0}。两者对玩家的话也不同——前者是「模组标了可选、目标缺失」，
+     * 后者是「我们没找到该插的地方」，修的人方向不同。所以这里只有两个字段、两个访问器，**没有合计值**。
+     *
+     * <p>两个数都不进任何拒绝桶、不进 {@link #total()}、不出现在 {@link #byCode()}。
+     *
+     * @param planSkipped          静态计划跳过的声明数；不得为负
+     * @param injectionPointSkipped 目标在而注入点未找到的数；不得为负，且<b>不许</b>在这里重算
+     *                             （唯一来源是注入台账的 SKIPPED 行，重算即第二份判据）
+     */
+    public static RefusalTally of(List<LoadRefusal> refusals, int planSkipped, int injectionPointSkipped) {
         if (refusals == null) {
             throw new IllegalArgumentException("拒绝记录列表不得为空引用；无拒绝时传空列表");
         }
-        if (skippedOptional < 0) {
-            throw new IllegalArgumentException("跳过的注入数不得为负: " + skippedOptional);
+        if (planSkipped < 0) {
+            throw new IllegalArgumentException("静态计划跳过的声明数不得为负: " + planSkipped);
+        }
+        if (injectionPointSkipped < 0) {
+            throw new IllegalArgumentException("注入点级跳过数不得为负: " + injectionPointSkipped);
         }
         Map<Bucket, List<LoadRefusal>> grouped = new EnumMap<>(Bucket.class);
         for (Bucket bucket : Bucket.values()) {
@@ -81,6 +113,12 @@ public final class RefusalTally {
             if (refusal == null) {
                 throw new IllegalArgumentException("拒绝记录列表中不得包含空元素");
             }
+            if (EventCodes.isEventCode(refusal.code())) {
+                throw new IllegalStateException(
+                        "事件码不得进拒绝统计（记账错，不是制品错了）：" + refusal.code()
+                                + " subject=" + refusal.subject()
+                                + " —— 事件码只进事件计数，进 RefusalTally 会把通过率的分母判死");
+            }
             grouped.get(bucketOf(refusal)).add(refusal);
             codes.merge(refusal.code(), 1, Integer::sum);
         }
@@ -89,12 +127,24 @@ public final class RefusalTally {
             frozen.put(bucket, List.copyOf(grouped.get(bucket)));
         }
         return new RefusalTally(
-                Collections.unmodifiableMap(frozen), Collections.unmodifiableMap(codes), skippedOptional);
+                Collections.unmodifiableMap(frozen),
+                Collections.unmodifiableMap(codes),
+                planSkipped,
+                injectionPointSkipped);
     }
 
-    /** 按 required=false 跳过的注入数：独立计数，不属于四个拒绝桶，也不计入 {@link #total()}。 */
-    public int skipped() {
-        return skippedOptional;
+    /** 静态计划级跳过：{@code required=false} 且目标类不在。独立计数，不进任何拒绝桶。 */
+    public int planSkipped() {
+        return planSkipped;
+    }
+
+    /**
+     * 注入点级跳过：目标类在、但注入点一处都没找到。独立计数，不进任何拒绝桶。
+     *
+     * <p>数与 {@link #planSkipped()} 分开印，不合成一个 {@code skipped=}。
+     */
+    public int injectionPointSkipped() {
+        return injectionPointSkipped;
     }
 
     /**

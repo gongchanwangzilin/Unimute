@@ -112,8 +112,51 @@ class InjectionEngineTest {
         assertFalse(outcome.transformedClasses().containsKey("bench/Child"));
     }
 
+    /**
+     * {@code @ModifyArg} 在<b>合法</b>宿主字节上真的改写了那一个实参，并且说清改写了几处。
+     *
+     * <p>这条用例的夹具旧到写错了对象：它调 {@code INVOKESTATIC Sink.mix(II)V} 却没压两个 int，宿主字节
+     * 自己就栈下溢，于是断言实际量到的是「输入字节非法」（{@code INJECT_INPUT_BYTECODE_INVALID}），
+     * 而不是 {@code @ModifyArg} 的结局。既然 {@code ArgTransform} 已经承
+     * 载 {@code @ModifyArg}（{@code 74b2223f}/{@code 88b333b3}），命题就换成「实现了就对」：
+     * 合法字节 + {@code @ModifyArg} ⇒ 落在那条调用上、台账写清改写了几处、字节真的带回来。
+     */
     @Test
-    void modifyArgPlanIsRefusedWithItsOwnCodeInsteadOfHangingInLocated() {
+    void modifyArgOnAValidHostIsAppliedAndSaysHowManySitesWereRewritten() {
+        InjectionEngine.Outcome outcome = InjectionEngine.apply(
+                List.of(mixin(tickMixin().handler("onArg", "(I)I", Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+                        MixinFixture.MODIFY_ARG, elements -> elements
+                                .selectors("tick()V")
+                                .at("INVOKE", "Lbench/Sink;mix(II)V", 0)
+                                .number("index", 0)))),
+                hostClasses(TransformFixtures.host("tick", "()V", visitor -> {
+                    visitor.visitInsn(Opcodes.ICONST_1);
+                    visitor.visitInsn(Opcodes.ICONST_2);
+                    visitor.visitMethodInsn(Opcodes.INVOKESTATIC, "bench/Sink", "mix", "(II)V", false);
+                    visitor.visitInsn(Opcodes.RETURN);
+                })));
+
+        assertEquals(1, outcome.of(InjectionEngine.Status.APPLIED).size(), outcome.ledger().toString());
+        assertTrue(outcome.of(InjectionEngine.Status.REFUSED).isEmpty(), outcome.ledger().toString());
+        assertTrue(outcome.of(InjectionEngine.Status.LOCATED).isEmpty(),
+                "找到了但没写不许悬在 LOCATED：要么落，要么带码拒");
+        InjectionEngine.LedgerEntry entry = outcome.of(InjectionEngine.Status.APPLIED).get(0);
+        assertEquals("ModifyArg", entry.annotation());
+        assertTrue(entry.detail().contains("改写了 1 处"),
+                "改写了几处必须写进台账：读的人要知道这条声明到底动了几条指令: " + entry.detail());
+        assertTrue(outcome.transformedClasses().containsKey(HOST_CLASS.replace('.', '/')),
+                "应用成功必须带回改写后的宿主字节");
+    }
+
+    /**
+     * 宿主字节本身栈不平衡时，{@code @ModifyArg} 这一路也必须带 {@code INJECT_INPUT_BYTECODE_INVALID} 拒、
+     * 且一条字节码都不交回去——不许把它算成「模组没写对注解」，更不许把一份装不上的类交给运行期。
+     *
+     * <p>这一格原本被上面那条用例的非法夹具顺带量到，但混在「{@code @ModifyArg} 未实现」的命题里，
+     * 两件事都不清。它单独存在的价值是：这是我们自己的校验器真的会拦下非法宿主字节的证据。
+     */
+    @Test
+    void modifyArgOnAStackUnbalancedHostIsRefusedAsBrokenInput() {
         InjectionEngine.Outcome outcome = InjectionEngine.apply(
                 List.of(mixin(tickMixin().handler("onArg", "(I)I", Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
                         MixinFixture.MODIFY_ARG, elements -> elements
@@ -125,12 +168,10 @@ class InjectionEngineTest {
 
         assertEquals(1, outcome.of(InjectionEngine.Status.REFUSED).size(), outcome.ledger().toString());
         InjectionEngine.LedgerEntry entry = outcome.of(InjectionEngine.Status.REFUSED).get(0);
-        assertEquals("ARG_TRANSFORM_UNIMPLEMENTED", entry.code());
-        assertEquals("ModifyArg", entry.annotation());
-        assertTrue(entry.detail().contains("定位到了"), "定位到的落点要写进拒绝理由：读的人要知道我们找到了什么");
-        assertFalse(outcome.complete(), "没改写就是没落地");
-        assertTrue(outcome.of(InjectionEngine.Status.APPLIED).isEmpty());
-        assertTrue(outcome.of(InjectionEngine.Status.LOCATED).isEmpty(),
-                "找到了但没写不许悬在 LOCATED：要么落，要么带码拒");
+        assertEquals("INJECT_INPUT_BYTECODE_INVALID", entry.code(), outcome.ledger().toString());
+        assertTrue(entry.detail().contains("原始字节"),
+                "理由要说清是输入本来就装不上，不是我们的改写写坏的: " + entry.detail());
+        assertTrue(outcome.transformedClasses().isEmpty(), "输入装不上时一条字节码都不许交回去");
+        assertFalse(outcome.complete(), "这一件不完整");
     }
 }

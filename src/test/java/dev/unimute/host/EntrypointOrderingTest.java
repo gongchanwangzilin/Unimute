@@ -65,10 +65,18 @@ class EntrypointOrderingTest {
             assertEquals(1, Probe.calls, "入口点刚好执行一次");
             assertEquals(TOKEN, Probe.token, "探针 token 必须出现在执行路径上");
             assertEquals(1, pending.executed().size(), "执行记录一条，不是零条也不是两条");
-            assertEquals(
-                    List.of("entrypoints deferred pending=1", "entrypoints ran=1"),
-                    ledger,
-                    "登记与执行各一行台账，顺序固定");
+            // 登记与执行各一行、顺序固定；回执行只断它承接的那几个字段。
+            // **不整串相等**：那行还带 code= 与 entrypoint=，把它们钉死等于每加一个字段就红一次，
+            // 而那时的人只会把新字段补进期望串、不会去想它该不该有——判据就退化成了快照。
+            assertEquals(4, ledger.size(), "台账必须是四行（登记 / 执行 / 回执 / 扩展点自证）: " + ledger);
+            assertEquals("entrypoints deferred pending=1", ledger.get(0), "第一行是登记: " + ledger);
+            assertEquals("entrypoints ran=1", ledger.get(1), "第二行是执行: " + ledger);
+            assertTrue(ledger.get(2).startsWith("entrypoints outcome mod=probemod slot=INIT state=RAN"),
+                    "第三行是回执，前四个字段固定: " + ledger.get(2));
+            assertTrue(ledger.get(2).contains("entrypoint=" + PROBE + "#onInitialize()V"),
+                    "回执必须点名跑的是哪个入口点: " + ledger.get(2));
+            assertTrue(ledger.get(3).startsWith("extension-points registered="),
+                    "第四行是扩展点自证：0 也要自己说 0: " + ledger.get(3));
         }
     }
 

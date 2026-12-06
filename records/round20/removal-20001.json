@@ -1,0 +1,27 @@
+{
+  "recordType": "REMOVAL",
+  "recordId": "REM-20001",
+  "round": 20,
+  "removed": [
+    {
+      "path": "src/test/java/org/spongepowered/asm/mixin/injection/Inject.java",
+      "sha256": "95d7ec1faa0e4cb46be5b91bc541fc95f1cd87f55f6a1708b5d8117e815d9952",
+      "reason": "测试树里的影子垫片退役（#148）。它与产品垫片同 FQN 却自己声明了另一份元素面：影子写 method: String[]、没有 cancellable()，产品是 method: String、有 cancellable()。后果是夹具编得过、产品那条形状编不过（L4 的 RetMixins 撞在 cannot find symbol: method cancellable()），也就是测试验的是一条产品不存在的形状。改法是删影子、夹具直接用产品垫片，而不是把影子补齐——补齐只是让两份继续分叉。删除后由新增的 ShimSurfaceParityTest 钉住：这四个注解解析到的 code source 必须与产品类相同，影子一旦回来就红。决定与授权：主导者（本轮，窗口 #4）。"
+    },
+    {
+      "path": "src/test/java/org/spongepowered/asm/mixin/Mixin.java",
+      "sha256": "97c78ca5b0cf97f339af67b6f1d83fea1a6e3820138f9ea537f65e833b9f2e22",
+      "reason": "同上（#148）：影子把 @Retention 写成 CLASS，产品是 RUNTIME。注解保留级别属于字节码形状，两份各持一份时夹具验的是产品不会看到的那个形状。产品垫片本来就在测试编译路径上，删影子后夹具直接用它，分叉面归零。决定与授权：主导者（本轮，窗口 #4）。"
+    },
+    {
+      "path": "src/test/java/org/spongepowered/asm/mixin/Overwrite.java",
+      "sha256": "017658c3e92312125c66afb8322d18c0b08795099860a2131d37638768ebbd1c",
+      "reason": "同上（#148）：影子是 @Retention(CLASS)、无成员，产品是 @Retention(RUNTIME) 且带 constraints/aliases/remap。夹具按影子写就编得过，按产品形状读就散架。删影子、夹具改用产品垫片；元素面由 ShimSurfaceParityTest 钉住。决定与授权：主导者（本轮，窗口 #4）。"
+    },
+    {
+      "path": "src/test/java/net/fabricmc/api/ModInitializer.java",
+      "sha256": "eda7de94774087c4887bd3aa9f21191533cec1c02f7a00b2c1a22a04484003ed",
+      "reason": "同上（#148）：与产品 net.fabricmc.api.ModInitializer 同 FQN 的影子接口。同 FQN 两份声明意味着「测试验的入口类型」与「模组字节码链接到的那一个」可以是两个东西，而这正是我们反复吃亏的那一类假绿。产品垫片在测试编译路径上，删影子即无分叉。决定与授权：主导者（本轮，窗口 #4）。"
+    }
+  ]
+}

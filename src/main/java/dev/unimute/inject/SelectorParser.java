@@ -42,6 +42,16 @@ abstract class SelectorParser implements InjectionAnnotationParser {
         this.atKinds = Set.copyOf(atKinds);
     }
 
+    /** {@code -1} 是 {@code require}/{@code expect} 的缺省值：读成「按配置来」，不是「负值」。 */
+    private static OptionalInt unsetIfConfigured(OptionalInt declared) {
+        return !declared.isEmpty() && declared.getAsInt() == -1 ? OptionalInt.empty() : declared;
+    }
+
+    /** 上游：{@code allow} 上「小于 1 的值被忽略」——{@code 0} 不是「至多 0 处」，{@code -2} 也不是错误。 */
+    private static OptionalInt ignoredBelowOne(OptionalInt declared) {
+        return !declared.isEmpty() && declared.getAsInt() < 1 ? OptionalInt.empty() : declared;
+    }
+
     @Override
     public final String descriptor() {
         return descriptor;
@@ -61,9 +71,10 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             rejections.add(refuse(context, InjectionRejectionCode.SELECTOR_MISSING,
                     "@" + annotationName() + " 缺少 method 选择器，无法确定注入目标"));
         }
+        List<SelectorGap> gaps = new ArrayList<>();
         Optional<InjectionPoint> at = annotation.nested("at").isEmpty() && defaultAt().isPresent()
                 ? defaultAt()
-                : AtReader.read(context, annotationName(), annotation, atKinds, rejections);
+                : AtReader.read(context, annotationName(), annotation, atKinds, rejections, gaps);
         int rejectionsBeforeSlice = rejections.size();
         Optional<dev.unimute.inject.arg.Slice> slice =
                 SliceReader.read(context, annotationName(), annotation, rejections);
@@ -73,32 +84,37 @@ abstract class SelectorParser implements InjectionAnnotationParser {
         if (slice.isEmpty() && annotation.raw("slice").isPresent()) {
             // raw 而不是 nested：slice 写成数组时 nested 读不到（@Inject.slice 在上游是 Slice[]），
             // 只看 nested 会把「写了 slice 但没承载」当成「没写 slice」，计划照建、注入范围悄悄放大。
-            return new AnnotationParse(List.of(), rejections);
+            return new AnnotationParse(List.of(), rejections, gaps);
         }
-        OptionalInt require = intElement(context, annotation, "require", rejections);
-        OptionalInt expect = intElement(context, annotation, "expect", rejections);
-        OptionalInt allow = intElement(context, annotation, "allow", rejections);
+        // 三个计数元素的「没写」由上游注解自己定（Inject.java，Mixin master）：
+        //   require() default -1  —— "default specified by the containing config"，即按配置的 defaultRequire；
+        //   expect()  default 1，javadoc「Like require()」，所以 -1 与 require 同义（按配置）、0 是真实取值；
+        //   allow()   default -1，javadoc「Setting any value 1 or greater is allowed. Values less than 1 or
+        //   less than require are ignored.」——allow 上小于 1 的值是被忽略，不是错误。
+        // 此前这里把三个元素的任何负数一律拒成「负值没有定义」：作者显式写 -1（等于没写、完全合法）的模组
+        // 会被整类拒掉——玩家看到「加载器报错」，模组作者却什么都没写错。误杀比缺口贵。
+        OptionalInt require = unsetIfConfigured(intElement(context, annotation, "require", rejections));
+        OptionalInt expect = unsetIfConfigured(intElement(context, annotation, "expect", rejections));
+        OptionalInt allow = ignoredBelowOne(intElement(context, annotation, "allow", rejections));
         List<ConstantMatch> constants = constantMatches(context, annotation, rejections);
-        if (!allow.isEmpty() && allow.getAsInt() < 0) {
-            // 上游 allow 的缺省值是 -1（没有上限），显式写负数与缺省等价；但写别的负数没有定义，
-            // 按「不确定就拒绝」处理，不把它当成「没有上限」糊过去。
-            rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
-                    "allow=" + allow.getAsInt() + " 是负数：上游只把 -1 当作「没有上限」"));
-            return new AnnotationParse(List.of(), rejections);
-        }
         if (!require.isEmpty() && require.getAsInt() < 0) {
             rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
-                    "require=" + require.getAsInt() + " 是负数：上游只用非负整数表示「至少要几处匹配」，负值没有定义"));
-            return new AnnotationParse(List.of(), rejections);
+                    "require=" + require.getAsInt() + " 小于 -1：上游只用 -1 表示「按配置」，其余负值没有定义"));
+            return new AnnotationParse(List.of(), rejections, gaps);
         }
         if (!expect.isEmpty() && expect.getAsInt() < 0) {
             rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
-                    "expect=" + expect.getAsInt() + " 是负数：它断言「这里应该有几次匹配」，负值没有定义"));
-            return new AnnotationParse(List.of(), rejections);
+                    "expect=" + expect.getAsInt() + " 小于 -1：上游只用 -1 表示「按配置」，其余负值没有定义"));
+            return new AnnotationParse(List.of(), rejections, gaps);
         }
         List<InjectionPlan> plans = new ArrayList<>();
-        List<SelectorGap> gaps = new ArrayList<>();
         LocalsCapture locals = localsOf(context, annotation, rejections);
+        if (!rejections.isEmpty()) {
+            // 已经有一条拒绝就不许再建计划：拒绝里至少有一条是「选哪一个」的判据（未解释的元素 index/name/
+            // ordinal、@At 写坏的种类），照常建计划等于按默认落点改一个别的东西——同一条记录上既有拒绝又有
+            // APPLIED，字节码却是没被要求的那一份。其余声明照常承载，整类是否 Rejected 由 InjectionPlanParser 判。
+            return new AnnotationParse(List.of(), rejections, gaps);
+        }
         for (String selector : selectors) {
             Optional<Member> member = Member.parse(selector);
             if (member.isEmpty()) {
@@ -118,7 +134,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                     continue;
                 }
                 if (disposition == SelectorShapes.Disposition.GAP) {
-                    gaps.add(shapeGap(context, selector));
+                    gaps.addAll(shapeGaps(context, selector));
                     continue;
                 }
                 if (SelectorShapes.classOf(selector) == SelectorShapes.Shape.BARE_NAME) {
@@ -292,12 +308,17 @@ abstract class SelectorParser implements InjectionAnnotationParser {
     }
 
     /** 量词/正则形态（{@link SelectorShapes.Disposition#GAP}）：合法，但我们只解释精确选择器与裸名。 */
-    private SelectorGap shapeGap(ParseContext context, String selector) {
-        return new SelectorGap(LedgerCodes.SELECTOR_SHAPE_UNIMPLEMENTED, context.mixinClass(),
-                context.handlerMember(), context.soleTargetOrEmpty(), selector,
-                "@" + annotationName() + " 的选择器 " + selector + " 是 " + SelectorShapes.classOf(selector)
-                        + " 形态：上游按量词/正则匹配全部成员，本骨架只解释精确选择器与裸名，"
-                        + "因此这条声明不注入，同一类的其余声明照常加载");
+    private List<SelectorGap> shapeGaps(ParseContext context, String selector) {
+        List<SelectorGap> out = new ArrayList<>();
+        // 每个目标类一行：`owner` 是从目标类算出来的，拼成 "A,B" 会让这一行谁也归不上。
+        for (String target : context.targetClasses()) {
+            out.add(new SelectorGap(LedgerCodes.SELECTOR_SHAPE_UNIMPLEMENTED, context.mixinClass(),
+                    context.handlerMember(), target, selector,
+                    "@" + annotationName() + " 的选择器 " + selector + " 是 " + SelectorShapes.classOf(selector)
+                            + " 形态：上游按量词/正则匹配全部成员，本骨架只解释精确选择器与裸名，"
+                            + "因此这条声明不注入，同一类的其余声明照常加载"));
+        }
+        return out;
     }
 
     /** 把 {@code "<init>"}/{@code "<clinit>"} 展开成清单里真实存在的每一个描述符。 */

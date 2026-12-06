@@ -13,8 +13,11 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Optional;
+import dev.unimute.boot.BuildStamp;
 import dev.unimute.failure.LoadReport;
+import dev.unimute.report.CrashPage;
 
 /**
  * 启动前失败的证据（XKX-18）：<b>先落到盘上，再让人看见</b>。
@@ -92,8 +95,20 @@ public final class BootFailure {
     /** 一个文件写没写成。写失败的原因必须带着——不许变成「路径留着但文件不在」。 */
     public record Written(Optional<Path> file, String note) {}
 
-    /** 落盘结果：两个文件各自的状态。 */
-    public record Evidence(Written crash, Written report) {}
+    /** 落盘结果：三个文件各自的状态。 */
+    public record Evidence(Written crash, Written report, Written page) {
+
+        /**
+         * 旧形状（没有玩家页那一格）：既有的 {@code BootFailureWindowTest} 按两格构造。
+         *
+         * <p>留着它而不是去改那两条用例：那两条钉的是「证据写没写成、路径对不对」，
+         * 与玩家页无关；改测试来适配新签名属于「为了通过而改断言」。
+         * 这一格的说明写明「调用方没提供」，屏幕上不会把它当成一个写失败。
+         */
+        public Evidence(Written crash, Written report) {
+            this(crash, report, new Written(Optional.empty(), "调用方没有提供玩家页"));
+        }
+    }
 
     /** 失败页上的全部内容。{@code code} 单独一格：码是结论里最该先被看到的部分，不许只藏在长文里。 */
     public record Page(String code, String conclusion, String firstFrame, Evidence evidence) {
@@ -102,6 +117,7 @@ public final class BootFailure {
         public String statusLine() {
             return "UNIMUTE_FAILURE crash=" + pathOf(evidence.crash())
                     + " report=" + pathOf(evidence.report())
+                    + " page=" + pathOf(evidence.page())
                     + " conclusion=" + conclusion;
         }
 
@@ -119,7 +135,7 @@ public final class BootFailure {
                 code,
                 conclusion(text, kind, code, detail),
                 firstFrame(original, detail),
-                write(gameDirectory, code, detail, original));
+                write(gameDirectory, kind, code, detail, original));
     }
 
     /**
@@ -192,11 +208,59 @@ public final class BootFailure {
                 : "我们自己的前提被破坏: ";
     }
 
-    /** 两个文件各自去写；任何一个写不成，原因进 {@link Written#note()} 并打到 stdout。 */
-    static Evidence write(Path gameDirectory, String code, String detail, Throwable original) {
+    /**
+     * 三个文件各自去写；任何一个写不成，原因进 {@link Written#note()} 并打到 stdout。
+     *
+     * <p>第三个是<b>给玩家的一页纸</b>（{@code unimute-page.txt}）：前两个是证据（崩溃记录给人查、
+     * 报告给宿主读），而玩家要贴给别人的是这一页——它先说人话，码放在括号里。
+     */
+    static Evidence write(Path gameDirectory, Kind kind, String code, String detail, Throwable original) {
         return new Evidence(
                 writeCrash(gameDirectory, code, detail, original),
-                writeReport(gameDirectory, code, detail));
+                writeReport(gameDirectory, code, detail),
+                writePage(gameDirectory, kind, code, detail, original));
+    }
+
+    /**
+     * 旧签名（不带 {@code kind}）：既有的 {@code BootFailureTest} 按四参调用。
+     *
+     * <p>语义取 {@link Kind#CRASHED}——它只被「原始异常在手」的那类调用用；产品路径一律走带
+     * {@code kind} 的那一个，拒绝与崩溃在玩家页上的标题不同，不能靠默认值蒙。
+     */
+    static Evidence write(Path gameDirectory, String code, String detail, Throwable original) {
+        return write(gameDirectory, Kind.CRASHED, code, detail, original);
+    }
+
+    /**
+     * 玩家那一页：{@code <gameDir>/unimute-page.txt}。
+     *
+     * <p>这一层拿不到制品名（启动侧还没走到装配），所以如实写「(尚未定位到具体制品)」——
+     * 那是 {@code CrashPage} 认可的取值，不猜一个看起来像模组的名字。
+     */
+    private static Written writePage(
+            Path gameDirectory, Kind kind, String code, String detail, Throwable original) {
+        String evidence = detail == null || detail.isBlank()
+                ? "启动侧没有拿到更多明细；原始异常见崩溃记录"
+                : detail;
+        try {
+            Path file = new CrashPage(new CrashPage.Facts(
+                    "Unimute dev (1.20.1) build=" + BuildStamp.titleSuffix().replace("-", "").trim(),
+                    Instant.now().toString(),
+                    kind == Kind.CRASHED ? CrashPage.Outcome.CRASHED : CrashPage.Outcome.REFUSED,
+                    "(尚未定位到具体制品)",
+                    code,
+                    "(尚未定位到具体对象)",
+                    evidence,
+                    List.of("首帧: " + firstFrame(original, detail)),
+                    gameDirectory.resolve(REPORT_FILE).toString(),
+                    kind == Kind.CRASHED ? "崩溃记录见 crash-reports/unimute-boot-*.txt" : "(没有写出)",
+                    List.of("minecraft=1.20.1"),
+                    List.of("这一页由启动侧写出：装配还没开始就失败了，所以没有逐件明细")))
+                    .write(gameDirectory);
+            return new Written(Optional.of(file), "");
+        } catch (IOException unwritable) {
+            return reportDefect("玩家页写不出来: " + gameDirectory.resolve(CrashPage.FILE_NAME) + " · " + unwritable);
+        }
     }
 
     private static Written writeCrash(Path gameDirectory, String code, String detail, Throwable original) {

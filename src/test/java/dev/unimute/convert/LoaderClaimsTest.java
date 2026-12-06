@@ -44,12 +44,24 @@ class LoaderClaimsTest {
         LoaderClaims.Chosen chosen =
                 assertInstanceOf(LoaderClaims.Chosen.class, LoaderClaims.select(SourceJar.open(jar)));
         assertEquals(LoaderClaims.Format.FORGE, chosen.format());
-        assertEquals(1, chosen.notes().size(), () -> "桩必须留且只留一行痕迹: " + chosen.notes());
-        String note = chosen.notes().get(0);
+        // 一个判决两条事实：依据面（按什么等级选的、输家输在哪一级）与结论面（这份描述符被判成桩、它是谁、为什么）。
+        // 两行都留着，玩家才既知道「凭什么」，也知道「丢了什么」。
+        assertEquals(2, chosen.notes().size(), () -> "依据行与桩结论行各一条: " + chosen.notes());
+        String stub = chosen.notes().stream()
+                .filter(note -> note.startsWith("METADATA_STUB_IGNORED"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("缺桩结论行: " + chosen.notes()));
         assertTrue(
-                note.startsWith("METADATA_STUB_IGNORED stub=fabric id=journeymap-wrongloader"),
-                () -> "痕迹必须带格式与 id: " + note);
-        assertTrue(note.contains("net/fabricmc"), () -> "理由要写清缺哪一条判据: " + note);
+                stub.startsWith("METADATA_STUB_IGNORED stub=fabric id=journeymap-wrongloader"),
+                () -> "痕迹必须带格式与 id: " + stub);
+        assertTrue(stub.contains("net/fabricmc"), () -> "理由要写清缺哪一条判据: " + stub);
+
+        String evidence = chosen.notes().stream()
+                .filter(note -> note.startsWith("CLASSIFY_EVIDENCE"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("缺依据行: " + chosen.notes()));
+        assertTrue(evidence.contains("decisive=SUBSTANTIATED"), () -> "依据行必须写出决定性: " + evidence);
+        assertTrue(evidence.contains("NOT_SUBSTANTIATED"), () -> "输家必须写清输在哪一级: " + evidence);
     }
 
     @Test

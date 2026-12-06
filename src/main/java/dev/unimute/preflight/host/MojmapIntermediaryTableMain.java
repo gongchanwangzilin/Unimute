@@ -64,6 +64,10 @@ public final class MojmapIntermediaryTableMain {
 
         TreeMap<String, String> classes = new TreeMap<>();
         TreeSet<String> identityClasses = new TreeSet<>();
+        // 官方名（内部写法）→ 表里的类键。成员行必须挂在**这个**键上：tiny 的一列是官方名、
+        // proguard 的类头也按官方名索引（内部写法），而表里的键是 mojmap 名——三者拼写不同，
+        // 按其中一个去找另一个，命中的是「查不到」，于是整类成员行静默消失（MinecraftServer 的 276 条）。
+        TreeMap<String, String> tableKeyByOfficial = new TreeMap<>();
         for (String official : toIntermediary.sourceClassNames()) {
             String mojmapName = toMojmap.classNameOrSame(official);
             String intermediaryName = toIntermediary.classNameOrSame(official);
@@ -76,6 +80,7 @@ public final class MojmapIntermediaryTableMain {
                 identityClasses.add(mojmapName);
             }
             classes.put(mojmapName, intermediaryName);
+            tableKeyByOfficial.put(official.replace('.', '/'), mojmapName);
         }
         if (identityClasses.isEmpty()) {
             throw new IllegalStateException(
@@ -86,20 +91,24 @@ public final class MojmapIntermediaryTableMain {
         int unmappedMembers = 0;
         int membersOwnerUnknown = 0;
         for (HostNameMappings.MemberEntry entry : toIntermediary.memberEntries()) {
-            if (!classes.containsKey(toMojmap.classNameOrSame(entry.owner()))) {
+            // 成员行的 owner 一律按**内部写法**去两张表里查：tiny 的类名与 proguard 的类头都归一到这一种，
+            // 而写回表里的键再换回类的键。混着拼写比对，命中的永远是「查不到」，而那是我们的视野缺口，
+            // 不该表现成「这个类的成员名没被映射」。
+            String officialInternal = entry.owner().replace('.', '/');
+            String ownerKey = tableKeyByOfficial.get(officialInternal);
+            if (ownerKey == null) {
                 membersOwnerUnknown++;
                 continue;
             }
             Optional<String> mojmapName =
-                    toMojmap.mappedMember(entry.owner(), entry.name(), entry.descriptor(), entry.kind());
+                    toMojmap.mappedMember(officialInternal, entry.name(), entry.descriptor(), entry.kind());
             if (mojmapName.isEmpty()) {
                 unmappedMembers++;
                 continue;
             }
             mappedMembers++;
-            String owner = toMojmap.classNameOrSame(entry.owner());
             String marker = entry.kind() == HostNameMappings.MemberKind.METHOD ? "m" : "f";
-            members.computeIfAbsent(owner, ignored -> new TreeSet<>())
+            members.computeIfAbsent(ownerKey, ignored -> new TreeSet<>())
                     .add(marker + "\t" + toMojmap.remapDescriptor(entry.descriptor()) + "\t" + mojmapName.get()
                             + "\t" + entry.mappedName());
         }

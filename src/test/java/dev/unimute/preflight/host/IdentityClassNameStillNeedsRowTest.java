@@ -42,7 +42,11 @@ class IdentityClassNameStillNeedsRowTest {
         assertTrue(
                 lines.contains("\tf\tJ\tnextTickTime\tfield_4571"),
                 "同名类的成员行不许被连带丢掉——它正是 AT 加宽要翻的那一条: " + lines);
-        assertTrue(lines.contains("c\t" + RENAMED_CLASS + "\t" + "net/minecraft/class_1"), lines.toString());
+        // tiny v2 的类名是**内部名**（com/example/Thing），不是点分名。产品写的是内部名——这一格
+        // 原先用点分名去比，于是「产品写对了」也被判成不匹配，而两条用例挂的是同一个错字面量。
+        // 夹具改成内部名，不动断言形状：仍然逐字段比（首字母 c / 原内部名 / 目标内部名）。
+        assertTrue(lines.contains("c\t" + RENAMED_CLASS.replace('.', '/') + "\t" + "net/minecraft/class_1"),
+                lines.toString());
     }
 
     @Test
@@ -67,7 +71,9 @@ class IdentityClassNameStillNeedsRowTest {
                 "从表里读回来时它必须是「同名」，不是「我们没生成」");
         assertEquals(
                 new HostNameMappings.ClassResolution.Mapped("net/minecraft/class_1"),
-                derived.resolveClass("aaa"));
+                derived.resolveClass(RENAMED_CLASS.replace('.', '/')),
+                "派生表的源列是 mojmap 内部名（com/example/Thing），不是夹具里那份 official→intermediary "
+                        + "表里的 aaa——问 aaa 是问错了表，Absent 如实");
     }
 
     @Test

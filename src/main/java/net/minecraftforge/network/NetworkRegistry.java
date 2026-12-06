@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.class_2960;
+import net.minecraftforge.network.event.EventNetworkChannel;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 /**
@@ -25,11 +26,60 @@ import net.minecraftforge.network.simple.SimpleChannel;
  */
 public class NetworkRegistry {
 
+    /**
+     * 上游 {@code NetworkRegistry$LoginPayload}：登录期要发的一段通道数据（成员按 {@code javap -p -s} 抄）。
+     *
+     * <p>它是纯数据载体：包体、通道名、一段给人看的上文、以及「对端必须回应」的标记。上游在登录握手时
+     * 把这些攒起来发出去；我们<b>没有登录通道</b>（{@code gatherLoginPayloads} 那一族同样没实现），
+     * 所以这个类现在只会由模组自己构造与读取——它的取值语义是真的，发送那一步不在。
+     */
+    public static class LoginPayload {
+
+        private final net.minecraft.class_2540 data;
+
+        private final class_2960 channelName;
+
+        private final String messageContext;
+
+        private final boolean needsResponse;
+
+        public LoginPayload(net.minecraft.class_2540 data, class_2960 channelName, String messageContext) {
+            this(data, channelName, messageContext, true);
+        }
+
+        public LoginPayload(net.minecraft.class_2540 data, class_2960 channelName, String messageContext,
+                boolean needsResponse) {
+            this.data = Objects.requireNonNull(data, "data");
+            this.channelName = Objects.requireNonNull(channelName, "channelName");
+            this.messageContext = messageContext;
+            this.needsResponse = needsResponse;
+        }
+
+        public net.minecraft.class_2540 getData() {
+            return this.data;
+        }
+
+        public class_2960 getChannelName() {
+            return this.channelName;
+        }
+
+        public String getMessageContext() {
+            return this.messageContext;
+        }
+
+        public boolean needsResponse() {
+            return this.needsResponse;
+        }
+    }
+
     /** 上游用于「接受原版」的标记串（模组会拿它的值做版本比较）。 */
     public static final String ACCEPTVANILLA = "ACCEPTVANILLA";
 
     /** 已登记的通道名（同一进程内，键是通道标识符）。 */
     private static final Map<class_2960, SimpleChannel> CHANNELS = new ConcurrentHashMap<>();
+
+    /** 已登记的事件通道（{@code newEventChannel} 的那一族）。 */
+    private static final Map<class_2960, EventNetworkChannel> EVENT_CHANNELS = new ConcurrentHashMap<>();
 
     public NetworkRegistry() {}
 
@@ -69,6 +119,36 @@ public class NetworkRegistry {
                     + " 已经被登记过（同名通道重复登记是模组冲突，不是加载器可协调的降级场景）；"
                     + "先登记的那一条仍在，新的一条被拒");
         }
+        return channel;
+    }
+
+    /**
+     * 建一条<b>事件式</b>通道（上游 {@code newEventChannel}，architectury 这类制品用它）。
+     *
+     * <p>上游的四个参数：通道名、把入站包变成事件的供应者、客户端/服务端各自的版本接受判据。
+     * 我们照收、照存，并<b>记一条能力缺口</b>：通道不会有入站包，所以挂上去的处理器不会被触发——
+     * 这件事必须在启动摘要里读得到，否则模组看起来「注册成功、只是永远收不到消息」。
+     *
+     * <p>同名通道重复登记与 {@link #newSimpleChannel} 同一口径：那是模组冲突，显式拒绝。
+     */
+    public static EventNetworkChannel newEventChannel(
+            class_2960 name,
+            Supplier<NetworkEvent> eventSupplier,
+            Predicate<String> clientAcceptedVersions,
+            Predicate<String> serverAcceptedVersions) {
+        Objects.requireNonNull(name, "通道名");
+        Objects.requireNonNull(eventSupplier, "通道 " + name + " 的事件供应者");
+        Objects.requireNonNull(clientAcceptedVersions, "通道 " + name + " 的客户端接受判据");
+        Objects.requireNonNull(serverAcceptedVersions, "通道 " + name + " 的服务端接受判据");
+        EventNetworkChannel channel = new EventNetworkChannel(name, eventSupplier);
+        EventNetworkChannel previous = EVENT_CHANNELS.putIfAbsent(name, channel);
+        if (previous != null) {
+            throw new IllegalStateException("NETWORK_CHANNEL_DUPLICATE: 事件通道 " + name
+                    + " 已经被登记过（同名通道重复登记是模组冲突，不是加载器可协调的降级场景）");
+        }
+        dev.unimute.host.RegistryBridge.shimMemberUnimplemented(name.method_12836(),
+                "NetworkRegistry#newEventChannel",
+                "事件通道的收发（没有入站连接，通道事件永远不会被派发；addListener 的处理器不会被执行）");
         return channel;
     }
 

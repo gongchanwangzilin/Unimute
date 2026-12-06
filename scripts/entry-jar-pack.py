@@ -19,7 +19,25 @@ import os
 import sys
 import zipfile
 
-MANIFEST = "Manifest-Version: 1.0\r\nMain-Class: dev.unimute.boot.UnimuteEntry\r\n\r\n"
+def manifest_for(version, mc_version):
+    """manifest 里的版本只有一个来源：调用方从 `build.gradle` 的 `version = '…'` 解析出来的那一个。
+
+    `Implementation-Version` 是 `Class#getPackage().getImplementationVersion()` 的回答，也是玩家在窗口
+    标题上看到的那串——两处各写一份，迟早会出现「标题说 beta1、产物自证说 0.1.0」。
+    """
+    return (
+        "Manifest-Version: 1.0\r\n"
+        "Main-Class: dev.unimute.boot.UnimuteEntry\r\n"
+        "Implementation-Title: unimute\r\n"
+        "Implementation-Version: %s\r\n"
+        "Unimute-Loader: unimute\r\n"
+        "Unimute-Minecraft-Version: %s\r\n"
+        "\r\n"
+    ) % (version, mc_version)
+
+
+def shim_json_for(version, mc_version):
+    return '{"loader":"unimute","version":"%s","mc_version":"%s"}\n' % (version, mc_version)
 
 
 def sha256_of(path):
@@ -34,9 +52,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--stage", required=True)
     parser.add_argument("--out", required=True)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--mc-version", required=True)
     options = parser.parse_args()
 
     stage, out = options.stage, options.out
+    version, mc_version = options.version, options.mc_version
     if not os.path.isdir(stage):
         print("stage 目录不存在：%s" % stage, file=sys.stderr)
         return 2
@@ -51,7 +72,8 @@ def main():
     tmp = out + ".tmp"
     try:
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as jar:
-            jar.writestr("META-INF/MANIFEST.MF", MANIFEST)
+            jar.writestr("META-INF/MANIFEST.MF", manifest_for(version, mc_version))
+            jar.writestr("META-INF/unimute-shim.json", shim_json_for(version, mc_version))
             for entry in entries:
                 jar.write(os.path.join(stage, entry), entry)
         tmp_size = os.path.getsize(tmp)
@@ -76,9 +98,9 @@ def main():
     except OSError as unreadable:
         print("落盘后的 jar 读不出来：%s（%s）" % (out, unreadable), file=sys.stderr)
         return 4
-    if written != len(entries) + 1 or disk_size != tmp_size:
+    if written != len(entries) + 2 or disk_size != tmp_size:
         print("落盘后自证不一致：%s 条目=%d（应为 %d）、大小=%d（应为 %d）"
-              % (out, written, len(entries) + 1, disk_size, tmp_size), file=sys.stderr)
+              % (out, written, len(entries) + 2, disk_size, tmp_size), file=sys.stderr)
         return 4
 
     print("entry jar: %s (%d 字节, %d 个条目)" % (out, disk_size, written))

@@ -435,7 +435,7 @@ public final class RedirectTransform {
             case REVERSED -> TransformRejectionCode.SLICE_REVERSED;
             case ENDPOINT_NOT_UNIQUE -> TransformRejectionCode.SLICE_ENDPOINT_NOT_UNIQUE;
             case ENDPOINT_UNMATCHED -> TransformRejectionCode.SLICE_ENDPOINT_UNMATCHED;
-            case ENDPOINT_UNSUPPORTED -> TransformRejectionCode.MIXIN_SLICE_UNSUPPORTED;
+            case ENDPOINT_UNSUPPORTED -> TransformRejectionCode.MIXIN_SLICE_FORM_UNIMPLEMENTED;
         };
     }
 
@@ -443,18 +443,32 @@ public final class RedirectTransform {
         return instruction.index() >= window.from() && instruction.index() <= window.to();
     }
 
+    /**
+     * 计数核对：判据取自 {@link dev.unimute.inject.arg.CountRequirement#bounds}，<b>不在这里自己算</b>。
+     *
+     * <p>此前这里自算一份，并且写的是 {@code expect > 0} 才判——等于把 {@code expect = 0} 读成「没写」。
+     * 按上游注解的语义 {@code -1} 才是「没写」，{@code 0} 是真实取值：要求这条注入一处都不许匹配。
+     * 三处各算一份（解析期、落地闸、这里）迟早会漂，所以判据只留一份。
+     *
+     * <p>{@code allow} 不在这里判：落地闸（{@code InjectionEngine#countViolation}）拿同一份 bounds 判到它，
+     * {@code TransformRejectionCode} 里也没有「超出上限」这一档。
+     */
     private static boolean countsAgree(
             InjectionPlan plan, int matches, String subject, List<TransformRejection> sink) {
-        if (plan.require().isPresent() && matches < plan.require().getAsInt()) {
+        int[] bounds = dev.unimute.inject.arg.CountRequirement.bounds(
+                plan.require(), plan.expect(), java.util.OptionalInt.empty(), 0);
+        int least = bounds[0];
+        int most = bounds[1];
+        if (matches < least) {
             sink.add(refuse(plan, TransformRejectionCode.REDIRECT_REQUIRE_UNMET,
-                    subject + " 只匹配到 " + matches + " 处，注解要求至少 " + plan.require().getAsInt()
+                    subject + " 只匹配到 " + matches + " 处，声明要求至少 " + least
                             + " 处；不足即失败是上游语义，不降级"));
             return false;
         }
-        if (plan.expect().isPresent() && plan.expect().getAsInt() > 0 && matches != plan.expect().getAsInt()) {
+        if (most >= 0 && matches > most) {
             sink.add(refuse(plan, TransformRejectionCode.REDIRECT_EXPECT_MISMATCH,
-                    subject + " 实际匹配 " + matches + " 处，注解断言 expect=" + plan.expect().getAsInt()
-                            + "；落点与作者预期不符时不改写"));
+                    subject + " 实际匹配 " + matches + " 处，而 expect 是精确断言（要求恰好 "
+                            + most + " 处）；落点与作者预期不符时不改写"));
             return false;
         }
         return true;

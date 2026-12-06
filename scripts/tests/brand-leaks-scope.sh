@@ -90,8 +90,33 @@ else
     pass "no-surface：surface=0 时给出 NOTE，0 不冒充证据"
 fi
 
+
+# 第十三轮实测的误报：失败页证据行里的 FQN 被算成品牌面。
+# 两向各一条——只测「不报」会让尺子可以被改成永远不报，只测「报」则回到旧的量法。
+case_fqn() {
+    local dir
+    dir=$(mktemp -d "${HOME}/brand-fqn-XXXXXX")
+    printf 'UNIMUTE_FAILURE evidence=net/minecraftforge/common/extensions/IForgeBlockState#getExpDrop
+' >"$dir/fqn.log"
+    printf 'UNIMUTE_TITLE Unimute dev (1.20.1) - Minecraft Forge 47.4.28
+' >"$dir/title.log"
+    local a b
+    a=$(bash "$RULER" "$dir/fqn.log" | tail -1)
+    b=$(bash "$RULER" "$dir/title.log" | tail -1)
+    case "$a" in
+        BRAND_LEAKS*count=0*) pass "证据行 FQN 不算品牌面（$a）" ;;
+        *) fail "证据行 FQN 被算成泄漏（$a）" ;;
+    esac
+    case "$b" in
+        BRAND_LEAKS*count=0*) fail "标题里的 Minecraft Forge 没被算成泄漏（$b）" ;;
+        *) pass "标题里的 Minecraft Forge 算泄漏（$b）" ;;
+    esac
+    rm -rf "$dir"
+}
+case_fqn
+
 if [ "$FAILED" -gt 0 ]; then
     echo "BRAND_LEAKS_SCOPE FAIL  $FAILED 条判据不成立"
     exit 1
 fi
-echo "BRAND_LEAKS_SCOPE PASS  六条判据成立（真泄漏三种都报得出，诚实交代与模组类名都不算）"
+echo "BRAND_LEAKS_SCOPE PASS  八条判据成立（真泄漏三种都报得出，诚实交代与模组类名都不算）"

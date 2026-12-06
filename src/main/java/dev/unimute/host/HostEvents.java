@@ -64,6 +64,25 @@ public final class HostEvents {
      * </ul>
      * 把「宿主没接上」「我们给的东西不全」与「模组自己炸了」混成一栏，会让缺口被算成模组缺陷——那是误杀。
      */
+    /**
+     * 构造不出事件对象时的那一次派发：**一个监听器都不调**，全部记「荷载不全」。
+     *
+     * <p>为什么不是「递一个标记串」。模组的监听器形参是 {@code ServerStartingEvent} 这类具体类，
+     * 递一个 {@code String} 过去，模组第一行 {@code event.getServer()} 就会 {@code ClassCastException}/
+     * {@code NoSuchMethodError}——那是我们编的事实，而且崩溃栈会把这一帧指给我们。同理也不许造一个
+     * 「能跑但没有行为」的占位服务端：模组会在那上面做真实操作，炸在离根因十万八千里的地方。
+     *
+     * <p>三结局因此是：做了（{@code delivered} +1）/ 不能做（{@code incomplete} 逐条 + 摘要打印）/
+     * 做了一部分（同一次派发里两者都有）。「递个假对象让它自己崩」不是合法结局。
+     */
+    public Dispatch skip(EventKind kind, String reason) {
+        List<Incomplete> incomplete = new ArrayList<>();
+        for (Subscription subscription : subscriptions.getOrDefault(kind, Set.of())) {
+            incomplete.add(new Incomplete(GAP_DISPATCH_INCOMPLETE, subscription, reason));
+        }
+        return new Dispatch(List.of(), List.of(), List.of(), incomplete);
+    }
+
     public record Dispatch(
             List<Subscription> delivered,
             List<Subscription> unresolved,
@@ -85,14 +104,32 @@ public final class HostEvents {
     }
 
     /**
-     * 一条「监听器抛了异常，但这一派的荷载不全」的记录。
+     * 「这一派没做到」的缺口码：本路径没有能触发它的协作对象，或事件对象根本构造不出。
      *
-     * @param subscription 出事的订阅
-     * @param detail 异常原文（类名与消息），进缺口台账供复核
+     * <p>派发台账（{@link Incomplete#code()}）与缺口台账（{@code HostRunner} 的 gap 行）都用这一个常量：
+     * 同一件事两处各写一份字面量，迟早一处改了另一处没改，报表按码汇总就分成两个码。
      */
-    public record Incomplete(Subscription subscription, String detail) {
+    public static final String GAP_DISPATCH_INCOMPLETE =
+            dev.unimute.failure.CapabilityGapCodes.Code.EVENT_DISPATCH_INCOMPLETE.code();
+
+    /**
+     * 一条「这次派发没做到」的记录。
+     *
+     * <p>{@code code} 与缺口台账那一侧**是同一个常量**（{@link HostEvents#GAP_DISPATCH_INCOMPLETE}）：
+     * 同一个事实在两处各记一次时，只要有一处把可聚合的那半（码）丢了，报表按码汇总就对不上，
+     * 读者只能去 {@code detail} 里抠字符串——抠字符串等于把行文变成契约，改一个字就红。
+     *
+     * @param code 缺口码（已登记/共用同一个常量，不许在产出点写字面量）
+     * @param subscription 出事的订阅
+     * @param detail 人读的原文（异常类名与消息，或我们为什么没派发），进缺口台账供复核
+     */
+    public record Incomplete(String code, Subscription subscription, String detail) {
 
         public Incomplete {
+            Objects.requireNonNull(code, "incomplete.code");
+            if (code.isBlank()) {
+                throw new IllegalArgumentException("缺口码不得为空白：空串在报表里会变成「未登记码」，那条缺口就从统计里消失了");
+            }
             Objects.requireNonNull(subscription, "incomplete.subscription");
             if (detail == null || detail.isBlank()) {
                 throw new IllegalArgumentException("荷载不全的异常详情不得为空白");
@@ -160,7 +197,7 @@ public final class HostEvents {
         if (kind == null) {
             return new Result.Rejected(HostFailure.refuseLoaderGap(
                     "host-events",
-                    "EVENT_TYPE_UNSUPPORTED",
+                    dev.unimute.failure.CapabilityGapCodes.Code.EVENT_TYPE_UNSUPPORTED.code(),
                     "CLS-004",
                     modId,
                     "模组 " + modId + " 订阅了宿主没有的事件类型：宿主只有 " + EventKind.byKey().keySet() + " 六种"));
@@ -187,7 +224,7 @@ public final class HostEvents {
         if (kind == null) {
             return new Result.Rejected(HostFailure.refuseLoaderGap(
                     "host-events",
-                    "EVENT_TYPE_UNSUPPORTED",
+                    dev.unimute.failure.CapabilityGapCodes.Code.EVENT_TYPE_UNSUPPORTED.code(),
                     "CLS-004",
                     modId,
                     "模组 " + modId + " 订阅了宿主没有的事件类型：宿主只有 " + EventKind.byKey().keySet() + " 六种"));
@@ -313,13 +350,13 @@ public final class HostEvents {
         String detail = "监听器 " + listenerLabel + " 处理 " + kind.key() + " 时抛出 "
                 + thrown.getClass().getName() + ": " + thrown.getMessage();
         if (!payloadComplete) {
-            incomplete.add(new Incomplete(subscription, detail
+            incomplete.add(new Incomplete(GAP_DISPATCH_INCOMPLETE, subscription, detail
                     + "（本次派发的荷载不全：事件对象里缺协作对象，分不出是模组自身的问题还是我们没给，记我方缺口）"));
             return;
         }
         failures.add(HostFailure.refuseModDefect(
                 subscription.modId(),
-                "EVENT_DISPATCH_FAILED",
+                dev.unimute.failure.Refusals.EVENT_DISPATCH_FAILED,
                 "CLS-022",
                 detail,
                 List.of("event/" + kind.key() + "#" + listenerLabel)));

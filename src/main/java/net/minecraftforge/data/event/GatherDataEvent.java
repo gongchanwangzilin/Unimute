@@ -43,8 +43,9 @@ public class GatherDataEvent extends Event implements IModBusEvent {
     static {
         // 类被加载即记一次：引用它说明有人期待这个事件，而我们的派发面上没有它。
         // 这条路没有任何额外加载——模组不引用它，它就不会被加载。
-        dev.unimute.host.HostBridge.recordGap(UNFIRED,
-                "模组引用了 GatherDataEvent：它期待 datagen 阶段的事件，而本加载器不提供 datagen（事件永不派发）");
+        dev.unimute.host.HostBridge.recordGap(UNFIRED, "GatherDataEvent",
+                "模组引用了 GatherDataEvent：它期待 datagen 阶段的事件，而本加载器不提供 datagen（事件永不派发）",
+                dev.unimute.host.HostBridge.ATTRIBUTION_OURS);
     }
 
     public GatherDataEvent(ModContainer modContainer, class_2403 generator, DataGeneratorConfig config,

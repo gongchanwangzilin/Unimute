@@ -269,7 +269,7 @@ public interface Logger {
 
     /** 指定级别的 builder。 */
     default LogBuilder atLevel(final Level level) {
-        return new LogBuilder(this, level);
+        return new dev.unimute.host.logging.LevelLogBuilder(this, level);
     }
 
     /** TRACE 级别的 builder。 */
@@ -306,4 +306,119 @@ public interface Logger {
     default LogBuilder always() {
         return atLevel(Level.ALL);
     }
+
+    // ---- 定长形参：上游有独立的 (String,Object) 与 (String,Object,Object) 重载 ----
+    //
+    // 为什么必须有：模组字节里的 methodref 形如 {@code warn:(Ljava/lang/String;Ljava/lang/Object;)V}，
+    // 而可变参那条的擦除描述符是 {@code (Ljava/lang/String;[Ljava/lang/Object;)V}——两者不是一个成员。
+    // 只声明可变参，普通的一句 {@code LOGGER.warn("x {}", a)} 会在链接期拿到 NoSuchMethodError。
+    // 普查里前五名全是这批重载（17/15/15/14/12 件模组），所以按上游把定长档补齐。
+    default void trace(final String message, final Object arg1) {
+        log(Level.TRACE, message, new Object[] {arg1});
+    }
+    default void trace(final String message, final Object arg1, final Object arg2) {
+        log(Level.TRACE, message, new Object[] {arg1, arg2});
+    }
+    default void trace(final String message, final Object arg1, final Object arg2, final Object arg3) {
+        log(Level.TRACE, message, new Object[] {arg1, arg2, arg3});
+    }
+    default void trace(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
+        log(Level.TRACE, message, new Object[] {arg1, arg2, arg3, arg4});
+    }
+    default void debug(final String message, final Object arg1) {
+        log(Level.DEBUG, message, new Object[] {arg1});
+    }
+    default void debug(final String message, final Object arg1, final Object arg2) {
+        log(Level.DEBUG, message, new Object[] {arg1, arg2});
+    }
+    default void debug(final String message, final Object arg1, final Object arg2, final Object arg3) {
+        log(Level.DEBUG, message, new Object[] {arg1, arg2, arg3});
+    }
+    default void debug(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
+        log(Level.DEBUG, message, new Object[] {arg1, arg2, arg3, arg4});
+    }
+    default void info(final String message, final Object arg1) {
+        log(Level.INFO, message, new Object[] {arg1});
+    }
+    default void info(final String message, final Object arg1, final Object arg2) {
+        log(Level.INFO, message, new Object[] {arg1, arg2});
+    }
+    default void info(final String message, final Object arg1, final Object arg2, final Object arg3) {
+        log(Level.INFO, message, new Object[] {arg1, arg2, arg3});
+    }
+    default void info(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
+        log(Level.INFO, message, new Object[] {arg1, arg2, arg3, arg4});
+    }
+    default void warn(final String message, final Object arg1) {
+        log(Level.WARN, message, new Object[] {arg1});
+    }
+    default void warn(final String message, final Object arg1, final Object arg2) {
+        log(Level.WARN, message, new Object[] {arg1, arg2});
+    }
+    default void warn(final String message, final Object arg1, final Object arg2, final Object arg3) {
+        log(Level.WARN, message, new Object[] {arg1, arg2, arg3});
+    }
+    default void warn(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
+        log(Level.WARN, message, new Object[] {arg1, arg2, arg3, arg4});
+    }
+    default void error(final String message, final Object arg1) {
+        log(Level.ERROR, message, new Object[] {arg1});
+    }
+    default void error(final String message, final Object arg1, final Object arg2) {
+        log(Level.ERROR, message, new Object[] {arg1, arg2});
+    }
+    default void error(final String message, final Object arg1, final Object arg2, final Object arg3) {
+        log(Level.ERROR, message, new Object[] {arg1, arg2, arg3});
+    }
+    default void error(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
+        log(Level.ERROR, message, new Object[] {arg1, arg2, arg3, arg4});
+    }
+    default void fatal(final String message, final Object arg1) {
+        log(Level.FATAL, message, new Object[] {arg1});
+    }
+    default void fatal(final String message, final Object arg1, final Object arg2) {
+        log(Level.FATAL, message, new Object[] {arg1, arg2});
+    }
+    default void fatal(final String message, final Object arg1, final Object arg2, final Object arg3) {
+        log(Level.FATAL, message, new Object[] {arg1, arg2, arg3});
+    }
+    default void fatal(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
+        log(Level.FATAL, message, new Object[] {arg1, arg2, arg3, arg4});
+    }
+
+
+    // ---- Marker 档：只补语料里真被引用的那几条 ----
+    //
+    // 依据 handoffs/shim-member-demand.tsv：带 `Lorg/apache/logging/log4j/Marker;` 且被真实制品引用的，
+    // 只有下面 6 条日志调用 + getMarker(String)。上游 Logger 带 Marker 的成员有 177 条，
+    // 但「上游有」不是补的理由——按被引用排序是本项目的既定规矩。
+    //
+    // 语义差异写明：上游的 Marker 用于过滤与路由，我们的输出后端是 JUL，没有等价物。
+    // 这里原样把消息发出去、**不伪造 Marker 参与过滤的效果**；需要按 Marker 过滤的那类模组行为，
+    // 在日志里会表现为「过滤没生效」，而不是静默丢日志。
+
+    default void debug(final Marker marker, final String message) {
+        debug(message);
+    }
+
+    default void debug(final Marker marker, final String message, final Object arg1) {
+        debug(message, arg1);
+    }
+
+    default void warn(final Marker marker, final String message, final Object arg1) {
+        warn(message, arg1);
+    }
+
+    default void warn(final Marker marker, final String message, final Object arg1, final Object arg2) {
+        warn(message, arg1, arg2);
+    }
+
+    default void error(final Marker marker, final String message, final Object arg1, final Object arg2) {
+        error(message, arg1, arg2);
+    }
+
+    default void error(final Marker marker, final String message, final Throwable throwable) {
+        error(message, throwable);
+    }
+
 }

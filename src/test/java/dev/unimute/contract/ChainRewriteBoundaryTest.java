@@ -53,8 +53,11 @@ class ChainRewriteBoundaryTest {
                 lineage.contains("53") && lineage.contains("锚"),
                 () -> "边界谱系必须写清 seq 53 是与 seq 31 不同的病（清单改动之后才锚定）: " + lineage);
         // 最外层那条也要点名它自己豁免的条目：谱系判据不能被上一条的原文顺带满足。
+        // 这里的数字跟着边界走：边界从 seq 113 挪到 seq 180 之后，最外层自己那一笔是 seq 175
+        // （同版本同提交同清单的重复条目），而 105/112/31 变成了谱系里前两条边界的事——
+        // 那三条已由上面的 lineage 判据验着，不必也不能再要求最外层重复它们。
         assertTrue(
-                reason.contains("105") || reason.contains("112") || reason.contains("31"),
+                reason.contains("175"),
                 () -> "最外层边界必须点名它自己豁免的链条目: " + reason);
         assertTrue(boundary >= 1, () -> "边界序号必须为正，实际: " + boundary);
         assertTrue(

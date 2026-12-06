@@ -216,8 +216,7 @@ class GateSelfProofTest {
         static TempRepo create(Path root) throws IOException {
             TempRepo repo = new TempRepo(root);
             Files.createDirectories(root);
-            ContractFreezer.gitOutput(root, "init", "-q")
-                    .orElseThrow(() -> new IllegalStateException("git init 失败"));
+            git(root, "init", "-q");
             repo.write("contracts/clauses.json", """
                     {
                       "registryVersion": "1",
@@ -267,10 +266,18 @@ class GateSelfProofTest {
         }
 
         void commit(String message) {
-            ContractFreezer.gitOutput(root, "add", "-A")
-                    .orElseThrow(() -> new IllegalStateException("git add 失败"));
-            ContractFreezer.gitOutput(root, "commit", "-m", message)
-                    .orElseThrow(() -> new IllegalStateException("git commit 失败"));
+            git(root, "add", "-A");
+            git(root, "commit", "-m", message);
+        }
+
+        /** 夹具里的 git 调用：失败要说清是哪条命令、在哪个临时仓库，而不是抛一个没有上下文的异常。 */
+        private static void git(Path root, String... arguments) {
+            try {
+                ContractFreezer.gitOutput(root, arguments);
+            } catch (IllegalStateException failed) {
+                throw new IllegalStateException("临时仓库夹具的 git 命令失败：git "
+                        + String.join(" ", arguments) + "（" + root + "）", failed);
+            }
         }
 
         /**

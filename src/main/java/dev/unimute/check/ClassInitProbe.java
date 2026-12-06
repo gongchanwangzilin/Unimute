@@ -96,12 +96,12 @@ public final class ClassInitProbe {
 
     public static void main(String[] args) throws IOException {
         if (args.length != 1) {
-            System.err.println("用法: ClassInitProbe <classes 根目录，例如 build/classes/java/main>");
+            System.err.println("REFUSED/USAGE: 需要一个参数 —— 用法: ClassInitProbe <classes 根目录，例如 build/classes/java/main>");
             System.exit(2);
         }
         Path root = Path.of(args[0]);
         if (!Files.isDirectory(root)) {
-            System.err.println("目录不存在: " + root.toAbsolutePath());
+            System.err.println("REFUSED/USAGE: 目录不存在: " + root.toAbsolutePath());
             System.exit(2);
         }
 

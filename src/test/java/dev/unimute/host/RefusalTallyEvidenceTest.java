@@ -85,16 +85,22 @@ class RefusalTallyEvidenceTest {
         Path host = hostJar(directory.resolve("host"), false);
         Path withWidener = ModJarBuilder.fabricModWithAccessWidener(directory.resolve("mods"));
 
-        Map<RefusalTally.Bucket, Integer> counts =
-                countsOf(LoaderPipeline.loadAgainstHostJar(List.of(withWidener), host));
+        // 口径变了，断言跟着变：access widener 现在**记缺口、继续加载**，不再产出一条拒绝记录。
+        // 所以这条用例要验的「我方债」不再经由拒绝桶，而经由缺口台账——把「桶里的 1」照旧写在这里，
+        // 等于要求产品重新开始硬拒一个正常制品。
+        LoaderPipeline widenerPipeline = new LoaderPipeline();
+        LoaderPipeline.Verdict widenerVerdict =
+                widenerPipeline.load(List.of(withWidener), JarInjectionTargetRegistry.fromHostJar(host));
 
-        assertEquals(Map.of(
-                        RefusalTally.Bucket.CAPABILITY_GAP, 1,
-                        RefusalTally.Bucket.LOADER_DEFECT, 0,
-                        RefusalTally.Bucket.MOD_DEFECT, 0,
-                        RefusalTally.Bucket.MOD_CONFLICT, 0),
-                counts,
-                "未实现的 access widener 是我方债：进能力缺口桶，不许记成加载器缺陷");
+        assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class,
+                widenerVerdict,
+                () -> "未实现的 access widener 是我方债：记缺口继续加载，不许按加载器缺陷硬拒: " + widenerVerdict);
+        assertTrue(
+                widenerPipeline.unmappedDebts().stream()
+                        .anyMatch(debt -> debt.contains("ACCESS_WIDENER_UNSUPPORTED")),
+                () -> "这条债必须带码出现在缺口台账里，否则它既没进拒绝桶也没进缺口，等于消失了: "
+                        + widenerPipeline.unmappedDebts());
 
         Path plain = ModJarBuilder.minimalFabricMod(directory.resolve("mods-plain"));
         LoaderPipeline plainPipeline = new LoaderPipeline();
@@ -122,7 +128,8 @@ class RefusalTallyEvidenceTest {
                         RefusalTally.Bucket.CAPABILITY_GAP, 0,
                         RefusalTally.Bucket.LOADER_DEFECT, 0,
                         RefusalTally.Bucket.MOD_DEFECT, 1,
-                        RefusalTally.Bucket.MOD_CONFLICT, 0),
+                        RefusalTally.Bucket.MOD_CONFLICT, 0,
+                        RefusalTally.Bucket.LOADER_SELF_DEFECT, 0),
                 counts,
                 "模组元数据缺字段是模组自身缺陷，不得计入能力缺口");
     }
@@ -141,7 +148,8 @@ class RefusalTallyEvidenceTest {
                         RefusalTally.Bucket.CAPABILITY_GAP, 0,
                         RefusalTally.Bucket.LOADER_DEFECT, 0,
                         RefusalTally.Bucket.MOD_DEFECT, 0,
-                        RefusalTally.Bucket.MOD_CONFLICT, 1),
+                        RefusalTally.Bucket.MOD_CONFLICT, 1,
+                        RefusalTally.Bucket.LOADER_SELF_DEFECT, 0),
                 counts,
                 "排他插槽争夺是模组间冲突，不得计入能力缺口");
     }
@@ -217,7 +225,8 @@ class RefusalTallyEvidenceTest {
                         RefusalTally.Bucket.CAPABILITY_GAP, 0,
                         RefusalTally.Bucket.LOADER_DEFECT, 0,
                         RefusalTally.Bucket.MOD_DEFECT, 1,
-                        RefusalTally.Bucket.MOD_CONFLICT, 0),
+                        RefusalTally.Bucket.MOD_CONFLICT, 0,
+                        RefusalTally.Bucket.LOADER_SELF_DEFECT, 0),
                 counts,
                 "入口点缺失是模组缺陷，不得计入加载器一侧");
     }

@@ -322,13 +322,13 @@ public final class FabricConverter {
                         "fabric-converter",
                         "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",
                         "CLS-006",
-                        "UNMAPPED_DECLARATIONS",
+                        Refusals.UNMAPPED_DECLARATIONS,
                         jar.fileName(),
                         dev.unimute.failure.RefusalDetails.summarise(
                                 "存在 " + blockedEvidence + " 既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载",
                                 split.blocked().stream()
                                         .map(item -> new dev.unimute.failure.RefusalDetails.Item(
-                                                "UNMAPPED_DECLARATIONS", item.declaration(),
+                                                Refusals.UNMAPPED_DECLARATIONS, item.declaration(),
                                                 item.declaration() + " @ " + item.pointer(),
                                                 item.reason()))
                                         .toList()));
@@ -949,6 +949,12 @@ public final class FabricConverter {
             }
             mixinClasses.sort(Comparator.comparing(UmIr.MixinClass::className)
                     .thenComparing(UmIr.MixinClass::classEntry));
+            if (config.path("plugin").isTextual()) {
+                // 配置声明了 plugin：上游由插件的 shouldApplyMixin/shouldApplyEnvironment 决定哪些 mixin 应用，
+                // 插件把可选兼容的 mixin 排除掉时目标类缺席不会报错。我们不执行插件（能力缺口照旧记一条），
+                // 但适用性按上游那一档走：缺目标类按「条件适用」跳过并留痕，不判整件制品。
+                mixinClasses.replaceAll(UmIr.MixinClass::asOptional);
+            }
             mixins.add(new UmIr.MixinConfig(
                     configEntry,
                     configEntry,
@@ -1014,6 +1020,18 @@ public final class FabricConverter {
          * <p>任何非负值都**原样承载**（上游语义就是「至少匹配 N 处」）：{@code >1} 曾由
          * {@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 拒绝，那是 IR 还没有 {@code requiredCount} 槽位时的过渡码；
          * 槽位与 {@code InjectionEngine.apply(..., requiredCount)} 都已就位，按主导者 2026-11-29 的决定退役。
+         *
+         * <p>退役的只是**配置级 N&gt;1 的拒绝**，这枚码本身还活着，管的是另一件事：一条注入的**注解级**
+         * {@code require} 与配置级 {@code defaultRequire} 不相等时，IR 只有配置级一个槽位，这个逐注解覆盖
+         * 表达不出来，于是写一条 {@code mixinRequire.override (<config>)} 未承载声明，
+         * {@code GapLedger} 把它映射到 {@code MIXIN_REQUIRE_COUNT_UNSUPPORTED}——**能力缺口**（我方债，
+         * 继续加载并在启动摘要里逐条点名，{@code --strict} 才中止）。
+         *
+         * <p>这两枚码经常被混，分界写在这里：
+         * <ul>
+         *   <li>{@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} = 逐注解与配置级**不一致**，我们表达不出来 → 缺口；</li>
+         *   <li>{@code MIXIN_REQUIRE_COUNT_UNMET} = 计数要求**没满足** → 硬拒（{@code MOD_DEFECT}）。</li>
+         * </ul>
          *
          * <p>返回值带上「这个数是制品写的还是我们填的」：写在证据行里的一句话不能把我们的缺省冒充成制品的声明。
          * 见 {@link RequiredCount}。
@@ -1132,7 +1150,8 @@ public final class FabricConverter {
                         configEntry + "#/plugin",
                         "配置声明了 Mixin 插件 " + plugin.asText()
                                 + "：它的 shouldApplyMixin/shouldApplyEnvironment 会决定哪些 mixin 应用，"
-                                + "本加载器不调用插件，按配置全文应用");
+                                + "本加载器不调用插件；目标类缺席的 mixin 按上游的「条件适用」跳过并留痕"
+                                + "（不判整件制品），其余 mixin 照配置全部应用");
             }
         }
 
@@ -1572,14 +1591,9 @@ public final class FabricConverter {
                 // refmap 的类级映射必须贴到目标类名上：@Mixin 与配置里的 targets 写的常常是 yarn 名，
                 // 宿主索引只有 intermediary 名，不贴就会报成「vanilla 类解析不到」——那是我们的转换没做，
                 // 不是索引缺类。没命中映射时原样保留，由预检按缺口报。
-                String targetClass = activeRefMap.renameClass(className, rawTarget);
-                // refmap 贴不上时还有一条来源：@Mixin 的 targets 常写 mojmap 名（Forge 制品没有 refmap），
-                // 而宿主索引是运行期命名空间。判据只有 TargetProjection 一处；表从哪来（属性或装配层）
-                // 不改变判断。换不出来保持原样，由预检按缺口报——绝不在这里自造债行。
-                targetClass = targetProjection
-                        .toRuntime(targetClass)
-                        .map(projected -> projected.replace('/', '.'))
-                        .orElse(targetClass);
+                // 目标类的投影顺序只有一处（TargetClassMapping）：refmap 类级条目优先，装配层投影表接手，
+                // 都换不出来保持原样——「我们换不出来」不是「目标不存在」，由预检按缺口报，绝不在这里自造债行。
+                String targetClass = TargetClassMapping.toRuntime(activeRefMap, targetProjection, className, rawTarget);
                 for (MixinClassReader.Injection injection : declared.injections()) {
                     Integer declaredRequire = injection.requireCount();
                     if (declaredRequire != null && declaredRequire != requiredCount.value()) {
@@ -1602,7 +1616,11 @@ public final class FabricConverter {
                     // 归属限定形态 Lowner;member：成员声明在那个 owner 上，落点也应该是它。
                     java.util.Optional<MemberNamespace.QualifiedSelector> qualified =
                             MemberNamespace.parseQualified(injection.targetMember());
-                    String memberTarget = qualified.map(MemberNamespace.QualifiedSelector::owner).orElse(targetClass);
+                    // 选择器自带的声明类与 @Mixin(targets=…) 是同一个问题：同一条投影顺序，不许两条路各写一遍。
+                    String memberTarget = qualified
+                            .map(target -> TargetClassMapping.toRuntime(
+                                    activeRefMap, targetProjection, className, target.owner()))
+                            .orElse(targetClass);
                     String member = qualified.map(MemberNamespace.QualifiedSelector::member).orElse(injection.targetMember());
                     RefMap.Resolved mapped =
                             activeRefMap.resolve(classEntry.substring(0, classEntry.length() - 6), member);
@@ -1627,7 +1645,12 @@ public final class FabricConverter {
                         // 失败才记账并跳过——「我们投影不了」与「成员不存在」是两种结论，不许合并。
                         String srgSelector = member;
                         java.util.Optional<String> projected =
-                                SrgMapping.shared().flatMap(mapping -> mapping.projectMember(memberTarget, srgSelector));
+                                SrgMapping.shared().flatMap(mapping -> mapping.projectMember(
+                                        TargetClassMapping.beforeProjection(
+                                                activeRefMap,
+                                                className,
+                                                qualified.map(MemberNamespace.QualifiedSelector::owner).orElse(rawTarget)),
+                                        srgSelector));
                         if (projected.isEmpty()) {
                             unmapped.add(new UmIr.UnmappedDeclaration(
                                     "mixinSelector.srg (" + member + ") (" + configEntry + ")",

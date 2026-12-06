@@ -234,14 +234,16 @@ public final class SplashStatus {
         }
         reportedFailure = true;
         String detail = failed + "；启动画面上的状态字这次没画出来（原版那一屏不受影响）";
-        HostBridge.recordGap(HostCodes.UI_SPLASH_STATUS_FAILED, detail);
-        System.out.println(HostCodes.UI_SPLASH_STATUS_FAILED + ": " + detail);
+        HostBridge.FacadeGap gap = HostBridge.recordGap(HostCodes.UI_SPLASH_STATUS_FAILED, "启动画面状态字",
+                detail, HostBridge.ATTRIBUTION_OURS);
+        System.out.println(gap.line());
     }
 
     /** 记一条缺口码并印一行：契约与绘制两处的失败都走这一个汇。 */
     private static void reportDefect(String code, String detail) {
-        HostBridge.recordGap(code, detail);
-        System.out.println(code + ": " + detail);
+        HostBridge.FacadeGap gap = HostBridge.recordGap(code, "启动画面状态字", detail,
+                HostBridge.ATTRIBUTION_OURS);
+        System.out.println(gap.line());
     }
 
     // ---- 原版成员：一律反射，本类的常量池里不出现原版类型 ----

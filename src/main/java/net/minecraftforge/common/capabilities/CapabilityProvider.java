@@ -3,6 +3,7 @@ package net.minecraftforge.common.capabilities;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import net.minecraft.class_2350;
+import net.minecraft.class_2487;
 import net.minecraft.class_2960;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.LazyOptional;
@@ -33,9 +34,12 @@ import net.minecraftforge.event.AttachCapabilitiesEvent;
  *       没有补丁面去改那句 {@code super(...)}，所以必须有无参构造；那时基础类型取运行期类，
  *       {@code getClass()} 在构造期就已经是最终类型，语义等价。</li>
  *   <li><b>能力数据完全不落盘</b>：上游的 {@code serializeCaps}/{@code deserializeCaps} 由补丁后的原版类
- *       （{@code ItemStack}、{@code Entity}）在存档写出/读入时调用；我们不拥有那条补丁面，产品里也没有任何
- *       调用点，所以那两个入口连同我此前加的 {@code serializeInto}/{@code deserializeFrom} 一并删掉了
- *       ——**留着没人调的方法就是把「没做」写成「做了」**。三个条件写死在这里：
+ *       （{@code ItemStack}、{@code Entity}）在存档写出/读入时调用；我们不拥有那条补丁面，所以这四个成员
+ *       （{@code serializeCaps}/{@code serializeInto}/{@code deserializeCaps}/{@code deserializeFrom}）
+ *       **留在公开面上、实现体抛 {@code UnsupportedOperationException} 并带
+ *       {@code CAPABILITY_DATA_NOT_PERSISTED}**：删掉成员会让模组在保存路径上撞 {@code NoSuchMethodError}——
+ *       一个不受我们失败记录机制管的 {@code Error}，绕过所有码与归因；成员在、实现体抛，这一次失败就是我们
+ *       写的，会带码出现在摘要里。**不许返回假值、不许返回 null、不许静默吞掉。** 三个条件写死在这里：
  *       <br>① 这是**已知边界**，进启动摘要与交付报告，不只写在本 javadoc 里（玩家会遇到它，改代码的人才会看注释）；
  *       <br>② 后果是**读不出任何能力数据**（物品/实体的附着数据在存档里根本不存在），
  *       表现为**静默少功能而不是崩溃**；写和读各一半都没有，不存在「与上游格式不同」这种程度的问题；
@@ -85,9 +89,60 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
         this.baseClass = baseClass;
     }
 
+    /** 存档写出/读入未实现的那一族使用的码（缺口表里登记的就是它）。 */
+    private static final String CAPABILITY_STORAGE_UNIMPLEMENTED =
+            dev.unimute.failure.CapabilityGapCodes.Code.CAPABILITY_DATA_NOT_PERSISTED.code();
+
+    /**
+     * 上游 {@code CapabilityProvider#serializeCaps()}（{@code forge-1.20.1-47.4.28}）：把本容器挂着的全部能力写进存档。
+     *
+     * <p><b>我们没实现它</b>：写出点的调用方是补丁后的原版类（{@code ItemStack}、{@code Entity}），我们不拥有
+     * 那条补丁面，所以能力数据完全不落盘（缺口 {@code CAPABILITY_DATA_NOT_PERSISTED}，启动摘要有一行
+     * {@code capability-storage}）。<b>触发点是任意一次存档重载</b>：世界保存再载入之后，挂在物品/方块实体上的
+     * 能力就全没了——那是静默少功能，不是崩溃。
+     *
+     * <p><b>为什么不把成员删掉。</b>模组在保存路径上调用它时，删掉得到的是 {@code NoSuchMethodError}——一个不受
+     * 我们失败记录机制管的 {@code Error}，绕过所有码与归因，玩家只看到「保存时崩了」。成员在、实现体抛，
+     * 这一次失败就是我们写的：带码、进摘要、可归因。
+     */
+    public class_2487 serializeCaps() {
+        throw new UnsupportedOperationException(CAPABILITY_STORAGE_UNIMPLEMENTED
+                + "：上游语义是把本容器的能力写进存档，我们不拥有补丁面的写出点（触发点：任意一次存档重载）");
+    }
+
+    /**
+     * 上游 {@code CapabilityProvider#serializeCaps(CompoundTag)} 的分拆形态：把能力受托写进调用方给的容器。
+     *
+     * <p>没实现的理由与触发点同 {@link #serializeCaps()}：单件写出去仍然依赖补丁面的调用点。
+     */
+    public class_2487 serializeInto(class_2487 target) {
+        throw new UnsupportedOperationException(CAPABILITY_STORAGE_UNIMPLEMENTED
+                + "：上游语义是把本容器的能力受托写进给定容器，我们不拥有补丁面的写出点（触发点：任意一次存档重载）");
+    }
+
+    /**
+     * 上游 {@code CapabilityProvider#deserializeCaps(CompoundTag)}：从存档把能力读回容器。
+     *
+     * <p>没实现的理由与触发点同 {@link #serializeCaps()}：读入点的调用方同样是补丁后的原版类。
+     */
+    public void deserializeCaps(class_2487 tag) {
+        throw new UnsupportedOperationException(CAPABILITY_STORAGE_UNIMPLEMENTED
+                + "：上游语义是从存档把能力读回容器，我们不拥有补丁面的读入点（触发点：任意一次存档重载）");
+    }
+
+    /**
+     * 上游 {@code CapabilityProvider#deserializeCaps(CompoundTag)} 的分拆形态：从调用方给的容器读回。
+     *
+     * <p>没实现的理由与触发点同 {@link #serializeCaps()}。
+     */
+    public void deserializeFrom(class_2487 source) {
+        throw new UnsupportedOperationException(CAPABILITY_STORAGE_UNIMPLEMENTED
+                + "：上游语义是从给定容器读回能力，我们不拥有补丁面的读入点（触发点：任意一次存档重载）");
+    }
+
     /** 在游戏总线上派发 {@code AttachCapabilitiesEvent}，把监听者挂上来的提供者收进容器。 */
     protected final void gatherCapabilities() {
-        gatherCapabilities(null);
+        gatherCapabilities((ICapabilityProvider) null);
     }
 
     /**
@@ -97,6 +152,18 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
      * 模组在构造期显式调一次、我们在首次查询时再兜一次，属于合法形态；把它做成失败就是误杀。
      */
     @SuppressWarnings("unchecked")
+    /**
+     * 上游 {@code CapabilityProvider#gatherCapabilities(Supplier)}：父容器**延迟到收集那一刻**才取。
+     *
+     * <p>为什么不能折叠成 {@code gatherCapabilities(parent.get())} 的语义差：物品栈的父容器要等
+     * {@code getItem()} 才知道是谁，构造期求值只能得到 null——上游为此专门留了这个重载，模组也按它写
+     * （{@code super.gatherCapabilities(stack::getItem)}）。折成即时求值会在运行期悄悄少一层父能力，
+     * 而症状是「某个附着的查询偶尔为空」，比抛异常难查得多。
+     */
+    protected final void gatherCapabilities(java.util.function.Supplier<? extends ICapabilityProvider> parent) {
+        gatherCapabilities(parent == null ? null : parent.get());
+    }
+
     protected final void gatherCapabilities(ICapabilityProvider parent) {
         Object provider = getProvider();
         Class<Object> type = (Class<Object>) (baseClass == null ? provider.getClass() : baseClass);
@@ -130,7 +197,7 @@ public class CapabilityProvider<B extends ICapabilityProviderImpl<B>> implements
         }
         gathering = true;
         try {
-            gatherCapabilities(null);
+            gatherCapabilities((ICapabilityProvider) null);
         } finally {
             gathering = false;
         }

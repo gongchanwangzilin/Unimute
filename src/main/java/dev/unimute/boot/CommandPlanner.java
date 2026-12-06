@@ -27,14 +27,15 @@ public final class CommandPlanner {
     /**
      * 写进 {@code -Dminecraft.launcher.version} 的版本，也是主菜单左下角与窗口标题里玩家唯一能看见的版本串。
      *
-     * <p><b>玩家能看见的标识必须能解释自己</b>：{@code 0.1.0} 是我们的构建版本，{@code -dev} 说明这是未发布构建。
-     * 这里原来写的是 {@code 0.1.0-round13}——{@code round13} 是我们自己的迭代轮次，玩家既读不懂它、
-     * 也无法据此判断拿到的是哪一版，只会以为我们在发测试版。内部轮次留在记录里（{@code records/roundN/}），
-     * 不进玩家可见的字符串。
+     * <p><b>玩家能看见的标识必须能解释自己</b>：{@code 0.1.0-beta1} 是构建版本，{@code -beta1} 说明这是
+     * 第一版公开测试。之前这里写的是 {@code 0.1.0-round13}——{@code round13} 是我们自己的迭代轮次，
+     * 玩家既读不懂它、也无法据此判断拿到的是哪一版。
      *
-     * <p>这是版本串的<b>唯一来源</b>：{@code VersionMerge} 的占位值也取它，两处写两个字面量迟早会对不上。
+     * <p><b>这个串不再在这里写字面量</b>：它从产物自己的 manifest 读（{@link BuildStamp#version()}），
+     * 而 manifest 里的值由打包脚本从 {@code build.gradle} 的 {@code version = '…'} 渲染。
+     * 一条事实一处来源——窗口标题与发行件自证必须永远是同一串，否则会出现「标题说 beta1、发行件说 0.1.0」。
      */
-    public static final String LAUNCHER_VERSION = "0.1.0-dev";
+    public static final String LAUNCHER_VERSION = BuildStamp.version();
 
     /**
      * 第三方加载器的库文件名标记：这些 jar 只当数据源（读 libraries 清单、读 API 签名），绝不进运行时 classpath。
@@ -135,6 +136,12 @@ public final class CommandPlanner {
         // 接缝的定义是「游戏类只由宿主加载器从文件里打开」，`-cp` 上还留着它等于接缝有两半：
         // 启动路径上任何一次解析都可能顺手把 MC 的静态初始化拉起来（实测代价见 WindowTitle#run 的 javadoc）。
         jvmArguments.add("-D" + LaunchRequest.HOST_JAR_PROPERTY + "=" + versionJar);
+        // 子进程的输出编码显式定成 UTF-8：父进程按 UTF-8 读流，子进程若按平台默认（Windows 上是 GBK）
+        // 写，日志里每一个中文字都变成问号——读不了的诊断不算诊断，而且它会让「同一份日志里两句话
+        // 互相否认」这种事故更难查。放在 json 参数之后：同一个键后写的赢。
+        jvmArguments.add("-Dfile.encoding=UTF-8");
+        jvmArguments.add("-Dstdout.encoding=UTF-8");
+        jvmArguments.add("-Dstderr.encoding=UTF-8");
         jvmArguments.addAll(entrypoint.extraJvmArguments());
         List<String> gameArguments = substitute(
                 VersionManifest.valuesOf(manifest.gameArguments(), target, Map.of()), placeholders);
@@ -175,6 +182,9 @@ public final class CommandPlanner {
             throw BootRefusal.refuse(BootCode.LIBRARY_JAR_MISSING,
                     "在 " + layout.libraries() + " 下缺 " + missing.size() + " 个库 jar: " + missing);
         }
+        // 第三方普通库（nightconfig）：Forge 的补丁面直接 import 它们，缺了就是入口点整批 NoClassDefFoundError。
+        // 它们不进我们的 jar，只按钉住的 sha256 从 <libraries> 取，缺件或不符都带码拒绝。
+        entries.addAll(PinnedLibraries.resolve(layout.libraries(), entries));
         for (Path extra : extraEntries) {
             entries.add(extra.toString());
         }

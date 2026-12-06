@@ -1,7 +1,6 @@
 package dev.unimute.failure;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -51,15 +50,6 @@ public final class LedgerCodes {
     /** 可选目标缺席（{@code required=false}）：按上游语义继续，留一条痕供玩家知情。 */
     public static final String SKIPPED_OPTIONAL_TARGET = "SKIPPED_OPTIONAL_TARGET";
 
-    /**
-     * 注入点/参数选择器解析出来了，但那个写法的处理我们还没实现：声明没生效。
-     *
-     * <p>来源是 {@code ArgParseResult.Accepted.gaps()}——它现在**零消费方**，于是那批「模组加载了、
-     * 但声明的参数没有生效」在启动摘要里一个字都不出现，正是我们禁止的「静默少做」。
-     * 它是台账码：一条注入点没按原样执行，制品照常加载，不参与判决。
-     */
-    public static final String ARG_SELECTOR_UNIMPLEMENTED = "ARG_SELECTOR_UNIMPLEMENTED";
-
     /** 处理器方法在混入类里不存在，注入无从落地。 */
     public static final String HANDLER_ABSENT = "HANDLER_ABSENT";
 
@@ -71,14 +61,6 @@ public final class LedgerCodes {
 
     /** 声明的匹配数要求（{@code require}）没达到：实际命中数少于要求。 */
     public static final String INJECTION_REQUIRE_COUNT_UNMET = "INJECTION_REQUIRE_COUNT_UNMET";
-
-    /**
-     * 注入点一处都没匹配，而模组没有声明 {@code require}（上游缺省 0 = 宽容放行）。
-     *
-     * <p>按上游语义这是**合法结局**，不是失败：它照样要进台账并与「匹配上了」分开计数——否则一处注入
-     * 静默没落地，报表里既不在「生效」也不在「拒绝」，只在「其它」。
-     */
-    public static final String INJECTION_ZERO_MATCH_TOLERATED = "INJECTION_ZERO_MATCH_TOLERATED";
 
     /**
      * {@code @ModifyArg} 一类参数变换在 v1 没实现：落点找到了，改写没有。
@@ -100,6 +82,37 @@ public final class LedgerCodes {
     public static final String INJECTION_ALLOW_COUNT_EXCEEDED = "INJECTION_ALLOW_COUNT_EXCEEDED";
     public static final String INJECTION_EXPECT_COUNT_MISMATCH = "INJECTION_EXPECT_COUNT_MISMATCH";
     public static final String CLIENT_RENDER_TYPE_PATCH_ABSENT = "CLIENT_RENDER_TYPE_PATCH_ABSENT";
+
+    /**
+     * 补丁成员在 donor 里**同名但描述符不一致**（命名空间没投影）。
+     *
+     * <p>与「donor 里没有这个成员」必须分开：后者是「按名字+描述符确实找不到」（生产端的数据缺失），
+     * 前者是「名字在、描述符还是 mojmap 写法」——我们自己没有把描述符投影到 intermediary。
+     * 合成一个码的后果是归因永远指向数据缺失，而我们照着「补数据」修也修不好。
+     */
+    public static final String DONOR_MEMBER_SHAPE_MISMATCH = "DONOR_MEMBER_SHAPE_MISMATCH";
+
+    /**
+     * 垫片的 {@code IModInfo} 面上还有成员没实现（{@code getConfig}、{@code getUpdateJSONURL}、
+     * {@code getOrdering} 这类我们还没读的项）。
+     *
+     * <p>它说的是**我们没读**，不是「模组没写」——所以一个个成员逐条抛并带码，而不是回落到
+     * {@code Optional.empty()} / 空 {@code Map}：那几个在 {@code mods.toml} 里都是作者写下的真值，
+     * 拿它们冒充「作者没写」会让模组按错的分支走，症状落在作者头上。
+     */
+    public static final String MODINFO_UNIMPLEMENTED = "MODINFO_UNIMPLEMENTED";
+
+    /** 依赖声明的版本范围串读不懂：它指向转换产物里那条范围，不是「没有限制」。 */
+    public static final String MODINFO_DEPENDENCY_RANGE_UNREADABLE = "MODINFO_DEPENDENCY_RANGE_UNREADABLE";
+
+    /**
+     * 中间表示的 {@code umirVersion} 不在已知集合里（现在认识 1.0.0 与 2.0.0）。
+     *
+     * <p>它是**能力边界**，不是「文档坏了」：坏文档在取版本那一步就抛（字段缺失/不是字符串），
+     * 到这一步说明版本读得出来、只是我们不认。两者若共用一个结局，报表里就分不清「我们没实现那一版」
+     * 与「调用方给了坏输入」——前者是债，后者是 bug。
+     */
+    public static final String UMIR_VERSION_UNSUPPORTED = "UMIR_VERSION_UNSUPPORTED";
     public static final String ARG_SELECTOR_SHAPE_UNIMPLEMENTED = "ARG_SELECTOR_SHAPE_UNIMPLEMENTED";
     public static final String ARG_SELECTOR_WITHOUT_DESCRIPTOR = "ARG_SELECTOR_WITHOUT_DESCRIPTOR";
     public static final String ARG_AT_TARGET_SHAPE_UNIMPLEMENTED = "ARG_AT_TARGET_SHAPE_UNIMPLEMENTED";
@@ -161,6 +174,19 @@ public final class LedgerCodes {
     public static final String SLICE_ENDPOINT_NOT_UNIQUE = "SLICE_ENDPOINT_NOT_UNIQUE";
     public static final String SLICE_REVERSED = "SLICE_REVERSED";
     public static final String INJECT_OUTPUT_BYTECODE_INVALID = "INJECT_OUTPUT_BYTECODE_INVALID";
+
+    /**
+     * 目标类的<b>原始字节</b>本身就通不过校验器：栈不平衡、执行会落到方法尾外——改之前就是坏的。
+     *
+     * <p>与 {@link #INJECT_OUTPUT_BYTECODE_INVALID} <b>并列且语义相反</b>，两者不许合成一句：
+     * 那一条说「我们的改写把字节写坏了」，责任在我们；这一条说「我们拿到它的时候它已经坏了」，
+     * 要改的是制品自己的字节。合成一句的后果是同一句「我们把它改坏了」被用在一个相反的事实上——
+     * 玩家会以为是加载器坏了，而实际是制品的问题，且最该修的人（模组作者）永远看不到这条。
+     *
+     * <p>归因 {@code MOD_DEFECT}。判它是哪一档的正面证据是「改写前对输入做过一次校验、那一次就没过」，
+     * 不是「输出校验失败」——后者分不出是谁写坏的。
+     */
+    public static final String INJECT_INPUT_BYTECODE_INVALID = "INJECT_INPUT_BYTECODE_INVALID";
     public static final String INJECT_HANDLER_PARAMETERS_MISMATCH = "INJECT_HANDLER_PARAMETERS_MISMATCH";
     public static final String INJECT_CAPTURE_SLOT_REWRITTEN = "INJECT_CAPTURE_SLOT_REWRITTEN";
     public static final String INJECT_LOCALS_WITHOUT_LVT = "INJECT_LOCALS_WITHOUT_LVT";
@@ -219,13 +245,10 @@ public final class LedgerCodes {
         map.put(TARGET_CLASS_ABSENT, "目标类不在宿主里");
         map.put(TARGET_PROVIDED_BY_PLATFORM, "目标由平台提供，我们不注入");
         map.put(SKIPPED_OPTIONAL_TARGET, "可选目标缺席，按上游语义跳过");
-        map.put(ARG_SELECTOR_UNIMPLEMENTED, "参数选择器写法未实现，这条声明没生效");
         map.put(HANDLER_ABSENT, "处理器方法不存在");
         map.put(HANDLER_OWNER_UNAVAILABLE, "处理器 owner 类拿不到");
         map.put(OVERWRITE_TARGET_ALREADY_REPLACED, "同一落点已被另一条计划写过");
         map.put(INJECTION_REQUIRE_COUNT_UNMET, "匹配数没达到 require");
-        map.put(INJECTION_ZERO_MATCH_TOLERATED, "注入点一处都没匹配，而模组没有声明 require（上游缺省 0）：按上游语义放行，"
-                + "但这个注入点确实没有生效");
         map.put(ARG_TRANSFORM_UNIMPLEMENTED, "参数变换在 v1 未实现");
         map.put(SHADOW_MEMBER_ABSENT, "@Shadow 声明的成员不存在");
         map.put(INJECT_LANDING_CONFLICT, "两条 {@code @Redirect} 落在**同一个落点**上（身份键全同）");
@@ -236,6 +259,10 @@ public final class LedgerCodes {
         map.put(INJECTION_ALLOW_COUNT_EXCEEDED, "注解用 {@code allow} 允许的匹配处数被超过（上游 javadoc：「至多这么多处注入点」）");
         map.put(INJECTION_EXPECT_COUNT_MISMATCH, "注解用 {@code expect} 断言的匹配处数对不上（上游 javadoc：「断言此处应当有几次匹配」）");
         map.put(CLIENT_RENDER_TYPE_PATCH_ABSENT, "Forge 补丁形态的静态成员没能追加到原版类上");
+        map.put(DONOR_MEMBER_SHAPE_MISMATCH, "补丁成员在 donor 里同名但描述符不一致（命名空间未投影）");
+        map.put(MODINFO_UNIMPLEMENTED, "垫片的 IModInfo 面还有成员未实现：这是我们没读那一项，不是模组没写");
+        map.put(MODINFO_DEPENDENCY_RANGE_UNREADABLE, "依赖的版本范围串读不懂（指向转换产物里那条范围，不是「没有限制」）");
+        map.put(UMIR_VERSION_UNSUPPORTED, "这份中间表示的版本我们不认识：不猜它属于哪一版，也不降级到最像的那份 schema");
         map.put(ARG_SELECTOR_SHAPE_UNIMPLEMENTED, "实参族注解的选择器是合法形态（带量词或正则，{@code name*}、{@code /pattern/}），");
         map.put(ARG_SELECTOR_WITHOUT_DESCRIPTOR, "实参族注解的选择器是合法的不带描述符形态（{@code tick}、{@code <init>}、{@code Owne");
         map.put(ARG_AT_TARGET_SHAPE_UNIMPLEMENTED, "实参族注解的 {@code @At(target=…)} 是合法形态（带量词或正则，{@code name*}、{@co");
@@ -294,6 +321,8 @@ public final class LedgerCodes {
         map.put(SLICE_ENDPOINT_NOT_UNIQUE, "同一个 @Slice 端点在方法里匹配到多处候选，上游取第一条，我们不猜：选哪一条没有依据就拒绝");
         map.put(SLICE_REVERSED, "@Slice 的 from 落在 to 之后，这段范围在方法里不成立");
         map.put(INJECT_OUTPUT_BYTECODE_INVALID, "我们的改写让字节通不过校验器（栈不平衡、执行会落到方法尾外），这条注入被丢弃，类保持原样");
+        map.put(INJECT_INPUT_BYTECODE_INVALID, "目标类的原始字节本身就通不过校验器：这条注入不做，类保持原样——"
+                + "要改的是制品自己的字节，不是我们的改写");
         map.put(INJECT_HANDLER_PARAMETERS_MISMATCH, "@Inject 处理器的形参与注解声明的形状对不上（cancellable、locals、capture 三个维度）");
         map.put(INJECT_CAPTURE_SLOT_REWRITTEN, "capture 声明要抓的局部变量槽在改写过程中被重写了，抓到的不是原作者要的那个值");
         map.put(INJECT_LOCALS_WITHOUT_LVT, "注解要按名字抓局部变量，而目标类没有 LocalVariableTable：名字与槽位对不上");
@@ -333,11 +362,6 @@ public final class LedgerCodes {
 
         map.put(INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT, "校验器拿到的类表里没有这条引用指向的类型：我们没把类型交进去，不是字节被写坏了");
         return Map.copyOf(map);
-    }
-
-    /** 全部台账码（不可变，顺序与声明一致）。 */
-    public static List<String> all() {
-        return List.copyOf(DESCRIPTIONS.keySet());
     }
 
     /**

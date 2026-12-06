@@ -105,10 +105,15 @@ class SeamEntrypointRegistrationTest {
                 PendingEntrypoints::triggerFromBootstrap,
                 ledger::add);
 
-        assertEquals(
-                List.of("entrypoints deferred pending=1", "entrypoints ran=1"),
-                ledger,
-                "pending==ran 时放行，台账两行按固定顺序出现");
+        // 前两行按整行断（它们是纯计数），后面两行是回执与扩展点自证：按前缀与关键字段断，
+        // 不把 code=/entrypoint= 一起钉死——那样每加一个字段都会红，而红的原因与「pending==ran 时放行」无关。
+        assertTrue(ledger.size() >= 4, "pending==ran 时台账是四行（登记 / 执行 / 回执 / 扩展点自证）: " + ledger);
+        assertEquals("entrypoints deferred pending=1", ledger.get(0), "第一行是登记: " + ledger);
+        assertEquals("entrypoints ran=1", ledger.get(1), "第二行是执行: " + ledger);
+        assertTrue(ledger.get(2).startsWith("entrypoints outcome mod=seamprobe slot=INIT state=RAN"),
+                "第三行是回执: " + ledger.get(2));
+        assertTrue(ledger.get(3).startsWith("extension-points registered="),
+                "第四行是扩展点自证: " + ledger.get(3));
         assertEquals(1, Probe.calls, "放行的前提是入口点真的执行过，不是数字凑巧相等");
         closeAll(modLoaders);
     }

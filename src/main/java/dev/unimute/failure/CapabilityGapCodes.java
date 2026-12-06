@@ -166,12 +166,15 @@ public final class CapabilityGapCodes {
         /** MixinExtras 注入族（WrapOperation / ModifyExpressionValue / ModifyReturnValue / WrapMethod 等）：v1 只做五类原版注解。 */
         MIXIN_INJECTOR_UNSUPPORTED,
         /**
-         * 配置写的是「每条注入至少匹配 N 处」（{@code injectors.defaultRequire > 1}），v1 的 {@code required}
-         * 布尔槽装不下计数。
+         * 一条注入的**注解级** {@code require} 与配置级 {@code defaultRequire} 不一致：IR 只有配置级
+         * {@code requiredCount} 一个槽位，逐注解覆盖做不到。
+         *
+         * <p><b>它不是历史态</b>（2026-12-05 更正）：配置级的「至少匹配 N 处」已经由
+         * {@code MIXIN_REQUIRE_COUNT_UNMET} 硬拒承载，但逐注解覆盖仍然做不到——三处转换器各写一条
+         * {@code mixinRequire.override (<config>)} 未承载声明，{@code GapLedger} 映射到这一枚。
          *
          * <p>它不能记成 {@code UNMAPPED_DECLARATIONS}：那个码的意思是「有声明我们没承载」，会把
-         * 「模型缺一个整数字段」说成「这份制品有声明没被转换」，性质从我们的债变成制品的账。
-         * 强制点（按匹配数核对 {@code require}）上线后这个码退役，届时 {@code requiredCount} 直接承载。
+         * 「模型缺一个逐注解的整数字段」说成「这份制品有声明没被转换」，性质从我们的债变成制品的账。
          */
         MIXIN_REQUIRE_COUNT_UNSUPPORTED,
         /**
@@ -224,19 +227,11 @@ public final class CapabilityGapCodes {
          */
         ACCESS_TRANSFORMER_SOURCE_MISSING,
         /**
-         * 制品声明了 Mixin 配置，我们却一个 mixin 类都没承载到：声明面与承载面对账不上。
-         *
-         * <p>这类缺口是「没读到」，不是「读到了不支持」。它必须出码，否则制品会以零声明的样子
-         * 混进 {@code PASS(clean)}——Forge 把 mixin 声明写在 {@code META-INF/MANIFEST.MF} 的
-         * {@code MixinConfigs} 就是这样被整批丢掉的。
-         */
-        MIXIN_DECLARATION_MISSING,
-        /**
          * 注入类收到了，而它自己**没有声明 {@code @Mixin(targets=…)}**。
          *
          * <p>归模组侧：类是它给的、注解是它漏的，与我们看不看得见目标无关。此前这一行挂的是
          * {@link #MIXIN_TARGET_CLASS_UNRESOLVED}（「你想改的类不在我们看到的游戏类里」）——那句话是假的，
-         * 我们明明收到了这个类；也不是 {@link #MIXIN_DECLARATION_MISSING}（那条的意思是一个注入类都
+         * 我们明明收到了这个类；也不是 {@link dev.unimute.failure.Refusals#MIXIN_DECLARATION_MISSING}（那条的意思是一个注入类都
          * 没接到，是我方债）。两条都是错归因，所以单立一条，clause 用 CLS-032（模组声明缺陷不得折成
          * 加载器插槽不完备）。
          */
@@ -269,6 +264,23 @@ public final class CapabilityGapCodes {
          * <p>归我方债。真实案例：{@code architectury-9.2.14-fabric.jar} 的 2 条类级 {@code @Unique}。
          */
         UNIQUE_CLASS_LEVEL_UNSUPPORTED,
+        /**
+         * 成员级 {@code @Unique}（字段或方法上的）：Mixin 私有成员不许并进宿主，UMIR v1 没有这一栏。
+         *
+         * <p><b>为什么必须与 {@link #UNIQUE_CLASS_LEVEL_UNSUPPORTED} 分开</b>：那一枚的 javadoc 钉的是
+         * 类级用法（上游 {@code Unique.java} 的 {@code @Target({METHOD, FIELD, TYPE})} 里 TYPE 那一档），
+         * 真实案例是 {@code architectury} 的 2 条类级声明。一格管两种形态，报表上就分不出
+         * 「我们没实现类级」与「我们没实现成员级」——两者的修法完全不同，条数却会并成一个数。
+         *
+         * <p>归<b>我方债</b>：成员级 {@code @Unique} 在上游是合法写法，我们不承载它。
+         * 默认继续加载、启动摘要逐条点名、{@code --strict} 才中止；{@code gaps>0} 记 REFUSED（我方）。
+         *
+         * <p>产出点在本码登记<b>之后</b>才接线——登记（L1，本文件）与产出点（L2，转换侧）分属两栏，
+         * 所以这一枚有一段只登记、无产出点的窗口。L2 的成员注解批次在 {@code convert/MixinClassReader} 里把成员级 {@code @Unique} 记成声明键
+         * {@code mixinMember.unique}（字段级与方法级各一处），再由 {@code convert/GapLedger#codeOf}
+         * 映射到本码。在那一笔落地之前，本码只登记、无产出点——这是双方知情的一笔债，不是漏登记。
+         */
+        UNIQUE_MEMBER_UNSUPPORTED,
         /**
          * 嵌套载荷（JiJ 里的库）我们跳过了：它转不过，外层其余照常装载。
          *
@@ -359,6 +371,32 @@ public final class CapabilityGapCodes {
          * 「本次放弃了什么」里，否则「我们没投影」看起来和「模组装载成功」一模一样。
          */
         MOD_MAPPINGS_ABSENT,
+        /**
+         * 映射表<b>在</b>，但表里没有我们要的那一列命名空间：这次投影做不了。
+         *
+         * <p><b>为什么必须与 {@link #MOD_MAPPINGS_ABSENT} 分开</b>：那一枚说的是「一张表都没有」，
+         * 这一枚说的是「表在、列不在」。两者对玩家的下一步不同——前者是补一张表，后者是换一份
+         * 带那一列的表（或扩这一份），而报表按码聚合时并成一个数就分不出是哪一种。
+         * 真实形态：Tiny v2 的头部命名空间列表里没有目标那一列，tsrg2 的头部也没有。
+         *
+         * <p>归<b>我方债</b>：表是我们的产出，列也是我们决定的；模组作者无需改动。
+         *
+         * <p>产出点在采集这一事实的那一侧（{@code preflight/host/HostNameMappings} 读 Tiny v2 / tsrg2
+         * 头部时发现缺列），由宿主侧拿本码替换掉裸异常，带证据（表的 sha、头部原文、要的那一列）。
+         * 落在这一侧之前，本码只登记、无产出点。
+         */
+        MAPPING_NAMESPACE_COLUMN_ABSENT,
+        /**
+         * 制品字节里带着 <b>SRG 名</b>，而 SRG → 目标命名空间的投影表这次不可用（{@code SrgMapping.shared()} 为空）。
+         *
+         * <p><b>归我方债</b>（{@code LOADER_DEBT}）：表是我们发行物的一部分，缺表是我们没带，不是模组写错——
+         * 归 {@code MOD_DEFECT} 会让玩家去找模组作者，而作者那边一切正常。
+         *
+         * <p>判据与处置写死在这里：「制品里有 SRG 值待投影 + 投影表不可用」⇒ 出本码、判决
+         * {@code REFUSED（我方债）}、进启动摘要「本次放弃了什么」；<b>绝不许</b>把 SRG 名当目标命名空间
+         * 静默交下去——那样注入会落空，而日志里一个字都不会说。
+         */
+        SRG_PROJECTION_UNAVAILABLE,
         /** 元数据里可识别但 v1 无语义的键（custom / showAsResourcePack / modproperties / ordering 等）。 */
         METADATA_KEY_UNSUPPORTED,
         /** 制品没有声明它面向的 MC 版本：不拒，但必须留痕，否则「为哪个版本写的」无从追溯。 */
@@ -456,26 +494,11 @@ public final class CapabilityGapCodes {
          */
         HOST_INDEX_PROVENANCE_MISMATCH,
         /**
-         * 选择器写在 {@code @At} 的 {@code args} / {@code kind} 上、却<b>没有描述符</b>：我们认得出这是哪条参数，
-         * 但同一个位置可能有多个同类型重载，选哪一条是我们判不了。
-         *
-         * <p>归我方债：模组写的是合法 Mixin 语义（Mixin 自身按 {@code kind} 的运行时类型取值，不需要描述符），
-         * 我们缺少的是「按 kind 反推唯一参数」这一步。记成模组缺陷会让作者去改一段本来合法的代码。
-         */
-        SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG,
-        /**
-         * 同上，但落点是 {@code @At} 的 {@code kind} 元素（{@code kind} 指定了取值的类型，没有描述符）。
-         *
-         * <p>与 {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG} 分开的理由：两者的产出点在解析器的不同分支上，
-         * 合成一个码会让「args 上少写描述符」和「kind 上少写描述符」在报表里无法区分，而修它们要改的地方不同。
-         */
-        SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND,
-        /**
          * 计划进仲裁时**描述符仍然是空的**：说明 L3 的回填那一步没跑完。
          *
-         * <p>它记的是**我们自己流水线漏了一节**，不是模组写错了：模组在 {@code @At} 上少写描述符由
-         * {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG} / {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND}
-         * 记，L3 认得出该回填成什么之后就一定会有值；走到仲裁还空着，只可能是回填没发生。
+         * <p>它记的是**我们自己流水线漏了一节**，不是模组写错了：L3 认得出该回填成什么之后就一定会有值，
+         * 走到仲裁还空着，只可能是回填没发生。（模组在 {@code @At} 上少写描述符、我们装不下这种形态时，
+         * 由注入层当场记缺口或拒绝，不会走到仲裁这一步。）
          * 产出点唯一：仲裁入口的前置检查。
          *
          * <p>「候选非空但选不出唯一」是另一件事，归台账码 {@code LedgerCodes.INJECT_TARGET_AMBIGUOUS}，
@@ -566,7 +589,78 @@ public final class CapabilityGapCodes {
          *
          * <p>归属级 {@code scope=artifact}：点得名，是某件制品的某条声明。
          */
-        HANDLER_COERCION_UNSUPPORTED;
+        HANDLER_COERCION_UNSUPPORTED,
+        /**
+         * 制品自带资源包的 {@code pack.mcmeta} 声明了本加载器不认可的 {@code pack_format}。
+         *
+         * <p>归<b>我方债</b>（缺口语义）：声明是合法的、官方的，我们不认这个数字就是没做到。
+         * 按能力缺口处置——<b>记一条缺口、继续加载</b>，不阻断：资源包格式不对只影响那几张贴图/声音，
+         * 把整件制品拒掉等于因为一张贴图让人丢掉整个模组。
+         *
+         * <p>产出点：模组资源包扫描时读到 {@code pack_format} 而它不在本版本认可集合内，
+         * 证据带制品名与声明值原文（{@code resources/<pack>.pack_format=NN}）。
+         *
+         * <p>与拒绝码 {@code MOD_ARCHIVE_PATH_TRAVERSAL} 分属两栏：那个是恶意/畸形输入（模组的事、必须拒），
+         * 这个是格式认不认（我们的事、继续加载并记账）。两类混成一个数，会让「我们的债」藏在「模组的错」后面。
+         */
+        RESOURCE_PACK_FORMAT_INCOMPATIBLE,
+        /**
+         * 转换期读到一条**我们没登记过**的声明形态。
+         *
+         * <p>归<b>我方债</b>：声明可能是合法的新写法，我们只是没见过。原先这类落进 {@code GapLedger#codeOf}
+         * 的兜底分支 {@code return null}，然后走 {@code CLS-006} 硬拒——等于把「我们不认识」说成「模组写坏了」，
+         * 而 {@code CLS-006} 管的是未映射的**声明**，不是我们视野的边界。
+         *
+         * <p>产出点：{@code convert/GapLedger#codeOf} 的兜底分支，{@code subject} 带声明名原文。
+         * 它存在的意义是把「有多少件制品是因为我们没见过的写法被拒的」变成一个**可数的数**——
+         * 这个数此前藏在 {@code CLS-006} 里，报表上根本看不见。
+         *
+         * <p>处置按缺口口径：记缺口、默认继续加载、{@code --strict} 才中止。
+         */
+        UNREGISTERED_DECLARATION_FORM,
+        /**
+         * 模组订阅了事件，而那个事件类型我们提供不了（上游那个类在我们这里没有对应物）。
+         *
+         * <p>归<b>我方债</b>：模组的写法是合法的上游语义，是我们没铺到那个类型。处置按缺口口径——
+         * 记一行、继续加载、{@code --strict} 才中止。
+         */
+        EVENT_TYPE_UNSUPPORTED,
+        /**
+         * 派发时要交给监听器的事件对象构造不出来（{@code payload=marker} 那种形态）。
+         *
+         * <p>归<b>我方债</b>：**绝不把标记串当事件对象递过去**——监听器形参是具体类型，模组第一行就会炸，
+         * 而炸点离现场很远。正确处置是这一次派发跳过、记本码、启动摘要逐条打印。
+         *
+         * <p>与拒绝码 {@code EVENT_DISPATCH_FAILED} 分属两栏：那个是监听器自己抛的（模组的事），
+         * 这个是我们连对象都没造出来（我们的事）。
+         */
+        EVENT_PAYLOAD_UNAVAILABLE,
+        /**
+         * 一次事件派发没能走完（部分监听器没被调用）。
+         *
+         * <p>归<b>我方债</b>，但依据待补：{@code host/**} 的产出点目前只有一处，尚未贴出真实产出行
+         * 证明它区分得开「派发中途停下来」与「派发本身就抛了」（后者是 {@code EVENT_DISPATCH_FAILED}）。
+         * 在证据到手之前，它按缺口记账、**不按通过算，也不按模组缺陷算**。
+         */
+        EVENT_DISPATCH_INCOMPLETE,
+        /**
+         * 模组要往某个注册槽里取/放一个值，而那个槽位我们没有对应的注册表。
+         *
+         * <p>归<b>我方债</b>：注册面没铺全是我们的事。与 {@code REGISTRY_SLOT_UNSUPPORTED} 分开记：
+         * 那个是「槽位形态我们不认」，这个是「这个槽位我们根本没有」。
+         */
+        REGISTRY_VALUE_ABSENT,
+        /**
+         * 往原版类补**静态成员**这条路还没接（XKX-83）。
+         *
+         * <p>归<b>我方债</b>：Forge 的 {@code @Mod} 类与一部分垫片声明需要在原版类上补静态字段或静态方法，
+         * 而宿主装配阶段只做了实例成员那一侧。产出点在 {@code host/HostClassLoader} 装配时记一行
+         * {@code abandoned-host}，点不出具体制品——所以它默认 {@link Scope#HOST}，报表里单列、不动任何制品的判决。
+         *
+         * <p>不按拒绝处理：这条缺口不影响其余部分的加载，玩家该看到的是「这个模组缺了一处补丁」，
+         * 而不是「模组被拒」。按「缺口是债」的口径记逾期，由启动摘要逐条打印。
+         */
+        STATIC_MEMBER_PATCH_UNAVAILABLE;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -610,11 +704,11 @@ public final class CapabilityGapCodes {
             Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(),
             Code.ACCESS_TRANSFORMER_UNRESOLVED.code(),
             Code.ACCESS_TRANSFORMER_SOURCE_MISSING.code(),
-            Code.MIXIN_DECLARATION_MISSING.code(),
             Code.MIXIN_TARGETS_UNDECLARED.code(),
             Code.REFMAP_DECLARED_BUT_ABSENT.code(),
             Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
             Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(),
+            Code.UNIQUE_MEMBER_UNSUPPORTED.code(),
             Code.NESTED_LIBRARY_SKIPPED.code(),
             Code.NESTED_LIBRARY_UNISOLATED.code(),
             Code.EVENT_LISTENER_UNRESOLVED.code(),
@@ -628,6 +722,8 @@ public final class CapabilityGapCodes {
             Code.CLIENT_UNMAPPED.code(),
             Code.MOD_CLASS_UNRESOLVED.code(),
             Code.MOD_MAPPINGS_ABSENT.code(),
+            Code.MAPPING_NAMESPACE_COLUMN_ABSENT.code(),
+            Code.SRG_PROJECTION_UNAVAILABLE.code(),
             Code.METADATA_KEY_UNSUPPORTED.code(),
             Code.MC_VERSION_UNDECLARED.code(),
             Code.DEPENDENCY_RANGE_UNPARSEABLE.code(),
@@ -642,8 +738,6 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code(),
             Code.LAUNCH_PLUGIN_UNSUPPORTED.code(),
             Code.HOST_INDEX_PROVENANCE_MISMATCH.code(),
-            Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG.code(),
-            Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND.code(),
             Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION.code(),
             Code.INJECT_TARGET_AMBIGUOUS.code(),
             Code.MOD_ARTIFACT_UNRESOLVED.code(),
@@ -664,7 +758,19 @@ public final class CapabilityGapCodes {
             // 2026-12-01 第三批：宿主级缺口的第一条（scope 见该枚举成员的注释）。
             Code.CAPABILITY_DATA_NOT_PERSISTED.code(),
             Code.ARG_TRANSFORM_UNIMPLEMENTED.code(),
-            Code.HANDLER_COERCION_UNSUPPORTED.code());
+            Code.HANDLER_COERCION_UNSUPPORTED.code(),
+            // 2026-12-02：资源包 pack_format 认不认（我方债、不阻断）。
+            Code.RESOURCE_PACK_FORMAT_INCOMPATIBLE.code(),
+            // 转换期读到没登记过的声明形态：我们没见过，不是模组写坏。
+            Code.UNREGISTERED_DECLARATION_FORM.code(),
+            // 2026-12-02 第四批：事件面与注册面的四处缺口（UNIM-97 报的「登记与产出分处两地」）。
+            Code.EVENT_TYPE_UNSUPPORTED.code(),
+            Code.EVENT_PAYLOAD_UNAVAILABLE.code(),
+            Code.EVENT_DISPATCH_INCOMPLETE.code(),
+            Code.REGISTRY_VALUE_ABSENT.code(),
+            // 2026-12-04：宿主装配阶段补静态成员那一路未接（XKX-83）。产出点 host/HostClassLoader，
+            // 点不出制品，默认 scope=host。
+            Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。
@@ -713,6 +819,174 @@ public final class CapabilityGapCodes {
                     Code.DEPENDENCY_METADATA_INVALID.code());
 
     /**
+     * 缺口码的家族：这笔债<b>归哪一栏修</b>。
+     *
+     * <p>为什么家族住在产品里而不是测试里：它曾经是 {@code CapabilityGapCodesTest} 里的一堆静态清单，
+     * 于是「码表加了码、家族表没加」只能靠一条断言去撞——2026-12-05 就是这样红的（两个
+     * {@code MIXIN_TARGET_*_NOT_PROVEN} 进了枚举，两份清单各自过期）。**两处各存一份名单，迟早分叉。**
+     * 现在族归属只在这里定义一次：新增码若没归族，下面 {@code static} 块直接抛，测试只验结构。
+     */
+    public enum Family {
+        ACCESS_TRANSFORMER,
+        ACCESS_WIDENER,
+        ARG_TRANSFORM,
+        DIAGNOSTIC_SIDE,
+        ENTRYPOINT_ARGUMENT,
+        HANDLER_COERCION,
+        HOST_LEVEL,
+        HOST_SIDE,
+        INDEX_SIDE,
+        INJECTION_SURFACE,
+        INJECTOR,
+        INJECT_LAYER,
+        LANGUAGE_ADAPTER,
+        LAUNCH_SIDE,
+        MIXIN_PLUGIN,
+        NESTED_JAR,
+        REQUIRE_COUNT,
+        RESOURCE_SIDE,
+        SELECTOR_ARBITRATION,
+        SLICE_FORM,
+        SLOT_RESOLUTION,
+        SOURCE_LOADER,
+        SOURCE_SIDE;
+    }
+
+    /** 码 → 家族。每个缺口码恰好一家；被排除的码（模组的事）不在这里。 */
+    private static final Map<String, Family> FAMILIES = families();
+
+    private static Map<String, Family> families() {
+        Map<String, Family> map = new java.util.LinkedHashMap<>();
+        put(
+                map,
+                Family.ACCESS_TRANSFORMER,
+                Code.ACCESS_TRANSFORMER_SOURCE_MISSING,
+                Code.ACCESS_TRANSFORMER_UNRESOLVED,
+                Code.ACCESS_TRANSFORMER_UNSUPPORTED);
+        put(map, Family.ACCESS_WIDENER, Code.ACCESS_WIDENER_UNSUPPORTED);
+        put(map, Family.ARG_TRANSFORM, Code.ARG_TRANSFORM_UNIMPLEMENTED);
+        put(
+                map,
+                Family.DIAGNOSTIC_SIDE,
+                Code.CLAUSE_REGISTRY_UNAVAILABLE,
+                Code.MOD_IDENTITY_UNKNOWN,
+                Code.UI_BRAND_TITLE_FAILED,
+                Code.UI_BRAND_TITLE_THREAD_UNPROVEN);
+        put(map, Family.ENTRYPOINT_ARGUMENT, Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED);
+        put(map, Family.HANDLER_COERCION, Code.HANDLER_COERCION_UNSUPPORTED);
+        put(map, Family.HOST_LEVEL, Code.CAPABILITY_DATA_NOT_PERSISTED, Code.STATIC_MEMBER_PATCH_UNAVAILABLE);
+        put(
+                map,
+                Family.HOST_SIDE,
+                Code.CLIENT_HOOK_UNRESOLVED,
+                Code.CLIENT_UNMAPPED,
+                Code.ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED,
+                Code.EVENT_DISPATCH_INCOMPLETE,
+                Code.EVENT_LISTENER_UNRESOLVED,
+                Code.EVENT_PAYLOAD_UNAVAILABLE,
+                Code.EVENT_TYPE_UNSUPPORTED,
+                Code.EVENT_UNMAPPED,
+                Code.INJECTION_NO_PLAN,
+                Code.MIXIN_CLASS_BYTES_ABSENT,
+                Code.MOD_ARTIFACT_UNRESOLVED,
+                Code.MOD_CLASS_UNRESOLVED,
+                Code.NESTED_LIBRARY_SKIPPED,
+                Code.NESTED_LIBRARY_UNISOLATED,
+                Code.REGISTRY_SLOT_UNSUPPORTED,
+                Code.REGISTRY_UNMAPPED,
+                Code.REGISTRY_VALUE_ABSENT,
+                Code.REGISTRY_VALUE_CLASS_UNSUPPORTED);
+        put(map, Family.INDEX_SIDE, Code.HOST_INDEX_PROVENANCE_MISMATCH);
+        put(
+                map,
+                Family.INJECTION_SURFACE,
+                Code.BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED,
+                Code.CLIENT_GUI_CUSTOMIZE_UNDISPATCHED,
+                Code.INTERFACE_INJECTION_REFERENCE_UNREACHED,
+                Code.INTERFACE_INJECTION_SUPER_UNSUPPORTED);
+        put(map, Family.INJECTOR, Code.MIXIN_INJECTOR_UNSUPPORTED);
+        put(
+                map,
+                Family.INJECT_LAYER,
+                Code.AT_ELEMENT_UNSUPPORTED,
+                Code.AT_KIND_UNKNOWN,
+                Code.AT_SHIFT_BY_UNSUPPORTED,
+                Code.ELEMENT_UNSUPPORTED,
+                Code.SELECTOR_TARGET_ARRAY_UNSUPPORTED,
+                Code.SLICE_ELEMENT_UNSUPPORTED,
+                Code.SLICE_SPECIFIER_UNSUPPORTED);
+        put(map, Family.LANGUAGE_ADAPTER, Code.LANGUAGE_ADAPTER_UNSUPPORTED);
+        put(map, Family.LAUNCH_SIDE, Code.LAUNCH_PLUGIN_UNSUPPORTED);
+        put(map, Family.MIXIN_PLUGIN, Code.MIXIN_PLUGIN_UNSUPPORTED);
+        put(map, Family.NESTED_JAR, Code.NESTED_JAR_UNSUPPORTED);
+        put(map, Family.REQUIRE_COUNT, Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED);
+        put(map, Family.RESOURCE_SIDE, Code.RESOURCE_PACK_FORMAT_INCOMPATIBLE);
+        put(map, Family.SELECTOR_ARBITRATION, Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION, Code.INJECT_TARGET_AMBIGUOUS);
+        put(map, Family.SLICE_FORM, Code.MIXIN_SLICE_FORM_UNIMPLEMENTED, Code.MIXIN_SLICE_UNSUPPORTED);
+        put(
+                map,
+                Family.SLOT_RESOLUTION,
+                Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT,
+                Code.MIXIN_TARGET_CLASS_UNRESOLVED,
+                Code.MIXIN_TARGET_COVERAGE_UNPROVEN,
+                Code.MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED,
+                Code.MIXIN_TARGET_INHERITED_UNSUPPORTED,
+                Code.MIXIN_TARGET_MEMBER_AMBIGUOUS,
+                Code.MIXIN_TARGET_MEMBER_NOT_PROVEN,
+                Code.MIXIN_TARGET_MEMBER_UNRESOLVED,
+                Code.MIXIN_TARGET_NAME_NOT_PROJECTED,
+                Code.MIXIN_TARGET_NOT_ACCESSIBLE,
+                Code.MIXIN_TARGET_SCOPE_UNSUPPORTED,
+                Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN,
+                Code.MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED,
+                Code.MIXIN_TARGET_SIGNATURE_NOT_PROVEN,
+                Code.MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED,
+                Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED);
+        put(map, Family.SOURCE_LOADER, Code.SOURCE_LOADER_UNSUPPORTED);
+        put(
+                map,
+                Family.SOURCE_SIDE,
+                Code.DEPENDENCY_RANGE_UNPARSEABLE,
+                Code.MAPPING_NAMESPACE_COLUMN_ABSENT,
+                Code.MC_VERSION_UNDECLARED,
+                Code.METADATA_KEY_UNSUPPORTED,
+                Code.MIXIN_CONFIG_PARENT_UNSUPPORTED,
+                Code.MOD_MAPPINGS_ABSENT,
+                Code.REFMAP_DECLARED_BUT_ABSENT,
+                Code.SRG_PROJECTION_UNAVAILABLE,
+                Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED,
+                Code.UNIQUE_MEMBER_UNSUPPORTED,
+                Code.UNREGISTERED_DECLARATION_FORM);
+        return Collections.unmodifiableMap(map);
+    }
+
+    private static void put(Map<String, Family> map, Family family, Code... codes) {
+        for (Code code : codes) {
+            Family previous = map.put(code.code(), family);
+            if (previous != null) {
+                throw new IllegalStateException(
+                        "缺口码不许同时属于两个家族: " + code.code() + "（" + previous + " 与 " + family + "）");
+            }
+        }
+    }
+
+    /** 该码的家族；不是缺口码（含排除表里那些）返回空——「没有这一项」本身就是答案。 */
+    public static java.util.Optional<Family> familyOf(String code) {
+        return java.util.Optional.ofNullable(code == null ? null : FAMILIES.get(code));
+    }
+
+    /** 某个家族的全部码（按家族枚举顺序与码字典序无关，结果稳定）。 */
+    public static Set<String> codesOf(Family family) {
+        Set<String> codes = new java.util.TreeSet<>();
+        FAMILIES.forEach((code, owner) -> {
+            if (owner == family) {
+                codes.add(code);
+            }
+        });
+        return Collections.unmodifiableSet(codes);
+    }
+
+    /**
      * 缺口归属的两级：这一条债<b>点不点得名</b>。
      *
      * <p>为什么不并进 {@link Code}：级别是<b>行的属性</b>，不是码的属性——同一条码在归属数据接上之前
@@ -734,7 +1008,9 @@ public final class CapabilityGapCodes {
      * <p>「默认」两个字是实的：缺口行自带 {@code scope=} 分量时以那一行为准（见
      * {@link Code#CAPABILITY_DATA_NOT_PERSISTED}），这张表只在行里没写时兜底。
      */
-    private static final Map<String, Scope> SCOPES = Map.of(Code.CAPABILITY_DATA_NOT_PERSISTED.code(), Scope.HOST);
+    private static final Map<String, Scope> SCOPES = Map.of(
+            Code.CAPABILITY_DATA_NOT_PERSISTED.code(), Scope.HOST,
+            Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code(), Scope.HOST);
 
     /**
      * 该码的默认归属级。未登记的码按 {@link Scope#ARTIFACT} 回答——它只用于兜底打印，
@@ -781,6 +1057,20 @@ public final class CapabilityGapCodes {
             }
         }
         ALL = Collections.unmodifiableSet(gaps);
+        // 家族自检：每个缺口码恰好一家；家族表里的键必须是真码，且不许把「不是缺口」的码拉进来。
+        for (String code : ALL) {
+            if (!FAMILIES.containsKey(code)) {
+                throw new IllegalStateException("缺口码没有归族——家族表漏了它: " + code);
+            }
+        }
+        for (String code : FAMILIES.keySet()) {
+            if (!all.contains(code)) {
+                throw new IllegalStateException("家族表里的码不在枚举里: " + code);
+            }
+            if (NOT_A_CAPABILITY_GAP.contains(code)) {
+                throw new IllegalStateException("不是缺口的码不许有缺口家族（那是给模组的事编一笔债）: " + code);
+            }
+        }
     }
 
     private CapabilityGapCodes() {}

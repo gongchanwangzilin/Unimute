@@ -1,5 +1,6 @@
 package net.minecraftforge.registries;
 
+import com.mojang.serialization.Codec;
 import dev.unimute.host.RegistryBridge;
 import java.util.Collection;
 import java.util.Iterator;
@@ -9,8 +10,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import net.minecraft.class_2378;
 import net.minecraft.class_2960;
 import net.minecraft.class_5321;
+import net.minecraft.class_6880;
 
 /**
  * 一张注册表（对标 Forge 1.20.1 / 47.4.28 的 {@code net.minecraftforge.registries.ForgeRegistry}）。
@@ -46,13 +49,21 @@ import net.minecraft.class_5321;
  * 它不跨运行稳定，也不与上游的 id 数值一致——这一点写在这里，因为模组若把它持久化到存档，
  * 那就不是我们能保证的语义；跟着它走的分支会拿到一个自洽但非上游数值的 id。
  *
- * <p><b>未实现的成员不声明</b>：{@code getCodec}、{@code getHolder*}、{@code getDelegate*}、{@code getSlaveMap}、
- * {@code bake}/{@code freeze}/{@code unfreeze}/{@code makeSnapshot} 等装填与序列化面。不声明意味着模组在
- * <b>链接期</b>拿到 {@code NoSuchMethodError}，而不是拿到一个编出来的假值继续跑到别的分支上去崩。
+ * <p><b>未实现的成员不声明</b>：{@code bake}/{@code freeze}/{@code unfreeze}/{@code makeSnapshot} 等装填期方法，
+ * 以及 {@code setSlaveMap}。不声明意味着模组在 <b>链接期</b>拿到 {@code NoSuchMethodError}，而不是拿到一个
+ * 编出来的假值继续跑到别的分支上去崩。
+ *
+ * <p><b>{@code getCodec()} 与 {@code getHolder*}/{@code getDelegate*} 的落地方式</b>：编解码走
+ * {@link ForgeRegistryCodec}（与 {@link StandaloneForgeRegistry} 同一份判据）；Holder 一律问
+ * <b>这一次运行的原版注册表</b>的 {@code method_40264(ResourceKey)}（= {@code Registry#getHolder}），
+ * 也就是上游 {@code NamespacedWrapper.getHolder} 读的同一份数据。表不存在时上游的
+ * {@code Optional.ofNullable(getWrapper())} 给出空，这里同样给空——那是上游「这张表没挂」的真实取值。
+ * {@code getDelegate*} 从 Holder 里取 {@code Holder.Reference}：我们不做上游的 {@code delegatesByName}
+ * 台账（它由装填期 bind 写入），而注册表里那条记录的 Holder 本来就是 {@code Reference}。
  *
  * @param <T> 注册值类型（{@code Item}、{@code Block}、{@code EntityType} …）
  */
-public class ForgeRegistry<T> implements IForgeRegistry<T> {
+public class ForgeRegistry<T> implements IForgeRegistryInternal<T> {
 
     /** 这张表的键（{@code minecraft:item}），宿主侧内部名字。 */
     private final String registryName;
@@ -62,6 +73,20 @@ public class ForgeRegistry<T> implements IForgeRegistry<T> {
 
     /** 本次运行的数字 id 分配表（见类文档）。只增不改，保证同一次运行内恒等。 */
     private final Map<Object, Integer> numericIds = new LinkedHashMap<>();
+
+    /**
+     * 编解码器（上游是同一个字段，建成之后同一个实例）。
+     *
+     * <p>在构造器里建、不在字段初始化器里建：字段初始化器先于构造器体跑，那时 {@code registryName} 还是 null，
+     * 编出来的 codec 会把 {@code null} 写进错误消息里——「表名为什么是 null」这类问题最难查。
+     */
+    private final Codec<T> codec;
+
+    /** {@code getSlaveMap} 的槽：由 {@code IForgeRegistryInternal#setSlaveMap} 填（装填期那一步我们还没接）。 */
+    private final Map<class_2960, Object> slaves = new LinkedHashMap<>();
+
+    /** 历史名 → 现行名（上游在装填期由 {@code addAlias} 填，读存档做 id 重映射时查它）。 */
+    private final Map<class_2960, class_2960> aliases = new LinkedHashMap<>();
 
     /**
      * 构造一张表。
@@ -74,6 +99,7 @@ public class ForgeRegistry<T> implements IForgeRegistry<T> {
      */
     protected ForgeRegistry(String registryName) {
         this.registryName = Objects.requireNonNull(registryName, "registryName");
+        this.codec = new ForgeRegistryCodec<>(this.registryName, this, this::getValue, this::getID);
     }
 
     /**
@@ -235,6 +261,131 @@ public class ForgeRegistry<T> implements IForgeRegistry<T> {
         return getValues().iterator();
     }
 
+    // ---- 编解码与 Holder（上游:55-95） ----
+
+    /** 上游:55——本表的编解码器；同一个实例永远同一个（模组会把它存进静态字段）。 */
+    @Override
+    public Codec<T> getCodec() {
+        return this.codec;
+    }
+
+    /**
+     * 上游:63——按 {@code ResourceKey} 取这条记录在本表里的 {@code Holder}。
+     *
+     * <p>数据源是这一次运行的原版注册表自身的 {@code method_40264(ResourceKey)}（{@code Registry#getHolder}），
+     * 与上游 {@code NamespacedWrapper} 读的是同一份。表没挂上时上游的 {@code Optional.ofNullable(getWrapper())}
+     * 给空，这里同样给空。
+     */
+    @Override
+    public Optional<class_6880<T>> getHolder(class_5321<T> key) {
+        Objects.requireNonNull(key, "key");
+        return registryOfThisTable().flatMap(registry -> registry.method_40264(key));
+    }
+
+    /** 上游:65——按标识符取 Holder；条目不在表里时上游的包装注册表给空，这里同样给空。 */
+    @Override
+    public Optional<class_6880<T>> getHolder(class_2960 key) {
+        Objects.requireNonNull(key, "key");
+        return Optional.ofNullable(getValue(key)).flatMap(this::getHolder);
+    }
+
+    /** 上游:67——按值取 Holder；先按值反查键，再按键取。 */
+    @Override
+    public Optional<class_6880<T>> getHolder(T value) {
+        Objects.requireNonNull(value, "value");
+        return getResourceKey(value).flatMap(this::getHolder);
+    }
+
+    /** 上游:80。 */
+    @Override
+    public Optional<class_6880.class_6883<T>> getDelegate(class_5321<T> key) {
+        return getHolder(key).flatMap(ForgeRegistry::referenceOrEmpty);
+    }
+
+    /** 上游:82——没有就抛；异常类型与句式照抄上游。 */
+    @Override
+    public class_6880.class_6883<T> getDelegateOrThrow(class_5321<T> key) {
+        return getDelegate(key).orElseThrow(() -> new IllegalArgumentException(
+                "No delegate exists for key " + key));
+    }
+
+    /** 上游:84。 */
+    @Override
+    public Optional<class_6880.class_6883<T>> getDelegate(class_2960 key) {
+        return getHolder(key).flatMap(ForgeRegistry::referenceOrEmpty);
+    }
+
+    /** 上游:86。 */
+    @Override
+    public class_6880.class_6883<T> getDelegateOrThrow(class_2960 key) {
+        return getDelegate(key).orElseThrow(() -> new IllegalArgumentException(
+                "No delegate exists for key " + key));
+    }
+
+    /** 上游:88。 */
+    @Override
+    public Optional<class_6880.class_6883<T>> getDelegate(T value) {
+        return getHolder(value).flatMap(ForgeRegistry::referenceOrEmpty);
+    }
+
+    /** 上游:90。 */
+    @Override
+    public class_6880.class_6883<T> getDelegateOrThrow(T value) {
+        return getDelegate(value).orElseThrow(() -> new IllegalArgumentException(
+                "No delegate exists for value " + value));
+    }
+
+    /** 上游:95——上游没挂过这个名字时给 {@code null}；接口上没有写入口，所以这里恒为 {@code null}。 */
+    @Override
+    @SuppressWarnings("unchecked")
+    public <S> S getSlaveMap(class_2960 name, Class<S> type) {
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(type, "type");
+        synchronized (this.slaves) {
+            return (S) this.slaves.get(name);
+        }
+    }
+
+    /** 把 Holder 折成 {@code Holder.Reference}（上游的 {@code delegatesByName} 装的正是这个类型）。 */
+    @SuppressWarnings("unchecked")
+    private static <T> Optional<class_6880.class_6883<T>> referenceOrEmpty(class_6880<T> holder) {
+        return holder instanceof class_6880.class_6883<?> reference
+                ? Optional.of((class_6880.class_6883<T>) reference)
+                : Optional.empty();
+    }
+
+    /**
+     * 这一次运行里本表对应的原版注册表实例；没有这张表时给空（上游此时 {@code getWrapper()==null}）。
+     *
+     * <p>取回的实例就是宿主加载器里的 {@code net.minecraft.class_2378}，与 {@link #getValue} 读的是同一个对象，
+     * 所以「Holder 里的值」与「getValue 的值」不会来自两次不同的读取。
+     */
+    @SuppressWarnings("unchecked")
+    private Optional<class_2378<T>> registryOfThisTable() {
+        return RegistryBridge.registryByName(this.registryName).map(raw -> (class_2378<T>) raw);
+    }
+
+    /**
+     * 上游:159 附近——登记一个历史名别名（旧版本用过的注册名 → 现行名）。
+     *
+     * <p>上游的判据两条：表已经锁定时抛 {@code IllegalStateException("Attempted to register the alias %s -> %s too late")}；
+     * 别名自反（{@code from.equals(to)}）时只警告、不写表。我们<b>没有锁定阶段</b>（表从建出来那一刻就是可查的），
+     * 所以第一条在这里不会发生——真锁定的接口我们也没有，故不假造一个锁定状态位。第二条照做：不写自反别名。
+     *
+     * <p><b>别名什么时候被查</b>：上游在「读存档、比对 id 映射表」那一步用它们把旧名翻成新名（{@code IdMappingEvent}）。
+     * 我们没有那一步，所以别名现在只是被记下来（{@code toString} 里能看到几条）——<b>它不影响 {@code getValue}</b>，
+     * 与上游一致：上游的普通查询也不查别名。
+     */
+    public void addAlias(class_2960 from, class_2960 to) {
+        Objects.requireNonNull(from, "from");
+        Objects.requireNonNull(to, "to");
+        if (!from.equals(to)) {
+            synchronized (this.aliases) {
+                this.aliases.put(from, to);
+            }
+        }
+    }
+
     // ---- 数字 id（见类文档：本次运行内稳定、非上游数值） ----
 
     /** 上游:247——这个值在本表的数字 id；不在表里给 {@code -1}（上游同样如此）。 */
@@ -249,7 +400,33 @@ public class ForgeRegistry<T> implements IForgeRegistry<T> {
         return containsKey(key) ? idOf(key) : -1;
     }
 
+    /** 上游 {@code IForgeRegistryInternal#setSlaveMap}：往这张表的从属槽里放一个对象。 */
+    @Override
+    public void setSlaveMap(class_2960 name, Object obj) {
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(obj, "obj");
+        synchronized (this.slaves) {
+            this.slaves.put(name, obj);
+        }
+    }
+
+    /**
+     * 上游 {@code IForgeRegistryInternal#register(int, ResourceLocation, V)}：带显式数字 id 登记。
+     *
+     * <p>先把「这个键的数字 id」定成传入的那个值（上游装填期的语义），再走普通登记路径落地。
+     * 已有分配不动：我们的 id 只保证「同一次运行内同一个键同一个 id」，见类文档。
+     */
+    @Override
+    public void register(int id, class_2960 key, T value) {
+        Objects.requireNonNull(key, "key");
+        synchronized (this.numericIds) {
+            this.numericIds.putIfAbsent(key, id);
+        }
+        register(key, value);
+    }
+
     /** 上游:268——按数字 id 反查值；没有这一格给 {@code null}。 */
+    @Override
     public T getValue(int id) {
         for (Map.Entry<Object, Integer> entry : this.numericIds.entrySet()) {
             if (entry.getValue() == id) {
@@ -290,7 +467,14 @@ public class ForgeRegistry<T> implements IForgeRegistry<T> {
 
     @Override
     public String toString() {
-        return "ForgeRegistry[" + this.registryName + "]";
+        return "ForgeRegistry[" + this.registryName + " aliases=" + aliasCount() + "]";
+    }
+
+    /** 记下的别名条数（诊断用：{@code toString} 读它，模组面不暴露）。 */
+    private int aliasCount() {
+        synchronized (this.aliases) {
+            return this.aliases.size();
+        }
     }
 
     private String namespace() {

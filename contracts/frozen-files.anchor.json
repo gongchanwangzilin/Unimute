@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "c3307ccb00264559de4e6ddfa1bd17edbff711a377dc87ed8678fa4f54f62d80",
+  "sha256" : "15878ea8258ac866e852650c344b4d5a07267caf456fefd2dcc91d0fdb283002",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "窗口 #11 补冻二（新增 1 / 变更 2 / 移除 0），涉及条款 CLS-023（记录有效视图：判定字段只认原文、勘误只叠加说明，读取侧不得静默忽略勘误）。新增：src/test/java/dev/unimute/inject/ArgConfigCountRequirementTest.java（L4 #271 合入 main 的用例，本笔跟着登记）。变更：src/test/java/dev/unimute/decision/CorrectionTargetAmendmentTest.java（勘误用例的样本树补上被点名的两个源码文件与整树 schema/，判据与断言未改）；src/test/java/dev/unimute/host/ForgeInjectionInterfacePresentTest.java（随 #271 合入 main 的既有用例）。移除为空。锚在 main 4f682a32。",
-  "chainVersion" : "1.2.260"
+  "lastChangeReason" : "收口冻结：新增 8 项、变更 1 项、移除 0 项，涉及条款 CLS-023。新增：src/test/java/dev/unimute/boot/FatalCodesAreConstantsTest.java、src/test/java/dev/unimute/boot/ui/BootFailureVersionTableTest.java、src/test/java/dev/unimute/host/BindingFailureStaysDeliveredTest.java、src/test/java/dev/unimute/host/InjectMethodElementTypeTest.java、src/test/java/dev/unimute/host/SrgMemberNameProjectionTest.java、src/test/java/dev/unimute/host/builtin/ClientTickDispatchTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenRowGeometryTest.java、src/test/java/dev/unimute/preflight/host/HostMemberProjectionForwardMojmapTest.java。变更：src/test/java/dev/unimute/host/ShimSurfaceParityTest.java。移除栏只报「清单里有、树里没有」：改名或换位置的路径不算移除，只在变更栏出现。锚在 dc3149b8。",
+  "chainVersion" : "1.2.263"
 }

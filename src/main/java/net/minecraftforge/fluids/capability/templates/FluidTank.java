@@ -26,9 +26,6 @@ import net.minecraftforge.fluids.capability.IFluidHandler;
  */
 public class FluidTank implements IFluidHandler, IFluidTank {
 
-    /** 「这个罐不写 NBT」的码：与 {@code UI_BUTTON_*} 同族，只是属流体面。 */
-    public static final String NBT_UNSUPPORTED = "FLUID_TANK_NBT_UNSUPPORTED";
-
     protected Predicate<FluidStack> validator;
 
     protected FluidStack fluid = FluidStack.EMPTY;
@@ -84,36 +81,39 @@ public class FluidTank implements IFluidHandler, IFluidTank {
     /**
      * 直接设定罐里的流体（上游同名成员）。
      *
-     * <p>超过容量时按容量截断——上游也是这个行为：罐是物理约束，不是建议。
+     * <p><b>上游就是这个赋值本身</b>（{@code javap -c}：{@code aload_0 / aload_1 / putfield fluid / return}）：
+     * 不复制、不截断、不把 {@code null} 换成空罐。此前这里写的是「按容量截断」，并注明「上游也是这个行为」——
+     * 那句注释与字节码不符，已按字节码改回纯赋值：罐的容量约束由 {@code fill} 负责，
+     * 越界赋值在上游会**原样留着**，我们若偷偷截断，模组按自己设的值算出来的余量就对不上。
      */
-    public FluidTank setFluid(FluidStack stack) {
-        FluidStack next = stack == null ? FluidStack.EMPTY : stack.copy();
-        if (next.getAmount() > capacity) {
-            next.setAmount(capacity);
-        }
-        this.fluid = next;
-        return this;
+    public void setFluid(FluidStack stack) {
+        this.fluid = stack;
     }
 
     /**
      * 读 NBT。
      *
-     * @throws UnsupportedOperationException 我们没有「按流体名回注册表取 Fluid」那条链（{@link #NBT_UNSUPPORTED}）
+     * <p><b>本轮修正</b>：此前这里抛 {@code FLUID_TANK_NBT_UNSUPPORTED}，理由是「没有『按流体名回注册表取 Fluid』
+     * 那条链」。那个理由**不成立**——{@link FluidStack#loadFluidStackFromNBT(class_2487)} 早已实现，
+     * 并且正是用 {@code ForgeRegistries.FLUIDS} 查表。上游 {@code readFromNBT} 的字节码就是
+     * {@code setFluid(FluidStack.loadFluidStackFromNBT(nbt)); return this;}，这里照它做。
+     * 罐读不出流体时得到空罐，这就是上游的语义（四种缺席都回 {@code EMPTY}），不是静默降级。
      */
     public FluidTank readFromNBT(class_2487 nbt) {
-        throw new UnsupportedOperationException(NBT_UNSUPPORTED + ": " + getClass().getName()
-                + " 不读存档里的流体——本加载器没有「流体名 → Fluid 实例」的注册表查询链；"
-                + "返回一个空罐会让存档里的流体静默消失，所以这里拒绝");
+        setFluid(FluidStack.loadFluidStackFromNBT(nbt));
+        return this;
     }
 
     /**
      * 写 NBT。
      *
-     * @throws UnsupportedOperationException 同 {@link #readFromNBT(class_2487)}
+     * <p>上游字节码：{@code fluid.writeToNBT(nbt); return nbt;}。流体不在注册表里时由
+     * {@link FluidStack#writeToNBT(class_2487)} 带码抛 {@code FLUID_REGISTRY_KEY_ABSENT}——那是我们自己的
+     * 视野缺口，必须响，不能写一份读不回来的 NBT。
      */
     public class_2487 writeToNBT(class_2487 nbt) {
-        throw new UnsupportedOperationException(NBT_UNSUPPORTED + ": " + getClass().getName()
-                + " 不写存档里的流体——同上，缺的是注册表查询链，不是这个罐的实现");
+        fluid.writeToNBT(nbt);
+        return nbt;
     }
 
     @Override
@@ -158,6 +158,7 @@ public class FluidTank implements IFluidHandler, IFluidTank {
         int accepted = Math.max(0, Math.min(getSpace(), resource.getAmount()));
         if (action.execute() && accepted > 0) {
             fluid = fluid.isEmpty() ? new FluidStack(resource, accepted) : growFluid(accepted);
+            onContentsChanged();
         }
         return accepted;
     }
@@ -166,6 +167,19 @@ public class FluidTank implements IFluidHandler, IFluidTank {
     private FluidStack growFluid(int accepted) {
         fluid.grow(accepted);
         return fluid;
+    }
+
+    /**
+     * 罐内容变化后的钩子（上游 {@code protected void onContentsChanged()}，字节码就是一个 {@code return}）。
+     *
+     * <p><b>此前本类没有这个方法</b>，而 {@code fill}/{@code drain} 也不调用它——子类（模组的罐几乎都覆写它）
+     * 于是永远收不到「内容变了」的回调：方块实体的罐不会标脏、不会被保存。这类错不崩、也不报，
+     * 玩家看到的是「流体灌进去了，退出重进就没了」。
+     *
+     * <p>调用点与上游一致：{@code fill} 真的改到量之后一次、{@code drain} 真的抽走之后一次；
+     * {@code SIMULATE} 与零变化都不调。
+     */
+    protected void onContentsChanged() {
     }
 
     /** 抽出指定流体（上游同样没有 null 那一半：{@code resource.isEmpty() || !resource.isFluidEqual(fluid)}）。 */
@@ -183,6 +197,7 @@ public class FluidTank implements IFluidHandler, IFluidTank {
         if (action.execute() && drained > 0) {
             fluid.shrink(drained);
             fluid = fluid.isEmpty() ? FluidStack.EMPTY : fluid;
+            onContentsChanged();
         }
         return result;
     }

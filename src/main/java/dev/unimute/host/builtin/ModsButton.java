@@ -81,6 +81,16 @@ public final class ModsButton {
 
     private static final int FORGE_BUTTON_WIDTH = 98;
 
+    /**
+     * 我们让 Mods 独占**上一行**：`-24` 是一个按钮行距。
+     *
+     * <p>为什么不再与 Realms 同一行：Forge 的排法是「左半格 Mods、右半格 Realms、中间 4 像素」——
+     * 数学上不重叠，但实机截图里两段文字确实互相压（`Mod\Minecraft Realms`）。同排相邻的两个控件
+     * 只要有任何一个的文本宽度超出它自己的格子，就会压到邻居上，而文本宽度随语言/字体变。
+     * 把它放到独立的行之后，「压字」这件事在几何上就不可能发生——不是把间距调大，是取消共排。
+     */
+    private static final int SEPARATE_ROW = 24;
+
     private static final int FORGE_BUTTON_HEIGHT = 20;
 
     /** 自证行里附的参照：以后有人问「为什么是这个坐标」，答案在日志里。 */
@@ -111,6 +121,9 @@ public final class ModsButton {
     private static final String DIMENSIONS = "method_46434";
     private static final String BUTTON = "net.minecraft.class_4185";
     private static final String PRESS_ACTION = "net.minecraft.class_4185$class_4241";
+
+    /** 上一次装过的屏幕实例；同一个实例再来一次就跳过（见 {@code attach()} 里的幂等判据）。 */
+    private static volatile Object installedScreen;
 
     private ModsButton() {}
 
@@ -185,6 +198,14 @@ public final class ModsButton {
         ClassLoader host = HostLoaderHandle.get();
         Object client = invoke(staticMethod(load(host, CLIENT), "method_1551"), null);
         Object screen = fieldValue(client, "field_1755");
+        // 幂等：同一个屏幕只装一次。真机日志里这一行几何**打了两遍、坐标完全相同**——
+        // 说明 install 被调了两次（同一个 widget 进 children 两次，第二次会盖掉第一次的 z 序/父级）。
+        // 判据放在「拿到屏幕之后」：不同屏幕（返回标题屏、换分辨率重建）仍然各装各的。
+        if (screen == installedScreen) {
+            System.out.println("mods-button skip=already-installed screen=" + screen.getClass().getName());
+            return;
+        }
+        installedScreen = screen;
         Class<?> pressActionType = load(host, PRESS_ACTION);
         // 装之前先把目标屏幕与它已有的子控件数记下来：只印我们要装的坐标证明不了按钮进了 children。
         Object before = childrenCount(screen);
@@ -225,8 +246,9 @@ public final class ModsButton {
      * 按 Forge 47.4.28 的公式算几何：{@code x = width/2 - 100}、{@code y = height/4 + 96}、{@code 98x20}。
      *
      * <p>{@code y} 的来源是 Forge 那行 {@code pos(width/2-100, k+48)}，而 {@code k = height/4 + 48}——
-     * 两个 48 都在（{@code FORGE_ROW_DOWN}），所以是 {@code height/4 + 96}。
-     * 同一行右边那格是原版 Realms：{@code (width/2+2, k+48, 98, 20)}，我们不碰它。
+     * 两个 48 都在（{@code FORGE_ROW_DOWN}），所以是 {@code height/4 + 96}；再上移一整行
+     * （{@code -SEPARATE_ROW}）让它不与原版 Realms {@code (width/2+2, k+48, 98, 20)} 同排。
+     * 同排相邻时两段文字会互相压（实机截图为证），独占一行把这个可能取消掉。
      */
     public static Geometry geometryFor(int screenWidth, int screenHeight) {
         if (screenWidth <= 0 || screenHeight <= 0) {
@@ -234,7 +256,7 @@ public final class ModsButton {
         }
         return new Geometry(
                 screenWidth / 2 + FORGE_ROW_LEFT,
-                screenHeight / 4 + FORGE_ROW_DOWN + FORGE_ROW_DOWN,
+                screenHeight / 4 + FORGE_ROW_DOWN + FORGE_ROW_DOWN - SEPARATE_ROW,
                 FORGE_BUTTON_WIDTH,
                 FORGE_BUTTON_HEIGHT);
     }

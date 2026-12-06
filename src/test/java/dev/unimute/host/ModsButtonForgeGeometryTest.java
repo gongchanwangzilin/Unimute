@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import dev.unimute.host.builtin.ModsButton;
@@ -27,7 +28,7 @@ class ModsButtonForgeGeometryTest {
     void matchesForgeTitleScreenRowSlot() {
         ModsButton.Geometry geometry = ModsButton.geometryFor(427, 240);
         assertEquals(113, geometry.x(), "x = width/2 - 100（Forge: pos(this.width / 2 - 100, k + 48)）");
-        assertEquals(156, geometry.y(), "y = height/4 + 96（k = height/4 + 48，再加 Forge 的 +48）");
+        assertEquals(132, geometry.y(), "y = height/4 + 96 再上移一整行 24（独占一行，不与 Realms 共排）");
         assertEquals(98, geometry.width(), "与同屏 Options/Quit、Realms 同宽");
         assertEquals(20, geometry.height(), "原版按钮高");
     }
@@ -38,10 +39,11 @@ class ModsButtonForgeGeometryTest {
         int screenHeight = 480;
         ModsButton.Geometry geometry = ModsButton.geometryFor(screenWidth, screenHeight);
         int k = screenHeight / 4 + 48;
-        assertEquals(k + 48, geometry.y(), "与 Realms 同一行：Realms 在 (width/2+2, k+48)");
+        assertEquals(k + 48 - 24, geometry.y(), "独占一行：Realms 在 (width/2+2, k+48)，我们上移整行");
         assertEquals(screenWidth / 2 - 100, geometry.x(), "左半格从 width/2-100 起");
-        assertEquals(screenWidth / 2 + 2 - 4, geometry.x() + geometry.width(),
-                "与 Realms 左边界留 4 像素（原版网格 marginX(4)），即「左半格 + 空隙 + 右半格」");
+        int realmsX = screenWidth / 2 + 2;
+        assertEquals(realmsX - (geometry.x() + geometry.width()), 4, "与 Realms 左边界仍留 4 像素");
+        assertNotEquals(geometry.y(), k + 48, "不许与 Realms 同排——同排相邻时文本会互相压（实机截图为证）");
     }
 
     @Test

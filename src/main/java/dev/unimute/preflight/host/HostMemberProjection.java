@@ -788,19 +788,19 @@ public final class HostMemberProjection {
     private List<Candidate> candidates(
             HostClassIndex index, String mojmapClass, String memberNamespace, MemberText text) {
         List<Candidate> candidates = new ArrayList<>();
-        if (memberNamespace.equals(intermediaryNamespace)) {
-            // 两个方向都要走，因为「成员写在哪套命名空间」不由类名决定：
-            // 制品常把类写成 intermediary、成员写成 mojmap（refmap 产物），也常反过来。
-            // 只走 forward 时，输入是 intermediary 成员名就永远查不到——而那一格会被 IDENTITY 兜住，
-            // 于是「表里明明有这一行」被报成 MEMBER_NOT_MAPPED（假缺口，责任还翻给模组）。
-            Key mapped = lookupWithAncestors(index, mojmapClass, text);
-            if (mapped == null) {
-                mapped = lookupIntermediaryWithAncestors(index, mojmapClass, text);
-            }
-            if (mapped != null) {
-                candidates.add(new Candidate(
-                        memberOf(mapped.name(), mapped.descriptor(), text.kind()), Projection.MAPPED));
-            }
+        // 两个方向都要走，因为「成员写在哪套命名空间」不由类名决定，也不由调用方声明的
+        // memberNamespace 决定：制品常把类写成 intermediary、成员写成 mojmap（refmap 产物），也常反过来。
+        // 两张表各自按自己的拼写建键（forward 是 mojmap、backward 是 intermediary），查不中的那条自然是空，
+        // 所以两条都试没有代价。此前 forward 只在 memberNamespace==intermediary 时试——而那正是它的键
+        // （mojmap 名字 + mojmap 描述符）永远对不上的那一格，于是「类名与成员名都写 mojmap」这一类
+        // 只能落到 IDENTITY，再被报成 MEMBER_NOT_MAPPED（假缺口，责任还翻给模组）。
+        Key mapped = lookupWithAncestors(index, mojmapClass, text);
+        if (mapped == null) {
+            mapped = lookupIntermediaryWithAncestors(index, mojmapClass, text);
+        }
+        if (mapped != null) {
+            candidates.add(new Candidate(
+                    memberOf(mapped.name(), mapped.descriptor(), text.kind()), Projection.MAPPED));
         }
         // 名字已经是最终名、只有描述符里的类型还在另一套命名空间 —— **两个方向都要试**。
         // 真实制品里大量如此（Botania 的构造器目标就是：类名已经是 intermediary，描述符还是
@@ -844,7 +844,9 @@ public final class HostMemberProjection {
             // 用 forward（mojmap → intermediary）：这张表的键是「mojmap 类名 + mojmap 名字 + mojmap 描述符」。
             // 拿 backward 去查（键是 intermediary 名与描述符）永远查不到——那正是这条路径此前从不产出
             // MAPPED 候选的原因，而它上游掩在 DESCRIPTOR_ONLY 后面看不出来。
-            Key hit = mojmapToIntermediary.get(new Key(current, text.name(), text.descriptor()));
+            // 键里的类名必须是**内部名（斜杠）**：两张成员表都由映射表的类名建成，而映射表里类名是
+            // `net/minecraft/...` 这种内部名。链在索引的写法（点分）上爬，查表时换回内部名。
+            Key hit = mojmapToIntermediary.get(new Key(current.replace('.', '/'), text.name(), text.descriptor()));
             if (hit != null) {
                 return hit;
             }

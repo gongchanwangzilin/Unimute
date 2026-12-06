@@ -1,0 +1,179 @@
+package dev.unimute.host.patch;
+
+import java.util.List;
+import java.util.Optional;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+
+/**
+ * 程序化生成的 donor：字节由我们按 ASM 造，<b>仍然走既有那条解析路径</b>（标签 → 字节），只是字节的来源
+ * 不是入口 jar 里的条目。
+ *
+ * <p><b>为什么需要一档「程序化」。</b>补丁表里绝大多数行的体是从 Forge 的补丁字节里机械搬过来的，所以那批
+ * donor 由 {@code preflight/host/ForgePatchDonorMain} 在构建期派生、随入口 jar 发布，名字写在产物自己的名表
+ * {@code META-INF/unimute-patch-donors.map} 里。但有一条不是这样：
+ * {@code net/minecraft/class_1886}（{@code EnchantmentCategory}）在 Forge 47.4.28 的 universal jar 里
+ * <b>没有字节</b>（它只存在于 Forge 的补丁段，不随 universal jar 分发），派生器无从搬。这条只能由我们按
+ * 签名把体写出来。
+ *
+ * <p><b>为什么不在运行期另开一条只给它走的路径。</b>另开一条路的后果是「表里有一行、补丁机制却不知道它从哪
+ * 取字节」——症状与「这一行本来不用补」完全一样。这里的做法是：标签照样由 {@link ForgePatchMembers} 按名字
+ * 解析，名表里有就从 jar 取，名表里没有就问本类；两种来源在同一次 {@code apply} 里汇合，调用方只看见
+ * 「标签 → 字节」。
+ *
+ * <p><b>签名从哪来（如实写，别写成按上游 javap 核实）。</b>目标类与签名来自两条：
+ * <ol>
+ *   <li>真机的 {@code NoSuchMethodError} 错误串
+ *       {@code net.minecraft.class_1886.create(java.lang.String, java.util.function.Predicate)}；</li>
+ *   <li>本仓的 {@code libs/maps/mojmap-intermediary-a577a487.tiny} 里
+ *       {@code net/minecraft/world/item/enchantment/EnchantmentCategory} ↔ {@code net/minecraft/class_1886}。
+ *       交接文字里把它写成 {@code net.minecraft.world.item.Tier} 是<b>错的</b>：同一份映射表里
+ *       {@code Tier} 不是这个 id，而且 {@code Tier} 在 1.20.1 上没有任何 {@code create}。</li>
+ * </ol>
+ * 体的语义按 ForgeJavaDocs（1.20.1，{@code EnchantmentCategory} 页）的方法表推断：Forge 给这个枚举补了
+ * {@code private Predicate delegate} 字段与 {@code static create(String, Predicate<Item>)}，实例走
+ * {@code canEnchant} 时用那个 delegate。<b>未按上游 javap 核实</b>——universal jar 里没有这份字节，
+ * 我们读到的是 javadoc 的形状；真机复跑之前这条签名都算「待补核」。
+ *
+ * <p><b>为什么需要三个成员而不只是 {@code create}。</b>原版 {@code class_1886} 是
+ * {@code ACC_ABSTRACT} 的枚举（14 个常量各带 body），基类的 {@code method_8177}（{@code canEnchant}）是
+ * {@code ACC_ABSTRACT}——只补 {@code create} 的话，拿到的实例一调 {@code canEnchant} 就是
+ * {@code AbstractMethodError}，症状出现在游戏里、指向模组。所以这一份 donor 同时给出：
+ * <ul>
+ *   <li>{@code delegate} 字段（delegate 存哪儿）；</li>
+ *   <li>{@code <init>(String,int,Predicate)}（造实例要一条能设 delegate 的构造器）；</li>
+ *   <li>{@code create}（造实例）；</li>
+ *   <li>{@code method_8177} 的具体实现（替换基类那条抽象方法，读 {@code delegate}）。</li>
+ * </ul>
+ * 常量自己 override 了 {@code method_8177}，所以这次替换对 14 个既有常量没有影响。
+ *
+ * <p><b>目标类必须先摘掉 {@code ACC_ABSTRACT}（类级），{@code method_8177} 必须先摘掉
+ * {@code ACC_ABSTRACT}（方法级）。</b>前者见 {@code host/ClassTransforms} 的白名单第一条，后者由
+ * {@code ClassPatchAppender} 在「用有体的实现替换一条抽象方法」时自动摘除。两处都摘掉之后这份字节才是
+ * 可定义的具体类。
+ */
+public final class ProgrammaticDonors {
+
+    /** 目标原版类内部名：{@code EnchantmentCategory}（intermediary 名）。 */
+    static final String ENCHANTMENT_CATEGORY_TARGET = "net/minecraft/class_1886";
+
+    /** 这份 donor 的标签，与 {@code ForgeVanillaPatchTable} 该行的 {@code donorClass()} 逐字一致。 */
+    public static final String ENCHANTMENT_CATEGORY = "dev/unimute/patch/donor/EnchantmentCategoryPatchDonor";
+
+    /** 成员名与描述符：与补丁表那一行共用同一组常量，不许两边各写一份。 */
+    static final String CREATE = "create";
+    static final String CREATE_DESCRIPTOR =
+            "(Ljava/lang/String;Ljava/util/function/Predicate;)Lnet/minecraft/class_1886;";
+    static final String CAN_ENCHANT = "method_8177";
+    static final String CAN_ENCHANT_DESCRIPTOR = "(Lnet/minecraft/class_1792;)Z";
+    static final String DELEGATE = "delegate";
+    static final String DELEGATE_DESCRIPTOR = "Ljava/util/function/Predicate;";
+    static final String CONSTRUCTOR_DESCRIPTOR = "(Ljava/lang/String;ILjava/util/function/Predicate;)V";
+
+    /** 全部程序化 donor 的标签，顺序稳定。 */
+    private static final List<String> LABELS = List.of(ENCHANTMENT_CATEGORY);
+
+    private ProgrammaticDonors() {}
+
+    /** 程序化 donor 的标签表：覆盖检查与自证行都读它，不各自写一份。 */
+    public static List<String> labels() {
+        return LABELS;
+    }
+
+    /**
+     * 按标签取程序化字节。
+     *
+     * @param label 表里那一行的 {@code donorClass()}
+     * @return 程序化字节；本类不认识这个标签时返回空（由调用方决定是「名表里有」还是「真的没有」）
+     */
+    public static Optional<byte[]> bytes(String label) {
+        return ENCHANTMENT_CATEGORY.equals(label) ? Optional.of(enchantmentCategory()) : Optional.empty();
+    }
+
+    /**
+     * {@code EnchantmentCategory} 这一条 donor 的字节。
+     *
+     * <p>每次调用重新生成：产物是纯函数的输出（没有时间戳、没有哈希表遍历序），重复生成逐字节相同，
+     * 而缓存一份可变字节数组会给调用方留下「改了一半」的机会。
+     */
+    static byte[] enchantmentCategory() {
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER | Opcodes.ACC_SYNTHETIC,
+                ENCHANTMENT_CATEGORY, null, "java/lang/Enum", null);
+        writer.visitField(Opcodes.ACC_PRIVATE, DELEGATE, DELEGATE_DESCRIPTOR, null, null).visitEnd();
+        constructor(writer);
+        create(writer);
+        canEnchant(writer);
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /**
+     * {@code <init>(String,int,Predicate)}：枚举的构造器必须先调 {@code java/lang/Enum.<init>(String,int)}，
+     * 再把 delegate 存进字段。
+     *
+     * <p>{@code String}/{@code int} 两个参数是 {@code java.lang.Enum} 的约定（名字与序数）；被搬进目标类之后
+     * 目标类自己的 {@code class_1886$N} 常量也走同一个父构造器，所以这条不需要任何额外变换。
+     */
+    private static void constructor(ClassWriter writer) {
+        MethodVisitor ctor = writer.visitMethod(Opcodes.ACC_PRIVATE, "<init>", CONSTRUCTOR_DESCRIPTOR, null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitVarInsn(Opcodes.ALOAD, 1);
+        ctor.visitVarInsn(Opcodes.ILOAD, 2);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Enum", "<init>",
+                "(Ljava/lang/String;I)V", false);
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitVarInsn(Opcodes.ALOAD, 3);
+        ctor.visitFieldInsn(Opcodes.PUTFIELD, ENCHANTMENT_CATEGORY, DELEGATE, DELEGATE_DESCRIPTOR);
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(0, 0);
+        ctor.visitEnd();
+    }
+
+    /**
+     * {@code static create(String name, Predicate<Item> delegate)}：
+     * {@code new EnchantmentCategory(name, values().length, delegate)}。
+     *
+     * <p>序数取 {@code values().length} 而不是另存一个计数器：枚举里新加的常量不进 {@code $VALUES}
+     * （Forge 的可扩展枚举也是这样），但序数至少不与既有 14 个常量撞。名字由 {@code Enum} 的构造器设成
+     * 调用方给的那个串，所以 {@code name()} 读得回来——这是这条用例要断言的取值之一。
+     */
+    private static void create(ClassWriter writer) {
+        MethodVisitor create = writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+                CREATE, CREATE_DESCRIPTOR, null, null);
+        create.visitCode();
+        create.visitTypeInsn(Opcodes.NEW, ENCHANTMENT_CATEGORY);
+        create.visitInsn(Opcodes.DUP);
+        create.visitVarInsn(Opcodes.ALOAD, 0);
+        create.visitMethodInsn(Opcodes.INVOKESTATIC, ENCHANTMENT_CATEGORY, "values",
+                "()[Lnet/minecraft/class_1886;", false);
+        create.visitInsn(Opcodes.ARRAYLENGTH);
+        create.visitVarInsn(Opcodes.ALOAD, 1);
+        create.visitMethodInsn(Opcodes.INVOKESPECIAL, ENCHANTMENT_CATEGORY, "<init>", CONSTRUCTOR_DESCRIPTOR, false);
+        create.visitInsn(Opcodes.ARETURN);
+        create.visitMaxs(0, 0);
+        create.visitEnd();
+    }
+
+    /**
+     * {@code method_8177(Item)}：{@code return this.delegate.test(item)}。
+     *
+     * <p>替换基类那条抽象方法。既有 14 个常量各自 override 了它（按 {@code instanceof} 判），所以替换只
+     * 影响 {@code create} 造出来的实例。
+     */
+    private static void canEnchant(ClassWriter writer) {
+        MethodVisitor canEnchant = writer.visitMethod(Opcodes.ACC_PUBLIC, CAN_ENCHANT,
+                CAN_ENCHANT_DESCRIPTOR, null, null);
+        canEnchant.visitCode();
+        canEnchant.visitVarInsn(Opcodes.ALOAD, 0);
+        canEnchant.visitFieldInsn(Opcodes.GETFIELD, ENCHANTMENT_CATEGORY, DELEGATE, DELEGATE_DESCRIPTOR);
+        canEnchant.visitVarInsn(Opcodes.ALOAD, 1);
+        canEnchant.visitMethodInsn(Opcodes.INVOKEINTERFACE, "java/util/function/Predicate", "test",
+                "(Ljava/lang/Object;)Z", true);
+        canEnchant.visitInsn(Opcodes.IRETURN);
+        canEnchant.visitMaxs(0, 0);
+        canEnchant.visitEnd();
+    }
+}

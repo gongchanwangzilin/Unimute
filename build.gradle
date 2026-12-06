@@ -117,6 +117,11 @@ dependencies {
     // 的 libraries 段），不另挑。同样 compileOnly：运行期由 version json 的 libraries 提供。
     compileOnly 'io.netty:netty-buffer:4.1.82.Final'
     compileOnly 'io.netty:netty-common:4.1.82.Final'
+    // `io.netty.channel` / `io.netty.channel.local`：`FutureListeners#free/isLocalChannel/union` 的签名里有
+    // `Channel`、`ChannelFutureListener`、`LocalChannel`，这些在 netty-transport 里（不在 buffer/common）。
+    // 版本与上面两行取同一个值（1.20.1 version json 的 libraries 段里就是 4.1.82.Final），不另挑；
+    // 同样只 compileOnly——运行期 netty 由游戏侧的 libraries 提供，打进产物就是同一个 FQN 两份定义。
+    compileOnly 'io.netty:netty-transport:4.1.82.Final'
     // joml：`net.minecraftforge.client.event.RenderLevelStageEvent` 一类签名的参数是
     // `org.joml.Matrix4f`（MatrixStack 的底层类型），而 `libs/minecraft-1.20.1-intermediary.jar`
     // 里没有这个包。版本**照 1.20.1 version json 原文取**（`org.joml:joml:1.10.5`，见
@@ -171,6 +176,20 @@ dependencies {
     // `PartBuilder.conditions` 的字段类型上游就是 Guava `Multimap`，不能为测试换成 java.util——
     // 换掉等于测一个我们不发货的形态。用仓里同一份 jar（sha256 a42edc9c…），不新增数据资产、不动版本。
     testImplementation files('libs/guava-31.1-jre.jar')
+
+    // datafixerupper 同理：上面 `compileOnly` 那一行不改（运行期由原版 version json 的 libraries 提供），
+    // 但 `com.mojang.serialization.Codec` 出现在垫片成员的类型上（`IGlobalLootModifier` 的两个常量），
+    // 测试既要能编译到它、也要能在测试运行期加载它，否则断言「拒绝型 codec 抛且消息带码」时
+    // 先撞 `NoClassDefFoundError: com/mojang/serialization/Codec`——测的是加载失败，不是缺口行为。
+    // 用仓里同一份 jar（sha256 6e38e9fc…，与上面 compileOnly 那一行同源），不新增数据资产、不动版本。
+    testImplementation files('libs/datafixerupper-6.0.8.jar')
+
+    // fastutil 同一族：`com.mojang.serialization.Codec` 的静态初始化就要它
+    // （`Codec.<clinit>` → `Encoder.empty()` → `CompressorHolder` → `it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap`），
+    // 而垫片成员的描述符里也直接是 `ObjectArrayList`。测试运行期缺它时报的是
+    // `NoClassDefFoundError: it/unimi/dsi/fastutil/objects/Object2ObjectArrayMap`——测的是类加载失败，不是缺口行为。
+    // 用仓里同一份 jar（sha256 9578bf2a…，与上面 compileOnly 那一行同源）。
+    testImplementation files('libs/fastutil-8.5.9.jar')
 
 }
 

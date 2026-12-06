@@ -179,6 +179,13 @@ dependencies {
     // 用仓里同一份 jar（sha256 6e38e9fc…，与上面 compileOnly 那一行同源），不新增数据资产、不动版本。
     testImplementation files('libs/datafixerupper-6.0.8.jar')
 
+    // fastutil 同一族：`com.mojang.serialization.Codec` 的静态初始化就要它
+    // （`Codec.<clinit>` → `Encoder.empty()` → `CompressorHolder` → `it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap`），
+    // 而垫片成员的描述符里也直接是 `ObjectArrayList`。测试运行期缺它时报的是
+    // `NoClassDefFoundError: it/unimi/dsi/fastutil/objects/Object2ObjectArrayMap`——测的是类加载失败，不是缺口行为。
+    // 用仓里同一份 jar（sha256 9578bf2a…，与上面 compileOnly 那一行同源）。
+    testImplementation files('libs/fastutil-8.5.9.jar')
+
 }
 
 java {

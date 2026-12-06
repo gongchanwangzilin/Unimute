@@ -3,6 +3,7 @@ package dev.unimute.host.patch;
 import java.util.List;
 import java.util.Optional;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
@@ -71,8 +72,25 @@ public final class ProgrammaticDonors {
     static final String DELEGATE_DESCRIPTOR = "Ljava/util/function/Predicate;";
     static final String CONSTRUCTOR_DESCRIPTOR = "(Ljava/lang/String;ILjava/util/function/Predicate;)V";
 
+    /** 目标原版类内部名：{@code LootContext}（intermediary 名）。 */
+    static final String LOOT_CONTEXT_TARGET = "net/minecraft/class_47";
+
+    /** 这份 donor 的标签，与 {@code ForgeVanillaPatchTable} 该行的 {@code donorClass()} 逐字一致。 */
+    public static final String LOOT_CONTEXT = "dev/unimute/patch/donor/LootContextPatchDonor";
+
+    static final String QUERIED_LOOT_TABLE_ID = "queriedLootTableId";
+    static final String QUERIED_LOOT_TABLE_ID_DESCRIPTOR = "Lnet/minecraft/class_2960;";
+    static final String GET_QUERIED_LOOT_TABLE_ID = "getQueriedLootTableId";
+    static final String GET_QUERIED_LOOT_TABLE_ID_DESCRIPTOR = "()Lnet/minecraft/class_2960;";
+    static final String SET_QUERIED_LOOT_TABLE_ID = "setQueriedLootTableId";
+    static final String SET_QUERIED_LOOT_TABLE_ID_DESCRIPTOR = "(Lnet/minecraft/class_2960;)V";
+
+    /** 空值兜底的来源：{@code LootTableIdCondition.UNKNOWN_LOOT_TABLE}（由补丁面的另一族提供）。 */
+    static final String UNKNOWN_LOOT_TABLE_OWNER = "net/minecraftforge/common/loot/LootTableIdCondition";
+    static final String UNKNOWN_LOOT_TABLE = "UNKNOWN_LOOT_TABLE";
+
     /** 全部程序化 donor 的标签，顺序稳定。 */
-    private static final List<String> LABELS = List.of(ENCHANTMENT_CATEGORY);
+    private static final List<String> LABELS = List.of(ENCHANTMENT_CATEGORY, LOOT_CONTEXT);
 
     private ProgrammaticDonors() {}
 
@@ -88,7 +106,13 @@ public final class ProgrammaticDonors {
      * @return 程序化字节；本类不认识这个标签时返回空（由调用方决定是「名表里有」还是「真的没有」）
      */
     public static Optional<byte[]> bytes(String label) {
-        return ENCHANTMENT_CATEGORY.equals(label) ? Optional.of(enchantmentCategory()) : Optional.empty();
+        if (ENCHANTMENT_CATEGORY.equals(label)) {
+            return Optional.of(enchantmentCategory());
+        }
+        if (LOOT_CONTEXT.equals(label)) {
+            return Optional.of(lootContext());
+        }
+        return Optional.empty();
     }
 
     /**
@@ -175,5 +199,74 @@ public final class ProgrammaticDonors {
         canEnchant.visitInsn(Opcodes.IRETURN);
         canEnchant.visitMaxs(0, 0);
         canEnchant.visitEnd();
+    }
+
+    /**
+     * {@code LootContext} 这一条 donor 的字节：Forge 给原版类补的 {@code queriedLootTableId} 三件套。
+     *
+     * <p>体照抄上游 47.4.28 client jar 的字节码（{@code fcf268af…}）：
+     * getter 在字段为空时返回 {@code LootTableIdCondition.UNKNOWN_LOOT_TABLE}（**不是 null**），
+     * setter 是「先写者胜」——已设过不覆盖、传 null 不写。
+     *
+     * <p><b>两条分支的帧必须在这里显式给出</b>：{@link dev.unimute.inject.patch.ClassPatchAppender} 用的是
+     * {@code COMPUTE_MAXS}，搬过去的方法体帧由来源类原样带走（见该类 javadoc 的帧策略那段）。
+     * 少写一个 {@code visitFrame}，补丁后的类在第一次加载时就是 {@code VerifyError}。
+     */
+    static byte[] lootContext() {
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER | Opcodes.ACC_SYNTHETIC,
+                LOOT_CONTEXT, null, "java/lang/Object", null);
+        writer.visitField(Opcodes.ACC_PRIVATE, QUERIED_LOOT_TABLE_ID, QUERIED_LOOT_TABLE_ID_DESCRIPTOR,
+                null, null).visitEnd();
+        queriedLootTableIdGetter(writer);
+        queriedLootTableIdSetter(writer);
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /** {@code getQueriedLootTableId()}：{@code queriedLootTableId == null ? UNKNOWN_LOOT_TABLE : queryLootTableId}。 */
+    private static void queriedLootTableIdGetter(ClassWriter writer) {
+        MethodVisitor get = writer.visitMethod(Opcodes.ACC_PUBLIC, GET_QUERIED_LOOT_TABLE_ID,
+                GET_QUERIED_LOOT_TABLE_ID_DESCRIPTOR, null, null);
+        get.visitCode();
+        Label known = new Label();
+        get.visitVarInsn(Opcodes.ALOAD, 0);
+        get.visitFieldInsn(Opcodes.GETFIELD, LOOT_CONTEXT_TARGET, QUERIED_LOOT_TABLE_ID,
+                QUERIED_LOOT_TABLE_ID_DESCRIPTOR);
+        get.visitJumpInsn(Opcodes.IFNONNULL, known);
+        get.visitFieldInsn(Opcodes.GETSTATIC, UNKNOWN_LOOT_TABLE_OWNER, UNKNOWN_LOOT_TABLE,
+                QUERIED_LOOT_TABLE_ID_DESCRIPTOR);
+        get.visitInsn(Opcodes.ARETURN);
+        get.visitLabel(known);
+        get.visitFrame(Opcodes.F_SAME, 0, null, 0, null);
+        get.visitVarInsn(Opcodes.ALOAD, 0);
+        get.visitFieldInsn(Opcodes.GETFIELD, LOOT_CONTEXT_TARGET, QUERIED_LOOT_TABLE_ID,
+                QUERIED_LOOT_TABLE_ID_DESCRIPTOR);
+        get.visitInsn(Opcodes.ARETURN);
+        get.visitMaxs(0, 0);
+        get.visitEnd();
+    }
+
+    /** {@code setQueriedLootTableId(ResourceLocation)}：只在「还没设过」且「新值非空」时写。 */
+    private static void queriedLootTableIdSetter(ClassWriter writer) {
+        MethodVisitor set = writer.visitMethod(Opcodes.ACC_PUBLIC, SET_QUERIED_LOOT_TABLE_ID,
+                SET_QUERIED_LOOT_TABLE_ID_DESCRIPTOR, null, null);
+        set.visitCode();
+        Label done = new Label();
+        set.visitVarInsn(Opcodes.ALOAD, 0);
+        set.visitFieldInsn(Opcodes.GETFIELD, LOOT_CONTEXT_TARGET, QUERIED_LOOT_TABLE_ID,
+                QUERIED_LOOT_TABLE_ID_DESCRIPTOR);
+        set.visitJumpInsn(Opcodes.IFNONNULL, done);
+        set.visitVarInsn(Opcodes.ALOAD, 1);
+        set.visitJumpInsn(Opcodes.IFNULL, done);
+        set.visitVarInsn(Opcodes.ALOAD, 0);
+        set.visitVarInsn(Opcodes.ALOAD, 1);
+        set.visitFieldInsn(Opcodes.PUTFIELD, LOOT_CONTEXT_TARGET, QUERIED_LOOT_TABLE_ID,
+                QUERIED_LOOT_TABLE_ID_DESCRIPTOR);
+        set.visitLabel(done);
+        set.visitFrame(Opcodes.F_SAME, 0, null, 0, null);
+        set.visitInsn(Opcodes.RETURN);
+        set.visitMaxs(0, 0);
+        set.visitEnd();
     }
 }

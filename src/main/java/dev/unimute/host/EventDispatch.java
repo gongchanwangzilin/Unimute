@@ -630,15 +630,11 @@ public final class EventDispatch {
      * {@code accept(X)}；最后才是「lambda 定义在哪个类里、那个类里只有一种 {@code lambda$} 形参」。
      */
     private static Class<?> consumerEventType(Object listener) {
-        Class<?> declared = genericConsumerArgument(listener.getClass());
-        if (declared != null) {
-            return declared;
-        }
-        Class<?> accepted = typedAccept(listener.getClass());
-        if (accepted != null) {
-            return accepted;
-        }
-        return siblingLambdaType(listener.getClass());
+        Class<?> type = listener.getClass();
+        return java.util.Optional.ofNullable(genericConsumerArgument(type))
+                .or(() -> java.util.Optional.ofNullable(typedAccept(type)))
+                .or(() -> lambdaHost(type).flatMap(EventDispatch::lambdaParameterTypeOf))
+                .orElse(null);
     }
 
     /** 沿类层次找 {@code Consumer<X>} 里的那个 {@code X}（匿名类与显式实现都走这一条）。 */
@@ -687,24 +683,6 @@ public final class EventDispatch {
     }
 
     /**
-     * lambda / 方法引用的事件类型：lambda 自己的类读不出类型，但它**定义在外层类**里，
-     * 外层那批 {@code lambda$…} 方法的形参就是候选。
-     *
-     * <p>只有「外层类里这类方法只给出唯一一个类型」时才认。一个类里写了两条兄弟 lambda
-     * （真机 A 组的 {@code com.mastermarisa.solmaid.config.Settings} 就是
-     * {@code lambda$register$0(ModConfigEvent$Loading)} 与 {@code lambda$register$1(ModConfigEvent$Reloading)}
-     * 两条），反射无法把手上这个 lambda 实例对应到其中哪一条——**猜错就会把 Loading 事件塞进 Reloading 的监听器**，
-     * 而症状正是这次那个崩溃。所以返回 {@code null}，由登记处落一行缺口，等能读类文件的解析器接上。
-     */
-    private static Class<?> siblingLambdaType(Class<?> type) {
-        Class<?> host = lambdaHost(type);
-        if (host == null) {
-            return null;
-        }
-        return lambdaParameterTypeOf(host);
-    }
-
-    /**
      * lambda 实例所属的类：隐藏 lambda 类的名字是 {@code <出处类>$$Lambda$…/0x…}，按这个前缀在
      * **同一 nest 的成员**里找回去。
      *
@@ -712,36 +690,25 @@ public final class EventDispatch {
      * 才算数——用最外层就会把同一个顶层类里别的嵌套类的 lambda（参数类型完全不同）当成候选，
      * 实测抓到过一次把 {@code String} 认成事件类型。
      */
-    private static Class<?> lambdaHost(Class<?> type) {
+    private static java.util.Optional<Class<?>> lambdaHost(Class<?> type) {
         String name = type.getName();
-        if (!name.contains("$$Lambda")) {
-            return null;
-        }
-        for (Class<?> member : type.getNestHost().getNestMembers()) {
-            if (name.startsWith(member.getName() + "$$Lambda")) {
-                return member;
-            }
-        }
-        return null;
+        return java.util.Arrays.stream(type.getNestHost().getNestMembers())
+                .filter(member -> name.startsWith(member.getName() + "$$Lambda"))
+                .findFirst();
     }
 
     /** 出处类里那批 {@code lambda$…} 方法的形参类型；不唯一就返回 {@code null}（不猜）。 */
-    private static Class<?> lambdaParameterTypeOf(Class<?> host) {
-        Class<?> resolved = null;
+    private static java.util.Optional<Class<?>> lambdaParameterTypeOf(Class<?> host) {
+        java.util.Set<Class<?>> candidates = new java.util.LinkedHashSet<>();
         for (Method method : host.getDeclaredMethods()) {
-            if (method.getParameterCount() != 1 || !method.getName().startsWith("lambda$")) {
-                continue;
+            if (method.getParameterCount() == 1 && method.getName().startsWith("lambda$")
+                    && method.getParameterTypes()[0] != Object.class) {
+                candidates.add(method.getParameterTypes()[0]);
             }
-            Class<?> candidate = method.getParameterTypes()[0];
-            if (candidate == Object.class) {
-                continue;
-            }
-            if (resolved != null && resolved != candidate) {
-                return null;
-            }
-            resolved = candidate;
         }
-        return resolved;
+        return candidates.size() == 1
+                ? java.util.Optional.of(candidates.iterator().next())
+                : java.util.Optional.empty();
     }
 
     private static Subscriber unresolved(String form, String className, String reason) {

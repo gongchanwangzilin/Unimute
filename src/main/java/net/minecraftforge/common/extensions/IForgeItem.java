@@ -1,6 +1,5 @@
 package net.minecraftforge.common.extensions;
 
-import net.minecraft.class_1309;
 import net.minecraft.class_1792;
 import net.minecraft.class_1799;
 import net.minecraft.class_2680;
@@ -43,17 +42,6 @@ public interface IForgeItem {
      * 自定义燃烧时间（tick）。上游恒返回 −1：表示「没有自定义值，按原版燃料表走」。
      * 模组覆盖它给出自己的燃烧时长。
      */
-    /**
-     * 这一下的攻击会不会让 {@code entity} 的盾失效（上游 {@code IForgeItem#canDisableShield}）。
-     *
-     * <p><b>上游字节码就一行</b>：{@code aload 4; invokevirtual LivingEntity.canDisableShield(): Z}，
-     * 也就是<b>问攻击者</b>（末位形参）而不是问物品——物品侧只是「有没有这个钩子」，判定权在攻击者身上
-     * （斧类工具由攻击者实体的状态决定）。{@code m_213824_} 的 intermediary 是 {@code method_42149}（srg2i 查得）。
-     */
-    default boolean canDisableShield(class_1799 stack, class_1799 shield, class_1309 entity, class_1309 attacker) {
-        return attacker.method_42149();
-    }
-
     default int getBurnTime(class_1799 stack, class_3956<?> recipeType) {
         return -1;
     }

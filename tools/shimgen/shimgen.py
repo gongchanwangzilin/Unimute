@@ -272,6 +272,14 @@ def repo_classes(also_refs: list[str]) -> set[str]:
     return found
 
 
+def current_branch() -> str:
+    try:
+        return subprocess.run(["git", "-C", REPO, "rev-parse", "--abbrev-ref", "HEAD"],
+                              capture_output=True, check=True, text=True).stdout.strip()
+    except Exception:
+        return ""
+
+
 def discover_refs(prefix: str) -> list[str]:
     try:
         out = subprocess.run(["git", "-C", REPO, "for-each-ref", "--format=%(refname:short)", prefix],
@@ -298,7 +306,9 @@ def main() -> int:
     if args.also_ref is None:
         # 「已落地/在评审中的实现不许覆盖」不能靠人记得传参数：默认把 main 与所有在跑的垫片分支都算进去。
         # 少传一条 ref 的后果是给同一路径再生成一份桩，两条分支合入就是同名两份实现。
-        args.also_ref = ["origin/main"] + discover_refs("refs/remotes/origin/unim117/")
+        current = current_branch()
+        args.also_ref = ["origin/main"] + [
+            ref for ref in discover_refs("refs/remotes/origin/unim117/") if ref != "origin/" + current]
     upstream, _ = load_upstream(args.jars)
     mc = zipfile.ZipFile(os.path.join(REPO, "libs", "minecraft-1.20.1-intermediary.jar"))
     mc_names = {info.filename[:-6] for info in mc.infolist() if info.filename.endswith(".class")}

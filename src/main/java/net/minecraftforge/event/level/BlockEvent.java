@@ -17,6 +17,7 @@ import net.minecraft.class_2680;
 import net.minecraftforge.common.ToolAction;
 import net.minecraftforge.common.extensions.IForgeBlockState;
 import net.minecraftforge.common.util.BlockSnapshot;
+import net.minecraftforge.event.ForgeEventFactory;
 import net.minecraftforge.eventbus.api.Cancelable;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.Event.HasResult;

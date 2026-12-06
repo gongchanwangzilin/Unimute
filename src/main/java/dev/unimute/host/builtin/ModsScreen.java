@@ -262,9 +262,10 @@ public final class ModsScreen {
         int count = Math.min(rows.size(), room);
         listOffset = Math.max(0, Math.min(listOffset, rows.size() - count));
         ScreenSupport.invoke(ScreenSupport.declaredMethod(screen.getClass(), "method_37067"), screen);
-        // 第一行是报告摘要（进入这一屏先看到「进了多少 / 带缺口多少 / 拒了多少」），制品从第二行起。
-        ScreenSupport.addButton(screen, SUMMARY_LABEL, rowsLeft(), top, rowLabelWidth(), ROW_HEIGHT - 4,
-                ModsScreen::selectSummary);
+        // 第一行是报告摘要（进入这一屏先看到「进了多少 / 共多少 / 带缺口多少」），制品从第二行起。
+        String summaryLabel = summaryLabel();
+        ScreenSupport.addButton(screen, api.fit(font, summaryLabel, rowLabelWidth()), rowsLeft(), top,
+                rowLabelWidth(), ROW_HEIGHT - 4, ModsScreen::selectSummary);
         rowLabels = new String[rows.size()];
         rowLabelsElided = new boolean[rows.size()];
         rowSubtitles = new String[rows.size()];
@@ -302,7 +303,8 @@ public final class ModsScreen {
         }
         System.out.println("unimute ui mods screen init rows=" + rows.size() + " shown=" + count
                 + " selected=" + selected + " elided=" + countElided()
-                + " rowWidth=" + rowLabelWidth() + " maxRowLabelWidth=" + widest);
+                + " rowWidth=" + rowLabelWidth() + " maxRowLabelWidth=" + widest
+                + " counts=[" + summaryLabel + "]");
     }
 
     /**
@@ -651,8 +653,20 @@ public final class ModsScreen {
         System.out.println("unimute ui mods select summary " + LoadOutcomeModel.from(LoadReportHandle.current()).headline());
     }
 
-    /** 一行报告摘要的文案：进了多少 / 带缺口多少 / 拒了多少（数字与详情同源）。 */
-    private static final String SUMMARY_LABEL = "Report summary";
+    /**
+     * 左列第一行的文案：{@code Mods: <loaded>/<total> (gaps: N)}，与详情、启动摘要、报告文件同源。
+     *
+     * <p>数字从 {@link LoadReport#summary()} 转发（那一处是唯一合成点），本类不二次计算；
+     * 报告对象还没发布时整行写 {@code UNKNOWN}，不写 {@code 0/0}——那是「什么都没少」的假话。
+     *
+     * <p>这一行**不随搜索过滤变化**：它写的是这次加载的全体。真实形态是玩家筛完只剩一件，
+     * 屏幕若写成「1/15」会让人以为只加载了一件。
+     */
+    private static String summaryLabel() {
+        return LoadReportHandle.current()
+                .map(report -> LoadOutcomeModel.countsLine(report.summary()))
+                .orElseGet(LoadOutcomeModel::countsLineUnavailable);
+    }
 
     private static void select(int row) {
         selected = row;
@@ -865,8 +879,14 @@ public final class ModsScreen {
     private static List<String> summaryLines(ScreenSupport.Api api, Object font, int maxWidth) {
         LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
         List<String> lines = new java.util.ArrayList<>();
-        lines.addAll(LoadOutcomeModel.wrap("Loaded: " + model.rows().size() + " artifact(s)",
+        // 与左列第一行读同一份数字（LoadReport.Summary 是唯一合成点）：这里只排版，不二次计算。
+        java.util.Optional<LoadReport.Summary> counts = LoadReportHandle.current().map(LoadReport::summary);
+        String loaded = counts.map(item -> item.loaded() + "/" + item.total()).orElse("UNKNOWN/UNKNOWN");
+        lines.addAll(LoadOutcomeModel.wrap("Loaded: " + loaded + " artifact(s)",
                 api.measurer(font), maxWidth));
+        // 「有缺口的件数」与下面那条「放弃的能力条数」是两个量，各自写清标签，不共用一个名字。
+        counts.ifPresent(item -> lines.addAll(LoadOutcomeModel.wrap(
+                "Artifacts with gaps: " + item.gaps(), api.measurer(font), maxWidth)));
         lines.addAll(LoadOutcomeModel.wrap("Capabilities we gave up: " + model.gaps(),
                 api.measurer(font), maxWidth));
         lines.addAll(LoadOutcomeModel.wrap("Refused artifacts: " + model.refused(),

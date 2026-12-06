@@ -374,8 +374,7 @@ class ShimSurfaceCompletenessTest {
                 ShimSurfaceGapTable.DECLARED_GAP, "SHIM_MEMBER_ABSENT", "unassigned",
                 "不建 common/ticket/** 包，整族押后", "整族缺口：只做它就是个「类在、行为不在」的垫片");
         Files.writeString(repo.resolve(ShimSurfaceGapTable.FILE), header + "\n" + declared + "\n");
-        assertEquals(ShimSurfaceGapTable.DECLARED_GAP,
-                ShimSurfaceGapTable.read(repo).count(ShimSurfaceGapTable.DECLARED_GAP),
+        assertEquals(1, ShimSurfaceGapTable.read(repo).count(ShimSurfaceGapTable.DECLARED_GAP),
                 "按裁定不做的整族类必须能落进表里，否则标记文件写了、生成器写了，读表的口却抛异常");
 
         String fill = String.join("\t", "CLASS", "net/minecraftforge/common/ticket/SimpleTicket",

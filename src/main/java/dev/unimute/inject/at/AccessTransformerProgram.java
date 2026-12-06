@@ -181,7 +181,7 @@ public final class AccessTransformerProgram {
             visitor.reportUnmatched();
             return bytes;
         }
-        applied.add(visitor.hits);
+        applied.addAndGet(visitor.hits);
         if (!appliedReported) {
             appliedReported = true;
             System.out.println("access-transformers applied class=" + internalName + " rules=" + rules.size()

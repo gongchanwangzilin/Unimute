@@ -2,6 +2,7 @@ package dev.unimute.host;
 
 import dev.unimute.failure.HostCodes;
 import dev.unimute.failure.LoadReport;
+import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -44,7 +45,29 @@ public final class LoadReportHandle {
     /** 逐件判决行只打一遍：它们是只读事实，重复打只会把真正那一条淹掉。 */
     private static boolean verdictsReported;
 
+    /** 本次启动的禁用清单路径（{@code mods/unimute-disabled/<stamp>/manifest.json}）；没有禁用过就是空。 */
+    private static volatile Path disabledManifest;
+
     private LoadReportHandle() {}
+
+    /**
+     * 登记本次启动的禁用清单路径。
+     *
+     * <p>为什么由启动侧登记、界面只读：模组屏自己不解析游戏目录（它连 {@code mods} 根都没有），
+     * 而启动侧在装配前就算出了那个根。**界面再自己找一次目录**，就会出现「屏幕说没禁用、
+     * 文件确实移走了」这种两边都自洽的错。
+     *
+     * @param manifest 清单路径；没有禁用过传 {@code Optional.empty()}（不传 null）
+     */
+    public static synchronized void publishDisabledManifest(Optional<Path> manifest) {
+        Objects.requireNonNull(manifest, "manifest（没有禁用过就传 Optional.empty()，不传 null）");
+        disabledManifest = manifest.orElse(null);
+    }
+
+    /** 见 {@link #publishDisabledManifest}。 */
+    public static Optional<Path> disabledManifest() {
+        return Optional.ofNullable(disabledManifest);
+    }
 
     /**
      * 登记本次加载报告的来源；一次启动只允许一次。来源在第一次被读时求值，之后不再求值。
@@ -61,15 +84,30 @@ public final class LoadReportHandle {
     }
 
     /**
-     * 清掉已发布的来源与已求值的那份：一次运行结束时调用。
+     * 开始新的一次启动：把上一次留下的来源、已求值的那一份、逐件判决行与禁用清单全部清掉。
      *
-     * <p>{@code ALREADY_PUBLISHED} 防的是「一次启动发布两次」，不是「这个进程一辈子只能发布一次」；
-     * 夹具之间也要能各自发布自己的那一份。
+     * <p><b>这是产品行为，不是测试后门。</b>宿主要支持同一进程里再次启动（启动器重开、沙盒重跑、
+     * 一次探针在同一 JVM 里跑多件制品）。上一次留下的 {@link #current()} 会被第二次启动当成自己的报告读出来——
+     * {@link #publish} 的 {@code ALREADY_PUBLISHED} 只挡住「一次启动发布两次」，挡不住「上一次的残留」。
+     *
+     * <p>两个启动入口（{@code LoaderMain.run} 与 {@code HostLauncher.launch}）都在动手之前调一次，
+     * 所以「每次启动从干净状态开始」是一条产品不变式，而不是靠调用方记得收尾。
      */
-    public static synchronized void reset() {
+    public static synchronized void startNewSession() {
         source = null;
         resolved = null;
         verdictsReported = false;
+        disabledManifest = null;
+    }
+
+    /**
+     * 同 {@link #startNewSession()}：名字保留给「一次运行结束」那一侧的既有调用点。
+     *
+     * <p>两处清的是同一份状态，所以只留一个实现——写成两份的那天，「结束清一半、开始清另一半」
+     * 会让第二次启动读到一半的上一次。
+     */
+    public static synchronized void reset() {
+        startNewSession();
     }
 
     /**

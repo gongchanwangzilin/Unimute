@@ -1,13 +1,16 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.CrashDiagnostic;
 import dev.unimute.failure.HostCodes;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.LoadReport;
 import dev.unimute.host.builtin.BootstrapHook;
+import dev.unimute.host.packs.PackStackState;
 import dev.unimute.inject.InjectionEngine;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
+import dev.unimute.report.GapNotice;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -95,8 +98,12 @@ public final class HostLauncher {
      *
      * <p>不用 {@link #HOST_LOADER_UNRESOLVED}：那会把「我们的前提被破坏」写进「加载器建不起来」那一栏，
      * 而玩家看到的就此变成一句他去查不了的话。
+     *
+     * <p>值只从 {@link CrashDiagnostic#CODE} 取，本处不再写第二份字面量：
+     * 同一个码在两个文件里各定义一次，改名时会在报表里静默分叉成「未登记码」，
+     * 而 {@code CodeTableUniquenessTest} 专门抓这一形态（本处曾各写一份字面量，被判红后归并到这里）。
      */
-    public static final String INTERNAL_DEFECT = "INTERNAL_DEFECT";
+    public static final String INTERNAL_DEFECT = CrashDiagnostic.CODE;
     /**
      * 本次启动没有提供映射表：无法把 intermediary 名解析成官方名，游戏类改不出来。
      *
@@ -116,6 +123,22 @@ public final class HostLauncher {
      */
     public static final String CAPABILITY_PERSISTENCE_GAP =
             dev.unimute.failure.CapabilityGapCodes.Code.CAPABILITY_DATA_NOT_PERSISTED.code();
+
+    /**
+     * 「往原版类里补静态成员」这条路我们还没接：机制在（{@link StaticMemberPatch}），接线不在。
+     *
+     * <p>证据形态：{@code StaticMemberPatch.install(...)} 在产品里零调用点、全仓零实现，于是
+     * {@code Installed.byClass} 永远是空表——上游补在原版类上的那些成员（{@code class_4696#getRenderLayers}
+     * 这类）一个都不会长出来，需要它们的模组在链接期撞 {@code NoSuchMethodError}，而报错指向模组自己。
+     *
+     * <p>这不是死代码而是能力缺口：它必须出现在启动摘要「本次加载我们放弃了什么」里，否则
+     * 「我们没做到」与「模组写错了」在日志上完全同形。接线（扫描声明 → 生成字节 → 装表）另立一件。
+     *
+     * <p>码已在 {@code CapabilityGapCodes} 登记（缺口家族、我方债、默认 {@code scope=host}）：这里只引用，
+     * 不再持字面量——同一枚码两处各持一份，改一次名就会静默分成两个值，报表会把其中一个算成「未登记码」。
+     */
+    public static final String STATIC_MEMBER_PATCH_UNAVAILABLE =
+            dev.unimute.failure.CapabilityGapCodes.Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code();
     /**
      * 登记了 N 个入口点、只执行了 M 个（N≠M）：接缝自己掉了执行，证据写清两个数与差在哪几条。
      *
@@ -185,7 +208,27 @@ public final class HostLauncher {
             List<Path> libraries,
             List<Path> modJars)
             throws LaunchRefused, IOException {
-        launch(gameArgs, hostJar, mappings, libraries, modJars, System.out::println);
+        launch(gameArgs, hostJar, mappings, libraries, modJars, false, System.out::println);
+    }
+
+    /**
+     * 接缝本体，并带上玩家的严格模式（{@code --strict}）。
+     *
+     * <p><b>为什么这个布尔必须由接缝的调用方（引导层）给，而不是宿主自己判。</b>严格与否是玩家的选择：
+     * 「这份配置要求至少几处匹配」（{@code defaultRequire}）是模组的声明，跟玩家要不要冒险是两件事。
+     * 宿主从别的数去推，就等于替玩家做了决定——而结局是整件被拒，日志里只会写「缺口」，写不出「谁开的严格模式」。
+     *
+     * @param strict 玩家的 {@code --strict}；{@code false} 是默认（缺口逐条打印、继续加载）
+     */
+    public static void launch(
+            List<String> gameArgs,
+            Path hostJar,
+            Path mappings,
+            List<Path> libraries,
+            List<Path> modJars,
+            boolean strict)
+            throws LaunchRefused, IOException {
+        launch(gameArgs, hostJar, mappings, libraries, modJars, strict, System.out::println);
     }
 
     /**
@@ -203,9 +246,24 @@ public final class HostLauncher {
             List<Path> modJars,
             Consumer<String> out)
             throws LaunchRefused, IOException {
+        launch(gameArgs, hostJar, mappings, libraries, modJars, false, out);
+    }
+
+    /**
+     * 同上，并显式给出严格模式；报告落点与 {@code strict} 都是参数，夹具因此能在不起游戏的情况下验传递。
+     */
+    static void launch(
+            List<String> gameArgs,
+            Path hostJar,
+            Path mappings,
+            List<Path> libraries,
+            List<Path> modJars,
+            boolean strict,
+            Consumer<String> out)
+            throws LaunchRefused, IOException {
         // 报告来源在**装配之前**登记：任何一条拒绝路径都要能报告。放在注入与绑定之后是错的——
         // 第二次真启动就死在「报告来源没有登记」，那条拒绝把一次走到注入的启动判成了加载器缺陷。
-        LoadReportHandle.reset();
+        LoadReportHandle.startNewSession();
         ReportSource reportSource = new ReportSource(modJars);
         LoadReportHandle.publish(reportSource);
         // 看门狗先起：它要的是「从这一步之后每一步都留心跳」。游戏目录只从透传参数里取，
@@ -289,6 +347,22 @@ public final class HostLauncher {
         for (Path modJar : modJars) {
             jarsByFileName.put(modJar.getFileName().toString(), modJar);
         }
+        // 资源栈的输入就位：被接受的每个制品一份（mod id + 制品名 + jar）。列表顺序即包优先级顺序（靠后者胜），
+        // 与入口点/注册用的是同一个装载序，玩家看到的顺序才不会在「谁盖住谁」与「谁先初始化」之间错位。
+        List<PackStackState.Accepted> packInputs = new ArrayList<>();
+        for (UmIr.Mod mod : planned.mods()) {
+            String fileName = mod.artifact().fileName();
+            Path jar = jarsByFileName.get(fileName);
+            if (jar != null) {
+                packInputs.add(new PackStackState.Accepted(mod.mod().id(), fileName, jar));
+            }
+        }
+        PackStackState.install(packInputs);
+        out.accept("pack-stack input accepted=" + packInputs.size()
+                + " of=" + planned.mods().size()
+                + (packInputs.size() == planned.mods().size()
+                        ? ""
+                        : "（缺 jar 路径的那几件不进资源栈，原因在装配段已逐条记）"));
         // Access Transformer：必须在任何原版类被定义之前就位（模组假设自己的 AT **和 Forge 那批 widening**
         // 都已生效）。Forge 那份是我们随加载器发布的数据资产，parse 从 classpath 读，不碰玩家磁盘上的上游 jar。
         // 装配的自证（files=/classes=/rules=/sources=）由 HostClassLoader 打开时无条件打印——
@@ -296,18 +370,33 @@ public final class HostLauncher {
         // 都看不见，与「AT 根本没被装配」长得一模一样。
         HostClassLoader.installAccessTransformers(
                 AccessTransformers.parse(List.copyOf(jarsByFileName.values())));
+        // access 位白名单（Ingredient 的 FINAL、EnchantmentCategory 的 ABSTRACT）：与 AT 同一个时机。
+        ClassTransforms.install();
+        // 往原版类里补成员（Forge 补丁面）：与 AT 同一个时机——任何原版类被定义之前。装晚了就是静默少补，
+        // 模组撞 NoSuchMethodError 而报错指向它自己。
+        dev.unimute.host.patch.HostPatches.install();
         // 身份来源自证：我们答的版本读的是哪一份契约。`absent` 也要打——那时模组问版本会在它自己那一步抛，
         // 而日志里先有一行说明「我们连自己的身份声明都没找到」，比事后从栈里猜便宜得多。
-        out.accept("loader-identity source=" + dev.unimute.host.shims.LoaderIdentity.where());
+        out.accept(identitySelfEvidence());
         // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
         // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
-        ModByteProjection.useIndexAliasesFromJar(hostJar);
+        ModByteProjection.installStartupMappings(hostJar, mappings);
         // 类型层级端口接本次启动真正在用的那份索引：{@code @Coerce} 的宽返回靠它判三态，
         // 没有它就永远落 UNKNOWN（我方债），有它才能在确知可赋值时补 CHECKCAST。
+        // 玩家的 --strict 原样往下传：宿主不解释它，引擎按这一个布尔定结局（缺口继续记 vs 带同一个码拒绝）。
         InjectionWiring.Applied injection = InjectionWiring.apply(
-                planned.mods(), jarsByFileName, classTable, HostTypeAssignability.of(index));
+                planned.mods(), jarsByFileName, classTable, HostTypeAssignability.of(index), strict);
         HostClassLoader.reportNamespaceOwnership(out);
         reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), out);
+        // 缺席与内置站点各占一节，排在模组行之后：两者都不占制品的判决账。
+        // 为什么不放进 {@link #reportInjection}：那四段的条数是冻结用例钉着的（2 + ledgerLines + gaps），
+        // 多一段就会让「摘要说了什么」的既有断言假红——归到哪一栏是产品口径，不该顺手改摘要的形状。
+        for (String line : injection.absentLines()) {
+            out.accept(line);
+        }
+        for (String line : injection.builtinSites()) {
+            out.accept(line);
+        }
 
         // 看门狗：打开客户端 jar 这一段——它是整个引导链里最可能卡住的一段（几万条类级行 + AT 解析）。
         WatchdogHooks.stage("STAGE_CLIENT_JAR",
@@ -393,7 +482,7 @@ public final class HostLauncher {
         }
         reportSource.partialRefusals(partialRefusals);
         reportSource.facts(
-                planned.mods(), injection.ledger(), PendingEntrypoints.outcomesSnapshot(),
+                planned.mods(), injection.ledger(), PendingEntrypoints::outcomesSnapshot,
                 combine(injection.gaps(), adapterGaps, capabilityGaps,
                         nestedGaps(pipeline.nestedNotes(), planned.mods())));
         // 落地挂在这里而不是 launch 末尾：入口点刚跑完、引导已过，正是延迟项能落进原版注册表的那一格。
@@ -404,7 +493,13 @@ public final class HostLauncher {
         // kind 只有 ARTIFACT、没有 ENTRYPOINT——模型里有、单测里有，唯独运行路径上没有。
         Set<String> armedModIds = Set.copyOf(planned.modIds());
         RegistryBridge.armAfterEntrypoints(() -> {
-            RegistryBridge.Summary landed = HostRunner.landNow(binding, loader, out);
+            // 落地缺口、读回快照缺口、落地后对账差异：只有走到这一格才存在，而报告此刻还没被取走。
+            // 收下来并进**同一份**报告（`ReportSource#moreGaps`），与 CLI 路 `HostRunner.execute`
+            // 把 `landing.gaps()` 并进 `Report#gaps()` 是同一个集合概念——两条路各说一套数的老病，
+            // 就死在「缺口只打印、不进报告」这一格上。
+            List<HostRunner.Gap> landingGaps = new ArrayList<>();
+            RegistryBridge.Summary landed = HostRunner.landNow(binding, loader, landingGaps, out);
+            reportSource.moreGaps(landingGaps);
             registry.set(landed);
             // 落地之后再投 FMLCommonSetupEvent：上游的次序是 RegisterEvent（落地）→ COMMON_SETUP，
             // 而模组的 setup 回调里常常就在用刚落地的东西，反过来会让它们读到空表。
@@ -598,14 +693,19 @@ public final class HostLauncher {
      * <b>拒绝路径本身成了新的崩溃点</b>。持有器把「已登记」与「已填满」拆开：登记永远成功，
      * 填不满时报告照实说「本次没有装配出任何制品」，那就是此刻的事实。
      */
-    private static final class ReportSource implements Supplier<LoadReport> {
+    static final class ReportSource implements Supplier<LoadReport> {
 
         private final List<Path> modJars;
         private volatile LoadReport fixed;
         private volatile boolean filled;
         private volatile List<UmIr.Mod> mods = List.of();
         private volatile List<InjectionEngine.LedgerEntry> ledger = List.of();
-        private volatile List<PendingEntrypoints.EntrypointOutcome> entrypoints = List.of();
+        /**
+         * 入口点结局用**取值函数**而不是快照：报表可能在入口点跑之前与之后各求值一次
+         * （{@code phase=loaded} 与 {@code phase=exited}），拿快照会让「跑过了」的那份报表
+         * 仍然写着「没派发 [ENTRYPOINT_NOT_REACHED]」——同一份日志里两处相反，读者无法判断谁对。
+         */
+        private volatile Supplier<List<PendingEntrypoints.EntrypointOutcome>> entrypoints = List::of;
         private volatile List<HostRunner.Gap> gaps = List.of();
         private volatile List<LoadRefusal> partialRefusals = List.of();
 
@@ -630,15 +730,30 @@ public final class HostLauncher {
             this.partialRefusals = List.copyOf(refusals);
         }
 
+        /**
+         * 装配之后才产生的缺口（目前只有运行期落地与读回对账那一批）：并进同一份报告，不另起一份。
+         *
+         * <p>为什么不重调 {@link #facts}：那要求调用方把「装配期缺口」那几路 {@code combine} 再算一遍，
+         * 于是同一份缺口集合有两个拼装点，迟早分叉。这里只追加，拼装点仍然只有一个。
+         */
+        void moreGaps(List<HostRunner.Gap> extra) {
+            if (extra.isEmpty()) {
+                return;
+            }
+            List<HostRunner.Gap> merged = new ArrayList<>(gaps);
+            merged.addAll(extra);
+            this.gaps = List.copyOf(merged);
+        }
+
         /** 装配完成：把事实交进来。 */
         void facts(
                 List<UmIr.Mod> mods,
                 List<InjectionEngine.LedgerEntry> ledger,
-                List<PendingEntrypoints.EntrypointOutcome> entrypoints,
+                Supplier<List<PendingEntrypoints.EntrypointOutcome>> entrypoints,
                 List<HostRunner.Gap> gaps) {
             this.mods = List.copyOf(mods);
             this.ledger = List.copyOf(ledger);
-            this.entrypoints = List.copyOf(entrypoints);
+            this.entrypoints = java.util.Objects.requireNonNull(entrypoints, "entrypoints");
             this.gaps = List.copyOf(gaps);
             this.filled = true;
         }
@@ -657,7 +772,7 @@ public final class HostLauncher {
                         "报告在装配完成前被取走：一件制品都没有被装配出来，真实原因见同一轮日志里的退出码与错误码");
             }
             try {
-                LoadReport delivered = LoadReportWriter.delivered(mods, ledger, entrypoints, gaps);
+                LoadReport delivered = LoadReportWriter.delivered(mods, ledger, entrypoints.get(), gaps);
                 if (partialRefusals.isEmpty()) {
                     return delivered;
                 }
@@ -808,6 +923,19 @@ public final class HostLauncher {
     }
 
     /**
+     * 身份作答的自证行：**我们答哪些 id**、版本表从哪来。
+     *
+     * <p>为什么要印 id 清单而不只印来源：加载器身份查询（{@code Platform.isForge()}/{@code Loader.isModLoaded()}
+     * 那一族）由我们作答，而「我们认得哪几个身份」是一个可被模组问出来的面——只印 {@code source=} 时，
+     * 读日志的人知道表从哪来，却不知道我们答不答 {@code neoforge}。契约里多一个 id、少一个 id，
+     * 在这里必须看得见。这一行也是 {@code dev.unimute.host.shims.LoaderIdentity#identities()} 的唯一读者。
+     */
+    static String identitySelfEvidence() {
+        return "loader-identity source=" + dev.unimute.host.shims.LoaderIdentity.where()
+                + " identities=" + String.join(",", dev.unimute.host.shims.LoaderIdentity.identities());
+    }
+
+    /**
      * 启动摘要里「本次加载我们放弃了什么」这一节。
      *
      * <p>数据只有一份：{@link LoadReport#abandonedLines()}——与 {@code unimute-report.json}、Mods 屏
@@ -821,6 +949,10 @@ public final class HostLauncher {
      * 于是「本次加载我们放弃了什么」这一屏在真实启动里从没出现过——台账算出 1887 条缺口也没人看得见。
      */
     static void reportAbandoned(LoadReport report, Consumer<String> out) {
+        // 缺表时被放过的那几件：按用户口径记缺口、继续加载、逐条打印；--strict 才中止。
+        for (String gap : ModByteProjection.drainHostGaps()) {
+            out.accept(gap);
+        }
         for (LoadReport.Artifact artifact : report.artifacts()) {
             long gaps = artifact.details().stream()
                     .filter(detail -> detail.kind() == LoadReport.Kind.GAP)
@@ -832,6 +964,39 @@ public final class HostLauncher {
         out.accept("abandoned-section artifacts=" + report.artifacts().size() + " lines=" + lines.size());
         for (String line : lines) {
             out.accept("abandoned " + line);
+        }
+        // 宿主门面那一栏：AT 成员定位不到、界面/启动画面建不起来、事件永不派发这些带码事实。
+        // 它们不属于任何一件制品（是我们自己的装配面），所以不并进上面按制品分行的那一段。
+        // 文本只有一个来源：{@link HostBridge.FacadeGap#line()}——即时那一行与这里印的是同一份。
+        // 0 条也照打 `none`：静默与「没有缺口」在日志里长得一模一样，而这两件事的下一步完全不同。
+        List<HostBridge.FacadeGap> facadeGaps = HostBridge.gaps();
+        out.accept("abandoned-host gaps=" + facadeGaps.size());
+        if (facadeGaps.isEmpty()) {
+            out.accept("abandoned-host none（宿主门面本次没有缺口：AT、界面、事件派发面上没有「我们没做到」的事）");
+        } else {
+            for (HostBridge.FacadeGap gap : facadeGaps) {
+                out.accept("abandoned-host " + gap.line());
+            }
+        }
+        // 玩家那一版：一件一行、人话、自带「还能不能玩」。上面那批是台账（机器可读），
+        // 这一批是屏幕与摘要里给人读的同一件事——两批同源（同一份 LoadReport），不各算一遍。
+        for (GapNotice.Row row : GapNotice.notices(report)) {
+            out.accept("gap-line " + row.line());
+        }
+        // 「我们改了什么」：摘 access 位是唯一一类**主动改写原版语义**的变换，读日志的人必须能看见。
+        // 与缺口分节：缺口是「我们没做到」，这里是「我们做了且不打算藏着」。
+        // 0 条也照打 none：静默与「本次没改原版」在日志里长得一模一样。
+        List<String> applied = ClassTransforms.appliedLines();
+        out.accept("class-transform-section applied=" + applied.size());
+        if (applied.isEmpty()) {
+            out.accept("class-transform-section none（本次没有摘过任何原版 access 位）");
+        } else {
+            for (String line : applied) {
+                out.accept("class-transform " + line);
+            }
+        }
+        for (String line : ClassTransforms.skippedLines()) {
+            out.accept("class-transform " + line);
         }
     }
 

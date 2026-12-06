@@ -14,7 +14,15 @@ public enum EventRule {
     /** 回调的形参个数或匿名类实现的方法与事件要求的回调方法不符。 */
     CALLBACK_METHOD("EV004", "callbackMethod"),
     /** 源码无法解析为 Java 编译单元，无法审计其中任何事件订阅。 */
-    SOURCE_UNPARSABLE("EV005", "source");
+    SOURCE_UNPARSABLE("EV005", "source"),
+    /**
+     * 事件类型本身是我们按裁定不接管、永不派发的那几类（原版渲染外观定制）：出问题的<b>不是回调方法</b>，
+     * 是这一类事件我们不派发。
+     *
+     * <p>为什么必须单列：此前它借用 {@link #CALLBACK_METHOD}，于是一条「我们按裁定不接管原版渲染」
+     * 的记录看起来像「模组的回调方法写错了」。两条归因相反，字段名必须说清是哪一条。
+     */
+    UNDISPATCHED("EV006", "eventType");
 
     private final String id;
     private final String field;

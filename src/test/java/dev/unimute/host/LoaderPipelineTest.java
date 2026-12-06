@@ -84,16 +84,26 @@ class LoaderPipelineTest {
                 () -> "缺席的是可选配置，不许记成「模组写错了」: " + pipeline.unmappedDebts());
     }
 
+    /**
+     * access widener 的命名空间是 {@code named}：宿主索引按 intermediary 建，这份文件的目标名在索引里
+     * 一条都不存在。**这是我们没实现的能力，不是制品违反规范**——所以记缺口、继续加载，而不是按
+     * 「未映射声明」硬拒。硬拒的后果是正常制品被判死，而那类误杀在报表里长得像「模组有问题」。
+     */
     @Test
-    void refusesBeforePreflightWhenConversionIsIncomplete(@TempDir Path directory) throws IOException {
+    void accessWidenerIsRecordedAsOurDebtAndStillPlans(@TempDir Path directory) throws IOException {
         Path host = hostJarWithout(directory.resolve("host"), List.of());
-        Path incomplete = ModJarBuilder.fabricModWithAccessWidener(directory.resolve("mods"));
+        Path withWidener = ModJarBuilder.fabricModWithAccessWidener(directory.resolve("mods"));
 
-        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
-                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(incomplete), host));
+        LoaderPipeline.Verdict.Planned planned = assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class,
+                LoaderPipeline.loadAgainstHostJar(List.of(withWidener), host),
+                "access widener 的命名空间不是 intermediary：记缺口继续加载，不许硬拒");
 
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusals().get(0).code());
-        assertEquals(FailureKind.LOADER_DEFECT, refused.refusals().get(0).kind());
+        assertEquals(List.of("examplemod"), planned.modIds());
+        dev.unimute.convert.GapLedger.Reconciliation reconciliation = planned.reconciliationOf("examplemod");
+        assertTrue(reconciliation != null, "对账必须登记这件制品，否则缺口没有落点");
+        assertEquals(1, reconciliation.gaps(),
+                "这条缺口必须计进 gaps：gaps 是待偿的债，不是免责栏（缺口件在通过率里记 REFUSED 我方）");
     }
 
     @Test

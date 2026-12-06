@@ -159,10 +159,21 @@ public final class HostNameMappings {
     /** Fabric intermediary（Tiny v2，可以是 {@code .tiny} 文件或含 {@code mappings/mappings.tiny} 的 jar）。 */
     public static HostNameMappings fromTinyV2(String namespace, Path mappings) throws IOException {
         requireNamespace(namespace);
-        String text = readTiny(requireFile(mappings));
+        Path file = requireFile(mappings);
+        return fromTinyV2(namespace, readTiny(file), file.toString());
+    }
+
+    /**
+     * 同一张表的**文本**入口：表跟着加载器发布、以 jar 条目形式存在时没有可读的文件路径，
+     * 但它是同一份数据，不该因为「拿不到 Path」就少读一张。
+     *
+     * @param label 只用于诊断消息（表名/资源名），不参与解析
+     */
+    public static HostNameMappings fromTinyV2(String namespace, String text, String label) {
+        requireNamespace(namespace);
         List<String> lines = text.lines().toList();
         if (lines.isEmpty()) {
-            throw new IllegalArgumentException("Tiny v2 映射为空: " + mappings.getFileName());
+            throw new IllegalArgumentException("Tiny v2 映射为空: " + label);
         }
         String[] header = lines.get(0).split("\t");
         if (header.length < 4 || !TINY_HEADER.equals(header[0]) || !TINY_VERSION_2.equals(header[1])) {
@@ -170,7 +181,7 @@ public final class HostNameMappings {
         }
         int namespaceIndex = indexOf(header, namespace);
         if (namespaceIndex < 3) {
-            throw new IllegalArgumentException("Tiny v2 映射里没有命名空间 " + namespace + ": " + lines.get(0));
+            throw new IllegalArgumentException("Tiny v2 映射里没有命名空间 " + namespace + ": " + label + " 首行=" + lines.get(0));
         }
         // 头是 tiny	2	<小版本>	<命名空间0>	<命名空间1>…；数据行前缀是 c（类）或 m/f + 描述符（成员），
         // 所以命名空间 k 落在类行的 1+k 列、成员行的 2+k 列。
@@ -213,10 +224,311 @@ public final class HostNameMappings {
             }
         }
         if (targetBySource.isEmpty()) {
-            throw new IllegalArgumentException("Tiny v2 映射里没有任何类行: " + mappings.getFileName());
+            throw new IllegalArgumentException("Tiny v2 映射里没有任何类行: " + label);
         }
         return new HostNameMappings(
                 namespace, targetBySource, methods, fields, skippedLineTypes, Map.of(), Map.of());
+    }
+
+
+    /**
+     * 一张 Tiny v2 表里**所有**命名空间以及它们两两之间的投影。
+     *
+     * <p>为什么需要它：`fromTinyV2("intermediary", …)` 只建 ns0→intermediary 一对，表里 mojmap 那一列
+     * 直接丢掉。于是任何用 mojmap 名字写的目标（Forge 模组的常态）都查不到，拒绝原文「没有
+     * mojmap↔intermediary 投影可查」是字面事实——那不是模组的问题，是我们少读了一列。
+     *
+     * <p>列数不写死：表头有几个命名空间就建几个有序对，3 列表建六对、2 列表建两对。表头读不懂或
+     * 少于两列时**带码拒绝**，不静默少建一对。
+     */
+    public static final class NamespaceViews {
+
+        private final List<String> namespaces;
+        private final Map<String, Map<String, String>> classesByPair;
+        private final Map<String, Map<String, String>> membersByPair;
+        private final Map<String, java.util.Set<String>> descriptorRewriteFallbacks;
+
+        private NamespaceViews(
+                List<String> namespaces,
+                Map<String, Map<String, String>> classesByPair,
+                Map<String, Map<String, String>> membersByPair,
+                Map<String, java.util.Set<String>> descriptorRewriteFallbacks) {
+            this.namespaces = List.copyOf(namespaces);
+            this.classesByPair = classesByPair;
+            this.membersByPair = membersByPair;
+            this.descriptorRewriteFallbacks = Map.copyOf(descriptorRewriteFallbacks);
+        }
+
+        /**
+         * 「本该翻译、结果原样留着」的计数：按目标命名空间统计描述符里查不到的类型数。
+         *
+         * <p>退回本身有时是对的（那张表本来就没这一行），但**不许静默**：没有这个数，读的人分不出
+         * 「表里就是没有」与「我们的重写没生效」。今天的三个误判（`package + "." + name` 查嵌套条目永远查空、
+         * `hasUnrecognized()` 零调用、`SrgMapping.shared()` 为空时静默不投影）都是同一种形态。
+         */
+        public Map<String, java.util.Set<String>> descriptorRewriteFallbacks() {
+            return descriptorRewriteFallbacks;
+        }
+
+        /**
+         * 原样保留的类型（distinct，全部目标的并集，升序）。
+         *
+         * <p>里面**必然**混着 JDK / 库类型（{@code java/util/List}、{@code org/joml/Matrix4f}）——它们在两套
+         * 命名空间里本来就同名，不该被换。所以判据不是「数=0」，而是「我们的游戏类型一个都不许出现在这里」。
+         */
+        public java.util.Set<String> descriptorRewriteFallbackTypes() {
+            java.util.Set<String> all = new java.util.TreeSet<>();
+            descriptorRewriteFallbacks.values().forEach(all::addAll);
+            return java.util.Set.copyOf(all);
+        }
+
+        /** 退回的 distinct 类型数，给 {@code descriptor.rewrite.fallback=N} 那一行用。 */
+        public int descriptorRewriteFallbackCount() {
+            return descriptorRewriteFallbackTypes().size();
+        }
+
+        /** 一行自述；0 也要印，免得「没印」被读成「没查」。 */
+        public String descriptorRewriteLine() {
+            return "descriptor.rewrite.fallback=" + descriptorRewriteFallbackCount()
+                    + " types=" + (descriptorRewriteFallbackTypes().isEmpty()
+                            ? "none"
+                            : descriptorRewriteFallbackTypes());
+        }
+
+        public List<String> namespaces() {
+            return namespaces;
+        }
+
+        public boolean knowsNamespace(String namespace) {
+            return namespaces.contains(namespace);
+        }
+
+        /** 该类名在 from 里查不到时返回空——「查不到」与「这一对不存在」是两种事，分别走两种结局。 */
+        public Optional<String> projectClass(String from, String to, String classInternalName) {
+            requirePair(from, to);
+            return Optional.ofNullable(classesByPair.get(pairKey(from, to)).get(classInternalName));
+        }
+
+        /**
+         * 取某一对命名空间的**表对象**（key = {@code from} 列原样字符串、value = {@code to} 列）。
+         *
+         * <p>为什么需要它：{@link #fromTinyV2(String, Path)} 把源列写死成第 0 列，只能给出
+         * {@code ns0 → target}；而模组字节里写的是 mojmap 名，那一对必须能取成一张可遍历的表。
+         */
+        public Optional<HostNameMappings> pair(String from, String to) {
+            return Optional.ofNullable(classesByPair.get(pairKey(from, to)))
+                    .map(classes -> {
+                        // 成员键形态自带区分（方法键带 `(...)`），同一张表同时给 methods 与 fields 是安全的。
+                        Map<String, String> members = membersByPair.getOrDefault(pairKey(from, to), Map.of());
+                        return new HostNameMappings(
+                                to, classes, members, members, Map.of(), Map.of(), Map.of());
+                    });
+        }
+
+        /** 成员按「源命名空间里的 owner + 名字」定位；不同重载请用 {@link #projectMethod}。 */
+        public Optional<String> projectMethod(String from, String to, String owner, String name, String descriptor) {
+            requirePair(from, to);
+            return Optional.ofNullable(
+                    membersByPair.get(pairKey(from, to)).get(memberKey(owner, name, descriptor)));
+        }
+
+        /**
+         * 「这一对不存在」在良构表里只可能由「命名空间不在表头」引起——所有有序对都是按表头建的，
+         * 所以这里不另立一个永远不会触发的码，而是把那句事实写进同一条拒绝里。
+         */
+        private void requirePair(String from, String to) {
+            requireKnown(from, to);
+            requireKnown(to, from);
+            if (!classesByPair.containsKey(pairKey(from, to))) {
+                throw new IllegalArgumentException("NAMESPACE_PAIR_ABSENT: 这张表没有 " + from + "→" + to
+                        + " 这一对（表头只有 " + String.join(",", namespaces) + "）");
+            }
+        }
+
+        private void requireKnown(String namespace, String other) {
+            if (!knowsNamespace(namespace)) {
+                throw new IllegalArgumentException("NAMESPACE_UNKNOWN: 表头里没有命名空间 " + namespace
+                        + "，因此也没有 " + namespace + "→" + other + " 这一对（表头只有 "
+                        + String.join(",", namespaces) + "）");
+            }
+        }
+    }
+
+    /** 把一张 Tiny v2 表里所有命名空间两两建起来；这是「源命名空间可选」的唯一实现。 */
+    public static NamespaceViews fromTinyV2AllPairs(Path mappings) throws IOException {
+        Path file = requireFile(mappings);
+        return fromTinyV2AllPairs(readTiny(file), file.getFileName().toString());
+    }
+
+    /**
+     * 同一张表的**文本**入口：表以 jar 条目或 classpath 资源形态存在时没有可读的文件路径，
+     * 但它是同一份数据，不该因为「拿不到 Path」就少读一张。
+     *
+     * @param label 只用于诊断消息（表名/资源名），不参与解析
+     */
+    public static NamespaceViews fromTinyV2AllPairs(String text, String label) {
+        List<String> lines = text.lines().toList();
+        if (lines.isEmpty()) {
+            throw new IllegalArgumentException("Tiny v2 映射为空: " + label);
+        }
+        String[] header = lines.get(0).split("\t");
+        if (header.length < 5 || !TINY_HEADER.equals(header[0]) || !TINY_VERSION_2.equals(header[1])) {
+            throw new IllegalArgumentException("NAMESPACE_HEADER_THIN: 不是双命名空间的 Tiny v2 映射头（需为"
+                    + " tiny\\t2\\t0\\t<命名空间0>\\t<命名空间1>…）: " + lines.get(0));
+        }
+        List<String> namespaces = new ArrayList<>();
+        for (int index = 3; index < header.length; index++) {
+            String namespace = header[index];
+            if (namespace.isBlank() || namespaces.contains(namespace)) {
+                throw new IllegalArgumentException("NAMESPACE_HEADER_UNREADABLE: 表头的命名空间名"
+                        + (namespace.isBlank() ? "为空" : "重复") + ": " + lines.get(0));
+            }
+            namespaces.add(namespace);
+        }
+
+        Map<String, Map<String, String>> classesByPair = new LinkedHashMap<>();
+        Map<String, Map<String, String>> membersByPair = new LinkedHashMap<>();
+        for (String from : namespaces) {
+            for (String to : namespaces) {
+                if (!from.equals(to)) {
+                    classesByPair.put(pairKey(from, to), new LinkedHashMap<>());
+                    membersByPair.put(pairKey(from, to), new LinkedHashMap<>());
+                }
+            }
+        }
+
+        // 两趟：先把全部类行读进类对照，再读成员行。描述符换空间要用**完整的**类对照——
+        // 单趟会在「描述符里引用的类排在后面」时静默退回原文，于是带参数成员在源命名空间那一侧键就错了
+        // （真表里 class_310 的 clearLevel(Screen;)V 正好踩这条：Screen 的类行在别处）。
+        String[] owner = new String[namespaces.size()];
+        java.util.Map<String, java.util.Set<String>> rewriteFallbacks = new LinkedHashMap<>();
+        int classRows = 0;
+        for (int lineIndex = 1; lineIndex < lines.size(); lineIndex++) {
+            String line = lines.get(lineIndex);
+            if (line.isBlank()) {
+                continue;
+            }
+            String unindented = line.startsWith("	") ? line.substring(1) : line;
+            String[] parts = unindented.split("	");
+            if (!"c".equals(parts[0])) {
+                continue;
+            }
+            requireColumns(parts, 1 + namespaces.size(), namespaces.size(), lineIndex, line, "类行");
+            classRows++;
+            putEveryPair(classesByPair, namespaces, parts, 1);
+        }
+        for (int lineIndex = 1; lineIndex < lines.size(); lineIndex++) {
+            String line = lines.get(lineIndex);
+            if (line.isBlank()) {
+                continue;
+            }
+            String unindented = line.startsWith("	") ? line.substring(1) : line;
+            String[] parts = unindented.split("	");
+            switch (parts[0]) {
+                case "c" -> {
+                    for (int index = 0; index < namespaces.size(); index++) {
+                        owner[index] = parts[1 + index];
+                    }
+                }
+                case "m", "f" -> {
+                    requireColumns(parts, 2 + namespaces.size(), 1 + namespaces.size(), lineIndex, line, "成员行");
+                    if (owner[0] == null) {
+                        throw new IllegalArgumentException(
+                                "Tiny v2 第 " + (lineIndex + 1) + " 行是成员行，但它前面没有类行: " + line);
+                    }
+                    for (int from = 0; from < namespaces.size(); from++) {
+                        // 键建在**源命名空间**的写法上：名字取 from 那一列，描述符换成 from 那套类名。
+                        // 实测过的错法：键里写死最后一列的名字、描述符用第 0 列原文，于是
+                        // `mojmap→intermediary` 永远命中 0 条——22 条「带描述符也对不上」就是它。
+                        String descriptorInFrom = descriptorIn(
+                                namespaces,
+                                classesByPair,
+                                namespaces.get(from),
+                                parts[1],
+                                rewriteFallbacks);
+                        for (int to = 0; to < namespaces.size(); to++) {
+                            if (from == to) {
+                                continue;
+                            }
+                            membersByPair
+                                    .get(pairKey(namespaces.get(from), namespaces.get(to)))
+                                    .put(memberKey(owner[from], parts[2 + from], descriptorInFrom), parts[2 + to]);
+                        }
+                    }
+                }
+                default -> {
+                    // 参数行（p）与扩展行不携带类名/成员名事实；这里显式跳过，不假装映射过。
+                }
+            }
+        }
+        if (classRows == 0) {
+            throw new IllegalArgumentException("Tiny v2 映射里没有任何类行: " + label);
+        }
+        return new NamespaceViews(namespaces, classesByPair, membersByPair, rewriteFallbacks);
+    }
+
+    /**
+     * 把描述符里的类名从第 0 列（Tiny v2 的描述符一律写在源命名空间里）换成 {@code to} 那一套。
+     *
+     * <p>不换的话，带参数的成员在任何 from≠表头第 0 列的查询上都对不上：描述符里是另一套类名，
+     * 键就永远不是同一个。查不到的类型**原样保留**（不是漏字，是那张表本来就没这一行），
+     * 这样一次查询最多是「没命中」，不会变成「命中了一个错的」。
+     */
+    private static String descriptorIn(
+            List<String> namespaces,
+            Map<String, Map<String, String>> classesByPair,
+            String to,
+            String descriptor,
+            java.util.Map<String, java.util.Set<String>> fallbacks) {
+        String source = namespaces.get(0);
+        if (source.equals(to)) {
+            return descriptor;
+        }
+        Map<String, String> classes = classesByPair.get(pairKey(source, to));
+        if (classes == null) {
+            return descriptor;
+        }
+        StringBuilder out = new StringBuilder(descriptor.length());
+        int index = 0;
+        while (index < descriptor.length()) {
+            char ch = descriptor.charAt(index);
+            if (ch != 'L') {
+                out.append(ch);
+                index++;
+                continue;
+            }
+            int end = descriptor.indexOf(';', index);
+            if (end < 0) {
+                out.append(descriptor, index, descriptor.length());
+                break;
+            }
+            String type = descriptor.substring(index + 1, end);
+            String mapped = classes.get(type);
+            if (mapped == null) {
+                // 本该翻译、结果原样留着：允许，但要计数。静默退回是今天三个误判的共同形态。
+                fallbacks.computeIfAbsent(to, key -> new java.util.TreeSet<>()).add(type);
+                mapped = type;
+            }
+            out.append('L').append(mapped).append(';');
+            index = end + 1;
+        }
+        return out.toString();
+    }
+
+    private static void putEveryPair(
+            Map<String, Map<String, String>> byPair, List<String> namespaces, String[] parts, int firstColumn) {
+        for (int from = 0; from < namespaces.size(); from++) {
+            for (int to = 0; to < namespaces.size(); to++) {
+                if (from != to) {
+                    byPair.get(pairKey(namespaces.get(from), namespaces.get(to)))
+                            .put(parts[firstColumn + from], parts[firstColumn + to]);
+                }
+            }
+        }
+    }
+
+    private static String pairKey(String from, String to) {
+        return from + "→" + to;
     }
 
     /**

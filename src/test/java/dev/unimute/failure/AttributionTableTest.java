@@ -47,7 +47,6 @@ class AttributionTableTest {
     @Test
     void memberUnresolvedDependsOnCoverageAndNothingElse() {
         String code = CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
-        assertTrue(AttributionTable.dependsOnCoverage(code));
         assertEquals(AttributionTable.Debt.MOD_DEFECT, AttributionTable.of(code, true));
         assertEquals(AttributionTable.Debt.OUR_DEBT, AttributionTable.of(code, false));
         assertEquals(

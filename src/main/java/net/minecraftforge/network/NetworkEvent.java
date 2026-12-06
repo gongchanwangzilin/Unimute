@@ -16,6 +16,9 @@ import net.minecraft.class_2540;
  * <p><b>已实现</b>：{@link Context#enqueueWork}（真的排到公共池）、{@link Context#setPacketHandled} /
  * {@link Context#getPacketHandled}（真的记住）、{@link #getPayload} / {@link #getSource} / {@link #getLoginIndex}。
  *
+ * <p><b>已实现</b>（后续批次）：两个子类 {@link ClientCustomPayloadEvent} / {@link ServerCustomPayloadEvent}
+ * 与从包构造的那条路径——模组的处理器泛型里写着这两个类名，缺了就是链接失败。
+ *
  * <p><b>未实现</b>：{@link Context#getSender} / {@link Context#getNetworkManager} /
  * {@link Context#getDirection} —— 这三个都要求真的有一条入站连接，而我们还没有入站通道
  * （没有连接 = 没有发送者、没有方向）。它们只会在处理器体里被调用，而处理器体又只由入站包触发，
@@ -41,6 +44,11 @@ public class NetworkEvent extends net.minecraftforge.eventbus.api.Event {
         this(null, source, -1);
     }
 
+    /** 上游：从一条自定义包建事件——包体取自包的内部缓冲，登录序号取自包自己（非登录包是 {@code -1}）。 */
+    private NetworkEvent(ICustomPacket<?> packet, Supplier<Context> source) {
+        this(packet.getInternalData(), source, packet.getIndex());
+    }
+
     /** 包体；没有包体时是 {@code null}（上游同样如此，模组也照此判空）。 */
     public class_2540 getPayload() {
         return payload;
@@ -52,6 +60,28 @@ public class NetworkEvent extends net.minecraftforge.eventbus.api.Event {
 
     public int getLoginIndex() {
         return loginIndex;
+    }
+
+    /**
+     * 上游：发往<b>客户端</b>的自定义包事件（{@code javap -p -s} 的签名是
+     * {@code (ICustomPacket<?>, Supplier<Context>)}，包内可见）。
+     *
+     * <p>模组把它写进处理器的泛型（{@code Consumer<ClientCustomPayloadEvent>}），所以类型必须存在；
+     * 构造器包内可见，与上游一致——它只由入站派发构造，而我们还没有入站通道。
+     */
+    public static class ClientCustomPayloadEvent extends NetworkEvent {
+
+        ClientCustomPayloadEvent(ICustomPacket<?> packet, Supplier<Context> source) {
+            super(packet, source);
+        }
+    }
+
+    /** 上游：发往<b>服务端</b>的自定义包事件（同 {@link ClientCustomPayloadEvent} 的形态）。 */
+    public static class ServerCustomPayloadEvent extends NetworkEvent {
+
+        ServerCustomPayloadEvent(ICustomPacket<?> packet, Supplier<Context> source) {
+            super(packet, source);
+        }
     }
 
     /**

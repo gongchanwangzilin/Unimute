@@ -111,7 +111,8 @@ public final class DisabledMods {
                     ? "none"
                     : String.join(",", skipped.stream().map(Entry::disposition).distinct().sorted().toList());
             return "disabled=" + movedCount() + " skipped=" + skipped.size() + " reasons:" + reasons
-                    + (directory.isPresent() ? " dir=" + directory.get().getFileName() : " dir=-");
+                    + (directory.isPresent() ? " dir=" + directory.get().getFileName() : " dir=-")
+                    + " " + forbiddenRootsAttestation();
         }
     }
 
@@ -273,22 +274,81 @@ public final class DisabledMods {
                 .format(now);
     }
 
+    /** 系统属性名：不许可写的根目录列表。沙盒测试靠它把护栏换成临时目录，判据才有真对照。 */
+    public static final String FORBIDDEN_ROOTS_PROPERTY = "unimute.forbiddenRoots";
+
     /**
      * 不许可写的根目录。
      *
-     * <p>默认值就是威胁模型里那一条（{@code D:/Minecraft/profiles}）；用系统属性
-     * {@code unimute.forbiddenRoots}（分号分隔）可以在沙盒测试里把它换成临时目录，
-     * 这样「越界被拒」这条判据也有真对照，而不是只靠读代码相信它。
+     * <p>列表按**平台**路径分隔符（{@link java.io.File#pathSeparator}）分隔，同时接受 {@code ;}——
+     * 文档与旧配置里都写过它。写死一个分隔符的后果是平台相关的：Linux 上 {@code ;} 分隔的配置会被当成
+     * 一条含分号的路径，于是**一个根都匹配不上，而配置看起来完全正常**。
+     *
+     * <p>每一项都经 {@link Path#of} 解析再 {@code toAbsolutePath().normalize()}，因为比较发生在
+     * {@code Path#startsWith} 上：字符串前缀比较会让 {@code D:/Minecraft/profiles} 与
+     * {@code d:\minecraft\profiles\…} 对不上。
+     *
+     * <p>没有配置时按平台给**各自的标准位置**（见 {@link #defaultForbiddenRoots()}）：Windows 上是威胁模型
+     * 点名的那一个，其余平台是官方启动器的默认目录。两条否定都写在这儿，因为它们各错过一次：
+     * ① 把 {@code D:/Minecraft/profiles} 当所有平台的默认值——在 Linux 上它保护的是一个不存在的目录，
+     * 而配置看起来完全正常；② 反过来让「非 Windows 没有默认护栏」——那等于给这条保护加了个平台门槛，
+     * 而 Java 版在 Linux/macOS 上一样跑。摘要行同时印 {@code mode} 与具体路径，读者能自己核对是哪一种。
      */
     public static List<Path> forbiddenRoots() {
-        String configured = System.getProperty("unimute.forbiddenRoots", "D:/Minecraft/profiles");
+        return Optional.ofNullable(System.getProperty(FORBIDDEN_ROOTS_PROPERTY))
+                .map(DisabledMods::splitRoots)
+                .orElseGet(DisabledMods::defaultForbiddenRoots);
+    }
+
+    /** 把配置串拆成根目录：按平台的路径分隔符，另外也接受 {@code ;}（文档与旧配置写过它）。 */
+    private static List<Path> splitRoots(String configured) {
         List<Path> roots = new ArrayList<>();
-        for (String part : configured.split(";")) {
+        String separators = java.util.regex.Pattern.quote(java.io.File.pathSeparator) + "|;";
+        for (String part : configured.split(separators)) {
             if (!part.isBlank()) {
                 roots.add(Path.of(part).toAbsolutePath().normalize());
             }
         }
         return List.copyOf(roots);
+    }
+
+    /**
+     * 默认护栏根：按平台给各自的标准位置——三个平台都有，因为 Java 版三个平台都跑。
+     *
+     * <p>Windows {@code D:\Minecraft\profiles}（威胁模型点名的那一个）、macOS
+     * {@code ~/Library/Application Support/minecraft}（官方启动器的实际位置）、其余 {@code ~/.minecraft}。
+     * macOS 那一格不是细节：把 {@code ~/.minecraft} 当 macOS 的默认值，护栏会保护一个官方启动器根本不用的目录，
+     * 而摘要行照样自称已生效——这正是「看起来配好了、实际一格没保护」的形态。
+     *
+     * <p>列出来不检查目录当前在不在：摘要行同时印 {@code mode} 与具体路径，读者能自己核对；
+     * 静默把不存在的目录当成「已配置」是问题，静默把整条护栏关掉同样是问题。
+     */
+    private static List<Path> defaultForbiddenRoots() {
+        String home = System.getProperty("user.home");
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        Path root;
+        if (java.io.File.separatorChar == '\\') {
+            root = Path.of("D:", "Minecraft", "profiles");
+        } else if (os.startsWith("mac")) {
+            root = Path.of(home, "Library", "Application Support", "minecraft");
+        } else {
+            root = Path.of(home, ".minecraft");
+        }
+        return List.of(root.toAbsolutePath().normalize());
+    }
+
+    /**
+     * 护栏的自证：用的是哪种模式、几条、具体哪几个根。
+     *
+     * <p>{@code mode=configured} 与 {@code mode=default} 是两件事：前者是有人显式配了（可能配成空表），
+     * 后者是我们按平台取的默认位置。摘要里两种都要能认出来，因为「配了但配错」和「用的默认值」要做的
+     * 下一件事不一样。
+     */
+    public static String forbiddenRootsAttestation() {
+        List<Path> roots = forbiddenRoots();
+        boolean configured = Optional.ofNullable(System.getProperty(FORBIDDEN_ROOTS_PROPERTY)).isPresent();
+        return "forbidden-roots mode=" + (configured ? "configured" : "default")
+                + " count=" + roots.size() + " roots=" + roots;
     }
 
     /** 文件的 sha256（小写十六进制），与 UMIR 里那一栏同一种写法。 */

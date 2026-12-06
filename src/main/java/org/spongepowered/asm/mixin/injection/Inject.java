@@ -14,8 +14,17 @@ import java.lang.annotation.Target;
 @Target(ElementType.METHOD)
 public @interface Inject {
 
-    /** 目标方法的选择器：方法名，或 {@code 名+描述符}。 */
-    String method();
+    /**
+     * 目标方法的选择器：方法名，或 {@code 名+描述符}。
+     *
+     * <p><b>类型必须是数组</b>：上游 mixin 0.8.5 的原文是 {@code method ()[Ljava/lang/String;}
+     * （{@code javap -p -s}，access 带 {@code ACC_ANNOTATION}）。写成单体 {@code String} 时，
+     * {@code @Inject(method = {"a","b"})} 这种多目标形态在注解值上是**数组**，与我们声明的类型不符，
+     * 模组侧链接/读取会落到「一个目标都没有」。
+     *
+     * <p>单体写法 {@code @Inject(method = "a")} 在数组类型下依然合法（单元素数组），所以不需要保留两套。
+     */
+    String[] method() default {};
 
     /** 注入点。缺省时上游语义是 {@code @At("HEAD")}，所以这里必须给默认值而不是让调用方去猜。 */
     At at() default @At("HEAD");

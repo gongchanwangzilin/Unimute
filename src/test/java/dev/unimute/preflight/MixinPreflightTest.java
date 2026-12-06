@@ -91,7 +91,7 @@ class MixinPreflightTest {
     void optionalMixinsMissingTargetPassAndAreRecordedInThePlan() {
         UmIr.Mod mod = IrFixtures.mod(
                 "examplemod",
-                List.of(IrFixtures.overwriteTick(),
+                List.of(IrFixtures.target("net.minecraft.entity.Animal", "tick()V", UmIr.InjectionStrategy.INJECT),
                         IrFixtures.target("net.minecraft.entity.LivingEntity", "jump()V", UmIr.InjectionStrategy.INJECT)),
                 false);
 

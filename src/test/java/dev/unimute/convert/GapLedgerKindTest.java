@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.ir.UmIr;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -34,8 +35,21 @@ class GapLedgerKindTest {
     @Test
     void unregisteredAndUncountableAreBlockedSoTheLoadRefuses() {
         assertEquals(GapLedger.Kind.BLOCKED, GapLedger.kindOf("mixinConfig.injectors.defaultRequire=2 (a.mixins.json)"));
-        assertEquals(GapLedger.Kind.BLOCKED, GapLedger.kindOf("accessWidener.namespace=named"));
         assertEquals(GapLedger.Kind.BLOCKED, GapLedger.kindOf("somethingNobodyRegistered"));
+    }
+
+    /**
+     * access widener 的命名空间不是 intermediary：**我们现在有码了**（`ACCESS_WIDENER_UNSUPPORTED`），
+     * 所以它不再是「连码都挂不上」的 BLOCKED，而是我方债的 GAP —— 记缺口、继续加载、启动摘要点名，
+     * `--strict` 下才升级成拒绝。硬拒会把正常制品判死，那正是这条口径要避免的。
+     */
+    @Test
+    void accessWidenerNamespaceIsOurDebtWithItsOwnCodeInsteadOfBlocked() {
+        assertEquals(GapLedger.Kind.GAP, GapLedger.kindOf("accessWidener.namespace=named"));
+        assertEquals(GapLedger.Kind.GAP, GapLedger.kindOf("accessWidener"));
+        // 「有码」这件事本身要可查：判 GAP 的前提是码表登记了它，否则 GAP 只是换了名字的 BLOCKED。
+        assertTrue(CapabilityGapCodes.isCapabilityGap("ACCESS_WIDENER_UNSUPPORTED"),
+                "ACCESS_WIDENER_UNSUPPORTED 必须登记为能力缺口码，否则它不构成「我们的债」");
     }
 
     @Test

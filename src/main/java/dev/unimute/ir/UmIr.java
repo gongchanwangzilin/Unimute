@@ -373,11 +373,6 @@ public final class UmIr {
                 MemberNamespace memberNamespace) {
             this(targetClass, member, strategy, origin, slice, memberNamespace, null);
         }
-
-        /** 本注入点实际生效的计数要求：自己写了用自己的，没写才落配置级。 */
-        public int requiredCountOr(int configRequiredCount) {
-            return requiredCount == null ? configRequiredCount : requiredCount;
-        }
     }
 
     /**
@@ -431,6 +426,37 @@ public final class UmIr {
                         "mixinClass.priority 不得为负（上游用 -1 表示「未声明」，读注解时该折成「不声明」而不是写进 IR）: "
                                 + priority);
             }
+        }
+
+        /**
+         * 同一个 mixin，但标上「目标类可以不存在」。
+         *
+         * <p>这个槽有两个来源，判据上是同一件事——**目标类缺席时不是拒绝，是跳过**：
+         *
+         * <ol>
+         *   <li>{@code @Pseudo}：上游明写「目标类可以不在」（{@code MixinClassReader} 直接看注解）；</li>
+         *   <li><b>带 {@code plugin} 的配置</b>：上游由插件的 {@code shouldApplyMixin}/{@code shouldApplyEnvironment}
+         *       决定这条 mixin 到底应不应用，插件把可选兼容的 mixin 排除掉时，目标类缺席不会报错，只是那条注入不落地
+         *       （例：modernfix / oculus 打进 sodium 与 cofh 的 mixin）。</li>
+         * </ol>
+         *
+         * <p>为什么共用一个布尔而不是加第二个：两者的消费后果逐字相同（跳过并留痕），而第二份布尔会让
+         * 「哪一档跳过」变成两份判据。区别只在留痕的 reason 上，由转换器写在配置级说明里，不写在这里。
+         */
+        public MixinClass asOptional() {
+            if (optional) {
+                return this;
+            }
+            return new MixinClass(
+                    className,
+                    classEntry,
+                    side,
+                    injectionTargets,
+                    origin,
+                    true,
+                    shadowMembers,
+                    finalMembers,
+                    priority);
         }
 
         /**
@@ -603,6 +629,12 @@ public final class UmIr {
         /** 上游 {@code MixinEnvironment.DEFAULT_PRIORITY}：配置与 mixin 都没写优先级时用它。 */
         public static final int DEFAULT_PRIORITY = 1000;
 
+        /**
+         * 上游 {@code MixinConfig#defaultRequireValue} 的缺省值：制品没写 {@code injectors.defaultRequire} 时，
+         * 每条注入的计数要求就是它。上游源码里这个字段的字面初值就是 {@code 0}。
+         */
+        public static final int DEFAULT_REQUIRED_COUNT = 0;
+
         public MixinConfig {
             requireText(configId, "mixin.configId");
             requireText(configEntry, "mixin.configEntry");
@@ -627,7 +659,15 @@ public final class UmIr {
             }
         }
 
-        /** 不带 {@code requiredCount} 声明、也不带优先级声明的便捷构造：等价于 {@code requiredCount=1} 与上游缺省优先级。 */
+        /**
+         * 不带 {@code requiredCount} 声明、也不带优先级声明的便捷构造：两个数都取上游缺省——优先级
+         * {@link #DEFAULT_PRIORITY}、计数要求 {@link #DEFAULT_REQUIRED_COUNT}。
+         *
+         * <p>计数要求的缺省是 <b>0</b>（{@code MixinConfig#defaultRequireValue} 的字面初值），不是 1：
+         * {@code @Inject} 的 javadoc 把「找不到注入点」明确列为<b>不算错误</b>的软失败，写成 1 就等于把
+         * 「这个配置没声明计数要求」读成「至少匹配一处」，零匹配的正常模组会被整件拒绝——两种读法的差别
+         * 是「少一次注入」与「加载进不去」，而后者的责任在我们不在模组。
+         */
         public MixinConfig(
                 String configId,
                 String configEntry,
@@ -636,7 +676,7 @@ public final class UmIr {
                 List<String> ignoredKeys,
                 List<MixinClass> mixins,
                 Origin origin) {
-            this(configId, configEntry, packageName, required, 1, ignoredKeys, mixins, origin);
+            this(configId, configEntry, packageName, required, DEFAULT_REQUIRED_COUNT, ignoredKeys, mixins, origin);
         }
 
         /** 只带 {@code requiredCount}、不带优先级声明的便捷构造：两个优先级都取上游缺省值。 */

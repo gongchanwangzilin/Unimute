@@ -112,18 +112,42 @@ public final class HostClassIndex {
     }
 
     /**
-     * 一个类由谁提供：宿主（客户端 jar 与 libraries），还是参评集里的某个制品。
+     * 一个类由谁提供：宿主（客户端 jar 与 libraries）、我们自己的垫片 jar，还是参评集里的某个制品。
      *
-     * <p>这两者的失败含义完全不同：宿主里查不到是<b>我们索引漏了</b>；制品里查不到是<b>模组自己缺类</b>。
-     * 混成一栏，缺口就永远说不清归谁。
+     * <p>这三者的失败含义完全不同：宿主/库里查不到是<b>我们索引漏了</b>；垫片里有但成员不全，
+     * 是<b>我们的垫片面按构造就不完整</b>（{@code ForgeHooksClient} 我们只有 2 个方法、上游数百个）；
+     * 制品里查不到是<b>模组自己缺类</b>。混成一栏，缺口就永远说不清归谁。
+     *
+     * <p>实测形态：8 个垫片类、54 条 mixin 点名在索引里查不到，索引自证写着
+     * {@code coverage=HOST_INCOMPLETE libs=68 source=client-jar+libraries}——垫片 jar 不在来源里。
+     * 把垫片并进来之后，它们的成员覆盖仍然是 {@link MemberCoverage#PARTIAL}，不许冒充 COMPLETE。
      */
-    public enum SourceKind { HOST, LIBRARY, ARTIFACT }
+    public enum SourceKind { HOST, LIBRARY, SHIM, SHIM_VERIFIED, ARTIFACT }
+
+    /**
+     * 一个类的**成员覆盖**：这个类的成员表是不是全的。
+     *
+     * <p>与「类在不在场」是两条轴：类在场（我们发得出这个类）不等于成员覆盖完整。
+     * 只有 {@link #COMPLETE} 才允许把「成员 X 不存在」判给模组；{@link #PARTIAL} 一律落「我们没证」。
+     */
+    public enum MemberCoverage {
+        /** 宿主 jar / 库 jar：成员表就是字节里的全部成员。 */
+        COMPLETE,
+        /** 垫片 jar，且这个类的垫片面没有逐成员核对过：缺的成员不代表宿主里没有。 */
+        PARTIAL,
+        /** 这个类不在任何索引源里。 */
+        ABSENT
+    }
 
     /** 归因强弱：同一个类出现在多个源里且字节码事实一致时，取更强的那一种。 */
     private static int rank(SourceKind kind) {
         return switch (kind) {
-            case HOST -> 3;
-            case LIBRARY -> 2;
+            case HOST -> 5;
+            case LIBRARY -> 4;
+            // 核对过的垫片面与库同级：它的成员表也被逐成员核过，但同名时仍让给宿主与库（那两份是字节原文）。
+            case SHIM_VERIFIED -> 3;
+            // 垫片与宿主同名时宿主赢：宿主那份成员表是全的，用它判「成员不存在」才成立。
+            case SHIM -> 2;
             case ARTIFACT -> 1;
         };
     }
@@ -154,6 +178,16 @@ public final class HostClassIndex {
         /** 参评集里的制品源：标签是模组 id，用于把「别的制品提供」与我们自己区分开。 */
         public static IndexSource artifact(String modId, Path jar) {
             return new IndexSource(modId, SourceKind.ARTIFACT, jar);
+        }
+
+        /**
+         * 我们自己的垫片源（{@code build/loader-dist/unimute-loader.jar}）。
+         *
+         * <p>单独一种来源而不是并进宿主：垫片类的成员表<b>按构造不全</b>，与宿主 jar 的成员表不能等价使用。
+         * 混进 HOST 会让「成员不存在」的结论指向模组，而那只是我们的垫片面没写全。
+         */
+        public static IndexSource shim(Path jar) {
+            return new IndexSource(jar.toAbsolutePath().normalize().getFileName().toString(), SourceKind.SHIM, jar);
         }
     }
 
@@ -462,6 +496,8 @@ public final class HostClassIndex {
         Map<String, SourceKind> kinds = new TreeMap<>();
         Map<String, Set<String>> interfaces = new TreeMap<>();
         List<Shadowed> shadowed = new ArrayList<>();
+        Set<String> declaredShims = new TreeSet<>();
+        Set<String> declaredVerifiedShims = new TreeSet<>();
         for (IndexSource source : sources) {
             Path jar = requirePath(source.path(), "source.path");
             if (!Files.isRegularFile(jar)) {
@@ -470,8 +506,15 @@ public final class HostClassIndex {
             try (InputStream raw = Files.newInputStream(jar)) {
                 indexJarStream(raw, 0, source, index, origins, kinds, interfaces, shadowed, false);
             }
+            // 索引 jar 自己带着「哪些类是垫片」的两张表（由 HostIndexJarBuilder 写）。读它才算消费了产出方的事实：
+            // 不读的话，从索引 jar 建出来的索引一律把垫片类当成宿主字节原文，于是「垫片少一个成员」会被判成
+            // 「宿主没有这个成员」，最后记到模组头上。老格式产物没有这两张表，那就是空集合——不影响任何判据。
+            declaredShims.addAll(HostIndexJarBuilder.shimClassesOf(jar));
+            declaredVerifiedShims.addAll(HostIndexJarBuilder.verifiedShimClassesOf(jar));
         }
-        return new HostClassIndex(index, origins, kinds, interfaces, shadowed);
+        return new HostClassIndex(index, origins, kinds, interfaces, shadowed)
+                .withShimClasses(declaredShims)
+                .withVerifiedShimClasses(declaredVerifiedShims);
     }
 
     /**
@@ -523,7 +566,11 @@ public final class HostClassIndex {
                         "CLS-006",
                         Refusals.MOD_ARCHIVE_UNREADABLE,
                         source.label(),
-                        unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage())));
+                        unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage(),
+                        // 这一条讲的是「那一件制品读不动」，不是「我们对宿主看过多少」：MOD_ARCHIVE_UNREADABLE
+                        // 没有视野降级对家（它在 AttributionTable 里定死为模组缺陷），带视野也不会改判。
+                        // 所以这里如实给出「没有视野可表态」，而不是借一台别的证据把话说圆。
+                        dev.unimute.failure.ViewEvidence.unknown())));
                 continue;
             }
             for (Map.Entry<String, ClassFacts> entry : one.entrySet()) {
@@ -770,10 +817,14 @@ public final class HostClassIndex {
     /**
      * 该类的字节码事实：直接父类名与声明的方法（含 {@code <init>} / {@code <clinit>}，原样保留字面名称）。
      *
+     * <p>入参先归一到条目键的点分写法再查——{@code net/minecraft/class_1} 与
+     * {@code net.minecraft.class_1} 是同一个类的两种写法，只有一种能命中就会让「我们查了」变成
+     * 「没有这个类」。这条缺口在 {@code HostIndexJarBuilderTest} 两条用例上各露过一次。
+     *
      * @return 空 Optional 表示宿主里没有这个类
      */
     public Optional<ClassFacts> facts(String className) {
-        return Optional.ofNullable(classes.get(canonicalOf(className)));
+        return Optional.ofNullable(classes.get(canonicalOf(normalizeClassName(className))));
     }
 
     /**
@@ -827,6 +878,141 @@ public final class HostClassIndex {
      */
     public Optional<SourceKind> kindOf(String className) {
         return Optional.ofNullable(kinds.get(canonicalOf(normalizeClassName(className))));
+    }
+
+    /**
+     * 这个类的**成员表**全不全：只有宿主 jar 与库 jar 里的类才是 {@link MemberCoverage#COMPLETE}。
+     *
+     * <p>这条判据只回答「成员」，不回答「类在不在场」：垫片类是我们在场的证据（我们发得出这个类），
+     * 但它的成员表按构造不全，所以「它没有成员 X」不许当结论。
+     */
+    public MemberCoverage memberCoverage(String className) {
+        return switch (kindOf(className).orElse(null)) {
+            case HOST, LIBRARY, SHIM_VERIFIED -> MemberCoverage.COMPLETE;
+            case SHIM -> MemberCoverage.PARTIAL;
+            case null, default -> MemberCoverage.ABSENT;
+        };
+    }
+
+    /**
+     * 把一批类标成垫片来源，返回新索引（同一份事实表）。
+     *
+     * <p>为什么需要这条：从**索引 jar** 建索引时，一个 jar 只有一个来源种类，读不到每个类原来的来源。
+     * 索引 jar 因此自带 {@code META-INF/unimute-shim-classes.tsv}，消费方按那张表把对应类重标成
+     * {@link SourceKind#SHIM}——不改任何字节码事实，只改「这个类的成员表算不算全」。
+     */
+    public HostClassIndex withShimClasses(java.util.Set<String> dottedClassNames) {
+        return relabelShim(dottedClassNames, SourceKind.SHIM);
+    }
+
+    /**
+     * 把一批垫片类标成**已核对**：它们的成员表按上游 API 面逐成员核过，覆盖可以当 {@link MemberCoverage#COMPLETE}。
+     *
+     * <p>为什么需要第二档：{@link #withShimClasses} 把整个垫片面按 {@code PARTIAL} 处理是对的——我们手写的
+     * 垫片类普遍不全。但垫片面是会补齐的（L5e 正在按类补），补完之后「这个类没有成员 X」就已经是真结论了。
+     * 没有这一档，{@code cov(shim)} 永远只有 PARTIAL 一个值，那个刻度就不是判据，只是一个数。
+     *
+     * <p>核对的事实由**产出方**声明（loader-dist 里的 {@code META-INF/unimute-shim-complete.tsv}），不由消费方猜：
+     * 索引自己不许把一个类升级成 COMPLETE，它没有核对上游 API 面的能力。
+     */
+    public HostClassIndex withVerifiedShimClasses(java.util.Set<String> dottedClassNames) {
+        return relabelShim(dottedClassNames, SourceKind.SHIM_VERIFIED);
+    }
+
+    /**
+     * 重标来源种类。名单**只由产出方给**（索引 jar 里的两张垫片表），这里不再判「这个类像不像垫片」：
+     * 从索引 jar 建索引时全部条目都只有一个来源（HOST），判不出来，而判错的方向是把我们自己的垫片面
+     * 当成字节原文——那正是这一整条线要修的病。
+     */
+    private HostClassIndex relabelShim(java.util.Set<String> dottedClassNames, SourceKind target) {
+        Objects.requireNonNull(dottedClassNames, "垫片类名单不得为空");
+        if (dottedClassNames.isEmpty()) {
+            return this;
+        }
+        Map<String, SourceKind> relabelled = new TreeMap<>(kinds);
+        int relabelledCount = 0;
+        for (String name : dottedClassNames) {
+            String key = canonicalOf(normalizeClassName(name));
+            if (!classes.containsKey(key)) {
+                continue;
+            }
+            if (relabelled.get(key) != target) {
+                relabelled.put(key, target);
+                relabelledCount++;
+            }
+        }
+        if (relabelledCount == 0) {
+            return this;
+        }
+        return new HostClassIndex(classes, origins, relabelled, interfaces, shadowed, aliases);
+    }
+
+    /**
+     * 这些成员选择器里，哪些**不在这份索引的这个类上**（{@code name(desc)} 或裸名）。
+     *
+     * <p>给 {@link ShimCoverage} 回答「差哪些成员」用：只给计数的话，下一次要补垫片面的人还得再查一遍。
+     * 判据只看这个类自己的成员表（方法键是 {@code name+descriptor}），不走继承链——这里要的是
+     * 「我们手上有没有写这个成员」，不是「运行期能不能调到它」。
+     *
+     * <p>类不在索引里时，被要过的每一个成员都答不上——这是 {@code ABSENT} 那一档的本义。
+     */
+    public java.util.List<String> absentMembers(String className, java.util.Collection<String> selectors) {
+        Optional<ClassFacts> facts = facts(className);
+        Set<String> methods = facts.map(ClassFacts::methods).orElseGet(Set::of);
+        Set<String> fields = facts.map(ClassFacts::fields).orElseGet(Set::of);
+        java.util.List<String> missing = new ArrayList<>();
+        for (String selector : selectors) {
+            String text = selector.trim();
+            int paren = text.indexOf('(');
+            boolean present = paren >= 0
+                    ? methods.contains(text.substring(0, paren) + text.substring(paren))
+                    : methods.stream().anyMatch(key -> key.startsWith(text + "(")) || fields.contains(text);
+            if (!present) {
+                missing.add(text);
+            }
+        }
+        return java.util.List.copyOf(missing);
+    }
+
+    /**
+     * 垫片面的**库存**：索引里被标成垫片的类数（含已核对过的那一批）。
+     *
+     * <p>只作库存，**不进任何比值**：垫片面越大，「已核对面 / 垫片面」越不动，谁看都会以为没进展。
+     * 真正的刻度是 {@link ShimCoverage}（分母取需求面）。
+     */
+    public int shimFaceClasses() {
+        return (int) kinds.values().stream()
+                .filter(kind -> kind == SourceKind.SHIM || kind == SourceKind.SHIM_VERIFIED)
+                .count();
+    }
+
+    /**
+     * 垫片面库存的**自证行**：有就是既给条数又点名，没有就写清为什么没有。
+     *
+     * <p>为什么不许只印一个 {@code 0}：{@code 0} 分不清「这次加载确实没有垫片源」与「垫片源并了但没人读」
+     * ——后者是我们自己的判据没接上，看报表的人会以为垫片面本来是空的。两种形态在今天各出现过一次，
+     * 所以缺席必须带 {@code state=absent} 与原因，在场必须点名到具体类。
+     *
+     * <p>这条只是库存，**不进任何比值**：刻度是 {@link ShimCoverage}（分母取需求面）。
+     */
+    public String shimFaceLine() {
+        int sample = 12;
+        List<String> shimNames = new ArrayList<>();
+        for (Map.Entry<String, SourceKind> entry : kinds.entrySet()) {
+            if (entry.getValue() == SourceKind.SHIM || entry.getValue() == SourceKind.SHIM_VERIFIED) {
+                shimNames.add(entry.getKey());
+            }
+        }
+        Collections.sort(shimNames);
+        if (shimNames.isEmpty()) {
+            return "shim.face.classes=0 state=absent reason=no-shim-source"
+                    + " detail=本次索引里没有任何垫片来源：调用方没有并 --shim 的 loader-dist jar，"
+                    + "或那份索引 jar 是老格式（没有 META-INF/unimute-shim-classes.tsv）";
+        }
+        int shown = Math.min(shimNames.size(), sample);
+        String tail = shimNames.size() > shown ? ",…(+" + (shimNames.size() - shown) + ")" : "";
+        return "shim.face.classes=" + shimNames.size() + " state=present classes=["
+                + String.join(",", shimNames.subList(0, shown)) + tail + "]";
     }
 
     /**

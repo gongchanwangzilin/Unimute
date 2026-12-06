@@ -54,7 +54,14 @@ class CarriedDeclarationsRoundTripTest {
     void legacyConstructorsKeepTheDefaultsTheSchemaPromises() {
         UmIr.MixinConfig withoutCount = new UmIr.MixinConfig(
                 "a.json", "a.json", "pkg", true, List.of(), List.of(), origin());
-        assertEquals(1, withoutCount.requiredCount(), "schema 说 requiredCount 缺省 1");
+        assertEquals(
+                0,
+                UmIr.MixinConfig.DEFAULT_REQUIRED_COUNT,
+                "契约里的缺省必须是 0：上游 MixinConfig#defaultRequireValue 的字面初值就是 0");
+        assertEquals(
+                UmIr.MixinConfig.DEFAULT_REQUIRED_COUNT,
+                withoutCount.requiredCount(),
+                "七参便捷构造必须与契约的缺省一致，不是写死另一个字面量");
 
         UmIr.MixinConfig explicitZero = new UmIr.MixinConfig(
                 "a.json", "a.json", "pkg", true, 0, List.of(), List.of(), origin());

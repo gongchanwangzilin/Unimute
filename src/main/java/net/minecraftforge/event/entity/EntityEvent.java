@@ -1,7 +1,5 @@
 package net.minecraftforge.event.entity;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import net.minecraft.class_1297;
 import net.minecraft.class_4048;
 import net.minecraft.class_4050;
@@ -229,46 +227,16 @@ public class EntityEvent extends Event {
     }
 
     /**
-     * 上游 {@code Entity#getEyeHeightAccess(Pose, EntityDimensions)} 的落地：反射调用
-     * {@code class_1297#method_18378(Pose, EntityDimensions)}。
+     * 上游 {@code Entity#getEyeHeightAccess(Pose, EntityDimensions)} 的落地。
      *
-     * <p>该方法在上游的补丁里只做转发，但它在 {@code class_1297} 上是 {@code protected}
-     * （{@code LivingEntity} 把它收紧成 {@code protected final}），所以只能反射调；
-     * 反射按类做虚分派，实体自己的覆写照常生效。解析结果缓存在 {@link #resolvedEyeHeight}。
+     * <p>判据只有一份：{@link dev.unimute.host.EntityMetrics#eyeHeight}。本类此前自己又写了一套
+     * {@code getDeclaredMethod} + 静态缓存，同一件事两份判据——一份按 {@code class_1297.class} 解析、
+     * 一份按实体自己的加载器解析，分叉只是时间问题（本项目已经为「两个判据」付过一次误杀的钱）。
      *
-     * <p>调不通就抛 {@link IllegalStateException}（带实体、姿态与尺寸），**不返回假值**。
+     * <p>语义不变：反射调用上游 {@code protected} 的 {@code method_18378(Pose, EntityDimensions)}，
+     * 按实体自己的覆写虚分派；调不通就抛异常并写明这是我们自己的名称对齐缺陷，**不返回假值**。
      */
     private static float eyeHeightAccess(class_1297 entity, class_4050 pose, class_4048 size) {
-        try {
-            return (float) eyeHeightMethod().invoke(entity, pose, size);
-        } catch (IllegalAccessException | InvocationTargetException failed) {
-            throw new IllegalStateException("class_1297#method_18378(Pose, EntityDimensions) 调用失败：实体 "
-                    + entity.getClass().getName() + "，姿态 " + pose + "，尺寸 " + size,
-                    failed instanceof InvocationTargetException ite ? ite.getCause() : failed);
-        }
-    }
-
-    private static Method resolvedEyeHeight;
-
-    private static Method eyeHeightMethod() {
-        Method resolved = resolvedEyeHeight;
-        if (resolved == null) {
-            resolved = declaredEyeHeightMethod();
-            resolvedEyeHeight = resolved;
-        }
-        return resolved;
-    }
-
-    private static Method declaredEyeHeightMethod() {
-        try {
-            Method method = class_1297.class.getDeclaredMethod("method_18378", class_4050.class, class_4048.class);
-            method.trySetAccessible();
-            return method;
-        } catch (NoSuchMethodException missing) {
-            throw new UnsupportedOperationException(
-                    "未实现：class_1297（Entity）上找不到 method_18378(Pose, EntityDimensions)，"
-                            + "Size#setNewSize(size, true) 无法重算 eye height",
-                    missing);
-        }
+        return dev.unimute.host.EntityMetrics.eyeHeight(entity, pose, size);
     }
 }

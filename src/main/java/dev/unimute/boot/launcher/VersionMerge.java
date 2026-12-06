@@ -1,6 +1,8 @@
 package dev.unimute.boot.launcher;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.unimute.boot.LaunchTarget;
+import dev.unimute.boot.VersionManifest;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -21,11 +23,41 @@ import java.util.Map;
  */
 public final class VersionMerge {
 
-    /** 规则求值上下文：我们是 Windows x86_64、没有任何可选 feature。 */
+    /**
+     * 规则求值上下文。
+     *
+     * <p>生产路径一律走 {@link #of(LaunchTarget)}：平台是 {@link LaunchTarget#current()} 给的那一份。
+     * 从前这里是 {@code Os.windowsX64()} 写死的一行，于是别名审计在 Linux 上按 Windows 规则筛 classpath
+     * ——natives-windows 进来、natives-linux 出去，而它正是我们判断「这份别名完不完整」的唯一工具。
+     *
+     * <p>{@link #windowsX64()} 只给用例当夹具（冻结用例里就是它），生产代码不许调。
+     */
     public record Os(String name, String arch, Map<String, Boolean> features) {
 
+        /** 按目标平台建上下文；我们不启用任何可选 feature，所以 feature 表恒为空。 */
+        public static Os of(LaunchTarget target) {
+            return new Os(target.osName(), target.arch(), Map.of());
+        }
+
+        /** 用例夹具：Windows x86_64 的固定上下文。生产路径用 {@link #of(LaunchTarget)}。 */
         public static Os windowsX64() {
             return new Os("windows", "x86_64", Map.of());
+        }
+
+        /** 规则求值只认平台名与架构；分隔符在这里不参与判定，取当前进程的。 */
+        LaunchTarget launchTarget() {
+            return new LaunchTarget(name, arch, java.io.File.pathSeparator);
+        }
+
+        /**
+         * 规则求值要的是 feature 的<b>文本</b>值（json 里写的是 {@code "true"} / {@code null}），
+         * 这里把开关折成文本再交出去——两份求值拼在一起的形态就是「类型对不上，编译直接红」，
+         * 那正是这条整合要消掉的东西。
+         */
+        Map<String, String> featureValues() {
+            Map<String, String> values = new LinkedHashMap<>();
+            features.forEach((feature, on) -> values.put(feature, Boolean.TRUE.equals(on) ? "true" : "false"));
+            return Map.copyOf(values);
         }
     }
 
@@ -109,39 +141,18 @@ public final class VersionMerge {
         return new Resolution(mainClass, classpath, missing, merged, game, unresolved);
     }
 
-    /** {@code rules} 求值：没有 rules 就是放行；有则按「最后命中的规则」定去留。 */
+    /**
+     * {@code rules} 求值：没有 rules 就是放行；有就交给 {@link VersionManifest#allows} 那一份实现。
+     *
+     * <p>这里<b>不再有第二份求值</b>。上一版自己判 {@code os.name}、还在 {@code arch} 等于 {@code x86}
+     * 或 {@code arm64} 时直接 {@code continue}——带 arch 的规则永远不会命中，日志里一个字都不说。
+     * 两份语义并存时，谁被调用谁说了算；删掉第二份才是修法。
+     */
     static boolean allowed(JsonNode rules, Os os) {
         if (rules == null || rules.isMissingNode() || !rules.isArray() || rules.isEmpty()) {
             return true;
         }
-        boolean allow = false;
-        for (JsonNode rule : rules) {
-            JsonNode ruleOs = rule.path("os");
-            if (!ruleOs.path("name").isMissingNode() && !os.name().equals(ruleOs.path("name").asText())) {
-                continue;
-            }
-            String arch = ruleOs.path("arch").asText("");
-            if (arch.equals("x86") || arch.equals("arm64")) {
-                continue;
-            }
-            boolean featuresMatch = true;
-            JsonNode features = rule.path("features");
-            if (features.isObject()) {
-                var names = features.fieldNames();
-                while (names.hasNext()) {
-                    String feature = names.next();
-                    if (Boolean.TRUE.equals(os.features().get(feature)) != features.path(feature).asBoolean()) {
-                        featuresMatch = false;
-                        break;
-                    }
-                }
-            }
-            if (!featuresMatch) {
-                continue;
-            }
-            allow = "allow".equals(rule.path("action").asText("allow"));
-        }
-        return allow;
+        return VersionManifest.allows(VersionManifest.rulesOf(rules), os.launchTarget(), os.featureValues());
     }
 
     /**

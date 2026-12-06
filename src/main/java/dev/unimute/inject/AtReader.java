@@ -1,5 +1,6 @@
 package dev.unimute.inject;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -24,8 +25,18 @@ import java.util.stream.Collectors;
  */
 final class AtReader {
 
-    private static final Set<String> AT_ELEMENTS =
-            Set.of("value", "target", "ordinal", "remap", "shift", "by", "opcode", "args", "id", "slice");
+    /**
+     * 注入点族解释的元素：{@link AtElements#COMMON} 加上本族额外承载的 {@code by}/{@code opcode}/
+     * {@code id} 与作为元素的 {@code slice}。共同那一份读的是同一个常量，不许在这里再抄一遍。
+     */
+    private static final Set<String> AT_ELEMENTS = union(AtElements.COMMON,
+            Set.of("by", "opcode", "id", "slice"));
+
+    private static Set<String> union(Set<String> left, Set<String> right) {
+        java.util.Set<String> both = new java.util.LinkedHashSet<>(left);
+        both.addAll(right);
+        return java.util.Collections.unmodifiableSet(both);
+    }
 
     private AtReader() {}
 
@@ -34,7 +45,8 @@ final class AtReader {
             String annotationName,
             AnnotationElements annotation,
             Set<AtKind> supportedKinds,
-            List<InjectionRejection> sink) {
+            List<InjectionRejection> sink,
+            List<SelectorGap> gaps) {
         String origin = "@" + annotationName + " 的 at";
         Optional<AnnotationElements> nested = annotation.nested("at");
         if (nested.isEmpty()) {
@@ -43,7 +55,30 @@ final class AtReader {
             return Optional.empty();
         }
         AnnotationElements at = nested.get();
+        Optional<AnnotationElements> desc = at.nested("desc");
+        if (desc.isPresent() && carriesDescriptor(desc.get())) {
+            // 上游 0.8.5 的 @At.desc 是正式元素（org.spongepowered.asm.mixin.injection.Desc，At.java:48
+            // 声明 Desc desc() default @Desc("")）。它把注入点收窄到某个具体成员；我们没实现这一维，
+            // 丢掉这个约束会把落点放大到同族全部指令上——字节码被改在没人要求的位置，而日志里一切正常。
+            // 所以这条声明不注入（缺口），同一类的其余声明照常加载。
+            // 每个目标类一行：台账的 owner 是从目标类算出来的，拼成 "A,B" 会让这一行谁也归不上。
+            for (String target : context.targetClasses()) {
+                gaps.add(new SelectorGap(LedgerCodes.AT_ELEMENT_UNSUPPORTED, context.mixinClass(),
+                        context.handlerMember(), target, describeDesc(desc.get()),
+                        origin + " 的 at.desc（上游 0.8.5 元素）本骨架未实现，该声明不注入："
+                                + "Desc 带 owner/value/ret/args/min/max，它把注入点收窄到某个具体成员；"
+                                + "丢掉这个约束会把落点放大到同族全部指令上，字节码会被改在没人要求的位置，"
+                                + "而日志里一切正常。这是我们没实现这一维，不是模组写错了键；"
+                                + "同一类的其余声明照常加载"));
+            }
+            return Optional.empty();
+        }
         for (String name : at.names()) {
+            if ("desc".equals(name)) {
+                // 走到这里说明 desc 写的是缺省值（@Desc("")），与不写等价：它不构成筛选条件，
+                // 也不是我们没解释的元素。
+                continue;
+            }
             if ("id".equals(name)) {
                 // 上游：未知 id 静默退化成「整个方法」（MethodSlices:81-83 + InjectorTarget:147-160）。
                 // 我们不这么做：范围放大 = 静默错做，见 InjectionRejectionCode#AT_SLICE_ID_UNKNOWN。
@@ -66,13 +101,12 @@ final class AtReader {
         }
         Optional<AtKind> kind = AtKind.byName(literal.get());
         if (kind.isEmpty()) {
-            sink.add(refuse(context, customKindCode(literal.get()),
-                    origin + " 的 value=\"" + literal.get() + "\" 是自定义注入点：上游把这里当作"
-                            + "「Mixin 配置 plugin 里注册的注入点 id」或「InjectionPoint 实现的全限定类名」，"
-                            + "由那个类自己决定落在哪条指令上。我们不执行模组的注入点实现，也拿不到它的语义，"
-                            + "所以这条注入我们做不了——这是我方缺口，模组没写错；"
-                            + "若这其实是拼写错误，在上游同样会失败。内置的注入点是 "
-                            + joinNames(java.util.EnumSet.allOf(AtKind.class)) + " 这些；"
+            sink.add(refuseUnreadable(context, customKindCode(literal.get()),
+                    origin + " 的 value=\"" + literal.get() + "\" 不在内置注入点词表里，也不是类名形态："
+                            + "上游 @At 只认内置种类、Mixin 配置 plugin 里注册的注入点 id、或 InjectionPoint 实现的"
+                            + "全限定类名；这一串对不上任何一类，上游同样会硬失败（InvalidInjectionPointException）。"
+                            + "我们不替它猜一个落点——猜出来的位置会看起来注入成功、实际打在没人要求的地方。"
+                            + "内置的注入点是 " + joinNames(java.util.EnumSet.allOf(AtKind.class)) + " 这些；"
                             + "若只想注入普通调用点，把 value 改成 INVOKE/FIELD/NEW 并给 target"));
             return Optional.empty();
         }
@@ -99,8 +133,9 @@ final class AtReader {
         if (shiftName.isPresent() && !"NONE".equals(shiftName.get())) {
             Optional<AtShift> parsed = AtShift.byName(shiftName.get());
             if (parsed.isEmpty()) {
-                sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
-                        origin + " 的 shift=\"" + shiftName.get() + "\" 不在 BEFORE/AFTER/BY/NONE 之内"));
+                sink.add(refuseUnreadable(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
+                        origin + " 的 shift=\"" + shiftName.get() + "\" 不在 BEFORE/AFTER/BY/NONE 之内："
+                                + "读不出落点位置，按「没写 shift」处理会把注入放在调用之前"));
                 return Optional.empty();
             }
             if ("Redirect".equals(annotationName) && parsed.get() != AtShift.BY) {
@@ -260,5 +295,30 @@ final class AtReader {
             ParseContext context, InjectionRejectionCode code, String reason) {
         return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason,
                 context.soleTargetOrEmpty());
+    }
+
+    /** 原文读不懂（词表外的字面量）：整类不成立，见 {@link InjectionRejection#asUnreadable()}。 */
+    private static InjectionRejection refuseUnreadable(
+            ParseContext context, InjectionRejectionCode code, String reason) {
+        return refuse(context, code, reason).asUnreadable();
+    }
+
+    /** {@code desc} 是否真的写了筛选条件：缺省 {@code @Desc("")} 与不写等价。 */
+    private static boolean carriesDescriptor(AnnotationElements desc) {
+        for (String name : desc.names()) {
+            if (!"value".equals(name) || !desc.atom("value").orElse("").isBlank()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** {@code desc} 的原文（写了哪些成员就列哪些），进台账的选择器一栏。 */
+    private static String describeDesc(AnnotationElements desc) {
+        List<String> parts = new ArrayList<>();
+        for (String name : desc.names()) {
+            parts.add(name + "=" + desc.atom(name).orElse(""));
+        }
+        return "@Desc(" + String.join(", ", parts) + ")";
     }
 }

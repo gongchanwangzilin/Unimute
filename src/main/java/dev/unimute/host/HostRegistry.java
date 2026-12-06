@@ -88,7 +88,7 @@ public final class HostRegistry {
         if (RESERVED_NAMESPACE.equals(namespace)) {
             return new Result.Rejected(HostFailure.refuseModDefect(
                     modId,
-                    "REGISTRY_NAMESPACE_RESERVED",
+                    dev.unimute.failure.Refusals.REGISTRY_NAMESPACE_RESERVED,
                     "CLS-022",
                     "模组 " + modId + " 试图注册到保留命名空间 " + RESERVED_NAMESPACE + "：" + identifier,
                     List.of("registry/" + kind.key() + "#" + identifier)));
@@ -104,7 +104,7 @@ public final class HostRegistry {
         if (!kind.supportsValueClass(valueClass)) {
             return new Result.Rejected(HostFailure.refuseLoaderGap(
                     "host-registry",
-                    "REGISTRY_VALUE_CLASS_UNSUPPORTED",
+                    CapabilityGapCodes.Code.REGISTRY_VALUE_CLASS_UNSUPPORTED.code(),
                     "CLS-005",
                     modId,
                     "注册值类 " + valueClass + " 不在 " + kind.key() + " 的值类白名单内（允许: "

@@ -71,6 +71,19 @@ public final class LedgerCodes {
     public static final String HOST_BYTES_INDEX_SKELETON = dev.unimute.failure.LedgerCodes.HOST_BYTES_INDEX_SKELETON;
 
     /**
+     * 拿进来给改写的类字节本身就通不过校验器（栈不平衡、执行会落到方法尾外）。
+     *
+     * <p>与 {@code INJECT_OUTPUT_BYTECODE_INVALID} 是同一处校验器的两个方向：那条的人话是「我们的改写
+     * 让字节通不过校验器」，可当输入本来就不合法时，改写后的字节仍然挂在同一处失败上——读的人会以为是
+     * 加载器改坏了，而真相是这个类交给 JVM 之前就装不上。归因必须分开：输入坏是制品自己的类不合法
+     * （{@code MOD_DEFECT}），输出坏才是我们的改写。
+     *
+     * <p>判据是硬证据：用同一个校验器跑**未改写**的原始类字节，它自己报出来的失败。校验器报「类型取不到」
+     * 时不算这一类——那种情形我们判不了，不说成字节写坏了。
+     */
+    public static final String INJECT_INPUT_BYTECODE_INVALID = dev.unimute.failure.LedgerCodes.INJECT_INPUT_BYTECODE_INVALID;
+
+    /**
      * 校验器判不了这份改写：它拿到的类表里没有这条方法引用到的类型。
      *
      * <p>与 {@code INJECT_OUTPUT_BYTECODE_INVALID} 分开放，理由与 {@link #HOST_BYTES_INDEX_SKELETON} 同一条：
@@ -100,14 +113,24 @@ public final class LedgerCodes {
     /** 处理器方法所在的类既不在宿主表也不在模组表里，无法生成调用点的 owner。 */
     public static final String HANDLER_OWNER_UNAVAILABLE = dev.unimute.failure.LedgerCodes.HANDLER_OWNER_UNAVAILABLE;
 
-    /** 注解上的 {@code require} 要求至少 N 处匹配，实际落到的处数不足。 */
-    public static final String INJECTION_REQUIRE_COUNT_UNMET = dev.unimute.failure.LedgerCodes.INJECTION_REQUIRE_COUNT_UNMET;
+    /**
+     * 目标方法里没有匹配的指令：注入点一处都没匹配（没有那个调用、没有 return、方法体是空的）。
+     *
+     * <p>它不是拒绝：上游 {@code require} 缺省 0 时这里 fail soft。但**也不许记成已落地**——
+     * 记一笔 SKIPPED 带上这个码，玩家在启动摘要里看得见「这一处我们没做、为什么」。
+     */
+    public static final String AT_TARGET_ABSENT_IN_METHOD = dev.unimute.failure.LedgerCodes.AT_TARGET_ABSENT_IN_METHOD;
+
+    // 「匹配数不足 require」这一件事只有一个码：{@link dev.unimute.failure.Refusals#MIXIN_REQUIRE_COUNT_UNMET}。
+    // 这里曾有一枚 {@code INJECTION_REQUIRE_COUNT_UNMET} 的别名，登记在码表里、产品从没产出过——
+    // 两个名字说同一件事，读者按码聚合时会以为它们是两档。改名成同一枚之后别名没有存在的理由。
 
     /**
      * 这一条本来已经写出字节，但同一个类里另一条注入的要求没满足，整类回退，字节被丢弃。
      *
-     * <p>它自己的码不是「为什么整类回退」——那件事由同一目标类下那条具体的失败行（{@code INJECTION_REQUIRE_COUNT_UNMET}
-     * / {@code INJECTION_ALLOW_COUNT_EXCEEDED} / {@code GROUP_MIN_UNMET} …）承担。撤回行如果沿用原因的码，
+     * <p>它自己的码不是「为什么整类回退」——那件事由同一目标类下那条具体的失败行
+     * （{@link dev.unimute.failure.Refusals#MIXIN_REQUIRE_COUNT_UNMET} / {@code INJECTION_ALLOW_COUNT_EXCEEDED}
+     * / {@code GROUP_MIN_UNMET} …）承担。撤回行如果沿用原因的码，
      * 报表按码聚合时会把「原因」与「被连累」算成一类的数量。
      */
     public static final String INJECTION_CLASS_ROLLED_BACK = dev.unimute.failure.LedgerCodes.INJECTION_CLASS_ROLLED_BACK;
@@ -185,6 +208,14 @@ public final class LedgerCodes {
      * 两张码各自的产出点分开，报表才分得清是哪个解析器没承载。
      */
     public static final String SELECTOR_SHAPE_UNIMPLEMENTED = dev.unimute.failure.LedgerCodes.SELECTOR_SHAPE_UNIMPLEMENTED;
+
+    /**
+     * {@code @At} 上出现我们没解释的元素（例如 {@code desc=@Desc(...)}），这个注入点不按原样执行。
+     *
+     * <p>与 {@link #SELECTOR_SHAPE_UNIMPLEMENTED} 分开：那一条缺的是成员匹配器，这一条缺的是注入点本身的
+     * 收窄维度，修的是两处。码本体登记在 {@code dev.unimute.failure.LedgerCodes}，这里只引用。
+     */
+    public static final String AT_ELEMENT_UNSUPPORTED = dev.unimute.failure.LedgerCodes.AT_ELEMENT_UNSUPPORTED;
 
     /** {@code @Accessor} 的目标类自己没有声明这个字段（上游只在目标类自身的成员表里找）。 */
     public static final String ACCESSOR_FIELD_ABSENT = dev.unimute.failure.LedgerCodes.ACCESSOR_FIELD_ABSENT;

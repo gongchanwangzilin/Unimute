@@ -50,7 +50,9 @@ class HostInjectionTargetTest {
         LoadRefusal refusal = absent.refusal();
         assertEquals("MIXIN_TARGET_MEMBER_UNRESOLVED", refusal.code());
         assertEquals("CLS-005", refusal.clause());
-        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
+        // 产出点声明 coverage=COMPLETE，即我们有正面证据说视野是完整的，此形态归模组。
+        // 若这里改回 LOADER_DEFECT，是在把我们自己判据的缺陷钉成规格。
+        assertEquals(FailureKind.MOD_DEFECT, refusal.kind());
         assertEquals(MINECRAFT + "#jump()V", refusal.subject());
     }
 

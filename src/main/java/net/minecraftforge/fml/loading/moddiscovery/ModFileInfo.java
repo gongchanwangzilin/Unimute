@@ -32,4 +32,17 @@ public final class ModFileInfo implements IModFileInfo {
     public List<IModInfo> getMods() {
         return mods;
     }
+
+    /**
+     * 第一个模组的版本串。
+     *
+     * <p><b>上游字节码原样</b>：{@code getMods().get(0).getVersion().toString()}——不是缓存字段，
+     * 也不是 Forge 版本号。空列表在上游同样会抛 {@code IndexOutOfBoundsException}（模组文件至少声明一个模组，
+     * 空的那个在装载阶段就被拒了），这里不额外加守卫：加一个「空就返回空串」会让上游不可能出现的情形
+     * 在我们这里静默成功，模组拿到空版本串后按它比较，谁也查不出为什么。
+     */
+    @Override
+    public String versionString() {
+        return mods.get(0).getVersion().toString();
+    }
 }

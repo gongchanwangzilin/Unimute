@@ -161,6 +161,12 @@ public final class CodeLabels {
                 "重新下载该制品；描述文件本身没坏的话不该出现这一条。",
                 "CLS-006"));
         register(map, new Label(
+                Refusals.TARGET_VERSION_MISMATCH, Owner.MOD_DEFECT,
+                "这件模组是为另一个游戏版本做的，现在这版装不上；换成对应 1.20.1 的版本再启动。",
+                "把制品描述里的游戏版本声明改成本加载器答的那一版（1.20.1），"
+                        + "或换一件为 1.20.1 编译的制品；制品自己写的范围与我们的版本见证据段。",
+                "CLS-028"));
+        register(map, new Label(
                 Refusals.NOT_A_FORGE_MOD_ARTIFACT, Owner.MOD_DEFECT,
                 "这个包按 Forge 装载，但里面没有能读的 Forge 描述，因此装不上。",
                 "确认发布的是 Forge 版本的包（mods.toml 在 META-INF 下）。",
@@ -184,6 +190,21 @@ public final class CodeLabels {
                 Refusals.AT_SLICE_ID_UNKNOWN, Owner.MOD_DEFECT,
                 "这个模组指向一个不存在的注入片段，属于模组自身的问题；这件模组这次没有加载。",
                 "把 @At(id=…) 改成该目标方法上真实存在的 slice id，或删掉这一条注入。",
+                "CLS-005"));
+        register(map, new Label(
+                Refusals.AT_LITERAL_UNKNOWN, Owner.MOD_DEFECT,
+                "这个模组把一个注入点写成了一个不存在的名字，可能拼错了；这件模组这次没有加载。",
+                "把 @At(\"…\") 换成上游词表里的取值，或删掉这一条注入。",
+                "CLS-005"));
+        register(map, new Label(
+                Refusals.AT_SHIFT_UNKNOWN, Owner.MOD_DEFECT,
+                "这个模组把一个注入位置写成了一个不存在的取值，可能拼错了；这件模组这次没有加载。",
+                "把 shift=… 换成 NONE / BEFORE / AFTER / BY 之一，或删掉这一条注入。",
+                "CLS-005"));
+        register(map, new Label(
+                Refusals.MIXIN_REQUIRE_COUNT_UNMET, Owner.MOD_DEFECT,
+                "这个模组要求的注入处数没有全部找到，差的那几处不会生效；这件模组这次没有加载。",
+                "把 require=… 改成该目标方法上真实存在的匹配数，或删掉这条注入声明。",
                 "CLS-005"));
         register(map, new Label(
                 Refusals.DEPENDENCY_CYCLE, Owner.MOD_DEFECT,
@@ -509,10 +530,12 @@ public final class CodeLabels {
                 "这个模组的注入类没有写清楚要改哪个类（缺 @Mixin(targets=…)）；这件模组这次没有加载。",
                 "补上 @Mixin(targets = \"<目标类全名>\")，或删掉这个注入类。",
                 "CLS-032"));
+        // 归属从 LOADER_DEBT 改成 MOD_DEFECT：这是「声明与承载对账不上」，模组侧的事。
+        // 文案也改成让玩家能据以找模组作者，而不是等我们「分配债」。
         register(map, new Label(
-                CapabilityGapCodes.Code.MIXIN_DECLARATION_MISSING.code(), Owner.LOADER_DEBT,
-                "这个模组声明了注入配置，我们却一个注入类都没接到；游戏可以继续，它的注入不会生效。",
-                "debt=<待分配>；模组作者无需改动。",
+                Refusals.MIXIN_DECLARATION_MISSING, Owner.MOD_DEFECT,
+                "这个模组声明了注入配置，包里却没有对应的注入类；这件模组这次没有加载。",
+                "确认 jar 里带着 mixin 类与它的配置，或删掉那份配置声明。",
                 "CLS-005"));
 
         // evidence: 重映射表路径 + 包内条目数
@@ -533,6 +556,13 @@ public final class CodeLabels {
         register(map, new Label(
                 CapabilityGapCodes.Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组在类级别上声明了唯一成员，我们还不支持这种写法；游戏可以继续，那条声明不会生效。",
+                "debt=<待分配>；模组作者无需改动。",
+                "CLS-005"));
+
+        // evidence: 字段或方法级别的私有成员声明（与类级那枚分开记，两条债的修法不同）
+        register(map, new Label(
+                CapabilityGapCodes.Code.UNIQUE_MEMBER_UNSUPPORTED.code(), Owner.LOADER_DEBT,
+                "这个模组用了 Mixin 私有成员，我们暂时不会把它和游戏里的同名成员隔开；模组其余功能照常加载。",
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-005"));
 
@@ -609,6 +639,19 @@ public final class CodeLabels {
                 CapabilityGapCodes.Code.MOD_MAPPINGS_ABSENT.code(), Owner.LOADER_DEBT,
                 "这批模组的字节我们没有可用的映射表做投影，一部分名字对不上；游戏可以继续，但对不上的部分不会生效。",
                 "装好映射表再启动即可；模组作者不用改。",
+                "CLS-006"));
+        // evidence: 表的 sha + 头部原文 + 我们要的那一列
+        register(map, new Label(
+                CapabilityGapCodes.Code.MAPPING_NAMESPACE_COLUMN_ABSENT.code(), Owner.LOADER_DEBT,
+                "这张映射表里没有我们要的那一列名字，这次名字换不过来；游戏可以继续，但换不过去的部分不会生效。",
+                "debt=<待分配>；模组作者无需改动。",
+                "CLS-006"));
+
+        // evidence: 制品名 + SrgMapping.shared() 为空 + 待投影的 SRG 值个数
+        register(map, new Label(
+                CapabilityGapCodes.Code.SRG_PROJECTION_UNAVAILABLE.code(), Owner.LOADER_DEBT,
+                "这个模组用的是 SRG 名字，而这次我们的 SRG 映射表没带上，名字换不过来；游戏可以继续，换不过去的部分不会生效。",
+                "debt=<待分配>；模组作者无需改动（声明本身是合法上游语义）。",
                 "CLS-006"));
 
         // evidence: 键名 + 描述符路径
@@ -687,20 +730,6 @@ public final class CodeLabels {
                 "加载器读到的类索引和当前版本对不上，我们可能拿着旧索引在判断；游戏可以继续，但结论可能不准。",
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-006"));
-
-        // evidence: 注入点原文 + 该位置的候选重载
-        register(map, new Label(
-                CapabilityGapCodes.Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG.code(), Owner.LOADER_DEBT,
-                "这个模组用注入点的参数来找落点却没写签名，我们分不出是哪个重载；游戏可以继续，那处注入不会生效。",
-                "debt=<待分配>；模组作者无需改动。",
-                "CLS-005"));
-
-        // evidence: 注入点原文 + 该类型的候选重载
-        register(map, new Label(
-                CapabilityGapCodes.Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND.code(), Owner.LOADER_DEBT,
-                "这个模组用注入点的取值类型来找落点却没写签名，我们分不出是哪个重载；游戏可以继续，那处注入不会生效。",
-                "debt=<待分配>；模组作者无需改动。",
-                "CLS-005"));
 
         // evidence: 仲裁入口处的计划数 + 仍然为空的选择器
         register(map, new Label(

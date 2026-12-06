@@ -113,6 +113,26 @@ public final class HostMemberProjection {
         /** 解析不到：码 + 证据。 */
         record Unresolved(Reason reason, String className, String member, String detail)
                 implements Resolution {}
+
+        /**
+         * 裸名引用在父类型链上命中多个成员：**不是歧义，是上游允许的形态**。
+         *
+         * <p>Mixin 对「只写名字」的选择器语义是**所有同名成员全部命中、全部注入**；把它记成
+         * {@link Reason#MEMBER_NAME_AMBIGUOUS} 等于把玩家本来该有的几处注入删掉，而日志里只剩一行
+         * 「我们不知道选哪个」。每条命中都带真实声明者（来自宿主字节码，不是猜的），调用方逐条落地
+         * 并把 {@link #matches()} 的条数如实报到台账与摘要里。
+         */
+        record Multiple(List<Resolved> matches) implements Resolution {
+            public Multiple {
+                Objects.requireNonNull(matches, "matches");
+                if (matches.size() < 2) {
+                    // 一条命中就是 Resolved：让它走这一档，调用方会以为「多命中」是常态而不再核对计数。
+                    throw new IllegalArgumentException(
+                            "Multiple 至少有两条命中；一条命中的情形是 Resolved：" + matches.size());
+                }
+                matches = List.copyOf(matches);
+            }
+        }
     }
 
     /**
@@ -232,8 +252,22 @@ public final class HostMemberProjection {
         int unjoined = 0;
         Set<String> unjoinedEntries = new TreeSet<>();
         for (HostNameMappings.MemberEntry entry : mojmapSide.memberEntries()) {
+            // 两张表的键都在**各自 ns0（源命名空间）**里：proguard 侧是 official，mojmap->intermediary 侧是 mojmap。
+            // 拿 official 坐标去查 mojmap 键的表，只有「official 名恰等于 mojmap 名」的成员能命中——今天那 25 个
+            // DontObfuscate 类那一族。所以查之前先把这一条翻到 mojmap 坐标：owner 与描述符都要翻，名字取 mappedName。
             Optional<String> intermediaryName = intermediarySide.mappedMember(
-                    entry.owner(), entry.name(), entry.descriptor(), entry.kind());
+                    mojmapSide.classNameOrSame(entry.owner()),
+                    entry.mappedName(),
+                    mojmapSide.remapDescriptor(entry.descriptor()),
+                    entry.kind());
+            if (intermediaryName.isEmpty()) {
+                // 仓里存在两种 intermediary 表形态：产品路喂 `mojmap -> intermediary`（ns0 = mojmap，上面那次查得到），
+                // 合成/历史表喂 `official -> intermediary`（ns0 = official，键就是 official 坐标）。
+                // 两种形态对同一份事实必须给出同一结论，所以查不到时按原坐标再查一次——这是同一条判据的第二种输入，
+                // 不是第二套判据；命中的写进下面同一张 forward 表，不另开分支。
+                intermediaryName =
+                        intermediarySide.mappedMember(entry.owner(), entry.name(), entry.descriptor(), entry.kind());
+            }
             if (intermediaryName.isEmpty()) {
                 unjoined++;
                 String owner = mojmapSide.classNameOrSame(entry.owner());
@@ -429,6 +463,16 @@ public final class HostMemberProjection {
         if (resolved instanceof Resolution.Resolved hit) {
             return new Reference.Resolved(
                     hit.className().replace('.', '/'), hit.member(), hit.declaredBy(), hit.projection());
+        }
+        if (resolved instanceof Resolution.Multiple multiple) {
+            // 引用这一档是单值的（refmap 一条键对应一条坐标），多命中在这里表达不了：如实记成歧义，
+            // 不挑一条。裸名选择器不走这条路径，它由 {@code JarInjectionTargetRegistry} 按 Multiple 展开。
+            return new Reference.Unresolved(
+                    Reason.MEMBER_NAME_AMBIGUOUS,
+                    "引用 " + memberName + " 在 " + owner + " 上对应 " + multiple.matches().size()
+                            + " 个成员: " + describe(multiple.matches().stream()
+                                    .map(Resolution.Resolved::member)
+                                    .collect(java.util.stream.Collectors.toCollection(TreeSet::new))));
         }
         Resolution.Unresolved miss = (Resolution.Unresolved) resolved;
         return new Reference.Unresolved(miss.reason(), miss.detail());
@@ -633,13 +677,34 @@ public final class HostMemberProjection {
             }
         }
         if (matches.size() > 1) {
-            return refuse(
-                    Reason.MEMBER_NAME_AMBIGUOUS,
-                    dotted,
-                    text.name(),
-                    "只有名字的引用 \"" + text.name() + "\" 在宿主 " + dotted + " 的父类型链上对应 "
-                            + matches.size() + " 个成员: " + describe(matches)
-                            + "；缺描述符无法唯一确定，拒绝而不是按名字猜参数形态");
+            // 多命中不是歧义：上游语义是全部命中。逐条给出真实声明者（宿主字节码），交回调用方落地。
+            List<Resolution.Resolved> all = new ArrayList<>(matches.size());
+            for (String match : matches) {
+                HostNameMappings.MemberKind kind = match.contains("(")
+                        ? HostNameMappings.MemberKind.METHOD
+                        : HostNameMappings.MemberKind.FIELD;
+                Optional<String> declaring = declaringClass(index, dotted, match, visited, unindexed);
+                if (declaring.isEmpty()) {
+                    // 有一条命中说不出声明者，就不再声称这是「全部命中」：那会把一部分命中说成全部。
+                    return refuse(
+                            Reason.MEMBER_NAME_AMBIGUOUS,
+                            dotted,
+                            text.name(),
+                            "只有名字的引用 \"" + text.name() + "\" 在宿主 " + dotted + " 的父类型链上对应 "
+                                    + matches.size() + " 个成员: " + describe(matches)
+                                    + "；其中 " + match + " 的声明者没查到，不敢声称这是全部命中");
+                }
+                all.add(new Resolution.Resolved(
+                        memberNamespace,
+                        toNamespace,
+                        dotted,
+                        match,
+                        kind,
+                        Projection.REFERENCE_SHAPE_INCOMPLETE,
+                        declaring.get(),
+                        index.originOf(declaring.get()).orElse("?")));
+            }
+            return new Resolution.Multiple(all);
         }
         return refuse(
                 Reason.MEMBER_NOT_MAPPED,

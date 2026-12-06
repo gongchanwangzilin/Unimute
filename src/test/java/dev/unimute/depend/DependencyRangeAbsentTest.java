@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.ir.UmIr;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -58,7 +59,12 @@ class DependencyRangeAbsentTest {
     void absentRangeOnAMissingDependencyStillRefusesWithoutClaimingARange() {
         UmIr.Mod mod = mod("needy", "1.0.0", "FABRIC", required("nowhere", null));
 
-        LoadRefusal refusal = singleRefusal(List.of(mod));
+        // 同 DependencyGraphTest：换成清单完整的一侧，让「确实没装」在那个输入形状下可判定。
+        LoadRefusal refusal = singleRefusalOf(DependencyGraph.resolve(
+                        List.of(mod),
+                        new DependencySources(
+                                DependencySources.loadedOnly(List.of(mod)).candidates(), Map.of(), true))
+                .verdict());
 
         assertEquals(DependencyGraph.CODE_DEPENDENCY_MISSING, refusal.code(), "依赖确实没装，仍是缺失");
         assertTrue(
@@ -92,6 +98,14 @@ class DependencyRangeAbsentTest {
                 refusal.code(),
                 "没写范围的 BREAKS 是「任何版本都不共存」，不是「判不了」");
         assertTrue(refusal.detail().contains("未声明（不限定版本）"), refusal.detail());
+    }
+
+    private static LoadRefusal singleRefusalOf(DependencyGraph.Verdict verdict) {
+        List<LoadRefusal> refusals = verdict instanceof DependencyGraph.Verdict.Refused refused
+                ? refused.refusals()
+                : List.of();
+        assertEquals(1, refusals.size(), () -> "期望恰好一条拒绝: " + refusals);
+        return refusals.get(0);
     }
 
     private static LoadRefusal singleRefusal(List<UmIr.Mod> mods) {

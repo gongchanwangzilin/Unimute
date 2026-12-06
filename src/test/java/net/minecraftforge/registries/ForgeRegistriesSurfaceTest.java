@@ -40,9 +40,16 @@ class ForgeRegistriesSurfaceTest {
 
     private static final String REGISTRY = ":net.minecraftforge.registries.IForgeRegistry";
     private static final String SUPPLIER = ":java.util.function.Supplier";
-    private static final String DEFERRED = ":net.minecraftforge.registries.DeferredRegister";
 
-    private static final Set<String> UPSTREAM_FIELDS = withType(REGISTRY,
+    /**
+     * 上游 37 个 {@code public static final} 字段，按**擦除后的类型**分两族：
+     * 31 个 {@code IForgeRegistry<...>} 与 7 个 {@code Supplier<IForgeRegistry<...>>}。
+     *
+     * <p>判据来源是 sha 钉死的那份 jar 上 `javap -p` 的原文（不是印象）：上游**没有任何**
+     * {@code DEFERRED_*} 字段——此前白名单里那 7 个 {@code DEFERRED_*} 名字在上游一次都没出现过，
+     * 它们只是「我们以为上游该有」的名字，凭印象写进来、又因为白名单从没跟 jar 对过而一直躺着。
+     */
+    private static final Set<String> UPSTREAM_REGISTRY_FIELDS = withType(REGISTRY,
             "ACTIVITIES ATTRIBUTES BIOMES BLOCKS BLOCK_ENTITY_TYPES BLOCK_STATE_PROVIDER_TYPES"
                     + " CHUNK_STATUS COMMAND_ARGUMENT_TYPES ENCHANTMENTS ENTITY_TYPES FEATURES FLUIDS"
                     + " FOLIAGE_PLACER_TYPES ITEMS MEMORY_MODULE_TYPES MENU_TYPES MOB_EFFECTS"
@@ -50,15 +57,27 @@ class ForgeRegistriesSurfaceTest {
                     + " RECIPE_TYPES SCHEDULES SENSOR_TYPES SOUND_EVENTS STAT_TYPES"
                     + " TREE_DECORATOR_TYPES VILLAGER_PROFESSIONS WORLD_CARVERS");
 
-    /** 已知缺口：`DeferredRegister.create(ResourceKey, ns)` 落地后应全部移出。 */
-    private static final Set<String> KNOWN_ABSENT = union(
-            withType(SUPPLIER, "BIOME_MODIFIER_SERIALIZERS DISPLAY_CONTEXTS ENTITY_DATA_SERIALIZERS"
+    /** 上游这 7 个是 {@code Supplier<IForgeRegistry<...>>}（迟建：注册表在 {@code init()} 里才建出来）。 */
+    private static final Set<String> UPSTREAM_SUPPLIER_FIELDS = withType(SUPPLIER,
+            "BIOME_MODIFIER_SERIALIZERS DISPLAY_CONTEXTS ENTITY_DATA_SERIALIZERS"
                     + " FLUID_TYPES GLOBAL_LOOT_MODIFIER_SERIALIZERS HOLDER_SET_TYPES"
-                    + " STRUCTURE_MODIFIER_SERIALIZERS"),
-            withType(DEFERRED, "DEFERRED_BIOME_MODIFIER_SERIALIZERS DEFERRED_DISPLAY_CONTEXTS"
-                    + " DEFERRED_ENTITY_DATA_SERIALIZERS DEFERRED_FLUID_TYPES"
-                    + " DEFERRED_GLOBAL_LOOT_MODIFIER_SERIALIZERS DEFERRED_HOLDER_SET_TYPES"
-                    + " DEFERRED_STRUCTURE_MODIFIER_SERIALIZERS"));
+                    + " STRUCTURE_MODIFIER_SERIALIZERS");
+
+    private static final Set<String> UPSTREAM_FIELDS =
+            union(UPSTREAM_REGISTRY_FIELDS, UPSTREAM_SUPPLIER_FIELDS);
+
+    /**
+     * 已知缺口：<b>现在是空的</b>——上游那 7 条 {@code Supplier<IForgeRegistry<...>>} 已经全部落地。
+     *
+     * <p>那 7 条此前缺席的原因：它们在 {@code ForgeRegistries.init()} 里由
+     * {@code DeferredRegister.create(ResourceKey, "forge")} 建出来，而我们的 {@code DeferredRegister}
+     * 只有 {@code create(IForgeRegistry, String)} 一种构造形态，造不出这种「先给键、后建表」的注册表。
+     * 这一族（{@code DeferredRegister.create(ResourceKey, ns)}）随 #317 落地之后，7 条全部移出白名单。
+     *
+     * <p>白名单保持空集合而不是删掉这个常量：下面两条判据（缺口必须被点名、过期条目必须被抓到）都以它为输入，
+     * 删掉它等于把「反过来也能抓」的证明一起删掉。上游若再长出未实现的字段，这里会重新非空。
+     */
+    private static final Set<String> KNOWN_ABSENT = Set.of();
 
     @Test
     void declaredFieldsAreSubsetOfUpstream() {
@@ -70,11 +89,34 @@ class ForgeRegistriesSurfaceTest {
 
     @Test
     void everyGapIsNamedInTheWhitelist() {
-        Set<String> missing = difference(UPSTREAM_FIELDS, declaredFields());
-        assertEquals(KNOWN_ABSENT, missing,
-                "缺口与白名单不一致（白名单 " + KNOWN_ABSENT.size() + " 条，实际缺 " + missing.size() + " 条）："
+        assertEquals(Set.of(), whitelistMismatch(KNOWN_ABSENT),
+                "缺口与白名单不一致（白名单 " + KNOWN_ABSENT.size() + " 条，实际缺 "
+                        + difference(UPSTREAM_FIELDS, declaredFields()).size() + " 条）："
                         + "既不许有没点名的缺口（等于悄悄删掉上游字段），也不许留下已经补上的白名单条目。"
                         + "依据：" + UPSTREAM_JAR);
+    }
+
+    /**
+     * 反向判据：白名单里塞一个**我们其实已经声明**的成员，上面那条必须红。
+     *
+     * <p>没有这一条，「白名单是对的」这件事就只靠「看起来对」：删掉过期条目之后没人能证明
+     * 「过期条目会被抓到」。这里的输入正是这次删掉的那一族的形状——上游有、我们也有，却还被写在白名单里。
+     */
+    @Test
+    void whitelistEntryWeAlreadyDeclareIsCaught() {
+        Set<String> stale = new TreeSet<>(KNOWN_ABSENT);
+        stale.add("ITEMS" + REGISTRY);
+        assertEquals(Set.of("ITEMS" + REGISTRY), whitelistMismatch(stale),
+                "白名单里装着我们已声明的成员时，这条判据必须红");
+        assertEquals(Set.of(), whitelistMismatch(KNOWN_ABSENT), "当前白名单必须是准的，否则本用例没有意义");
+    }
+
+    /** 白名单与实际缺口对不上的部分（两个方向）：没点名的缺口 + 已经不缺的条目。 */
+    private static Set<String> whitelistMismatch(Set<String> whitelist) {
+        Set<String> missing = difference(UPSTREAM_FIELDS, declaredFields());
+        Set<String> unnamed = difference(missing, whitelist);
+        Set<String> stale = difference(whitelist, missing);
+        return union(unnamed, stale);
     }
 
     @Test

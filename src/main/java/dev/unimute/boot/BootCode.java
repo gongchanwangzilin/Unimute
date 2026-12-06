@@ -77,6 +77,13 @@ public enum BootCode {
     MAPPINGS_UNREADABLE,
 
     /**
+     * 运行期必需的第三方普通库（{@link PinnedLibraries}）缺失或内容不符。
+     * 判据是坐标 + 版本 + 字节数 + sha256：只报「少了个 jar」没法让人判断装的是不是对的那一版，
+     * 而版本错的症状是运行期 {@code AbstractMethodError}，比缺件难查得多。
+     */
+    PINNED_LIBRARY_INVALID,
+
+    /**
      * 接缝打不开某个库 jar：{@code HostLauncher.launch} 声明的那条 {@code IOException} 由这一层折成这个码
      * （宿主那一栏的 javadoc 也点名由调用方按它处理）。
      */
@@ -124,6 +131,15 @@ public enum BootCode {
      * 绝不能因为读流失败就改口说「它拒绝了」。
      */
     CHILD_STREAM_UNREADABLE,
+
+    /**
+     * 退出兜底线在掐表期间被打断：退出码早就定了，这条线程仍然照常 {@code halt}，但中断本身是
+     * 一次外部动作，不能只把中断位恢复回去就当没发生。
+     *
+     * <p>不归三分类里的任何一类：这是我们自己的退出线程被别的代码打断，只记事件、不改退出码——
+     * 改了就等于让「谁打断谁说了算」。
+     */
+    EXIT_GUARD_INTERRUPTED,
 
     /** 命令行用法错误：缺选项、不认识的选项、不认识的子命令。 */
     USAGE;

@@ -110,6 +110,13 @@ public final class HostIndexCoverageMain {
             }
         }
 
+        List<Path> shimJars = new ArrayList<>();
+        for (String shim : options.getOrDefault("shim", List.of())) {
+            Path shimJar = Path.of(shim);
+            shimJars.add(shimJar);
+            sources.add(HostClassIndex.IndexSource.shim(shimJar));
+        }
+
         HostClassIndex index = HostClassIndex.ofSources(sources);
 
         HostNameMappings mojmapSide = HostNameMappings.fromProguardText("mojmap", mojmapMappings);
@@ -137,6 +144,8 @@ public final class HostIndexCoverageMain {
         for (String absent : missing) {
             out.append("  missing.library=").append(absent).append('\n');
         }
+        out.append("index.shim.jars=").append(shimJars.size()).append('\n');
+        out.append("index.shimFace=").append(index.shimFaceLine()).append('\n');
         out.append("projection.mojmap->intermediary=").append(projection.mojmapToIntermediaryCount()).append('\n');
         out.append("projection.intermediary->mojmap=").append(projection.intermediaryToMojmapCount()).append('\n');
         out.append("projection.unjoined=").append(projection.unjoinedCount()).append('\n');
@@ -200,6 +209,15 @@ public final class HostIndexCoverageMain {
                                 resolved.projection().name(),
                                 "declaredBy=" + resolved.declaredBy(),
                                 "origin=" + resolved.origin()));
+            } else if (resolution instanceof HostMemberProjection.Resolution.Multiple multiple) {
+                // 裸名命中多个是合法形态：按「解析到了几条」记，判定写成 MULTIPLE，别让它落进 UNRESOLVED 桶。
+                report.memberResolved += multiple.matches().size();
+                List<String> texts = new ArrayList<>();
+                for (HostMemberProjection.Resolution.Resolved hit : multiple.matches()) {
+                    texts.add(hit.member() + " @" + hit.declaredBy());
+                }
+                verdict = String.join(
+                        "\t", List.of("MULTIPLE", attribution.name(), "n=" + multiple.matches().size(), String.join("、", texts), ""));
             } else {
                 HostMemberProjection.Resolution.Unresolved unresolved =
                         (HostMemberProjection.Resolution.Unresolved) resolution;

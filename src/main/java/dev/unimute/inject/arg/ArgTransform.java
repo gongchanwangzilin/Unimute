@@ -129,11 +129,17 @@ public final class ArgTransform {
         if (!frameFailure.isEmpty()) {
             return rejected(plan, TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED, frameFailure);
         }
-        TransformSite site = new TransformSite(
-                kindOf(plan.kind()), plan.at().kind(), plan.targetClass(), plan.targetSelector(),
-                Optional.empty(), points.get(0).instructionIndex(),
-                "@" + plan.annotation() + " 改写 " + points.size() + " 处：" + points.get(0).match());
-        return new TransformResult.Transformed(writer.toByteArray(), List.of(site));
+        // 一处注入点一条写入点记录：此前这里只产出 points.get(0) 那一条，而选择文本写着「改写 N 处」——
+        // 同一行里两个数打架，读者信的 applied 恰恰是错的那个：三处真的改写会读成一，而「一处都没写成」
+        // 与「一处写成」在报表上长得一样。少算比多算贵，因为 applied 是我们「注入了」的主要凭据。
+        List<TransformSite> sites = new ArrayList<>(points.size());
+        for (int i = 0; i < points.size(); i++) {
+            ArgPoint point = points.get(i);
+            sites.add(new TransformSite(
+                    kindOf(plan.kind()), plan.at().kind(), plan.targetClass(), plan.targetSelector(),
+                    Optional.empty(), i, "@" + plan.annotation() + " 改写第 " + i + " 处：" + point.match()));
+        }
+        return new TransformResult.Transformed(writer.toByteArray(), sites);
     }
 
     /**

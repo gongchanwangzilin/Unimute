@@ -140,7 +140,7 @@ public final class HostRunner implements AutoCloseable {
             }
             for (HostEvents.Subscription subscription : events.subscriptions(kind)) {
                 gaps.add(new Gap(
-                        "EVENT_DISPATCH_INCOMPLETE",
+                        HostEvents.GAP_DISPATCH_INCOMPLETE,
                         subscription.modId(),
                         kind.key() + " <- " + subscription.callbackClass() + "#" + subscription.callbackMethod()
                                 + "：本路径没有能触发它的协作对象（玩家实例），订阅记下了但回调不会发生"));
@@ -597,7 +597,8 @@ public final class HostRunner implements AutoCloseable {
             reportModClass(mod, artifactName, containers, loader);
             // 容器回答 IModInfo 的四项真数据从这里来（flywheel 用 getVersion() 比版本）。
             dev.unimute.host.shims.ForgeModContainers.forMod(mod.mod().id())
-                    .declareMetadata(mod.mod().name(), mod.mod().version());
+                    .declareMetadata(mod.mod().name(), mod.mod().version(),
+                            dev.unimute.host.shims.ModVersionView.fromDependencies(mod.dependencies()));
             opened.put(mod.mod().id(), loader);
         }
         // 双向可见：宿主类里的注入代码引用模组类时必须解析得到（Sodium 的真崩溃）。
@@ -833,8 +834,21 @@ public final class HostRunner implements AutoCloseable {
      * 静态扫描命中却没有执行路径的站点（{@code matched == executable + blocked} 必须一直成立），
      * 而运行期落不下的条目未必有对应的静态站点，混进去会让静态轴再也验不了。
      * 落地账与静态账是两条轴：{@code pendings == landed + landingGaps}。
+     *
+     * <p>{@code gaps} 是这些缺口的**唯一出口**：落地缺口、读回快照缺口、以及落地后对账的差异全部收进去，
+     * 由调用方并进同一份报告。此前它们只交给 {@code out}：真启动路上报告在这之前就成型了，
+     * 于是「延迟项没落进注册表」「台账有、读回没有」这两类只有真启动路才产生的缺口，
+     * {@code unimute-report.json} 与 {@code --strict} 都读不到——玩家开了严格模式，最要紧的那两类没参与判决。
+     * 收到 {@code gaps} 之后**仍然照旧打日志**：玩家看日志，不信文件，两条出口不是二选一。
      */
     static RegistryBridge.Summary landNow(GameBinding binding, ClassLoader loader, Consumer<String> out) {
+        // 只需要日志的那一侧（用例与不写报告的调用）：缺口交出去也没人读，就交一个不保留的集合，
+        // 判定与打印仍是同一个方法——这里不复制一份实现。
+        return landNow(binding, loader, new ArrayList<>(), out);
+    }
+
+    static RegistryBridge.Summary landNow(
+            GameBinding binding, ClassLoader loader, List<Gap> gaps, Consumer<String> out) {
         // 落地之前的注册表快照：注册读回的唯一基准。拍不成时读回落缺口、对账整段不跑（不静默当空表）。
         List<Gap> readbackGaps = new ArrayList<>();
         Optional<RegistryReadback.Snapshot> before =
@@ -844,9 +858,11 @@ public final class HostRunner implements AutoCloseable {
             out.accept(landed.line());
         }
         for (Gap gap : landing.gaps()) {
+            gaps.add(gap);
             out.accept(gap.line());
         }
         for (Gap gap : readbackGaps) {
+            gaps.add(gap);
             out.accept(gap.line());
         }
         RegistryBridge.Summary summary =
@@ -854,7 +870,7 @@ public final class HostRunner implements AutoCloseable {
         RegistryBridge.remember(summary);
         out.accept(summary.line());
         out.accept(registryColumns(summary));
-        reconcileReadback(before, loader, landing.landed(), out);
+        reconcileReadback(before, loader, landing.landed(), gaps, out);
         return summary;
     }
 
@@ -869,6 +885,7 @@ public final class HostRunner implements AutoCloseable {
             Optional<RegistryReadback.Snapshot> before,
             ClassLoader loader,
             List<RegistryBridge.Landed> ledger,
+            List<Gap> gaps,
             Consumer<String> out) {
         if (before.isEmpty()) {
             out.accept("registry-readback skipped: 落地前的快照没能拍到，本次不拿差集说话");
@@ -877,6 +894,7 @@ public final class HostRunner implements AutoCloseable {
         List<Gap> readbackGaps = new ArrayList<>();
         Optional<RegistryReadback.Snapshot> after = RegistryReadbackWiring.snapshot(loader, readbackGaps::add);
         for (Gap gap : readbackGaps) {
+            gaps.add(gap);
             out.accept(gap.line());
         }
         if (after.isEmpty()) {
@@ -891,6 +909,7 @@ public final class HostRunner implements AutoCloseable {
             out.accept(line);
         }
         for (Gap gap : reconciliation.gaps()) {
+            gaps.add(gap);
             out.accept(gap.line());
         }
         for (String replaced : diff.replaced()) {
@@ -998,8 +1017,8 @@ public final class HostRunner implements AutoCloseable {
             Optional<String> undispatched = UndispatchedClientEvents.reason(eventType);
             if (undispatched.isPresent()) {
                 unmapped.add(new UnmappedEventSubscription(
-                        EventRule.CALLBACK_METHOD,
-                        EventRule.CALLBACK_METHOD.field(),
+                        EventRule.UNDISPATCHED,
+                        EventRule.UNDISPATCHED.field(),
                         callback.method() + callback.descriptor(),
                         "回调目标是" + undispatched.get() + " " + eventType
                                 + "，我们按裁定不接管原版渲染，永不派发",
@@ -1092,8 +1111,8 @@ public final class HostRunner implements AutoCloseable {
 
     /**
      * 把类文件扫描的结果变成适配层的声明：真扫过就交一份 {@link RegistryScanResult}，
-     * 其中「认出了但没有执行路径」与「形如注册、规则表没覆盖」两种都产一条
-     * {@link UnmappedRegistryCall}（规则 {@link RegistryRule#CALL_SHAPE}），由
+     * 其中「认出了但没有执行路径」（规则 {@link RegistryRule#KIND}）与「形如注册、规则表没覆盖」
+     * （规则 {@link RegistryRule#CALL_SHAPE}）两种各产一条 {@link UnmappedRegistryCall}，由
      * {@code RegistryBinder} 折成 {@code REGISTRY_UNMAPPED} 缺口——认不出是我们适配面不全，
      * 默认继续加载并留痕，不是拒绝。
      *
@@ -1139,8 +1158,8 @@ public final class HostRunner implements AutoCloseable {
             // 「这个形态没有缺口理由」不是有意跳过，而是它本来就被覆盖了：用 ifPresent 让这条分支不存在，
             // 而不是「取不到就 continue」（那不是同一种事情，写在一起读的人分不清）。
             site.kind().gapReason().ifPresent(reason -> unmapped.add(new UnmappedRegistryCall(
-                    RegistryRule.CALL_SHAPE,
-                    RegistryRule.CALL_SHAPE.field(),
+                    RegistryRule.KIND,
+                    RegistryRule.KIND.field(),
                     site.shape(),
                     reason,
                     site.sourceRef())));
@@ -1260,7 +1279,31 @@ public final class HostRunner implements AutoCloseable {
     private static List<Gap> siteGaps(String modId, ModDeclarations declared) {
         RegistrySiteScanner.Scan sites = declared.sites();
         if (sites.scannedSites()) {
-            return List.of();
+            // 「认出来了、但我们没有执行路径」的站点必须逐条点名：摘要里那格 blocked 数就是按这些站点算的，
+            // 只报 blocked=1 而不点名，读者拿到的只是「有缺口」四个字，复查的人无从下手——那正是
+            // 「静默少做」在报表侧的形态（数字说有债，台账里找不到是哪一笔）。
+            //
+            // 声明面已经把这批形态交成 UnmappedRegistryCall 时（SCANNED_PARTIAL 那条路），绑定层会逐条记一次；
+            // 这里按（形态, 位置）去重，同一个事实不进两栏。
+            java.util.Set<String> alreadyNamed = new java.util.HashSet<>();
+            for (RegistryScanResult scan : declared.registry()) {
+                for (UnmappedRegistryCall call : scan.unmapped()) {
+                    alreadyNamed.add(call.shape() + "@" + call.sourceRef());
+                }
+            }
+            List<Gap> named = new ArrayList<>();
+            for (RegistrySiteScanner.Site site : sites.matched()) {
+                if (alreadyNamed.contains(site.shape() + "@" + site.sourceRef())) {
+                    continue;
+                }
+                site.kind().gapReason().ifPresent(reason -> named.add(RegistryBridge.gap(
+                        CapabilityGapCodes.Code.REGISTRY_UNMAPPED.code(),
+                        modId,
+                        site.shape() + "（" + site.sourceRef() + "）",
+                        "registry-scan",
+                        reason)));
+            }
+            return List.copyOf(named);
         }
         // 「没扫过」有两种来处，必须分开：**声明本来就不是从类字节扫出来的**（源码级声明、L2 读回的
         // 声明面）时，没有扫描面是我们的路径选择，不是「类都在嵌套 jar 里」这个事实。把后者盖到前者头上，
@@ -1354,15 +1397,22 @@ public final class HostRunner implements AutoCloseable {
                 .findFirst()
                 .orElse(null);
         Object event = eventClass == null ? null : newLifecycleEvent(modParent, eventClass);
-        HostEvents.Dispatch dispatch = events.fire(kind, event == null ? marker : event, false);
+        // 事件对象构造不出来时**一个监听器都不调**：标记串或占位对象都不是事件，递过去只会让模组按假前提走。
+        // 跳过的事实由 HostRunner 的缺口出口落成 EVENT_DISPATCH_INCOMPLETE 一行（已登记的缺口码），
+        // detail 里写明「荷载构造不出：哪一类没有对应事件类 / 哪个类构造时抛了什么」。
+        // 一次派发只有一个结局码：同一件事挂两枚码，报表按码聚合时就会把它算成两种结局，
+        // 读者分不清「根本没派发」与「派发了但监听器没落地」——那是两个不同的排查方向。
+        HostEvents.Dispatch dispatch = event == null
+                ? events.skip(kind, "荷载构造不出（" + (eventClass == null ? "这一类没有对应事件类" : eventClass)
+                        + "）：本次派发全部跳过，不向监听器递占位对象")
+                : events.fire(kind, event, true);
         // 派发台账：三种结局各一个数。只印成功那一半，会让「扫到 7 条、派发 0 条」看起来像没事。
         System.out.println("event dispatch kind=" + kind.key()
                 + " delivered=" + dispatch.delivered().size()
                 + " unresolved=" + dispatch.unresolved().size()
                 + " incomplete=" + dispatch.incomplete().size()
                 + " failed=" + dispatch.failures().size()
-                + " payload=" + (event == null ? "marker" : event.getClass().getName())
-                + (event == null ? "（事件类取不到，荷载是标记串）" : "（协作对象为空：荷载不完整）"));
+                + " payload=" + (event == null ? "skipped-payload-unavailable" : event.getClass().getName()));
         for (HostEvents.Subscription delivered : dispatch.delivered()) {
             // 「事件真的到监听者」的唯一凭据：这一行是调用成功之后写的，不是声明的回声。
             System.out.println("event delivered " + delivered.kind().key() + " <- "
@@ -1436,7 +1486,7 @@ public final class HostRunner implements AutoCloseable {
         for (HostEvents.Incomplete incomplete : dispatch.incomplete()) {
             HostEvents.Subscription subscription = incomplete.subscription();
             Gap gap = new Gap(
-                    "EVENT_DISPATCH_INCOMPLETE",
+                    HostEvents.GAP_DISPATCH_INCOMPLETE,
                     subscription.modId(),
                     subscription.kind().key() + " <- " + subscription.callbackClass() + "#"
                             + subscription.callbackMethod() + "：" + incomplete.detail());

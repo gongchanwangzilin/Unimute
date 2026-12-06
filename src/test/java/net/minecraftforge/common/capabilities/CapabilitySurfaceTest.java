@@ -35,9 +35,9 @@ class CapabilitySurfaceTest {
     private static final Set<String> UPSTREAM_PROVIDER = names(
             "CapabilityProvider(java.lang.Class)V"
             + " CapabilityProvider(java.lang.Class,boolean)V"
-            + " gatherCapabilities()V"
-            + " gatherCapabilities(net.minecraftforge.common.capabilities.ICapabilityProvider)V"
-            + " gatherCapabilities(java.util.function.Supplier)V"
+            + " gatherCapabilities()void"
+            + " gatherCapabilities(net.minecraftforge.common.capabilities.ICapabilityProvider)void"
+            + " gatherCapabilities(java.util.function.Supplier)void"
             + " getProvider()net.minecraftforge.common.capabilities.ICapabilityProviderImpl"
             + " getCapabilities()net.minecraftforge.common.capabilities.CapabilityDispatcher"
             + " areCapsCompatible(net.minecraftforge.common.capabilities.CapabilityProvider)boolean"

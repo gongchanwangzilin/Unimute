@@ -8,8 +8,14 @@ import java.util.Optional;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.IntInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TypeInsnNode;
+import org.objectweb.asm.tree.VarInsnNode;
 import org.objectweb.asm.tree.analysis.Analyzer;
 import org.objectweb.asm.tree.analysis.AnalyzerException;
 import org.objectweb.asm.tree.analysis.SimpleVerifier;
@@ -28,6 +34,14 @@ import org.objectweb.asm.tree.analysis.SimpleVerifier;
  *
  * <p>类型判定用类表（宿主 + 库 + 制品）而不是反射：类表里的类不必真的被 define，也不会因为某个祖先不在
  * 这份表里而让校验器自己抛 {@code NoClassDefFoundError}。真取不到的类型一律当作「判不了」拒绝，不猜。
+ *
+ * <p><b>依赖声明（垫片类型不在类表里）。</b>{@link ClassTableLoader} 的父加载器是
+ * {@code OutputBytecodeVerifier.class.getClassLoader()}，也就是加载器自己——我们的
+ * {@code org/spongepowered/**} 垫片（{@code CallbackInfo}/{@code CallbackInfoReturnable} …）由它解析，
+ * <b>不进</b> {@code InjectionEngine.Targets} 的类表。这条依赖由装配点
+ * {@code host/InjectionWiring.java:568} 决定（只喂 {@code hostClasses} + {@code modClasses}）。
+ * <b>若将来把校验器搬进独立加载器，必须显式把垫片字节喂进类表</b>，否则每个带 ci 的注入点都会落
+ * {@code INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT}——那时它说的是「类表缺字节」，不是「改写坏了」。
  */
 public final class OutputBytecodeVerifier {
 
@@ -88,8 +102,13 @@ public final class OutputBytecodeVerifier {
                 new Analyzer<>(interpreter).analyze(node.name, method);
             } catch (AnalyzerException failed) {
                 String message = Failures.messageOf(failed);
-                return Optional.of(refuseOutput(node.name, method.name + method.desc,
-                        instructionOf(message), firstLine(message)));
+                int index = instructionOf(message);
+                // 行上必须带**那一条指令本身**：只说「第 N 条指令出错了」，下一次读这条记录的人还得
+                // 自己把改写后的类读出来数到第 N 条，而那一刻他手里只有台账。指令原文 + 分析器的原文
+                // 一起给，才让「我们改坏了」这件事自己说出来。
+                String instruction = describeInstruction(method, index);
+                return Optional.of(refuseOutput(node.name, method.name + method.desc, index,
+                        firstLine(message) + (instruction.isEmpty() ? "" : "；该处指令=" + instruction)));
             } catch (RuntimeException | LinkageError unresolved) {
                 return Optional.of(refuseOutput(node.name, method.name + method.desc, -1,
                         "校验器在这个方法上判不了（类型取不到）：" + firstLine(unresolved.toString())
@@ -105,6 +124,35 @@ public final class OutputBytecodeVerifier {
                 : className + "#" + member + " 第 " + instruction + " 条指令";
         return new Failure(new TransformRejection(TransformRejectionCode.INJECT_OUTPUT_BYTECODE_INVALID,
                 className, member, "<output>", where + " —— " + reason));
+    }
+
+    /**
+     * 第 {@code index} 条指令的原文：操作码 + 它操作的东西（调用/字段的 owner.name+descriptor、
+     * 类型指令的类型、变量指令的槽位）。
+     *
+     * <p>取不到就给空串，不写「未知指令」——那会让人以为我们查过。
+     */
+    private static String describeInstruction(MethodNode method, int index) {
+        if (index < 0 || index >= method.instructions.size()) {
+            return "";
+        }
+        AbstractInsnNode instruction = method.instructions.get(index);
+        if (instruction instanceof MethodInsnNode call) {
+            return "INVOKE " + call.owner + "." + call.name + call.desc;
+        }
+        if (instruction instanceof FieldInsnNode field) {
+            return "FIELD " + field.owner + "." + field.name + " " + field.desc;
+        }
+        if (instruction instanceof TypeInsnNode type) {
+            return "TYPE " + type.getOpcode() + " " + type.desc;
+        }
+        if (instruction instanceof VarInsnNode variable) {
+            return "VAR " + variable.getOpcode() + " slot=" + variable.var;
+        }
+        if (instruction instanceof IntInsnNode integer) {
+            return "INT " + integer.getOpcode() + " " + integer.operand;
+        }
+        return "OPCODE " + instruction.getOpcode();
     }
 
     /** {@code Analyzer} 的报错形如 {@code Error at instruction 25: …}；取不到序号返回 -1。 */

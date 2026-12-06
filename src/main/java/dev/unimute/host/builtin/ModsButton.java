@@ -112,6 +112,9 @@ public final class ModsButton {
     private static final String BUTTON = "net.minecraft.class_4185";
     private static final String PRESS_ACTION = "net.minecraft.class_4185$class_4241";
 
+    /** 上一次装过的屏幕实例；同一个实例再来一次就跳过（见 {@code attach()} 里的幂等判据）。 */
+    private static volatile Object installedScreen;
+
     private ModsButton() {}
 
     /**
@@ -138,8 +141,9 @@ public final class ModsButton {
     /** 缺口的唯一出口：一行码 + 人话 + 首帧，进 {@link HostBridge} 的台账并打到 stdout。 */
     private static void refuseButtonBuild(Throwable failed) {
         String detail = humanOf(failed);
-        HostBridge.recordGap(HostCodes.UI_BUTTON_BUILD_FAILED, detail);
-        System.out.println(HostCodes.UI_BUTTON_BUILD_FAILED + ": " + detail);
+        HostBridge.FacadeGap gap = HostBridge.recordGap(HostCodes.UI_BUTTON_BUILD_FAILED, "TitleScreen mods 按钮",
+                detail, HostBridge.ATTRIBUTION_OURS);
+        System.out.println(gap.line());
     }
 
     /** 人话：把「哪个类哪个成员没找到」与首帧一起写出来，读的人不必猜。 */
@@ -184,6 +188,14 @@ public final class ModsButton {
         ClassLoader host = HostLoaderHandle.get();
         Object client = invoke(staticMethod(load(host, CLIENT), "method_1551"), null);
         Object screen = fieldValue(client, "field_1755");
+        // 幂等：同一个屏幕只装一次。真机日志里这一行几何**打了两遍、坐标完全相同**——
+        // 说明 install 被调了两次（同一个 widget 进 children 两次，第二次会盖掉第一次的 z 序/父级）。
+        // 判据放在「拿到屏幕之后」：不同屏幕（返回标题屏、换分辨率重建）仍然各装各的。
+        if (screen == installedScreen) {
+            System.out.println("mods-button skip=already-installed screen=" + screen.getClass().getName());
+            return;
+        }
+        installedScreen = screen;
         Class<?> pressActionType = load(host, PRESS_ACTION);
         // 装之前先把目标屏幕与它已有的子控件数记下来：只印我们要装的坐标证明不了按钮进了 children。
         Object before = childrenCount(screen);

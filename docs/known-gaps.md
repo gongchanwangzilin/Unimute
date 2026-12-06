@@ -1,12 +1,12 @@
 # 已知缺口（当前轮）
 
-**先读这一页，再看通过率。** 缺口是债，不是通过：`gaps>0` 的制品判决记 `REFUSED（我方债）`，
-不进通过率分子。只有四类算非我方问题——模组冲突、模组重名、重复模组、不正常依赖。
+**先读这一页，再看通过率。** 缺口是债，不是通过：`gaps>0` 的制品判决记 `REFUSED`（加载器自身的债），
+不进通过率分子。只有四类算非加载器问题——模组冲突、模组重名、重复模组、不正常依赖。
 
 每条都带码：码是唯一入口，报表按码聚合；码表在 `failure/CapabilityGapCodes`、
 `failure/LedgerCodes`（注入台账，第三族）、`failure/Refusals`（制品级拒绝）。
 
-## 一、能力缺口（我们的债）
+## 一、能力缺口（加载器自身的债）
 
 | 码 | 缺什么 | 现状 | 消解条件 |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@
 | `MIXIN_INJECTOR_UNSUPPORTED` | MixinExtras 注入族（`WrapOperation` / `ModifyExpressionValue` / `ModifyReturnValue` / `WrapMethod`） | v1 只做五版原版注解，遇到即记缺口 | 支持上述注解并落地字节码 |
 | `LAUNCH_PLUGIN_UNSUPPORTED` | 上游启动插件（`META-INF/services/…`） | 看见了但没有那个阶段，记缺口 | 实现启动插件阶段 |
 | `ENTRYPOINT_ARGUMENT_UNSUPPORTED` | 入口点描述符里的某类参数（宿主提供不了实参） | 记缺口并继续 | 宿主为该参数类型提供实参来源 |
-| `MIXIN_TARGET_COVERAGE_UNPROVEN` | 成员级「我们视野没覆盖到这个拼写」 | 与类级那档分开，不合并 | 成员投影覆盖该名字，转为可复查的否定 |
-| `MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT` | 类级「我们说不了它在不在」 | 归我方债、继续加载 | 索引在该命名空间上完整，转为 `…UNRESOLVED`（模组缺陷） |
+| `MIXIN_TARGET_COVERAGE_UNPROVEN` | 成员级「加载器视野没覆盖到这个拼写」 | 与类级那档分开，不合并 | 成员投影覆盖该名字，转为可复查的否定 |
+| `MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT` | 类级「加载器说不了它在不在」 | 归加载器自身债务、继续加载 | 索引在该命名空间上完整，转为 `…UNRESOLVED`（模组缺陷） |
 | `CLAUSE_REGISTRY_UNAVAILABLE` | 打包启动里没有仓库根，条款表取不到 | 只影响「引用哪条条款」，拒绝记录照旧构造 | 入口 jar 随包带 `contracts/clauses.json` |
 
 ## 二、真实语料上的已知缺口
@@ -24,10 +24,10 @@
   SRG 名称没投影到选择器上（`MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN` 一族）。其余 44/45 件转换零缺口。
   消解条件：把 SRG→intermediary 的成员级映射套到选择器与 `@Shadow` 成员上。
 - **mojmap 类覆盖 7436 → 7411**：真实客户端 jar 上有 25 个类没被 mojmap 覆盖（`RealHostIndexTest` 正面判据）。
-  在我们贴出这 25 个类名并查明之前，任何「这个类不存在」的结论都要打折扣。消解条件：这 25 个类各自
+  在这 25 个类名被贴出并查明之前，任何「这个类不存在」的结论都要打折扣。消解条件：这 25 个类各自
   有类事实 + 成员表 + 索引键三样证据。
 
-## 三、我们自己的不变量还没接进运行路径
+## 三、加载器自己的不变量还没接进运行路径
 
 这些不影响判决，但会让「听起来有据」变成「其实没人看」：
 

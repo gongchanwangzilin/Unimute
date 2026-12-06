@@ -1,0 +1,373 @@
+package dev.unimute.host;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.unimute.host.ShimSurfaceBaseline.Baseline;
+import dev.unimute.host.ShimSurfaceBaseline.Member;
+import dev.unimute.host.ShimSurfaceDiff.Kind;
+import dev.unimute.host.ShimSurfaceDiff.Row;
+import dev.unimute.host.ShimSurfaceGapTable.Entry;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+
+/**
+ * 垫片面完整性的**机器闸门**：我们对外提供的每一个上游类型，成员面必须与上游字节码逐条对齐。
+ *
+ * <h2>这道闸门要防的事</h2>
+ *
+ * <p>真实制品一条条撞 {@code MOD_SHIM_MEMBER_ABSENT}：{@code ForgeConfigSpec$Builder#defineEnum} 三参版、
+ * {@code IForgeItemStack#serializeNBT}、{@code IForgeAbstractMinecart}、{@code TagBuilder#remove}……
+ * 每次补一条，下一次探针又点出相邻的那一条。根因不是补不动，而是**没有机器把「上游有的成员」与
+ * 「我们有的成员」一次性对齐**，只能靠探针点名。探针只能证伪：它一次只点一条。
+ *
+ * <h2>判据（棘轮，不是「改成 deferred 就绿」）</h2>
+ *
+ * <ol>
+ *   <li><b>每一条差异都要有一行处置</b>；没登记的红（新增缺口必须先处置）。</li>
+ *   <li><b>{@code fill} / {@code deferred} 行必须带 owner + 判据 + 理由</b>：分派不出去又说不清何时做，
+ *       这一行等于没人管。</li>
+ *   <li><b>计数必须逐项等于入库基线</b> {@code handoffs/shim-surface-fill-baseline.txt}：多了是新增缺口，
+ *       少了是「修好了没改基线」。两个方向都红，所以这道台阶只能往下走。</li>
+ * </ol>
+ *
+ * <p>基准是上游 jar 的成员集（{@code libs/shim-upstream-surface-<sha8>.tsv.gz}，生成器
+ * {@code tools/shim-surface/shim-surface.py}，名字已在生成时投影到 intermediary），比对对象是
+ * **产品类 code source** 里我们自己的类。
+ *
+ * <p>本类同时钉住两件事，缺一条闸门就会被绕开：**反例**（少一个成员 / 多一个成员都必须红并点名，
+ * 用真的类文件、走产品同一个读法与判决函数）与**过期行检查**（补完成员不删行会红）。
+ */
+class ShimSurfaceCompletenessTest {
+
+    /** 一条差异的判决：红不红、为什么。{@code reason} 直接进失败消息，读的人不用再翻表。 */
+    record Judgement(Row row, boolean red, String reason) {
+    }
+
+    /**
+     * 判决：**闸门与反例共用这一份**。反例如果是另抄一份判据，「闸门会红」就只是反例自己说的。
+     */
+    static List<Judgement> judge(List<Row> rows, ShimSurfaceGapTable table) {
+        List<Judgement> judgements = new ArrayList<>();
+        for (Row row : rows) {
+            Optional<Entry> registered = table.find(row);
+            judgements.add(new Judgement(row, registered.isEmpty() || !hasDisposition(row, registered.get()),
+                    explain(row, registered.orElse(null))));
+        }
+        return judgements;
+    }
+
+    /**
+     * 该栏能接受的处置。{@code fill} 也算「已登记」——它是不是新增缺口由棘轮判，不由单行判；
+     * 单行只判两件事：有没有登记、登记的那一行有没有 owner 与判据。
+     */
+    private static boolean hasDisposition(Row row, Entry entry) {
+        return switch (row.kind()) {
+            case MISSING -> Set.of(ShimSurfaceGapTable.FILL, ShimSurfaceGapTable.DEFERRED,
+                    ShimSurfaceGapTable.DECLARED_GAP).contains(entry.disposition());
+            case EXTRA -> Set.of(ShimSurfaceGapTable.FILL, ShimSurfaceGapTable.KEEP,
+                    ShimSurfaceGapTable.DEFERRED).contains(entry.disposition());
+            case ABSENT_CLASS -> ShimSurfaceGapTable.ABSENT_CLASS.equals(entry.disposition());
+            case OWN_CLASS -> ShimSurfaceGapTable.OWN_CLASS.equals(entry.disposition());
+        };
+    }
+
+    private static String explain(Row row, Entry entry) {
+        String subject = row.kind() + " " + (row.member() == null
+                ? row.owner()
+                : row.owner() + "#" + row.member().name() + row.member().descriptor());
+        if (entry == null) {
+            return subject + " —— 缺口表里没有这一行（新增差异必须先登记处置）";
+        }
+        return subject + " —— 处置 " + entry.disposition() + " 不适用于这一栏";
+    }
+
+    @Test
+    void everySurfaceDifferenceIsRegistered() {
+        Path repo = ShimSurfaceBaseline.repoRoot();
+        List<Row> rows = ShimSurfaceDiff.diff(ShimSurfaceBaseline.read(repo).members(),
+                ShimSurfaceBaseline.ourClasses());
+        ShimSurfaceGapTable table = ShimSurfaceGapTable.read(repo);
+        Map<Kind, Integer> tally = ShimSurfaceDiff.tally(rows);
+        List<Judgement> red = judge(rows, table).stream().filter(Judgement::red).toList();
+
+        System.out.println(reportLine(tally, table));
+        assertTrue(red.isEmpty(), () -> report(red, tally, table));
+    }
+
+    /**
+     * 棘轮：本次计数必须逐项等于入库基线。多加一条缺口立刻红；补完了却没把基线改小，同样红。
+     */
+    @Test
+    void surfaceCountsMatchTheRatchetBaseline() {
+        Path repo = ShimSurfaceBaseline.repoRoot();
+        List<Row> rows = ShimSurfaceDiff.diff(ShimSurfaceBaseline.read(repo).members(),
+                ShimSurfaceBaseline.ourClasses());
+        ShimSurfaceGapTable table = ShimSurfaceGapTable.read(repo);
+        Map<String, Integer> current = counters(rows, table);
+        List<String> findings = ShimSurfaceGapTable.ratchet(current, ShimSurfaceGapTable.readBaseline(repo));
+
+        System.out.println("ratchet " + current);
+        assertTrue(findings.isEmpty(), () -> "棘轮对不上（" + ShimSurfaceGapTable.BASELINE_FILE + "）：\n"
+                + String.join("\n", findings));
+    }
+
+    /** 本次四个计数：缺口总数、其中仍 open 的、多出来总数、其中仍 open 的。 */
+    private static Map<String, Integer> counters(List<Row> rows, ShimSurfaceGapTable table) {
+        Map<String, Integer> counters = new TreeMap<>();
+        int missing = 0;
+        int missingOpen = 0;
+        int extra = 0;
+        int extraOpen = 0;
+        for (Row row : rows) {
+            if (row.kind() != Kind.MISSING && row.kind() != Kind.EXTRA) {
+                continue;
+            }
+            String disposition = table.find(row).map(Entry::disposition).orElse("unregistered");
+            boolean open = ShimSurfaceGapTable.FILL.equals(disposition) || "unregistered".equals(disposition);
+            if (row.kind() == Kind.MISSING) {
+                missing++;
+                missingOpen += open ? 1 : 0;
+            } else {
+                extra++;
+                extraOpen += open ? 1 : 0;
+            }
+        }
+        counters.put("missing.total", missing);
+        counters.put("missing.open", missingOpen);
+        counters.put("extra.total", extra);
+        counters.put("extra.open", extraOpen);
+        return counters;
+    }
+
+    /** 棘轮两个方向各一条用例：涨了要红、降了也要红。只有一条的判据通常是从没触发过的那个方向。 */
+    @Test
+    void ratchetIsTwoWay() {
+        Map<String, Integer> baseline = Map.of("missing.total", 10, "missing.open", 7);
+        assertTrue(ShimSurfaceGapTable.ratchet(Map.of("missing.total", 11, "missing.open", 7), baseline)
+                        .stream().anyMatch(finding -> finding.contains("涨到 11")),
+                "缺口变多必须红");
+        assertTrue(ShimSurfaceGapTable.ratchet(Map.of("missing.total", 9, "missing.open", 7), baseline)
+                        .stream().anyMatch(finding -> finding.contains("降到 9")),
+                "缺口变少也必须红：不改基线，棘轮以后就拦不住新增");
+        assertTrue(ShimSurfaceGapTable.ratchet(Map.of("missing.total", 10, "missing.open", 7), baseline).isEmpty(),
+                "与基线一致才算过");
+        assertTrue(ShimSurfaceGapTable.ratchet(Map.of("missing.total", 10, "missing.open", 7, "extra.total", 3),
+                        baseline).stream().anyMatch(finding -> finding.contains("没有这一项")),
+                "基线里没有的计数项同样是红：新增一栏却没进基线，等于没人看它");
+    }
+
+    /** 表不能被当成垃圾桶：补上的成员必须把行删掉，否则表里会积着「已经不存在」的缺口。 */
+    @Test
+    void gapTableHasNoStaleRows() {
+        Path repo = ShimSurfaceBaseline.repoRoot();
+        List<Row> rows = ShimSurfaceDiff.diff(ShimSurfaceBaseline.read(repo).members(),
+                ShimSurfaceBaseline.ourClasses());
+        Set<String> existing = new TreeSet<>();
+        for (Row row : rows) {
+            existing.add(row.kind() == Kind.MISSING || row.kind() == Kind.EXTRA
+                    ? "MEMBER\t" + row.owner() + "\t" + row.member().name() + "\t" + row.member().descriptor()
+                    : "CLASS\t" + row.owner());
+        }
+        ShimSurfaceGapTable table = ShimSurfaceGapTable.read(repo);
+        Set<String> stale = new TreeSet<>();
+        for (Entry entry : table.rows().values()) {
+            if (!existing.contains(entry.key())) {
+                stale.add("第 " + entry.line() + " 行 " + entry.key().replace('\t', ' '));
+            }
+        }
+        assertTrue(stale.isEmpty(), () -> "缺口表里有过期行（这些差异在当前树上已经不存在，删掉它们或有误登记）：\n"
+                + String.join("\n", stale.stream().limit(120).toList())
+                + (stale.size() > 120 ? "\n… 共 " + stale.size() + " 行" : ""));
+    }
+
+    /**
+     * 反例一：少一个成员必须红，并且点名那一条。
+     *
+     * <p>替身类是**真的类文件**（ASM 写进 temp 目录，再由产品同一个读法读回来）：上游有
+     * {@code <init>}/{@code create()} 两条，我们这边只声明 {@code <init>}。
+     */
+    @Test
+    void missingMemberTurnsTheGateRedAndNamesIt(@TempDir Path directory) throws IOException {
+        String owner = "net/minecraftforge/common/ShimSurfaceStandInMissing";
+        Map<String, Map<Member, Integer>> upstream = Map.of(owner, new LinkedHashMap<>(Map.of(
+                new Member(Member.METHOD, "<init>", "()V"), Opcodes.ACC_PUBLIC,
+                new Member(Member.METHOD, "create", "()V"), Opcodes.ACC_PUBLIC)));
+        Map<String, Map<Member, Integer>> ours = ShimSurfaceBaseline.classesIn(
+                writeClass(directory, owner, List.of()));
+
+        List<Row> rows = ShimSurfaceDiff.diff(upstream, ours);
+        assertEquals(1, rows.size(), "上游两条、我们只声明 <init>，差异应当恰好一条: " + rows);
+        assertEquals(Kind.MISSING, rows.get(0).kind());
+        List<Judgement> red = judge(rows, emptyTable()).stream().filter(Judgement::red).toList();
+        assertEquals(1, red.size(), "未登记缺失成员必须红");
+        assertTrue(red.get(0).reason().contains("create"), () -> "必须点名缺的那条成员，实际: " + red.get(0).reason());
+    }
+
+    /** 反例二：多一个成员同样必须红——多出来的成员骗的是模组的分支判断。 */
+    @Test
+    void extraMemberTurnsTheGateRedAndNamesIt(@TempDir Path directory) throws IOException {
+        String owner = "net/minecraftforge/common/ShimSurfaceStandInExtra";
+        Map<String, Map<Member, Integer>> upstream = Map.of(owner, new LinkedHashMap<>(Map.of(
+                new Member(Member.METHOD, "<init>", "()V"), Opcodes.ACC_PUBLIC,
+                new Member(Member.METHOD, "create", "()V"), Opcodes.ACC_PUBLIC)));
+        Map<String, Map<Member, Integer>> ours = ShimSurfaceBaseline.classesIn(
+                writeClass(directory, owner, List.of("invented")));
+
+        List<Row> rows = ShimSurfaceDiff.diff(upstream, ours);
+        assertEquals(1, rows.size(), "我们多一条可见成员，差异应当恰好一条: " + rows);
+        assertEquals(Kind.EXTRA, rows.get(0).kind());
+        List<Judgement> red = judge(rows, emptyTable()).stream().filter(Judgement::red).toList();
+        assertEquals(1, red.size(), "未登记的多余成员必须红");
+        assertTrue(red.get(0).reason().contains("invented"), () -> "必须点名多出来的那条成员，实际: "
+                + red.get(0).reason());
+    }
+
+    /** 正控：登记成 declared-gap 之后同一条缺失必须**不再红**——否则「闸门会红」只是它永远红。 */
+    @Test
+    void declaredGapSettlesTheMissingMember() {
+        String owner = "net/minecraftforge/common/ShimSurfaceStandInDeclared";
+        Member member = new Member(Member.METHOD, "create", "()V");
+        Map<String, Map<Member, Integer>> upstream = Map.of(owner,
+                new LinkedHashMap<>(Map.of(member, Opcodes.ACC_PUBLIC)));
+        ShimSurfaceGapTable table = tableOf(owner, member, ShimSurfaceGapTable.DECLARED_GAP);
+
+        List<Judgement> judgements = judge(ShimSurfaceDiff.diff(upstream, Map.of(owner, new LinkedHashMap<>())), table);
+        assertEquals(1, judgements.size());
+        assertFalse(judgements.get(0).red(), () -> "登记了 declared-gap 的缺失不该红: " + judgements.get(0).reason());
+    }
+
+    /** 空处置行（没有 owner / 判据）读表就该炸：那种行不是登记，是「没人管」。 */
+    @Test
+    void fillRowWithoutOwnerOrCriterionIsRejected(@TempDir Path directory) throws IOException {
+        Path repo = directory;
+        Files.createDirectories(repo.resolve("handoffs"));
+        String header = "# k\tclass\tclass.upstream\tmember\tdescriptor\tdecl\trefs\tdisposition\tcode\towner"
+                + "\tcriterion\treason";
+        Files.writeString(repo.resolve(ShimSurfaceGapTable.FILE), header + "\n"
+                + "MEMBER\tnet/minecraftforge/common/X\tX\tcreate\t()V\t\t0\tfill\tSHIM_MEMBER_ABSENT\t\t\t占位\n");
+
+        IllegalStateException thrown = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> ShimSurfaceGapTable.read(repo));
+        assertTrue(thrown.getMessage().contains("owner"), "必须点名缺的是 owner 与判据: " + thrown.getMessage());
+    }
+
+    /** 私有成员不参与比对：上游的私有助手我们本来就不该照抄，拿它判红会让闸门永远补不掉。 */
+    @Test
+    void privateMembersStayOutOfTheComparison() {
+        String owner = "net/minecraftforge/common/ShimSurfaceStandInPrivate";
+        Map<String, Map<Member, Integer>> upstream = Map.of(owner, new LinkedHashMap<>(Map.of(
+                new Member(Member.METHOD, "helper", "()V"), Opcodes.ACC_PRIVATE,
+                new Member(Member.METHOD, "api", "()V"), Opcodes.ACC_PUBLIC)));
+        Map<String, Map<Member, Integer>> ours = Map.of(owner, new LinkedHashMap<>(Map.of(
+                new Member(Member.METHOD, "api", "()V"), Opcodes.ACC_PUBLIC,
+                new Member(Member.METHOD, "ourPrivateHelper", "()V"), Opcodes.ACC_PRIVATE)));
+
+        assertTrue(ShimSurfaceDiff.diff(upstream, ours).isEmpty(),
+                "只看 public/protected：私有成员的差异两边都不进四栏");
+    }
+
+    /** 类级两栏：上游有整个类型、我们没有 → ABSENT_CLASS；我们有、上游基线没有 → OWN_CLASS。 */
+    @Test
+    void classLevelDifferencesAreReportedSeparately() {
+        String absent = "net/minecraftforge/common/ShimSurfaceStandInAbsentClass";
+        String own = "net/minecraftforge/common/ShimSurfaceStandInOwnClass";
+        List<Row> rows = ShimSurfaceDiff.diff(Map.of(absent, new LinkedHashMap<>()),
+                Map.of(own, new LinkedHashMap<>()));
+
+        assertEquals(List.of(Kind.ABSENT_CLASS, Kind.OWN_CLASS), rows.stream().map(Row::kind).toList());
+        assertTrue(judge(rows, emptyTable()).stream().allMatch(Judgement::red),
+                "类级差异没登记就红：类缺了整个类型时模组会 NoClassDefFoundError");
+        Map<String, Entry> registered = new LinkedHashMap<>();
+        registered.put("CLASS\t" + absent, new Entry("CLASS", absent, "", "", ShimSurfaceGapTable.ABSENT_CLASS,
+                "SHIM_CLASS_NOT_PROVIDED", "", "", "反例用：登记为「上游有、我们不提供」", 1));
+        registered.put("CLASS\t" + own, new Entry("CLASS", own, "", "", ShimSurfaceGapTable.OWN_CLASS,
+                "CLASS_NOT_UPSTREAM", "", "", "反例用：登记为我们自己的实现助手", 2));
+        assertTrue(judge(rows, ShimSurfaceGapTable.ofForTest(registered)).stream().noneMatch(Judgement::red),
+                "登记了 absent-class / own-class 之后不再红：这两栏是下一阶段的工作面，与成员面这条闸门分开计");
+    }
+
+    /** 造一个只声明 {@code <init>()} 加 {@code extra} 里那些方法（返回 int）的替身类，返回它所在的根目录。 */
+    private static Path writeClass(Path root, String internalName, List<String> extraMethods) throws IOException {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
+        MethodVisitor constructor = writer.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        constructor.visitCode();
+        constructor.visitVarInsn(Opcodes.ALOAD, 0);
+        constructor.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        constructor.visitInsn(Opcodes.RETURN);
+        constructor.visitMaxs(1, 1);
+        constructor.visitEnd();
+        if (!extraMethods.isEmpty()) {
+            MethodVisitor create = writer.visitMethod(Opcodes.ACC_PUBLIC, "create", "()V", null, null);
+            create.visitCode();
+            create.visitInsn(Opcodes.RETURN);
+            create.visitMaxs(0, 1);
+            create.visitEnd();
+        }
+        for (String name : extraMethods) {
+            MethodVisitor extra = writer.visitMethod(Opcodes.ACC_PUBLIC, name, "()I", null, null);
+            extra.visitCode();
+            extra.visitInsn(Opcodes.ICONST_0);
+            extra.visitInsn(Opcodes.IRETURN);
+            extra.visitMaxs(1, 1);
+            extra.visitEnd();
+        }
+        writer.visitEnd();
+        Path file = root.resolve(internalName + ".class");
+        Files.createDirectories(file.getParent());
+        Files.write(file, writer.toByteArray());
+        return root;
+    }
+
+    private static ShimSurfaceGapTable emptyTable() {
+        return ShimSurfaceGapTable.ofForTest(Map.of());
+    }
+
+    private static ShimSurfaceGapTable tableOf(String owner, Member member, String disposition) {
+        String code = ShimSurfaceGapTable.DECLARED_GAP.equals(disposition) ? "SHIM_MEMBER_GAP" : "";
+        Entry entry = new Entry("MEMBER", owner, member.name(), member.descriptor(), disposition, code,
+                "unassigned", "反例用判据", "反例用：这条登记只在本用例里存在", 1);
+        return ShimSurfaceGapTable.ofForTest(Map.of(entry.key(), entry));
+    }
+
+    private static String reportLine(Map<Kind, Integer> tally, ShimSurfaceGapTable table) {
+        return "shim.surface missing=" + tally.get(Kind.MISSING) + " extra=" + tally.get(Kind.EXTRA)
+                + " absent-class=" + tally.get(Kind.ABSENT_CLASS) + " own-class=" + tally.get(Kind.OWN_CLASS)
+                + " table=" + table.tallyLine();
+    }
+
+    private static String report(List<Judgement> red, Map<Kind, Integer> tally, ShimSurfaceGapTable table) {
+        Map<String, Integer> byPackage = new LinkedHashMap<>();
+        for (Judgement judgement : red) {
+            String[] parts = judgement.row().owner().split("/");
+            byPackage.merge(parts.length > 3 ? parts[0] + "/" + parts[1] + "/" + parts[2] : judgement.row().owner(),
+                    1, Integer::sum);
+        }
+        List<String> packages = byPackage.entrySet().stream()
+                .sorted((left, right) -> Integer.compare(right.getValue(), left.getValue()))
+                .limit(20)
+                .map(entry -> "  " + entry.getValue() + "\t" + entry.getKey())
+                .toList();
+        List<String> sample = red.stream().limit(40).map(Judgement::reason).toList();
+        return "垫片面没对齐：" + reportLine(tally, table) + "，其中红 " + red.size() + " 条。\n"
+                + "红线按包分布（前 20）：\n" + String.join("\n", packages) + "\n"
+                + "红线样本（前 40，完整的在 " + ShimSurfaceGapTable.FILE + "）：\n" + String.join("\n", sample)
+                + (red.size() > 40 ? "\n… 共 " + red.size() + " 条" : "");
+    }
+}

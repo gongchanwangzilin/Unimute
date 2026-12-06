@@ -59,6 +59,41 @@ final class WatchdogHooks {
 
     static void start(Path gameDirectory) {
         sink().ifPresentOrElse(ready -> ready.start(gameDirectory), () -> skipped("start", "absent"));
+        // 健康监控与看门狗接线：判「慢还是死」的依据在加载分支这一侧（进度 + CPU），看门狗只执行结论。
+        HealthMonitor.start();
+        attachHealth();
+    }
+
+    /**
+     * 把 {@link HealthMonitor} 的四个读口接到看门狗上。
+     *
+     * <p>看门狗在 {@code boot/**}，这一层不认识它的类型，所以走反射、传 JDK 的函数接口。
+     * 接不上不是失败：看门狗会退回「只看日志沉默」的旧口径并打一行 {@code health-degraded}，
+     * 而这里留一行 {@code WATCHDOG_BRIDGE_FAILED} 说明为什么没接上。
+     */
+    private static void attachHealth() {
+        try {
+            Class<?> owner = Class.forName(OWNER, false, WatchdogHooks.class.getClassLoader());
+            java.lang.reflect.Method attach = owner.getMethod("attachHealth",
+                    java.util.function.BooleanSupplier.class,
+                    java.util.function.LongSupplier.class,
+                    java.util.function.Supplier.class,
+                    java.util.function.BooleanSupplier.class);
+            java.util.function.BooleanSupplier blocked = HealthMonitor::isBlocked;
+            java.util.function.LongSupplier blockedFor = HealthMonitor::blockedForMillis;
+            java.util.function.Supplier<String> reason = HealthMonitor::blockedReason;
+            java.util.function.BooleanSupplier degraded = HealthMonitor::isDegraded;
+            attach.invoke(null, blocked, blockedFor, reason, degraded);
+        } catch (ClassNotFoundException | NoSuchMethodException absent) {
+            reportDefect("resolve-health", absent);
+        } catch (ReflectiveOperationException | RuntimeException broken) {
+            reportDefect("attach-health", broken);
+        }
+    }
+
+    /** 做完了一件具体的事（类定义、资源读取）：健康判据的「在动」就靠这个计数。 */
+    static void progress() {
+        LoadState.progress();
     }
 
     /**
@@ -69,6 +104,8 @@ final class WatchdogHooks {
      * @param classCount 该段预计处理的类数（看门狗用它算预算），不知道就给 0
      */
     static void stage(String constantName, String detail, int classCount) {
+        // 阶段同时记进本层的进度状态：看门狗那边的阶段只用于预算，判死活读的是这一份。
+        LoadState.stage(constantName, detail);
         sink().ifPresentOrElse(
                 ready -> ready.stage(constantName, detail, classCount),
                 () -> skipped(constantName, "absent"));

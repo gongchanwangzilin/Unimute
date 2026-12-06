@@ -1,0 +1,7 @@
+# ratchet baseline for the shim surface gate (handoffs/shim-surface-gaps.tsv)
+# the gate requires EXACT equality: more than this is a new gap, fewer means the table was not updated
+# update this file in the same commit that changes the table
+missing.total=1657
+missing.open=1063
+extra.total=249
+extra.open=249

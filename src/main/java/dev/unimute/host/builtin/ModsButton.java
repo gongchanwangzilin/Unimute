@@ -11,7 +11,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 标题界面上的一个入口：「Mods」按钮（{@code x=8}，宽 120）。
+ * 标题界面上的一个入口：「Mods」按钮。
+ *
+ * <p>几何照 Forge 47.4.28：{@code (width/2-100, height/4+96, 98x20)}，独占 {@code k+48} 那一行
+ * （该行右半格是空的，Options/Quit 在 {@code k+84}）。证据见 {@link #geometryFor(int, int)} 的字节码摘录。
  *
  * <p><b>为什么只有一个。</b>早先这里还挂过第二个按钮「本次加载放弃了什么」，点开是一个独立的报告屏，
  * 并且在标题屏初始化完成时还会自动弹一次。三条出口对报告来说已经够了（启动摘要一行、游戏目录
@@ -80,16 +83,6 @@ public final class ModsButton {
     private static final int FORGE_ROW_DOWN = 48;
 
     private static final int FORGE_BUTTON_WIDTH = 98;
-
-    /**
-     * 我们让 Mods 独占**上一行**：`-24` 是一个按钮行距。
-     *
-     * <p>为什么不再与 Realms 同一行：Forge 的排法是「左半格 Mods、右半格 Realms、中间 4 像素」——
-     * 数学上不重叠，但实机截图里两段文字确实互相压（`Mod\Minecraft Realms`）。同排相邻的两个控件
-     * 只要有任何一个的文本宽度超出它自己的格子，就会压到邻居上，而文本宽度随语言/字体变。
-     * 把它放到独立的行之后，「压字」这件事在几何上就不可能发生——不是把间距调大，是取消共排。
-     */
-    private static final int SEPARATE_ROW = 24;
 
     private static final int FORGE_BUTTON_HEIGHT = 20;
 
@@ -245,10 +238,18 @@ public final class ModsButton {
     /**
      * 按 Forge 47.4.28 的公式算几何：{@code x = width/2 - 100}、{@code y = height/4 + 96}、{@code 98x20}。
      *
-     * <p>{@code y} 的来源是 Forge 那行 {@code pos(width/2-100, k+48)}，而 {@code k = height/4 + 48}——
-     * 两个 48 都在（{@code FORGE_ROW_DOWN}），所以是 {@code height/4 + 96}；再上移一整行
-     * （{@code -SEPARATE_ROW}）让它不与原版 Realms {@code (width/2+2, k+48, 98, 20)} 同排。
-     * 同排相邻时两段文字会互相压（实机截图为证），独占一行把这个可能取消掉。
+     * <p><b>为什么这里不许再减任何偏移</b>（此前减过 {@code 24}，实机把按钮送进了 Multiplayer/Realms 那一行）。
+     * 同一份 {@code TitleScreen#m_7856_}/{@code #m_96763_} 字节码给出的四行是：
+     * <pre>
+     *   k        = height/4 + 48
+     *   k        : Singleplayer (width/2-100, 200 宽)
+     *   k + 24   : Multiplayer (width/2-100, 98) | Realms (width/2+2, 98)   ← 满行，没有空位
+     *   k + 48   : Mods (width/2-100, 98)                                    ← 右半格是空的
+     *   k + 84   : Options (width/2-100, 98) | Quit                          ← {k+72}+12，见字节码 233-236
+     * </pre>
+     * 也就是说 Forge 已经把 Mods 放在「右半格为空」的一行上——它本来就是独占一行。再减 24 反而把它
+     * 抬回 {@code k+24}，与 Multiplayer 的矩形完全重合（x、宽、高都一样），两条文案同格渲染。
+     * 实机截图（dist {@code fa944af0}）里 `Mods` 与 `Multiplayer` 挤在一起，就是这一步造成的。
      */
     public static Geometry geometryFor(int screenWidth, int screenHeight) {
         if (screenWidth <= 0 || screenHeight <= 0) {
@@ -256,7 +257,7 @@ public final class ModsButton {
         }
         return new Geometry(
                 screenWidth / 2 + FORGE_ROW_LEFT,
-                screenHeight / 4 + FORGE_ROW_DOWN + FORGE_ROW_DOWN - SEPARATE_ROW,
+                screenHeight / 4 + FORGE_ROW_DOWN + FORGE_ROW_DOWN,
                 FORGE_BUTTON_WIDTH,
                 FORGE_BUTTON_HEIGHT);
     }
@@ -280,8 +281,12 @@ public final class ModsButton {
                 + "（实际 width=" + (screenWidth.isPresent() ? "measured" : "missing")
                 + " height=" + (screenHeight.isPresent() ? "measured" : "missing")
                 + "），固定带按兜底屏宽 " + fallbackWidth + "、兜底屏高 " + fallbackHeight + " 定位");
+        // 兜底位置**不许压到原版版本行**：`Minecraft 1.20.1 …` 的绘制基线在 height-10，
+        // 字形盒大致占 height-19…height-7；按钮 20 高，落在 height-28…height-8 恰好把它盖掉——
+        // 实机截图（dist fa944af0）左下角只剩 `necraft 1.20.1/unimute (Modded)`，左边两个字符被按钮盖住。
+        // 上移一整行（24）后按钮占 height-52…height-32，与版本行不再相交。
         int x = 8;
-        int y = fallbackHeight - 28;
+        int y = fallbackHeight - 52;
         Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods),
                 x, y, FIXED_WIDTH, FIXED_HEIGHT);
         invoke(addChild(screen, mods), screen, mods);

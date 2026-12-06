@@ -56,7 +56,7 @@ class LoggerSurfaceTest {
         String marker = "Lorg/apache/logging/log4j/Marker;";
 
         String[] expected = {
-            "getMarker(" + marker + ")Lorg/apache/logging/log4j/Marker;",
+            "getMarker(Ljava/lang/String;)Lorg/apache/logging/log4j/Marker;",
             "debug(" + marker + "Ljava/lang/String;)V",
             "debug(" + marker + "Ljava/lang/String;Ljava/lang/Object;)V",
             "warn(" + marker + "Ljava/lang/String;Ljava/lang/Object;)V",

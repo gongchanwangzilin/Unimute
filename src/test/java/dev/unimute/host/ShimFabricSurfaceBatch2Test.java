@@ -85,9 +85,13 @@ class ShimFabricSurfaceBatch2Test {
         return expected;
     }
 
+    /** 只收 public 方法：模组只能引用 public 成员，私有助手不是公开面。 */
     private static TreeSet<String> declaredMethods(ClassNode node) {
         TreeSet<String> methods = new TreeSet<>();
         for (MethodNode method : node.methods) {
+            if ((method.access & Opcodes.ACC_PUBLIC) == 0) {
+                continue;
+            }
             if ("<clinit>".equals(method.name) || "<init>".equals(method.name)) {
                 continue;
             }

@@ -231,15 +231,16 @@ public final class AccessTransformerEngine {
 
     /** 装配时快照的映射表内容；{@code null} 表示这次启动没有映射表（不能凭空投影）。 */
     private static byte[] snapshot(Path mappings) {
-        if (mappings == null) {
-            return null;
+        byte[] bytes = null;
+        if (mappings != null) {
+            try {
+                bytes = Files.readAllBytes(mappings);
+            } catch (IOException unreadable) {
+                throw new IllegalStateException("映射表读不出来（AT 名字投影要用它）：" + mappings + " → " + unreadable,
+                        unreadable);
+            }
         }
-        try {
-            return Files.readAllBytes(mappings);
-        } catch (IOException unreadable) {
-            throw new IllegalStateException("映射表读不出来（AT 名字投影要用它）：" + mappings + " → " + unreadable,
-                    unreadable);
-        }
+        return bytes;
     }
 
     /**
@@ -260,19 +261,13 @@ public final class AccessTransformerEngine {
         } catch (IOException unwritable) {
             throw new IllegalStateException("AT 映射表快照落盘失败（名字投影要用它）", unwritable);
         }
-        AccessTransformerResolver resolver;
+        // 退出时再删：删失败不影响判据，也不需要在一个 catch 里决定「这条要不要升格成拒绝」。
+        temp.toFile().deleteOnExit();
         try {
-            resolver = AccessTransformerResolver.of(temp, waiting.hostClasses());
+            return AccessTransformerResolver.of(temp, waiting.hostClasses());
         } catch (IOException unreadable) {
             throw new IllegalStateException("映射表读不出来（AT 名字投影要用它，快照 " + temp + "）", unreadable);
         }
-        try {
-            Files.deleteIfExists(temp);
-        } catch (IOException undeleted) {
-            // 临时文件删不掉不影响判据，但必须说出来：它会在盘上留一份 3.9MB 的副本。
-            System.out.println("access-transformers temp-undeleted path=" + temp + " reason=" + undeleted);
-        }
-        return resolver;
     }
 
     /** 装配自证：一句话说清装了什么；没装时也要能说出来。 */

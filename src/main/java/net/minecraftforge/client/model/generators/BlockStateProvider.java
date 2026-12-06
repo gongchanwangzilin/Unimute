@@ -2,8 +2,10 @@ package net.minecraftforge.client.model.generators;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.Objects;
+import net.minecraft.class_2248;
 import net.minecraft.class_2405;
 import net.minecraft.class_7403;
+import net.minecraft.class_2960;
 import net.minecraft.class_7784;
 import net.minecraftforge.common.data.ExistingFileHelper;
 
@@ -31,10 +33,48 @@ public abstract class BlockStateProvider implements class_2405 {
 
     public final ExistingFileHelper existingFileHelper;
 
+    /**
+     * 内建的方块模型提供器（上游字段 {@code blockModels}，由 {@link #models()} 交出）。
+     *
+     * <p>上游在构造器里 new 一个匿名子类；我们同样，但它的 {@code registerModels()} 直接带码抛——
+     * 数据生成整合这一步本仓没有（{@link #DATAGEN_UNSUPPORTED}）。这样 {@code models()} 交出去的
+     * 构建器是真的（{@code getBuilder}/{@code withExistingParent} 都能用），而不是一个什么都不做的壳。
+     */
+    private final BlockModelProvider blockModels;
+
     protected BlockStateProvider(class_7784 output, String modid, ExistingFileHelper existingFileHelper) {
         this.output = Objects.requireNonNull(output, "output");
         this.modid = Objects.requireNonNull(modid, "modid");
         this.existingFileHelper = Objects.requireNonNull(existingFileHelper, "existingFileHelper");
+        this.blockModels = new BlockModelProvider(output, modid, existingFileHelper) {
+            @Override
+            protected void registerModels() {
+                throw new UnsupportedOperationException(DATAGEN_UNSUPPORTED
+                        + ": BlockStateProvider 内建的 blockModels 不登记模型——本加载器没有数据生成的输出端");
+            }
+        };
+    }
+
+    /** 方块模型构建器（上游 {@code models()}，返回构造器里建好的那一个）。 */
+    public BlockModelProvider models() {
+        return blockModels;
+    }
+
+    /**
+     * 方块贴图在资源里的位置（上游 {@code blockTexture(Block)}）。
+     *
+     * <p>字节码：{@code key(block)} 取注册 id，再用
+     * {@code new ResourceLocation(id.getNamespace(), BLOCK_FOLDER + "/" + id.getPath())} 造一个。
+     * 所以 {@code minecraft:stone} 的贴图位置是 {@code minecraft:block/stone}。
+     */
+    public class_2960 blockTexture(class_2248 block) {
+        class_2960 id = key(Objects.requireNonNull(block, "block"));
+        return new class_2960(id.method_12836(), ModelProvider.BLOCK_FOLDER + "/" + id.method_12832());
+    }
+
+    /** 上游私有助手 {@code key(Block)}：{@code ForgeRegistries.BLOCKS.getKey(block)}（字节码 getstatic + invokeinterface）。 */
+    private static class_2960 key(class_2248 block) {
+        return net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(block);
     }
 
     /** 子类在这里声明方块状态；本类不调用它（数据生成不是我们的链路）。 */

@@ -313,7 +313,7 @@ else
   refusal_json_native=$OUT/refusal-codes.json
   refusal_out_native=$OUT/REFUSAL-CODES.md
 fi
-REFUSAL_LINE=$("$PY_BIN" "$HERE/render-refusal-codes.py" --json "$refusal_json_native"     --out "$refusal_out_native" --version "$VERSION") || fail "refusal-codes" "渲染 REFUSAL-CODES.md 失败"
+REFUSAL_LINE=$("$PY_BIN" "$REPO/scripts/render-refusal-codes.py" --json "$refusal_json_native"     --out "$refusal_out_native" --version "$VERSION") || fail "refusal-codes" "渲染 REFUSAL-CODES.md 失败"
 echo "LOADER_DIST_REFUSAL_CODES $REFUSAL_LINE"
 [ -s "$OUT/REFUSAL-CODES.md" ] || fail "refusal-codes-readback" "渲染后的 REFUSAL-CODES.md 是空的"
 

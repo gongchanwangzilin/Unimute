@@ -7,9 +7,13 @@ import java.util.function.Supplier;
 import net.minecraft.class_1297;
 import net.minecraft.class_1792;
 import net.minecraft.class_1799;
+import net.minecraft.class_1814;
+import net.minecraft.class_1920;
+import net.minecraft.class_2338;
 import net.minecraft.class_2561;
 import net.minecraft.class_2960;
 import net.minecraft.class_3414;
+import net.minecraft.class_3610;
 import net.minecraftforge.common.SoundAction;
 
 /**
@@ -24,9 +28,20 @@ import net.minecraftforge.common.SoundAction;
  * {@code <init>}3 {@code isAir}2 {@code getDescription}/{@code getSound}/{@code getDescriptionId} 各 1），
  * 且都是**模组覆写自己那份子类**——所以这些成员必须是我们这个基类上真实存在、签名可覆写的。
  *
+ * <p><b>已实现</b>：属性读取族全部（{@code getLightLevel}/{@code getDensity}/{@code getTemperature}/{@code getViscosity}/
+ * {@code getRarity}，各自带 {@code FluidStack} 与 {@code (FluidState, BlockAndTintGetter, BlockPos)} 两个上游重载）、
+ * {@code getDescription}/{@code getDescriptionId}/{@code getSound} 的 {@code FluidStack} 重载、
+ * {@code canConvertToSource(FluidStack)}、{@code canHydrate(FluidStack)}，以及
+ * {@code Properties} 上对应的 {@code rarity}/{@code canConvertToSource}/{@code canHydrate} 三个 setter。
+ * 每个方法体都照上游 47.4.28 {@code javap -p -c} 的形态（属性族是「直接返回字段」，重载族是「转调无参版」）。
+ *
  * <p><b>没实现的一族</b>：{@code motionScale}/{@code canDrownIn}/{@code move}/{@code supportsBoating} 这类
  * 「实体在流体里的物理」回调没声明——它们是值生成器在物理循环里调的，我们既没有那条循环，也没有
  * 实体碰撞的上下文。调用会得到 {@code NoSuchMethodError}（指向我们没做），而不是一个假值。
+ *
+ * <p><b>另一个没实现的</b>：{@code isVanilla()} 要拿 {@code ForgeMod.WATER_TYPE}/{@code ForgeMod.LAVA_TYPE}
+ * 两个 {@code RegistryObject} 做同一性比较，而 Forge 的流体注册项在我们的注册表里没有——判据缺输入，
+ * 记缺口不假判（不能写成「永远 false」，那会让真实水/岩浆的流体被当自定义流体走错分支）。
  */
 public class FluidType {
 
@@ -65,6 +80,102 @@ public class FluidType {
     /** 光照等级（0–15）。 */
     public int getLightLevel() {
         return properties.lightLevel;
+    }
+
+    /** 密度（上游直接返回字段，默认 1000）。 */
+    public int getDensity() {
+        return properties.density;
+    }
+
+    /** 温度（默认 300，可用于冻伤/蒸发判定）。 */
+    public int getTemperature() {
+        return properties.temperature;
+    }
+
+    /** 黏度（默认 1000）。 */
+    public int getViscosity() {
+        return properties.viscosity;
+    }
+
+    /** 稀有度（默认 {@code Rarity.COMMON}）。 */
+    public class_1814 getRarity() {
+        return properties.rarity;
+    }
+
+    /**
+     * 带 {@link FluidStack} 的重载：上游体只有一句 {@code return getLightLevel();}
+     * ——栈参数留给子类覆写时读 NBT，基类不看它。
+     */
+    public int getLightLevel(FluidStack stack) {
+        return getLightLevel();
+    }
+
+    /** 上游体：{@code return getDensity();}。 */
+    public int getDensity(FluidStack stack) {
+        return getDensity();
+    }
+
+    /** 上游体：{@code return getTemperature();}。 */
+    public int getTemperature(FluidStack stack) {
+        return getTemperature();
+    }
+
+    /** 上游体：{@code return getViscosity();}。 */
+    public int getViscosity(FluidStack stack) {
+        return getViscosity();
+    }
+
+    /** 上游体：{@code return getRarity();}。 */
+    public class_1814 getRarity(FluidStack stack) {
+        return getRarity();
+    }
+
+    /** 上游体：{@code return getLightLevel();}——区块/位置参数留给子类覆写时读方块状态。 */
+    public int getLightLevel(class_3610 state, class_1920 level, class_2338 pos) {
+        return getLightLevel();
+    }
+
+    /** 上游体：{@code return getDensity();}。 */
+    public int getDensity(class_3610 state, class_1920 level, class_2338 pos) {
+        return getDensity();
+    }
+
+    /** 上游体：{@code return getTemperature();}。 */
+    public int getTemperature(class_3610 state, class_1920 level, class_2338 pos) {
+        return getTemperature();
+    }
+
+    /** 上游体：{@code return getViscosity();}。 */
+    public int getViscosity(class_3610 state, class_1920 level, class_2338 pos) {
+        return getViscosity();
+    }
+
+    /** 上游体：{@code return getDescriptionId();}。 */
+    public String getDescriptionId(FluidStack stack) {
+        return getDescriptionId();
+    }
+
+    /**
+     * 上游体：{@code Component.translatable(getDescriptionId(stack))}——按翻译键取译文，
+     * 与无参 {@link #getDescription()} 同一形态，所以直接转调它。
+     */
+    public class_2561 getDescription(FluidStack stack) {
+        return getDescription();
+    }
+
+    /** 上游体：{@code return getSound(action);}。 */
+    public class_3414 getSound(FluidStack stack, SoundAction action) {
+        return getSound(action);
+    }
+
+    /** 能不能无限取源（上游直接返回属性字段，默认 {@code false}）。 */
+    public boolean canConvertToSource(FluidStack stack) {
+        return properties.canConvertToSource;
+    }
+
+    /** 能不能给海绵/湿海绵那类「含水」行为供水（上游直接返回属性字段，默认 {@code false}）。 */
+    public boolean canHydrate(FluidStack stack) {
+        return properties.canHydrate;
     }
 
     /** 某种动作对应的音效；没有就回 null（上游语义：没有声音是可接受状态）。 */
@@ -114,6 +225,12 @@ public class FluidType {
 
         private int temperature = 300;
 
+        private class_1814 rarity = class_1814.field_8906;
+
+        private boolean canConvertToSource = false;
+
+        private boolean canHydrate = false;
+
         private boolean air = false;
 
         private boolean lighterThanAir = false;
@@ -158,6 +275,24 @@ public class FluidType {
 
         public Properties temperature(int temperature) {
             this.temperature = temperature;
+            return this;
+        }
+
+        /** 稀有度（默认 {@code Rarity.COMMON}）。 */
+        public Properties rarity(class_1814 rarity) {
+            this.rarity = Objects.requireNonNull(rarity, "rarity");
+            return this;
+        }
+
+        /** 能不能无限取源。 */
+        public Properties canConvertToSource(boolean value) {
+            this.canConvertToSource = value;
+            return this;
+        }
+
+        /** 能不能供水（海绵那类）。 */
+        public Properties canHydrate(boolean value) {
+            this.canHydrate = value;
             return this;
         }
 

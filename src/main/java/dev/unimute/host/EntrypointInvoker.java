@@ -36,6 +36,16 @@ public final class EntrypointInvoker {
 
     static final String COMPONENT = "entrypoint-executor";
 
+    /** 「制品文件系统自证行」是否已经打过：一次运行只打一次，`HostBridge#reset()` 清掉。 */
+    private static final java.util.concurrent.atomic.AtomicBoolean FILESYSTEMS_REPORTED =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** 一次运行开始时清掉自证状态，否则第二次启动的日志里一行都没有。 */
+    static void resetEvidence() {
+        FILESYSTEMS_REPORTED.set(false);
+        ModJarFileSystems.resetEvidence();
+    }
+
     /** Kotlin 给每个类都打的注解（RUNTIME 保留）：按全名认，不在编译期依赖 Kotlin 运行时。 */
     private static final String KOTLIN_METADATA = "kotlin.Metadata";
 
@@ -68,6 +78,11 @@ public final class EntrypointInvoker {
      * @throws ModClassLoader.HostFailureException 任何失败形态，携带具体码与归因
      */
     public Execution invoke(ModClassLoader loader, String modId, UmIr.Entrypoint entrypoint) {
+        // 一次运行只打一次：第一个入口点执行前，把「制品文件系统开着几个」报出来。
+        // 放在这里而不是装载处，是因为装载处没有「一次运行」的边界；入口点执行是模组第一次真正用文件系统的地方。
+        if (FILESYSTEMS_REPORTED.compareAndSet(false, true)) {
+            System.out.println(ModJarFileSystems.summaryLine());
+        }
         Objects.requireNonNull(loader, "loader");
         Objects.requireNonNull(modId, "modId");
         Objects.requireNonNull(entrypoint, "entrypoint");

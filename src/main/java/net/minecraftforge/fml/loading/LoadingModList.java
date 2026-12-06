@@ -118,7 +118,9 @@ public final class LoadingModList {
         }
         Map<Path, ModFileInfo> byPath = new LinkedHashMap<>();
         for (Map.Entry<Path, List<IModInfo>> each : modsByFile.entrySet()) {
-            byPath.put(each.getKey(), new ModFile(each.getKey(), each.getValue()).getModFileInfo());
+            // 取回的是我们自己的实现（ModFile#getModFileInfo 的公开返回类型必须是上游的 IModFileInfo，
+            // 这里按已知实现收窄，不靠改公开类型取巧）。
+            byPath.put(each.getKey(), (ModFileInfo) new ModFile(each.getKey(), each.getValue()).getModFileInfo());
         }
         return byPath;
     }

@@ -272,6 +272,15 @@ def repo_classes(also_refs: list[str]) -> set[str]:
     return found
 
 
+def discover_refs(prefix: str) -> list[str]:
+    try:
+        out = subprocess.run(["git", "-C", REPO, "for-each-ref", "--format=%(refname:short)", prefix],
+                             capture_output=True, check=True, text=True).stdout
+    except Exception:
+        return []
+    return sorted(line.strip() for line in out.splitlines() if line.strip())
+
+
 def main() -> int:
     import argparse
 
@@ -281,11 +290,15 @@ def main() -> int:
     parser.add_argument("--manifest", default=os.path.join(REPO, "handoffs", "shimgen-manifest.tsv"))
     parser.add_argument("--limit", type=int, default=30)
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--also-ref", action="append", default=[],
-                        help="这些 ref 上的 src/main/java 也视为已存在（默认已落地/在评审中的实现不许覆盖）")
+    parser.add_argument("--also-ref", action="append", default=None,
+                        help="这些 ref 上的 src/main/java 也视为已存在。不传时默认 origin/main + 所有 origin/unim117/* 分支")
     parser.add_argument("jars", nargs="+")
     args = parser.parse_args()
 
+    if args.also_ref is None:
+        # 「已落地/在评审中的实现不许覆盖」不能靠人记得传参数：默认把 main 与所有在跑的垫片分支都算进去。
+        # 少传一条 ref 的后果是给同一路径再生成一份桩，两条分支合入就是同名两份实现。
+        args.also_ref = ["origin/main"] + discover_refs("refs/remotes/origin/unim117/")
     upstream, _ = load_upstream(args.jars)
     mc = zipfile.ZipFile(os.path.join(REPO, "libs", "minecraft-1.20.1-intermediary.jar"))
     mc_names = {info.filename[:-6] for info in mc.infolist() if info.filename.endswith(".class")}

@@ -28,10 +28,10 @@ net/minecraftforge/event/level/BlockEvent$BreakEvent		skipped	not-a-shim-prefix	
 net/fabricmc/fabric/api/biome/v1/BiomeModifications		skipped	types-unresolved:net/fabricmc/fabric/api/biome/v1/BiomeModification	0
 net/fabricmc/fabric/api/blockrenderlayer/v1/BlockRenderLayerMap		skipped	types-unresolved:net/fabricmc/fabric/api/blockrenderlayer/v1/BlockRenderLayerMap	0
 net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientTickEvents$StartTick		skipped	nested-type-handled-with-owner	0
-net/fabricmc/fabric/api/client/item/v1/ItemTooltipCallback	src/main/java/net/fabricmc/fabric/api/client/item/v1/ItemTooltipCallback.java	generated	upstream=META-INF/jars/fabric-item-api-v1-0.92.2.jar	1
+net/fabricmc/fabric/api/client/item/v1/ItemTooltipCallback		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/model/loading/v1/ModelLoadingPlugin		skipped	types-unresolved:net/fabricmc/fabric/api/client/model/loading/v1/ModelLoadingPlugin,net/fabricmc/fabric/api/client/model/loading/v1/ModelLoadingPlugin$Context	0
 net/fabricmc/fabric/api/client/model/loading/v1/ModelLoadingPlugin$Context		skipped	nested-type-handled-with-owner	0
-net/fabricmc/fabric/api/client/model/loading/v1/ModelModifier	src/main/java/net/fabricmc/fabric/api/client/model/loading/v1/ModelModifier.java	generated	upstream=META-INF/jars/fabric-model-loading-api-v1-0.92.2.jar	4
+net/fabricmc/fabric/api/client/model/loading/v1/ModelModifier		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/model/loading/v1/ModelModifier$AfterBake		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/client/model/loading/v1/ModelModifier$AfterBake$Context		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/lookup/v1/block/BlockApiLookup$BlockApiProvider		skipped	nested-type-handled-with-owner	0
@@ -45,7 +45,7 @@ net/fabricmc/fabric/api/renderer/v1/model/ForwardingBakedModel		skipped	types-un
 net/fabricmc/fabric/api/renderer/v1/model/SpriteFinder		skipped	types-unresolved:net/fabricmc/fabric/api/renderer/v1/mesh/QuadView,net/fabricmc/fabric/api/renderer/v1/model/SpriteFinder	0
 net/fabricmc/fabric/api/renderer/v1/render/RenderContext		skipped	types-unresolved:net/fabricmc/fabric/api/renderer/v1/mesh/QuadEmitter,net/fabricmc/fabric/api/renderer/v1/render/RenderContext$BakedModelConsumer,net/fabricmc/fabric/api/renderer/v1/render/RenderContext$QuadTransform	0
 net/fabricmc/fabric/api/resource/ResourceReloadListenerKeys		skipped	skipped=hand-written	0
-net/fabricmc/fabric/api/resource/SimpleSynchronousResourceReloadListener	src/main/java/net/fabricmc/fabric/api/resource/SimpleSynchronousResourceReloadListener.java	generated	upstream=META-INF/jars/fabric-resource-loader-v0-0.92.2.jar	0
+net/fabricmc/fabric/api/resource/SimpleSynchronousResourceReloadListener		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/transfer/v1/context/ContainerItemContext		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/context/ContainerItemContext,net/fabricmc/fabric/api/transfer/v1/item/ItemVariant,net/fabricmc/fabric/api/transfer/v1/storage/base/SingleSlotStorage,net/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext	0
 net/fabricmc/fabric/api/transfer/v1/transaction/Transaction		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/transaction/Transaction,net/fabricmc/fabric/api/transfer/v1/transaction/Transaction$Lifecycle,net/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext	0
 net/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/transaction/Transaction,net/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext$CloseCallback,net/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext$OuterCloseCallback	0
@@ -60,19 +60,19 @@ net/minecraftforge/fml/loading/moddiscovery/ModInfo		skipped	not-a-shim-prefix	0
 net/minecraftforge/resource/PathPackResources		skipped	not-a-shim-prefix	0
 net/fabricmc/fabric/api/client/particle/v1/ParticleFactoryRegistry		skipped	types-unresolved:net/fabricmc/fabric/api/client/particle/v1/ParticleFactoryRegistry,net/fabricmc/fabric/api/client/particle/v1/ParticleFactoryRegistry$PendingParticleFactory	0
 net/fabricmc/fabric/api/client/particle/v1/ParticleFactoryRegistry$PendingParticleFactory		skipped	nested-type-handled-with-owner	0
-net/fabricmc/fabric/api/client/render/fluid/v1/FluidRenderHandler	src/main/java/net/fabricmc/fabric/api/client/render/fluid/v1/FluidRenderHandler.java	generated	upstream=META-INF/jars/fabric-rendering-fluids-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/client/render/fluid/v1/FluidRenderHandler		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/render/fluid/v1/FluidRenderHandlerRegistry		skipped	types-unresolved:net/fabricmc/fabric/api/client/render/fluid/v1/FluidRenderHandlerRegistry	0
 net/fabricmc/fabric/api/client/rendering/v1/BuiltinItemRendererRegistry		skipped	types-unresolved:net/fabricmc/fabric/api/client/rendering/v1/BuiltinItemRenderer,net/fabricmc/fabric/api/client/rendering/v1/BuiltinItemRendererRegistry,net/fabricmc/fabric/api/client/rendering/v1/BuiltinItemRendererRegistry$DynamicItemRenderer	0
 net/fabricmc/fabric/api/client/rendering/v1/BuiltinItemRendererRegistry$DynamicItemRenderer		skipped	nested-type-handled-with-owner	0
-net/fabricmc/fabric/api/client/rendering/v1/EntityRendererRegistry	src/main/java/net/fabricmc/fabric/api/client/rendering/v1/EntityRendererRegistry.java	generated	upstream=META-INF/jars/fabric-rendering-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/client/rendering/v1/EntityRendererRegistry		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/rendering/v1/LivingEntityFeatureRendererRegistrationCallback		skipped	types-unresolved:net/fabricmc/fabric/api/client/rendering/v1/LivingEntityFeatureRendererRegistrationCallback$RegistrationHelper	0
 net/fabricmc/fabric/api/client/rendering/v1/LivingEntityFeatureRendererRegistrationCallback$RegistrationHelper		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/entity/FakePlayer		skipped	super-without-noarg-ctor:net/minecraft/class_3222	0
-net/fabricmc/fabric/api/itemgroup/v1/FabricItemGroupEntries	src/main/java/net/fabricmc/fabric/api/itemgroup/v1/FabricItemGroupEntries.java	generated	upstream=META-INF/jars/fabric-item-group-api-v1-0.92.2.jar	0
-net/fabricmc/fabric/api/itemgroup/v1/ItemGroupEvents	src/main/java/net/fabricmc/fabric/api/itemgroup/v1/ItemGroupEvents.java	generated	upstream=META-INF/jars/fabric-item-group-api-v1-0.92.2.jar	1
+net/fabricmc/fabric/api/itemgroup/v1/FabricItemGroupEntries		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/itemgroup/v1/ItemGroupEvents		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/itemgroup/v1/ItemGroupEvents$ModifyEntries		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/networking/v1/ServerPlayConnectionEvents		skipped	skipped=hand-written	0
-net/fabricmc/fabric/api/object/builder/v1/entity/FabricDefaultAttributeRegistry	src/main/java/net/fabricmc/fabric/api/object/builder/v1/entity/FabricDefaultAttributeRegistry.java	generated	upstream=META-INF/jars/fabric-object-builder-api-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/object/builder/v1/entity/FabricDefaultAttributeRegistry		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/object/builder/v1/entity/FabricEntityTypeBuilder		skipped	types-unresolved:net/fabricmc/fabric/api/object/builder/v1/entity/FabricEntityTypeBuilder,net/fabricmc/fabric/api/object/builder/v1/entity/FabricEntityTypeBuilder$Living,net/fabricmc/fabric/api/object/builder/v1/entity/FabricEntityTypeBuilder$Mob	0
 net/fabricmc/fabric/api/renderer/v1/material/BlendMode		skipped	enum-needs-constants	0
 net/fabricmc/fabric/api/renderer/v1/material/MaterialFinder		skipped	types-unresolved:net/fabricmc/fabric/api/renderer/v1/material/BlendMode,net/fabricmc/fabric/api/renderer/v1/material/MaterialFinder,net/fabricmc/fabric/api/renderer/v1/material/MaterialView,net/fabricmc/fabric/api/renderer/v1/material/RenderMaterial	0
@@ -86,7 +86,7 @@ net/fabricmc/fabric/api/renderer/v1/render/RenderContext$QuadTransform		skipped	
 net/fabricmc/fabric/api/transfer/v1/client/fluid/FluidVariantRendering		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/client/fluid/FluidVariantRenderHandler,net/fabricmc/fabric/api/transfer/v1/fluid/FluidVariant	0
 net/fabricmc/fabric/api/transfer/v1/fluid/FluidVariantAttributeHandler		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/fluid/FluidVariant	0
 net/fabricmc/fabric/api/transfer/v1/fluid/FluidVariantAttributes		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/fluid/FluidVariant,net/fabricmc/fabric/api/transfer/v1/fluid/FluidVariantAttributeHandler	0
-net/fabricmc/fabric/api/transfer/v1/item/ItemStorage	src/main/java/net/fabricmc/fabric/api/transfer/v1/item/ItemStorage.java	generated	upstream=META-INF/jars/fabric-transfer-api-v1-0.92.2.jar	1
+net/fabricmc/fabric/api/transfer/v1/item/ItemStorage		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/transfer/v1/item/ItemVariant		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/item/ItemVariant,net/fabricmc/fabric/api/transfer/v1/storage/TransferVariant	0
 net/fabricmc/fabric/api/transfer/v1/storage/base/SingleSlotStorage		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/storage/SlottedStorage,net/fabricmc/fabric/api/transfer/v1/storage/StorageView,net/fabricmc/fabric/api/transfer/v1/storage/base/SingleSlotStorage	0
 net/minecraftforge/client/model/generators/VariantBlockStateBuilder$PartialBlockstate		skipped	not-a-shim-prefix	0
@@ -97,28 +97,28 @@ net/minecraftforge/entity/IEntityAdditionalSpawnData		skipped	not-a-shim-prefix	
 net/minecraftforge/event/level/BlockEvent$FarmlandTrampleEvent		skipped	not-a-shim-prefix	0
 net/minecraftforge/fluids/ForgeFlowingFluid		skipped	not-a-shim-prefix	0
 net/minecraftforge/fluids/ForgeFlowingFluid$Properties		skipped	not-a-shim-prefix	0
-net/fabricmc/fabric/api/biome/v1/BiomeSelectionContext	src/main/java/net/fabricmc/fabric/api/biome/v1/BiomeSelectionContext.java	generated	upstream=META-INF/jars/fabric-biome-api-v1-0.92.2.jar	0
-net/fabricmc/fabric/api/biome/v1/BiomeSelectors	src/main/java/net/fabricmc/fabric/api/biome/v1/BiomeSelectors.java	generated	upstream=META-INF/jars/fabric-biome-api-v1-0.92.2.jar	0
-net/fabricmc/fabric/api/blockview/v2/RenderDataBlockEntity	src/main/java/net/fabricmc/fabric/api/blockview/v2/RenderDataBlockEntity.java	generated	upstream=META-INF/jars/fabric-block-view-api-v2-0.92.2.jar	0
-net/fabricmc/fabric/api/client/command/v2/ClientCommandRegistrationCallback	src/main/java/net/fabricmc/fabric/api/client/command/v2/ClientCommandRegistrationCallback.java	generated	upstream=META-INF/jars/fabric-command-api-v2-0.92.2.jar	1
-net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientEntityEvents	src/main/java/net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientEntityEvents.java	generated	upstream=META-INF/jars/fabric-lifecycle-events-v1-0.92.2.jar	2
+net/fabricmc/fabric/api/biome/v1/BiomeSelectionContext		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/biome/v1/BiomeSelectors		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/blockview/v2/RenderDataBlockEntity		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/client/command/v2/ClientCommandRegistrationCallback		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientEntityEvents		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientEntityEvents$Load		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientLifecycleEvents$ClientStopping		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientTickEvents$StartWorldTick		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/client/networking/v1/ClientPlayConnectionEvents		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/networking/v1/ClientPlayConnectionEvents$Join		skipped	nested-type-handled-with-owner	0
-net/fabricmc/fabric/api/client/rendering/v1/BlockEntityRendererRegistry	src/main/java/net/fabricmc/fabric/api/client/rendering/v1/BlockEntityRendererRegistry.java	generated	upstream=META-INF/jars/fabric-rendering-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/client/rendering/v1/BlockEntityRendererRegistry		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/rendering/v1/ColorProviderRegistry		skipped	types-unresolved:net/fabricmc/fabric/api/client/rendering/v1/ColorProviderRegistry	0
 net/fabricmc/fabric/api/client/rendering/v1/CoreShaderRegistrationCallback		skipped	types-unresolved:net/fabricmc/fabric/api/client/rendering/v1/CoreShaderRegistrationCallback$RegistrationContext	0
 net/fabricmc/fabric/api/client/rendering/v1/CoreShaderRegistrationCallback$RegistrationContext		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/client/rendering/v1/EntityModelLayerRegistry		skipped	types-unresolved:net/fabricmc/fabric/api/client/rendering/v1/EntityModelLayerRegistry$TexturedModelDataProvider	0
 net/fabricmc/fabric/api/client/rendering/v1/EntityModelLayerRegistry$TexturedModelDataProvider		skipped	nested-type-handled-with-owner	0
-net/fabricmc/fabric/api/client/rendering/v1/TooltipComponentCallback	src/main/java/net/fabricmc/fabric/api/client/rendering/v1/TooltipComponentCallback.java	generated	upstream=META-INF/jars/fabric-rendering-v1-0.92.2.jar	1
+net/fabricmc/fabric/api/client/rendering/v1/TooltipComponentCallback		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/screen/v1/ScreenEvents$AfterRender		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/client/screen/v1/ScreenKeyboardEvents		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/screen/v1/ScreenMouseEvents		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/screen/v1/ScreenMouseEvents$AllowMouseClick		skipped	nested-type-handled-with-owner	0
-net/fabricmc/fabric/api/client/screen/v1/Screens	src/main/java/net/fabricmc/fabric/api/client/screen/v1/Screens.java	generated	upstream=META-INF/jars/fabric-screen-api-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/client/screen/v1/Screens		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/datagen/v1/DataGeneratorEntrypoint		skipped	types-unresolved:net/fabricmc/fabric/api/datagen/v1/FabricDataGenerator,net/fabricmc/fabric/api/datagen/v1/JsonKeySortOrderCallback	0
 net/fabricmc/fabric/api/datagen/v1/FabricDataGenerator		skipped	super-without-noarg-ctor:net/minecraft/class_2403	0
 net/fabricmc/fabric/api/datagen/v1/FabricDataGenerator$Pack		skipped	nested-type-handled-with-owner	0
@@ -130,7 +130,7 @@ net/fabricmc/fabric/api/datagen/v1/provider/FabricTagProvider		skipped	super-wit
 net/fabricmc/fabric/api/datagen/v1/provider/FabricTagProvider$FabricTagBuilder		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/event/registry/FabricRegistryBuilder		skipped	types-unresolved:net/fabricmc/fabric/api/event/registry/FabricRegistryBuilder,net/fabricmc/fabric/api/event/registry/RegistryAttribute	0
 net/fabricmc/fabric/api/lookup/v1/block/BlockApiCache		skipped	types-unresolved:net/fabricmc/fabric/api/lookup/v1/block/BlockApiCache	0
-net/fabricmc/fabric/api/loot/v2/LootTableEvents	src/main/java/net/fabricmc/fabric/api/loot/v2/LootTableEvents.java	generated	upstream=META-INF/jars/fabric-loot-api-v2-0.92.2.jar	3
+net/fabricmc/fabric/api/loot/v2/LootTableEvents		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/loot/v2/LootTableEvents$Modify		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/loot/v2/LootTableSource		skipped	enum-needs-constants	0
 net/fabricmc/fabric/api/networking/v1/ServerPlayConnectionEvents$Disconnect		skipped	nested-type-handled-with-owner	0
@@ -138,10 +138,10 @@ net/fabricmc/fabric/api/networking/v1/ServerPlayConnectionEvents$Join		skipped	n
 net/fabricmc/fabric/api/object/builder/v1/block/entity/FabricBlockEntityTypeBuilder		skipped	types-unresolved:net/fabricmc/fabric/api/object/builder/v1/block/entity/FabricBlockEntityTypeBuilder,net/fabricmc/fabric/api/object/builder/v1/block/entity/FabricBlockEntityTypeBuilder$Factory	0
 net/fabricmc/fabric/api/object/builder/v1/block/entity/FabricBlockEntityTypeBuilder$Factory		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/renderer/v1/material/MaterialView		skipped	types-unresolved:net/fabricmc/fabric/api/renderer/v1/material/BlendMode	0
-net/fabricmc/fabric/api/rendering/data/v1/RenderAttachedBlockView	src/main/java/net/fabricmc/fabric/api/rendering/data/v1/RenderAttachedBlockView.java	generated	upstream=META-INF/jars/fabric-rendering-data-attachment-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/rendering/data/v1/RenderAttachedBlockView		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/resource/conditions/v1/ConditionJsonProvider		skipped	types-unresolved:net/fabricmc/fabric/api/resource/conditions/v1/ConditionJsonProvider	0
 net/fabricmc/fabric/api/resource/conditions/v1/DefaultResourceConditions		skipped	types-unresolved:net/fabricmc/fabric/api/resource/conditions/v1/ConditionJsonProvider	0
-net/fabricmc/fabric/api/screenhandler/v1/ExtendedScreenHandlerFactory	src/main/java/net/fabricmc/fabric/api/screenhandler/v1/ExtendedScreenHandlerFactory.java	generated	upstream=META-INF/jars/fabric-screen-handler-api-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/screenhandler/v1/ExtendedScreenHandlerFactory		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/screenhandler/v1/ExtendedScreenHandlerType		skipped	super-without-noarg-ctor:net/minecraft/class_3917	0
 net/fabricmc/fabric/api/screenhandler/v1/ExtendedScreenHandlerType$ExtendedFactory		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/transfer/v1/client/fluid/FluidVariantRenderHandler		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/fluid/FluidVariant	0
@@ -189,7 +189,7 @@ net/minecraftforge/registries/ObjectHolderRegistry		skipped	not-a-shim-prefix	0
 net/minecraftforge/versions/forge/ForgeVersion		skipped	not-a-shim-prefix	0
 org/apache/logging/log4j/MarkerManager		skipped	skipped=hand-written	0
 org/apache/logging/log4j/core/config/Configuration		skipped	no-upstream-class	0
-org/apache/logging/log4j/util/Strings	src/main/java/org/apache/logging/log4j/util/Strings.java	generated	upstream=log4j-api-2.19.0.jar	0
+org/apache/logging/log4j/util/Strings		skipped	skipped=hand-written	0
 org/spongepowered/asm/service/IClassBytecodeProvider		skipped	not-a-shim-prefix	0
 net/fabricmc/fabric/api/biome/v1/BiomeModification		skipped	types-unresolved:net/fabricmc/fabric/api/biome/v1/BiomeModification,net/fabricmc/fabric/api/biome/v1/ModificationPhase	0
 net/fabricmc/fabric/api/biome/v1/BiomeModificationContext		skipped	types-unresolved:net/fabricmc/fabric/api/biome/v1/BiomeModificationContext$EffectsContext,net/fabricmc/fabric/api/biome/v1/BiomeModificationContext$GenerationSettingsContext,net/fabricmc/fabric/api/biome/v1/BiomeModificationContext$SpawnSettingsContext,net/fabricmc/fabric/api/biome/v1/BiomeModificationContext$WeatherContext	0
@@ -198,19 +198,203 @@ net/fabricmc/fabric/api/biome/v1/BiomeModificationContext$GenerationSettingsCont
 net/fabricmc/fabric/api/biome/v1/BiomeModificationContext$SpawnSettingsContext		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/biome/v1/BiomeModificationContext$WeatherContext		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/biome/v1/ModificationPhase		skipped	enum-needs-constants	0
-net/fabricmc/fabric/api/block/BlockPickInteractionAware	src/main/java/net/fabricmc/fabric/api/block/BlockPickInteractionAware.java	generated	upstream=META-INF/jars/fabric-events-interaction-v0-0.92.2.jar	0
-net/fabricmc/fabric/api/blockview/v2/FabricBlockView	src/main/java/net/fabricmc/fabric/api/blockview/v2/FabricBlockView.java	generated	upstream=META-INF/jars/fabric-block-view-api-v2-0.92.2.jar	0
-net/fabricmc/fabric/api/client/command/v2/ClientCommandManager	src/main/java/net/fabricmc/fabric/api/client/command/v2/ClientCommandManager.java	generated	upstream=META-INF/jars/fabric-command-api-v2-0.92.2.jar	0
-net/fabricmc/fabric/api/client/command/v2/FabricClientCommandSource	src/main/java/net/fabricmc/fabric/api/client/command/v2/FabricClientCommandSource.java	generated	upstream=META-INF/jars/fabric-command-api-v2-0.92.2.jar	0
-net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientChunkEvents	src/main/java/net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientChunkEvents.java	generated	upstream=META-INF/jars/fabric-lifecycle-events-v1-0.92.2.jar	2
+net/fabricmc/fabric/api/block/BlockPickInteractionAware		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/blockview/v2/FabricBlockView		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/client/command/v2/ClientCommandManager		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/client/command/v2/FabricClientCommandSource		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientChunkEvents		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientChunkEvents$Unload		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientTickEvents$EndWorldTick		skipped	nested-type-handled-with-owner	0
-net/fabricmc/fabric/api/client/message/v1/ClientReceiveMessageEvents	src/main/java/net/fabricmc/fabric/api/client/message/v1/ClientReceiveMessageEvents.java	generated	upstream=META-INF/jars/fabric-message-api-v1-0.92.2.jar	7
+net/fabricmc/fabric/api/client/message/v1/ClientReceiveMessageEvents		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/message/v1/ClientReceiveMessageEvents$AllowChat		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/client/networking/v1/ClientLoginConnectionEvents		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/networking/v1/ClientLoginConnectionEvents$Init		skipped	nested-type-handled-with-owner	0
 net/fabricmc/fabric/api/client/networking/v1/ClientPlayConnectionEvents$Disconnect		skipped	nested-type-handled-with-owner	0
-net/fabricmc/fabric/api/client/particle/v1/FabricSpriteProvider	src/main/java/net/fabricmc/fabric/api/client/particle/v1/FabricSpriteProvider.java	generated	upstream=META-INF/jars/fabric-particles-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/client/particle/v1/FabricSpriteProvider		skipped	skipped=hand-written	0
 net/fabricmc/fabric/api/client/rendering/v1/ArmorRenderer		skipped	types-unresolved:net/fabricmc/fabric/api/client/rendering/v1/ArmorRenderer	0
-net/fabricmc/fabric/api/client/rendering/v1/WorldRenderContext	src/main/java/net/fabricmc/fabric/api/client/rendering/v1/WorldRenderContext.java	generated	upstream=META-INF/jars/fabric-rendering-v1-0.92.2.jar	0
-net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents	src/main/java/net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents.java	generated	upstream=META-INF/jars/fabric-rendering-v1-0.92.2.jar	10
+net/fabricmc/fabric/api/client/rendering/v1/WorldRenderContext		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents$AfterTranslucent		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents$BeforeBlockOutline		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents$Start		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/client/screen/v1/ScreenEvents$AfterTick		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/client/screen/v1/ScreenEvents$BeforeInit		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/client/screen/v1/ScreenEvents$BeforeRender		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/client/screen/v1/ScreenEvents$Remove		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/client/screen/v1/ScreenKeyboardEvents$AllowKeyPress		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/client/screen/v1/ScreenKeyboardEvents$AllowKeyRelease		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/client/screen/v1/ScreenKeyboardEvents$BeforeKeyPress		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/client/screen/v1/ScreenMouseEvents$AllowMouseRelease		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/client/screen/v1/ScreenMouseEvents$AllowMouseScroll		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/command/v2/ArgumentTypeRegistry	src/main/java/net/fabricmc/fabric/api/command/v2/ArgumentTypeRegistry.java	generated	upstream=META-INF/jars/fabric-command-api-v2-0.92.2.jar	0
+net/fabricmc/fabric/api/datagen/v1/FabricDataGenerator$Pack$Factory		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/datagen/v1/provider/FabricRecipeProvider		skipped	super-without-noarg-ctor:net/minecraft/class_2446	0
+net/fabricmc/fabric/api/entity/EntityPickInteractionAware	src/main/java/net/fabricmc/fabric/api/entity/EntityPickInteractionAware.java	generated	upstream=META-INF/jars/fabric-events-interaction-v0-0.92.2.jar	0
+net/fabricmc/fabric/api/entity/event/v1/EntitySleepEvents	src/main/java/net/fabricmc/fabric/api/entity/event/v1/EntitySleepEvents.java	generated	upstream=META-INF/jars/fabric-entity-events-v1-0.92.2.jar	11
+net/fabricmc/fabric/api/entity/event/v1/EntitySleepEvents$AllowSleeping		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/entity/event/v1/ServerPlayerEvents	src/main/java/net/fabricmc/fabric/api/entity/event/v1/ServerPlayerEvents.java	generated	upstream=META-INF/jars/fabric-entity-events-v1-0.92.2.jar	3
+net/fabricmc/fabric/api/entity/event/v1/ServerPlayerEvents$AfterRespawn		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/event/client/player/ClientPreAttackCallback	src/main/java/net/fabricmc/fabric/api/event/client/player/ClientPreAttackCallback.java	generated	upstream=META-INF/jars/fabric-events-interaction-v0-0.92.2.jar	1
+net/fabricmc/fabric/api/event/lifecycle/v1/CommonLifecycleEvents	src/main/java/net/fabricmc/fabric/api/event/lifecycle/v1/CommonLifecycleEvents.java	generated	upstream=META-INF/jars/fabric-lifecycle-events-v1-0.92.2.jar	1
+net/fabricmc/fabric/api/event/lifecycle/v1/CommonLifecycleEvents$TagsLoaded		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/event/registry/DynamicRegistries		skipped	types-unresolved:net/fabricmc/fabric/api/event/registry/DynamicRegistries$SyncOption	0
+net/fabricmc/fabric/api/event/registry/DynamicRegistries$SyncOption		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/event/registry/RegistryAttribute		skipped	enum-needs-constants	0
+net/fabricmc/fabric/api/event/registry/RegistryEntryAddedCallback	src/main/java/net/fabricmc/fabric/api/event/registry/RegistryEntryAddedCallback.java	generated	upstream=META-INF/jars/fabric-registry-sync-v0-0.92.2.jar	0
+net/fabricmc/fabric/api/item/v1/CustomDamageHandler	src/main/java/net/fabricmc/fabric/api/item/v1/CustomDamageHandler.java	generated	upstream=META-INF/jars/fabric-item-api-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/item/v1/FabricItemSettings		skipped	types-unresolved:net/fabricmc/fabric/api/item/v1/EquipmentSlotProvider,net/fabricmc/fabric/api/item/v1/FabricItemSettings	0
+net/fabricmc/fabric/api/itemgroup/v1/ItemGroupEvents$ModifyEntriesAll		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/lookup/v1/block/BlockApiLookup$BlockEntityApiProvider		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/lookup/v1/entity/EntityApiLookup		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/lookup/v1/entity/EntityApiLookup$EntityApiProvider		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/lookup/v1/item/ItemApiLookup$ItemApiProvider		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/message/v1/ServerMessageDecoratorEvent	src/main/java/net/fabricmc/fabric/api/message/v1/ServerMessageDecoratorEvent.java	generated	upstream=META-INF/jars/fabric-message-api-v1-0.92.2.jar	3
+net/fabricmc/fabric/api/message/v1/ServerMessageEvents	src/main/java/net/fabricmc/fabric/api/message/v1/ServerMessageEvents.java	generated	upstream=META-INF/jars/fabric-message-api-v1-0.92.2.jar	6
+net/fabricmc/fabric/api/message/v1/ServerMessageEvents$AllowChatMessage		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/networking/v1/EntityTrackingEvents		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/networking/v1/EntityTrackingEvents$StartTracking		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/object/builder/v1/block/type/BlockSetTypeRegistry	src/main/java/net/fabricmc/fabric/api/object/builder/v1/block/type/BlockSetTypeRegistry.java	generated	upstream=META-INF/jars/fabric-object-builder-api-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/object/builder/v1/block/type/WoodTypeRegistry	src/main/java/net/fabricmc/fabric/api/object/builder/v1/block/type/WoodTypeRegistry.java	generated	upstream=META-INF/jars/fabric-object-builder-api-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/object/builder/v1/client/model/FabricModelPredicateProviderRegistry	src/main/java/net/fabricmc/fabric/api/object/builder/v1/client/model/FabricModelPredicateProviderRegistry.java	generated	upstream=META-INF/jars/fabric-object-builder-api-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/object/builder/v1/entity/MinecartComparatorLogic	src/main/java/net/fabricmc/fabric/api/object/builder/v1/entity/MinecartComparatorLogic.java	generated	upstream=META-INF/jars/fabric-object-builder-api-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/object/builder/v1/entity/MinecartComparatorLogicRegistry	src/main/java/net/fabricmc/fabric/api/object/builder/v1/entity/MinecartComparatorLogicRegistry.java	generated	upstream=META-INF/jars/fabric-object-builder-api-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/object/builder/v1/trade/TradeOfferHelper	src/main/java/net/fabricmc/fabric/api/object/builder/v1/trade/TradeOfferHelper.java	generated	upstream=META-INF/jars/fabric-object-builder-api-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/recipe/v1/ingredient/CustomIngredient		skipped	types-unresolved:net/fabricmc/fabric/api/recipe/v1/ingredient/CustomIngredientSerializer	0
+net/fabricmc/fabric/api/recipe/v1/ingredient/CustomIngredientSerializer		skipped	types-unresolved:net/fabricmc/fabric/api/recipe/v1/ingredient/CustomIngredient,net/fabricmc/fabric/api/recipe/v1/ingredient/CustomIngredientSerializer	0
+net/fabricmc/fabric/api/registry/CompostingChanceRegistry		skipped	types-unresolved:net/fabricmc/fabric/api/registry/CompostingChanceRegistry,net/fabricmc/fabric/api/util/Item2ObjectMap	0
+net/fabricmc/fabric/api/registry/FlammableBlockRegistry		skipped	types-unresolved:net/fabricmc/fabric/api/registry/FlammableBlockRegistry,net/fabricmc/fabric/api/util/Block2ObjectMap	0
+net/fabricmc/fabric/api/registry/FlammableBlockRegistry$Entry		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/registry/FlattenableBlockRegistry	src/main/java/net/fabricmc/fabric/api/registry/FlattenableBlockRegistry.java	generated	upstream=META-INF/jars/fabric-content-registries-v0-0.92.2.jar	0
+net/fabricmc/fabric/api/registry/LandPathNodeTypesRegistry		skipped	types-unresolved:net/fabricmc/fabric/api/registry/LandPathNodeTypesRegistry$DynamicPathNodeTypeProvider,net/fabricmc/fabric/api/registry/LandPathNodeTypesRegistry$PathNodeTypeProvider,net/fabricmc/fabric/api/registry/LandPathNodeTypesRegistry$StaticPathNodeTypeProvider	0
+net/fabricmc/fabric/api/registry/OxidizableBlocksRegistry	src/main/java/net/fabricmc/fabric/api/registry/OxidizableBlocksRegistry.java	generated	upstream=META-INF/jars/fabric-content-registries-v0-0.92.2.jar	0
+net/fabricmc/fabric/api/registry/StrippableBlockRegistry	src/main/java/net/fabricmc/fabric/api/registry/StrippableBlockRegistry.java	generated	upstream=META-INF/jars/fabric-content-registries-v0-0.92.2.jar	0
+net/fabricmc/fabric/api/registry/TillableBlockRegistry	src/main/java/net/fabricmc/fabric/api/registry/TillableBlockRegistry.java	generated	upstream=META-INF/jars/fabric-content-registries-v0-0.92.2.jar	0
+net/fabricmc/fabric/api/renderer/v1/model/ModelHelper		skipped	types-unresolved:net/fabricmc/fabric/api/renderer/v1/mesh/Mesh	0
+net/fabricmc/fabric/api/renderer/v1/model/WrapperBakedModel	src/main/java/net/fabricmc/fabric/api/renderer/v1/model/WrapperBakedModel.java	generated	upstream=META-INF/jars/fabric-renderer-api-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/renderer/v1/render/RenderContext$BakedModelConsumer		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/resource/ResourcePackActivationType		skipped	skipped=hand-written	0
+net/fabricmc/fabric/api/resource/conditions/v1/ResourceConditions	src/main/java/net/fabricmc/fabric/api/resource/conditions/v1/ResourceConditions.java	generated	upstream=META-INF/jars/fabric-resource-conditions-api-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/transfer/v1/fluid/CauldronFluidContent		skipped	unparsable:ValueError:未知常量池 tag 0	0
+net/fabricmc/fabric/api/transfer/v1/fluid/FluidStorage$CombinedItemApiProvider		skipped	nested-type-handled-with-owner	0
+net/fabricmc/fabric/api/transfer/v1/fluid/base/EmptyItemFluidStorage		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/context/ContainerItemContext,net/fabricmc/fabric/api/transfer/v1/fluid/FluidVariant,net/fabricmc/fabric/api/transfer/v1/storage/base/InsertionOnlyStorage,net/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext	0
+net/fabricmc/fabric/api/transfer/v1/item/InventoryStorage		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/item/InventoryStorage,net/fabricmc/fabric/api/transfer/v1/storage/SlottedStorage,net/fabricmc/fabric/api/transfer/v1/storage/base/SingleSlotStorage	0
+net/fabricmc/fabric/api/transfer/v1/item/PlayerInventoryStorage		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/item/InventoryStorage,net/fabricmc/fabric/api/transfer/v1/item/ItemVariant,net/fabricmc/fabric/api/transfer/v1/item/PlayerInventoryStorage,net/fabricmc/fabric/api/transfer/v1/storage/base/SingleSlotStorage	0
+net/fabricmc/fabric/api/transfer/v1/storage/SlottedStorage		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/storage/Storage,net/fabricmc/fabric/api/transfer/v1/storage/base/SingleSlotStorage	0
+net/fabricmc/fabric/api/transfer/v1/storage/TransferVariant	src/main/java/net/fabricmc/fabric/api/transfer/v1/storage/TransferVariant.java	generated	upstream=META-INF/jars/fabric-transfer-api-v1-0.92.2.jar	0
+net/fabricmc/fabric/api/transfer/v1/storage/base/CombinedSlottedStorage		skipped	super-unresolved:net/fabricmc/fabric/api/transfer/v1/storage/base/CombinedStorage	0
+net/fabricmc/fabric/api/transfer/v1/storage/base/InsertionOnlyStorage		skipped	types-unresolved:net/fabricmc/fabric/api/transfer/v1/storage/Storage,net/fabricmc/fabric/api/transfer/v1/transaction/TransactionContext	0
+net/fabricmc/fabric/api/transfer/v1/storage/base/ResourceAmount		skipped	super-without-noarg-ctor:java/lang/Record	0
+net/fabricmc/fabric/api/transfer/v1/storage/base/SingleVariantStorage		skipped	super-unresolved:net/fabricmc/fabric/api/transfer/v1/transaction/base/SnapshotParticipant	0
+net/fabricmc/fabric/api/util/Item2ObjectMap	src/main/java/net/fabricmc/fabric/api/util/Item2ObjectMap.java	generated	upstream=META-INF/jars/fabric-content-registries-v0-0.92.2.jar	0
+net/fabricmc/fabric/impl/blockrenderlayer/BlockRenderLayerMapImpl		skipped	types-unresolved:net/fabricmc/fabric/api/blockrenderlayer/v1/BlockRenderLayerMap	0
+net/fabricmc/fabric/impl/client/indigo/renderer/aocalc/AoCalculator		skipped	types-unresolved:net/fabricmc/fabric/impl/client/indigo/renderer/mesh/MutableQuadViewImpl,net/fabricmc/fabric/impl/client/indigo/renderer/render/BlockRenderInfo	0
+net/fabricmc/fabric/impl/client/indigo/renderer/render/BlockRenderContext		skipped	super-unresolved:net/fabricmc/fabric/impl/client/indigo/renderer/render/AbstractBlockRenderContext	0
+net/fabricmc/fabric/impl/client/indigo/renderer/render/BlockRenderInfo	src/main/java/net/fabricmc/fabric/impl/client/indigo/renderer/render/BlockRenderInfo.java	generated	upstream=META-INF/jars/fabric-renderer-indigo-0.92.2.jar	0
+net/fabricmc/fabric/impl/renderer/VanillaModelEncoder		skipped	types-unresolved:net/fabricmc/fabric/api/renderer/v1/mesh/QuadEmitter,net/fabricmc/fabric/api/renderer/v1/render/RenderContext	0
+net/fabricmc/fabric/mixin/transfer/BucketItemAccessor	src/main/java/net/fabricmc/fabric/mixin/transfer/BucketItemAccessor.java	generated	upstream=META-INF/jars/fabric-transfer-api-v1-0.92.2.jar	0
+net/fabricmc/language/kotlin/KotlinAdapter		skipped	no-upstream-class	0
+net/fabricmc/language/kotlin/KotlinLanguageAdapter		skipped	no-upstream-class	0
+net/fabricmc/language/kotlin/KotlinLanguageAdapterKt		skipped	no-upstream-class	0
+net/fabricmc/loader/api/EntrypointException		skipped	no-upstream-class	0
+net/fabricmc/loader/api/LanguageAdapter		skipped	no-upstream-class	0
+net/fabricmc/loader/api/LanguageAdapterException		skipped	no-upstream-class	0
+net/fabricmc/loader/language/LanguageAdapter		skipped	no-upstream-class	0
+net/fabricmc/loader/language/LanguageAdapter$Options		skipped	nested-type-handled-with-owner	0
+net/fabricmc/tinyremapper/IMappingProvider		skipped	no-upstream-class	0
+net/fabricmc/tinyremapper/TinyRemapper		skipped	no-upstream-class	0
+net/fabricmc/tinyremapper/TinyRemapper$Builder		skipped	nested-type-handled-with-owner	0
+net/fabricmc/tinyremapper/TinyUtils		skipped	no-upstream-class	0
+net/minecraftforge/accesstransformer/AccessTransformer		skipped	not-a-shim-prefix	0
+net/minecraftforge/accesstransformer/AccessTransformerEngine		skipped	not-a-shim-prefix	0
+net/minecraftforge/accesstransformer/INameHandler		skipped	not-a-shim-prefix	0
+net/minecraftforge/accesstransformer/Target		skipped	not-a-shim-prefix	0
+net/minecraftforge/accesstransformer/parser/AccessTransformerList		skipped	not-a-shim-prefix	0
+net/minecraftforge/client/event/CustomizeGuiOverlayEvent$Chat		skipped	not-a-shim-prefix	0
+net/minecraftforge/client/event/EntityRenderersEvent$CreateSkullModels		skipped	not-a-shim-prefix	0
+net/minecraftforge/client/model/generators/ItemModelBuilder$OverrideBuilder		skipped	not-a-shim-prefix	0
+net/minecraftforge/client/model/generators/ModelBuilder$ElementBuilder		skipped	not-a-shim-prefix	0
+net/minecraftforge/client/model/generators/ModelBuilder$ElementBuilder$FaceBuilder		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/BasicItemListing		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/FarmlandWaterManager		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/brewing/BrewingRecipe		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/brewing/BrewingRecipeRegistry		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/brewing/IBrewingRecipe		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/crafting/ConditionalRecipe		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/crafting/ConditionalRecipe$Builder		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/crafting/DifferenceIngredient		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/crafting/IntersectionIngredient		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/crafting/MultiItemValue		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/crafting/StrictNBTIngredient		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/data/ForgeEntityTypeTagsProvider		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/data/JsonCodecProvider		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/data/SpriteSourceProvider		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/extensions/IForgeAbstractMinecart		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/loot/CanToolPerformAction		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/loot/LootTableIdCondition		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/loot/LootTableIdCondition$Builder		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/util/BrainBuilder		skipped	not-a-shim-prefix	0
+net/minecraftforge/common/util/LogicalSidedProvider		skipped	not-a-shim-prefix	0
+net/minecraftforge/entity/PartEntity		skipped	not-a-shim-prefix	0
+net/minecraftforge/eventbus/EventBus		skipped	not-a-shim-prefix	0
+net/minecraftforge/eventbus/ListenerList		skipped	not-a-shim-prefix	0
+net/minecraftforge/eventbus/api/EventListenerHelper		skipped	not-a-shim-prefix	0
+net/minecraftforge/fluids/FluidInteractionRegistry		skipped	not-a-shim-prefix	0
+net/minecraftforge/fluids/FluidInteractionRegistry$FluidInteraction		skipped	not-a-shim-prefix	0
+net/minecraftforge/fluids/FluidInteractionRegistry$HasFluidInteraction		skipped	not-a-shim-prefix	0
+net/minecraftforge/fluids/FluidInteractionRegistry$InteractionInformation		skipped	not-a-shim-prefix	0
+net/minecraftforge/fluids/ForgeFlowingFluid$Flowing		skipped	not-a-shim-prefix	0
+net/minecraftforge/fluids/ForgeFlowingFluid$Source		skipped	not-a-shim-prefix	0
+net/minecraftforge/fml/ModWorkManager		skipped	not-a-shim-prefix	0
+net/minecraftforge/fml/ModWorkManager$DrivenExecutor		skipped	not-a-shim-prefix	0
+net/minecraftforge/fml/javafmlmod/FMLModContainer		skipped	not-a-shim-prefix	0
+net/minecraftforge/fml/loading/FMLConfig$ConfigValue		skipped	not-a-shim-prefix	0
+net/minecraftforge/fml/loading/ImmediateWindowProvider		skipped	not-a-shim-prefix	0
+net/minecraftforge/fml/loading/TracingPrintStream		skipped	not-a-shim-prefix	0
+net/minecraftforge/fml/loading/moddiscovery/ModValidator		skipped	not-a-shim-prefix	0
+net/minecraftforge/fml/loading/progress/ProgressMeter		skipped	not-a-shim-prefix	0
+net/minecraftforge/fml/loading/targets/CommonLaunchHandler		skipped	not-a-shim-prefix	0
+net/minecraftforge/forgespi/language/ModFileScanData$ClassData		skipped	not-a-shim-prefix	0
+net/minecraftforge/network/NetworkConstants		skipped	not-a-shim-prefix	0
+net/minecraftforge/network/NetworkEvent$ClientCustomPayloadEvent		skipped	not-a-shim-prefix	0
+net/minecraftforge/network/NetworkEvent$ServerCustomPayloadEvent		skipped	not-a-shim-prefix	0
+net/minecraftforge/network/NetworkRegistry$LoginPayload		skipped	not-a-shim-prefix	0
+net/minecraftforge/network/event/EventNetworkChannel		skipped	not-a-shim-prefix	0
+net/minecraftforge/registries/DataPackRegistryEvent		skipped	not-a-shim-prefix	0
+net/minecraftforge/registries/DataPackRegistryEvent$NewRegistry		skipped	not-a-shim-prefix	0
+net/minecraftforge/registries/IForgeRegistry$AddCallback		skipped	not-a-shim-prefix	0
+net/minecraftforge/registries/NewRegistryEvent		skipped	not-a-shim-prefix	0
+net/minecraftforge/registries/RegistryBuilder		skipped	not-a-shim-prefix	0
+net/minecraftforge/resource/ResourcePackLoader		skipped	not-a-shim-prefix	0
+net/minecraftforge/server/command/EnumArgument		skipped	not-a-shim-prefix	0
+net/minecraftforge/server/permission/PermissionAPI		skipped	not-a-shim-prefix	0
+net/minecraftforge/server/permission/events/PermissionGatherEvent		skipped	not-a-shim-prefix	0
+net/minecraftforge/server/permission/events/PermissionGatherEvent$Nodes		skipped	not-a-shim-prefix	0
+net/minecraftforge/server/permission/nodes/PermissionDynamicContext		skipped	not-a-shim-prefix	0
+net/minecraftforge/server/permission/nodes/PermissionDynamicContextKey		skipped	not-a-shim-prefix	0
+net/minecraftforge/server/permission/nodes/PermissionNode		skipped	not-a-shim-prefix	0
+net/minecraftforge/server/permission/nodes/PermissionNode$PermissionResolver		skipped	not-a-shim-prefix	0
+net/minecraftforge/server/permission/nodes/PermissionType		skipped	not-a-shim-prefix	0
+net/minecraftforge/server/permission/nodes/PermissionTypes		skipped	not-a-shim-prefix	0
+org/apache/logging/log4j/core/Appender		skipped	no-upstream-class	0
+org/apache/logging/log4j/core/Filter		skipped	no-upstream-class	0
+org/apache/logging/log4j/core/Layout		skipped	no-upstream-class	0
+org/apache/logging/log4j/core/LogEvent		skipped	no-upstream-class	0
+org/apache/logging/log4j/core/Logger		skipped	no-upstream-class	0
+org/apache/logging/log4j/core/LoggerContext		skipped	no-upstream-class	0
+org/apache/logging/log4j/core/appender/RandomAccessFileAppender		skipped	no-upstream-class	0
+org/apache/logging/log4j/core/config/ConfigurationFactory		skipped	no-upstream-class	0
+org/apache/logging/log4j/core/config/ConfigurationSource		skipped	no-upstream-class	0
+org/apache/logging/log4j/core/config/Configurator		skipped	no-upstream-class	0
+org/apache/logging/log4j/core/impl/Log4jLogEvent		skipped	no-upstream-class	0
+org/apache/logging/log4j/core/layout/PatternLayout		skipped	no-upstream-class	0
+org/apache/logging/log4j/core/layout/PatternSelector		skipped	no-upstream-class	0
+org/apache/logging/log4j/core/lookup/StrSubstitutor		skipped	no-upstream-class	0
+org/apache/logging/log4j/core/pattern/RegexReplacement		skipped	no-upstream-class	0
+org/apache/logging/log4j/message/SimpleMessage		skipped	unparsable:ValueError:未知常量池 tag 96	0
+org/spongepowered/asm/logging/ILogger		skipped	not-a-shim-prefix	0
+org/spongepowered/asm/logging/LoggerAdapterDefault		skipped	not-a-shim-prefix	0
+org/spongepowered/asm/mixin/injection/struct/InjectorGroupInfo		skipped	not-a-shim-prefix	0
+org/spongepowered/asm/mixin/injection/struct/InjectorGroupInfo$Map		skipped	not-a-shim-prefix	0
+org/spongepowered/asm/mixin/transformer/meta/MixinMerged		skipped	not-a-shim-prefix	0
+org/spongepowered/asm/service/IClassProvider		skipped	not-a-shim-prefix	0
+org/spongepowered/asm/service/MixinServiceAbstract		skipped	not-a-shim-prefix	0

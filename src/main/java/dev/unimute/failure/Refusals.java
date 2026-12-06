@@ -188,7 +188,16 @@ public final class Refusals {
     public static final String REGISTRY_NAMESPACE_RESERVED = "REGISTRY_NAMESPACE_RESERVED";
 
     /** 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。 */
-    public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
+    public static final String MIXIN_SLICE_MALFORMED = "MIXIN_SLICE_MALFORMED";
+
+    /**
+     * 旧名，只为 {@code convert/**} 那三处产出点编译不断而保留；它印出来的码是 {@link #MIXIN_SLICE_MALFORMED}。
+     *
+     * <p>缺口码 {@code MIXIN_SLICE_UNSUPPORTED}（我们不会这种注入范围形态）在 {@link CapabilityGapCodes.Code} 里，
+     * 是另一个名字：同一个字符串不许同时当拒绝码和缺口码，否则报表按码聚合时「我们不肯装的制品」与
+     * 「装了但少了东西」会被算进同一个键。产出点迁到新名之后这个别名由 L2 删掉。
+     */
+    public static final String MIXIN_SLICE_UNSUPPORTED = MIXIN_SLICE_MALFORMED;
 
     /**
      * 同一个宿主插槽被多个模组以排他策略（{@code OVERWRITE}）占用。
@@ -394,7 +403,7 @@ public final class Refusals {
             EVENT_DUPLICATE_SUBSCRIPTION,
             CLIENT_DUPLICATE_HOOK,
             REGISTRY_NAMESPACE_RESERVED,
-            MIXIN_SLICE_UNSUPPORTED,
+            MIXIN_SLICE_MALFORMED,
             MIXIN_SLOT_EXCLUSIVE_CONFLICT,
             AT_SLICE_ID_UNKNOWN,
             AT_LITERAL_UNKNOWN,

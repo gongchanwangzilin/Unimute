@@ -50,9 +50,12 @@ class ForgeConfigSpecDefineEnumTest {
     }
 
     @Test
-    void twoArgOverloadDefaultsToNameLookup() {
+    void twoArgOverloadDefaultsToNameIgnoreCaseLookup() {
         ForgeConfigSpec.EnumValue<Mode> value = newBuilder().defineEnum("mode", Mode.OFF);
-        assertEquals(EnumGetMethod.NAME, value.getConverter());
+        // 依据上游字节码：minecraftforge-universal-1.20.1-47.4.28.jar 的
+        // ForgeConfigSpec$Builder#defineEnum(String, Enum) 把白名单交给集合重载，
+        // 而集合重载把 converter 缺省成 NAME_IGNORECASE（不是 NAME）。断言原先钉的是旧口径。
+        assertEquals(EnumGetMethod.NAME_IGNORECASE, value.getConverter());
         assertEquals(Mode.OFF, value.get());
     }
 

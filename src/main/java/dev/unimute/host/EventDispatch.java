@@ -48,9 +48,41 @@ public final class EventDispatch {
     private static final java.util.concurrent.atomic.AtomicInteger DELIVERED =
             new java.util.concurrent.atomic.AtomicInteger();
 
-    /** 探测式消费者的事件类型：首次成功投递后固化（{@code IdentityHashMap}：按监听器身份，不按 {@code equals}）。 */
-    private static final Map<Object, Class<?>> PROBED =
+    /**
+     * {@code Consumer} 形态的事件类型解析结果（{@code IdentityHashMap}：按监听器身份，不按 {@code equals}）。
+     *
+     * <p>空 {@code Optional} 表示「静态读不出」——那种登记项**不派发**，理由在登记时已经作为缺口行写出去了。
+     * 读不出的结论也缓存：同一条监听器每次派发都去扫一遍类层次是白烧 CPU，而结论不会变。
+     */
+    private static final Map<Object, java.util.Optional<Class<?>>> RESOLVED =
             java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+
+    /**
+     * 监听器自己抛了的时候用的宿主诊断码。
+     *
+     * <p>产出点在本类；**登记表在 {@code dev.unimute.failure.HostCodes}**（那一栏归 L1/主，本层只提需求：
+     * 新增 1 个码，产出点 {@code EventDispatch#reportDefect}）。
+     */
+    public static final String LISTENER_FAILED = "LISTENER_FAILED";
+
+    /**
+     * 本次加载里失败过的监听器（按「监听器 + 根因」归族，一族一条）。
+     *
+     * <p>为什么要有它：一个监听器抛一次就把整个客户端带走，于是**一次真机只能看见一个 bug**。
+     * 隔离之后一次跑完能报出全部失败的监听器，代价只是「这一条监听器这一轮没生效」。
+     */
+    private static final List<ListenerFailure> FAILURES = new CopyOnWriteArrayList<>();
+
+    /** 归族键 = 监听器类 + 根因类型 + 根因消息；同族的后续只计数，写「（同 #N）」。 */
+    private static final Map<String, ListenerFailure> FAILURE_FAMILIES =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 失败行往哪写；宿主启动时接到自己的输出上，默认走标准输出（宁可吵，不许静默）。 */
+    private static volatile java.util.function.Consumer<String> FAILURE_SINK =
+            line -> System.out.println(line);
+
+    /** {@code --strict}：第一个监听器失败就中止（默认宽松：隔离、记全、继续派发）。 */
+    private static volatile boolean STRICT;
 
     /**
      * 一条登记项。
@@ -69,13 +101,18 @@ public final class EventDispatch {
     public record Subscriber(String form, String className, Class<?> eventType, int priority,
             boolean receiveCancelled, Method method, Object target, long seq, String owner, String reason) {
 
-        /** 这条登记项今天能不能真的收到事件（{@code Consumer} 的静态类型读不出时走派发时探测，同样算能收）。 */
+        /** 这条登记项是不是一种「能派发」的形态（方法，或 {@code Consumer}）。类型读不出的另算缺口。 */
         public boolean dispatchable() {
             return method != null || target instanceof java.util.function.Consumer;
         }
 
-        /** 事件类型要靠第一次成功投递来确定的形态（方法引用 / 擦除后的 lambda）。 */
-        public boolean probing() {
+        /**
+         * 事件类型静态读不出的形态（方法引用 / 同类里多个兄弟 lambda）。
+         *
+         * <p>这种登记项**不派发**：派发就得把事件对象 checkcast 成它声明的类去试，而那正是 A 组真机上
+         * 把客户端 tick 打断的那次崩溃。理由随登记一起落缺口行，不静默。
+         */
+        public boolean typeUnreadable() {
             return dispatchable() && eventType == null;
         }
 
@@ -84,9 +121,9 @@ public final class EventDispatch {
             if (!dispatchable()) {
                 return "forge-bus listener=" + className + " form=" + form + " " + reason;
             }
-            if (probing()) {
+            if (typeUnreadable()) {
                 return "forge-bus listener=" + className + " form=" + form
-                        + " event=派发时探测 priority=" + priority
+                        + " event=<读不出，不派发> priority=" + priority
                         + " owner=" + (owner.isEmpty() ? "<none>" : owner) + " " + reason;
             }
             return "forge-bus listener=" + className + " form=" + form
@@ -165,8 +202,10 @@ public final class EventDispatch {
         int ordinal = priorityOrdinalByName(priority);
         Class<?> eventType = consumerEventType(single);
         String note = eventType != null ? ""
-                : "Consumer 的事件类型静态读不出（方法引用 / 擦除后的 lambda）：改为派发时探测，"
-                        + "首次成功投递后固化类型，此后按类型过滤";
+                : "Consumer 的事件类型静态读不出（方法引用 / 同类里多个兄弟 lambda）：这条不派发，"
+                        + "任何事件都不会交给它——派发它就得把事件 checkcast 成它声明的类，"
+                        + "类型不符时抛的 ClassCastException 会把客户端打断（真机 A 组实测）。"
+                        + "要接上这类监听器，得在登记处读类文件的 invokedynamic 引导参数（上游 jodah TypeResolver 的做法）";
         Subscriber entry = new Subscriber("consumer@" + priorityName(ordinal), single.getClass().getName(),
                 eventType, ordinal, true, null, single, SEQ.incrementAndGet(), ownerOf(single), note);
         SUBSCRIBERS.add(entry);
@@ -179,7 +218,7 @@ public final class EventDispatch {
         // Optional 链把「没有对象可注销」表达成链上的缺席，而不是一条提前退出。
         java.util.Optional.ofNullable(listener).ifPresent(absent -> {
             SUBSCRIBERS.removeIf(entry -> entry.target() == absent);
-            PROBED.remove(absent);
+            RESOLVED.remove(absent);
         });
     }
 
@@ -265,50 +304,40 @@ public final class EventDispatch {
     /** 一次加载开始前清空。 */
     public static void reset() {
         SUBSCRIBERS.clear();
-        PROBED.clear();
+        RESOLVED.clear();
+        FAILURES.clear();
+        FAILURE_FAMILIES.clear();
         SEQ.set(0L);
         DELIVERED.set(0);
     }
 
     /**
-     * 这条登记项收不收这个事件。
+     * 这条登记项收不收这个事件：**只比类型，不做任何转换**。
      *
-     * <p>静态类型读得出的直接比；读不出的（方法引用 / 擦除的 lambda）走探测：
-     * {@code Consumer.accept(Object)} 的桥方法里有一句 {@code checkcast}，类型不符时抛的
-     * {@code ClassCastException} 栈顶正是那个桥方法自己——用它把「不是我的类型」与「模组代码里真的 CCE」
-     * 区分开。上游用 jodah typetools 的 {@code TypeResolver} 解析方法引用的 lambda 元数据，
-     * 解析失败时**直接抛 {@code IllegalStateException}**；我们宁可探测也不要误杀，
-     * 因为这几种写法在真 Forge 上是正常的。
+     * <p>上游语义是「泛型桥方法签名不匹配就不发」，那是正常路径，不是异常。所以这里只有
+     * {@link Class#isInstance}：类型已知就照实比，类型读不出就**不派发**——绝不把事件对象 checkcast 成
+     * 监听器声明的类去「试一试」。真机 A 组实测过那样做的后果：
+     * {@code ClassCastException: TickEvent$ClientTickEvent cannot be cast to ModConfigEvent$Loading}
+     * 从 {@code ForgeEventFactory.onPreClientTick} 一路打穿，客户端 tick 就此中断、游戏崩溃（退出码 3）。
      */
-    @SuppressWarnings("unchecked")
     private static boolean accepts(Subscriber subscriber, Object event) {
-        if (subscriber.method() != null) {
-            return subscriber.eventType().isInstance(event);
-        }
-        Class<?> known = PROBED.get(subscriber.target());
-        if (known != null) {
-            return known.isInstance(event);
-        }
-        try {
-            ((java.util.function.Consumer<Object>) subscriber.target()).accept(event);
-        } catch (ClassCastException mismatch) {
-            if (bridgeRejected(subscriber.target(), mismatch)) {
-                return false;
-            }
-            throw mismatch;
-        }
-        PROBED.put(subscriber.target(), event.getClass());
-        return false;
+        Class<?> eventType = eventTypeOf(subscriber);
+        return eventType != null && eventType.isInstance(event);
     }
 
-    /** 这个 {@code ClassCastException} 是桥方法的 {@code checkcast} 抛的，不是模组代码里抛的。 */
-    private static boolean bridgeRejected(Object listener, ClassCastException thrown) {
-        StackTraceElement[] frames = thrown.getStackTrace();
-        if (frames.length == 0) {
-            return false;
+    /** 这条登记项声明的事件类型；读不出时返回 {@code null}（那条不派发，登记时已落缺口行）。 */
+    private static Class<?> eventTypeOf(Subscriber subscriber) {
+        if (subscriber.eventType() != null) {
+            return subscriber.eventType();
         }
-        String listenerClass = listener.getClass().getName();
-        return frames[0].getClassName().equals(listenerClass) && frames[0].getMethodName().equals("accept");
+        java.util.Optional<Class<?>> cached = RESOLVED.get(subscriber.target());
+        if (cached != null) {
+            return cached.orElse(null);
+        }
+        java.util.Optional<Class<?>> resolved =
+                java.util.Optional.ofNullable(consumerEventType(subscriber.target()));
+        RESOLVED.put(subscriber.target(), resolved);
+        return resolved.orElse(null);
     }
 
     /**
@@ -322,27 +351,167 @@ public final class EventDispatch {
         return DELIVERED.get();
     }
 
+    /**
+     * 把事件交给一个监听器，**按监听器隔离失败**：它抛什么都记下来，派发继续往下走。
+     *
+     * <p>隔离的产品理由：一个监听器抛一次就把客户端带走，一次真机启动因此只能暴露一个缺陷；
+     * A 组（车万女仆 + 2 附属）实测两件一起装时，第一个缺陷在 tick 上就把整个进程结束了，
+     * 后面的监听器连跑的资格都没有。隔离之后一次跑完能报出全部失败的监听器。
+     *
+     * <p>{@code --strict} 下不隔离：第一个失败就把这一条带码抛出去（宽严双档是本项目既定口径）。
+     */
     private static void deliver(Subscriber subscriber, Object event) {
+        try {
+            invokeListener(subscriber, event);
+            DELIVERED.incrementAndGet();
+        } catch (Throwable thrown) {
+            reportDefect(subscriber, event, thrown);
+        }
+    }
+
+    /** 真的调一次监听器：{@code InvocationTargetException} 拆成它自己抛的那个异常。 */
+    private static void invokeListener(Subscriber subscriber, Object event) throws Throwable {
         try {
             if (subscriber.method() != null) {
                 subscriber.method().invoke(subscriber.target(), event);
             } else {
                 ((java.util.function.Consumer<Object>) subscriber.target()).accept(event);
             }
-            DELIVERED.incrementAndGet();
         } catch (InvocationTargetException thrown) {
             Throwable cause = thrown.getCause();
-            if (cause instanceof RuntimeException runtime) {
-                throw runtime;
-            }
-            if (cause instanceof Error error) {
-                throw error;
-            }
-            throw new IllegalStateException("事件 " + event.getClass().getName() + " 的监听器 "
-                    + subscriber.className() + " 抛了受检异常：" + cause, cause);
+            throw cause == null ? thrown : cause;
         } catch (IllegalAccessException denied) {
             throw new IllegalStateException("事件 " + event.getClass().getName() + " 的监听器 "
                     + subscriber.className() + " 不可访问：" + denied, denied);
+        }
+    }
+
+    /**
+     * 记一条 {@link #LISTENER_FAILED}：谁、什么事件、根因链最内层、前 3 帧；同族后续写「（同 #N）」。
+     *
+     * <p>名字用 {@code reportDefect} 是闸门的口径：{@code SC002} 只认「抛出」与「经 refuse/reportDefect
+     * 这一族汇记一条带码的失败」两条出路，而这个仓里「记码 + 印一行」的汇只许叫这一个名字（{@code SC008}）。
+     *
+     * <p>根因取**最内层**的原因链末端：外层常常只是 {@code InvocationTargetException} 或
+     * {@code ExceptionInInitializerError}，真正说话的是最里面那个。
+     */
+    private static void reportDefect(Subscriber subscriber, Object event, Throwable thrown) {
+        Throwable root = thrown;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        String key = subscriber.className() + "|" + root.getClass().getName() + "|" + root.getMessage();
+        ListenerFailure family = FAILURE_FAMILIES.get(key);
+        boolean first = family == null;
+        if (first) {
+            family = new ListenerFailure(FAILURES.size() + 1, subscriber.className(), event.getClass().getName(),
+                    root.getClass().getName(), String.valueOf(root.getMessage()), framesOf(root));
+            FAILURE_FAMILIES.put(key, family);
+            FAILURES.add(family);
+        }
+        family.seen();
+        FAILURE_SINK.accept(family.line() + (first ? "" : "（同 #" + family.family() + "）"));
+        if (STRICT) {
+            throw new IllegalStateException(family.line() + "（--strict：第一个监听器失败即中止）", thrown);
+        }
+    }
+
+    /** 根因的前三帧：够读的定位信息，又不把日志冲成一片。 */
+    private static List<String> framesOf(Throwable thrown) {
+        StackTraceElement[] frames = thrown.getStackTrace();
+        List<String> lines = new ArrayList<>();
+        for (int index = 0; index < frames.length && index < 3; index++) {
+            lines.add(frames[index].getClassName() + "." + frames[index].getMethodName()
+                    + ":" + frames[index].getLineNumber());
+        }
+        return List.copyOf(lines);
+    }
+
+    /** 本次加载里失败过的监听器（一族一条）。 */
+    public static List<ListenerFailure> listenerFailures() {
+        return List.copyOf(FAILURES);
+    }
+
+    /** 启动摘要一行：几个监听器失败、按根因分几族。0 个也照打——「本次没有监听器失败」本身是结论。 */
+    public static String failureSummaryLine() {
+        int total = FAILURES.stream().mapToInt(ListenerFailure::occurrences).sum();
+        return "event-dispatch failures listeners=" + total + " families=" + FAILURES.size();
+    }
+
+    /** 失败行接去哪。宿主启动时接到自己的输出上；测试接到断言用的收集器上。 */
+    public static void failureSink(java.util.function.Consumer<String> sink) {
+        FAILURE_SINK = java.util.Objects.requireNonNull(sink, "sink");
+    }
+
+    /** {@code --strict}：第一个监听器失败即中止（带码抛出），默认宽松隔离。 */
+    public static void strict(boolean enabled) {
+        STRICT = enabled;
+    }
+
+    /**
+     * 一条监听器失败（一族一条；同族后续只把次数加一）。
+     *
+     * <p>不是 record：出现了几次是可变的，而这条记录的**身份**是「哪个监听器的哪个根因」，
+     * 不随次数变。做成 record 就得把计数放到外面的表里按值相等去查，那是把身份与计数搅在一起。
+     */
+    public static final class ListenerFailure {
+
+        private final int family;
+        private final String listener;
+        private final String event;
+        private final String rootType;
+        private final String rootMessage;
+        private final List<String> frames;
+        private final java.util.concurrent.atomic.AtomicInteger seen = new java.util.concurrent.atomic.AtomicInteger();
+
+        ListenerFailure(int family, String listener, String event, String rootType, String rootMessage,
+                List<String> frames) {
+            this.family = family;
+            this.listener = listener;
+            this.event = event;
+            this.rootType = rootType;
+            this.rootMessage = rootMessage;
+            this.frames = List.copyOf(frames);
+        }
+
+        /** 族号：第几条不同的失败（从 1 起）。同族后续写「（同 #N）」，N 就是它。 */
+        public int family() {
+            return family;
+        }
+
+        /** 监听器类名。 */
+        public String listener() {
+            return listener;
+        }
+
+        /** 事件类名。 */
+        public String event() {
+            return event;
+        }
+
+        /** 根因类型（最内层 cause）与其消息，合成一行。 */
+        public String root() {
+            return rootType + ": " + rootMessage;
+        }
+
+        /** 根因前三帧。 */
+        public List<String> frames() {
+            return frames;
+        }
+
+        /** 这一族出现过几次。 */
+        public int occurrences() {
+            return seen.get();
+        }
+
+        void seen() {
+            seen.incrementAndGet();
+        }
+
+        /** 一行：码 + 监听器 + 事件 + 根因 + 三帧。 */
+        public String line() {
+            return "listener failed code=" + LISTENER_FAILED + " listener=" + listener + " event=" + event
+                    + " root=" + root() + " frames=" + String.join(" <- ", frames);
         }
     }
 
@@ -455,36 +624,95 @@ public final class EventDispatch {
     }
 
     /**
-     * {@code Consumer} 监听器的事件类型。
+     * 一个 {@code Consumer} 监听器声明的事件类型；三条静态路径都读不出时返回 {@code null}。
      *
-     * <p>两条来源，都是「读得到就用真值、读不到就说读不到」，不猜：
-     * <ol>
-     *   <li>匿名类 / 具名泛型类：{@code getGenericInterfaces()} 里带实参；</li>
-     *   <li>lambda：它有一个合成方法 {@code lambda$xxx$N}，形参就是事件的真实类型。</li>
-     * </ol>
-     * 方法引用（{@code bus.addListener(this::onSetup)}）产生的 lambda 类里没有这个合成方法
-     * （方法体在出处的类上），所以它读不出来——那是缺口，不是「没有事件」。
+     * <p>顺序即优先级：泛型父接口写着 {@code Consumer<X>} 的最确定；其次是类自己声明了带类型的
+     * {@code accept(X)}；最后才是「lambda 定义在哪个类里、那个类里只有一种 {@code lambda$} 形参」。
      */
     private static Class<?> consumerEventType(Object listener) {
         Class<?> type = listener.getClass();
-        for (Type implemented : type.getGenericInterfaces()) {
-            if (implemented instanceof ParameterizedType parameterized
-                    && parameterized.getRawType() == java.util.function.Consumer.class
-                    && parameterized.getActualTypeArguments()[0] instanceof Class<?> actual) {
-                return actual;
+        // 三条来源按确定性排成一条链，取第一个读出来的；读不出就是 null（登记处据此落缺口）。
+        // 不用 Optional.or 串：Class<?> 的通配捕获会让 `Optional<Class<CAP>>` 与
+        // `Optional<? extends Class<CAP>>` 推不到一起去（实测编译不过），这里用候选列表更直白。
+        java.util.List<Class<?>> candidates = new java.util.ArrayList<>();
+        candidates.add(genericConsumerArgument(type));
+        candidates.add(typedAccept(type));
+        candidates.add(lambdaHost(type).flatMap(EventDispatch::lambdaParameterTypeOf).orElse(null));
+        return candidates.stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
+    }
+
+    /** 沿类层次找 {@code Consumer<X>} 里的那个 {@code X}（匿名类与显式实现都走这一条）。 */
+    private static Class<?> genericConsumerArgument(Class<?> type) {
+        for (Class<?> current = type; current != null && current != Object.class; current = current.getSuperclass()) {
+            for (Type implemented : current.getGenericInterfaces()) {
+                if (implemented instanceof ParameterizedType parameterized) {
+                    Type[] arguments = parameterized.getActualTypeArguments();
+                    if (parameterized.getRawType() == java.util.function.Consumer.class
+                            && arguments.length == 1 && arguments[0] instanceof Class<?> actual) {
+                        return actual;
+                    }
+                    if (parameterized.getRawType() instanceof Class<?> raw) {
+                        Class<?> nested = genericConsumerArgument(raw);
+                        if (nested != null) {
+                            return nested;
+                        }
+                    }
+                }
+            }
+            Type parent = current.getGenericSuperclass();
+            if (parent instanceof ParameterizedType parameterized
+                    && parameterized.getRawType() instanceof Class<?> raw
+                    && raw != current) {
+                Class<?> nested = genericConsumerArgument(raw);
+                if (nested != null) {
+                    return nested;
+                }
             }
         }
-        Class<?> resolved = null;
-        for (Method method : type.getDeclaredMethods()) {
-            if (method.getParameterCount() != 1 || !method.getName().startsWith("lambda$")) {
+        return null;
+    }
+
+    /** 类自己声明了带类型的 {@code accept(X)}（桥方法 {@code accept(Object)} 不算）。 */
+    private static Class<?> typedAccept(Class<?> type) {
+        for (Method method : type.getMethods()) {
+            if (!method.getName().equals("accept") || method.isBridge() || method.isSynthetic()) {
                 continue;
             }
-            if (resolved != null && resolved != method.getParameterTypes()[0]) {
-                return null;
+            Class<?>[] parameters = method.getParameterTypes();
+            if (parameters.length == 1 && parameters[0] != Object.class) {
+                return parameters[0];
             }
-            resolved = method.getParameterTypes()[0];
         }
-        return resolved;
+        return null;
+    }
+
+    /**
+     * lambda 实例所属的类：隐藏 lambda 类的名字是 {@code <出处类>$$Lambda$…/0x…}，按这个前缀在
+     * **同一 nest 的成员**里找回去。
+     *
+     * <p>不能用 {@link Class#getNestHost()}：它给的是最外层的 nest 宿主，而 lambda 定义在哪个嵌套类里
+     * 才算数——用最外层就会把同一个顶层类里别的嵌套类的 lambda（参数类型完全不同）当成候选，
+     * 实测抓到过一次把 {@code String} 认成事件类型。
+     */
+    private static java.util.Optional<Class<?>> lambdaHost(Class<?> type) {
+        String name = type.getName();
+        return java.util.Arrays.stream(type.getNestHost().getNestMembers())
+                .filter(member -> name.startsWith(member.getName() + "$$Lambda"))
+                .findFirst();
+    }
+
+    /** 出处类里那批 {@code lambda$…} 方法的形参类型；不唯一就返回 {@code null}（不猜）。 */
+    private static java.util.Optional<Class<?>> lambdaParameterTypeOf(Class<?> host) {
+        java.util.Set<Class<?>> candidates = new java.util.LinkedHashSet<>();
+        for (Method method : host.getDeclaredMethods()) {
+            if (method.getParameterCount() == 1 && method.getName().startsWith("lambda$")
+                    && method.getParameterTypes()[0] != Object.class) {
+                candidates.add(method.getParameterTypes()[0]);
+            }
+        }
+        return candidates.size() == 1
+                ? java.util.Optional.of(candidates.iterator().next())
+                : java.util.Optional.empty();
     }
 
     private static Subscriber unresolved(String form, String className, String reason) {

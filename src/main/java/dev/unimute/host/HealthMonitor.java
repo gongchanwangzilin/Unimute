@@ -195,25 +195,53 @@ public final class HealthMonitor {
         System.out.println("health degraded reason=" + reason + " fallback=log-silence");
     }
 
+    /**
+     * 取 {@code getProcessCpuLoad} 的方法句柄：**从公开接口上取，不从实现类上取**。
+     *
+     * <p>真机 r29 的每一条 tick 都是 {@code cpu=unknown}，根因就在这里：{@code OS_BEAN.getClass()} 是
+     * {@code sun.management.OperatingSystemImpl}，那个类不是 public，`getMethod` 拿到的句柄 `invoke` 时抛
+     * {@code IllegalAccessException}——每一次都抛，于是「CPU 那一档判据」从上线起到那天一次都没生效过。
+     * 而 {@code com.sun.management.OperatingSystemMXBean} 是 {@code jdk.management} 导出的公开接口，
+     * 从它上面取方法就没有可访问性问题。仍然走反射而不是 import：{@code --release} 编译在别的 JDK 上会炸。
+     */
+    private static Method processCpuLoadMethod() {
+        try {
+            Class<?> api = Class.forName("com.sun.management.OperatingSystemMXBean");
+            if (OS_BEAN == null || !api.isInstance(OS_BEAN)) {
+                reportDefect("cpu-api-absent", "本 JVM 的 OperatingSystemMXBean 不是 " + api.getName()
+                        + "；CPU 那一档判据不可用，只按进度判，判据行写 cpu=unknown");
+                return null;
+            }
+            return api.getMethod("getProcessCpuLoad");
+        } catch (ClassNotFoundException | NoSuchMethodException unavailable) {
+            reportDefect("cpu-api-unavailable", unavailable
+                    + "；CPU 那一档判据不可用，只按进度判，判据行写 cpu=unknown");
+            return null;
+        }
+    }
+
+    /** 一次解析、每次用：每 500 ms 反射查一次方法只会把判据拖慢，不带来任何正确性。 */
+    private static final Method PROCESS_CPU_LOAD = processCpuLoadMethod();
+
     /** 本进程 CPU 占用百分比；平台不提供时 {@code -1}（调用方按「在算」处理，见 {@link #sampleOnce}）。 */
     static int processCpuPercent() {
-        if (OS_BEAN == null) {
+        Method method = PROCESS_CPU_LOAD;
+        if (method == null) {
             return -1;
         }
         try {
-            Method method = OS_BEAN.getClass().getMethod("getProcessCpuLoad");
             Object raw = method.invoke(OS_BEAN);
             if (raw instanceof Double load && load >= 0.0D) {
                 return (int) Math.round(load * 100.0D);
             }
             if (CPU_UNAVAILABLE_REPORTED.compareAndSet(false, true)) {
-                reportDefect("cpu-unavailable", "getProcessCpuLoad 返回 " + raw
-                        + "（平台不提供，或样本还不够）；此后「有没有在算」只按进度判，判据行写 cpu=unknown");
+                reportDefect("cpu-sample-pending", "getProcessCpuLoad 返回 " + raw
+                        + "（平台不提供，或两次采样之间还不够一次间隔）；此后「有没有在算」只按进度判，判据行写 cpu=unknown");
             }
             return -1;
         } catch (ReflectiveOperationException unavailable) {
             if (CPU_UNAVAILABLE_REPORTED.compareAndSet(false, true)) {
-                reportDefect("cpu-unavailable", unavailable + "；此后「有没有在算」只按进度判，超时行写 cpu=unknown");
+                reportDefect("cpu-sample-failed", unavailable + "；此后「有没有在算」只按进度判，判据行写 cpu=unknown");
             }
             return -1;
         }

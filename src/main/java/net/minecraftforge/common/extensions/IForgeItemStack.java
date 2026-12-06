@@ -1,5 +1,6 @@
 package net.minecraftforge.common.extensions;
 
+import net.minecraft.class_1309;
 import net.minecraft.class_1792;
 import net.minecraft.class_1799;
 import net.minecraft.class_3956;
@@ -40,5 +41,18 @@ public interface IForgeItemStack {
         class_1799 stack = self();
         class_1792 item = stack.method_7909();
         return ((IForgeItem) (Object) item).getBurnTime(stack, recipeType);
+    }
+
+    /**
+     * 手上这个物品栈能不能破掉 {@code shield} 那一面盾。
+     *
+     * <p>上游 47.4.28 字节码：{@code self().getItem().canDisableShield(self(), shield, entity, attacker)}
+     * ——**转调物品自己的实现**，与 {@link #getBurnTime} 同一个形状（先按接口收窄再调，
+     * 收窄失败抛 {@code ClassCastException}，不会被默认值吞掉）。
+     */
+    default boolean canDisableShield(class_1799 shield, class_1309 entity, class_1309 attacker) {
+        class_1799 stack = self();
+        class_1792 item = stack.method_7909();
+        return ((IForgeItem) (Object) item).canDisableShield(stack, shield, entity, attacker);
     }
 }

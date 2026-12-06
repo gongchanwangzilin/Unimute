@@ -121,8 +121,8 @@ public class ForgeHooks {
      * {@code if (location.getNamespace().equals("forge")) return location.getPath(); else return location.getNamespace() + ":" + location.getPath();}
      * ——比较写的是常量的 {@code equals}，两个分支取的是同一个对象的两种串，没有别的分支。
      *
-     * <p>命名空间与路径从 {@code toString()} 里拆，不调 {@code getNamespace()}/{@code getPath()} 的中介名——
-     * 那两个访问器在运行期不是中介名（UNIM-133 的 CI 实测过），{@code toString()} 才是三种命名空间共有的面。
+     * <p>命名空间与路径从 {@code toString()} 里拆，不调 {@code getNamespace()}/{@code getPath()} 被映射后的名字——
+     * {@code toString()} 不依赖被映射的访问器名，在 official / intermediary / yarn 三种视图下都成立。
      * {@code toString()} 对 {@code minecraft} 省略前缀，所以缺省分支补回 {@code minecraft:}，与原判据逐字等价。
      *
      * <p><b>谁消费它</b>：补丁面把 Forge 的 {@code TagsProvider} 六参构造器搬到原版类上，那条体在尾部用它

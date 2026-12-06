@@ -149,9 +149,9 @@ public final class ExistingFileHelper {
     /**
      * 由基位置拼出带前后缀的新位置。
      *
-     * <p>命名空间与路径都从 {@code toString()} 里拆，而不是调 {@code getNamespace()}/{@code getPath()} 的中介名：
-     * 这两个访问器在运行期不是中介名（UNIM-133 的 CI 实测过），而 {@code toString()} 是三种命名空间里都存在的
-     * 唯一共同面。{@code toString()} 对 {@code minecraft} 命名空间会省略前缀，所以拆的时候要把缺省命名空间补回
+     * <p>命名空间与路径都从 {@code toString()} 里拆，而不是调 {@code getNamespace()}/{@code getPath()} 被映射后的名字：
+     * {@code toString()} 不依赖任何被映射的访问器名，在 official / intermediary / yarn 三种视图下都成立。
+     * {@code toString()} 对 {@code minecraft} 命名空间会省略前缀，所以拆的时候要把缺省命名空间补回
      * ——否则 {@code minecraft:block/stone} 会被当成命名空间 {@code block}。
      */
     private class_2960 getLocation(class_2960 base, String suffix, String prefix) {

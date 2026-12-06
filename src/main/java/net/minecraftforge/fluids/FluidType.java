@@ -254,9 +254,10 @@ public class FluidType {
         }
 
         /**
-         * 命名空间 / 路径从 {@code toString()} 里拆（不调 {@code getNamespace()}/{@code getPath()} 的中介名：
-         * 它们在运行期不是中介名，UNIM-133 的 CI 实测过）。{@code toString()} 对 {@code minecraft} 会省略前缀，
-         * 所以缺省分支要把 {@code minecraft} 补回来——否则默认命名空间的流体描述键会变成 {@code fluid.stone}。
+         * 命名空间 / 路径从 {@code toString()} 里拆（不调 {@code getNamespace()}/{@code getPath()} 被映射后的名字：
+         * {@code toString()} 不依赖被映射的访问器名，在 official / intermediary / yarn 三种视图下都成立）。
+         * {@code toString()} 对 {@code minecraft} 会省略前缀，所以缺省分支要把 {@code minecraft} 补回来
+         * ——否则默认命名空间的流体描述键会变成 {@code fluid.stone}。
          */
         private static String namespaceOf(class_2960 location) {
             String text = location.toString();

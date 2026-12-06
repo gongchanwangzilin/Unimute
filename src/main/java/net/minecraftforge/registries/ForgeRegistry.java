@@ -63,7 +63,7 @@ import net.minecraft.class_6880;
  *
  * @param <T> 注册值类型（{@code Item}、{@code Block}、{@code EntityType} …）
  */
-public class ForgeRegistry<T> implements IForgeRegistry<T> {
+public class ForgeRegistry<T> implements IForgeRegistryInternal<T> {
 
     /** 这张表的键（{@code minecraft:item}），宿主侧内部名字。 */
     private final String registryName;
@@ -82,7 +82,7 @@ public class ForgeRegistry<T> implements IForgeRegistry<T> {
      */
     private final Codec<T> codec;
 
-    /** {@code getSlaveMap} 的槽：上游由 {@code setSlaveMap} 填，接口上没有写入口，所以我们这里永远是空的。 */
+    /** {@code getSlaveMap} 的槽：由 {@code IForgeRegistryInternal#setSlaveMap} 填（装填期那一步我们还没接）。 */
     private final Map<class_2960, Object> slaves = new LinkedHashMap<>();
 
     /** 历史名 → 现行名（上游在装填期由 {@code addAlias} 填，读存档做 id 重映射时查它）。 */
@@ -341,7 +341,9 @@ public class ForgeRegistry<T> implements IForgeRegistry<T> {
     public <S> S getSlaveMap(class_2960 name, Class<S> type) {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(type, "type");
-        return (S) this.slaves.get(name);
+        synchronized (this.slaves) {
+            return (S) this.slaves.get(name);
+        }
     }
 
     /** 把 Holder 折成 {@code Holder.Reference}（上游的 {@code delegatesByName} 装的正是这个类型）。 */
@@ -398,7 +400,33 @@ public class ForgeRegistry<T> implements IForgeRegistry<T> {
         return containsKey(key) ? idOf(key) : -1;
     }
 
+    /** 上游 {@code IForgeRegistryInternal#setSlaveMap}：往这张表的从属槽里放一个对象。 */
+    @Override
+    public void setSlaveMap(class_2960 name, Object obj) {
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(obj, "obj");
+        synchronized (this.slaves) {
+            this.slaves.put(name, obj);
+        }
+    }
+
+    /**
+     * 上游 {@code IForgeRegistryInternal#register(int, ResourceLocation, V)}：带显式数字 id 登记。
+     *
+     * <p>先把「这个键的数字 id」定成传入的那个值（上游装填期的语义），再走普通登记路径落地。
+     * 已有分配不动：我们的 id 只保证「同一次运行内同一个键同一个 id」，见类文档。
+     */
+    @Override
+    public void register(int id, class_2960 key, T value) {
+        Objects.requireNonNull(key, "key");
+        synchronized (this.numericIds) {
+            this.numericIds.putIfAbsent(key, id);
+        }
+        register(key, value);
+    }
+
     /** 上游:268——按数字 id 反查值；没有这一格给 {@code null}。 */
+    @Override
     public T getValue(int id) {
         for (Map.Entry<Object, Integer> entry : this.numericIds.entrySet()) {
             if (entry.getValue() == id) {

@@ -85,7 +85,10 @@ public final class AccessTransformerEngine {
         for (AccessTransformerParser.Defect defect : defects) {
             System.out.println(defect.report());
         }
-        pending = new Pending(List.copyOf(rules), mappings, Set.copyOf(hostClasses), modFiles, bundledFiles);
+        // 映射表内容在装配时快照进内存：推迟投影意味着推迟读文件，而那时文件可能已经不在
+        // （用例里尤其常见：临时表随测试清理被删）。快照只占 3.9MB，换来「投影读的是装配那一刻的表」。
+        pending = new Pending(List.copyOf(rules), snapshot(mappings), Set.copyOf(hostClasses), modFiles,
+                bundledFiles);
         program = null;
         System.out.println("access-transformers installed files=" + (modFiles + bundledFiles) + " bundled="
                 + bundledFiles + " mod=" + modFiles + " rules=" + rules.size() + " defects=" + defects.size()
@@ -102,7 +105,7 @@ public final class AccessTransformerEngine {
      * 与宿主侧 {@code ModByteProjection} 各做一遍。AT 只在原版类被 define 时才需要这些名字，
      * 游戏没起来的那一发里这步纯属白花。
      */
-    private record Pending(List<AccessTransformerRule> rules, Path mappings, Set<String> hostClasses,
+    private record Pending(List<AccessTransformerRule> rules, byte[] mappingsBytes, Set<String> hostClasses,
             int modFiles, int bundledFiles) {}
 
     /** 一次解析的结果：能落地的规则 + 具名缺口（目标类/成员不存在）。 */
@@ -204,33 +207,72 @@ public final class AccessTransformerEngine {
 
     /** 首次真正要用规则时才投影名字；投影结果与缺口只报一次。 */
     private static synchronized AccessTransformerProgram ready() {
-        AccessTransformerProgram current = program;
-        if (current != null) {
-            return current;
-        }
         Pending waiting = pending;
-        if (waiting == null) {
-            return null;
+        if (waiting != null) {
+            program = build(waiting);
+            pending = null;
         }
-        AccessTransformerResolver resolver;
-        try {
-            resolver = AccessTransformerResolver.of(waiting.mappings(), waiting.hostClasses());
-        } catch (IOException unreadable) {
-            throw new IllegalStateException("映射表读不出来（AT 名字投影要用它）：" + waiting.mappings()
-                    + " → " + unreadable, unreadable);
-        }
+        return program;
+    }
+
+    private static AccessTransformerProgram build(Pending waiting) {
+        AccessTransformerResolver resolver = resolverFor(waiting);
         Resolution resolution = resolve(waiting.rules(), resolver);
         for (AccessTransformerProgram.Gap gap : resolution.gaps()) {
             System.out.println(gap.line());
         }
         AccessTransformerProgram built = new AccessTransformerProgram(resolution.rules());
-        program = built;
-        pending = null;
         System.out.println("access-transformers resolved=" + resolution.rules().size() + " classes="
                 + built.classCount() + " absent=" + resolution.gaps().size()
                 + (resolver.hasTables() ? "" : " mappings=none")
                 + "（首次定义原版类时投影；装配行里的 resolved=pending 到这一行为止）");
         return built;
+    }
+
+    /** 装配时快照的映射表内容；{@code null} 表示这次启动没有映射表（不能凭空投影）。 */
+    private static byte[] snapshot(Path mappings) {
+        if (mappings == null) {
+            return null;
+        }
+        try {
+            return Files.readAllBytes(mappings);
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("映射表读不出来（AT 名字投影要用它）：" + mappings + " → " + unreadable,
+                    unreadable);
+        }
+    }
+
+    /**
+     * 用装配时的快照建解析器。
+     *
+     * <p>为什么写回临时文件而不是直接吃字节：成套表的装配入口（{@code ModProjectionTables.assemble}）
+     * 走的是路径（还要从 classpath 取 srg 那一张）。临时文件只活这一次装配，用完即删。
+     */
+    private static AccessTransformerResolver resolverFor(Pending waiting) {
+        byte[] bytes = waiting.mappingsBytes();
+        if (bytes == null) {
+            return new AccessTransformerResolver(List.of(), waiting.hostClasses());
+        }
+        Path temp;
+        try {
+            temp = Files.createTempFile("unimute-at-mappings-", ".tiny");
+            Files.write(temp, bytes);
+        } catch (IOException unwritable) {
+            throw new IllegalStateException("AT 映射表快照落盘失败（名字投影要用它）", unwritable);
+        }
+        AccessTransformerResolver resolver;
+        try {
+            resolver = AccessTransformerResolver.of(temp, waiting.hostClasses());
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("映射表读不出来（AT 名字投影要用它，快照 " + temp + "）", unreadable);
+        }
+        try {
+            Files.deleteIfExists(temp);
+        } catch (IOException undeleted) {
+            // 临时文件删不掉不影响判据，但必须说出来：它会在盘上留一份 3.9MB 的副本。
+            System.out.println("access-transformers temp-undeleted path=" + temp + " reason=" + undeleted);
+        }
+        return resolver;
     }
 
     /** 装配自证：一句话说清装了什么；没装时也要能说出来。 */

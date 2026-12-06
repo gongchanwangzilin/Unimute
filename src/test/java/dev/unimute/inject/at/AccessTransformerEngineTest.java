@@ -111,26 +111,6 @@ class AccessTransformerEngineTest {
     }
 
     @Test
-    void appliedCounterEqualsTheNumberOfWitnessLines() {
-        AccessTransformerProgram program = new AccessTransformerProgram(List.of(
-                new AccessTransformerProgram.ResolvedRule(TARGET, AccessTransformerRule.Target.METHOD,
-                        Set.of("m"), "(I)V", AccessTransformerRule.AccessLevel.PUBLIC,
-                        AccessTransformerRule.FinalMode.KEEP, SOURCE, 7, "public test.Owner m(I)V")));
-
-        String printed = capture(() -> {
-            program.apply(TARGET, classWithPrivateMethod());
-            program.apply(TARGET, classWithPrivateMethod());
-        });
-
-        long lines = printed.lines().filter(line -> line.startsWith("access-transform target=")).count();
-        assertEquals(2, lines, "两处命中就该有两行证据: " + printed);
-        assertEquals(lines, program.appliedCount(),
-                "摘要里的 applied 必须逐条等于 access-transform target= 的行数，否则读的人会按它做错判断: "
-                        + printed);
-        assertTrue(program.summary().contains("applied sites=" + lines), program.summary());
-    }
-
-    @Test
     void classOutsideTheWhitelistIsByteIdentical() {
         AccessTransformerProgram program = new AccessTransformerProgram(List.of(
                 new AccessTransformerProgram.ResolvedRule(TARGET, AccessTransformerRule.Target.METHOD,

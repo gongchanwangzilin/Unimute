@@ -305,13 +305,8 @@ public final class RegistryObject<T> implements Supplier<T> {
      */
     @SuppressWarnings("unchecked")
     public Optional<class_6880<T>> getHolder() {
-        Optional<T> landed = value();
-        if (landed.isEmpty()) {
-            return Optional.empty();
-        }
-        class_5321<T> key = getKey();
-        return RegistryBridge.registryByName(registryId())
-                .flatMap(registry -> ((class_2378<T>) registry).method_40264(key));
+        return value().flatMap(landed -> RegistryBridge.registryByName(registryId())
+                .flatMap(registry -> ((class_2378<T>) registry).method_40264(getKey())));
     }
 
     /**

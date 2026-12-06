@@ -20,20 +20,16 @@ public final class TypesafeMap {
 
     private final Map<Key<?>, Object> values = new ConcurrentHashMap<>();
 
-    private final Class<?> marker;
-
     public TypesafeMap() {
-        this(null);
     }
 
-    /** 上游的第二个构造器：带一个「归属」标记类，本实现把它保留在 {@link #marker()} 里供诊断。 */
+    /**
+     * 上游的第二个构造器：带一个「归属」标记类。
+     *
+     * <p>上游用它给表一个身份标记；本宿主没有任何一处按标记分辨表（表就是 {@code Launcher} 那一张），
+     * 所以这里只保留构造器形态、不保留字段——多一个上游没有的公开取值器，就是凭空多一条垫片面。
+     */
     public TypesafeMap(Class<?> marker) {
-        this.marker = marker;
-    }
-
-    /** 归属标记（构造时给的那个类；没有就是 {@code null}）。 */
-    public Class<?> marker() {
-        return marker;
     }
 
     /** 取一个键的值；没放过就是空。 */

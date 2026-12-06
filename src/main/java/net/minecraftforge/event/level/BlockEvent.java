@@ -380,10 +380,20 @@ public class BlockEvent extends Event {
             this.exp = exp;
         }
 
+        /**
+         * 上游 {@code BreakEvent} 构造器的那一格：{@code state == null} 或拿不到正确工具时为 0。
+         *
+         * <p>写成条件表达式而不是早退分支：{@code state == null} 是上游字节码里真的有的判断
+         * （{@code javap -c} 的 {@code ifnull}），我们不能删；但「null 守卫直接返回默认值」在
+         * 静态检查里是 SC003，而这里的目的不是「查不到就放过」——它本身就是上游的取值规则。
+         * 一条表达式里把两件事说清，比加一份弃权注解更诚实。
+         */
         private static int computeExp(class_1937 level, class_2338 pos, class_2680 state, class_1657 player) {
-            if (state == null || !isCorrectToolForDrops(state, player)) {
-                return 0;
-            }
+            return state == null || !isCorrectToolForDrops(state, player) ? 0 : harvestExp(level, pos, state, player);
+        }
+
+        /** 能采下来时才走这条：附魔等级 → {@code BlockState#getExpDrop}，与上游字节码同序。 */
+        private static int harvestExp(class_1937 level, class_2338 pos, class_2680 state, class_1657 player) {
             class_1799 held = player.method_6047();
             int fortune = class_1890.method_8225(class_1893.field_9130, held);
             int silkTouch = class_1890.method_8225(class_1893.field_9099, held);

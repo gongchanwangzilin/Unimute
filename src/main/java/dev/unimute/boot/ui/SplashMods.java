@@ -216,14 +216,20 @@ final class SplashMods {
         return "";
     }
 
-    /** 缺口与拒绝项：界面写「缺 X」，玩家才知道少了什么功能。 */
+    /**
+     * 缺口与拒绝项：界面写「缺 X」，玩家才知道少了什么功能。
+     *
+     * <p><b>这一栏的集合必须与计数同源</b>：启动卡片上的「缺 N」来自
+     * {@code LoadOutcomeModel.gaps}，它逐条走 {@code LoadReportHandle.lost}；这一栏若自己另立一份
+     * status 清单，就会出现「卡片说缺 5 项、后面只列 2 条」——数字与明细各说一套，谁都没错、玩家没法信。
+     * 所以判据只有 {@link #countsAsLoss(String)} 这一处，且它与 {@code lost} 逐档对齐（两边的用例在
+     * {@code SplashGapListMatchesCountTest}）。显示条数仍封顶 3 条，多出来的用「…」明说还有。
+     */
     private static List<String> gapsOf(com.fasterxml.jackson.databind.JsonNode details) {
         List<String> gaps = new ArrayList<>();
         for (var detail : details) {
             String status = detail.path("status").asText("");
-            String kind = detail.path("kind").asText("");
-            if (!status.equals("GAP") && !status.equals("REFUSED")
-                    && !status.equals("NOT_REGISTERED") && !status.equals("NOT_DISPATCHED")) {
+            if (!countsAsLoss(status)) {
                 continue;
             }
             String subject = detail.path("subject").asText("");
@@ -238,6 +244,21 @@ final class SplashMods {
             }
         }
         return List.copyOf(gaps);
+    }
+
+    /**
+     * 一条明细算不算「这次少了东西」：与 {@code LoadReportHandle.lost} <b>同一个集合</b>。
+     *
+     * <p>{@code lost} = 负例（{@code REFUSED}/{@code NOT_REGISTERED}/{@code NOT_DISPATCHED}/{@code GAP}）
+     * ＋ {@code LOCATED}（定位到却没落下）＋ {@code SKIPPED}（上游允许缺席，但确实没生效）
+     * ＋ {@code UNKNOWN}（算不出来，按损失记）。启动侧读的是 json，不 import 那一层的类型，
+     * 所以这里只能按名字判；名字与那个枚举的对应关系由用例双向钉住，改一侧漏另一侧会红。
+     */
+    static boolean countsAsLoss(String status) {
+        return switch (status) {
+            case "REFUSED", "NOT_REGISTERED", "NOT_DISPATCHED", "GAP", "LOCATED", "SKIPPED", "UNKNOWN" -> true;
+            default -> false;
+        };
     }
 
     /** 清单里有没有这一件（用例与界面判「报告里有没有它」共用）。 */

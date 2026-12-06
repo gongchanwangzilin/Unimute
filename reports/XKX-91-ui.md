@@ -164,8 +164,13 @@
 | `src/test/java/dev/unimute/boot/ui/BootFailureTest.java:116` | `.contains("我们自己的前提被破坏")` | `.contains("加载器内部前提被破坏")` |
 | `src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java:98` | `assertEquals("PARTIALLY_EFFECTIVE（我方债）", …)` | `"PARTIALLY_EFFECTIVE（加载器能力缺口）"` |
 | `src/test/java/dev/unimute/report/GapNoticeTest.java:76` | 期望行含 `这一件有没有缺口我们没算出来` / `功能是否正常我们还说不准` | 换成第 2.4 节的新文案 |
+| `src/test/java/dev/unimute/boot/launcher/VersionMergeTest.java:146` | `.contains("mainClass 不是我们的入口")` | `.contains("mainClass 不是加载器的入口")` |
 
-改字面量、不改判据。请 `主` 在合并批里与 `freezeContract` 一起收；本笔不动这三行。
+改字面量、不改判据。请 `主` 在合并批里与 `freezeContract` 一起收；本笔不动这四行。
+
+CI（run 47633940703 / job 146032583875）实测：`2258 tests completed, 8 failed, 32 skipped`。红的构成——
+上面四行**能力红**（断言钉着旧文案）＋ `ContractIntegrityTest`×3 与 `ChainRewriteBoundaryTest` 共四条**记账红**
+（新增 `src/test` 撞重算链）。除此之外没有别的新红。
 
 ## 9. 运行面
 

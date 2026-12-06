@@ -631,10 +631,14 @@ public final class EventDispatch {
      */
     private static Class<?> consumerEventType(Object listener) {
         Class<?> type = listener.getClass();
-        return java.util.Optional.ofNullable(genericConsumerArgument(type))
-                .or(() -> java.util.Optional.ofNullable(typedAccept(type)))
-                .or(() -> lambdaHost(type).flatMap(EventDispatch::lambdaParameterTypeOf))
-                .orElse(null);
+        // 三条来源按确定性排成一条链，取第一个读出来的；读不出就是 null（登记处据此落缺口）。
+        // 不用 Optional.or 串：Class<?> 的通配捕获会让 `Optional<Class<CAP>>` 与
+        // `Optional<? extends Class<CAP>>` 推不到一起去（实测编译不过），这里用候选列表更直白。
+        java.util.List<Class<?>> candidates = new java.util.ArrayList<>();
+        candidates.add(genericConsumerArgument(type));
+        candidates.add(typedAccept(type));
+        candidates.add(lambdaHost(type).flatMap(EventDispatch::lambdaParameterTypeOf).orElse(null));
+        return candidates.stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
     }
 
     /** 沿类层次找 {@code Consumer<X>} 里的那个 {@code X}（匿名类与显式实现都走这一条）。 */

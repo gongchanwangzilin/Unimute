@@ -592,6 +592,8 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
                 : projected;
         // 重映射之后、写出去之前过一遍校验：这是我们自己改写的字节，坏了是我们的账。
         WrittenBytecodeVerification.requireValid(name, bytecode);
+        // 定义成功就是一次进度：健康判据据此把「正在装载」与「卡住」分开（r28 那次误判的直接修正）。
+        WatchdogHooks.progress();
         return defineClass(name, bytecode, 0, bytecode.length, protectionDomain);
     }
 

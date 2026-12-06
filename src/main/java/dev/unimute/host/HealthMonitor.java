@@ -229,6 +229,17 @@ public final class HealthMonitor {
         System.out.println("HEALTH_DEFECT reason=" + reason + " detail=" + detail);
     }
 
+    /**
+     * 用例用：把「已见进度」对齐到当前值。
+     *
+     * <p>为什么需要：{@link LoadState#stage} 自己会记一次进度（换段就是一次进度），用例在布置完阶段之后
+     * 再采样，第一帧会把那次换段当成「在动」，于是 CPU 抢占的那两档用例第一帧永远是 ALIVE。
+     * 对齐基线之后，用例测的才是它想测的那一档。
+     */
+    static void primeSeenProgressForTests() {
+        lastSeenProgress = LoadState.progressCount();
+    }
+
     /** 用例把静态状态归零（监控是单例，静态状态会跨用例累积）。 */
     static void resetForTests() {
         LoadState.resetForTests();

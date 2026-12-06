@@ -78,6 +78,8 @@ class HealthMonitorTest {
     void highCpuWithoutProgressIsBusyNotBlocked() {
         long now = 0L;
         LoadState.stage("mod:mod-ctor", "touhou_little_maid/unpack");
+        // 换段本身记了一次进度：把它算进基线，否则第一帧永远是 ALIVE，测不到 CPU 那一档。
+        HealthMonitor.primeSeenProgressForTests();
         for (int tick = 0; tick < 240; tick++) {
             now += 500L * MILLIS;
             HealthMonitor.Sample sample = HealthMonitor.sampleOnce(now, 80);
@@ -92,6 +94,7 @@ class HealthMonitorTest {
     void anUnknownCpuIsTreatedAsBusyRatherThanDead() {
         long now = 0L;
         LoadState.stage("mod:mod-ctor", "-");
+        HealthMonitor.primeSeenProgressForTests();
         for (int tick = 0; tick < 240; tick++) {
             now += 500L * MILLIS;
             HealthMonitor.Sample sample = HealthMonitor.sampleOnce(now, -1);

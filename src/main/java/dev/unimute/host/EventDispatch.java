@@ -48,8 +48,13 @@ public final class EventDispatch {
     private static final java.util.concurrent.atomic.AtomicInteger DELIVERED =
             new java.util.concurrent.atomic.AtomicInteger();
 
-    /** 探测式消费者的事件类型：首次成功投递后固化（{@code IdentityHashMap}：按监听器身份，不按 {@code equals}）。 */
-    private static final Map<Object, Class<?>> PROBED =
+    /**
+     * {@code Consumer} 形态的事件类型解析结果（{@code IdentityHashMap}：按监听器身份，不按 {@code equals}）。
+     *
+     * <p>空 {@code Optional} 表示「静态读不出」——那种登记项**不派发**，理由在登记时已经作为缺口行写出去了。
+     * 读不出的结论也缓存：同一条监听器每次派发都去扫一遍类层次是白烧 CPU，而结论不会变。
+     */
+    private static final Map<Object, java.util.Optional<Class<?>>> RESOLVED =
             java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
 
     /**
@@ -69,13 +74,18 @@ public final class EventDispatch {
     public record Subscriber(String form, String className, Class<?> eventType, int priority,
             boolean receiveCancelled, Method method, Object target, long seq, String owner, String reason) {
 
-        /** 这条登记项今天能不能真的收到事件（{@code Consumer} 的静态类型读不出时走派发时探测，同样算能收）。 */
+        /** 这条登记项是不是一种「能派发」的形态（方法，或 {@code Consumer}）。类型读不出的另算缺口。 */
         public boolean dispatchable() {
             return method != null || target instanceof java.util.function.Consumer;
         }
 
-        /** 事件类型要靠第一次成功投递来确定的形态（方法引用 / 擦除后的 lambda）。 */
-        public boolean probing() {
+        /**
+         * 事件类型静态读不出的形态（方法引用 / 同类里多个兄弟 lambda）。
+         *
+         * <p>这种登记项**不派发**：派发就得把事件对象 checkcast 成它声明的类去试，而那正是 A 组真机上
+         * 把客户端 tick 打断的那次崩溃。理由随登记一起落缺口行，不静默。
+         */
+        public boolean typeUnreadable() {
             return dispatchable() && eventType == null;
         }
 
@@ -84,9 +94,9 @@ public final class EventDispatch {
             if (!dispatchable()) {
                 return "forge-bus listener=" + className + " form=" + form + " " + reason;
             }
-            if (probing()) {
+            if (typeUnreadable()) {
                 return "forge-bus listener=" + className + " form=" + form
-                        + " event=派发时探测 priority=" + priority
+                        + " event=<读不出，不派发> priority=" + priority
                         + " owner=" + (owner.isEmpty() ? "<none>" : owner) + " " + reason;
             }
             return "forge-bus listener=" + className + " form=" + form
@@ -165,8 +175,10 @@ public final class EventDispatch {
         int ordinal = priorityOrdinalByName(priority);
         Class<?> eventType = consumerEventType(single);
         String note = eventType != null ? ""
-                : "Consumer 的事件类型静态读不出（方法引用 / 擦除后的 lambda）：改为派发时探测，"
-                        + "首次成功投递后固化类型，此后按类型过滤";
+                : "Consumer 的事件类型静态读不出（方法引用 / 同类里多个兄弟 lambda）：这条不派发，"
+                        + "任何事件都不会交给它——派发它就得把事件 checkcast 成它声明的类，"
+                        + "类型不符时抛的 ClassCastException 会把客户端打断（真机 A 组实测）。"
+                        + "要接上这类监听器，得在登记处读类文件的 invokedynamic 引导参数（上游 jodah TypeResolver 的做法）";
         Subscriber entry = new Subscriber("consumer@" + priorityName(ordinal), single.getClass().getName(),
                 eventType, ordinal, true, null, single, SEQ.incrementAndGet(), ownerOf(single), note);
         SUBSCRIBERS.add(entry);
@@ -179,7 +191,7 @@ public final class EventDispatch {
         // Optional 链把「没有对象可注销」表达成链上的缺席，而不是一条提前退出。
         java.util.Optional.ofNullable(listener).ifPresent(absent -> {
             SUBSCRIBERS.removeIf(entry -> entry.target() == absent);
-            PROBED.remove(absent);
+            RESOLVED.remove(absent);
         });
     }
 
@@ -265,50 +277,38 @@ public final class EventDispatch {
     /** 一次加载开始前清空。 */
     public static void reset() {
         SUBSCRIBERS.clear();
-        PROBED.clear();
+        RESOLVED.clear();
         SEQ.set(0L);
         DELIVERED.set(0);
     }
 
     /**
-     * 这条登记项收不收这个事件。
+     * 这条登记项收不收这个事件：**只比类型，不做任何转换**。
      *
-     * <p>静态类型读得出的直接比；读不出的（方法引用 / 擦除的 lambda）走探测：
-     * {@code Consumer.accept(Object)} 的桥方法里有一句 {@code checkcast}，类型不符时抛的
-     * {@code ClassCastException} 栈顶正是那个桥方法自己——用它把「不是我的类型」与「模组代码里真的 CCE」
-     * 区分开。上游用 jodah typetools 的 {@code TypeResolver} 解析方法引用的 lambda 元数据，
-     * 解析失败时**直接抛 {@code IllegalStateException}**；我们宁可探测也不要误杀，
-     * 因为这几种写法在真 Forge 上是正常的。
+     * <p>上游语义是「泛型桥方法签名不匹配就不发」，那是正常路径，不是异常。所以这里只有
+     * {@link Class#isInstance}：类型已知就照实比，类型读不出就**不派发**——绝不把事件对象 checkcast 成
+     * 监听器声明的类去「试一试」。真机 A 组实测过那样做的后果：
+     * {@code ClassCastException: TickEvent$ClientTickEvent cannot be cast to ModConfigEvent$Loading}
+     * 从 {@code ForgeEventFactory.onPreClientTick} 一路打穿，客户端 tick 就此中断、游戏崩溃（退出码 3）。
      */
-    @SuppressWarnings("unchecked")
     private static boolean accepts(Subscriber subscriber, Object event) {
-        if (subscriber.method() != null) {
-            return subscriber.eventType().isInstance(event);
-        }
-        Class<?> known = PROBED.get(subscriber.target());
-        if (known != null) {
-            return known.isInstance(event);
-        }
-        try {
-            ((java.util.function.Consumer<Object>) subscriber.target()).accept(event);
-        } catch (ClassCastException mismatch) {
-            if (bridgeRejected(subscriber.target(), mismatch)) {
-                return false;
-            }
-            throw mismatch;
-        }
-        PROBED.put(subscriber.target(), event.getClass());
-        return false;
+        Class<?> eventType = eventTypeOf(subscriber);
+        return eventType != null && eventType.isInstance(event);
     }
 
-    /** 这个 {@code ClassCastException} 是桥方法的 {@code checkcast} 抛的，不是模组代码里抛的。 */
-    private static boolean bridgeRejected(Object listener, ClassCastException thrown) {
-        StackTraceElement[] frames = thrown.getStackTrace();
-        if (frames.length == 0) {
-            return false;
+    /** 这条登记项声明的事件类型；读不出时返回 {@code null}（那条不派发，登记时已落缺口行）。 */
+    private static Class<?> eventTypeOf(Subscriber subscriber) {
+        if (subscriber.eventType() != null) {
+            return subscriber.eventType();
         }
-        String listenerClass = listener.getClass().getName();
-        return frames[0].getClassName().equals(listenerClass) && frames[0].getMethodName().equals("accept");
+        java.util.Optional<Class<?>> cached = RESOLVED.get(subscriber.target());
+        if (cached != null) {
+            return cached.orElse(null);
+        }
+        java.util.Optional<Class<?>> resolved =
+                java.util.Optional.ofNullable(consumerEventType(subscriber.target()));
+        RESOLVED.put(subscriber.target(), resolved);
+        return resolved.orElse(null);
     }
 
     /**
@@ -455,34 +455,93 @@ public final class EventDispatch {
     }
 
     /**
-     * {@code Consumer} 监听器的事件类型。
+     * 一个 {@code Consumer} 监听器声明的事件类型；三条静态路径都读不出时返回 {@code null}。
      *
-     * <p>两条来源，都是「读得到就用真值、读不到就说读不到」，不猜：
-     * <ol>
-     *   <li>匿名类 / 具名泛型类：{@code getGenericInterfaces()} 里带实参；</li>
-     *   <li>lambda：它有一个合成方法 {@code lambda$xxx$N}，形参就是事件的真实类型。</li>
-     * </ol>
-     * 方法引用（{@code bus.addListener(this::onSetup)}）产生的 lambda 类里没有这个合成方法
-     * （方法体在出处的类上），所以它读不出来——那是缺口，不是「没有事件」。
+     * <p>顺序即优先级：泛型父接口写着 {@code Consumer<X>} 的最确定；其次是类自己声明了带类型的
+     * {@code accept(X)}；最后才是「lambda 定义在哪个类里、那个类里只有一种 {@code lambda$} 形参」。
      */
     private static Class<?> consumerEventType(Object listener) {
-        Class<?> type = listener.getClass();
-        for (Type implemented : type.getGenericInterfaces()) {
-            if (implemented instanceof ParameterizedType parameterized
-                    && parameterized.getRawType() == java.util.function.Consumer.class
-                    && parameterized.getActualTypeArguments()[0] instanceof Class<?> actual) {
-                return actual;
+        Class<?> declared = genericConsumerArgument(listener.getClass());
+        if (declared != null) {
+            return declared;
+        }
+        Class<?> accepted = typedAccept(listener.getClass());
+        if (accepted != null) {
+            return accepted;
+        }
+        return siblingLambdaType(listener.getClass());
+    }
+
+    /** 沿类层次找 {@code Consumer<X>} 里的那个 {@code X}（匿名类与显式实现都走这一条）。 */
+    private static Class<?> genericConsumerArgument(Class<?> type) {
+        for (Class<?> current = type; current != null && current != Object.class; current = current.getSuperclass()) {
+            for (Type implemented : current.getGenericInterfaces()) {
+                if (implemented instanceof ParameterizedType parameterized) {
+                    Type[] arguments = parameterized.getActualTypeArguments();
+                    if (parameterized.getRawType() == java.util.function.Consumer.class
+                            && arguments.length == 1 && arguments[0] instanceof Class<?> actual) {
+                        return actual;
+                    }
+                    if (parameterized.getRawType() instanceof Class<?> raw) {
+                        Class<?> nested = genericConsumerArgument(raw);
+                        if (nested != null) {
+                            return nested;
+                        }
+                    }
+                }
+            }
+            Type parent = current.getGenericSuperclass();
+            if (parent instanceof ParameterizedType parameterized
+                    && parameterized.getRawType() instanceof Class<?> raw
+                    && raw != current) {
+                Class<?> nested = genericConsumerArgument(raw);
+                if (nested != null) {
+                    return nested;
+                }
             }
         }
+        return null;
+    }
+
+    /** 类自己声明了带类型的 {@code accept(X)}（桥方法 {@code accept(Object)} 不算）。 */
+    private static Class<?> typedAccept(Class<?> type) {
+        for (Method method : type.getMethods()) {
+            if (!method.getName().equals("accept") || method.isBridge() || method.isSynthetic()) {
+                continue;
+            }
+            Class<?>[] parameters = method.getParameterTypes();
+            if (parameters.length == 1 && parameters[0] != Object.class) {
+                return parameters[0];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * lambda / 方法引用的事件类型：lambda 自己的类读不出类型，但它**定义在外层类**里，
+     * 外层那批 {@code lambda$…} 方法的形参就是候选。
+     *
+     * <p>只有「外层类里这类方法只给出唯一一个类型」时才认。一个类里写了两条兄弟 lambda
+     * （真机 A 组的 {@code com.mastermarisa.solmaid.config.Settings} 就是
+     * {@code lambda$register$0(ModConfigEvent$Loading)} 与 {@code lambda$register$1(ModConfigEvent$Reloading)}
+     * 两条），反射无法把手上这个 lambda 实例对应到其中哪一条——**猜错就会把 Loading 事件塞进 Reloading 的监听器**，
+     * 而症状正是这次那个崩溃。所以返回 {@code null}，由登记处落一行缺口，等能读类文件的解析器接上。
+     */
+    private static Class<?> siblingLambdaType(Class<?> type) {
+        Class<?> host = type.getNestHost();
         Class<?> resolved = null;
-        for (Method method : type.getDeclaredMethods()) {
+        for (Method method : host.getDeclaredMethods()) {
             if (method.getParameterCount() != 1 || !method.getName().startsWith("lambda$")) {
                 continue;
             }
-            if (resolved != null && resolved != method.getParameterTypes()[0]) {
+            Class<?> candidate = method.getParameterTypes()[0];
+            if (candidate == Object.class) {
+                continue;
+            }
+            if (resolved != null && resolved != candidate) {
                 return null;
             }
-            resolved = method.getParameterTypes()[0];
+            resolved = candidate;
         }
         return resolved;
     }

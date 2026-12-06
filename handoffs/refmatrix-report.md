@@ -7,7 +7,7 @@
 **1. 引用面矩阵**（`tools/refmatrix/refmatrix.py`，纯 Python，45 件 → 27103 条引用，20~40 秒）
 
 ```
-referenced=27103 patch=4 shim=2475 absent=361 (vanilla=15624 corpus=7962 library=258 jdk=135 unresolved=284)
+referenced=27103 patch=4 shim=3324 absent=299 (vanilla=15624 corpus=7112 library=311 jdk=145 unresolved=284)
 tree.sha=1cd1a0b68dab12f2856706e4593cf000f3a2b9ad
 ```
 
@@ -16,8 +16,11 @@ tree.sha=1cd1a0b68dab12f2856706e4593cf000f3a2b9ad
 `vanilla`（原版 1.20.1 jar）／`corpus`（同批另一件制品自己声明，如 fabric-api、JiJ 库）／
 `library`（`libs/*.jar` + 版本清单里的启动库）／`jdk`／`unresolved`（名字没映射出来，**证不了缺席**，不进 `absent`）。
 
-`absent=361` 的构成：Forge 补丁面成员 158（其中 130 条 `MEMBER_UNRESOLVED` 已在 `libs/forge-47.4.28-surface-*.tsv` 里对上）、
-垫片类存在但成员缺 123、随库发布的类缺成员 56、同批制品缺成员 16、类整个缺席 6。
+`absent=299` 的构成：已对上 `libs/forge-47.4.28-surface-*.tsv` 的补丁面成员 158、垫片类在但成员缺 66、
+随库类缺成员 55、同批制品缺成员 12、原版类缺成员 2、类整个缺席 6。
+
+**自我更正**：第一版按「类属于谁」判定提供方，把三个我们已有的 Forge 成员（`defineListAllowEmpty` ×2、`ModConfig.<init>` ×2）
+错记成 `absent`；改成按成员声明归属后 `absent` 361→299、`shim` 2475→3324。
 
 前 20 条 absent（件数 / 名字 / 证据）：
 
@@ -74,7 +77,7 @@ batch group=Bprime artifacts=41 pass=41 refused=0 partial=0 topcodes=-
 
 ## PR
 
-见 PR 链接（分支 `unim136/refmatrix-batchload`）。提交内容：`tools/refmatrix/**`、`tools/batchload/**`、
+unimute#417（分支 `unim136/refmatrix-batchload`，head `161a6439bb1bd2e739b904e46bf5dbfc6ab3fce5`）。提交内容：`tools/refmatrix/**`、`tools/batchload/**`、
 `handoffs/refmatrix*.tsv`、`handoffs/refmatrix-meta.txt`、`handoffs/batchload-*.txt`、`handoffs/batch-Bprime.list`、
 `handoffs/refmatrix-report.md`。核对时 main sha `1cd1a0b68`，语料清单来源 `scripts/corpus-1201.tsv`（45 件）。
 

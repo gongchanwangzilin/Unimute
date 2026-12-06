@@ -66,6 +66,8 @@ JDK_MEMBERS = {
     ("toString", "()Ljava/lang/String;"), ("equals", "(Ljava/lang/Object;)Z"), ("hashCode", "()I"),
     ("getClass", "()Ljava/lang/Class;"), ("clone", "()Ljava/lang/Object;"), ("ordinal", "()I"),
     ("name", "()Ljava/lang/String;"), ("values", "()[Ljava/lang/Object;"),
+    ("addSuppressed", "(Ljava/lang/Throwable;)V"), ("getSuppressed", "()[Ljava/lang/Throwable;"),
+    ("printStackTrace", "()V"), ("setDaemon", "(Z)V"), ("isDaemon", "()Z"), ("interrupt", "()V"),
 }
 
 SRG_RE = re.compile(r"^(?:m|f|func|field)_\d+_?$|^(?:func|field)_\d+_[A-Za-z_]+$")
@@ -790,10 +792,17 @@ def main():
     if len(patch_rows) != PATCH_TABLE_EXPECTED_ROWS:
         meta.append("patch.rows.unexpected=%d(expected %d)" % (len(patch_rows), PATCH_TABLE_EXPECTED_ROWS))
 
+    # One index for resolution (member sets unioned, hierarchy from the first source) so a class that
+    # several sources ship is asked for every member any of them declares; attribution is per member.
     combined = {}
-    for idx in (vanilla, corpus_index, shim, libraries):
+    for idx in (vanilla, shim, corpus_index, libraries):
         for owner, entry in idx.items():
-            combined.setdefault(owner, entry)
+            cur = combined.get(owner)
+            if cur is None:
+                combined[owner] = {"super": entry["super"], "interfaces": list(entry["interfaces"]),
+                                   "members": set(entry["members"])}
+            else:
+                cur["members"] |= entry["members"]
 
     def source_of(owner):
         if owner in vanilla:
@@ -819,18 +828,29 @@ def main():
                 prov, ev = "absent", "class-in-neither"
         else:
             hit = lookup_member(combined, owner, mname, desc, kind)
+            hit_from = None
+            if hit is not None:
+                for prov_name, idx in (("vanilla", vanilla), ("shim", shim),
+                                       ("corpus", corpus_index), ("library", libraries)):
+                    if (mname, desc, kind) in idx.get(hit, {"members": set()})["members"]:
+                        hit_from = prov_name
+                        break
+                hit_from = hit_from or source_of(hit) or "unknown"
             if (owner, mname, desc) in patch_members:
                 row = patch_members[(owner, mname, desc)]
                 prov, ev = "patch", "patch-table:%s:%s" % (row["donor"].rsplit("/", 1)[-1], row["kind"])
             elif hit is not None:
-                prov = source_of(hit) or "absent"
+                # who declares it wins over which index happens to hold the class: a member our shim
+                # already has must not be reported missing just because another artifact also ships
+                # that class (that precedence once turned three present Forge members into "absent").
+                prov = hit_from
                 ev = "member-in-" + prov + ("" if hit == owner else ":" + hit.rsplit("/", 1)[-1])
             else:
                 dm = patch_desc_only.get((owner, desc))
                 if dm and all(n != mname for n, _r in dm):
                     prov, ev = "patch", "patch-desc-only:%s" % dm[0][1]["donor"].rsplit("/", 1)[-1]
                 elif (mname, desc) in JDK_MEMBERS or (
-                        mname in JDK_NAMES and reaches_java(vanilla, owner)):
+                        mname in JDK_NAMES and reaches_java(combined, owner)):
                     prov, ev = "jdk", "java-lang-member"
                 elif src:
                     prov, ev = "absent", "owner-%s-member-absent" % src

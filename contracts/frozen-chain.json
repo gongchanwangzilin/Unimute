@@ -2472,5 +2472,17 @@
     "changed" : [ "records/round20/removal-20002.json", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberReferenceTest.java" ],
     "removed" : [ "src/test/java/dev/unimute/preflight/host/HostMemberReferenceTest.java" ],
     "reason" : "收口冻结：新增 4 项、变更 3 项、移除 1 项，涉及条款 CLS-004,CLS-005,CLS-006,CLS-023。新增：records/round20/removal-20002.json、src/test/java/dev/unimute/convert/SliceEndpointDispositionTest.java、src/test/java/dev/unimute/host/ForgeCancelableClassSurfaceTest.java、src/test/java/dev/unimute/host/ShimFabricSurfaceBatch2Test.java。变更：src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java、src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java。移除：src/test/java/dev/unimute/preflight/host/HostMemberReferenceTest.java。移除栏只报「清单里有、树里没有」：改名或换位置的路径不算移除，只在变更栏出现。锚在 5776a558。"
+  }, {
+    "seq" : 239,
+    "version" : "1.2.265",
+    "manifestSha256" : "cc4720b4819fc63df22dd9517ce7d93d8a1a3f3ce7720891ad6c26a6fe300fdb",
+    "anchorSha256" : "22c25fd6b23b0152ddc6af6f9e3ea4ed4fee486f1868a8dc8f23f76dda45599e",
+    "previousEntrySha256" : "dfb7d50cad2c02bd38e46f9b16493366242cc0cd89c722b5e9f6dd1bc10d13ce",
+    "commit" : "da14c0ee1cca377e7fb018559562822197d6d32e",
+    "parentCommit" : "7bb2fe7f5c6d98f00fe9099362e62349c8d7d35c",
+    "added" : [ "src/test/java/dev/unimute/failure/LabelCoverageTest.java", "src/test/java/dev/unimute/host/CompileViewSupersetTest.java", "src/test/java/dev/unimute/host/MappingTablePinningTest.java", "src/test/java/dev/unimute/inject/at/AccessTransformerEngineTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ],
+    "reason" : "收口冻结：新增 4 项、变更 0 项、移除 0 项，涉及条款 CLS-004,CLS-005,CLS-006,CLS-023。新增：src/test/java/dev/unimute/failure/LabelCoverageTest.java、src/test/java/dev/unimute/host/CompileViewSupersetTest.java、src/test/java/dev/unimute/host/MappingTablePinningTest.java、src/test/java/dev/unimute/inject/at/AccessTransformerEngineTest.java。移除栏只报「清单里有、树里没有」：改名或换位置的路径不算移除，只在变更栏出现。锚在 da14c0ee。"
   } ]
 }

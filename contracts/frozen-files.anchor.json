@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "bebd1da2840cad77222887dcd23b1991621dfe8bf11ce1b3d6c657f4a14531f9",
+  "sha256" : "cc4720b4819fc63df22dd9517ce7d93d8a1a3f3ce7720891ad6c26a6fe300fdb",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "收口冻结：新增 4 项、变更 3 项、移除 1 项，涉及条款 CLS-004,CLS-005,CLS-006,CLS-023。新增：records/round20/removal-20002.json、src/test/java/dev/unimute/convert/SliceEndpointDispositionTest.java、src/test/java/dev/unimute/host/ForgeCancelableClassSurfaceTest.java、src/test/java/dev/unimute/host/ShimFabricSurfaceBatch2Test.java。变更：src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java、src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java。移除：src/test/java/dev/unimute/preflight/host/HostMemberReferenceTest.java。移除栏只报「清单里有、树里没有」：改名或换位置的路径不算移除，只在变更栏出现。锚在 5776a558。",
-  "chainVersion" : "1.2.264"
+  "lastChangeReason" : "收口冻结：新增 4 项、变更 0 项、移除 0 项，涉及条款 CLS-004,CLS-005,CLS-006,CLS-023。新增：src/test/java/dev/unimute/failure/LabelCoverageTest.java、src/test/java/dev/unimute/host/CompileViewSupersetTest.java、src/test/java/dev/unimute/host/MappingTablePinningTest.java、src/test/java/dev/unimute/inject/at/AccessTransformerEngineTest.java。移除栏只报「清单里有、树里没有」：改名或换位置的路径不算移除，只在变更栏出现。锚在 da14c0ee。",
+  "chainVersion" : "1.2.265"
 }

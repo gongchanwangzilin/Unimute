@@ -151,6 +151,22 @@ final class ClassBytes {
         return false;
     }
 
+    /** 常量池里有没有指向 {@code owner.name+descriptor} 的字段引用（{@code getstatic/getfield} 都算）。 */
+    boolean fieldRefs(String owner, String name, String descriptor) {
+        for (int index = 1; index < this.tags.length; index++) {
+            if (this.tags[index] != 9) {
+                continue;
+            }
+            int nameAndType = this.refs[index][1];
+            if (owner.equals(this.utf8[this.refs[this.refs[index][0]][0]])
+                    && name.equals(this.utf8[this.refs[nameAndType][0]])
+                    && descriptor.equals(this.utf8[this.refs[nameAndType][1]])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static final class Reader {
 
         private int position;

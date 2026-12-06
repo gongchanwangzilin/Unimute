@@ -402,6 +402,7 @@ final class ModByteProjection {
         return "tables=" + tables.size() + " classes=" + classes + " members=" + members
                 + " index-aliases=" + indexAliases.size()
                 + " spelling=" + (spellingTable == null ? "none" : "mojmap->srg")
+                + " maps-source=" + dev.unimute.preflight.host.MappingTables.source()
                 + " member-obf=" + (memberObf == null
                         ? "absent"
                         : "classes=" + memberObf.classCount() + " methods=" + memberObf.methodCount()

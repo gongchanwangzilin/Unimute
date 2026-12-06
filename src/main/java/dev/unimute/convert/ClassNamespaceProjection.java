@@ -31,7 +31,6 @@ final class ClassNamespaceProjection {
     private static final String TARGET_NAMESPACE = "intermediary";
 
     private static final String TABLE_PREFIX = "official-mojmap-intermediary-";
-    private static final String TABLE_SUFFIX = ".tiny";
 
     private ClassNamespaceProjection() {}
 
@@ -58,22 +57,21 @@ final class ClassNamespaceProjection {
                 .map(projected -> projected.replace('/', '.'));
     }
 
+    /**
+     * 表从哪儿来：只经 {@code preflight/host/MappingTables}（classpath 优先，文件系统只在显式开发开关下）。
+     *
+     * <p>此前这里从 CWD 往上找 {@code libs/maps/}，于是发行物里那张表**发出去却没人读**——
+     * 同一个文件有两套位置解析，只有开发树那套能跑通。现在只有一条路，读不到就是读不到。
+     */
     private static Optional<HostNameMappings.NamespaceViews> load() {
-        for (Path root : SrgMapping.layoutRoots()) {
-            Optional<Path> table = SrgMapping.firstMatching(root.resolve(Path.of("libs", "maps")),
-                    TABLE_PREFIX, TABLE_SUFFIX);
-            if (table.isPresent()) {
-                return Optional.of(read(table.get()));
-            }
-        }
-        return Optional.empty();
-    }
-
-    private static HostNameMappings.NamespaceViews read(Path table) {
         try {
-            return HostNameMappings.fromTinyV2AllPairs(table);
-        } catch (IOException | RuntimeException unreadable) {
-            throw new UncheckedIOException(new IOException("命名空间投影表 " + table + " 读不出来（"
+            dev.unimute.preflight.host.MappingTables.Resolution resolution =
+                    dev.unimute.preflight.host.MappingTables.find(TABLE_PREFIX);
+            return resolution instanceof dev.unimute.preflight.host.MappingTables.Resolution.Hit hit
+                    ? Optional.of(HostNameMappings.fromTinyV2AllPairs(hit.found().text(), hit.found().label()))
+                    : Optional.empty();
+        } catch (IOException unreadable) {
+            throw new UncheckedIOException(new IOException("命名空间投影表读不出来（"
                     + unreadable.getMessage() + "）：表在但解析失败是我们的数据问题，归加载器缺陷；"
                     + "把它当成「没有表」会让全部官方名目标背假缺口", unreadable));
         }

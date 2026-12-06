@@ -57,7 +57,7 @@ public interface IForgeItemStack extends ICapabilitySerializable<class_2487> {
      */
     default class_2487 serializeNBT() {
         class_2487 tag = new class_2487();
-        self().method_7953_(tag);
+        self().method_7953(tag);
         return tag;
     }
 }

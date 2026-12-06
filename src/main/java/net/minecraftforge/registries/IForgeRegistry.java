@@ -130,33 +130,6 @@ public interface IForgeRegistry<T> extends Iterable<T> {
         return holderUnavailable("IForgeRegistry#getHolder(V)", value);
     }
 
-    default Optional<class_6880$class_6883<V>> getDelegate(class_5321<V> key) {
-        return delegateUnavailable("IForgeRegistry#getDelegate(ResourceKey)", key);
-    }
-
-    default Optional<class_6880$class_6883<V>> getDelegate(class_2960 key) {
-        return delegateUnavailable("IForgeRegistry#getDelegate(ResourceLocation)", key);
-    }
-
-    default Optional<class_6880$class_6883<V>> getDelegate(V value) {
-        return delegateUnavailable("IForgeRegistry#getDelegate(V)", value);
-    }
-
-    default class_6880$class_6883<V> getDelegateOrThrow(class_5321<V> key) {
-        return delegateUnavailable("IForgeRegistry#getDelegateOrThrow(ResourceKey)", key)
-                .orElseThrow(() -> holderRefusal("IForgeRegistry#getDelegateOrThrow(ResourceKey)", key));
-    }
-
-    default class_6880$class_6883<V> getDelegateOrThrow(class_2960 key) {
-        return delegateUnavailable("IForgeRegistry#getDelegateOrThrow(ResourceLocation)", key)
-                .orElseThrow(() -> holderRefusal("IForgeRegistry#getDelegateOrThrow(ResourceLocation)", key));
-    }
-
-    default class_6880$class_6883<V> getDelegateOrThrow(V value) {
-        return delegateUnavailable("IForgeRegistry#getDelegateOrThrow(V)", value)
-                .orElseThrow(() -> holderRefusal("IForgeRegistry#getDelegateOrThrow(V)", value));
-    }
-
     /**
      * Forge 内部的「从属表」（{@code getSlaveMap}）。上游只在几个内部注册表上用，模组侧极少调；
      * 我们没有任何从属表，因此声明即抛而不是给空——空表会让调用方以为「有这张表、只是没内容」。
@@ -171,10 +144,6 @@ public interface IForgeRegistry<T> extends Iterable<T> {
     }
 
     private static <V> Optional<class_6880<V>> holderUnavailable(String member, Object subject) {
-        throw holderRefusal(member, subject);
-    }
-
-    private static <V> Optional<class_6880$class_6883<V>> delegateUnavailable(String member, Object subject) {
         throw holderRefusal(member, subject);
     }
 

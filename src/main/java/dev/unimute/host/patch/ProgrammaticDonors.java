@@ -89,8 +89,19 @@ public final class ProgrammaticDonors {
     static final String UNKNOWN_LOOT_TABLE_OWNER = "net/minecraftforge/common/loot/LootTableIdCondition";
     static final String UNKNOWN_LOOT_TABLE = "UNKNOWN_LOOT_TABLE";
 
+    /** 目标原版类内部名：{@code Item$Properties}（intermediary 名，带 {@code $} 的嵌套类）。 */
+    static final String ITEM_PROPERTIES_TARGET = "net/minecraft/class_1792$class_1793";
+
+    /** 这份 donor 的标签，与 {@code ForgeVanillaPatchTable} 该行的 {@code donorClass()} 逐字一致。 */
+    public static final String ITEM_PROPERTIES = "dev/unimute/patch/donor/ItemPropertiesPatchDonor";
+
+    static final String CAN_REPAIR = "canRepair";
+    static final String CAN_REPAIR_DESCRIPTOR = "Z";
+    static final String SET_NO_REPAIR = "setNoRepair";
+    static final String SET_NO_REPAIR_DESCRIPTOR = "()Lnet/minecraft/class_1792$class_1793;";
+
     /** 全部程序化 donor 的标签，顺序稳定。 */
-    private static final List<String> LABELS = List.of(ENCHANTMENT_CATEGORY, LOOT_CONTEXT);
+    private static final List<String> LABELS = List.of(ENCHANTMENT_CATEGORY, LOOT_CONTEXT, ITEM_PROPERTIES);
 
     private ProgrammaticDonors() {}
 
@@ -111,6 +122,9 @@ public final class ProgrammaticDonors {
         }
         if (LOOT_CONTEXT.equals(label)) {
             return Optional.of(lootContext());
+        }
+        if (ITEM_PROPERTIES.equals(label)) {
+            return Optional.of(itemProperties());
         }
         return Optional.empty();
     }
@@ -266,6 +280,46 @@ public final class ProgrammaticDonors {
         set.visitLabel(done);
         set.visitFrame(Opcodes.F_SAME, 0, null, 0, null);
         set.visitInsn(Opcodes.RETURN);
+        set.visitMaxs(0, 0);
+        set.visitEnd();
+    }
+
+    /**
+     * {@code Item$Properties} 这一条 donor 的字节：Forge 给原版物品属性补的 {@code canRepair} 与
+     * {@code setNoRepair()}。
+     *
+     * <p>体照抄上游 47.4.28 client jar 的字节码（{@code fcf268af…}）：
+     * {@code aload_0; iconst_0; putfield Item$Properties.canRepair:Z; aload_0; areturn}——
+     * 也就是 {@code this.canRepair = false; return this;}。返回的是 {@code this} 而不是 void，
+     * 模组普遍写成 {@code new Item.Properties().setNoRepair()} 这样的链式调用；写成 void 的话
+     * 编译期就通不过，运行期则是 {@code NoSuchMethodError}（描述符里带着返回类型）。
+     *
+     * <p>字段名是 {@code canRepair}（默认 true），<b>不是</b> {@code noRepair}：上游 patched 字节里没有
+     * {@code noRepair} 这个字段，写成 {@code putfield noRepair:Z} 会在补丁后类第一次加载时
+     * {@code NoSuchFieldError}。
+     *
+     * <p>体里没有分支，所以不需要显式帧（对照 {@link #lootContext()} 那两条带 IFNULL/IFNONNULL 的体）。
+     */
+    static byte[] itemProperties() {
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER | Opcodes.ACC_SYNTHETIC,
+                ITEM_PROPERTIES, null, "java/lang/Object", null);
+        writer.visitField(Opcodes.ACC_PRIVATE, CAN_REPAIR, CAN_REPAIR_DESCRIPTOR, null, null).visitEnd();
+        setNoRepair(writer);
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /** {@code setNoRepair()}：{@code this.canRepair = false; return this;}。 */
+    private static void setNoRepair(ClassWriter writer) {
+        MethodVisitor set = writer.visitMethod(Opcodes.ACC_PUBLIC, SET_NO_REPAIR,
+                SET_NO_REPAIR_DESCRIPTOR, null, null);
+        set.visitCode();
+        set.visitVarInsn(Opcodes.ALOAD, 0);
+        set.visitInsn(Opcodes.ICONST_0);
+        set.visitFieldInsn(Opcodes.PUTFIELD, ITEM_PROPERTIES_TARGET, CAN_REPAIR, CAN_REPAIR_DESCRIPTOR);
+        set.visitVarInsn(Opcodes.ALOAD, 0);
+        set.visitInsn(Opcodes.ARETURN);
         set.visitMaxs(0, 0);
         set.visitEnd();
     }

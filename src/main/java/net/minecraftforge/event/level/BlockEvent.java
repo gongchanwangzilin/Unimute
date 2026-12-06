@@ -6,6 +6,8 @@ import net.minecraft.class_1297;
 import net.minecraft.class_1657;
 import net.minecraft.class_1799;
 import net.minecraft.class_1838;
+import net.minecraft.class_1890;
+import net.minecraft.class_1893;
 import net.minecraft.class_1936;
 import net.minecraft.class_1937;
 import net.minecraft.class_2338;
@@ -13,6 +15,7 @@ import net.minecraft.class_2350;
 import net.minecraft.class_2424;
 import net.minecraft.class_2680;
 import net.minecraftforge.common.ToolAction;
+import net.minecraftforge.common.extensions.IForgeBlockState;
 import net.minecraftforge.common.util.BlockSnapshot;
 import net.minecraftforge.eventbus.api.Cancelable;
 import net.minecraftforge.eventbus.api.Event;
@@ -29,17 +32,20 @@ import net.minecraftforge.eventbus.api.Event.HasResult;
  *       派发点见 {@code dev.unimute.host.builtin.CropGrowHook}（{@code CropBlock#randomTick} 的 HEAD/RETURN）；</li>
  *   <li>{@code EntityPlaceEvent}/{@code EntityMultiPlaceEvent}/{@code NeighborNotifyEvent}/
  *       {@code BlockToolModificationEvent}/{@code CreateFluidSourceEvent}/{@code FluidPlaceBlockEvent}/
- *       {@code PortalSpawnEvent}：{@code ForgeEventFactory} 的 7 条投递点各自的载体，签名与注解照上游；
+ *       {@code PortalSpawnEvent}：{@code ForgeEventFactory} 的 7 条投递点各自的载体，签名与注解照上游；</li>
+ *   <li>{@code BreakEvent}（{@code @Cancelable}，{@code exp} 在构造时就按上游字节码真算）与
+ *       {@code FarmlandTrampleEvent}（{@code @Cancelable}）：普查榜上引用数最高的两个缺类，本轮补齐；</li>
  *       本类里它们只有数据与访问器，没有派发时机——派发由 {@code ForgeEventFactory} 那一侧调原版时发生。</li>
  * </ul>
  *
  * <h2>尚未声明</h2>
  *
- * <p>{@code BreakEvent}、{@code FarmlandTrampleEvent} 等嵌套类型暂缺。
- * 上游 {@code BreakEvent} 的构造器直接调 {@code ForgeHooks.isCorrectToolForDrops} 与
- * {@code BlockState#getExpDrop}，前者在我们这里还没有（{@code class_2680} 上没有该成员，属补丁面投影债），
- * 照抄会得到「能编过但语义是假的」实现——那比缺一个类型更贵：模组会按假值分支，而日志里什么都没有。
- * 所以这里只落能真派发的那一族，其余等接缝齐了再补。
+ * <p>无。本轮把普查榜上的两个缺口 {@code BreakEvent}、{@code FarmlandTrampleEvent} 补齐后，
+ * 上游 {@code BlockEvent.java} 里的嵌套类型在本类里已经一个不少（对照
+ * {@code forge-1.20.1-47.4.28-universal.jar} 的 {@code net/minecraftforge/event/level/BlockEvent$*.class} 清单：
+ * BlockToolModificationEvent、BreakEvent、CreateFluidSourceEvent、CropGrowEvent($Pre/$Post)、
+ * EntityMultiPlaceEvent、EntityPlaceEvent、FarmlandTrampleEvent、FluidPlaceBlockEvent、NeighborNotifyEvent、
+ * PortalSpawnEvent）。
  */
 public class BlockEvent extends Event {
 
@@ -324,6 +330,104 @@ public class BlockEvent extends Event {
 
         public class_2424 getPortalSize() {
             return size;
+        }
+    }
+
+    /**
+     * 玩家破坏方块时投递；可取消（取消即「这次破坏不成立」，原版据此不写世界、不掉落）。
+     *
+     * <p><b>上游版本</b>：{@code forge-1.20.1-47.4.28-universal.jar}，{@code javap -p -s / -v / -c} 逐条抄。
+     * 构造器 {@code (Level, BlockPos, BlockState, Player)}、{@code getPlayer(): Player}、
+     * {@code getExpToDrop(): int}、{@code setExpToDrop(int): void}，类级注解 {@code @Cancelable}。
+     *
+     * <p><b>实现了</b>：四格数据与三个访问器全按上游；{@code exp} 在构造时就真算出来（不是惰性、不是 0），
+     * 算法逐字节照上游字节码：{@code state == null} → 0；否则先问「这工具能不能采下来」，
+     * 能采才取 {@code fortune}/{@code silkTouch} 两个附魔等级并调 {@code BlockState#getExpDrop}，
+     * 不能采 → 0。{@code getExpToDrop()} 的 {@code isCanceled() ? 0 : exp} 也是上游字节码原文。
+     *
+     * <p><b>「能不能采」这一问</b>：上游走 {@code ForgeHooks.isCorrectToolForDrops}，
+     * 而那个成员在 {@code common/ForgeHooks} 里还没有（归 L5e），所以本类内联了它那两行：
+     * 不需要正确工具时问 {@code ForgeEventFactory.doPlayerHarvestCheck(player, state, true)}，
+     * 需要时问 {@code ...(player, state, player.hasCorrectToolForDrops(state))}。
+     * 中间的 {@code HarvestCheck} 事件经我们的总线<b>真的派发</b>，与上游同一条路径；
+     * 唯一方向上的差别是它现在住在这里而不是 {@code ForgeHooks}——将来 {@code ForgeHooks} 补上这条，
+     * 应当反过来调用本类这一份，不要让同一判据存在两处。
+     *
+     * <p><b>没实现</b>：无（本类能力完整）。
+     */
+    @Cancelable
+    public static class BreakEvent extends BlockEvent {
+
+        private final class_1657 player;
+        private int exp;
+
+        public BreakEvent(class_1937 level, class_2338 pos, class_2680 state, class_1657 player) {
+            super(level, pos, state);
+            this.player = player;
+            this.exp = computeExp(level, pos, state, player);
+        }
+
+        public class_1657 getPlayer() {
+            return player;
+        }
+
+        public int getExpToDrop() {
+            return isCanceled() ? 0 : exp;
+        }
+
+        public void setExpToDrop(int exp) {
+            this.exp = exp;
+        }
+
+        private static int computeExp(class_1937 level, class_2338 pos, class_2680 state, class_1657 player) {
+            if (state == null || !isCorrectToolForDrops(state, player)) {
+                return 0;
+            }
+            class_1799 held = player.method_6047();
+            int fortune = class_1890.method_8225(class_1893.field_9130, held);
+            int silkTouch = class_1890.method_8225(class_1893.field_9099, held);
+            return ((IForgeBlockState) (Object) state).getExpDrop(level, level.field_9229, pos, fortune, silkTouch);
+        }
+
+        /** {@code ForgeHooks.isCorrectToolForDrops} 的两行本体；判据只此一份，见类注释。 */
+        private static boolean isCorrectToolForDrops(class_2680 state, class_1657 player) {
+            return ForgeEventFactory.doPlayerHarvestCheck(player, state,
+                    !state.method_29291() || player.method_7305(state));
+        }
+    }
+
+    /**
+     * 农耕方块被踩成土路之前投递；可取消（取消即「别踩坏」）。
+     *
+     * <p><b>上游版本</b>：{@code forge-1.20.1-47.4.28-universal.jar}，构造器
+     * {@code (Level, BlockPos, BlockState, float, Entity)}、{@code getEntity(): Entity}、
+     * {@code getFallDistance(): float}，类级注解 {@code @Cancelable}。
+     *
+     * <p><b>实现了</b>：四格数据原样入库，两个访问器返回构造时交进来的那两个对象（{@code fallDistance} 是值类型，
+     * 按上游原样保存——上游也没有「原值/新值」两格）。上游不提供 {@code setFallDistance}，这里同样不加。
+     *
+     * <p><b>没实现</b>：无。派发时机在 {@code ForgeEventFactory} 那一侧（原版 {@code FarmBlock} 被踩时），
+     * 本类只承载数据。
+     */
+    @Cancelable
+    public static class FarmlandTrampleEvent extends BlockEvent {
+
+        private final class_1297 entity;
+        private final float fallDistance;
+
+        public FarmlandTrampleEvent(class_1937 level, class_2338 pos, class_2680 state, float fallDistance,
+                class_1297 entity) {
+            super(level, pos, state);
+            this.entity = entity;
+            this.fallDistance = fallDistance;
+        }
+
+        public class_1297 getEntity() {
+            return entity;
+        }
+
+        public float getFallDistance() {
+            return fallDistance;
         }
     }
 }

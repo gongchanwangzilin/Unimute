@@ -18,7 +18,7 @@
 - **动作**：进到世界后看窗口标题；
 - **通过判据**：`UNIMUTE_TITLE summary … result=set … title="Unimute …"`（`Preparing spawn area` 会开门闩），且窗口标题是 Unimute 的版本串；
 - **反例**：`result=absent … reason=…` ⇒ 门闩仍没开或改名被判失败，贴 `gate=` 那行与本行回来；
-- **只有 `pending` 没有 `summary` 不算结论**：收尾行由进程退出钩子兜底（`#TBD`），正常退出必有；
+- **只有 `pending` 没有 `summary` 不算结论**：收尾行由进程退出钩子兜底（`#378`），正常退出必有；
   两者都没有 ⇒ 进程被强杀或日志被截断，记「未跑」，不许补成通过或失败；
 - **已经拿到的一半证据**：用户第十九轮实机截图 `~/.capy/files/file_01M95HBVYPV59SBDN407H6GN3S/image.png`
   里窗口标题为 `Unimute 0.1.0-beta1 (1.20.1) - fa944af0`——**标题由截图确认，日志侧当时只有 `pending`**；
@@ -32,7 +32,7 @@
   闪语随机抽取，**截图上出现这个前缀就等于「资源包真的被原版读到了」**，比任何日志行都直接；
 - **反例**：Logo 是原版的 ⇒ `resourcePacks` 里没有 `file/unimute-ui`，或包内 `assets/minecraft/textures/gui/title/minecraft.png`
   尺寸不是 1024×256（原版按这个尺寸采样，尺寸不符会画糊/画缺）；
-- **状态**：未跑（`#TBD` 之后第一次窗口验）。
+- **状态**：未跑（`#378` 之后第一次窗口验）。
 
 ## S3 · 连续三次冷启动
 

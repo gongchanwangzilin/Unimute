@@ -35,6 +35,11 @@ import net.minecraft.class_7784;
  *   <li>重复键抛 {@link IllegalStateException}，不是后者覆盖前者——上游用 {@code put} 的返回值判重复；</li>
  *   <li>{@code data} 为空时返回 {@code CompletableFuture.allOf()} 而**不写文件**，避免留下空 json；</li>
  *   <li>落盘走 {@code class_2405.method_10320}（上游 {@code DataProvider.saveStable}），由它负责哈希与缓存。</li>
+ *   <li>输出目录用 {@code class_7784.method_45971}（上游 {@code PackOutput#getOutputFolder()}，取根输出目录）
+ *       再接 {@code assets}，等价于上游的 {@code getOutputFolder(PackOutput.Target.RESOURCE_PACK)}：
+ *       {@code PackOutput.Target} 那个嵌套枚举在编译类路径上取不到（CI 报 {@code cannot find symbol:
+ *       class class_7784$class_7490}），而 {@code RESOURCE_PACK} 的目标目录名就是 {@code assets}，
+ *       所以改写这一处，**目录结果与上游逐字节相同**。</li>
  * </ul>
  *
  * <p><b>未实现</b>：无。上游该类的 6 个 {@code add(Supplier, String)} 便捷重载、6 个 {@code add(实体, String)}
@@ -72,7 +77,8 @@ public abstract class LanguageProvider implements class_2405 {
         }
 
         Path directory = this.output
-                .method_45972(net.minecraft.class_7784$class_7490.field_39368)
+                .method_45971()
+                .resolve("assets")
                 .resolve(this.modid)
                 .resolve("lang");
         return save(cache, directory.resolve(this.locale + ".json"));

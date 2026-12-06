@@ -3,7 +3,6 @@ package dev.unimute.host;
 import dev.unimute.adapt.event.EventKind;
 import dev.unimute.adapt.registry.RegistryKind;
 import dev.unimute.failure.CapabilityGapCodes;
-import dev.unimute.failure.HostFailure;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;

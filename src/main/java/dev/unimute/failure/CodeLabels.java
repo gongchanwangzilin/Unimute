@@ -880,6 +880,11 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-006"));
         register(map, new Label(
+                CapabilityGapCodes.Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code(), Owner.LOADER_DEBT,
+                "这个模组要求往原版类上补一个静态成员，我们还没做这一步；游戏可以继续，依赖它的那处功能可能不生效。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-006"));
+        register(map, new Label(
                 CapabilityGapCodes.Code.UNREGISTERED_DECLARATION_FORM.code(), Owner.LOADER_DEBT,
                 "这个模组有一条声明用了我们没登记过的写法；游戏可以继续，那一条不会生效。",
                 "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",

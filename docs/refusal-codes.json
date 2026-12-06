@@ -119,6 +119,7 @@
     {"code": "SOURCE_LOADER_UNSUPPORTED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-006", "zh_hint": "这个模组用的是我们还不认识的加载器格式；游戏可以继续，但它声明的功能不会生效。"},
     {"code": "SRG_PROJECTION_UNAVAILABLE", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-006", "zh_hint": "这个模组用的是 SRG 名字，而这次我们的 SRG 映射表没带上，名字换不过来；游戏可以继续，换不过去的部分不会生效。"},
     {"code": "STAGE_OUTCOME_UNKNOWN", "kind": "refusal", "category": "LOADER_DEBT", "clause": "CLS-004", "zh_hint": "加载流程走到最后没给出结论，这次装载停住了。"},
+    {"code": "STATIC_MEMBER_PATCH_UNAVAILABLE", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-006", "zh_hint": "这个模组要求往原版类上补一个静态成员，我们还没做这一步；游戏可以继续，依赖它的那处功能可能不生效。"},
     {"code": "TARGET_VERSION_MISMATCH", "kind": "refusal", "category": "MOD_DEFECT", "clause": "CLS-028", "zh_hint": "这件模组是为另一个游戏版本做的，现在这版装不上；换成对应 1.20.1 的版本再启动。"},
     {"code": "TRACE_INVALID", "kind": "refusal", "category": "LOADER_DEFECT", "clause": "CLS-004", "zh_hint": "加载器自己的记录没通过自检，这次启动停了，和模组无关；把游戏目录里的报告交给我们。"},
     {"code": "UI_BRAND_TITLE_FAILED", "kind": "gap", "category": "LOADER_DEBT", "clause": "-", "zh_hint": "窗口标题没能换成我们的，游戏可以继续，你会看到游戏原来的标题。"},

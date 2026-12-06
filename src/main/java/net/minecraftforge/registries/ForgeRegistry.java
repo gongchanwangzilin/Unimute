@@ -1,5 +1,6 @@
 package net.minecraftforge.registries;
 
+import com.mojang.serialization.Codec;
 import dev.unimute.host.RegistryBridge;
 import java.util.Collection;
 import java.util.Iterator;
@@ -9,8 +10,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import net.minecraft.class_2378;
 import net.minecraft.class_2960;
 import net.minecraft.class_5321;
+import net.minecraft.class_6880;
 
 /**
  * 一张注册表（对标 Forge 1.20.1 / 47.4.28 的 {@code net.minecraftforge.registries.ForgeRegistry}）。
@@ -46,9 +49,17 @@ import net.minecraft.class_5321;
  * 它不跨运行稳定，也不与上游的 id 数值一致——这一点写在这里，因为模组若把它持久化到存档，
  * 那就不是我们能保证的语义；跟着它走的分支会拿到一个自洽但非上游数值的 id。
  *
- * <p><b>未实现的成员不声明</b>：{@code getCodec}、{@code getHolder*}、{@code getDelegate*}、{@code getSlaveMap}、
- * {@code bake}/{@code freeze}/{@code unfreeze}/{@code makeSnapshot} 等装填与序列化面。不声明意味着模组在
- * <b>链接期</b>拿到 {@code NoSuchMethodError}，而不是拿到一个编出来的假值继续跑到别的分支上去崩。
+ * <p><b>未实现的成员不声明</b>：{@code bake}/{@code freeze}/{@code unfreeze}/{@code makeSnapshot} 等装填期方法，
+ * 以及 {@code setSlaveMap}。不声明意味着模组在 <b>链接期</b>拿到 {@code NoSuchMethodError}，而不是拿到一个
+ * 编出来的假值继续跑到别的分支上去崩。
+ *
+ * <p><b>{@code getCodec()} 与 {@code getHolder*}/{@code getDelegate*} 的落地方式</b>：编解码走
+ * {@link ForgeRegistryCodec}（与 {@link StandaloneForgeRegistry} 同一份判据）；Holder 一律问
+ * <b>这一次运行的原版注册表</b>的 {@code method_40264(ResourceKey)}（= {@code Registry#getHolder}），
+ * 也就是上游 {@code NamespacedWrapper.getHolder} 读的同一份数据。表不存在时上游的
+ * {@code Optional.ofNullable(getWrapper())} 给出空，这里同样给空——那是上游「这张表没挂」的真实取值。
+ * {@code getDelegate*} 从 Holder 里取 {@code Holder.Reference}：我们不做上游的 {@code delegatesByName}
+ * 台账（它由装填期 bind 写入），而注册表里那条记录的 Holder 本来就是 {@code Reference}。
  *
  * @param <T> 注册值类型（{@code Item}、{@code Block}、{@code EntityType} …）
  */
@@ -64,6 +75,17 @@ public class ForgeRegistry<T> implements IForgeRegistry<T> {
     private final Map<Object, Integer> numericIds = new LinkedHashMap<>();
 
     /**
+     * 编解码器（上游是同一个字段，建成之后同一个实例）。
+     *
+     * <p>在构造器里建、不在字段初始化器里建：字段初始化器先于构造器体跑，那时 {@code registryName} 还是 null，
+     * 编出来的 codec 会把 {@code null} 写进错误消息里——「表名为什么是 null」这类问题最难查。
+     */
+    private final Codec<T> codec;
+
+    /** {@code getSlaveMap} 的槽：上游由 {@code setSlaveMap} 填，接口上没有写入口，所以我们这里永远是空的。 */
+    private final Map<class_2960, Object> slaves = new LinkedHashMap<>();
+
+    /**
      * 构造一张表。
      *
      * <p>可见性是 {@code protected} 而不是 {@code public}：上游的构造器要
@@ -74,6 +96,7 @@ public class ForgeRegistry<T> implements IForgeRegistry<T> {
      */
     protected ForgeRegistry(String registryName) {
         this.registryName = Objects.requireNonNull(registryName, "registryName");
+        this.codec = new ForgeRegistryCodec<>(this.registryName, this, this::getValue, this::getID);
     }
 
     /**
@@ -233,6 +256,108 @@ public class ForgeRegistry<T> implements IForgeRegistry<T> {
     @Override
     public Iterator<T> iterator() {
         return getValues().iterator();
+    }
+
+    // ---- 编解码与 Holder（上游:55-95） ----
+
+    /** 上游:55——本表的编解码器；同一个实例永远同一个（模组会把它存进静态字段）。 */
+    @Override
+    public Codec<T> getCodec() {
+        return this.codec;
+    }
+
+    /**
+     * 上游:63——按 {@code ResourceKey} 取这条记录在本表里的 {@code Holder}。
+     *
+     * <p>数据源是这一次运行的原版注册表自身的 {@code method_40264(ResourceKey)}（{@code Registry#getHolder}），
+     * 与上游 {@code NamespacedWrapper} 读的是同一份。表没挂上时上游的 {@code Optional.ofNullable(getWrapper())}
+     * 给空，这里同样给空。
+     */
+    @Override
+    public Optional<class_6880<T>> getHolder(class_5321<T> key) {
+        Objects.requireNonNull(key, "key");
+        return registryOfThisTable().flatMap(registry -> registry.method_40264(key));
+    }
+
+    /** 上游:65——按标识符取 Holder；条目不在表里时上游的包装注册表给空，这里同样给空。 */
+    @Override
+    public Optional<class_6880<T>> getHolder(class_2960 key) {
+        Objects.requireNonNull(key, "key");
+        return Optional.ofNullable(getValue(key)).flatMap(this::getHolder);
+    }
+
+    /** 上游:67——按值取 Holder；先按值反查键，再按键取。 */
+    @Override
+    public Optional<class_6880<T>> getHolder(T value) {
+        Objects.requireNonNull(value, "value");
+        return getResourceKey(value).flatMap(this::getHolder);
+    }
+
+    /** 上游:80。 */
+    @Override
+    public Optional<class_6880.class_6883<T>> getDelegate(class_5321<T> key) {
+        return getHolder(key).flatMap(ForgeRegistry::referenceOrEmpty);
+    }
+
+    /** 上游:82——没有就抛；异常类型与句式照抄上游。 */
+    @Override
+    public class_6880.class_6883<T> getDelegateOrThrow(class_5321<T> key) {
+        return getDelegate(key).orElseThrow(() -> new IllegalArgumentException(
+                "No delegate exists for key " + key));
+    }
+
+    /** 上游:84。 */
+    @Override
+    public Optional<class_6880.class_6883<T>> getDelegate(class_2960 key) {
+        return getHolder(key).flatMap(ForgeRegistry::referenceOrEmpty);
+    }
+
+    /** 上游:86。 */
+    @Override
+    public class_6880.class_6883<T> getDelegateOrThrow(class_2960 key) {
+        return getDelegate(key).orElseThrow(() -> new IllegalArgumentException(
+                "No delegate exists for key " + key));
+    }
+
+    /** 上游:88。 */
+    @Override
+    public Optional<class_6880.class_6883<T>> getDelegate(T value) {
+        return getHolder(value).flatMap(ForgeRegistry::referenceOrEmpty);
+    }
+
+    /** 上游:90。 */
+    @Override
+    public class_6880.class_6883<T> getDelegateOrThrow(T value) {
+        return getDelegate(value).orElseThrow(() -> new IllegalArgumentException(
+                "No delegate exists for value " + value));
+    }
+
+    /** 上游:95——上游没挂过这个名字时给 {@code null}；接口上没有写入口，所以这里恒为 {@code null}。 */
+    @Override
+    @SuppressWarnings("unchecked")
+    public <S> S getSlaveMap(class_2960 name, Class<S> type) {
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(type, "type");
+        return (S) this.slaves.get(name);
+    }
+
+    /** 把 Holder 折成 {@code Holder.Reference}（上游的 {@code delegatesByName} 装的正是这个类型）。 */
+    @SuppressWarnings("unchecked")
+    private static <T> Optional<class_6880.class_6883<T>> referenceOrEmpty(class_6880<T> holder) {
+        return holder instanceof class_6880.class_6883<?> reference
+                ? Optional.of((class_6880.class_6883<T>) reference)
+                : Optional.empty();
+    }
+
+    /**
+     * 这一次运行里本表对应的原版注册表实例；没有这张表时给空（上游此时 {@code getWrapper()==null}）。
+     *
+     * <p>取回的实例就是宿主加载器里的 {@code net.minecraft.class_2378}，与 {@link #getValue} 读的是同一个对象，
+     * 所以「Holder 里的值」与「getValue 的值」不会来自两次不同的读取。
+     */
+    @SuppressWarnings("unchecked")
+    private Optional<class_2378<T>> registryOfThisTable() {
+        return RegistryBridge.registryByName(this.registryName).map(raw -> (class_2378<T>) raw);
     }
 
     // ---- 数字 id（见类文档：本次运行内稳定、非上游数值） ----

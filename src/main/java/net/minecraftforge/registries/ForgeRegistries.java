@@ -1,6 +1,7 @@
 package net.minecraftforge.registries;
 
 import dev.unimute.host.shims.ForgeRegistryHandle;
+import java.util.function.Supplier;
 import net.minecraft.class_2960;
 import net.minecraft.class_5321;
 
@@ -16,9 +17,13 @@ import net.minecraft.class_5321;
  * （名字查询走宿主侧方法；模组面看到的 {@code getRegistryName()} 仍按上游返回 {@code ResourceLocation}）。
  * 名字按原版 1.20.1 的注册表键写死在这里——那是原版数据，不是我们编的。
  *
- * <p><b>实现范围</b>：字段全部提供（覆盖 1.20.1 的主要注册表）；{@code IForgeRegistry#register(String,T)}
+ * <p><b>实现范围</b>：原版注册表字段全部提供；{@code IForgeRegistry#register(String,T)}
  * 转成同一条延迟落地路径；{@code getValue}/{@code getKey}/{@code containsKey}/{@code getKeys}/
  * {@code getValues}/{@code getEntries} 读这一次运行的原版注册表（真值）。
+ *
+ * <p>上游另外七个 {@code Supplier<IForgeRegistry<...>>} 字段（Forge 自建、原版没有的那几张表）也在这里，
+ * 背后是 {@link StandaloneForgeRegistry}：句柄可 {@code get()}、{@code getCodec()} 按上游语义工作。
+ * 它们此刻是<b>空表</b>——我们还没有「把延迟项灌进 forge 自建表」那一步——空是真实答案，见字段上的注释。
  *
  * <p>{@code Keys} 内部类的 39 个字段全部声明（按上游 {@code javap -p} 逐条对过，名字一个不缺）。
  * 类型是本仓运行期的 {@code net.minecraft.class_5321<?>}（= {@code ResourceKey}）：这里写的是
@@ -64,15 +69,37 @@ public final class ForgeRegistries {
     public static final IForgeRegistry<Object> ACTIVITIES = handle("minecraft:activity");
 
     /**
-     * 上游还有四张<b>借 {@code DeferredRegister} 迟建</b>的注册表，这里<b>不声明</b>，因为它们不是加个字段就能对的：
-     * {@code ENTITY_DATA_SERIALIZERS}、{@code GLOBAL_LOOT_MODIFIER_SERIALIZERS}、{@code BIOME_MODIFIER_SERIALIZERS}、
-     * {@code STRUCTURE_MODIFIER_SERIALIZERS} 在上游是 {@code Supplier<IForgeRegistry<Codec<? extends X>>>}，
-     * 由 {@code DEFERRED_*}（{@code DeferredRegister.create(ResourceKey, "forge")} 形态）在 {@code init()} 里建。
-     * 我们的 {@code DeferredRegister} 目前只有 {@code create(IForgeRegistry, namespace)} 一种构造形态，
-     * 所以这四张要连带「按 ResourceKey 建的 deferred 注册表」一起做——单独把字段声明成 {@code Supplier}
-     * 而背后没有真注册表，就是把 codec 查询导到一个永远空的表上（模组的 {@code BiomeModifier} 全被判「未知类型」，
-     * 世界生成静默丢失）。故按批做，不先出字段。
+     * 上游七张<b>Forge 自建</b>注册表（原版 1.20.1 里不存在这几张表，它们由上游 {@code ForgeRegistries.init()} 里的
+     * {@code DeferredRegister.create(ResourceKey, "forge")} 建出来）。
+     *
+     * <p>上游类型是 {@code Supplier<IForgeRegistry<X>>}——模组写的是 {@code ForgeRegistries.GLOBAL_LOOT_MODIFIER_SERIALIZERS.get()}，
+     * 字段缺席是 {@code NoSuchFieldError}，句柄缺席是 {@code get() == null}，两种都让模组只能退回「拒绝型 Codec」。
+     * 这里给的是真句柄：{@link StandaloneForgeRegistry} 按表名持有一张独立注册表，
+     * {@code getCodec()} 按上游语义（名字 / 数字 id，查不到 {@code DataResult.error}）工作。
+     *
+     * <p><b>泛型实参写成 {@code Object}，不写上游那串</b>（{@code Codec<? extends IGlobalLootModifier>} 等）：
+     * 那几个类在 {@code net/minecraftforge/common/**}（另一栏的路径）还没有实现，写上去就编不过；
+     * 而字段的<b>描述符</b>在擦除后是 {@code ()Ljava/util/function/Supplier;}，与上游逐字节相同，
+     * 模组字节码里的 {@code GETSTATIC} + {@code Supplier.get()} + {@code checkcast IForgeRegistry} 全部照常链接。
+     * 等那一栏落地后把实参换成上游的类型即可（只有泛型签名变化，不影响已链接的字节码）。
+     *
+     * <p><b>这七张表此刻是空的</b>：我们还没有「把 {@code DeferredRegister} 的延迟项灌进 forge 自建表」的那一步，
+     * 所以 {@code getValue} 一律 {@code null}、{@code getCodec()} 解码一律 {@code DataResult.error}——
+     * 那是<b>真实答案</b>，不是被吞掉的失败；有缺口的部分（标签默认值）按能力缺口记账，见
+     * {@link StandaloneForgeRegistry.EmptyTagManager}。
      */
+    public static final Supplier<IForgeRegistry<Object>> ENTITY_DATA_SERIALIZERS =
+            standalone("forge:entity_data_serializers");
+    public static final Supplier<IForgeRegistry<Object>> GLOBAL_LOOT_MODIFIER_SERIALIZERS =
+            standalone("forge:global_loot_modifier_serializers");
+    public static final Supplier<IForgeRegistry<Object>> BIOME_MODIFIER_SERIALIZERS =
+            standalone("forge:biome_modifier_serializers");
+    public static final Supplier<IForgeRegistry<Object>> STRUCTURE_MODIFIER_SERIALIZERS =
+            standalone("forge:structure_modifier_serializers");
+    public static final Supplier<IForgeRegistry<Object>> FLUID_TYPES = standalone("forge:fluid_type");
+    public static final Supplier<IForgeRegistry<Object>> HOLDER_SET_TYPES = standalone("forge:holder_set_type");
+    public static final Supplier<IForgeRegistry<Object>> DISPLAY_CONTEXTS = standalone("forge:display_contexts");
+
 
     /**
      * 上游 {@code ForgeRegistries.Keys}：每张注册表<b>自身</b>的 {@code ResourceKey}。
@@ -169,5 +196,15 @@ public final class ForgeRegistries {
      */
     private static IForgeRegistry<Object> handle(String registryName) {
         return ForgeRegistryHandle.of(registryName);
+    }
+
+    /**
+     * 一张 Forge 自建表（原版没有的那七张）：句柄由 {@link StandaloneForgeRegistry#of} 保证同名同实例。
+     *
+     * <p>字段类型必须是 {@code Supplier}（上游就是），所以这里返回的是「永远给同一个句柄」的供应者，
+     * 不去在 {@code <clinit>} 里落地任何东西——理由与 {@link #handle(String)} 那段「时间性前置条件」相同。
+     */
+    private static Supplier<IForgeRegistry<Object>> standalone(String registryName) {
+        return () -> StandaloneForgeRegistry.of(registryName);
     }
 }

@@ -159,6 +159,8 @@ final class ClassBytes {
 
         private Reader(byte[] raw) {
             this.raw = raw;
+            // 常量池计数在 class 文件偏移 8（magic 4 + minor 2 + major 2）。
+            this.position = 8;
         }
 
         int u2() {

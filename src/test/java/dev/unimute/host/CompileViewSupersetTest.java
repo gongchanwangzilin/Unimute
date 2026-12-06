@@ -46,8 +46,10 @@ class CompileViewSupersetTest {
 
         assertTrue(refused.getMessage().contains("COMPILE_VIEW_NARROWED"),
                 "少了成员必须是这一枚码，不许由后面的编译错误替我们说: " + refused.getMessage());
-        assertTrue(refused.getMessage().contains(FIRST + DESCRIPTOR),
-                "要点名少的是哪个成员（名字+描述符），否则读的人不知道丢了什么: " + refused.getMessage());
+        assertTrue(refused.getMessage().contains(SECOND + DESCRIPTOR),
+                "要点名少的是哪个成员（名字+描述符），否则读的人不知道丢了什么；"
+                        + "这一份视图丢的是 " + SECOND + "，报成 " + FIRST + " 等于指错人: "
+                        + refused.getMessage());
     }
 
     @Test

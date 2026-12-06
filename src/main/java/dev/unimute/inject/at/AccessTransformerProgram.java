@@ -136,6 +136,11 @@ public final class AccessTransformerProgram {
         return byTarget.values().stream().mapToInt(List::size).sum();
     }
 
+    /** 这个类（intermediary）有几条规则；0 表示它不归 AT 管。 */
+    public int ruleCount(String target) {
+        return byTarget.getOrDefault(target, List.of()).size();
+    }
+
     public int classCount() {
         return byTarget.size();
     }

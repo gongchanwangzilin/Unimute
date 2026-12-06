@@ -53,6 +53,11 @@ public final class AccessTransformerEngine {
 
     private static volatile AccessTransformerProgram program;
 
+    private static volatile Pending pending;
+
+    private static final java.util.concurrent.atomic.AtomicBoolean defineWalked =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
     private static final java.util.concurrent.atomic.AtomicBoolean notInstalledReported =
             new java.util.concurrent.atomic.AtomicBoolean();
 
@@ -74,31 +79,27 @@ public final class AccessTransformerEngine {
             modFiles += readJar(jar, rules, defects);
         }
         bundledFiles += readBundled(rules, defects);
-        AccessTransformerResolver resolver;
-        try {
-            resolver = AccessTransformerResolver.of(mappings, hostClasses);
-        } catch (IOException unreadable) {
-            throw new IllegalStateException("映射表读不出来（AT 名字投影要用它）：" + mappings + " → " + unreadable,
-                    unreadable);
-        }
-        Resolution resolution = resolve(rules, resolver);
-        List<AccessTransformerProgram.ResolvedRule> resolved = resolution.rules();
-        List<AccessTransformerProgram.Gap> gaps = resolution.gaps();
-        int absent = gaps.size();
-        AccessTransformerProgram built = new AccessTransformerProgram(resolved);
-        program = built;
         for (AccessTransformerParser.Defect defect : defects) {
             System.out.println(defect.report());
         }
-        for (AccessTransformerProgram.Gap gap : gaps) {
-            System.out.println(gap.line());
-        }
+        pending = new Pending(List.copyOf(rules), mappings, Set.copyOf(hostClasses), modFiles, bundledFiles);
+        program = null;
         System.out.println("access-transformers files=" + (modFiles + bundledFiles) + " bundled=" + bundledFiles
-                + " mod=" + modFiles + " rules=" + rules.size() + " resolved=" + resolved.size()
-                + " classes=" + built.classCount() + " defects=" + defects.size() + " absent=" + absent
-                + (resolver.hasTables() ? "" : " mappings=none")
-                + "（来源：制品 AT + 随加载器发布的 Forge widening 集；名字已投影到 intermediary）");
+                + " mod=" + modFiles + " rules=" + rules.size() + " resolved=pending defects=" + defects.size()
+                + "（来源：制品 AT + 随加载器发布的 Forge widening 集；名字投影推迟到第一次定义原版类——"
+                + "装配阶段不读那张 3.9MB 映射表，启动早期不再多解析一遍）");
     }
+
+    /**
+     * 装配时读到的原文规则；名字投影推迟到第一次 {@link #apply}。
+     *
+     * <p>为什么推迟：真机 r25 卡在 {@code boot:host-loader} 段（20s 静默预算）就是装配段，
+     * 而这里原先会额外装配一整套映射表（{@code mojmap→intermediary} + {@code srg→intermediary}），
+     * 与宿主侧 {@code ModByteProjection} 各做一遍。AT 只在原版类被 define 时才需要这些名字，
+     * 游戏没起来的那一发里这步纯属白花。
+     */
+    private record Pending(List<AccessTransformerRule> rules, Path mappings, Set<String> hostClasses,
+            int modFiles, int bundledFiles) {}
 
     /** 一次解析的结果：能落地的规则 + 具名缺口（目标类/成员不存在）。 */
     record Resolution(List<AccessTransformerProgram.ResolvedRule> rules,
@@ -146,9 +147,16 @@ public final class AccessTransformerEngine {
 
     /**
      * 类变换链里的一步：按装好的规则改 access 位。没有规则或一个字节都没变时返回<b>同一个数组对象</b>。
+     *
+     * <p>第一次被调用时做两件事，都是为了「这条链到底有没有被走到」留下证据：
+     * <ol>
+     *   <li>把装配阶段推迟的名字投影补上（{@code resolved=…} 一行）；</li>
+     *   <li>打一行 {@code define-walked class=… at-target=yes|no}——没有这一行时，
+     *       「AT 一条没应用」与「这次启动一个原版类都没被定义」在日志上完全一样。</li>
+     * </ol>
      */
     public static byte[] apply(String internalName, byte[] bytes) {
-        AccessTransformerProgram current = program;
+        AccessTransformerProgram current = ready();
         if (current == null) {
             // 产品路径上 install 一定在打开宿主加载器之前跑过；走到这里说明装配点漏了（或用例直接建了加载器）。
             // 不抛：用例会因此整批红，而真正的判据是那一行——「所有 AT 声明都不会生效」必须看得见。
@@ -158,19 +166,60 @@ public final class AccessTransformerEngine {
             }
             return bytes;
         }
+        if (defineWalked.compareAndSet(false, true)) {
+            System.out.println("access-transformers define-walked class=" + internalName + " at-target="
+                    + (current.ruleCount(internalName) > 0)
+                    + "（类变换链被走到过的第一份字节；at-target=no 说明这份字节不归 AT 管，不是没应用）");
+        }
         if (!current.needsTransform(internalName, bytes)) {
             return bytes;
         }
         return current.apply(internalName, bytes);
     }
 
+    /** 首次真正要用规则时才投影名字；投影结果与缺口只报一次。 */
+    private static synchronized AccessTransformerProgram ready() {
+        AccessTransformerProgram current = program;
+        if (current != null) {
+            return current;
+        }
+        Pending waiting = pending;
+        if (waiting == null) {
+            return null;
+        }
+        AccessTransformerResolver resolver;
+        try {
+            resolver = AccessTransformerResolver.of(waiting.mappings(), waiting.hostClasses());
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("映射表读不出来（AT 名字投影要用它）：" + waiting.mappings()
+                    + " → " + unreadable, unreadable);
+        }
+        Resolution resolution = resolve(waiting.rules(), resolver);
+        for (AccessTransformerProgram.Gap gap : resolution.gaps()) {
+            System.out.println(gap.line());
+        }
+        AccessTransformerProgram built = new AccessTransformerProgram(resolution.rules());
+        program = built;
+        pending = null;
+        System.out.println("access-transformers resolved=" + resolution.rules().size() + " classes="
+                + built.classCount() + " absent=" + resolution.gaps().size()
+                + (resolver.hasTables() ? "" : " mappings=none")
+                + "（首次定义原版类时投影；装配行里的 resolved=pending 到这一行为止）");
+        return built;
+    }
+
     /** 装配自证：一句话说清装了什么；没装时也要能说出来。 */
     public static String summary() {
         AccessTransformerProgram current = program;
-        if (current == null) {
-            return "access-transformers not-installed";
+        if (current != null) {
+            return current.summary();
         }
-        return current.summary();
+        Pending waiting = pending;
+        if (waiting != null) {
+            return "access-transformers pending rules=" + waiting.rules().size()
+                    + "（尚未定义任何原版类：AT 只在原版类被 define 时应用）";
+        }
+        return "access-transformers not-installed";
     }
 
     // ---- 读来源 ----

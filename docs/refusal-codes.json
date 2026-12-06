@@ -45,7 +45,7 @@
     {"code": "MIXIN_REQUIRED_TARGET_UNRESOLVED", "kind": "gap", "category": "MOD_DEFECT", "clause": "CLS-005", "zh_hint": "这个模组要求必须注入的目标解析不到，位置写错了；这件模组这次没有加载。"},
     {"code": "MIXIN_REQUIRE_COUNT_UNMET", "kind": "refusal", "category": "MOD_DEFECT", "clause": "CLS-005", "zh_hint": "这个模组要求的注入处数没有全部找到，差的那几处不会生效；这件模组这次没有加载。"},
     {"code": "MIXIN_REQUIRE_COUNT_UNSUPPORTED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-005", "zh_hint": "这个模组要求每处注入至少命中若干次，我们还没有这个计数能力；游戏可以继续，那处注入不会生效。"},
-    {"code": "MIXIN_SLICE_UNSUPPORTED", "kind": "refusal", "category": "LOADER_DEBT", "clause": "CLS-005", "zh_hint": "这个模组要求的一段注入范围我们还不支持；游戏可以继续，相关的那部分功能不会生效。"},
+    {"code": "MIXIN_SLICE_UNSUPPORTED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-005", "zh_hint": "这个模组要求的一段注入范围我们还不支持；游戏可以继续，相关的那部分功能不会生效。"},
     {"code": "MIXIN_SLOT_EXCLUSIVE_CONFLICT", "kind": "refusal", "category": "MOD_CONFLICT", "clause": "CLS-001", "zh_hint": "有两个模组要改写宿主里同一处代码，而且都要求独占，游戏没办法同时装上它们。去掉其中一个再启动。"},
     {"code": "MIXIN_TARGETS_UNDECLARED", "kind": "gap", "category": "MOD_DEFECT", "clause": "CLS-032", "zh_hint": "这个模组的注入类没有写清楚要改哪个类（缺 @Mixin(targets=…)）；这件模组这次没有加载。"},
     {"code": "MIXIN_TARGET_CLASS_UNRESOLVED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-005", "zh_hint": "这个模组要改的类不在我们这次看到的游戏类里；游戏可以继续，相关功能不会生效。"},

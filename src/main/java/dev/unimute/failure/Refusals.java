@@ -340,6 +340,24 @@ public final class Refusals {
     public static final String MIXIN_REQUIRE_COUNT_UNMET = "MIXIN_REQUIRE_COUNT_UNMET";
 
     /**
+     * 映射表的内容与发行清单里声明的 sha256 不符：**拒绝加载**。
+     *
+     * <p>归 {@code MOD_DEFECT}：清单是发行包的一部分，按表算出来的名字与包里那份不一致，只可能是表被替换或被改坏。
+     * 继续加载的后果比停下糟得多——映射错一处，注入会静默落到同描述符的另一个方法上，看起来「成功」。
+     * detail 必须给出表名、清单声明的 sha256 与实测 sha256 两个值。
+     */
+    public static final String MAPPING_TABLE_SHA_MISMATCH = "MAPPING_TABLE_SHA_MISMATCH";
+
+    /**
+     * 发行包里带了映射表，但发行清单里没有该表的登记行：**拒绝加载**。
+     *
+     * <p>归 {@code MOD_DEFECT}：无法校验的表等于无法追责的输入——我们既证明不了它是对的，也证明不了它没被换过。
+     * 与 {@link #MAPPING_TABLE_SHA_MISMATCH} 分开：那条是「核过了、不符」，这条是「根本没有可核的声明」。
+     * detail 必须给出表名与清单里已登记的键。
+     */
+    public static final String MAPPING_TABLE_UNPINNED = "MAPPING_TABLE_UNPINNED";
+
+    /**
      * 本类里声明的全部拒绝码。
      *
      * <p>存在的理由是一处重复了两次的漂移：归因表的键必须「有声明处」，而那条判据原先由用例<b>手抄</b>一份
@@ -358,6 +376,8 @@ public final class Refusals {
             REGISTRY_IDENTIFIER_REDECLARED,
             UNMAPPED_DECLARATIONS,
             TRACE_INVALID,
+            MAPPING_TABLE_SHA_MISMATCH,
+            MAPPING_TABLE_UNPINNED,
             REGISTRY_DUPLICATE_ENTRY,
             MOD_METADATA_AMBIGUOUS,
             MOD_METADATA_MISSING,

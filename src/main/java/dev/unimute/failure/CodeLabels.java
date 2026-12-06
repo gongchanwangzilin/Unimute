@@ -759,6 +759,17 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-005"));
 
+        register(map, new Label(
+                Refusals.MAPPING_TABLE_SHA_MISMATCH, Owner.MOD_DEFECT,
+                "映射表内容与发行清单不符，我们按规则拒绝加载，游戏没有启动（疑似损坏或被替换）。",
+                "换成发行包里自带的那份映射表，或重新下载完整发行包；清单声明的与实测的校验和见证据段。",
+                "CLS-004"));
+        register(map, new Label(
+                Refusals.MAPPING_TABLE_UNPINNED, Owner.MOD_DEFECT,
+                "发行清单未登记包里附带的那份映射表，我们按规则拒绝加载，游戏没有启动。",
+                "换成清单里登记过的那份映射表，或重新下载完整发行包；表名与清单已登记的键见证据段。",
+                "CLS-004"));
+
         return Collections.unmodifiableMap(map);
     }
 

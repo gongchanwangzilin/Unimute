@@ -34,7 +34,9 @@ class ForgeConfigSpecGetRawTest {
 
     @Test
     void bothGetRawOverloadsAnswerTheDeclaredDefault() throws Exception {
-        ForgeConfigSpec spec = new ForgeConfigSpec.Builder().defineInRange("category.key", 7, 0, 10).build();
+        ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
+        builder.defineInRange("category.key", 7, 0, 10);
+        ForgeConfigSpec spec = builder.build();
 
         Object byString = call(spec, "getRaw", String.class, "category.key");
         Object byPath = call(spec, "getRaw", List.class, List.of("category", "key"));
@@ -46,7 +48,9 @@ class ForgeConfigSpecGetRawTest {
 
     @Test
     void absentPathIsNullNotAnException() throws Exception {
-        ForgeConfigSpec spec = new ForgeConfigSpec.Builder().defineInRange("category.key", 7, 0, 10).build();
+        ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
+        builder.defineInRange("category.key", 7, 0, 10);
+        ForgeConfigSpec spec = builder.build();
 
         assertNull(call(spec, "getRaw", String.class, "category.missing"),
                 "上游对缺席路径给 null；这里也不许改成抛异常");
@@ -55,10 +59,10 @@ class ForgeConfigSpecGetRawTest {
 
     @Test
     void valueContainerCountsEveryDeclaredPath() throws Exception {
-        ForgeConfigSpec spec = new ForgeConfigSpec.Builder()
-                .defineInRange("a.one", 1, 0, 5)
-                .defineInRange("b.two", 2, 0, 5)
-                .build();
+        ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
+        builder.defineInRange("a.one", 1, 0, 5);
+        builder.defineInRange("b.two", 2, 0, 5);
+        ForgeConfigSpec spec = builder.build();
 
         assertEquals(2, spec.size(), "容器里应有两条路径");
 

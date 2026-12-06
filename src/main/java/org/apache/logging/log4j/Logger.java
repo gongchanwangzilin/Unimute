@@ -397,20 +397,6 @@ public interface Logger {
     // 这里原样把消息发出去、**不伪造 Marker 参与过滤的效果**；需要按 Marker 过滤的那类模组行为，
     // 在日志里会表现为「过滤没生效」，而不是静默丢日志。
 
-    /**
-     * 取一个 Marker。<b>B 栏：声明即抛</b>——我们没有 marker 体系（{@link Marker} 的实例只能由真 log4j 提供，
-     * 见该接口的 javadoc），凭空造一个只带名字的对象会让模组拿它做 {@code isEnabled(Marker, Level)}
-     * 之类的判断时永远得到错误的答案。缺的是「marker 注册与过滤」，不是这一条方法。
-     */
-    default Marker getMarker(final String name) {
-        dev.unimute.host.RegistryBridge.shimMemberUnimplemented(
-                "log4j", "Logger#getMarker(String)", "marker 体系（注册与过滤）");
-        throw new UnsupportedOperationException(
-                dev.unimute.host.HostFailure.SHIM_MEMBER_UNIMPLEMENTED
-                        + " Logger.getMarker(String) 需要一个 marker 体系（注册与过滤），我们还没有；"
-                        + "name=" + name + "。造一个只带名字的对象会让模组的 Marker 判断永远答错");
-    }
-
     default void debug(final Marker marker, final String message) {
         debug(message);
     }

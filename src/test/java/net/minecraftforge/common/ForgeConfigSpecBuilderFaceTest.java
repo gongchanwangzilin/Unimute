@@ -9,13 +9,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.electronwill.nightconfig.core.EnumGetMethod;
 
-import java.lang.reflect.Method;
-import java.util.Arrays;
-import java.util.Collection;
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
 /**
  * {@code ForgeConfigSpec$Builder} 的成员面全表 + 每条重载的可用性。
@@ -23,15 +26,92 @@ import org.junit.jupiter.api.Test;
  * <p>表的来源是上游字节码，不是手抄文档：
  * {@code javap -p -s 'net/minecraftforge/common/ForgeConfigSpec$Builder'} 打在
  * {@code forge-1.20.1-47.4.28-universal.jar} 上，共 <b>70</b> 个 public 成员。
- * {@link #everyUpstreamBuilderMemberExistsWithTheSameDescriptor()} 逐个按
- * 「名字 + 擦除后参数类型 + 返回类型」取 {@code getMethod}：缺一条、多一个参数类型、
- * 返回类型擦错，都会红。
+ *
+ * <p>比对方式是**字节比字节**：读我们自己编译出来的 {@code Builder.class}，把每个 public 方法的
+ * 「名字 + 擦除后描述符」与上游表逐条对照。用 ASM 读字节而不是反射，是因为反射
+ * {@code getMethod} 会解析整张方法表、连带解析返回类型（{@code configure} 返回
+ * {@code org.apache.commons.lang3.tuple.Pair}，它在主源集可用但不在测试类路径上），
+ * 于是「成员在不在」这个问题会被一个无关的类缺失搅成 {@code NoClassDefFoundError}。
  *
  * <p>行为侧的要求来自真机 r25 之后的复盘：模组在入口点构造器里逐条撞
  * {@code MOD_SHIM_MEMBER_ABSENT}，光「成员在」不够——每条重载都得
  * ①返回非 null、②{@code get()} 取回声明时的默认值、③枚举族能回答白名单。
  */
 class ForgeConfigSpecBuilderFaceTest {
+
+    /** 上游 {@code ForgeConfigSpec$Builder} 的 public 成员表，{@code 名字 描述符}，逐行照抄 {@code javap -p -s}。 */
+    private static final String UPSTREAM_MEMBERS = """
+            define (Ljava/lang/String;Ljava/lang/Object;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            define (Ljava/util/List;Ljava/lang/Object;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            define (Ljava/lang/String;Ljava/lang/Object;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            define (Ljava/util/List;Ljava/lang/Object;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            define (Ljava/lang/String;Ljava/util/function/Supplier;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            define (Ljava/util/List;Ljava/util/function/Supplier;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            define (Ljava/util/List;Ljava/util/function/Supplier;Ljava/util/function/Predicate;Ljava/lang/Class;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            define (Ljava/util/List;Lnet/minecraftforge/common/ForgeConfigSpec$ValueSpec;Ljava/util/function/Supplier;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineInRange (Ljava/lang/String;Ljava/lang/Comparable;Ljava/lang/Comparable;Ljava/lang/Comparable;Ljava/lang/Class;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineInRange (Ljava/util/List;Ljava/lang/Comparable;Ljava/lang/Comparable;Ljava/lang/Comparable;Ljava/lang/Class;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineInRange (Ljava/lang/String;Ljava/util/function/Supplier;Ljava/lang/Comparable;Ljava/lang/Comparable;Ljava/lang/Class;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineInRange (Ljava/util/List;Ljava/util/function/Supplier;Ljava/lang/Comparable;Ljava/lang/Comparable;Ljava/lang/Class;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineInList (Ljava/lang/String;Ljava/lang/Object;Ljava/util/Collection;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineInList (Ljava/lang/String;Ljava/util/function/Supplier;Ljava/util/Collection;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineInList (Ljava/util/List;Ljava/lang/Object;Ljava/util/Collection;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineInList (Ljava/util/List;Ljava/util/function/Supplier;Ljava/util/Collection;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineList (Ljava/lang/String;Ljava/util/List;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineList (Ljava/lang/String;Ljava/util/function/Supplier;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineList (Ljava/util/List;Ljava/util/List;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineList (Ljava/util/List;Ljava/util/function/Supplier;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineListAllowEmpty (Ljava/lang/String;Ljava/util/List;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineListAllowEmpty (Ljava/lang/String;Ljava/util/function/Supplier;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineListAllowEmpty (Ljava/util/List;Ljava/util/List;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineListAllowEmpty (Ljava/util/List;Ljava/util/function/Supplier;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;
+            defineEnum (Ljava/lang/String;Ljava/lang/Enum;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/lang/String;Ljava/lang/Enum;Lcom/electronwill/nightconfig/core/EnumGetMethod;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/util/List;Ljava/lang/Enum;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/util/List;Ljava/lang/Enum;Lcom/electronwill/nightconfig/core/EnumGetMethod;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/lang/String;Ljava/lang/Enum;[Ljava/lang/Enum;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/lang/String;Ljava/lang/Enum;Lcom/electronwill/nightconfig/core/EnumGetMethod;[Ljava/lang/Enum;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/util/List;Ljava/lang/Enum;[Ljava/lang/Enum;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/util/List;Ljava/lang/Enum;Lcom/electronwill/nightconfig/core/EnumGetMethod;[Ljava/lang/Enum;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/lang/String;Ljava/lang/Enum;Ljava/util/Collection;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/lang/String;Ljava/lang/Enum;Lcom/electronwill/nightconfig/core/EnumGetMethod;Ljava/util/Collection;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/util/List;Ljava/lang/Enum;Ljava/util/Collection;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/util/List;Ljava/lang/Enum;Lcom/electronwill/nightconfig/core/EnumGetMethod;Ljava/util/Collection;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/lang/String;Ljava/lang/Enum;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/lang/String;Ljava/lang/Enum;Lcom/electronwill/nightconfig/core/EnumGetMethod;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/util/List;Ljava/lang/Enum;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/util/List;Ljava/lang/Enum;Lcom/electronwill/nightconfig/core/EnumGetMethod;Ljava/util/function/Predicate;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/lang/String;Ljava/util/function/Supplier;Ljava/util/function/Predicate;Ljava/lang/Class;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/lang/String;Ljava/util/function/Supplier;Lcom/electronwill/nightconfig/core/EnumGetMethod;Ljava/util/function/Predicate;Ljava/lang/Class;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/util/List;Ljava/util/function/Supplier;Ljava/util/function/Predicate;Ljava/lang/Class;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            defineEnum (Ljava/util/List;Ljava/util/function/Supplier;Lcom/electronwill/nightconfig/core/EnumGetMethod;Ljava/util/function/Predicate;Ljava/lang/Class;)Lnet/minecraftforge/common/ForgeConfigSpec$EnumValue;
+            define (Ljava/lang/String;Z)Lnet/minecraftforge/common/ForgeConfigSpec$BooleanValue;
+            define (Ljava/util/List;Z)Lnet/minecraftforge/common/ForgeConfigSpec$BooleanValue;
+            define (Ljava/lang/String;Ljava/util/function/Supplier;)Lnet/minecraftforge/common/ForgeConfigSpec$BooleanValue;
+            define (Ljava/util/List;Ljava/util/function/Supplier;)Lnet/minecraftforge/common/ForgeConfigSpec$BooleanValue;
+            defineInRange (Ljava/lang/String;DDD)Lnet/minecraftforge/common/ForgeConfigSpec$DoubleValue;
+            defineInRange (Ljava/util/List;DDD)Lnet/minecraftforge/common/ForgeConfigSpec$DoubleValue;
+            defineInRange (Ljava/lang/String;Ljava/util/function/Supplier;DD)Lnet/minecraftforge/common/ForgeConfigSpec$DoubleValue;
+            defineInRange (Ljava/util/List;Ljava/util/function/Supplier;DD)Lnet/minecraftforge/common/ForgeConfigSpec$DoubleValue;
+            defineInRange (Ljava/lang/String;III)Lnet/minecraftforge/common/ForgeConfigSpec$IntValue;
+            defineInRange (Ljava/util/List;III)Lnet/minecraftforge/common/ForgeConfigSpec$IntValue;
+            defineInRange (Ljava/lang/String;Ljava/util/function/Supplier;II)Lnet/minecraftforge/common/ForgeConfigSpec$IntValue;
+            defineInRange (Ljava/util/List;Ljava/util/function/Supplier;II)Lnet/minecraftforge/common/ForgeConfigSpec$IntValue;
+            defineInRange (Ljava/lang/String;JJJ)Lnet/minecraftforge/common/ForgeConfigSpec$LongValue;
+            defineInRange (Ljava/util/List;JJJ)Lnet/minecraftforge/common/ForgeConfigSpec$LongValue;
+            defineInRange (Ljava/lang/String;Ljava/util/function/Supplier;JJ)Lnet/minecraftforge/common/ForgeConfigSpec$LongValue;
+            defineInRange (Ljava/util/List;Ljava/util/function/Supplier;JJ)Lnet/minecraftforge/common/ForgeConfigSpec$LongValue;
+            comment (Ljava/lang/String;)Lnet/minecraftforge/common/ForgeConfigSpec$Builder;
+            comment ([Ljava/lang/String;)Lnet/minecraftforge/common/ForgeConfigSpec$Builder;
+            translation (Ljava/lang/String;)Lnet/minecraftforge/common/ForgeConfigSpec$Builder;
+            worldRestart ()Lnet/minecraftforge/common/ForgeConfigSpec$Builder;
+            push (Ljava/lang/String;)Lnet/minecraftforge/common/ForgeConfigSpec$Builder;
+            push (Ljava/util/List;)Lnet/minecraftforge/common/ForgeConfigSpec$Builder;
+            pop ()Lnet/minecraftforge/common/ForgeConfigSpec$Builder;
+            pop (I)Lnet/minecraftforge/common/ForgeConfigSpec$Builder;
+            configure (Ljava/util/function/Function;)Lorg/apache/commons/lang3/tuple/Pair;
+            build ()Lnet/minecraftforge/common/ForgeConfigSpec;
+            """;
 
     private enum Mode {
         OFF,
@@ -45,85 +125,34 @@ class ForgeConfigSpecBuilderFaceTest {
 
     // ------------------------------------------------------------------ 成员面
 
-    private static void member(String name, String returnTypeName, Class<?>... parameterTypes)
-            throws NoSuchMethodException {
-        Method found = ForgeConfigSpec.Builder.class.getMethod(name, parameterTypes);
-        assertEquals(returnTypeName, found.getReturnType().getName(),
-                "返回类型擦除后必须与上游一致：" + name + Arrays.toString(parameterTypes));
+    private static List<String> declaredPublicMethods() throws IOException {
+        List<String> declared = new ArrayList<>();
+        ClassReader reader = new ClassReader(ForgeConfigSpec.Builder.class.getName());
+        reader.accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
+                    String[] exceptions) {
+                if ((access & Opcodes.ACC_PUBLIC) != 0 && !name.startsWith("<")) {
+                    declared.add(name + " " + descriptor);
+                }
+                return null;
+            }
+        }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return declared;
     }
 
     @Test
-    void everyUpstreamBuilderMemberExistsWithTheSameDescriptor() throws NoSuchMethodException {
-                member("define", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", String.class, Object.class);
-                member("define", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", java.util.List.class, Object.class);
-                member("define", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", String.class, Object.class, java.util.function.Predicate.class);
-                member("define", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", java.util.List.class, Object.class, java.util.function.Predicate.class);
-                member("define", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", String.class, java.util.function.Supplier.class, java.util.function.Predicate.class);
-                member("define", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", java.util.List.class, java.util.function.Supplier.class, java.util.function.Predicate.class);
-                member("define", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", java.util.List.class, java.util.function.Supplier.class, java.util.function.Predicate.class, Class.class);
-                member("define", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", java.util.List.class, ForgeConfigSpec.ValueSpec.class, java.util.function.Supplier.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", String.class, java.lang.Comparable.class, java.lang.Comparable.class, java.lang.Comparable.class, Class.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", java.util.List.class, java.lang.Comparable.class, java.lang.Comparable.class, java.lang.Comparable.class, Class.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", String.class, java.util.function.Supplier.class, java.lang.Comparable.class, java.lang.Comparable.class, Class.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", java.util.List.class, java.util.function.Supplier.class, java.lang.Comparable.class, java.lang.Comparable.class, Class.class);
-                member("defineInList", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", String.class, Object.class, java.util.Collection.class);
-                member("defineInList", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", String.class, java.util.function.Supplier.class, java.util.Collection.class);
-                member("defineInList", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", java.util.List.class, Object.class, java.util.Collection.class);
-                member("defineInList", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", java.util.List.class, java.util.function.Supplier.class, java.util.Collection.class);
-                member("defineList", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", String.class, java.util.List.class, java.util.function.Predicate.class);
-                member("defineList", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", String.class, java.util.function.Supplier.class, java.util.function.Predicate.class);
-                member("defineList", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", java.util.List.class, java.util.List.class, java.util.function.Predicate.class);
-                member("defineList", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", java.util.List.class, java.util.function.Supplier.class, java.util.function.Predicate.class);
-                member("defineListAllowEmpty", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", String.class, java.util.List.class, java.util.function.Predicate.class);
-                member("defineListAllowEmpty", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", String.class, java.util.function.Supplier.class, java.util.function.Predicate.class);
-                member("defineListAllowEmpty", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", java.util.List.class, java.util.List.class, java.util.function.Predicate.class);
-                member("defineListAllowEmpty", "net.minecraftforge.common.ForgeConfigSpec$ConfigValue", java.util.List.class, java.util.function.Supplier.class, java.util.function.Predicate.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", String.class, java.lang.Enum.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", String.class, java.lang.Enum.class, com.electronwill.nightconfig.core.EnumGetMethod.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", java.util.List.class, java.lang.Enum.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", java.util.List.class, java.lang.Enum.class, com.electronwill.nightconfig.core.EnumGetMethod.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", String.class, java.lang.Enum.class, java.lang.Enum[].class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", String.class, java.lang.Enum.class, com.electronwill.nightconfig.core.EnumGetMethod.class, java.lang.Enum[].class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", java.util.List.class, java.lang.Enum.class, java.lang.Enum[].class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", java.util.List.class, java.lang.Enum.class, com.electronwill.nightconfig.core.EnumGetMethod.class, java.lang.Enum[].class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", String.class, java.lang.Enum.class, java.util.Collection.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", String.class, java.lang.Enum.class, com.electronwill.nightconfig.core.EnumGetMethod.class, java.util.Collection.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", java.util.List.class, java.lang.Enum.class, java.util.Collection.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", java.util.List.class, java.lang.Enum.class, com.electronwill.nightconfig.core.EnumGetMethod.class, java.util.Collection.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", String.class, java.lang.Enum.class, java.util.function.Predicate.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", String.class, java.lang.Enum.class, com.electronwill.nightconfig.core.EnumGetMethod.class, java.util.function.Predicate.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", java.util.List.class, java.lang.Enum.class, java.util.function.Predicate.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", java.util.List.class, java.lang.Enum.class, com.electronwill.nightconfig.core.EnumGetMethod.class, java.util.function.Predicate.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", String.class, java.util.function.Supplier.class, java.util.function.Predicate.class, Class.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", String.class, java.util.function.Supplier.class, com.electronwill.nightconfig.core.EnumGetMethod.class, java.util.function.Predicate.class, Class.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", java.util.List.class, java.util.function.Supplier.class, java.util.function.Predicate.class, Class.class);
-                member("defineEnum", "net.minecraftforge.common.ForgeConfigSpec$EnumValue", java.util.List.class, java.util.function.Supplier.class, com.electronwill.nightconfig.core.EnumGetMethod.class, java.util.function.Predicate.class, Class.class);
-                member("define", "net.minecraftforge.common.ForgeConfigSpec$BooleanValue", String.class, boolean.class);
-                member("define", "net.minecraftforge.common.ForgeConfigSpec$BooleanValue", java.util.List.class, boolean.class);
-                member("define", "net.minecraftforge.common.ForgeConfigSpec$BooleanValue", String.class, java.util.function.Supplier.class);
-                member("define", "net.minecraftforge.common.ForgeConfigSpec$BooleanValue", java.util.List.class, java.util.function.Supplier.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$DoubleValue", String.class, double.class, double.class, double.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$DoubleValue", java.util.List.class, double.class, double.class, double.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$DoubleValue", String.class, java.util.function.Supplier.class, double.class, double.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$DoubleValue", java.util.List.class, java.util.function.Supplier.class, double.class, double.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$IntValue", String.class, int.class, int.class, int.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$IntValue", java.util.List.class, int.class, int.class, int.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$IntValue", String.class, java.util.function.Supplier.class, int.class, int.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$IntValue", java.util.List.class, java.util.function.Supplier.class, int.class, int.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$LongValue", String.class, long.class, long.class, long.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$LongValue", java.util.List.class, long.class, long.class, long.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$LongValue", String.class, java.util.function.Supplier.class, long.class, long.class);
-                member("defineInRange", "net.minecraftforge.common.ForgeConfigSpec$LongValue", java.util.List.class, java.util.function.Supplier.class, long.class, long.class);
-                member("comment", "net.minecraftforge.common.ForgeConfigSpec$Builder", String.class);
-                member("comment", "net.minecraftforge.common.ForgeConfigSpec$Builder", String[].class);
-                member("translation", "net.minecraftforge.common.ForgeConfigSpec$Builder", String.class);
-                member("worldRestart", "net.minecraftforge.common.ForgeConfigSpec$Builder");
-                member("push", "net.minecraftforge.common.ForgeConfigSpec$Builder", String.class);
-                member("push", "net.minecraftforge.common.ForgeConfigSpec$Builder", java.util.List.class);
-                member("pop", "net.minecraftforge.common.ForgeConfigSpec$Builder");
-                member("pop", "net.minecraftforge.common.ForgeConfigSpec$Builder", int.class);
-                member("configure", "org.apache.commons.lang3.tuple.Pair", java.util.function.Function.class);
-                member("build", "net.minecraftforge.common.ForgeConfigSpec");
+    void everyUpstreamBuilderMemberExistsInOurCompiledBytecode() throws IOException {
+        List<String> declared = declaredPublicMethods();
+        List<String> missing = new ArrayList<>();
+        for (String member : UPSTREAM_MEMBERS.strip().split("\n")) {
+            String key = member.strip();
+            if (!declared.contains(key)) {
+                missing.add(key);
+            }
+        }
+        assertTrue(missing.isEmpty(),
+                "上游有、我们的字节码里没有（或描述符擦得不一样）：\n" + String.join("\n", missing));
     }
 
     // -------------------------------------------------------------- define 十二
@@ -181,10 +210,10 @@ class ForgeConfigSpecBuilderFaceTest {
         assertEquals(Long.valueOf(13L), builder.defineInRange("l3", () -> 13L, 0L, 100L).get());
         assertEquals(Long.valueOf(14L), builder.defineInRange(List.of("l4"), () -> 14L, 0L, 100L).get());
 
-        assertEquals("b", builder.defineInRange("s1", "b", "a", "c", String.class).get());
-        assertEquals("c", builder.defineInRange(List.of("s2"), "c", "a", "d", String.class).get());
         Supplier<String> supplier3 = () -> "a";
         Supplier<String> supplier4 = () -> "z";
+        assertEquals("b", builder.defineInRange("s1", "b", "a", "c", String.class).get());
+        assertEquals("c", builder.defineInRange(List.of("s2"), "c", "a", "d", String.class).get());
         assertEquals("a", builder.defineInRange("s3", supplier3, "a", "z", String.class).get());
         assertEquals("z", builder.defineInRange(List.of("s4"), supplier4, "a", "z", String.class).get());
     }
@@ -205,7 +234,7 @@ class ForgeConfigSpecBuilderFaceTest {
     @Test
     void defineInListFamilyAllReturnTheDeclaredDefault() {
         ForgeConfigSpec.Builder builder = newBuilder();
-        Collection<String> allowed = List.of("a", "b");
+        java.util.Collection<String> allowed = List.of("a", "b");
         assertEquals("a", builder.defineInList("s1", "a", allowed).get());
         assertEquals("b", builder.defineInList("s2", () -> "b", allowed).get());
         assertEquals("a", builder.defineInList(List.of("s3"), "a", allowed).get());
@@ -305,7 +334,9 @@ class ForgeConfigSpecBuilderFaceTest {
                 "声明时说了允许哪些值，事后必须答得出来");
         assertTrue(value.hasAllowedValues());
         assertEquals(Mode.AUTO, value.resolve("AUTO"), "白名单内的原始值必须能取成枚举");
-        assertEquals(Mode.ON, value.resolve(0), "NAME_IGNORECASE 之外还要认序号得靠 ORDINAL_OR_NAME，见下一条");
+        assertEquals(Mode.ON, value.resolve("on"), "缺省取值方式是 NAME_IGNORECASE，大小写不算差异");
+        assertThrows(IllegalArgumentException.class, () -> value.resolve(0),
+                "NAME_IGNORECASE 不认序号；要按序号取必须显式声明 ORDINAL_OR_NAME");
     }
 
     @Test

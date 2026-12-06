@@ -273,6 +273,22 @@ public final class HostCodes {
      */
     public static final String LOAD_REPORT_NOTHING_ASSEMBLED = "LOAD_REPORT_NOTHING_ASSEMBLED";
 
+    /**
+     * 事件派发时某个监听器自己抛了：加载器记一条带根因链的失败，然后继续派发下一个监听器。
+     *
+     * <p>为什么它是宿主码而不是拒绝码：抛出的是**已经进运行期**的那件制品的监听器，别的监听器与别的模组
+     * 不受影响，判决也不该被它改写。把它算成一次拒绝，等于一个监听器的异常替整批制品判死；而把它吞掉，
+     * 玩家看到的就是「订阅了却没反应」且日志里什么都没有——两种都不许，于是它进记账表、只进启动日志与报告。
+     *
+     * <p>{@code --strict} 下口径相反：第一个失败就带这个码拒绝并停止，宽严双档是本项目既定口径。
+     * 记录内容固定为「监听器 + 事件类型 + 根因链最内层 + 前 3 帧」，同族（同一监听器 + 同一根因）后续只写
+     * 「（同 #N）」，否则一次刷屏会把启动摘要冲成一片。
+     *
+     * <p>玩家会看到：日志里一行「listener failed code=LISTENER_FAILED …」，列出是哪个监听器、哪个事件、
+     * 根因是什么；其余模组照常加载派发。{@code --strict} 下则是一条拒绝并附同一行证据。
+     */
+    public static final String LISTENER_FAILED = "LISTENER_FAILED";
+
     private static final Map<String, String[]> REGISTRY = registry();
 
     private HostCodes() {}
@@ -339,6 +355,8 @@ public final class HostCodes {
                 "环境（构建目录被重建：不归模组，也不归我们的代码缺陷）"});
         table.put(LOAD_REPORT_NOTHING_ASSEMBLED, new String[] {"报告在装配完成前被取走，本次一件制品都没装配出来",
                 "我方记账（真实原因由触发它的那个码说明）"});
+        table.put(LISTENER_FAILED, new String[] {"某个监听器抛出，加载器记下一条失败并继续派发",
+                "记账事件（监听器自己抛出；默认隔离，--strict 下拒绝）"});
         return Map.copyOf(table);
     }
 

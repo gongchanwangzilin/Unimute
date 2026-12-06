@@ -625,6 +625,21 @@
           "ref": "dev.unimute.inject.ModDeclarationAttributionTest#aDefectiveModDeclarationIsNotOurSlotAlgebraFault"
         }
       ]
+    },
+    {
+      "id": "CLS-033",
+      "title": "监听器抛出必须隔离记账，--strict 下按码拒绝",
+      "statement": "事件派发时单个监听器抛出，既不许中止整轮派发，也不许吞掉：必须记一条带码 LISTENER_FAILED 的失败，内容固定为「监听器 + 事件类型 + 根因链最内层 + 前 3 帧」，同族（同一监听器 + 同一根因）后续只写「（同 #N）」，然后继续派发下一个监听器；--strict 下口径相反，第一个失败即带同一码拒绝并停止，宽严双档不许只实现一档。该码属宿主诊断码（记账类），只进启动日志与报告，不进拒绝码表的分母，也不许被 RefusalTally 认成拒绝；码串只在 dev.unimute.failure.HostCodes 定义一次（CLS-030），产出点是 EventDispatch#reportDefect。",
+      "enforcedBy": [
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.host.EventDispatchListenerTypeTest#oneListenerThrowingDoesNotStopTheNext"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.host.EventDispatchListenerTypeTest#strictModeStopsAtTheFirstFailure"
+        }
+      ]
     }
   ]
 }

@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.HostCodes;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
@@ -56,14 +57,6 @@ public final class EventDispatch {
      */
     private static final Map<Object, java.util.Optional<Class<?>>> RESOLVED =
             java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
-
-    /**
-     * 监听器自己抛了的时候用的宿主诊断码。
-     *
-     * <p>产出点在本类；**登记表在 {@code dev.unimute.failure.HostCodes}**（那一栏归 L1/主，本层只提需求：
-     * 新增 1 个码，产出点 {@code EventDispatch#reportDefect}）。
-     */
-    public static final String LISTENER_FAILED = "LISTENER_FAILED";
 
     /**
      * 本次加载里失败过的监听器（按「监听器 + 根因」归族，一族一条）。
@@ -387,7 +380,7 @@ public final class EventDispatch {
     }
 
     /**
-     * 记一条 {@link #LISTENER_FAILED}：谁、什么事件、根因链最内层、前 3 帧；同族后续写「（同 #N）」。
+     * 记一条 {@link HostCodes#LISTENER_FAILED}：谁、什么事件、根因链最内层、前 3 帧；同族后续写「（同 #N）」。
      *
      * <p>名字用 {@code reportDefect} 是闸门的口径：{@code SC002} 只认「抛出」与「经 refuse/reportDefect
      * 这一族汇记一条带码的失败」两条出路，而这个仓里「记码 + 印一行」的汇只许叫这一个名字（{@code SC008}）。
@@ -510,8 +503,9 @@ public final class EventDispatch {
 
         /** 一行：码 + 监听器 + 事件 + 根因 + 三帧。 */
         public String line() {
-            return "listener failed code=" + LISTENER_FAILED + " listener=" + listener + " event=" + event
-                    + " root=" + root() + " frames=" + String.join(" <- ", frames);
+            return "listener failed code=" + HostCodes.LISTENER_FAILED + " listener=" + listener
+                    + " event=" + event + " root=" + root()
+                    + " frames=" + String.join(" <- ", frames);
         }
     }
 

@@ -46,7 +46,7 @@ public interface IForgeItemStack extends ICapabilitySerializable<class_2487> {
 
     /**
      * 把整个物品栈写成 NBT（上游 {@code javap -p -c} 原文：{@code new CompoundTag()} →
-     * {@code self().save(tag)} → {@code return tag}，{@code m_41739_} 就是 {@code ItemStack#save(CompoundTag)}）。
+     * {@code self().save(tag)} → {@code return tag}，{@code method_7953} 就是 {@code ItemStack#save(CompoundTag)}（SRG 名 {@code m_41739_}，intermediary 是 {@code method_7953}））。
      *
      * <p><b>这是 {@code default}，不是抽象声明</b>：上游写成默认方法，所有实现类（运行期是原版
      * {@code ItemStack}）都不必自己实现它；写成抽象会让每个实现类编译不过。
@@ -57,7 +57,7 @@ public interface IForgeItemStack extends ICapabilitySerializable<class_2487> {
      */
     default class_2487 serializeNBT() {
         class_2487 tag = new class_2487();
-        self().method_41739_(tag);
+        self().method_7953_(tag);
         return tag;
     }
 }

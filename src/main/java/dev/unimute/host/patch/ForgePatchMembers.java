@@ -283,14 +283,15 @@ public final class ForgePatchMembers implements StaticMemberPatch {
      */
     static void announceProgrammatic() {
         for (ForgeVanillaPatchTable.Entry entry : ForgeVanillaPatchTable.entries()) {
-            if (ProgrammaticDonors.bytes(entry.donorClass()).isEmpty()) {
-                continue;
-            }
-            String shortTarget = entry.targetClass().substring(entry.targetClass().lastIndexOf('/') + 1);
-            for (ClassPatchAppender.Member member : entry.members()) {
-                System.out.println("patch-donor target=" + shortTarget + " member=" + member.name()
-                        + member.descriptor() + " source=programmatic");
-            }
+            // 用 ifPresent 而不是「取不到就 continue」：后者在静态检查里是一条静默跳过，
+            // 而这里「取不到」只表示这一行不是程序化来源，本就不该进这一档。
+            ProgrammaticDonors.bytes(entry.donorClass()).ifPresent(donor -> {
+                String shortTarget = entry.targetClass().substring(entry.targetClass().lastIndexOf('/') + 1);
+                for (ClassPatchAppender.Member member : entry.members()) {
+                    System.out.println("patch-donor target=" + shortTarget + " member=" + member.name()
+                            + member.descriptor() + " source=programmatic");
+                }
+            });
         }
     }
 

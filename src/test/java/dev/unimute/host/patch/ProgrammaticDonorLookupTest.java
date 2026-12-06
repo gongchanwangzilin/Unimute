@@ -118,6 +118,26 @@ class ProgrammaticDonorLookupTest {
     }
 
     @Test
+    void theDonorDeclaresExactlyTheMembersTheTableRowAsksFor() throws IOException {
+        byte[] donor = ProgrammaticDonors.bytes(ProgrammaticDonors.ENCHANTMENT_CATEGORY)
+                .orElseThrow(() -> new AssertionError("程序化 donor 取不到"));
+        ClassNode node = read(donor);
+        java.util.Set<String> declared = new java.util.HashSet<>();
+        node.methods.forEach(method -> declared.add(method.name + method.desc));
+        node.fields.forEach(field -> declared.add(field.name + field.desc));
+
+        ForgeVanillaPatchTable.Entry row = ForgeVanillaPatchTable.entries().stream()
+                .filter(entry -> entry.targetClass().equals(TARGET)).findFirst()
+                .orElseThrow(() -> new AssertionError("表里没有 " + TARGET));
+        java.util.Set<String> wanted = new java.util.HashSet<>();
+        row.members().forEach(member -> wanted.add(member.name() + member.descriptor()));
+
+        assertEquals(wanted, declared,
+                "donor 与表必须一一对应：donor 多出成员会被原样搬进原版类（多出来的成员没人消费），"
+                        + "少了成员追加器会在定义期拒绝整份字节。实际 donor=" + declared + " 表=" + wanted);
+    }
+
+    @Test
     void theSelfEvidenceLineNamesTargetMemberAndSource() {
         PrintStream previous = System.out;
         ByteArrayOutputStream captured = new ByteArrayOutputStream();

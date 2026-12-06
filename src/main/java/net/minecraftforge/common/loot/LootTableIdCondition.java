@@ -4,8 +4,6 @@ import com.google.gson.JsonDeserializationContext;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonSerializationContext;
 import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
 import net.minecraft.class_2960;
 import net.minecraft.class_3518;
 import net.minecraft.class_47;
@@ -30,12 +28,14 @@ import net.minecraft.class_5342;
  * 绝不 catch 后返回 {@code null}/返回 {@link #UNKNOWN_LOOT_TABLE} 兜底——那是把「我们没补上」伪装成
  * 「模组没设表 id」，两种结论对玩家的意义完全相反。
  *
- * <p><b>这份依赖的边界</b>（写在类上，免得后人把「测试里必然抛」当成产品坏了）：
- * 本类的 {@code test} 依赖 donor 在运行期补进 {@code class_47} 的 {@code getQueriedLootTableId()}。
- * 测试编译/运行视图里没有该成员（AT 只放访问、不加成员），所以单测只能验「缺失时响亮失败」。
- * 正向语义（{@code UNKNOWN ⇒ test} 为 {@code false}）由真机探针与本条件的消费者（战利品条件求值）验证，
- * 不由单测自证。**不许为了让它可测而在 {@code src/test/java/net/minecraft/} 下造 {@code class_47} 桩**：
- * 影子桩会遮蔽真类，今天已因此产出过一条假结论。
+ * <p><b>这份依赖的边界</b>（写在类上，免得后人把「取不到句柄」当成产品坏了）：
+ * 本类的 {@code test} 依赖 donor 在运行期补进 {@code class_47} 的 {@code getQueriedLootTableId()}，
+ * 取用逻辑放在 {@link LootContextPatchFace}——「类在、成员不在时带码响亮失败」这条判据由它自己的单测验。
+ * 本类自身无法在单测视图里加载：它 implements 的原版接口（{@code class_5341} 等）在
+ * {@code src/test/java/net/minecraft/} 下没有桩，{@code defineClass} 阶段就会失败——所以本类的行为
+ * 由真机探针与本条件的消费者（战利品条件求值）验证，不由单测自证。
+ * **不许为了让它可测而在 {@code src/test/java/net/minecraft/} 下造原版类桩**：影子桩会遮蔽真类，
+ * 今天已因此产出过一条假结论。
  *
  * <p><b>本类没有条件求值</b>：{@code Serializer} 只读写 {@code {"loot_table_id": "<id>"}}，
  * 不含 {@code ICondition} 那一套（那是 {@code ConditionalRecipe} 一族的东西）。
@@ -48,26 +48,13 @@ public class LootTableIdCondition implements class_5341 {
     /** 「查不到表 id」的哨兵值；原版 {@code LootContext} 的补丁 getter 在缺失时返回它。 */
     public static final class_2960 UNKNOWN_LOOT_TABLE = new class_2960("forge", "unknown_loot_table");
 
-    /** 补丁成员的取用句柄；类初始化时解析一次。 */
-    private static final MethodHandle QUERIED_LOOT_TABLE_ID = lookupQueriedLootTableId();
+    /** 补丁成员的取用句柄；类初始化时解析一次（取用逻辑见 {@link LootContextPatchFace}）。 */
+    private static final MethodHandle QUERIED_LOOT_TABLE_ID = LootContextPatchFace.getter(class_47.class);
 
     private final class_2960 targetLootTableId;
 
     private LootTableIdCondition(class_2960 targetLootTableId) {
         this.targetLootTableId = targetLootTableId;
-    }
-
-    /** 补丁成员不存在时的码（这是「我们没补上」，不是「模组写错」）。 */
-    private static MethodHandle lookupQueriedLootTableId() {
-        try {
-            return MethodHandles.publicLookup().findVirtual(class_47.class, "getQueriedLootTableId",
-                    MethodType.methodType(class_2960.class));
-        } catch (ReflectiveOperationException absent) {
-            throw new IllegalStateException(
-                    "SHIM_PATCH_MEMBER_ABSENT: class_47#getQueriedLootTableId() 不在运行期类上——"
-                            + "LootContext 的补丁面没有落地，LootTableIdCondition#test 无真值可用",
-                    absent);
-        }
     }
 
     @Override

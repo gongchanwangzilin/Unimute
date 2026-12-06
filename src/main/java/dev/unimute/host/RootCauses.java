@@ -140,18 +140,10 @@ final class RootCauses {
     private static Throwable innermost(Throwable thrown) {
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         Throwable current = thrown;
-        while (seen.add(current)) {
-            Throwable next;
-            if (current instanceof ExceptionInInitializerError) {
-                ExceptionInInitializerError init = (ExceptionInInitializerError) current;
-                next = init.getException() != null ? init.getException() : current.getCause();
-            } else {
-                next = current.getCause();
-            }
-            if (next == null || next == current) {
-                break;
-            }
+        Throwable next = peeled(current);
+        while (next != null && next != current && seen.add(current)) {
             current = next;
+            next = peeled(current);
         }
         return current;
     }

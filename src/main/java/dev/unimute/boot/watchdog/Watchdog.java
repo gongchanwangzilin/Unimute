@@ -214,19 +214,28 @@ public final class Watchdog {
     public static void attachHealth(java.util.function.BooleanSupplier blocked,
             java.util.function.LongSupplier blockedForMillis, java.util.function.Supplier<String> reason,
             java.util.function.BooleanSupplier degraded) {
-        healthBlocked = blocked;
-        healthBlockedForMillis = blockedForMillis;
-        healthReason = reason;
-        healthDegraded = degraded;
+        health = new Feed(blocked, blockedForMillis, reason, degraded);
         // 静态上下文里没有心跳写入器（它是实例的）：这一行直接进 stderr，说明判据来源已经换人。
-        System.err.println("WATCHDOG_HEALTH_ATTACHED blocked=" + (blocked != null)
-                + " budget_source=health（blockedFor 判据取代「日志沉默」）");
+        System.err.println("WATCHDOG_HEALTH_ATTACHED budget_source=health（blockedFor 判据取代「日志沉默」）");
     }
 
-    private static volatile java.util.function.BooleanSupplier healthBlocked;
-    private static volatile java.util.function.LongSupplier healthBlockedForMillis;
-    private static volatile java.util.function.Supplier<String> healthReason;
-    private static volatile java.util.function.BooleanSupplier healthDegraded;
+    /**
+     * 健康读口。**没有「未接线」这个状态**：未接线时是一个「永远不卡住、永远算不出来」的常量实现。
+     *
+     * <p>为什么不是一组可空字段：可空就要在每个读点写 null 守卫，而「读不到就返回兜底值」正是本项目
+     * 禁止的静默降级形态（SC003/SC006 抓的就是它）。这里让缺席本身成为一个诚实的实现——
+     * {@code degraded=true} 表示「判死活这件事没人看着」，看门狗据此退回旧口径并明说。
+     */
+    private record Feed(java.util.function.BooleanSupplier blocked,
+            java.util.function.LongSupplier blockedForMillis,
+            java.util.function.Supplier<String> reason,
+            java.util.function.BooleanSupplier degraded) {
+
+        /** 未接线：不报卡住、没算过时长、原因是 not-attached、且自报 degraded（让看门狗走旧口径并留痕）。 */
+        static final Feed ABSENT = new Feed(() -> false, () -> 0L, () -> "not-attached", () -> true);
+    }
+
+    private static volatile Feed health = Feed.ABSENT;
 
     /** 任何一段的最小预算：再短的段也可能要建类、读配置。 */
     static final int DEFAULT_MIN_STAGE_SECONDS = 20;
@@ -389,10 +398,7 @@ public final class Watchdog {
 
     /** 健康读口是否可用：接上了、且监控自己没挂。不可用时退回「日志沉默」旧口径（只报不杀）。 */
     private static boolean healthUsable() {
-        if (healthBlocked == null || healthBlockedForMillis == null || healthReason == null) {
-            return false;
-        }
-        return healthDegraded == null || !healthDegraded.getAsBoolean();
+        return !health.degraded().getAsBoolean();
     }
 
     /**
@@ -499,23 +505,22 @@ public final class Watchdog {
                 return;
             }
             if (healthUsable()) {
-                long blockedFor = healthBlockedForMillis.getAsLong();
-                if (healthBlocked.getAsBoolean() && blockedFor > stageBudgetMillis && !stageBudgetDumped) {
+                long blockedFor = health.blockedForMillis().getAsLong();
+                if (health.blocked().getAsBoolean() && blockedFor > stageBudgetMillis && !stageBudgetDumped) {
                     stageBudgetDumped = true;
                     // 杀之前把「为什么判定它死了」的依据全部打出来：没有依据的超时行等于主观判断。
                     announce("watchdog kill", "stage=" + stage + " phase=" + stageDetail
                             + " blockedFor_s=" + (blockedFor / 1000L)
-                            + " " + healthReason.get()
+                            + " " + health.reason().get()
                             + " budget_s=" + (stageBudgetMillis / 1000L)
                             + " reason=health-blocked dump=" + dump("health-blocked"));
                     Runtime.getRuntime().halt(EXIT_WATCHDOG);
                     return;
                 }
             } else {
-                if (healthBlocked != null && !healthDegradedAnnounced) {
+                if (!healthDegradedAnnounced) {
                     healthDegradedAnnounced = true;
-                    announce("watchdog health-degraded", "reason="
-                            + (healthDegraded == null ? "not-attached" : "monitor-degraded-or-died")
+                    announce("watchdog health-degraded", "reason=" + health.reason().get()
                             + " fallback=log-silence");
                 }
                 long idle = now - stageSinceMillis;

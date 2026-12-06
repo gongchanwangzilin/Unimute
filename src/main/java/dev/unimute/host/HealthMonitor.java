@@ -93,6 +93,7 @@ public final class HealthMonitor {
         try {
             monitor.start();
         } catch (RuntimeException unstartable) {
+            reportDefect("monitor-unstartable", "监控线程起不来：" + unstartable);
             degrade("monitor-unstartable: " + unstartable);
         }
     }
@@ -205,17 +206,16 @@ public final class HealthMonitor {
             if (raw instanceof Double load && load >= 0.0D) {
                 return (int) Math.round(load * 100.0D);
             }
+            if (CPU_UNAVAILABLE_REPORTED.compareAndSet(false, true)) {
+                reportDefect("cpu-unavailable", "getProcessCpuLoad 返回 " + raw
+                        + "（平台不提供，或样本还不够）；此后「有没有在算」只按进度判，判据行写 cpu=unknown");
+            }
             return -1;
         } catch (ReflectiveOperationException unavailable) {
-            reportCpuUnavailable(unavailable.toString());
+            if (CPU_UNAVAILABLE_REPORTED.compareAndSet(false, true)) {
+                reportDefect("cpu-unavailable", unavailable + "；此后「有没有在算」只按进度判，超时行写 cpu=unknown");
+            }
             return -1;
-        }
-    }
-
-    /** 平台不提供进程 CPU 占用时的唯一出口：一行码，只打一次（每 500 ms 一行等于没有信息）。 */
-    private static void reportCpuUnavailable(String why) {
-        if (CPU_UNAVAILABLE_REPORTED.compareAndSet(false, true)) {
-            reportDefect("cpu-unavailable", why + "；此后「有没有在算」只按进度判，超时行写 cpu=unknown");
         }
     }
 

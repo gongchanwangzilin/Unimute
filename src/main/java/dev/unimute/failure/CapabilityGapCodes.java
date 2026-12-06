@@ -227,6 +227,22 @@ public final class CapabilityGapCodes {
          */
         ACCESS_TRANSFORMER_SOURCE_MISSING,
         /**
+         * 一条访问放宽规则的目标类或成员，在我们查过的每一个来源里都不存在：该项被跳过，其余照常。
+         *
+         * <p>与 {@link #ACCESS_TRANSFORMER_UNRESOLVED} 分开的理由是判据走到了不同的终点：那个码说的是
+         * 「**断在某一跳**（找类 / 找成员 / 认修饰符），我们没判完」，这条说的是「每一跳都走完了，
+         * 全部来源都没有这个目标」。合成一个码，报表上就分不清「我们没查完」和「查完了没有」，
+         * 而这两件事的处置完全不同——前者要继续查，后者只能跳过并说清跳过了什么。
+         *
+         * <p>归属仍是**我方债**，不是模组缺陷：`目标不存在` 这个结论依赖「我们看见的表面是完整的」，
+         * 而索引、别名表、本批制品自有类三样我们都没有正面证据说明已经齐了（`查不到 ≠ 不存在`）。
+         * 归给模组会让玩家去找模组作者，而作者会说 AT 本来就该指向那儿——两边都输。
+         *
+         * <p>产出点在宿主应用访问放宽数据的那一路（{@code host/AccessTransformers} 的类级与成员级
+         * 定位失败分支），不在本类里：本类只登记「这个码是什么、归谁、哪条条款」。
+         */
+        ACCESS_TRANSFORMER_TARGET_ABSENT,
+        /**
          * 注入类收到了，而它自己**没有声明 {@code @Mixin(targets=…)}**。
          *
          * <p>归模组侧：类是它给的、注解是它漏的，与我们看不看得见目标无关。此前这一行挂的是
@@ -704,6 +720,7 @@ public final class CapabilityGapCodes {
             Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(),
             Code.ACCESS_TRANSFORMER_UNRESOLVED.code(),
             Code.ACCESS_TRANSFORMER_SOURCE_MISSING.code(),
+            Code.ACCESS_TRANSFORMER_TARGET_ABSENT.code(),
             Code.MIXIN_TARGETS_UNDECLARED.code(),
             Code.REFMAP_DECLARED_BUT_ABSENT.code(),
             Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
@@ -862,6 +879,7 @@ public final class CapabilityGapCodes {
                 Family.ACCESS_TRANSFORMER,
                 Code.ACCESS_TRANSFORMER_SOURCE_MISSING,
                 Code.ACCESS_TRANSFORMER_UNRESOLVED,
+                Code.ACCESS_TRANSFORMER_TARGET_ABSENT,
                 Code.ACCESS_TRANSFORMER_UNSUPPORTED);
         put(map, Family.ACCESS_WIDENER, Code.ACCESS_WIDENER_UNSUPPORTED);
         put(map, Family.ARG_TRANSFORM, Code.ARG_TRANSFORM_UNIMPLEMENTED);

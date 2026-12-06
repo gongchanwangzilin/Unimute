@@ -6,7 +6,7 @@
 
 | 项 | 值 | 从哪来 |
 | --- | --- | --- |
-| 码表版本（`refusal-codes.json` 的 sha256） | `9ea02041ef3ac9f5845789bafd544bf90735d44c7cdd48d703fc1171bd1dde9e` | `docs/refusal-codes.json` 的字节；码表变了它就变 |
+| 码表版本（`refusal-codes.json` 的 sha256） | `7bf90df47afe9150eba36ae8cf63f8d4e3f9c65e6810766322a3449fa6602ac1` | `docs/refusal-codes.json` 的字节；码表变了它就变 |
 | `Implementation-Version` | 产物 MANIFEST 主节，形如 `unimute <版本号>` | release 打包时写入（`scripts/loader-dist.sh`）；运行期由 `boot/BuildStamp` 读回自报 |
 
 只显示 jar 版本不够：**码表换了、界面还在用旧文案**，用户看到的是错的中文。两个值都要显示，码表 sha 取不到时明写「码表未知」，不要静默省略。
@@ -150,7 +150,7 @@ dump-unmapped entries=<N> artifact=<制品名> clauses=<CLS-006,CLS-005> [path=<
 
 ## 4. 码表：只有一套，IDE 侧**只翻译，不自造**
 
-- **机器可读**：`docs/refusal-codes.json`（本仓内，release 打包收进发行包）。101 条：73 条缺口码 + 28 条拒绝码。字段 `code / kind / category / clause / zh_hint`：
+- **机器可读**：`docs/refusal-codes.json`（本仓内，release 打包收进发行包）。102 条：74 条缺口码 + 28 条拒绝码。字段 `code / kind / category / clause / zh_hint`：
   - `kind`：`refusal`（拒绝/缺陷/冲突/环境）或 `gap`（能力缺口，我方债）。判法是**这个码是不是 `CapabilityGapCodes.Code` 的枚举常量**——同一条字符串若两边都有（眼下 `MIXIN_SLICE_UNSUPPORTED` 就是），按 `gap` 记，因为缺口那一档是「继续加载并把它说出来」，比按拒绝记更保守；`category` 才是它的归属，两者不要互相推导；
   - `category`：`LOADER_DEBT / MOD_DEFECT / MOD_CONFLICT / ENVIRONMENT / LOADER_DEFECT / OBSERVATION`；
   - `zh_hint`：给玩家的那句话，**与日志里那句同源**（都出自 `CodeLabels`），所以界面文案与日志文案不会打架。

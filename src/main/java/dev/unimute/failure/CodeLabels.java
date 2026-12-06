@@ -524,6 +524,13 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-006"));
 
+        // evidence: 规则原文 + 查过的来源（索引 / 别名表 / 本批制品自有类）与各自的命中数
+        register(map, new Label(
+                CapabilityGapCodes.Code.ACCESS_TRANSFORMER_TARGET_ABSENT.code(), Owner.LOADER_DEBT,
+                "这个模组的一条访问放宽规则指向的类或成员在游戏里找不到，我们跳过了那一条；游戏可以继续，依赖这条放宽的功能可能出错。",
+                "debt=<待分配>；模组作者无需改动。",
+                "CLS-006"));
+
         // evidence: 声明的配置数 + 实际接到的注入类数
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGETS_UNDECLARED.code(), Owner.MOD_DEFECT,

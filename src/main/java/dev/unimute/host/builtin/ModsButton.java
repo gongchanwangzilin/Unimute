@@ -336,9 +336,15 @@ public final class ModsButton {
     private static java.util.Optional<java.util.List<?>> childrenOf(Object screen) {
         return childrenMethod(screen)
                 .map(found -> invoke(found, screen))
-                .flatMap(value -> value instanceof java.util.List<?> list
-                        ? java.util.Optional.of(list)
-                        : refuseNotAList(value));
+                .flatMap(ModsButton::asChildList);
+    }
+
+    /** 把成员返回的那一个对象当子控件表；不是 {@code List} 时记一次原因，不猜。 */
+    private static java.util.Optional<java.util.List<?>> asChildList(Object value) {
+        if (value instanceof java.util.List<?> list) {
+            return java.util.Optional.<java.util.List<?>>of(list);
+        }
+        return refuseNotAList(value);
     }
 
     /** 子控件表那个成员：先按名字 + 描述符，查不到再按形态，两条都留痕。 */
@@ -350,7 +356,7 @@ public final class ModsButton {
     /** 形态兜底：命中时留码，未命中或命中多份时记一次原因。 */
     private static java.util.Optional<Method> childrenByShape(Object screen) {
         try {
-            Method byShape = zeroArgListMethod(screen);
+            Method byShape = zeroArgListMethod(screen.getClass());
             System.out.println(MEMBER_BY_SHAPE + ": 屏幕 " + screen.getClass().getName() + " 上没有 " + CHILDREN
                     + "()Ljava/util/List;；按形态命中 " + describe(byShape) + "，这是兜底路径");
             return java.util.Optional.ofNullable(byShape);

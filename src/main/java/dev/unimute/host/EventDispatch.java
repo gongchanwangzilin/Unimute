@@ -58,6 +58,33 @@ public final class EventDispatch {
             java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
 
     /**
+     * 监听器自己抛了的时候用的宿主诊断码。
+     *
+     * <p>产出点在本类；**登记表在 {@code dev.unimute.failure.HostCodes}**（那一栏归 L1/主，本层只提需求：
+     * 新增 1 个码，产出点 {@code EventDispatch#reportFailure}）。
+     */
+    public static final String LISTENER_FAILED = "LISTENER_FAILED";
+
+    /**
+     * 本次加载里失败过的监听器（按「监听器 + 根因」归族，一族一条）。
+     *
+     * <p>为什么要有它：一个监听器抛一次就把整个客户端带走，于是**一次真机只能看见一个 bug**。
+     * 隔离之后一次跑完能报出全部失败的监听器，代价只是「这一条监听器这一轮没生效」。
+     */
+    private static final List<ListenerFailure> FAILURES = new CopyOnWriteArrayList<>();
+
+    /** 归族键 = 监听器类 + 根因类型 + 根因消息；同族的后续只计数，写「（同 #N）」。 */
+    private static final Map<String, ListenerFailure> FAILURE_FAMILIES =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 失败行往哪写；宿主启动时接到自己的输出上，默认走标准输出（宁可吵，不许静默）。 */
+    private static volatile java.util.function.Consumer<String> FAILURE_SINK =
+            line -> System.out.println(line);
+
+    /** {@code --strict}：第一个监听器失败就中止（默认宽松：隔离、记全、继续派发）。 */
+    private static volatile boolean STRICT;
+
+    /**
      * 一条登记项。
      *
      * @param form            登记形态（{@code object} / {@code consumer@NORMAL}），进台账用
@@ -278,6 +305,8 @@ public final class EventDispatch {
     public static void reset() {
         SUBSCRIBERS.clear();
         RESOLVED.clear();
+        FAILURES.clear();
+        FAILURE_FAMILIES.clear();
         SEQ.set(0L);
         DELIVERED.set(0);
     }
@@ -322,27 +351,164 @@ public final class EventDispatch {
         return DELIVERED.get();
     }
 
+    /**
+     * 把事件交给一个监听器，**按监听器隔离失败**：它抛什么都记下来，派发继续往下走。
+     *
+     * <p>隔离的产品理由：一个监听器抛一次就把客户端带走，一次真机启动因此只能暴露一个缺陷；
+     * A 组（车万女仆 + 2 附属）实测两件一起装时，第一个缺陷在 tick 上就把整个进程结束了，
+     * 后面的监听器连跑的资格都没有。隔离之后一次跑完能报出全部失败的监听器。
+     *
+     * <p>{@code --strict} 下不隔离：第一个失败就把这一条带码抛出去（宽严双档是本项目既定口径）。
+     */
     private static void deliver(Subscriber subscriber, Object event) {
+        try {
+            invokeListener(subscriber, event);
+            DELIVERED.incrementAndGet();
+        } catch (Throwable thrown) {
+            reportFailure(subscriber, event, thrown);
+        }
+    }
+
+    /** 真的调一次监听器：{@code InvocationTargetException} 拆成它自己抛的那个异常。 */
+    private static void invokeListener(Subscriber subscriber, Object event) throws Throwable {
         try {
             if (subscriber.method() != null) {
                 subscriber.method().invoke(subscriber.target(), event);
             } else {
                 ((java.util.function.Consumer<Object>) subscriber.target()).accept(event);
             }
-            DELIVERED.incrementAndGet();
         } catch (InvocationTargetException thrown) {
             Throwable cause = thrown.getCause();
-            if (cause instanceof RuntimeException runtime) {
-                throw runtime;
-            }
-            if (cause instanceof Error error) {
-                throw error;
-            }
-            throw new IllegalStateException("事件 " + event.getClass().getName() + " 的监听器 "
-                    + subscriber.className() + " 抛了受检异常：" + cause, cause);
+            throw cause == null ? thrown : cause;
         } catch (IllegalAccessException denied) {
             throw new IllegalStateException("事件 " + event.getClass().getName() + " 的监听器 "
                     + subscriber.className() + " 不可访问：" + denied, denied);
+        }
+    }
+
+    /**
+     * 记一条 {@link #LISTENER_FAILED}：谁、什么事件、根因链最内层、前 3 帧；同族后续写「（同 #N）」。
+     *
+     * <p>根因取**最内层**的原因链末端：外层常常只是 {@code InvocationTargetException} 或
+     * {@code ExceptionInInitializerError}，真正说话的是最里面那个。
+     */
+    private static void reportFailure(Subscriber subscriber, Object event, Throwable thrown) {
+        Throwable root = thrown;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        String key = subscriber.className() + "|" + root.getClass().getName() + "|" + root.getMessage();
+        ListenerFailure family = FAILURE_FAMILIES.get(key);
+        boolean first = family == null;
+        if (first) {
+            family = new ListenerFailure(FAILURES.size() + 1, subscriber.className(), event.getClass().getName(),
+                    root.getClass().getName(), String.valueOf(root.getMessage()), framesOf(root));
+            FAILURE_FAMILIES.put(key, family);
+            FAILURES.add(family);
+        }
+        family.seen();
+        FAILURE_SINK.accept(family.line() + (first ? "" : "（同 #" + family.family() + "）"));
+        if (STRICT) {
+            throw new IllegalStateException(family.line() + "（--strict：第一个监听器失败即中止）", thrown);
+        }
+    }
+
+    /** 根因的前三帧：够读的定位信息，又不把日志冲成一片。 */
+    private static List<String> framesOf(Throwable thrown) {
+        StackTraceElement[] frames = thrown.getStackTrace();
+        List<String> lines = new ArrayList<>();
+        for (int index = 0; index < frames.length && index < 3; index++) {
+            lines.add(frames[index].getClassName() + "." + frames[index].getMethodName()
+                    + ":" + frames[index].getLineNumber());
+        }
+        return List.copyOf(lines);
+    }
+
+    /** 本次加载里失败过的监听器（一族一条）。 */
+    public static List<ListenerFailure> listenerFailures() {
+        return List.copyOf(FAILURES);
+    }
+
+    /** 启动摘要一行：几个监听器失败、按根因分几族。0 个也照打——「本次没有监听器失败」本身是结论。 */
+    public static String failureSummaryLine() {
+        int total = FAILURES.stream().mapToInt(ListenerFailure::occurrences).sum();
+        return "event-dispatch failures listeners=" + total + " families=" + FAILURES.size();
+    }
+
+    /** 失败行接去哪。宿主启动时接到自己的输出上；测试接到断言用的收集器上。 */
+    public static void failureSink(java.util.function.Consumer<String> sink) {
+        FAILURE_SINK = java.util.Objects.requireNonNull(sink, "sink");
+    }
+
+    /** {@code --strict}：第一个监听器失败即中止（带码抛出），默认宽松隔离。 */
+    public static void strict(boolean enabled) {
+        STRICT = enabled;
+    }
+
+    /**
+     * 一条监听器失败（一族一条；同族后续只把次数加一）。
+     *
+     * <p>不是 record：出现了几次是可变的，而这条记录的**身份**是「哪个监听器的哪个根因」，
+     * 不随次数变。做成 record 就得把计数放到外面的表里按值相等去查，那是把身份与计数搅在一起。
+     */
+    public static final class ListenerFailure {
+
+        private final int family;
+        private final String listener;
+        private final String event;
+        private final String rootType;
+        private final String rootMessage;
+        private final List<String> frames;
+        private final java.util.concurrent.atomic.AtomicInteger seen = new java.util.concurrent.atomic.AtomicInteger();
+
+        ListenerFailure(int family, String listener, String event, String rootType, String rootMessage,
+                List<String> frames) {
+            this.family = family;
+            this.listener = listener;
+            this.event = event;
+            this.rootType = rootType;
+            this.rootMessage = rootMessage;
+            this.frames = List.copyOf(frames);
+        }
+
+        /** 族号：第几条不同的失败（从 1 起）。同族后续写「（同 #N）」，N 就是它。 */
+        public int family() {
+            return family;
+        }
+
+        /** 监听器类名。 */
+        public String listener() {
+            return listener;
+        }
+
+        /** 事件类名。 */
+        public String event() {
+            return event;
+        }
+
+        /** 根因类型（最内层 cause）与其消息，合成一行。 */
+        public String root() {
+            return rootType + ": " + rootMessage;
+        }
+
+        /** 根因前三帧。 */
+        public List<String> frames() {
+            return frames;
+        }
+
+        /** 这一族出现过几次。 */
+        public int occurrences() {
+            return seen.get();
+        }
+
+        void seen() {
+            seen.incrementAndGet();
+        }
+
+        /** 一行：码 + 监听器 + 事件 + 根因 + 三帧。 */
+        public String line() {
+            return "listener failed code=" + LISTENER_FAILED + " listener=" + listener + " event=" + event
+                    + " root=" + root() + " frames=" + String.join(" <- ", frames);
         }
     }
 

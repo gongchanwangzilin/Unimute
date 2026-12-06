@@ -3,8 +3,11 @@ package dev.unimute.host;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fml.event.config.ModConfigEvent;
@@ -53,8 +56,29 @@ class EventDispatchListenerTypeTest {
         }
     }
 
+    /** 抛一次就完事的监听器：故障隔离要证明「它抛了，别人照样收到」。 */
+    static final class Boom implements Consumer<TickEvent.ClientTickEvent> {
+
+        @Override
+        public void accept(TickEvent.ClientTickEvent event) {
+            throw new IllegalStateException("boom");
+        }
+    }
+
+    /** 排在后面那个：它必须还收到事件。 */
+    static final class Ticker implements Consumer<TickEvent.ClientTickEvent> {
+
+        private int seen;
+
+        @Override
+        public void accept(TickEvent.ClientTickEvent event) {
+            seen++;
+        }
+    }
+
     @AfterEach
     void clearBus() {
+        EventDispatch.strict(false);
         EventDispatch.reset();
     }
 
@@ -97,5 +121,52 @@ class EventDispatchListenerTypeTest {
         assertDoesNotThrow(() -> EventDispatch.post(new ModConfigEvent.Reloading(null)));
         assertEquals(0, listener.seen, "Reloading 不是 Loading，不许交给它");
         assertEquals(0, EventDispatch.deliveredCount());
+    }
+
+    @Test
+    void oneListenerThrowingDoesNotStopTheNext() {
+        List<String> lines = new ArrayList<>();
+        EventDispatch.failureSink(lines::add);
+        Ticker second = new Ticker();
+        EventDispatch.registerConsumer(new Boom(), "NORMAL");
+        EventDispatch.registerConsumer(second, "NORMAL");
+
+        EventDispatch.post(new TickEvent.ClientTickEvent(TickEvent.Phase.START));
+
+        assertEquals(1, second.seen, "前一个监听器抛了，后面的仍要收到——否则一次真机只能暴露一个缺陷");
+        assertEquals(1, EventDispatch.deliveredCount());
+        assertEquals(1, EventDispatch.listenerFailures().size());
+        assertTrue(lines.stream().anyMatch(line -> line.contains("LISTENER_FAILED") && line.contains("boom")),
+                "失败行要带码与根因，不许静默: " + lines);
+        assertTrue(EventDispatch.listenerFailures().get(0).line().contains("boom"));
+        assertTrue(EventDispatch.failureSummaryLine().contains("listeners=1"), EventDispatch.failureSummaryLine());
+    }
+
+    @Test
+    void theSameRootCauseIsFoldedIntoOneFamily() {
+        List<String> lines = new ArrayList<>();
+        EventDispatch.failureSink(lines::add);
+        EventDispatch.registerConsumer(new Boom(), "NORMAL");
+
+        EventDispatch.post(new TickEvent.ClientTickEvent(TickEvent.Phase.START));
+        EventDispatch.post(new TickEvent.ClientTickEvent(TickEvent.Phase.START));
+
+        assertEquals(2, lines.size(), "每次失败一行，但第二行要写「同 #N」: " + lines);
+        assertTrue(lines.get(1).contains("同 #1"), lines.get(1));
+        assertEquals(1, EventDispatch.listenerFailures().size(), "同根因归一族");
+        assertEquals(2, EventDispatch.listenerFailures().get(0).occurrences());
+    }
+
+    @Test
+    void strictModeStopsAtTheFirstFailure() {
+        EventDispatch.strict(true);
+        EventDispatch.failureSink(line -> { });
+        EventDispatch.registerConsumer(new Boom(), "NORMAL");
+
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> EventDispatch.post(new TickEvent.ClientTickEvent(TickEvent.Phase.START)));
+
+        assertTrue(thrown.getMessage().contains("LISTENER_FAILED"), thrown.getMessage());
+        assertTrue(thrown.getMessage().contains("--strict"), thrown.getMessage());
     }
 }

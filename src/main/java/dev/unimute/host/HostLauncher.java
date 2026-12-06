@@ -206,6 +206,8 @@ public final class HostLauncher {
         // 报告来源在**装配之前**登记：任何一条拒绝路径都要能报告。放在注入与绑定之后是错的——
         // 第二次真启动就死在「报告来源没有登记」，那条拒绝把一次走到注入的启动判成了加载器缺陷。
         LoadReportHandle.reset();
+        // 监听器失败的行跟着本次启动的输出走：派发机默认打标准输出，那是「宁可吵」，不是「接得上」。
+        EventDispatch.failureSink(out);
         ReportSource reportSource = new ReportSource(modJars);
         LoadReportHandle.publish(reportSource);
         // 看门狗先起：它要的是「从这一步之后每一步都留心跳」。游戏目录只从透传参数里取，
@@ -833,6 +835,9 @@ public final class HostLauncher {
         for (String line : lines) {
             out.accept("abandoned " + line);
         }
+        // 监听器失败也要进这一屏：故障隔离之后它们是「这一轮谁没生效」的主要来源，
+        // 只写在逐行日志里，读摘要的人会以为本次一件都没坏。
+        out.accept(EventDispatch.failureSummaryLine());
     }
 
     /** 接缝里的一步：可能是兜底引导，也可能是调 {@code Main}；两种都能以接缝拒绝收场。 */

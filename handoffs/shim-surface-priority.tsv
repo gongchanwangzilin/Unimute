@@ -1,0 +1,145 @@
+# dispatch order: reference surface x gap count, not package size
+# columns: rank	package	gaps	references	gaps.times.references
+1	net/minecraftforge/client	402	159	63918
+2	org/spongepowered/asm	545	111	60495
+3	net/minecraftforge/common	298	83	24734
+4	net/minecraftforge/fml	92	33	3036
+5	net/minecraftforge/fluids	40	31	1240
+6	net/minecraftforge/registries	52	11	572
+7	net/minecraftforge/forgespi	9	8	72
+8	net/minecraftforge/items	7	3	21
+9	net/minecraftforge/eventbus	2	1	2
+10	net/minecraftforge/network	45	0	0
+11	cpw/mods/jarhandling	39	0	0
+12	cpw/mods/modlauncher	24	0	0
+13	net/fabricmc/fabric	9	0	0
+14	net/minecraftforge/server	3	0	0
+15	net/minecraftforge/versions	3	0	0
+16	net/minecraftforge/api	1	0	0
+# signature conflicts (same name, different descriptor): fix by reference surface first, never keep two shapes
+# columns: rank	class	member	descriptor	refs	owner
+1	net/minecraftforge/network/IContainerFactory	create	(ILnet/minecraft/class_1661;)Lnet/minecraft/class_1703;	8	SHIM_MEMBER_EXTRA
+2	net/minecraftforge/client/model/generators/ModelBuilder	<init>	(Lnet/minecraftforge/client/model/generators/ModelFile;)V	5	SHIM_MEMBER_EXTRA
+3	net/minecraftforge/client/model/generators/ModelBuilder	parent	(Lnet/minecraft/class_2960;)Lnet/minecraftforge/client/model/generators/ModelBuilder;	5	SHIM_MEMBER_EXTRA
+4	net/minecraftforge/client/gui/overlay/ForgeGui	renderFrostbite	(Lnet/minecraft/class_332;)V	4	SHIM_MEMBER_EXTRA
+5	net/minecraftforge/client/gui/overlay/ForgeGui	renderHelmet	(FLnet/minecraft/class_332;)V	4	SHIM_MEMBER_EXTRA
+6	net/minecraftforge/client/gui/overlay/ForgeGui	renderSpyglassOverlay	(Lnet/minecraft/class_332;)V	4	SHIM_MEMBER_EXTRA
+7	net/minecraftforge/common/data/ExistingFileHelper	<init>	(Lnet/minecraft/class_3300;Lnet/minecraft/class_3300;Z)V	4	SHIM_MEMBER_EXTRA
+8	net/minecraftforge/common/SoundAction	<init>	(Ljava/lang/String;)V	2	SHIM_MEMBER_EXTRA
+9	net/minecraftforge/common/capabilities/CapabilityProvider	<init>	()V	2	SHIM_MEMBER_EXTRA
+10	net/minecraftforge/client/event/RegisterParticleProvidersEvent	<init>	()V	1	SHIM_MEMBER_EXTRA
+11	net/minecraftforge/client/model/data/ModelDataManager	requestRefresh	(Lnet/minecraft/class_2338;)V	1	SHIM_MEMBER_EXTRA
+12	net/minecraftforge/common/extensions/IForgeItemStack	self	()Lnet/minecraft/class_1799;	1	SHIM_MEMBER_EXTRA
+13	net/minecraftforge/registries/ForgeRegistry	<init>	(Ljava/lang/String;)V	1	SHIM_MEMBER_EXTRA
+14	cpw/mods/jarhandling/impl/Jar	<init>	()V	0	SHIM_MEMBER_EXTRA
+15	cpw/mods/modlauncher/api/NamedPath	<init>	(Ljava/lang/String;Ljava/nio/file/Path;)V	0	SHIM_MEMBER_EXTRA
+16	cpw/mods/modlauncher/serviceapi/ILaunchPluginService	offerResource	(Ljava/nio/file/Path;Ljava/lang/String;)Z	0	SHIM_MEMBER_EXTRA
+17	net/fabricmc/fabric/api/biome/v1/BiomeSelectors	<init>	()V	0	SHIM_MEMBER_EXTRA
+18	net/fabricmc/fabric/api/client/command/v2/ClientCommandManager	<init>	()V	0	SHIM_MEMBER_EXTRA
+19	net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientChunkEvents	<init>	()V	0	SHIM_MEMBER_EXTRA
+20	net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientEntityEvents	<init>	()V	0	SHIM_MEMBER_EXTRA
+21	net/fabricmc/fabric/api/client/message/v1/ClientReceiveMessageEvents	<init>	()V	0	SHIM_MEMBER_EXTRA
+22	net/fabricmc/fabric/api/client/model/loading/v1/ModelModifier	<init>	()V	0	SHIM_MEMBER_EXTRA
+23	net/fabricmc/fabric/api/client/rendering/v1/BlockEntityRendererRegistry	<init>	()V	0	SHIM_MEMBER_EXTRA
+24	net/fabricmc/fabric/api/client/rendering/v1/EntityRendererRegistry	<init>	()V	0	SHIM_MEMBER_EXTRA
+25	net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents	<init>	()V	0	SHIM_MEMBER_EXTRA
+26	net/fabricmc/fabric/api/client/screen/v1/Screens	<init>	()V	0	SHIM_MEMBER_EXTRA
+27	net/fabricmc/fabric/api/itemgroup/v1/FabricItemGroupEntries	<init>	()V	0	SHIM_MEMBER_EXTRA
+28	net/fabricmc/fabric/api/itemgroup/v1/ItemGroupEvents	<init>	()V	0	SHIM_MEMBER_EXTRA
+29	net/fabricmc/fabric/api/loot/v2/LootTableEvents	<init>	()V	0	SHIM_MEMBER_EXTRA
+30	net/fabricmc/fabric/api/object/builder/v1/entity/FabricDefaultAttributeRegistry	<init>	()V	0	SHIM_MEMBER_EXTRA
+31	net/fabricmc/fabric/api/transfer/v1/item/ItemStorage	<init>	()V	0	SHIM_MEMBER_EXTRA
+32	net/fabricmc/fabric/impl/resource/loader/ResourceManagerHelperImpl	registerBuiltinResourcePack	(Lnet/minecraft/class_2960;Ljava/lang/String;Lnet/fabricmc/loader/api/ModContainer;Z)Z	0	SHIM_MEMBER_EXTRA
+33	net/fabricmc/fabric/impl/resource/loader/ResourceManagerHelperImpl	registerBuiltinResourcePack	(Lnet/minecraft/class_2960;Lnet/fabricmc/loader/api/ModContainer;Ljava/lang/String;Lnet/fabricmc/fabric/api/resource/ResourcePackActivationType;)Z	0	SHIM_MEMBER_EXTRA
+34	net/fabricmc/fabric/impl/resource/loader/ResourceManagerHelperImpl	registerBuiltinResourcePack	(Lnet/minecraft/class_2960;Lnet/fabricmc/loader/api/ModContainer;Lnet/fabricmc/fabric/api/resource/ResourcePackActivationType;)Z	0	SHIM_MEMBER_EXTRA
+35	net/fabricmc/fabric/impl/resource/loader/ResourceManagerHelperImpl	registerBuiltinResourcePack	(Lnet/minecraft/class_2960;Lnet/fabricmc/loader/api/ModContainer;Lnet/minecraft/class_2561;Lnet/fabricmc/fabric/api/resource/ResourcePackActivationType;)Z	0	SHIM_MEMBER_EXTRA
+36	net/minecraftforge/client/event/ModelEvent$BakingCompleted	<init>	()V	0	SHIM_MEMBER_EXTRA
+37	net/minecraftforge/client/event/RegisterClientTooltipComponentFactoriesEvent	<init>	()V	0	SHIM_MEMBER_EXTRA
+38	net/minecraftforge/client/event/RegisterClientTooltipComponentFactoriesEvent	factories	()Ljava/util/Map;	0	SHIM_MEMBER_EXTRA
+39	net/minecraftforge/client/event/RegisterGuiOverlaysEvent	<init>	()V	0	SHIM_MEMBER_EXTRA
+40	net/minecraftforge/client/event/RegisterKeyMappingsEvent	<init>	()V	0	SHIM_MEMBER_EXTRA
+41	net/minecraftforge/client/event/RenderTooltipEvent	<init>	(Lnet/minecraft/class_1799;Lnet/minecraft/class_332;II)V	0	SHIM_MEMBER_EXTRA
+42	net/minecraftforge/client/event/RenderTooltipEvent$Pre	<init>	(Lnet/minecraft/class_1799;Lnet/minecraft/class_332;II)V	0	SHIM_MEMBER_EXTRA
+43	net/minecraftforge/client/model/generators/BlockModelBuilder	<init>	(Lnet/minecraftforge/client/model/generators/ModelFile;)V	0	SHIM_MEMBER_EXTRA
+44	net/minecraftforge/client/model/generators/BlockStateProvider	modid	Ljava/lang/String;	0	SHIM_MEMBER_EXTRA
+45	net/minecraftforge/client/model/generators/BlockStateProvider	output	Lnet/minecraft/class_7784;	0	SHIM_MEMBER_EXTRA
+46	net/minecraftforge/client/model/generators/ConfiguredModel	builder	(Lnet/minecraftforge/client/model/generators/MultiPartBlockStateBuilder;)Lnet/minecraftforge/client/model/generators/ConfiguredModel$Builder;	0	SHIM_MEMBER_EXTRA
+47	net/minecraftforge/client/model/generators/ConfiguredModel$Builder	<init>	()V	0	SHIM_MEMBER_EXTRA
+48	net/minecraftforge/client/model/generators/ItemModelBuilder	<init>	(Lnet/minecraftforge/client/model/generators/ModelFile;)V	0	SHIM_MEMBER_EXTRA
+49	net/minecraftforge/client/model/generators/ModelFile$ExistingModelFile	<init>	(Lnet/minecraft/class_2960;)V	0	SHIM_MEMBER_EXTRA
+50	net/minecraftforge/client/model/generators/MultiPartBlockStateBuilder$PartBuilder	toJson	()Lcom/google/gson/JsonObject;	0	SHIM_MEMBER_EXTRA
+51	net/minecraftforge/client/model/generators/VariantBlockStateBuilder	<init>	()V	0	SHIM_MEMBER_EXTRA
+52	net/minecraftforge/client/model/generators/VariantBlockStateBuilder	forAllStatesExcept	(Ljava/util/function/Function;[Ljava/lang/Object;)Lnet/minecraftforge/client/model/generators/VariantBlockStateBuilder;	0	SHIM_MEMBER_EXTRA
+53	net/minecraftforge/common/capabilities/CapabilityManager	get	(Ljava/lang/String;Z)Lnet/minecraftforge/common/capabilities/Capability;	0	SHIM_MEMBER_EXTRA
+54	net/minecraftforge/common/extensions/IForgeEntity	self	()Lnet/minecraft/class_1297;	0	SHIM_MEMBER_EXTRA
+55	net/minecraftforge/common/extensions/IForgeItem	self	()Lnet/minecraft/class_1792;	0	SHIM_MEMBER_EXTRA
+56	net/minecraftforge/event/AddReloadListenerEvent	<init>	(Lnet/minecraft/class_5350;Lnet/minecraft/class_5455;Lnet/minecraftforge/common/crafting/conditions/ICondition$IContext;)V	0	SHIM_MEMBER_EXTRA
+57	net/minecraftforge/event/entity/EntityJoinLevelEvent	loadedFromDisk	Z	0	SHIM_MEMBER_EXTRA
+58	net/minecraftforge/eventbus/EventBus	<init>	()V	0	SHIM_MEMBER_EXTRA
+59	net/minecraftforge/fluids/FluidType$Properties	<init>	()V	0	SHIM_MEMBER_EXTRA
+60	net/minecraftforge/fluids/FluidType$Properties	create	(Lnet/minecraft/class_2960;)Lnet/minecraftforge/fluids/FluidType$Properties;	0	SHIM_MEMBER_EXTRA
+61	net/minecraftforge/fml/ModContainer	<init>	(Ljava/lang/String;Ljava/lang/String;)V	0	SHIM_MEMBER_EXTRA
+62	net/minecraftforge/fml/javafmlmod/FMLJavaModLoadingContext	<init>	()V	0	SHIM_MEMBER_EXTRA
+63	net/minecraftforge/items/ItemStackHandler	<init>	(Ljava/util/List;)V	0	SHIM_MEMBER_EXTRA
+64	net/minecraftforge/network/PacketDistributor	<init>	(Lnet/minecraftforge/network/NetworkDirection;)V	0	SHIM_MEMBER_EXTRA
+65	net/minecraftforge/network/PacketDistributor$TargetPoint	excluded	()Lnet/minecraft/class_3222;	0	SHIM_MEMBER_EXTRA
+66	net/minecraftforge/network/PacketDistributor$TargetPoint	x	()D	0	SHIM_MEMBER_EXTRA
+67	net/minecraftforge/network/PacketDistributor$TargetPoint	y	()D	0	SHIM_MEMBER_EXTRA
+68	net/minecraftforge/network/PacketDistributor$TargetPoint	z	()D	0	SHIM_MEMBER_EXTRA
+69	net/minecraftforge/network/event/EventNetworkChannel	<init>	(Lnet/minecraft/class_2960;Ljava/util/function/Supplier;)V	0	SHIM_MEMBER_EXTRA
+70	net/minecraftforge/network/simple/IndexedMessageCodec$MessageHandler	<init>	(ILjava/lang/Class;Ljava/util/function/BiConsumer;Ljava/util/function/Function;)V	0	SHIM_MEMBER_EXTRA
+71	net/minecraftforge/network/simple/SimpleChannel	<init>	(Lnet/minecraft/class_2960;Ljava/util/function/Supplier;Ljava/util/function/Predicate;Ljava/util/function/Predicate;)V	0	SHIM_MEMBER_EXTRA
+72	net/minecraftforge/registries/RegisterEvent	<init>	(Lnet/minecraft/class_5321;Lnet/minecraftforge/registries/IForgeRegistry;Ljava/lang/Object;)V	0	SHIM_MEMBER_EXTRA
+73	net/minecraftforge/server/ServerLifecycleHooks	getServerConfigPath	(Lnet/minecraft/server/MinecraftServer;)Ljava/nio/file/Path;	0	SHIM_MEMBER_EXTRA
+74	org/spongepowered/asm/mixin/injection/Inject	at	()Lorg/spongepowered/asm/mixin/injection/At;	0	SHIM_MEMBER_EXTRA
+75	org/spongepowered/asm/mixin/injection/InjectionPoint	parse	(Lorg/spongepowered/asm/mixin/injection/InjectionPoint$InjectionPointDataHolder;)Lorg/spongepowered/asm/mixin/injection/InjectionPoint;	0	SHIM_MEMBER_EXTRA
+76	org/spongepowered/asm/mixin/injection/InjectionPoint	register	(Ljava/lang/Class;Ljava/lang/String;Lorg/objectweb/asm/tree/AnnotationNode;)V	0	SHIM_MEMBER_EXTRA
+77	org/spongepowered/asm/mixin/injection/struct/InjectionPointData	<init>	(Lorg/objectweb/asm/tree/AnnotationNode;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;IILjava/lang/String;)V	0	SHIM_MEMBER_EXTRA
+78	org/spongepowered/asm/mixin/injection/struct/InjectionPointData	getTarget	()Ljava/lang/String;	0	SHIM_MEMBER_EXTRA
+79	org/spongepowered/asm/mixin/injection/struct/MemberInfo	<init>	(Ljava/lang/String;)V	0	SHIM_MEMBER_EXTRA
+80	org/spongepowered/asm/mixin/injection/struct/MemberInfo	<init>	(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V	0	SHIM_MEMBER_EXTRA
+81	org/spongepowered/asm/mixin/injection/struct/MemberInfo	<init>	(Ljava/lang/String;Z)V	0	SHIM_MEMBER_EXTRA
+82	org/spongepowered/asm/mixin/injection/struct/MemberInfo	desc	Ljava/lang/String;	0	SHIM_MEMBER_EXTRA
+83	org/spongepowered/asm/mixin/injection/struct/MemberInfo	name	Ljava/lang/String;	0	SHIM_MEMBER_EXTRA
+84	org/spongepowered/asm/mixin/injection/struct/MemberInfo	owner	Ljava/lang/String;	0	SHIM_MEMBER_EXTRA
+85	org/spongepowered/asm/mixin/injection/struct/MemberInfo	parse	(Ljava/lang/String;Lorg/spongepowered/asm/mixin/refmap/IReferenceMapper;Ljava/lang/String;)Lorg/spongepowered/asm/mixin/injection/struct/MemberInfo;	0	SHIM_MEMBER_EXTRA
+86	org/spongepowered/asm/mixin/injection/throwables/InvalidInjectionException	<init>	(Lorg/spongepowered/asm/mixin/injection/struct/InjectionInfo;Ljava/lang/String;)V	0	SHIM_MEMBER_EXTRA
+87	org/spongepowered/asm/mixin/injection/throwables/InvalidInjectionException	<init>	(Lorg/spongepowered/asm/mixin/injection/struct/InjectionInfo;Ljava/lang/String;Ljava/lang/Throwable;)V	0	SHIM_MEMBER_EXTRA
+88	org/spongepowered/asm/mixin/refmap/IReferenceMapper	remap	(Ljava/lang/String;)Ljava/lang/String;	0	SHIM_MEMBER_EXTRA
+89	org/spongepowered/asm/mixin/throwables/MixinException	<init>	()V	0	SHIM_MEMBER_EXTRA
+90	org/spongepowered/asm/mixin/transformer/ClassInfo	<init>	()V	0	SHIM_MEMBER_EXTRA
+91	org/spongepowered/asm/mixin/transformer/MixinTargetContext	<init>	()V	0	SHIM_MEMBER_EXTRA
+92	org/spongepowered/asm/mixin/transformer/TargetClassContext	<init>	()V	0	SHIM_MEMBER_EXTRA
+93	org/spongepowered/asm/mixin/transformer/TargetClassContext	getClassRef	()Ljava/lang/String;	0	SHIM_MEMBER_EXTRA
+94	org/spongepowered/asm/mixin/transformer/ext/Extensions	<init>	()V	0	SHIM_MEMBER_EXTRA
+95	org/spongepowered/asm/mixin/transformer/ext/IExtension	export	(Lorg/spongepowered/asm/mixin/MixinEnvironment;Ljava/lang/String;ZLorg/objectweb/asm/tree/ClassNode;)Z	0	SHIM_MEMBER_EXTRA
+96	org/spongepowered/asm/service/IGlobalPropertyService	getProperty	(Ljava/lang/String;)Ljava/lang/Object;	0	SHIM_MEMBER_EXTRA
+97	org/spongepowered/asm/service/IGlobalPropertyService	getProperty	(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object;	0	SHIM_MEMBER_EXTRA
+98	org/spongepowered/asm/service/IGlobalPropertyService	getProperty	(Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/Object;	0	SHIM_MEMBER_EXTRA
+99	org/spongepowered/asm/service/IGlobalPropertyService	setProperty	(Ljava/lang/String;Ljava/lang/Object;)V	0	SHIM_MEMBER_EXTRA
+100	org/spongepowered/asm/util/VersionNumber	getMajor	()I	0	SHIM_MEMBER_EXTRA
+101	org/spongepowered/asm/util/VersionNumber	getMinor	()I	0	SHIM_MEMBER_EXTRA
+102	org/spongepowered/asm/util/VersionNumber	getPatch	()I	0	SHIM_MEMBER_EXTRA
+103	org/spongepowered/asm/util/VersionNumber	getRevision	()I	0	SHIM_MEMBER_EXTRA
+# top 20 individual members by reference count (the next parallel batch)
+# columns: rank	class	class.upstream	member	descriptor	refs	refs_source
+1	org/spongepowered/asm/mixin/extensibility/IMixinInfo	org/spongepowered/asm/mixin/extensibility/IMixinInfo	getClassBytes	()[B	14	descriptor
+2	org/spongepowered/asm/mixin/extensibility/IMixinInfo	org/spongepowered/asm/mixin/extensibility/IMixinInfo	getClassNode	(I)Lorg/objectweb/asm/tree/ClassNode;	14	descriptor
+3	org/spongepowered/asm/mixin/extensibility/IMixinInfo	org/spongepowered/asm/mixin/extensibility/IMixinInfo	getName	()Ljava/lang/String;	14	descriptor
+4	org/spongepowered/asm/mixin/extensibility/IMixinInfo	org/spongepowered/asm/mixin/extensibility/IMixinInfo	getPhase	()Lorg/spongepowered/asm/mixin/MixinEnvironment$Phase;	14	descriptor
+5	org/spongepowered/asm/mixin/extensibility/IMixinInfo	org/spongepowered/asm/mixin/extensibility/IMixinInfo	getPriority	()I	14	descriptor
+6	org/spongepowered/asm/mixin/extensibility/IMixinInfo	org/spongepowered/asm/mixin/extensibility/IMixinInfo	isDetachedSuper	()Z	14	descriptor
+7	org/spongepowered/asm/mixin/injection/callback/CallbackInfo	org/spongepowered/asm/mixin/injection/callback/CallbackInfo	getCallInfoClassName	(Lorg/objectweb/asm/Type;)Ljava/lang/String;	12	descriptor
+8	net/minecraftforge/client/event/RegisterParticleProvidersEvent	net/minecraftforge/client/event/RegisterParticleProvidersEvent	registerSpriteSet	(Lnet/minecraft/class_2396;Lnet/minecraft/class_702$class_4091;)V	5	owner
+9	net/minecraftforge/client/model/generators/ModelBuilder	net/minecraftforge/client/model/generators/ModelBuilder	<init>	(Lnet/minecraft/class_2960;Lnet/minecraftforge/common/data/ExistingFileHelper;)V	5	descriptor
+10	net/minecraftforge/client/model/generators/ModelBuilder	net/minecraftforge/client/model/generators/ModelBuilder	ambientOcclusion	Z	5	descriptor
+11	net/minecraftforge/client/model/generators/ModelBuilder	net/minecraftforge/client/model/generators/ModelBuilder	ao	(Z)Lnet/minecraftforge/client/model/generators/ModelBuilder;	5	descriptor
+12	net/minecraftforge/client/model/generators/ModelBuilder	net/minecraftforge/client/model/generators/ModelBuilder	customLoader	(Ljava/util/function/BiFunction;)Lnet/minecraftforge/client/model/generators/CustomLoaderBuilder;	5	descriptor
+13	net/minecraftforge/client/model/generators/ModelBuilder	net/minecraftforge/client/model/generators/ModelBuilder	customLoader	Lnet/minecraftforge/client/model/generators/CustomLoaderBuilder;	5	descriptor
+14	net/minecraftforge/client/model/generators/ModelBuilder	net/minecraftforge/client/model/generators/ModelBuilder	element	()Lnet/minecraftforge/client/model/generators/ModelBuilder$ElementBuilder;	5	descriptor
+15	net/minecraftforge/client/model/generators/ModelBuilder	net/minecraftforge/client/model/generators/ModelBuilder	element	(I)Lnet/minecraftforge/client/model/generators/ModelBuilder$ElementBuilder;	5	descriptor
+16	net/minecraftforge/client/model/generators/ModelBuilder	net/minecraftforge/client/model/generators/ModelBuilder	elements	Ljava/util/List;	5	descriptor
+17	net/minecraftforge/client/model/generators/ModelBuilder	net/minecraftforge/client/model/generators/ModelBuilder	existingFileHelper	Lnet/minecraftforge/common/data/ExistingFileHelper;	5	descriptor
+18	net/minecraftforge/client/model/generators/ModelBuilder	net/minecraftforge/client/model/generators/ModelBuilder	exists	()Z	5	descriptor
+19	net/minecraftforge/client/model/generators/ModelBuilder	net/minecraftforge/client/model/generators/ModelBuilder	getElementCount	()I	5	descriptor
+20	net/minecraftforge/client/model/generators/ModelBuilder	net/minecraftforge/client/model/generators/ModelBuilder	guiLight	(Lnet/minecraft/class_793$class_4751;)Lnet/minecraftforge/client/model/generators/ModelBuilder;	5	descriptor

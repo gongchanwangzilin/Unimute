@@ -146,8 +146,20 @@ public final class ExistingFileHelper {
         return packType == class_3264.field_14190 ? clientResources : serverData;
     }
 
+    /**
+     * 由基位置拼出带前后缀的新位置。
+     *
+     * <p>命名空间与路径都从 {@code toString()} 里拆，而不是调 {@code getNamespace()}/{@code getPath()} 被映射后的名字：
+     * {@code toString()} 不依赖任何被映射的访问器名，在 official / intermediary / yarn 三种视图下都成立。
+     * {@code toString()} 对 {@code minecraft} 命名空间会省略前缀，所以拆的时候要把缺省命名空间补回
+     * ——否则 {@code minecraft:block/stone} 会被当成命名空间 {@code block}。
+     */
     private class_2960 getLocation(class_2960 base, String suffix, String prefix) {
-        return new class_2960(base.method_12836(), prefix + "/" + base.method_12832() + suffix);
+        String text = base.toString();
+        int colon = text.indexOf(':');
+        String namespace = colon < 0 ? "minecraft" : text.substring(0, colon);
+        String path = colon < 0 ? text : text.substring(colon + 1);
+        return new class_2960(namespace, prefix + "/" + path + suffix);
     }
 
     /**

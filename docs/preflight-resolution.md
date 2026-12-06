@@ -52,7 +52,7 @@
 `dev.unimute.failure.RefusalTally` 把拒绝记录分成四桶：
 `CAPABILITY_GAP` / `LOADER_DEFECT` / `MOD_DEFECT` / `MOD_CONFLICT`。分桶规则只有一条优先级：
 `CapabilityGapCodes.isCapabilityGap(code)` 命中即进 `CAPABILITY_GAP`，**即使** `LoadRefusal.kind()` 是
-`LOADER_DEFECT`（CLS-005 在归因上仍属加载器缺陷，但它是"我们没实现"而不是"加载器有 bug"）；
+`LOADER_DEFECT`（CLS-005 在归因上仍属加载器缺陷，但它是"加载器没实现"而不是"加载器有 bug"）；
 其余记录按 `kind()` 落桶。不变量：`total()` 等于各桶计数之和，`CAPABILITY_GAP` 的计数绝不并入
 `LOADER_DEFECT`，桶与码顺序固定（`EnumMap` / `TreeMap`），空输入全 0。
 

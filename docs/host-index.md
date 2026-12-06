@@ -96,7 +96,7 @@ java -cp "$CP" dev.unimute.preflight.host.HostIndexJarMain \
 （版本差或目标写错），外加 `MEMBER_NAME_AMBIGUOUS`（只有名字且宿主里有多个同名成员）。
 
 **只有名字的引用**（`Lnet/minecraft/class_761;method_22714`、`field_4098`、`<init>`）不是畸形：
-描述符按宿主父类型链上的**唯一**候选补出来，并标 `REFERENCE_SHAPE_INCOMPLETE`——要补的是我们自己的写法。
+描述符按宿主父类型链上的**唯一**候选补出来，并标 `REFERENCE_SHAPE_INCOMPLETE`——要补的是加载器自己的写法。
 多候选时拒绝并列全候选，绝不按名字猜参数形态。
 
 ### 解析率（渲染组 156 条，`HostIndexCoverageMain` 一条命令重算）
@@ -219,7 +219,7 @@ attribution.UNATTRIBUTED=0
 ```
 
 剩下 4 条：3 条是 JDK 类（`CompletableFuture`、`Iterable`、`Map`），报表判成 `TARGET_ON_PLATFORM_TYPE`——
-模组想改的是调用点而不是 JDK 类本身，**不是我们的解析失败**，L4 记 `TARGET_NOT_INJECTABLE_PLATFORM` 即可。
+模组想改的是调用点而不是 JDK 类本身，**不是加载器的解析失败**，L4 记 `TARGET_NOT_INJECTABLE_PLATFORM` 即可。
 1 条 `MultiBufferSource$BufferSource#getBuffer` 是两侧映射的联结表缺口（`MEMBER_NOT_MAPPED`），
 该成员在真 jar 里确实存在，不是索引缺口。
 

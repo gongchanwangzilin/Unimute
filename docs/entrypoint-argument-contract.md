@@ -77,7 +77,7 @@ public interface EntrypointArgumentProvider {
 
 **为什么 `Dist` 不够格进清单**（`net/neoforged/api/distmarker/Dist`）：
 
-1. **它是平台穷举常量，不是宿主分发的对象。** FML 传的是「这次加载跑在哪一侧」这一事实；我们的宿主是
+1. **它是平台穷举常量，不是宿主分发的对象。** FML 传的是「这次加载跑在哪一侧」这一事实；加载器是
    客户端与服务端同进程的整合宿主（见 `docs/neo-forge-capabilities.md` 第 7 节的同一条前提），任何取值都是编造。
 2. **伪造侧标记会把模组送上错误分支。** 拿到 `Dist.CLIENT` 的模组会走客户端专用路径（渲染、按键、屏幕），
    在服务端语境里执行即崩；而 UMIR v1 没有 side 字段（缺口 G6），预检无法证明这些分支安全。

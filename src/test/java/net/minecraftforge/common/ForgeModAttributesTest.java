@@ -106,7 +106,7 @@ class ForgeModAttributesTest {
     private static void assertAttribute(String factory, String description, double defaultValue,
             double minimum, double maximum) throws IOException {
         List<String> ops = ops(factory, FACTORY_DESCRIPTOR);
-        assertEquals(List.of("s:" + description), strings(ops),
+        assertEquals(List.of(description), strings(ops),
                 factory + " 的描述键必须是上游那一个（本地化按它查），实际指令：" + ops);
         List<Double> numbers = numbers(ops);
         assertEquals(3, numbers.size(), factory + " 必须把默认值与两端区间三个数都交给 ranged，实际：" + numbers);

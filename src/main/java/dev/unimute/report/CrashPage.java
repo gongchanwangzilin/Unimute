@@ -146,7 +146,7 @@ public record CrashPage(Facts facts) {
         lines.add("二、算谁的");
         lines.add("  这一条算「" + placement.zone().blamed() + "」。");
         lines.add("  " + placement.zone().meaning());
-        lines.add("  四类归属这样读：能力缺口 = 我们的；模组缺陷 = 作者的；冲突 = 两件模组之间；"
+        lines.add("  四类归属这样读：能力缺口 = 加载器的；模组缺陷 = 作者的；冲突 = 两件模组之间；"
                 + "环境 = 版本或前置对不上。");
         lines.add("");
 

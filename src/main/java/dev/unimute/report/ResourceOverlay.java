@@ -293,7 +293,7 @@ public final class ResourceOverlay {
         lines.add("-".repeat(96));
         lines.add("三、需要你决定的地方（你自己的资源包参与了的）");
         if (report.playerChoices().isEmpty()) {
-            lines.add("  没有：这次的同名文件都发生在模组与模组、模组与原版之间，我们按叠放顺序处理并逐条列出。");
+            lines.add("  没有：这次的同名文件都发生在模组与模组、模组与原版之间，加载器按叠放顺序处理并逐条列出。");
         }
         for (Collision collision : report.playerChoices()) {
             lines.add("  " + collision.choiceLine());

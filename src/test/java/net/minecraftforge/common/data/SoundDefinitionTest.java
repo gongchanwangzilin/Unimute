@@ -106,6 +106,8 @@ class SoundDefinitionTest {
     void emptyDefinitionIsRejectedAtSerialization() {
         SoundDefinition definition = SoundDefinition.definition();
         IllegalStateException thrown = assertThrows(IllegalStateException.class, definition::serialize);
-        assertTrue(String.valueOf(thrown.getMessage()).contains("声音"), thrown.getMessage());
+        // 文案逐字取上游字节码（`SoundDefinition.serialize()` 里的 ldc：`Unable to serialize a sound definition that has no sounds!`）：
+        // 这是给模组作者看的 datagen 报错，不是给玩家的界面文案，所以按上游英文原句钉住。
+        assertEquals("Unable to serialize a sound definition that has no sounds!", thrown.getMessage());
     }
 }

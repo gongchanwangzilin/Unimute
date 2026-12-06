@@ -242,7 +242,7 @@ public final class ClassPatchAppender {
             // JVM 里是非法类。用有体的实现替换一条抽象方法，结果必然退化成「抽象方法带体」的坏字节，
             // 所以这里必须把 ACC_ABSTRACT 摘掉——判据是「替换方的体非空」，不是按目标类名或成员名放行。
             int access = targetMethods.get(key).access;
-            if ((access & Opcodes.ACC_ABSTRACT) != 0 && !replacement.instructions.isEmpty()) {
+            if ((access & Opcodes.ACC_ABSTRACT) != 0 && replacement.instructions.size() > 0) {
                 access &= ~Opcodes.ACC_ABSTRACT;
             }
             MethodVisitor visitor = writer.visitMethod(access, replacement.name, replacement.desc,

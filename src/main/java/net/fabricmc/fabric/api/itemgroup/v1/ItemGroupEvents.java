@@ -2,7 +2,7 @@
 
 package net.fabricmc.fabric.api.itemgroup.v1;
 
-public class ItemGroupEvents extends java.lang.Object {
+public class ItemGroupEvents {
     public static final net.fabricmc.fabric.api.event.Event MODIFY_ENTRIES_ALL = null;
 
     public ItemGroupEvents() {

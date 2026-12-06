@@ -2,7 +2,7 @@
 
 package net.fabricmc.fabric.api.client.event.lifecycle.v1;
 
-public class ClientEntityEvents extends java.lang.Object {
+public class ClientEntityEvents {
     public static final net.fabricmc.fabric.api.event.Event ENTITY_LOAD = null;
     public static final net.fabricmc.fabric.api.event.Event ENTITY_UNLOAD = null;
 

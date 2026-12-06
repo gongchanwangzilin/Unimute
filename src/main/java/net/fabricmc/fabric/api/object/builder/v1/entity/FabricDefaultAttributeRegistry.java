@@ -2,7 +2,7 @@
 
 package net.fabricmc.fabric.api.object.builder.v1.entity;
 
-public class FabricDefaultAttributeRegistry extends java.lang.Object {
+public class FabricDefaultAttributeRegistry {
     public FabricDefaultAttributeRegistry() {
         throw new UnsupportedOperationException(
                 "SHIM_MEMBER_UNIMPLEMENTED owner=net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry member=<init>()V capability=stub");

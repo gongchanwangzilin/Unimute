@@ -2,7 +2,7 @@
 
 package net.fabricmc.fabric.api.client.screen.v1;
 
-public class Screens extends java.lang.Object {
+public class Screens {
     public Screens() {
         throw new UnsupportedOperationException(
                 "SHIM_MEMBER_UNIMPLEMENTED owner=net.fabricmc.fabric.api.client.screen.v1.Screens member=<init>()V capability=stub");

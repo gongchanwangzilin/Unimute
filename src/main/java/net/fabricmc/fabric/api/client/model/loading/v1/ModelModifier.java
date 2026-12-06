@@ -2,7 +2,7 @@
 
 package net.fabricmc.fabric.api.client.model.loading.v1;
 
-public class ModelModifier extends java.lang.Object {
+public class ModelModifier {
     public static final net.minecraft.class_2960 OVERRIDE_PHASE = null;
     public static final net.minecraft.class_2960 DEFAULT_PHASE = null;
     public static final net.minecraft.class_2960 WRAP_PHASE = null;

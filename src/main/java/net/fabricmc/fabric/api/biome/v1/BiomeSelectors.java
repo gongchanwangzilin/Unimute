@@ -2,7 +2,7 @@
 
 package net.fabricmc.fabric.api.biome.v1;
 
-public class BiomeSelectors extends java.lang.Object {
+public class BiomeSelectors {
     public BiomeSelectors() {
         throw new UnsupportedOperationException(
                 "SHIM_MEMBER_UNIMPLEMENTED owner=net.fabricmc.fabric.api.biome.v1.BiomeSelectors member=<init>()V capability=stub");

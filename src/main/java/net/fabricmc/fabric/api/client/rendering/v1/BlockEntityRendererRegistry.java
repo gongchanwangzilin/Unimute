@@ -2,7 +2,7 @@
 
 package net.fabricmc.fabric.api.client.rendering.v1;
 
-public class BlockEntityRendererRegistry extends java.lang.Object {
+public class BlockEntityRendererRegistry {
     public BlockEntityRendererRegistry() {
         throw new UnsupportedOperationException(
                 "SHIM_MEMBER_UNIMPLEMENTED owner=net.fabricmc.fabric.api.client.rendering.v1.BlockEntityRendererRegistry member=<init>()V capability=stub");

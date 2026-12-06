@@ -2,7 +2,7 @@
 
 package org.apache.logging.log4j.util;
 
-public class Strings extends java.lang.Object {
+public class Strings {
     public static final java.lang.String EMPTY = "";
     public static final java.lang.String[] EMPTY_ARRAY = new java.lang.String[0];
     public static final java.lang.String LINE_SEPARATOR = "";

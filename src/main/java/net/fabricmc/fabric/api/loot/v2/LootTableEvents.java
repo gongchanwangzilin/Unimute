@@ -2,7 +2,7 @@
 
 package net.fabricmc.fabric.api.loot.v2;
 
-public class LootTableEvents extends java.lang.Object {
+public class LootTableEvents {
     public static final net.fabricmc.fabric.api.event.Event REPLACE = null;
     public static final net.fabricmc.fabric.api.event.Event MODIFY = null;
     public static final net.fabricmc.fabric.api.event.Event ALL_LOADED = null;

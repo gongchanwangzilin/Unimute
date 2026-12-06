@@ -2,7 +2,7 @@
 
 package net.fabricmc.fabric.api.client.command.v2;
 
-public class ClientCommandManager extends java.lang.Object {
+public class ClientCommandManager {
     public ClientCommandManager() {
         throw new UnsupportedOperationException(
                 "SHIM_MEMBER_UNIMPLEMENTED owner=net.fabricmc.fabric.api.client.command.v2.ClientCommandManager member=<init>()V capability=stub");

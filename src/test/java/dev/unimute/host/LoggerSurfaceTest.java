@@ -53,7 +53,7 @@ class LoggerSurfaceTest {
      * {@code handoffs/shim-member-demand.tsv} 里查到同一 owner+name+desc 的行。
      */
     @Test
-    void everyMarkerMemberWeDeclareIsBackedByACorpusDemandRow() {
+    void everyMarkerMemberWeDeclareIsBackedByACorpusDemandRow() throws IOException {
         String demand = demandRowReferringToMarkerManager();
 
         // 钉子一：我们的声明本身在字节里（这一条任何环境都成立）

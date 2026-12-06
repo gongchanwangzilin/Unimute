@@ -197,8 +197,16 @@ public final class Watchdog {
     public static final String HEAP_PERCENT_PROPERTY = "unimute.watchdog.heapPercent";
     public static final String HEAP_HOLD_SECONDS_PROPERTY = "unimute.watchdog.heapHoldSec";
 
-    /** 逐段预算覆盖：{@code -Dunimute.watchdog.stageBudget.modCtor=180}（键由 {@link #stageBudgetKey} 拼出）。 */
-    public static final String STAGE_BUDGET_PROPERTY_PREFIX = "unimute.watchdog.stageBudget.";
+    /**
+     * 逐段预算覆盖的属性前缀：{@code -Dunimute.watchdog.stageBudget.modCtor=180}（键由 {@link #stageBudgetKey} 拼出）。
+     *
+     * <p><b>名字为什么不用 {@code STAGE_} 开头</b>：宿主侧（{@code host/**}）的阶段表自证把
+     * 「所有 {@code public static final String STAGE_*} 常量」当成阶段 id 逐条核对。这条属性前缀也是个常量，
+     * 一叫 {@code STAGE_BUDGET_PROPERTY_PREFIX} 就会被当成一个阶段 id 去核，真机 r29 上直接产出
+     * {@code WATCHDOG_STAGE_ORDER_DIFF constant=STAGE_BUDGET_PROPERTY_PREFIX id=unimute.watchdog.stageBudget. 不在 STAGE_ORDER 里}。
+     * 名字前缀是那道自检的判据，所以修法是把名字改对，不是给自检加排除名单。
+     */
+    public static final String BUDGET_PROPERTY_PREFIX = "unimute.watchdog.stageBudget.";
 
     /**
      * 健康监控（宿主侧 {@code dev.unimute.host.HealthMonitor}）接上来的四个读口。
@@ -414,7 +422,7 @@ public final class Watchdog {
      * 把预算当判据本身就是 r28 那次误判——二十秒墙钟到点并不等于模组死了。
      */
     static long stageBudgetMillis(String stage, int classCount, int minStageSeconds, int perClassMillis) {
-        int override = intProperty(STAGE_BUDGET_PROPERTY_PREFIX + stageBudgetKey(stage), 0);
+        int override = intProperty(BUDGET_PROPERTY_PREFIX + stageBudgetKey(stage), 0);
         if (override > 0) {
             return override * 1000L;
         }

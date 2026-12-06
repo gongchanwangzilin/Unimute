@@ -356,10 +356,20 @@ public final class HostNameMappings {
 
     /** 把一张 Tiny v2 表里所有命名空间两两建起来；这是「源命名空间可选」的唯一实现。 */
     public static NamespaceViews fromTinyV2AllPairs(Path mappings) throws IOException {
-        String text = readTiny(requireFile(mappings));
+        Path file = requireFile(mappings);
+        return fromTinyV2AllPairs(readTiny(file), file.getFileName().toString());
+    }
+
+    /**
+     * 同一张表的**文本**入口：表以 jar 条目或 classpath 资源形态存在时没有可读的文件路径，
+     * 但它是同一份数据，不该因为「拿不到 Path」就少读一张。
+     *
+     * @param label 只用于诊断消息（表名/资源名），不参与解析
+     */
+    public static NamespaceViews fromTinyV2AllPairs(String text, String label) {
         List<String> lines = text.lines().toList();
         if (lines.isEmpty()) {
-            throw new IllegalArgumentException("Tiny v2 映射为空: " + mappings.getFileName());
+            throw new IllegalArgumentException("Tiny v2 映射为空: " + label);
         }
         String[] header = lines.get(0).split("\t");
         if (header.length < 5 || !TINY_HEADER.equals(header[0]) || !TINY_VERSION_2.equals(header[1])) {
@@ -452,7 +462,7 @@ public final class HostNameMappings {
             }
         }
         if (classRows == 0) {
-            throw new IllegalArgumentException("Tiny v2 映射里没有任何类行: " + mappings.getFileName());
+            throw new IllegalArgumentException("Tiny v2 映射里没有任何类行: " + label);
         }
         return new NamespaceViews(namespaces, classesByPair, membersByPair, rewriteFallbacks);
     }

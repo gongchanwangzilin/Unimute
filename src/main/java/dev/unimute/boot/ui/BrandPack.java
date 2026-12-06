@@ -45,6 +45,44 @@ public final class BrandPack {
     /** 原版那张图的尺寸；尺寸必须一致，否则加载屏的取样窗口会错位。 */
     private static final int TEXTURE_EDGE = 512;
 
+    /**
+     * 主菜单那个大字 Logo。原版这张图是 1024×256（主菜单把它缩到界面上画），
+     * **我们的覆盖图必须同尺寸**：尺寸一致，原版怎么采样这张图，我们这边就怎么采样，一点不用猜。
+     */
+    private static final String TITLE_LOGO = "assets/minecraft/textures/gui/title/minecraft.png";
+
+    private static final int TITLE_LOGO_WIDTH = 1024;
+    private static final int TITLE_LOGO_HEIGHT = 256;
+
+    /** 原版给这张图配的采样元数据（{@code blur:true}）。覆盖图不带它，缩放后的边缘与原版不同。 */
+    private static final String TITLE_LOGO_META = TITLE_LOGO + ".mcmeta";
+
+    /** 原版这份 mcmeta 的原文（40 字节，逐字节照抄）。 */
+    private static final String TITLE_LOGO_META_BODY = "{\n  \"texture\": {\n    \"blur\": true\n  }\n}\n";
+
+    /** 主菜单闪语表：一行一条，原版从里面随机抽一条显示。 */
+    private static final String SPLASHES = "assets/minecraft/texts/splashes.txt";
+
+    /**
+     * 我们写进去的闪语前缀。
+     *
+     * <p>它的用途是<b>让覆盖生效可被判据看见</b>：主菜单每次随机抽一条，截图里出现这个前缀，
+     * 就等于「资源包真的被原版读到了」——比任何一行日志都直接。
+     */
+    static final String SPLASH_PREFIX = "unimute-";
+
+    /**
+     * 闪语内容。**只许 ASCII**：这一屏在字库资源就绪之前就会画出来，中文在这里是永久方块。
+     *
+     * <p>主语只用「加载器 / 模组 / 游戏」，不出现「我们」——玩家会读到这一行。
+     */
+    static final List<String> SPLASH_LINES = List.of(
+            SPLASH_PREFIX + "1 unified mod host",
+            SPLASH_PREFIX + "2 Forge, Fabric and NeoForge in one host",
+            SPLASH_PREFIX + "3 mod list built by the loader",
+            SPLASH_PREFIX + "4 no upstream loader in the runtime",
+            SPLASH_PREFIX + "5 refusal codes in REFUSAL-CODES.md");
+
     /** 1.20.1 的资源包格式号。 */
     private static final int PACK_FORMAT = 15;
 
@@ -68,9 +106,19 @@ public final class BrandPack {
         Files.createDirectories(texture.getParent());
         Files.writeString(pack.resolve("pack.mcmeta"), packMeta(), StandardCharsets.UTF_8);
         int bytes = writeTexture(texture, version);
+        Path logo = pack.resolve(TITLE_LOGO);
+        Files.createDirectories(logo.getParent());
+        int logoBytes = writeLogo(logo);
+        Files.writeString(pack.resolve(TITLE_LOGO_META), TITLE_LOGO_META_BODY, StandardCharsets.UTF_8);
+        Path splashes = pack.resolve(SPLASHES);
+        Files.createDirectories(splashes.getParent());
+        Files.write(splashes, SPLASH_LINES, StandardCharsets.UTF_8);
         List<String> enabled = enableOptions(gameDirectory.resolve("options.txt"));
         out.println("UNIMUTE_UI pack=" + pack + " texture=" + texture + " size=" + TEXTURE_EDGE + "x"
-                + TEXTURE_EDGE + " bytes=" + bytes + " resourcePacks=" + enabled);
+                + TEXTURE_EDGE + " bytes=" + bytes
+                + " logo=" + TITLE_LOGO_WIDTH + "x" + TITLE_LOGO_HEIGHT + " logoBytes=" + logoBytes
+                + " splash=" + SPLASH_PREFIX + "<n> splashes=" + SPLASH_LINES.size()
+                + " resourcePacks=" + enabled);
         return bytes;
     }
 
@@ -124,6 +172,42 @@ public final class BrandPack {
     private static void centre(Graphics2D graphics, String text, int baseline) {
         FontMetrics metrics = graphics.getFontMetrics();
         int x = (TEXTURE_EDGE - metrics.stringWidth(text)) / 2;
+        graphics.drawString(text, x, baseline);
+    }
+
+    /**
+     * 画主菜单那个大字 Logo：透明底 + 我们的名字 + 一条品牌色横线 + 一行副标题。
+     *
+     * <p><b>底色必须透明</b>：这张图是画在旋转全景之上的，填一块不透明底就等于给主菜单糊了一块板子。
+     * 尺寸与元数据照抄原版（1024×256 + {@code blur:true}），原版怎么采样它，我们这边就怎么采样。
+     */
+    static int writeLogo(Path logo) throws IOException {
+        BufferedImage image = new BufferedImage(TITLE_LOGO_WIDTH, TITLE_LOGO_HEIGHT, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = image.createGraphics();
+        graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        Font base = BootProgress.pickFont();
+        graphics.setColor(new Color(0xE8E8E8));
+        graphics.setFont(base.deriveFont(Font.BOLD, 132f));
+        SplashText.requireAscii("主菜单 Logo 文字", "Unimute");
+        centreIn(graphics, "Unimute", TITLE_LOGO_WIDTH, 150);
+        graphics.setColor(new Color(0x39C0B0));
+        graphics.fillRect(TITLE_LOGO_WIDTH / 2 - 300, 176, 600, 6);
+        graphics.setColor(new Color(0x9AD1FF));
+        graphics.setFont(base.deriveFont(Font.PLAIN, 44f));
+        SplashText.requireAscii("主菜单 Logo 副标题", BAKED_SUBTITLE);
+        centreIn(graphics, BAKED_SUBTITLE, TITLE_LOGO_WIDTH, 238);
+        graphics.dispose();
+
+        Files.createDirectories(logo.getParent());
+        ImageIO.write(image, "png", logo.toFile());
+        return (int) Files.size(logo);
+    }
+
+    /** 把一行字画在宽度 {@code width} 的水平正中，基线落在 {@code baseline}。 */
+    private static void centreIn(Graphics2D graphics, String text, int width, int baseline) {
+        int x = (width - graphics.getFontMetrics().stringWidth(text)) / 2;
         graphics.drawString(text, x, baseline);
     }
 

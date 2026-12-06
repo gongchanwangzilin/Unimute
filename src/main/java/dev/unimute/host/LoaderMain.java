@@ -1372,9 +1372,9 @@ public final class LoaderMain {
         // 所以在这里装配（此时制品清单已齐），由 HostClassLoader 在定义原版类时应用。
         // 制品自己的 AT 由 parse 逐件读（含 JiJ 嵌套 jar）；Forge 那 468 条 widening 是**我们自己的数据资产**，
         // 随加载器发布在 classpath 上（dev/unimute/host/at/），不读玩家磁盘上的 forge-*-universal.jar。
-        AccessTransformers accessTransformers =
-                AccessTransformers.parse(new java.util.ArrayList<>(new java.util.LinkedHashSet<>(jarsByFileName.values())));
-        HostClassLoader.installAccessTransformers(accessTransformers);
+        dev.unimute.inject.at.AccessTransformerEngine.install(mappings,
+                new java.util.ArrayList<>(new java.util.LinkedHashSet<>(jarsByFileName.values())),
+                hostIndex.hostView().internalNames());
         // access 位白名单：与 AT 同一个时机（任何原版类被定义之前）。
         ClassTransforms.install();
         // 往原版类里补成员：与接缝同一个装配点、同一个时机（任何原版类被定义之前）。

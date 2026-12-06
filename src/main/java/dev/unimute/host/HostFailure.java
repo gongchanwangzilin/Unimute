@@ -58,6 +58,17 @@ public record HostFailure(String code, String subject, String clause, String det
      */
     public static final String MOD_SHIM_MEMBER_ABSENT = "MOD_SHIM_MEMBER_ABSENT";
     /**
+     * 垫片成员<b>已声明但实现不了</b>：我们按上游签名声明了它（所以链接得过），但它的语义要求我们还没有的机制
+     * （动态建表、事件总线派发、标签加载、网络握手），调用时按本码抛 {@code UnsupportedOperationException}。
+     *
+     * <p>为什么必须与 {@link #MOD_SHIM_MEMBER_ABSENT} 分开：那一条是「我们漏了」，这一条是「我们明知故犯」。
+     * 合成一个码，报表上就分不出「补齐能清零」与「要落地新机制才能清零」两种债，而它们的工期差一个数量级。
+     *
+     * <p><b>它是缺口码，不进拒绝码表、不参与通过率分母</b>，但必须出现在启动摘要「本次加载我们放弃了什么」那一节：
+     * 玩家有权知道哪一部分功能我们没做。
+     */
+    public static final String SHIM_MEMBER_UNIMPLEMENTED = "SHIM_MEMBER_UNIMPLEMENTED";
+    /**
      * 注入处理器调用的成员不是 public：处理器被合进原版类，调用点就住在那个类里，
      * 跨包访问非 public 成员得到 {@code IllegalAccessError}——那是加载器自己的缺陷，不是模组的。
      */

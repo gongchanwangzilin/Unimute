@@ -1,6 +1,6 @@
 # 第十三轮 S1：1.20.1 引导链（真机启动 + 入口替换骨架）
 
-本轮只做「把 `1.20.1-47.4.28.json` 变成一条真能跑的 java 命令行」和「把原加载器入口换成我们的入口」两件事，
+本轮只做「把 `1.20.1-47.4.28.json` 变成一条真能跑的 java 命令行」和「把原加载器入口换成 Unimute 的入口」两件事，
 新增 `dev.unimute.boot` 包与两条单测；不碰 `convert/`、`preflight/`、`host/`、`contracts/`、`schema/`、`records/`、
 `build.gradle`。
 
@@ -28,7 +28,7 @@
 | `JavaRuntime` | 在 `meta/java_versions` 下按目录名升序挑第一个主版本 ≥ json 要求的运行时；一个都没有就拒绝并列出检查过的目录 |
 | `BootMain` | 子命令 `plan` / `swap` / `probe` / `entry-check` / `run`，把上面的能力变成可复跑的命令 |
 | `BootLayerClasses` | 从启动层（`-p` 解析出来的命名模块）里按类名取类——classpath 上的 `Class.forName` 看不到模块路径上的类 |
-| `UnimuteEntry` | 我们的入口：默认透传给 `BootstrapLauncher.main`；`--unimute-selfcheck` 只报告接管事实后退出 |
+| `UnimuteEntry` | Unimute 的入口：默认透传给 `BootstrapLauncher.main`；`--unimute-selfcheck` 只报告接管事实后退出 |
 | `MainClassProbe` | 见证进程：用同一份命令行只换入口，加载 json 的 `mainClass` 并校验它有 `static void main(String[])` |
 | `BootRefusal` / `BootCode` | 唯一失败出路：带码 + 证据的异常，没有「空路径 / 跳过这个库」这类占位结果 |
 
@@ -165,15 +165,15 @@ ENTRYPOINT_UNREACHABLE: 子进程 20 秒内没有退出，已强制结束（超�
 
 ### 3.4 卡在哪（这才是本轮的真实缺口）
 
-1. **我们的 jar 进了 Forge 的 legacy 模块层。** `BootstrapLauncher` 读不到 `-DlegacyClassPath`（json 模板里没有）
-   就回落到 `java.class.path`，也就是我们把入口 jar 加进去的那条 `-cp`。本次实测没有炸，但语义上等于「我们的
+1. **Unimute 的 jar 进了 Forge 的 legacy 模块层。** `BootstrapLauncher` 读不到 `-DlegacyClassPath`（json 模板里没有）
+   就回落到 `java.class.path`，也就是把入口 jar 加进去的那条 `-cp`。本次实测没有炸，但语义上等于「Unimute 的
    jar 被当成一个 legacy 模块」。两条出路都必须由上层先定策略：把入口 jar 加进 `-DignoreList`，或者显式提供
    `-DlegacyClassPath` 只列游戏 jar。本轮**没有**选，因为两条都会改变 Forge 看到的模块集合。
-2. **入口必须零依赖。** 因为 `-cp` 里的每条 jar 都会成为 legacy 模块，我们的入口类（`UnimuteEntry`、
+2. **入口必须零依赖。** 因为 `-cp` 里的每条 jar 都会成为 legacy 模块，Unimute 的入口类（`UnimuteEntry`、
    `BootLayerClasses`、`BootRefusal`）只用 `java.base`，不能带 jackson/asm。`BootMain` 可以有依赖，它不是入口。
 3. **接管还没有发生。** 现在 `UnimuteEntry` 只做透传：它没有在 Forge 之前插入转换 / 预检 / 静态计划，
    `host` 层的装配点（FML launch target 之前、access transformer 之后？）还没验证。这是下一轮的活。
-4. **调用路径依赖启动层的形状。** 我们只能经 `Class.forName(Module, name)` 拿到 `BootstrapLauncher`，前提是
+4. **调用路径依赖启动层的形状。** 加载器只能经 `Class.forName(Module, name)` 拿到 `BootstrapLauncher`，前提是
    `-p` + `--add-modules ALL-MODULE-PATH` 已经把它解析进启动层（实测 `bootModules=70`，`module-info` 里
    `exports cpw.mods.bootstraplauncher`）。如果哪天模板改成 `--add-modules <具名模块>`，这里会直接拒绝并列出模块名。
 

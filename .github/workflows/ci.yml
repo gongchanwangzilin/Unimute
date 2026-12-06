@@ -3,14 +3,956 @@ name: ci
 # 编译 + 静态检查 + 测试。测试在 2026-12-01 由用户批准在 CI 里跑（本机跑不动构建）。
 # 静态检查目前有已知红（清单见 NOTES.md 的「已知错误总表」），所以测试步骤用 if: always()
 # 保证它照样跑——否则静态检查一红，测试就被跳过，得到的信号是「没跑」而不是「跑红了」。
+#
+# 另外有一个手动触发的 `freeze` job：本机跑不了 gradle，`freezeContract` 只能在 runner 上跑，
+# 产物以 artifact 交回来由人提交。**清单与链不许手写**——链锚在 git 历史上，手写的条目与伪造无法区分。
+#
+# 手动入口（2026-12-04 定）：`workflow_dispatch` 一律跑 `build`（编译 + staticCheck + 全量测试），
+# 再按传了哪个参数叠加对应的手动 job。`reason` 为空时 `freeze` **skipped**，不是 failure——
+# 缺理由是「没给它输入」，不是「它拒了输入」；`freezeContract` 自己的 `REFUSED/USAGE`
+# 拒绝路径原样留着：理由是空白串时任务照拒。
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      # 只给 probe 用：一条测试的全限定名（可带通配）。留空则跑 freeze。
+      tests:
+        description: '只跑这些测试（gradle --tests 的取值，例如 dev.unimute.foo.BarTest）'
+        required: false
+        default: ''
+      # 只给 freeze 用：重算冻结清单的理由。必须写出新增/变更/移除数量与至少一个真实路径，
+      # 并点名受影响条款。以前它写死在 ci.yml 里——那等于理由由上一个改工作流的人决定，
+      # 而需要理由的是这一次重算。写死在文件里的不是理由，是文本。
+      reason:
+        description: 'freeze：为什么必须重算（数量 + 真实路径 + 受影响条款）；留空则本 job 跳过'
+        required: false
+        default: ''
+      # 只给 mixed-format 用：三件真实制品的下载地址与校验和（换行分隔，每行 <url> <sha512>）。
+      # 留空则本 job 跳过。制品不进仓、不进历史，只在这一个 run 里存在。
+      mixed_artifacts:
+        description: 'mixed-format：每行 <url> <sha512>，最多三件（Fabric / Forge / NeoForge）'
+        required: false
+        default: ''
+      # `full_build` 这个手动开关在 2026-12-04 删掉了：它唯一的用途是「让 build 在 dispatch 上跑」，
+      # 而那个用途现在由「build 无条件跑」直接满足。留着它等于留一个「忘传就当没跑」的入口——
+      # 而 dispatch 恰恰是没人会记得传参数的那种入口。
+      mixed_label:
+        description: 'mixed-format：本次实际覆盖了哪几种格式，例如 fabric+forge（无 neoforge 样本时明写）'
+        required: false
+        default: ''
+      # 只给 xver 用：跨版本相容性判定在**真实制品**上跑一遍（不是夹具）。
+      # 两个带 sha256 的固定 URL 写在这个 job 里：钉住的就是这两件，换了就是换了证据。
+      xver:
+        description: '跨版本判定：real = 下载两件固定真实制品并对 1.20.1 表判定'
+        required: false
+        default: ''
+      # 只给 xver-matrix 用：true = 把随包发布的两张符号表翻译成本判定的输入格式，
+      # 再对一批按 sha256 钉住的真实制品逐件判定，按三种答案分组打出来。
+      matrix:
+        description: '跨版本矩阵：true = 真实制品 × 1.20.1/1.21.1 两张表，按三种答案分组'
+        required: false
+        default: ''
+      gametest:
+        description: 'gameTest：true = 跑 src/gameTest 里需要真原版类型的用例（要客户端类型，默认不跑）'
+        required: false
+        default: ''
 
 jobs:
+  # `build` 在**所有**事件上跑，`workflow_dispatch` 也是。理由：2026-12-04 那一发只带了
+  # `commit-trailer` + `freeze`，`build: skipped` —— 于是「手动推一发拿一份全量读数」这件事
+  # 走不通，而 `skipped` 既不是通过也不是没跑，它读起来像绿。要数字就得让这个入口真的编译、真的测。
   build:
+    runs-on: ubuntu-latest
+    steps:
+      # 必须取全历史：ContractIntegrityTest#chainIsAnchoredToGitHistory 与 ChainRewriteBoundaryTest
+      # 用 `git merge-base --is-ancestor` 逐条核链条目的锚点提交，而 checkout 默认 fetch-depth=1
+      # 只带一个提交——于是豁免边界之后的每条都被判成「锚点不在 HEAD 的祖先链里」，
+      # 红灯看着像历史被改写，其实是我们没给 git 对象。
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 依赖缓存的恢复点只有一个定义：`.github/actions/gradle-cache`（算 key + 恢复，把 key 交出来）。
+      # 保存只在 `build` 作业的最后一步（`gradle-cache-save`）：六处各存一份同一个 key，
+      # 先到者赢、后到者只打警告，读起来像存了，实际存了几次没人说得清。
+      - name: Cache Gradle
+        id: gradle-cache
+        uses: ./.github/actions/gradle-cache
+
+      # 1.20.1 的 mojmap 表是按 Mojang 官方字节算出来的派生品，不进版本控制（仓库已转公开）。
+      # 所以编译之前先按清单钉的 sha256 现场取一次原始字节、重算、核字节与 sha256——
+      # 核不过就不许往下走，否则「表不在」会以「测试红了」的样子出现。
+      - name: Mojang inputs (1.20.1 mojmap table)
+        if: always()
+        run: >
+          bash scripts/fetch-mojang-inputs.sh
+          --require 1.20.1/mojmap
+
+      - name: Compile and static check
+        id: build
+        run: >
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          compileJava compileTestJava staticCheck
+
+      # `src/gameTest` 是**唯一能拿到真原版类型**的源集（`build.gradle` 里 `gameTest` 的 classpath 带 client jar）。
+      # 它以前从没进过 CI 的任务图，于是 `ForgeEventFactory` 这类整体带原版类型的类无法被任何用例覆盖：
+      # `src/test` 只有手写桩，一旦链到 `class_1936` 就 NoClassDefFoundError。
+      # 这里**只编译、不运行**——`compileGameTestJava` 的依赖链实测全是编译期任务
+      # （`compileAtgenJava/processAtgenResources/verifyMapSnapshots/widenCompileView/compileJava/processResources`），
+      # 不含任何拉起客户端的任务。跑用例是下面 `gameTest` 那个手动 job 的事。
+      - name: Compile gameTest source set (real Minecraft types)
+        if: always() && steps.build.outcome == 'success'
+        run: >
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          compileGameTestJava
+
+      # IDE（UNID-1）要的 API 目录面板 / 节点库输入：**只读 `build/classes/java/main`**，
+      # 不解析源码（源码写的是意图，class 文件才是运行期真有的成员）。列序写死在
+      # `scripts/api-index.sh` 的注释里，改一列就是改契约。
+      # `if:` 跟着编译走：编译没过就没有 classes，这一步跑起来只会产出半成品。
+      - name: API index (members actually present in the class files)
+        id: api-index
+        if: always() && steps.build.outcome == 'success'
+        run: bash scripts/api-index.sh
+
+      # 产物名固定 `api-index`：IDE 那边按名字取。`if: always()` 不能省——这一步的价值在
+      # 「编译成功但索引生成失败」时也能看到日志，而不是被跳过。
+      - name: Upload API index
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-index
+          path: build/api-index.tsv
+          retention-days: 7
+          if-no-files-found: warn
+
+      # runner 上没有 git 身份，于是任何「在临时仓里提交」的用例都以 "git commit 失败" 结束——
+      # 那个红与产品无关，却和真实缺陷混在同一张清单里。修环境，不修改测试。
+      #
+      # `if: always()` 不能省：`Compile and static check` 一红（`staticCheck` 就在那一步里），
+      # 不带条件的 step 会被跳过；而下面 `Test` 与 `Uniform lint scan` 都写着 `if: always()`、照样跑，
+      # 于是任何在临时仓里 `git commit` 的用例都撞 `Author identity unknown`。
+      # 同一 job 里两步的跳过条件不对称，红就被放大——`#100` 那发 10 条新增红里 7 条是这么来的
+      # （`GateSelfProofTest`×4 + `RecordImmutabilityTest`×3），不是产品缺陷，是这一步没跑。
+      - name: Give the runner a git identity
+        if: always()
+        run: |
+          git config --global user.name "unimute-ci"
+          git config --global user.email "unimute-ci@example.invalid"
+          git config --global init.defaultBranch main
+
+      # 第二道独立闸门：stdlib Python 的统一静态检查器，与 staticCheck 并列而非替代。
+      # 它检查的是「静默什么都不做」这一族形态（吞异常、丢中断、默认值、静默跳过、
+      # 无判决退出、死判据）。--self-test 是硬失败（检查器自己坏了要红），扫描本身
+      # 自 2026-12-01 起也是硬失败：合并树上计 0 条（2 条 @ExplicitAbstain 照打印、不计入），
+      # 分阶段引入到此结束——再有新命中就是新缺陷，流水线该红。
+      - name: Uniform lint scan
+        if: always()
+        run: |
+          python3 tools/lint/scan.py --self-test
+          python3 tools/lint/scan.py src/main/java
+
+      # 两份门共用的输入：库类归属门禁要三份真库（brigadier / datafixerupper / authlib），
+      # 语料基线门禁要 45 件 1.20.1 制品。两者都从公开的不可变来源取（Mojang manifest / Modrinth
+      # 版本 URL），不从本机 `D:/Minecraft/**` 或 r13 语料复制任何东西。
+      # 定义只有一份：`.github/actions/mc-inputs`——build 与 probe 两个作业都调它，
+      # 免得「build 上绿、probe 上红」变成某处漏了一步。
+      # `if: always()` 不是可选的：默认的 `success()` 会在编译一红时把这一步**跳过**，于是
+      # `Test`（always）里那些要语料/库的用例只看到「台账缺失」，读起来像「语料没下载」——
+      # 而语料本来拿得到。实测：47446171139 那发 step 11 skipped、`Corpus1201ProductionPathTest`
+      # 报缺台账。同一形态在 `Give the runner a git identity` 的注释里已经记过一次。
+      - name: CI inputs (Mojang libraries + 1.20.1 corpus)
+        if: always()
+        uses: ./.github/actions/mc-inputs
+
+      # 第二处调用（幂等）：`--require` 与上面那处相同 ⇒ 已取到的走 `state=cached`，不会再下载；
+      # 核不过就退出 3，不带红往下跑。`if: always()` 不能省：编译一红，这一步被跳掉的话
+      # 「表还在不在」就没人答，而 `Test` 照样会跑。
+      - name: Mojang inputs still match the pins
+        if: always()
+        run: >
+          bash scripts/fetch-mojang-inputs.sh
+          --require 1.20.1/mojmap
+
+      - name: Test
+        if: always()
+        run: >
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          test --continue
+
+      # IDE（UNID-1）要「对一件制品拿到判决，但不装载」——我们这边的默认路径本来就是只判不跑
+      # （`--run` 才真执行），卡点是**没有可分发的加载器**，不是能力。所以这里打一份：
+      # `unimute-loader.jar`（主类 `dev.unimute.host.LoaderMain`）+ 依赖 + `classpath.txt` +
+      # `mappings-sha256.txt`（内容寻址）+ `README.txt`。不动 `build.gradle`：只用 JDK 的 `jar`
+      # 与已有的 `printRuntimeClasspath`。
+      - name: Loader distribution (judge-only, no install)
+        if: always() && steps.build.outcome == 'success'
+        run: bash scripts/loader-dist.sh
+
+      # 整批库（版本 json 的 libraries[]）约 65 MiB：按 json 的内容哈希缓存，换 json 就是换一批。
+      # 命中时取数脚本打 `state=cached`，仍逐件核 sha1 与字节数——缓存不是豁免，只是省流量。
+      - name: Cache loader runtime libraries (version json)
+        if: always() && steps.build.outcome == 'success'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/smoke-libs
+          key: loader-libs-${{ runner.os }}-${{ hashFiles('libs/version-json/*.json') }}
+
+      # **artifact 存在不等于它能跑**——今天已经踩过一次「看起来成功了、读它的那方一个字节没变」。
+      # 所以这一发真的用它跑一次判决：先证明它自己起得来（无参数 = 用法错，退出 2），
+      # 再拿真实语料出一次判决，把判决行与退出码原样打出来。
+      #
+      # 两处「期望非零」的调用必须 `set +e` 包住单独取码：GitHub 的步骤 shell 是 `bash -e`，
+      # 而「无参数跑 LoaderMain 期望退出 2」会在那一行直接中止整个步骤——此前的实测就是这样：
+      # 后面 `usage-exit=`、真实判决、`first-line=` 一个都没打出来，步骤报 `exit code 2`。
+      #
+      # **输入必须是能过预检的一组**（2026-12-04 修）：原来只喂 `solmaid-1.1.1`，它声明必需依赖
+      # `touhou_little_maid`，单件集合里没人提供，于是判决是 `REFUSED/DEPENDENCY_MISSING`——
+      # 预检就停，装配点一次都走不到。结果是「入口 jar 里带没带 donor」这一格在 CI 里永远判不到：
+      # `static-member-patch installed … donors=present` 这行不可能出现，而它正是这一格要的证据。
+      # 现在喂**两件一组**：声明依赖的那件 + 语料里正好提供它的那件（两件都在
+      # `scripts/corpus-1201.tsv` 里按 sha256 钉着，CI 由 `mc-inputs` 取回）。
+      #
+      # `--run` 这一段是这一格的核心：装配点（`HostPatches#install`）只在放行之后的运行路径上执行，
+      # 所以只判不跑永远看不到 `donors=`。它按 `--dump`/判定之外的真实装配顺序走：建名字表 → 读库 →
+      # 改写宿主字节 → 建注入计划 → 装补丁表（打印 `static-member-patch … donors=present`）。
+      - name: "Smoke: the bundled loader judges a real artifact set and reaches the assembly point"
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          # `set +e` 不是可选项：GitHub 的步骤 shell 是 `bash -e -o pipefail`，而这一步里每次「取退出码」
+          # 都在**期望非零**的调用上。第二次实测（42dcbee3 那发）：`usage-exit=2` 打出来了，接着
+          # `artifact=$(ls …)` 在语料缺席时返回非零，`set -e` 让整步静默退出——`judge-exit=` 一行都没有。
+          # 命令替换失败也算失败，所以这一步全程 `set +e`，每个结局自己判、自己给码。
+          set +e
+          set -uo pipefail
+          cd build/loader-dist || { echo "LOADER_DIST_FAILED kind=no-dist-dir"; exit 3; }
+          CP=$(paste -sd: classpath.txt)
+          java -cp "$CP" dev.unimute.host.LoaderMain > /tmp/usage.txt 2>&1
+          usage_code=$?
+          echo "usage-exit=$usage_code (期望 2 = 参数错；0/1/3 都说明这只 jar 起不来或行为变了)"
+          head -n 2 /tmp/usage.txt
+          if [ "$usage_code" != "2" ]; then
+            echo "LOADER_DIST_FAILED kind=usage-exit exit=$usage_code"; exit 3
+          fi
+          # 语料是**按组落子目录**的（`<into>/<group>/<filename>`，见 fetch-mc-corpus.sh 的 target_of），
+          # 在根目录 `ls` 一个 glob 永远命中不了——上一发报的就是 `kind=no-artifact`，而语料其实全在。
+          corpus="$UNIMUTE_MC_CORPUS_1_20_1"
+          picked=()
+          for pattern in 'touhoulittlemaid-*.jar' 'solmaid-*.jar'; do
+            hit=$(find "$corpus" -type f -name "$pattern" 2>/dev/null | sort | head -n1)
+            if [ -z "$hit" ]; then
+              echo "LOADER_DIST_FAILED kind=no-artifact pattern=$pattern corpus=$corpus"; exit 3
+            fi
+            echo "artifact=$(basename "$hit") sha256=$(sha256sum "$hit" | cut -d' ' -f1)"
+            picked+=("$hit")
+          done
+          # `--run` 把报表与启停清单落在第一件制品所在目录：语料是 CI 的缓存输入，不许被写，
+          # 所以复制进一份独立 gameDir，装的就是这几份副本（顺序也固定：提供依赖的那件在前）。
+          game=/tmp/smoke-game
+          rm -rf "$game"; mkdir -p "$game"
+          mods=()
+          for artifact in "${picked[@]}"; do
+            cp "$artifact" "$game/" || { echo "LOADER_DIST_FAILED kind=copy-artifact artifact=$artifact"; exit 3; }
+            mods+=("$game/$(basename "$artifact")")
+          done
+          HOST=../../build/mojang-inputs/artifacts/1.20.1/client.jar
+          MAPS="$(cut -d' ' -f3 mappings-sha256.txt)"
+          VERSION_JSON="$GITHUB_WORKSPACE/libs/version-json/1.20.1-47.4.28.json"
+
+          # 库：**整份版本 json 的 libraries[] 全量喂**，不再按缺一个补一个。
+          #
+          # 上一发补了 night-config 两件，`IConfigSpec` 那条归零了，紧接着换成
+          # `CAPABILITY_GAP/MOD_CLASS_UNRESOLVED … 缺少类型 com.mojang.logging.LogUtils` /
+          # `com.google.common.collect.Lists` —— 同一个病：**我们的 classpath 只喂了版本 json 的一个子集**，
+          # 于是「我们的视野不全」被报成模组的债，而那正是最贵的一类假缺口。补第三件就会有第四件。
+          #
+          # 唯一真相是版本 json（`libs/version-json/1.20.1-47.4.28.json`，Forge profile json 的逐字节副本，
+          # sha256 钉在取数脚本里）：路径 / sha1 / 字节数全部从它读，脚本里没有手写版本号。
+          # 排除哪几类、每类排除了哪几条，脚本逐条打 `library-skip name=… reason=…`，一条都不静默。
+          #
+          # 红线不变：night-config 这类「由 MC 侧运行期提供」的库只挂在跑 loader 的这条 classpath 上，
+          # **不进**编译期依赖、**不打进**任何我们发行的 jar（`scripts/runtime-libs.sh` 见到就拒绝）。
+          libs="$RUNNER_TEMP/smoke-libs"
+          bash "$GITHUB_WORKSPACE/scripts/fetch-loader-libs.sh" --into "$libs" --version-json "$VERSION_JSON" \
+            || { echo "LOADER_DIST_FAILED kind=loader-libs"; exit 3; }
+          CP="$CP:$(find "$libs" -name '*.jar' | sort | paste -sd:)"
+          echo "classpath-libs=$(find "$libs" -name '*.jar' | wc -l | tr -d ' ') root=$libs"
+
+          java -cp "$CP" dev.unimute.host.LoaderMain \
+            --mappings "$MAPS" --version-json "$VERSION_JSON" --libraries "$libs" \
+            "$HOST" "${mods[@]}" > /tmp/judge.txt 2> /tmp/judge.err
+          code=$?
+          echo "judge-exit=$code"
+          echo "first-line=$(head -n1 /tmp/judge.txt)"
+          echo "stderr-first-line=$(head -n1 /tmp/judge.err)"
+          # 判决行是 stdout 里**任意一行**以 `PASS`/`REFUSED` 开头，不要求是第一行：
+          # 判决之前还有 `host-index-*` 这类自述行（真机首行是 `host-index-library-dedup …`），
+          # 把「首行」当判据会把一次正常判决报成「没跑起来」（实测 2bad4a9a 那发）。
+          verdict=$(grep -m1 -E '^(PASS|REFUSED)' /tmp/judge.txt)
+          echo "verdict-line=$verdict"
+          if [ -z "$verdict" ]; then
+            if grep -q 'NoClassDefFoundError\|ClassNotFoundException' /tmp/judge.err; then
+              echo "LOADER_DIST_FAILED kind=missing-dependency exit=$code detail=$(grep -m1 -oE '(NoClassDefFoundError|ClassNotFoundException)[^ ]*' /tmp/judge.err)"
+            else
+              echo "LOADER_DIST_FAILED kind=no-verdict-line exit=$code"
+            fi
+            exit 3
+          fi
+          # 这一组**必须过预检**：判决仍是 REFUSED 就说明它压根到不了装配点（原来 `solmaid` 单件
+          # 就是死在 `DEPENDENCY_MISSING` 上）。判据用它的第一个拒绝码，不猜原因。
+          case "$verdict" in
+            PASS*)
+              echo "LOADER_DIST_JUDGE ok verdict=PASS"
+              ;;
+            *)
+              first_refusal=$(grep -m1 -E '^refusal|code=' /tmp/judge.txt)
+              echo "LOADER_DIST_FAILED kind=judge-refused exit=$code line=$verdict"
+              echo "first-refusal=$first_refusal"
+              exit 3
+              ;;
+          esac
+
+          # 放行之后真跑一遍：装配点只在这条路径上执行，`donors=` 这一行是「入口 jar 里带了 donor」
+          # 从读者一侧看得到的唯一证据。退出码照打（它是运行面的信号），但这一格判的是**装配点走没走到**。
+          timeout 900 java -cp "$CP" dev.unimute.host.LoaderMain --run \
+            --mappings "$MAPS" --version-json "$VERSION_JSON" --libraries "$libs" \
+            "$HOST" "${mods[@]}" > /tmp/run.txt 2> /tmp/run.err
+          run_code=$?
+          echo "run-exit=$run_code"
+          # 装配点有**两行**，别混：`static-member-patches targets=…` 是补丁表的装配面，
+          # `static-member-patch installed … donors=…` 才是装配点自己的自述（donor 在不在）。
+          grep -m1 '^static-member-patches ' /tmp/run.txt
+          installed=$(grep -m1 '^static-member-patch installed' /tmp/run.txt)
+          echo "assembly-line=${installed:-<absent>}"
+          run_verdict=$(grep -m1 -E '^(PASS|REFUSED)' /tmp/run.txt)
+          echo "run-verdict=$run_verdict"
+          if [ -z "$installed" ]; then
+            echo "LOADER_DIST_FAILED kind=no-assembly-line run-exit=$run_code"
+            grep -m5 -E '^(brand|host-namespace|static-member-patch)' /tmp/run.txt
+            tail -n 20 /tmp/run.txt
+            tail -n 20 /tmp/run.err
+            exit 3
+          fi
+          case "$installed" in
+            *donors=present*) : ;;
+            *)
+              echo "LOADER_DIST_FAILED kind=donors-absent assembly=$installed"
+              exit 3
+              ;;
+          esac
+          echo "LOADER_DIST_ASSEMBLY ok line=$installed"
+          # 运行面这一档：退出码 0（通过）与 1（带码拒绝）都算**跑到了判决**；2/3/124 是参数错/崩溃/超时，
+          # 说明分发本身坏了，不是判决；缺判决行同样算没跑起来。
+          case "$run_code" in
+            0|1)
+              if [ -z "$run_verdict" ]; then
+                echo "LOADER_DIST_FAILED kind=no-run-verdict run-exit=$run_code"
+                tail -n 20 /tmp/run.txt
+                exit 3
+              fi
+              ;;
+            *)
+              echo "LOADER_DIST_FAILED kind=run-not-started run-exit=$run_code"
+              tail -n 20 /tmp/run.txt
+              tail -n 20 /tmp/run.err
+              exit 3
+              ;;
+          esac
+          if [ "$run_code" = "1" ]; then
+            # 拒绝是**判决**不是崩溃：把码与第一条理由原文打出来，读日志的人不用再翻产物。
+            echo "LOADER_DIST_RUN_REFUSED run-exit=1 line=$run_verdict"
+            grep -m3 -E '^(  )?refusal' /tmp/run.txt
+          fi
+          echo "LOADER_DIST_SMOKE ok verdict=$verdict judge-exit=$code assembly=donors-present run-verdict=$run_verdict run-exit=$run_code"
+
+      # 判定面读数：语料逐件跑一次 `LoaderMain`（**只判不装载**），库用 smoke 那份整批 `libraries[]`。
+      #
+      # 为什么要有这一步：45 件的通过率一直散在各层历史报表里，而那些数是在**裁剪的 classpath** 下算的
+      # （`LogUtils` / `Lists` / `IConfigSpec` 三条假缺口就是证据）——旧数不可信。这一步把读数变成可复现的一份：
+      # 每件一个独立 run 目录、机器可读 `summary.tsv` + 按码聚合 `codes.tsv` + 人可读 `table.txt`。
+      #
+      # 口径写死在 `scripts/judge-corpus.sh` 的产物抬头：这是**判定面**（未注入、未进世界），不是运行分；
+      # `gaps>0` 记 REFUSED（我方债）不进分子；没有判决行记「没跑起来」，不记「被拒绝」。
+      - name: "Judge all 1.20.1 corpus artifacts (judgment surface, no MC)"
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          set -uo pipefail
+          # 逐件判出的目标命名空间在这里「记账」：Forge/NeoForge 面按 mojmap、Fabric 面按 intermediary，
+          # 判据与理由由 `judge-corpus.sh` 逐件写进 `logs/namespace.log` 与产物抬头。
+          # 把它交给加载器是另一件事——`LoaderMain --target-namespace <ns>`（L5 正在加）；那个参数进 main
+          # 之后这里补一行 `--target-namespace`，上面的判据不动。
+          bash scripts/judge-corpus.sh \
+            --corpus "$UNIMUTE_MC_CORPUS_1_20_1" \
+            --dist build/loader-dist \
+            --libraries "$RUNNER_TEMP/smoke-libs" \
+            --version-json "$GITHUB_WORKSPACE/libs/version-json/1.20.1-47.4.28.json" \
+            --host build/mojang-inputs/artifacts/1.20.1/client.jar \
+            --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" \
+            --out build/judge-reports
+
+      # 判定面**棘轮**：只判两件事——「基线里 PASS 的件这次不再 PASS」与「出现基线里没有的码」。
+      # 不拿总数当判据（条数会随语料与口径一起变；我们被「9 条变 1 条其实是倒退」坑过一次）。
+      # 基线在仓里（`scripts/judge-baseline.tsv`），更新必须带理由，像 freeze 那样。
+      - name: "Judge ratchet (regressions and new codes only)"
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          set -uo pipefail
+          bash scripts/judge-ratchet.sh             --summary build/judge-reports/summary-batch.tsv             --baseline scripts/judge-baseline.tsv             --tree "$(git rev-parse --short=8 HEAD)"
+
+      # 宿主索引**由这里产出**，不手工生成——理由与封掉 donor 手工 JVM 那条一样：可复现性不能靠
+      # 「我记得当时怎么跑的」。输入全按 pin 取（`fetch-mojang-inputs.sh` 已就地核过 sha1/sha256），
+      # 产物按内容寻址（`<源 jar 名>-<命名空间>-<sha8>.jar`），指纹由 `scripts/host-index.sh` 打印成
+      # `HOST_INDEX ok …` 行并写进 `index-pins.txt`，随 artifact 一起上传。
+      # 两种索引都产：Fabric 侧制品读 intermediary、Forge/NeoForge 侧读 mojmap。
+      - name: "Host index (intermediary + mojmap, content-addressed)"
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          set -uo pipefail
+          bash scripts/host-index.sh --out build/host-index
+
+      - name: Upload host index
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-index
+          path: build/host-index
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Upload judgment-surface reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: judge-reports
+          path: build/judge-reports
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Upload loader distribution
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: loader-dist
+          path: build/loader-dist
+          retention-days: 7
+          if-no-files-found: warn
+
+      # 入口 jar：这不是「开发形态」，这是玩家机器上真正跑的那一个。
+      # 之前只传 build/classes + build/resources + build/libs，于是工件里没有把我们自己的
+      # 运行时依赖（jackson、asm、tiny-remapper、mapping-io）塞进去的那个 jar——
+      # 子 JVM 的 classpath 里自然也没有，实跑因此以 HOST_LOADER_UNRESOLVED 停下。
+      # 只在编译与静态检查那一步成功后才打：编译失败时 build/classes 是半成品或空的，
+      # 打出来的 jar 看起来完全正常（build-gate.sh 记的那次事故就是这样）。
+      - name: Shaded entry jar
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          bash scripts/build-mark-ok.sh compileJava compileTestJava staticCheck
+          bash scripts/entry-jar.sh
+          ls -l dist/
+          sha256sum dist/*.jar
+          {
+            echo ""
+            echo "- entry jar: \`$(sha256sum dist/*.jar | cut -d' ' -f1)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unimute-build-${{ github.sha }}
+          path: |
+            build/classes
+            build/resources
+            build/libs
+            dist
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## unimute CI"
+            echo ""
+            echo "- commit: \`${{ github.sha }}\`"
+            echo "- 构建产物：\`unimute-build-${{ github.sha }}\`（保留 7 天）"
+            echo ""
+            echo "取回产物："
+            echo '```'
+            echo "gh run download ${{ github.run_id }} -n unimute-build-${{ github.sha }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # 依赖缓存唯一的保存点。`if: always()` 不能省：这棵树挂着 38 条已知红，作业整体 fail 是常态，
+      # 而「红了 → 不存 → 下次更冷 → 更容易 429 → 更红」那个循环正是上一发 429 来路。
+      # `steps.gradle-cache.outputs.cache-hit` 为真时不用再存 —— 同一个 key 存第二次只会打警告。
+      - name: Save Gradle cache
+        if: always() && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/gradle-cache-save
+        with:
+          key: ${{ steps.gradle-cache.outputs.key }}
+
+  # 手动触发：本机不能跑 gradle，契约重新冻结只能在 runner 上做，产物交回由人提交。
+  #
+  # 没有理由就不跑（2026-12-04）：`freezeContract` 缺理由时的结局是 `REFUSED/USAGE`，
+  # 那条拒绝路径**留着**（有人声称契约变了却不给理由，就该被拒）。但让它在 dispatch 上默认触发，
+  # 等于每次手动跑都在 main 上留一条「拒绝」——那不是我们拒了一份坏输入，是我们没给它输入。
+  # 判据在任务里，不在这一行：`reason` 是空白串时任务照样拒。
+  freeze:
+    if: github.event_name == 'workflow_dispatch' && inputs.reason != '' && inputs.tests == '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == '' && inputs.gametest == ''
+    runs-on: ubuntu-latest
+    steps:
+      # 必须与 build job 一样取全历史：`freezeContract` 的写端要按段算出「谁改过什么」，
+      # 那一步是 `git rev-list <条目提交>..HEAD`，浅克隆里 from 侧不存在，git 直接报
+      # `Invalid revision range`，`gitOutput` 取到空串 → 每段的「被改动文件」都是空集。
+      # 于是写入器只能声明清单哈希差分看得到的路径，凡不是「可冻结文件的内容变化」的改动
+      # （删除一个从未登记的类、新增一份 .tsv 夹具）永远不会被任何条目认领，而读端在
+      # 全历史的 checkout 里照样报红 —— 三条链用例的红就是这么来的。
+      # 后果之二：浅克隆里 `git rev-parse HEAD^` 失败，链条目 parentCommit 一直写成空串
+      # （seq 196–201 实看六条全空），那是这处在跑的证据，不是可选字段。
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 依赖缓存的恢复点只有一个定义：`.github/actions/gradle-cache`（算 key + 恢复，把 key 交出来）。
+      # 保存只在 `build` 作业的最后一步（`gradle-cache-save`）：六处各存一份同一个 key，
+      # 先到者赢、后到者只打警告，读起来像存了，实际存了几次没人说得清。
+      - name: Cache Gradle
+        id: gradle-cache
+        uses: ./.github/actions/gradle-cache
+
+      - name: Freeze contract
+        run: >
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          freezeContract
+          -PcontractChangeReason="$CONTRACT_CHANGE_REASON"
+        env:
+          CONTRACT_CHANGE_REASON: ${{ inputs.reason }}
+
+      - name: Upload frozen manifests
+        uses: actions/upload-artifact@v4
+        with:
+          name: frozen-contracts-${{ github.sha }}
+          path: |
+            contracts/frozen-files.json
+            contracts/frozen-files.anchor.json
+            contracts/frozen-chain.json
+          retention-days: 7
+          if-no-files-found: error
+
+  xver:
+    if: github.event_name == 'workflow_dispatch' && inputs.xver == 'real'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 依赖缓存的恢复点只有一个定义：`.github/actions/gradle-cache`（算 key + 恢复，把 key 交出来）。
+      # 保存只在 `build` 作业的最后一步（`gradle-cache-save`）：六处各存一份同一个 key，
+      # 先到者赢、后到者只打警告，读起来像存了，实际存了几次没人说得清。
+      - name: Cache Gradle
+        id: gradle-cache
+        uses: ./.github/actions/gradle-cache
+
+      - name: Compile
+        run: >
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          compileJava
+
+      - name: Build the 1.20.1 symbol table from the committed index jar
+        run: >
+          python3 tools/version-table/gen.py
+          --version 1.20.1 --namespace intermediary
+          --jar libs/minecraft-1.20.1-intermediary.jar
+          --out-dir build/xver-tables
+
+      - name: Fetch the pinned real artifacts
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p build/xver-artifacts
+          fetch() {
+            curl -fsSL -o "build/xver-artifacts/$2" "$1"
+            echo "$3  build/xver-artifacts/$2" | sha256sum -c -
+          }
+          fetch 'https://cdn.modrinth.com/data/AANobbMI/versions/OihdIimA/sodium-fabric-0.5.13%2Bmc1.20.1.jar'             'sodium-0.5.13-mc1.20.1.jar'             '688c26029ce69f0b1f7cf936866656ca6723228ac46c4aef5b5f793b1e6abd22'
+          fetch 'https://cdn.modrinth.com/data/AANobbMI/versions/S7r4WOXY/sodium-fabric-0.8.14-beta.2%2Bmc1.21.1.jar'             'sodium-0.8.14-mc1.21.1.jar'             '16f150585f324b59b7e97cd61fa7d4f82c1d678eb8f9ae3986d1606f0952f49d'
+
+      - name: Judge both artifacts against the 1.20.1 table
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          for artifact in build/xver-artifacts/*.jar; do
+            name=$(basename "$artifact" .jar)
+            java -cp "$CP" dev.unimute.preflight.version.XVersionMain               --artifact "$artifact" --target 1.20.1 --namespace intermediary               --tables build/xver-tables --out "build/xver-$name.json"
+            echo "exit=$? artifact=$name"
+          done
+
+      - name: Upload the ledgers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xver-${{ github.sha }}
+          path: build/xver-*.json
+          retention-days: 7
+          if-no-files-found: warn
+
+  # 跨版本矩阵：真实制品 × 多张表 → 三种答案。
+  #
+  # 它回答的是**会被真正问到**的那个问题：这批模组放到新版本上，哪些只碰了存在的符号、
+  # 哪些要碰的东西在新版本里不存在、哪些我们说不上来。第三类必须存在——把「没核到」记成
+  # 「都存在」是这张表唯一不可接受的形态。
+  #
+  # 两张表不是手写的：从随包发布的 `unimute-symtab/1`（symtab 线程的产物）翻译过来，
+  # 翻译器 `tools/version-table/from-symtab.py` 会核对三样自述（表头条数、文件名指纹、
+  # provenance 计数），对不上就失败。制品的 URL 与 sha256 钉在 `matrix-corpus.tsv` 里，
+  # 下载后逐个 `sha256sum -c`，对不上就停。
+  xver-matrix:
+    if: github.event_name == 'workflow_dispatch' && inputs.matrix == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 依赖缓存的恢复点只有一个定义：`.github/actions/gradle-cache`（算 key + 恢复，把 key 交出来）。
+      # 保存只在 `build` 作业的最后一步（`gradle-cache-save`）：六处各存一份同一个 key，
+      # 先到者赢、后到者只打警告，读起来像存了，实际存了几次没人说得清。
+      - name: Cache Gradle
+        id: gradle-cache
+        uses: ./.github/actions/gradle-cache
+
+      - name: Compile
+        run: >
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          compileJava
+
+      - name: Translate the published symbol tables
+        run: >
+          python3 tools/version-table/from-symtab.py
+          --symtab src/main/resources/symtab
+          --out-dir build/xver-tables
+          --versions 1.20.1 1.21.1 26.3-snapshot-2
+
+      # 1.20.1 的 Forge 制品写的是 official 类名 + SRG 成员名，1.21.1 的 NeoForge 制品写的是 mojmap，
+      # 26.3 快照本身就不混淆（identity），它的表是把 jar 里的名字原样收下来的。
+      #
+      # 这几套表不是代码，是按内容寻址的数据：文件名带 sha，自述里带 `table.sha256` 与源指纹。
+      # 它们**不在 main 上**（仓库已转公开，Mojang 派生品不进版本控制），所以这里按
+      # `scripts/mojang-inputs.tsv` 里钉住的 sha256 现场取/算一次。取数脚本把来源分四档，
+      # 结局必须归类：`state=built|cached|tracked`（做了）/ `kind=recipe-pending lane=…`（来源钉住、重算链未接）/
+      # `kind=no-recipe`（我们连来源都说不清 ⇒ 停下问，不许带码红过去）。
+      - name: Mojang inputs (every table this matrix needs)
+        if: always()
+        run: >
+          bash scripts/fetch-mojang-inputs.sh
+          --require 1.20.1/mojmap,1.20.1/srg,1.21.1/mojmap,26.3-snapshot-2/mojmap
+          --out-dir libs/version-tables
+
+      - name: Assemble the mojmap / srg tables
+        run: |
+          set -euo pipefail
+          ls -l libs/version-tables/
+          python3 tools/version-table/manifest-from-properties.py \
+            --tables libs/version-tables \
+            --out-dir build/xver-tables-all \
+            --merge-with build/xver-tables \
+            --lineage 1.20.1 1.21.1 26.3-snapshot-2
+          python3 -c 'import json; m = json.load(open("build/xver-tables-all/manifest.json", encoding="utf-8")); print("\n".join(t["version"] + "/" + t["namespace"] for t in m["tables"]))' > build/tables-present.txt
+          for pair in 1.20.1/mojmap 1.20.1/srg 1.21.1/mojmap 26.3-snapshot-2/mojmap; do
+            if grep -qx "$pair" build/tables-present.txt; then
+              echo "table-present $pair"
+            else
+              echo "table-missing $pair" >&2
+              exit 1
+            fi
+          done
+
+      - name: Fetch the pinned corpus
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p build/xver-corpus
+          grep -v '^#' tools/version-table/matrix-corpus.tsv | while IFS=$'	' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            curl -fsSL -o "build/xver-corpus/$label.jar" "$url"
+            echo "$sha  build/xver-corpus/$label.jar" | sha256sum -c -
+          done
+
+
+      # 语料里原来手填了 target 与 namespace 两列。这一档让制品**自己**说该打哪张表：
+      # 声明经区间求值定候选版本，字节码的名字形态定命名空间。它不改上面逐件的判定结论
+      # （那三条目标照旧全跑，好与历史对比），只把「该打哪张」这件事从人填变成算出来。
+      - name: What each artifact says about itself
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          while IFS=$'\t' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            if java -cp "$CP" dev.unimute.preflight.version.XVersionMain \
+                --detect "build/xver-corpus/$label.jar" --tables build/xver-tables-all \
+                > "build/detect-$label.txt"; then
+              echo "detect-exit=0 label=$label"
+            else
+              echo "detect-exit=$? label=$label"
+            fi
+            grep -E "^detect-evidence|^detect-summary" "build/detect-$label.txt" | sed "s/^/[$label] /"
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+
+
+      # 金标：把「制品自己说了什么」钉在仓内，逐字段比对。
+      #
+      # 为什么需要它：上面那档交叉校验比的是「检测结论 vs 语料表里手填的两列」，而手填列是我们过去某次
+      # 人眼判断——**两边一起错就不会响**。金标是独立的第二条参照：上一次核过的结论长什么样，就钉成什么，
+      # 任何字段漂移都会打一行 detect-regressed。
+      #
+      # 变化必须显式更新金标（`--update` 只在人工触发时跑，CI 只跑 --check）：流水线自己改自己的期望值，
+      # 等于没有期望值。语料里新增制品而金标没有它 → golden-missing，一样算红。
+      - name: "Golden: detection output must not drift"
+        run: |
+          set -uo pipefail
+          python3 tools/version-table/detect-golden.py --check --golden tools/version-table/detect-golden.json --detect-dir build
+
+      # 语料表里 target 与 namespace 两列是人眼留档。这一档逐件比对「制品自己说的」与「表里写的」，
+      # **不一致不自动以检测为准**：两边不一致本身就是一条观测（我们过去的判断错、或检测判据错，
+      # 两种都要人看），所以只报，不改上面任何一条结论；红的结论由下一步的判定自己解释自己。
+      # 逐件判定：三条固定目标（跨版本对照，与历史可比）+ 制品自己声明的候选。
+      # 命名空间与候选都来自检测档；检测答 unknown 才退回语料表那一列，并且打一行说明。
+      # 每判一格都记一行 targets-<label>.tsv，分组那一步读它——一格到底判过没判过，只有这一份账。
+      - name: Judge every artifact against the fixed targets and its own declared ones
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          judge_one() {
+            label=$1
+            artifact_version=$2
+            namespace=$3
+            target=$4
+            source=$5
+            out="build/xver-$label-$target.txt"
+            if java -cp "$CP" dev.unimute.preflight.version.XVersionMain --artifact "build/xver-corpus/$label.jar" --target "$target" --namespace "$namespace" --tables build/xver-tables-all --out "build/xver-$label-$target.json" > "$out"; then
+              rc=0
+            else
+              rc=$?
+            fi
+            echo "run-exit=$rc label=$label artifact=$artifact_version target=$target target-source=$source out=$out"
+            printf '%s\t%s\n' "$target" "$source" >> "build/targets-$label.tsv"
+          }
+            while IFS=$'\t' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            : > "build/targets-$label.tsv"
+            line=$(grep -m1 '^detect-summary' "build/detect-$label.txt" || true)
+            detected_namespace=$(printf '%s' "$line" | sed -E 's/.* namespace=([a-zA-Z]+) candidates=.*/\1/' || true)
+            candidates=$(printf '%s' "$line" | sed -E 's/.* candidates=(\[[^]]*\]).*/\1/' || true)
+            candidates=${candidates//[\[\]]/}
+            candidates=${candidates//,/ }
+            case "${detected_namespace:-}" in
+              intermediary|mojmap|srg) ns="$detected_namespace" ;;
+              *) ns="$namespace"; echo "judge-namespace-source label=$label source=tsv fallback=detect-unknown" ;;
+            esac
+            for target in 1.20.1 1.21.1 26.3-snapshot-2; do
+              judge_one "$label" "$version" "$ns" "$target" fixed
+            done
+            for target in ${candidates:-}; do
+              case " 1.20.1 1.21.1 26.3-snapshot-2 " in
+                *" $target "*) ;;
+                *) judge_one "$label" "$version" "$ns" "$target" detect ;;
+              esac
+            done
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+
+
+      # 改名是版本之间的事实，与哪件制品无关：所以它不挂在逐件判定里，单独跑一次。
+      # 这两个版本键换成 lineage 里任意一对都行——四十五个版本的口径下，这一档要能随手补上。
+      - name: Class-name candidates between versions
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          if java -cp "$CP" dev.unimute.preflight.version.XVersionMain \
+              --renames "1.21.1=26.3-snapshot-2" --namespace mojmap --tables build/xver-tables-all > build/renames.txt; then
+            echo "renames-exit=0"
+          else
+            echo "renames-exit=$?"
+          fi
+          grep -E "^renames-group|^renames-total" build/renames.txt
+          head -20 build/renames.txt
+
+      # 语料里原来手填了 target 与 namespace 两列。这一档让制品**自己**说该打哪张表：
+      # 声明经区间求值定候选版本，字节码的名字形态定命名空间。它不改上面逐件的判定结论
+      # （那三条目标照旧全跑，好与历史对比），只把「该打哪张」这件事从人填变成算出来。
+
+      # 语料表里 target 与 namespace 两列是人眼留档。这一档逐件比对「制品自己说的」与「表里写的」，
+      # **不一致不自动以检测为准**：两边不一致本身就是一条观测（我们过去的判断错、或检测判据错，
+      # 两种都要人看），所以只报，不改上面任何一条结论；红的结论由下一步的判定自己解释自己。
+      - name: Cross-check the corpus table against what each artifact says
+        run: |
+          set -uo pipefail
+          agree=0
+          disagree=0
+          while IFS=$'\t' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            line=$(grep -m1 '^detect-summary' "build/detect-$label.txt" || true)
+            if [ -z "${line:-}" ]; then
+              echo "detect-cross-check label=$label verdict=NO-DETECT"
+              disagree=$((disagree + 1))
+              continue
+            fi
+            detected_namespace=$(printf '%s' "$line" | sed -E 's/.* namespace=([a-zA-Z]+) candidates=.*/\1/' || true)
+            detected_candidates=$(printf '%s' "$line" | sed -E 's/.* candidates=(\[[^]]*\]).*/\1/')
+            verdict_version=DISAGREE
+            case "$detected_candidates" in
+              *"$version"*) verdict_version=AGREE ;;
+            esac
+            verdict_namespace=DISAGREE
+            if [ "$detected_namespace" = "$namespace" ]; then
+              verdict_namespace=AGREE
+            fi
+            echo "detect-cross-check label=$label tsv-version=$version tsv-namespace=$namespace detect-candidates=$detected_candidates detect-namespace=$detected_namespace version=$verdict_version namespace=$verdict_namespace"
+            if [ "$verdict_version" = AGREE ] && [ "$verdict_namespace" = AGREE ]; then
+              agree=$((agree + 1))
+            else
+              disagree=$((disagree + 1))
+              echo "::warning::detect-cross-check label=$label 与语料表不一致：表里 $version/$namespace，检测 $detected_candidates/$detected_namespace"
+            fi
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+          echo "detect-cross-check-total agree=$agree disagree=$disagree"
+
+      # 冲突：一件制品的类级引用，有没有**任何一个**候选版本能同时满足。
+      # 与上面逐件判定不同——它不看单一 target，而是把三张表放在一起问「这件制品要的是不是一个不存在的版本」。
+      # 三档结局：NONE / SYMBOL_SPAN（跨版本分裂）/ DECLARED_MISMATCH（声明与符号互相矛盾）；判不了答 UNPROVEN。
+
+      # 冲突：一件制品的类级引用，有没有**任何一个**候选版本能同时满足。
+      # 与上面逐件判定不同——它不看单一 target，而是把三张表放在一起问「这件制品要的是不是一个不存在的版本」。
+      # 三档结局：NONE / SYMBOL_SPAN（跨版本分裂）/ DECLARED_MISMATCH（声明与符号互相矛盾）；判不了答 UNPROVEN。
+      - name: "Conflict: does any single version satisfy this artifact"
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          none=0
+          span=0
+          mismatch=0
+          unproven=0
+          while IFS=$'\t' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            # 命名空间由检测档驱动；它答 unknown（没证据）时才退回语料表那一列，并且要说出来。
+            detected=$(grep -m1 '^detect-summary' "build/detect-$label.txt" | sed -E 's/.* namespace=([a-zA-Z]+) candidates=.*/\1/' || true)
+            case "${detected:-}" in
+              intermediary|mojmap|srg) ns="$detected" ;;
+              *) ns="$namespace"; echo "conflict-namespace-source label=$label source=tsv fallback=detect-unknown" ;;
+            esac
+            out="build/conflict-$label.txt"
+            if java -cp "$CP" dev.unimute.preflight.version.XVersionMain \
+                --conflict "build/xver-corpus/$label.jar" --namespace "$ns" \
+                --tables build/xver-tables-all > "$out"; then
+              echo "conflict-exit=0 label=$label"
+            else
+              echo "conflict-exit=$? label=$label"
+            fi
+            grep -E "^conflict-summary|^conflict-reason|^conflict-witness" "$out" | sed "s/^/[$label] /"
+            kind=$(grep -m1 '^conflict-summary' "$out" | sed -E 's/.* kind=([A-Z_]+) .*/\1/' || true)
+            case "${kind:-}" in
+              NONE) none=$((none + 1)) ;;
+              SYMBOL_SPAN) span=$((span + 1)) ;;
+              DECLARED_MISMATCH) mismatch=$((mismatch + 1)) ;;
+              *) unproven=$((unproven + 1)) ;;
+            esac
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+          echo "conflict-total none=$none symbol_span=$span declared_mismatch=$mismatch unproven=$unproven"
+      # 分组只认 targets-<label>.tsv 那一份账：判过的格子与上面逐件判定一一对应，
+      # 没有第二套清单可以走偏。
+      # 冲突档金标：与检测档同一套规矩（--check 在 CI 跑、--update 只人工触发）。
+      # 钉的是清单而不是「0 冲突」这种恒真断言：satisfyingNone 现在是空数组，将来非空时差异行会点名那几件。
+      - name: "Golden: conflict verdicts must not drift"
+        run: |
+          set -uo pipefail
+          python3 tools/version-table/conflict-golden.py --check --golden tools/version-table/conflict-golden.json --conflict-dir build
+
+      # 金标判据的自测：篡改一个字段它必须红、塞一件金标里没有的制品它必须红。
+      # 「永远绿」与「判据从来没生效」在日志里长得一样，所以负向路径每次都在 CI 上真的跑一遍。
+      - name: "Golden: the drift checks themselves must fire"
+        run: |
+          set -uo pipefail
+          python3 tools/version-table/golden-selftest.py --detect-dir build --conflict-dir build --detect-golden tools/version-table/detect-golden.json --conflict-golden tools/version-table/conflict-golden.json
+
+      - name: Group the answers
+        run: |
+          set -euo pipefail
+          specs=()
+            while IFS=$'\t' read -r label version loader namespace url sha; do
+            if [ -z "${label:-}" ]; then continue; fi
+            while IFS=$'	' read -r target source; do
+              if [ -z "${target:-}" ]; then continue; fi
+              specs+=("$label:$version:$loader:$target:build/xver-$label-$target.txt")
+            done < "build/targets-$label.tsv"
+          done < <(grep -v '^#' tools/version-table/matrix-corpus.tsv)
+          echo "group-matrix: ${#specs[@]} 份输出"
+          python3 tools/version-table/group-matrix.py "${specs[@]}" | tee build/matrix-summary.txt
+
+      - name: Upload the ledgers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xver-matrix-${{ github.sha }}
+          path: |
+            build/xver-*.json
+            build/xver-*.txt
+            build/matrix-summary.txt
+            build/xver-tables/manifest.json
+            build/xver-tables-all/manifest.json
+            build/renames.txt
+            build/detect-*.txt
+            build/conflict-*.txt
+          retention-days: 7
+          if-no-files-found: warn
+
+  # 手动触发：只跑点名的那一条（或几条）测试，把结论原样带回来。
+  #
+  # 存在理由只有一个：有一类结论**读代码分不开**——例如夹具 jar 里的类到底 extends Object，
+  # 还是投影把 super 丢了。两个结论对应相反的修法，而本机不许构建，于是「跑一条测试」
+  # 在很长一段时间里没有合规做法，只能靠猜。它不是闸门：不改 main、不挡任何合并、
+  # 只有人点名时才跑；tests 留空时本 job 直接跳过（那时跑的是 freeze）。
+  # 手动触发：跑 `src/gameTest` 的用例（唯一能看见真原版类型的源集）。
+  #
+  # 为什么手动：这个 task 的 classpath 带客户端类型，历史上没人验证过它在 runner 上会不会去拉客户端；
+  # 而「一次只许一个 MC 启动」这条纪律在这里同样适用——它不归 CI 自动跑，由人点名。
+  gameTest:
+    if: github.event_name == 'workflow_dispatch' && inputs.gametest != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,42 +973,254 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
-      - name: Compile and static check
+      - name: Run gameTest
         run: >
-          ./gradlew --no-daemon --max-workers=2
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
-          compileJava compileTestJava staticCheck
+          gameTest
 
-      - name: Test
-        if: always()
-        run: >
-          ./gradlew --no-daemon --max-workers=2
-          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
-          test --continue
-
-      - name: Upload build output
+      - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: unimute-build-${{ github.sha }}
+          name: gametest-report-${{ github.sha }}
           path: |
-            build/classes
-            build/resources
-            build/libs
+            build/reports/tests
+            build/test-results
           retention-days: 7
           if-no-files-found: warn
 
-      - name: Summary
+  probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.tests != '' && inputs.mixed_artifacts == '' && inputs.xver == '' && inputs.matrix == '' && inputs.gametest == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 依赖缓存的恢复点只有一个定义：`.github/actions/gradle-cache`（算 key + 恢复，把 key 交出来）。
+      # 保存只在 `build` 作业的最后一步（`gradle-cache-save`）：六处各存一份同一个 key，
+      # 先到者赢、后到者只打警告，读起来像存了，实际存了几次没人说得清。
+      - name: Cache Gradle
+        id: gradle-cache
+        uses: ./.github/actions/gradle-cache
+
+      # probe 跑的是同一条产品路，输入必须与 build 一模一样——否则「在 build 上绿、在 probe 上红」
+      # 的差异不是代码，是这一步没接。
+      - name: CI inputs (Mojang libraries + 1.20.1 corpus)
+        if: always()
+        uses: ./.github/actions/mc-inputs
+
+      # --info：断言消息与夹具路径都在这个级别；没有它，一条「期望 A 实际 B」看不出
+      # 是夹具写错了还是投影丢了东西。失败不提前退出，报告要完整。
+      # 不许加 continue-on-error：它让 conclusion 永远是 success，
+      # 于是「probe 绿」既可能是真通过、也可能是真失败——两条路读出来一样。
+      # 派这个 job 的人要的是判定，不是不挡路；不挡路的形态另有一个 job。
+      - name: Run the named tests
+        run: >
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          test --tests "${{ inputs.tests }}" --info
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-report-${{ github.sha }}
+          path: |
+            build/reports/tests
+            build/test-results
+          retention-days: 7
+          if-no-files-found: warn
+
+  # 手动触发：三格式混排的计划层实测。
+  #
+  # 为什么必须有宿主 jar 与映射：`LoaderMain <hostJar> <modJar>...` 没有宿主就判不了插槽，
+  # 出来的拒绝行全是「视野不全」——那种输出读起来和「混排失败」一模一样，而它不是。
+  # 所以取不到客户端 jar 或映射表就**让 job 失败**，不带着一只眼睛跑。
+  #
+  # 为什么先核校验和再跑：制品的身份要成为日志里的事实，而不是谁记得什么。
+  # 装载器 facet 只是上传者的声明，不是制品的属性——所以每件都要读它自己的描述符，
+  # 并把「我们判定它是什么格式、凭什么」打印出来。
+  mixed-format:
+    if: github.event_name == 'workflow_dispatch' && inputs.mixed_artifacts != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 依赖缓存的恢复点只有一个定义：`.github/actions/gradle-cache`（算 key + 恢复，把 key 交出来）。
+      # 保存只在 `build` 作业的最后一步（`gradle-cache-save`）：六处各存一份同一个 key，
+      # 先到者赢、后到者只打警告，读起来像存了，实际存了几次没人说得清。
+      - name: Cache Gradle
+        id: gradle-cache
+        uses: ./.github/actions/gradle-cache
+
+      - name: Compile
+        run: >
+          bash scripts/gradle-with-retry.sh
+          --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          compileJava staticCheck
+
+      - name: Fetch artifacts and verify every hash
+        if: always()
+        env:
+          MIXED_ARTIFACTS: ${{ inputs.mixed_artifacts }}
+        run: |
+          set -euo pipefail
+          mkdir -p mixed/mods
+          i=0
+          while read -r url sha; do
+            [ -n "${url:-}" ] || continue
+            i=$((i+1))
+            out="mixed/mods/artifact-$i-$(basename "${url%%\?*}")"
+            curl -fsSL --retry 3 -o "$out" "$url"
+            actual=$(sha512sum "$out" | cut -d' ' -f1)
+            if [ "$actual" != "$sha" ]; then
+              echo "HASH_MISMATCH artifact-$i expected=$sha actual=$actual url=$url" >&2
+              exit 1
+            fi
+            echo "ARTIFACT artifact-$i sha512=$actual file=$(basename "$out")"
+          done <<< "$MIXED_ARTIFACTS"
+          [ "$i" -ge 1 ] || { echo "没有可用制品：mixed_artifacts 为空" >&2; exit 1; }
+
+      - name: Determine each artifact's format from its own manifest
+        run: |
+          set -euo pipefail
+          for f in mixed/mods/*.jar; do
+            fmt=unknown; evidence=none
+            if unzip -l "$f" | grep -q 'META-INF/neoforge.mods.toml'; then
+              fmt=neoforge; evidence=META-INF/neoforge.mods.toml
+            elif unzip -l "$f" | grep -q 'META-INF/mods.toml'; then
+              fmt=forge; evidence=META-INF/mods.toml
+            elif unzip -l "$f" | grep -q 'fabric.mod.json'; then
+              fmt=fabric; evidence=fabric.mod.json
+            fi
+            echo "FORMAT $(basename "$f") fmt=$fmt evidence=$evidence sha512=$(sha512sum "$f" | cut -d' ' -f1)"
+          done
+          echo "COVERED ${{ inputs.mixed_label }}"
+
+      - name: Fetch client jar and mappings (fail loudly if either is unreachable)
         if: always()
         run: |
-          {
-            echo "## unimute CI"
-            echo ""
-            echo "- commit: \`${{ github.sha }}\`"
-            echo "- 构建产物：\`unimute-build-${{ github.sha }}\`（保留 7 天）"
-            echo ""
-            echo "取回产物："
-            echo '```'
-            echo "gh run download ${{ github.run_id }} -n unimute-build-${{ github.sha }}"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          mkdir -p mixed/host
+          meta=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json)
+          ver_url=$(printf '%s' "$meta" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(next(v["url"] for v in d["versions"] if v["id"]=="1.20.1"))')
+          client_url=$(curl -fsSL "$ver_url" | python3 -c 'import sys,json;print(json.load(sys.stdin)["downloads"]["client"]["url"])')
+          curl -fsSL --retry 3 -o mixed/host/client-1.20.1.jar "$client_url"
+          curl -fsSL --retry 3 -o mixed/host/intermediary.tiny             https://maven.fabricmc.net/net/fabricmc/intermediary/1.20.1/intermediary-1.20.1-v2.jar             || { echo "SOURCES_MISSING 映射表取不到，拒绝带一只眼睛跑" >&2; exit 1; }
+          (cd mixed/host && unzip -o -q intermediary.tiny && ls mappings/)
+          echo "HOST_CLIENT sha256=$(sha256sum mixed/host/client-1.20.1.jar | cut -d' ' -f1)"
+
+      # 库 jar 不是可选项：没有它们，建源只能说「视野残缺」，而我们昨天立的规矩是
+      # 残缺视野上不许判「目标不存在」，于是它会抛（run 46709349383 就是这么停的）。
+      # 那次抛是对的——它把「job 少给了库」和「混排失败」区分开了。
+      - name: Fetch every 1.20.1 library jar from the version manifest
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p mixed/libs
+          ver_url=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | python3 -c "import sys,json;m=json.load(sys.stdin);print(next(v['url'] for v in m['versions'] if v['id']=='1.20.1'))")
+          curl -fsSL "$ver_url" -o mixed/host/1.20.1.json
+                    # --libraries 指向的是**maven 布局的根**（version-json 模式按 group/artifact/version 相对路径解析），
+          # 不是一堆平铺的 jar。第一次实测把 88 个 jar 平铺进 mixed/libs，解析出 0 条，
+          # 于是建源仍是「没有任何库 jar」——同一个拒绝又来一次，而原因已经换了。
+          python3 -c "import json,os,urllib.request;d=json.load(open('mixed/host/1.20.1.json'));arts=[l['downloads']['artifact'] for l in d['libraries'] if 'artifact' in l.get('downloads',{})];[ (os.makedirs(os.path.dirname(os.path.join('mixed/libs',a['path'])) or 'mixed/libs',exist_ok=True), urllib.request.urlretrieve(a['url'],os.path.join('mixed/libs',a['path']))) for a in arts];print('LIBS_TOTAL',sum(1 for r,_,fs in os.walk('mixed/libs') for f in fs if f.endswith('.jar')))"
+          echo "LIBS_LAYOUT mixed/libs/<group path>/<artifact>/<version>/<file>.jar"
+
+      - name: Plan three formats together
+        run: |
+          set -euo pipefail
+          cp=$(./gradlew -q printRuntimeClasspath)
+          set +e
+          java -cp "build/classes/java/main:$(echo "$cp" | tr ';' ':')"             dev.unimute.host.LoaderMain             --mappings mixed/host/mappings/mappings.tiny             --version-json mixed/host/1.20.1.json             --libraries mixed/libs             mixed/host/client-1.20.1.jar mixed/mods/*.jar | tee mixed/plan.log
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "PLAN_EXIT $code"
+          echo "MODS_LINE $(grep -c '^mods=' mixed/plan.log || true)"
+          grep -E '^(PASS|REFUSED|refusal)' mixed/plan.log || echo "NO_DECISION_LINE"
+          exit "$code"
+
+  # 服务端提交署名闸门：只判**本次的事件区间**里有没有 `Co-authored-by: … capy-ai[bot]`，不扫全历史。
+  #
+  # 为什么必须放在服务端（2026-12-04 实测）：这台设备上的 `git commit` 会自己往正文末尾加那个 trailer
+  # （临时仓里一个钩子都没有，照样被注入）；`git commit-tree` 不走钩子；`gh pr merge` 的 merge commit
+  # 在 GitHub 侧生成；共享仓的 `commit-msg` 钩子做的是**剥离**，只在共享仓里生效。
+  # 所以「本地钩子」这道防线在两条路上同时不成立，署名在共享仓之外一定会进历史。
+  #
+  # 三种事件都必须落到一个判决行（OK / 逐条 TRAILER + FAIL / kind=… release=none），**没有「跳过」这一档**：
+  #   pull_request      → base.sha..head.sha
+  #   push              → before..sha（before 全零 = 新分支 → ROOT <sha>，只判一条）
+  #   workflow_dispatch → ROOT <sha>（只判被派的那一条，照实写 range=ROOT..）
+  commit-trailer:
+    runs-on: ubuntu-latest
+    steps:
+      # base 必须真的在对象库里：fetch-depth=1 时 `git rev-parse <base>` 解析不到 →
+      # kind=rev-unresolved。那看起来像「没判成」，实际是我们没给 git 对象。
+      #
+      # 这台设备上的 clone 就是**浅的**：`git rev-parse --is-shallow-repository` = true，
+      # graft 点在 `b3f3c451`（first-parent 只到 `1f884ea3 Initial commit`，此刻在 main 上量到
+      # 789 条）。所以本 job 输出的 `commits=N` 是**本 clone 可见范围的下界**，不是全量；
+      # 拿它当分母、或拿它跟另一份清单比总数，都会把「我们看得少」算成「提交少」。
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Derive the range from the event
+        id: range
+        run: |
+          set -euo pipefail
+          zero='0000000000000000000000000000000000000000'
+          base=''
+          head=''
+          case "${{ github.event_name }}" in
+            pull_request)
+              base='${{ github.event.pull_request.base.sha }}'
+              head='${{ github.event.pull_request.head.sha }}'
+              ;;
+            push)
+              before='${{ github.event.before }}'
+              head='${{ github.sha }}'
+              if [ -z "$before" ] || [ "$before" = "$zero" ]; then
+                base=ROOT
+              else
+                base="$before"
+              fi
+              ;;
+            *)
+              # workflow_dispatch（以及任何其它事件）：只判被派的那一条
+              base=ROOT
+              head='${{ github.sha }}'
+              ;;
+          esac
+          if [ "$base" = ROOT ]; then
+            label="ROOT..${head}"
+          else
+            label="${base}..${head}"
+          fi
+          echo "base=${base}" >> "$GITHUB_OUTPUT"
+          echo "head=${head}" >> "$GITHUB_OUTPUT"
+          echo "label=${label}" >> "$GITHUB_OUTPUT"
+
+      # 两个输入面分开跑、不在同一档里混：夹具只走 --render（不读日志），日志只走 --check（不造提交）。
+      - name: Offline cases (fixtures only)
+        run: bash scripts/tests/check-commit-trailers.sh --render
+
+      - name: Offline cases (logs only)
+        run: bash scripts/tests/check-commit-trailers.sh --check
+
+      - name: Check commit trailers for ${{ steps.range.outputs.label }}
+        run: bash scripts/check-commit-trailers.sh '${{ steps.range.outputs.base }}' '${{ steps.range.outputs.head }}'

@@ -197,11 +197,67 @@ public final class Watchdog {
     public static final String HEAP_PERCENT_PROPERTY = "unimute.watchdog.heapPercent";
     public static final String HEAP_HOLD_SECONDS_PROPERTY = "unimute.watchdog.heapHoldSec";
 
+    /**
+     * 逐段预算覆盖的属性前缀：{@code -Dunimute.watchdog.stageBudget.modCtor=180}（键由 {@link #stageBudgetKey} 拼出）。
+     *
+     * <p><b>名字为什么不用 {@code STAGE_} 开头</b>：宿主侧（{@code host/**}）的阶段表自证把
+     * 「所有 {@code public static final String STAGE_*} 常量」当成阶段 id 逐条核对。这条属性前缀也是个常量，
+     * 一叫 {@code STAGE_BUDGET_PROPERTY_PREFIX} 就会被当成一个阶段 id 去核，真机 r29 上直接产出
+     * {@code WATCHDOG_STAGE_ORDER_DIFF constant=STAGE_BUDGET_PROPERTY_PREFIX id=unimute.watchdog.stageBudget. 不在 STAGE_ORDER 里}。
+     * 名字前缀是那道自检的判据，所以修法是把名字改对，不是给自检加排除名单。
+     */
+    public static final String BUDGET_PROPERTY_PREFIX = "unimute.watchdog.stageBudget.";
+
+    /**
+     * 健康监控（宿主侧 {@code dev.unimute.host.HealthMonitor}）接上来的四个读口。
+     *
+     * <p><b>为什么要外部注入</b>：判「这一段是慢还是死」需要加载分支自己的进度，而那个事实只有宿主侧有。
+     * 看门狗自己只能看见「日志多久没动」——r28 真机里正是这条判据把「在解包的模组」判成了「卡死」。
+     * 所以判据搬到宿主侧（加载分支报进度、监控分支报状态），本类只执行结论。{@code boot/**} 不反向依赖
+     * {@code host/**}，四个读口因此是 JDK 的函数接口，由宿主侧反射注入。
+     *
+     * <p>没有注入、或监控自己挂了（{@code degraded} 为真）时退回旧口径（只看日志沉默）并**明说**一行：
+     * 不许静默变成「没人看」。
+     */
+    public static void attachHealth(java.util.function.BooleanSupplier blocked,
+            java.util.function.LongSupplier blockedForMillis, java.util.function.Supplier<String> reason,
+            java.util.function.BooleanSupplier degraded) {
+        health = new Feed(blocked, blockedForMillis, reason, degraded);
+        // 静态上下文里没有心跳写入器（它是实例的）：这一行直接进 stderr，说明判据来源已经换人。
+        System.err.println("WATCHDOG_HEALTH_ATTACHED budget_source=health（blockedFor 判据取代「日志沉默」）");
+    }
+
+    /**
+     * 健康读口。**没有「未接线」这个状态**：未接线时是一个「永远不卡住、永远算不出来」的常量实现。
+     *
+     * <p>为什么不是一组可空字段：可空就要在每个读点写 null 守卫，而「读不到就返回兜底值」正是本项目
+     * 禁止的静默降级形态（SC003/SC006 抓的就是它）。这里让缺席本身成为一个诚实的实现——
+     * {@code degraded=true} 表示「判死活这件事没人看着」，看门狗据此退回旧口径并明说。
+     */
+    private record Feed(java.util.function.BooleanSupplier blocked,
+            java.util.function.LongSupplier blockedForMillis,
+            java.util.function.Supplier<String> reason,
+            java.util.function.BooleanSupplier degraded) {
+
+        /** 未接线：不报卡住、没算过时长、原因是 not-attached、且自报 degraded（让看门狗走旧口径并留痕）。 */
+        static final Feed ABSENT = new Feed(() -> false, () -> 0L, () -> "not-attached", () -> true);
+    }
+
+    private static volatile Feed health = Feed.ABSENT;
+
     /** 任何一段的最小预算：再短的段也可能要建类、读配置。 */
     static final int DEFAULT_MIN_STAGE_SECONDS = 20;
 
     /** 单个上游类给多少毫秒：段预算 = 该类数 × 这个值，与最小预算取大。 */
     static final int DEFAULT_PER_CLASS_MILLIS = 3000;
+
+    /**
+     * {@code mod:mod-ctor} 的缺省预算：模组构造里有解包、读配置、建资源包，二十秒落在「正常模组」那一边。
+     *
+     * <p>其余段仍按 {@code max(minStageSec, 类数 × perClassMs)} 算——只有这一段单独抬，因为它是唯一
+     * 「模组自己的代码在跑」的段：工作量由制品内容决定，按类数估不出来。
+     */
+    static final int DEFAULT_MOD_CTOR_STAGE_SECONDS = 180;
 
     static final int DEFAULT_DEADLINE_SECONDS = 900;
     static final int DEFAULT_HEAP_PERCENT = 85;
@@ -233,6 +289,7 @@ public final class Watchdog {
     private volatile long stageSinceMillis = System.currentTimeMillis();
     private volatile long stageBudgetMillis = DEFAULT_MIN_STAGE_SECONDS * 1000L;
     private volatile boolean stageBudgetDumped;
+    private boolean healthDegradedAnnounced;
     private volatile int stageIndex = -1;
     private volatile Writer heartbeat;
 
@@ -288,6 +345,20 @@ public final class Watchdog {
         active.markDone();
     }
 
+    /**
+     * <b>已经给出判决</b>：看门狗收工，之后的等待一律不算「卡住」。
+     *
+     * <p>为什么要单独一条而不是复用 {@link #complete()}：判决之后的时间是花在<b>人</b>身上的
+     * （失败窗口摆着等玩家读完再关），不是启动在推进。实测那一轮：拒绝已经打印、失败页已经上屏，
+     * 20 秒后看门狗照样落了一行 {@code WATCHDOG_STAGE_TIMEOUT stage=boot:args idle_s=20 budget_s=20}——
+     * 读日志的人只会得出「它卡在参数阶段」，而那时结论早就有了。**把一次已判决的运行报成卡死，
+     * 比不报更贵**：它会把人的注意力从真正的失败原因上引开。
+     */
+    public static void decided(String outcome) {
+        active.markNote("decision", outcome);
+        active.markDone();
+    }
+
     private static Watchdog disabled() {
         Watchdog watchdog = new Watchdog(null, DEFAULT_MIN_STAGE_SECONDS, DEFAULT_PER_CLASS_MILLIS, 0, 100, 0);
         watchdog.heartbeat = nullWriter();
@@ -333,9 +404,59 @@ public final class Watchdog {
         announce("watchdog stage-order", order.toString());
     }
 
-    private void markStage(String next, String detail, int classCount) {
-        long budget = classCount > 0 ? Math.max(minStageSeconds * 1000L, classCount * (long) perClassMillis)
+    /** 健康读口是否可用：接上了、且监控自己没挂。不可用时退回「日志沉默」旧口径（只报不杀）。 */
+    private static boolean healthUsable() {
+        return !health.degraded().getAsBoolean();
+    }
+
+    /**
+     * 逐段预算（毫秒）。三档，按优先级：
+     *
+     * <ol>
+     *   <li>{@code -Dunimute.watchdog.stageBudget.<key>=<秒>}：真机上某一段确实要更久时用它抬，不改代码；</li>
+     *   <li>{@code mod:mod-ctor}：{@link #DEFAULT_MOD_CTOR_STAGE_SECONDS}；</li>
+     *   <li>其余：{@code max(minStageSec, 类数 × perClassMs)}。</li>
+     * </ol>
+     *
+     * <p>预算只是**上限**：真正决定「杀不杀」的是健康监控报的 {@code blockedFor}（见 {@link #attachHealth}）。
+     * 把预算当判据本身就是 r28 那次误判——二十秒墙钟到点并不等于模组死了。
+     */
+    static long stageBudgetMillis(String stage, int classCount, int minStageSeconds, int perClassMillis) {
+        int override = intProperty(BUDGET_PROPERTY_PREFIX + stageBudgetKey(stage), 0);
+        if (override > 0) {
+            return override * 1000L;
+        }
+        long estimated = classCount > 0
+                ? Math.max(minStageSeconds * 1000L, classCount * (long) perClassMillis)
                 : minStageSeconds * 1000L;
+        if (STAGE_MOD_CTOR.equals(stage)) {
+            return Math.max(estimated, DEFAULT_MOD_CTOR_STAGE_SECONDS * 1000L);
+        }
+        return estimated;
+    }
+
+    /**
+     * 阶段 id 到属性键：{@code mod:mod-ctor} 变成 {@code modCtor}，{@code boot:host-loader} 变成 {@code bootHostLoader}。
+     *
+     * <p>为什么不直接用 id 拼：属性名里带冒号和减号，命令行上要转义，抄错一次就静默退回默认值。
+     */
+    static String stageBudgetKey(String stage) {
+        StringBuilder key = new StringBuilder(stage.length());
+        boolean upper = false;
+        for (int index = 0; index < stage.length(); index++) {
+            char letter = stage.charAt(index);
+            if (letter == ':' || letter == '-' || letter == '_') {
+                upper = key.length() > 0;
+                continue;
+            }
+            key.append(upper ? Character.toUpperCase(letter) : letter);
+            upper = false;
+        }
+        return key.toString();
+    }
+
+    private void markStage(String next, String detail, int classCount) {
+        long budget = stageBudgetMillis(next, classCount, minStageSeconds, perClassMillis);
         checkOrder(next);
         stage = next;
         stageDetail = detail;
@@ -391,12 +512,33 @@ public final class Watchdog {
             if (done.get()) {
                 return;
             }
-            long idle = now - stageSinceMillis;
-            if (idle > stageBudgetMillis && !stageBudgetDumped) {
-                stageBudgetDumped = true;
-                announce("watchdog stage-timeout", "stage=" + stage + " detail=" + stageDetail
-                        + " idle_s=" + (idle / 1000L) + " budget_s=" + (stageBudgetMillis / 1000L)
-                        + " dump=" + dump("stage-timeout"));
+            if (healthUsable()) {
+                long blockedFor = health.blockedForMillis().getAsLong();
+                if (health.blocked().getAsBoolean() && blockedFor > stageBudgetMillis && !stageBudgetDumped) {
+                    stageBudgetDumped = true;
+                    // 杀之前把「为什么判定它死了」的依据全部打出来：没有依据的超时行等于主观判断。
+                    announce("watchdog kill", "stage=" + stage + " phase=" + stageDetail
+                            + " blockedFor_s=" + (blockedFor / 1000L)
+                            + " " + health.reason().get()
+                            + " budget_s=" + (stageBudgetMillis / 1000L)
+                            + " reason=health-blocked dump=" + dump("health-blocked"));
+                    Runtime.getRuntime().halt(EXIT_WATCHDOG);
+                    return;
+                }
+            } else {
+                if (!healthDegradedAnnounced) {
+                    healthDegradedAnnounced = true;
+                    announce("watchdog health-degraded", "reason=" + health.reason().get()
+                            + " fallback=log-silence");
+                }
+                long idle = now - stageSinceMillis;
+                if (idle > stageBudgetMillis && !stageBudgetDumped) {
+                    stageBudgetDumped = true;
+                    announce("watchdog stage-timeout", "stage=" + stage + " detail=" + stageDetail
+                            + " idle_s=" + (idle / 1000L) + " budget_s=" + (stageBudgetMillis / 1000L)
+                            + " note=log-silence（没有健康读口时的旧口径，不据此杀进程）"
+                            + " dump=" + dump("stage-timeout"));
+                }
             }
             lastHeapHighMillis = heapBrake(lastHeapHighMillis, now);
             if (now - startedAtMillis > deadlineSeconds * 1000L) {

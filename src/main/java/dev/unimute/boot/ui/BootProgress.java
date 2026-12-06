@@ -83,6 +83,9 @@ public final class BootProgress implements AutoCloseable {
     private static final int NOTES_HEADER_ROW = COUNT_ROW + 1;
     private static final int NOTES_ROW = NOTES_HEADER_ROW + 1;
 
+    /** 尾部连续几行（状态 / 统计 / 说明抬头 / 说明正文）：{@code rows()} 按这个数字发矩形，不手数。 */
+    private static final int TAIL_ROWS = NOTES_ROW - STATUS_ROW + 1;
+
     /**
      * 版面自上而下每一行的矩形——<b>摆放和验收共用这一份</b>。
      *
@@ -90,10 +93,10 @@ public final class BootProgress implements AutoCloseable {
      * 还会回来，而且回来的时候没有任何东西会红。
      */
     static List<java.awt.Rectangle> rows() {
-        List<java.awt.Rectangle> rows = new java.util.ArrayList<>();
+        List<java.awt.Rectangle> rows = new java.util.ArrayList<>(NOTES_ROW + 1);
         int y = 26;
         rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, TITLE_HEIGHT));
-        y += TITLE_HEIGHT + ROW_GAP + 8;
+        y += TITLE_HEIGHT + ROW_GAP;
         rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT + 2));
         y += LINE_HEIGHT + 2 + ROW_GAP;
         rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT));
@@ -102,12 +105,17 @@ public final class BootProgress implements AutoCloseable {
             rows.add(new java.awt.Rectangle(MARGIN_X + 12, y, CONTENT_WIDTH - 12, MOD_LINE_HEIGHT));
             y += MOD_LINE_HEIGHT + 1;
         }
-        y += ROW_GAP;
-        rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT));
-        y += LINE_HEIGHT + ROW_GAP;
-        rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT));
-        y += LINE_HEIGHT + 2;
-        rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT + 2));
+        // 尾部四行：状态 / 统计 / 说明抬头 / 说明正文。**行数由行序常量决定，不在这里手数**——
+        // 少发一行就是 `Index 12 out of bounds for length 12`（实测 splash=unavailable 的来源），
+        // 而那个异常会把整个进度显示关掉，日志里只剩一行 unavailable。
+        for (int tail = 0; tail < TAIL_ROWS; tail++) {
+            rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT - 2));
+            y += LINE_HEIGHT;
+        }
+        if (rows.size() != NOTES_ROW + 1) {
+            throw new IllegalStateException("版面行数与行序常量不一致: 发出 " + rows.size()
+                    + " 行，行序常量要求 " + (NOTES_ROW + 1) + " 行");
+        }
         return List.copyOf(rows);
     }
 
@@ -143,7 +151,12 @@ public final class BootProgress implements AutoCloseable {
      * 窗口不至于一直挂着。两条都在 {@code latest.log} 里，都只认本次启动新增的内容。
      */
     private static final java.util.List<String> TITLE_READY_MARKERS = java.util.List.of(
-            "unimute ui button", "Sound engine started");
+            "unimute ui button", "Sound engine started",
+            // 第十六轮实测：这一发进了世界，而上面两条都在观察起点之前就滚过去了，于是门闩始终关着，
+            // 标题一次都没改，汇总记成 `result=absent attempts=0`——那不是「游戏没起来」，是我们在错误的信号上等。
+            // `Preparing spawn area` 说明已经离开标题屏在装载世界：此刻 JVM 的静态初始化早成功了，
+            // 给 WindowTitle 开门是安全的，而且窗口还在，标题仍然该被改掉。
+            "Preparing spawn area");
 
     /** 已经打过「界面置顶」那行没有（只打一次，日志里不刷屏）。 */
     private volatile boolean overlayAnnounced;
@@ -184,8 +197,11 @@ public final class BootProgress implements AutoCloseable {
     }
 
     static BootProgress open(String version, Path gameDirectory, PrintStream out) {
-        if (GraphicsEnvironment.isHeadless()) {
-            out.println("UNIMUTE_PROGRESS headless=1 version=" + version);
+        // 「无头」的判据只有一处（`HeadlessMode`）：无屏幕，或命令行要了 `--headless`。
+        // 只看 `isHeadless()` 会让「有桌面 + 跑自动化」这一种也开窗口，然后等它的 120 秒硬上限。
+        if (dev.unimute.boot.HeadlessMode.active()) {
+            out.println("UNIMUTE_PROGRESS headless=1 source=" + dev.unimute.boot.HeadlessMode.source()
+                    + " version=" + version);
             return headless(out);
         }
         try {
@@ -221,6 +237,36 @@ public final class BootProgress implements AutoCloseable {
         return version;
     }
 
+    /** 一行字的像素宽度：用一张 1×1 图取 {@code FontMetrics}，无头环境同样算得出。 */
+    static int textWidth(Font font, String text) {
+        java.awt.image.BufferedImage probe =
+                new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D graphics = probe.createGraphics();
+        int width = graphics.getFontMetrics(font).stringWidth(text);
+        graphics.dispose();
+        return width;
+    }
+
+    /**
+     * 「这一行会不会被裁掉」的自动判据：每次启动自己量一遍，超宽就打一行带着数字的告警。
+     *
+     * <p><b>为什么要它</b>：玩家截图里那行版本串被切掉了一半，当时分不清是我们的字符串太长，
+     * 还是绘制起点跑出了窗口。后来量出来我们的串只有 33 个字符 ≈ 200 像素，任何常见宽度都放得下，
+     * 裁切只能来自绘制起点（宿主侧）。结论不该只活在一次口头测量里——放成每次启动都跑的检查，
+     * 字符串将来真的变长了，这里当场就有一行证据，不用等人再看一张截图。
+     *
+     * <p>放得下也打一行（{@code ok}）：**「没报警」和「没检查」在日志里必须长得不一样**。
+     *
+     * @return 放得下为 {@code true}
+     */
+    static boolean checkFits(String where, String text, Font font, int available, PrintStream out) {
+        int px = textWidth(font, text);
+        boolean fits = px <= available;
+        out.println((fits ? "ui truncation ok" : "ui truncation risk")
+                + " where=" + where + " text=\"" + text + "\" px=" + px + " avail=" + available);
+        return fits;
+    }
+
     private static BootProgress openWindow(String version, Path gameDirectory, PrintStream out) {
         Font font = pickFont();
         // 早期一律英文（ASCII），**不**因为 AWT 这个字体能画 CJK 就切中文：屏幕上那几行不一定由它画，
@@ -250,6 +296,7 @@ public final class BootProgress implements AutoCloseable {
         title.setFont(font.deriveFont(Font.BOLD, 22f));
         title.setForeground(new Color(0xE6E6E6));
         title.setBounds(rows.get(TITLE_ROW));
+        checkFits("splash-title", version, title.getFont(), rows.get(TITLE_ROW).width, out);
         JLabel stepLabel = new JLabel();
         stepLabel.setFont(font.deriveFont(Font.PLAIN, 16f));
         stepLabel.setForeground(new Color(0x9AD1FF));

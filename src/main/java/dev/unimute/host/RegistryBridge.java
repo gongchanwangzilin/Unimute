@@ -575,6 +575,72 @@ public final class RegistryBridge {
         }
     }
 
+    /**
+     * 可选标签的默认成员落地时刻（由 {@code DeferredRegister#register(IEventBus)} 调用）。
+     *
+     * <p>与延迟项同一处缺口、同一个码：这批默认值要等标签加载时才用得上，而我们没有那条路径。
+     * 单独记一行，是因为「有 N 条延迟项」与「另有 M 条标签默认值」是两件事实——并进一行之后，
+     * 读日志的人会以为标签默认值已经处理过了。
+     */
+    public static void deferredOptionalTags(String namespace, int tags, int members) {
+        Objects.requireNonNull(namespace, "namespace");
+        synchronized (LOCK) {
+            requireInstalled();
+            String modId = modIdOf(namespace);
+            String declaration = "DeferredRegister@" + modId + " 的可选标签默认值 " + tags + " 个标签 / "
+                    + members + " 条成员（" + namespace + "）";
+            recordedGaps.add(gap(
+                    UNMAPPED_GAP_CODE,
+                    modId,
+                    declaration,
+                    declaration,
+                    "可选标签的默认成员要在标签加载时并入，我们还没有标签加载这条路径；"
+                            + "这批默认值当前只记账、不落地"));
+        }
+    }
+
+    /**
+     * 某个垫片成员被调用、而我们实现不了它（缺口码 {@link HostFailure#SHIM_MEMBER_UNIMPLEMENTED}）。
+     *
+     * <p>记一行再抛：抛出点给的是「这一次调用失败了」，台账给的是「本次启动放弃了哪些能力」。
+     * 只抛不记，玩家看到的是一行异常；只记不抛，模组会拿着假值继续走。
+     */
+    public static void shimMemberUnimplemented(String namespace, String member, String capability) {
+        Objects.requireNonNull(namespace, "namespace");
+        Objects.requireNonNull(member, "member");
+        synchronized (LOCK) {
+            requireInstalled();
+            String modId = modIdOf(namespace);
+            String declaration = member + "@" + modId;
+            recordedGaps.add(gap(
+                    HostFailure.SHIM_MEMBER_UNIMPLEMENTED,
+                    modId,
+                    declaration,
+                    declaration,
+                    "这个成员已在垫片上声明（链接得过），但它需要 " + capability + "，我们还没有这一块；"
+                            + "调用处按同一码抛 UnsupportedOperationException，不返回假值"));
+        }
+    }
+
+    /**
+     * 只给用例读：本次运行记下的缺口行。
+     *
+     * <p><b>产品路径不调</b>——产品读的是 {@link #survey} / {@link #summaryLine} 那一份，
+     * 两者都由同一个 {@code recordedGaps} 派生，不会出现两份事实。
+     */
+    static List<HostRunner.Gap> gapsForTest() {
+        synchronized (LOCK) {
+            return List.copyOf(recordedGaps);
+        }
+    }
+
+    /** 只给用例读：已落地的句柄 → 值。产品路径不调（产品走 {@link #landedValue}）。 */
+    static Map<Long, Object> landedValuesForTest() {
+        synchronized (LOCK) {
+            return Map.copyOf(landedValues);
+        }
+    }
+
     /** 一个句柄对应的落地值；没落地时是空的（{@code RegistryObject#get()} 据此按上游语义抛 NPE）。 */
     public static Optional<Object> landedValue(long handle) {
         synchronized (LOCK) {

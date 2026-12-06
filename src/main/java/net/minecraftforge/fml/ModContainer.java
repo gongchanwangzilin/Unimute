@@ -24,20 +24,33 @@ import java.util.function.Supplier;
  *   <li>{@code ModContainer(IModInfo)} 构造器、{@code getModInfo()}、{@code getCustomExtension(...)}——
  *       需要一个 {@code net.minecraftforge.forgespi.language.IModInfo} 垫片，而它的成员又牵出
  *       {@code VersionRange}（maven-artifact）与 {@code IModFileInfo}。这一族还没做，记我方债；</li>
- *   <li>{@code getCurrentState()}（{@code ModLoadingStage}）、{@code addConfig}/{@code dispatchConfigEvent}
- *       （{@code ModConfig}/{@code IConfigEvent}）：状态机与配置落盘都还没接；</li>
- *   <li>{@code buildTransitionHandler(...)}、{@code registerDisplayTest(...)}：FML 的内部调度与联机版本协商，
- *       我们不做服务端握手。</li>
+ *   <li>{@code getCurrentState()}（{@code ModLoadingStage}）与阶段转换（{@code buildTransitionHandler}）：
+ *       我们的阶段机还没接，声明了只能返回假阶段；</li>
+ *   <li>{@code registerDisplayTest(...)}：FML 的内部联机版本协商，我们不做服务端握手。</li>
  * </ul>
+ *
+ * <p><b>配置面</b>：{@link #addConfig(net.minecraftforge.fml.config.ModConfig)} 与
+ * {@link #dispatchConfigEvent(net.minecraftforge.fml.config.IConfigEvent)} 已按上游字节码实现
+ * （按类型记账；事件派发到事件总线）。配置文件的落盘（{@code ModConfig#save}）仍未承载。
  */
 public abstract class ModContainer {
 
     private final String modId;
     private final String namespace;
-    private final List<net.minecraftforge.fml.config.ModConfig> configs = new ArrayList<>();
+    /**
+     * 已登记的配置文件，按<b>类型</b>索引（上游 {@code javap -p} 原文：字段
+     * {@code protected final EnumMap<ModConfig.Type, ModConfig> configs}，{@code addConfig} 的字节码就是
+     * {@code configs.put(config.getType(), config)}）。同类型重复登记在语义上是替换，不是追加：
+     * 一个模组同一类型只能有一份配置文件，两份并存会让 {@code getConfigData} 读到先来的那一份。
+     */
+    private final java.util.EnumMap<net.minecraftforge.fml.config.ModConfig.Type,
+            net.minecraftforge.fml.config.ModConfig> configs =
+            new java.util.EnumMap<>(net.minecraftforge.fml.config.ModConfig.Type.class);
     /** 由 {@link #declareMetadata} 写入的显示名与版本；{@code null} 表示还没声明（不是「空元数据」）。 */
     private String declaredDisplayName;
     private String declaredVersion;
+    /** 由 {@link #declareMetadata} 写入的依赖表；与显示名/版本同一时刻声明，之后只读。 */
+    private java.util.List<net.minecraftforge.forgespi.language.IModInfo.ModVersion> declaredDependencies;
 
     /**
      * 我们自己的构造器。
@@ -68,19 +81,50 @@ public abstract class ModContainer {
     }
 
     /**
-     * 登记这个模组的配置文件（上游 {@code addConfig(ModConfig)} 是包私有的，由 FML 在
-     * {@code ModLoadingContext#registerConfig} 里调用；我们的 {@code registerConfig} 与它同包，所以直接用它）。
+     * 登记这个模组的配置文件（我们自己的入口；{@code ModLoadingContext#registerConfig} 调它）。
      *
-     * <p>登记是**真记账**：类型、文件名、模组 id 都能从 {@link #getConfigs()} 读回。配置文件本身还没有落盘，
-     * 这一点写在 {@code ModConfig} 的 javadoc 里。
+     * <p>委托给上游的同名成员 {@link #addConfig(net.minecraftforge.fml.config.ModConfig)}：
+     * 同一件事只有一份实现，否则「类型 → 配置」这条判据会在两条路上分叉。
      */
     public void registerConfig(net.minecraftforge.fml.config.ModConfig config) {
-        configs.add(Objects.requireNonNull(config, "config"));
+        addConfig(config);
     }
 
-    /** 本容器登记过的配置文件，按登记顺序。 */
+    /**
+     * 上游 {@code public void addConfig(ModConfig)}：按类型收下配置文件。
+     *
+     * <p>上游字节码原样：{@code configs.put(config.getType(), config)}——是<b>按类型替换</b>，
+     * 不是往列表里追加。配置真正的加载由 FML 的配置跟踪器在阶段转换时做；这里只记账，
+     * 但记的是真账（类型、文件名、模组 id 都能从 {@link #getConfigs()} 读回）。
+     */
+    public void addConfig(net.minecraftforge.fml.config.ModConfig config) {
+        configs.put(Objects.requireNonNull(config, "config").getType(), config);
+    }
+
+    /** 本容器登记过的配置文件，按类型枚举序（不是登记序：同类型只有一份）。 */
     public java.util.List<net.minecraftforge.fml.config.ModConfig> getConfigs() {
-        return List.copyOf(configs);
+        return List.copyOf(configs.values());
+    }
+
+    /**
+     * 上游 {@code public void dispatchConfigEvent(IConfigEvent)}：把一条配置生命周期事件交给订阅者。
+     *
+     * <p>上游字节码是 {@code configHandler.ifPresent(handler -> handler.accept(event))}；那个 handler 由
+     * FML 的配置管线注册，效果就是把 {@code ModConfigEvent.Loading/Reloading/Unloading} 送到模组事件总线。
+     * 我们的 handler 就是总线本身（{@code ForgeEventBus}），所以这里直接派发——PuzzlesLib 一类
+     * 「自己造事件再分发」的模组据此才能让它自己的 {@code @SubscribeEvent} 订阅者收到事件，
+     * 而空实现会让这些订阅者永远不运行（静默少做）。
+     *
+     * <p>上游的 {@code IConfigEvent} 实现都是 {@code ModConfigEvent} 的子类（也就都是 {@code Event}）；
+     * 传进来的不是 {@code Event} 时抛而不是吞掉——那种对象我们没有办法派发。
+     */
+    public void dispatchConfigEvent(net.minecraftforge.fml.config.IConfigEvent event) {
+        Objects.requireNonNull(event, "event");
+        if (!(event instanceof net.minecraftforge.eventbus.api.Event busEvent)) {
+            throw new IllegalArgumentException("配置事件不是 Event，无法派发到事件总线: "
+                    + event.getClass().getName() + "（上游的 IConfigEvent 实现都是 ModConfigEvent 的子类）");
+        }
+        dev.unimute.host.shims.ForgeEventBus.INSTANCE.post(busEvent);
     }
 
     /**
@@ -96,7 +140,7 @@ public abstract class ModContainer {
                     + " 的元数据还没有声明（declareMetadata 未调用），不返回一个编出来的版本");
         }
         return dev.unimute.host.shims.ForgeModContainers.info(
-                getModId(), declaredDisplayName, getNamespace(), declaredVersion);
+                getModId(), declaredDisplayName, getNamespace(), declaredVersion, declaredDependencies);
     }
 
     /**
@@ -105,8 +149,9 @@ public abstract class ModContainer {
      * <p>为什么在这里声明而不是从制品里随取随读：{@code IModInfo} 会被模组反复问（flywheel 用
      * {@code getVersion()} 比版本），读一次、存一次，答案在整次加载里稳定。
      */
-    public void declareMetadata(String displayName, String version) {
-        if (declaredDisplayName != null || declaredVersion != null) {
+    public void declareMetadata(String displayName, String version,
+            java.util.List<net.minecraftforge.forgespi.language.IModInfo.ModVersion> dependencies) {
+        if (declaredDisplayName != null || declaredVersion != null || declaredDependencies != null) {
             throw new IllegalStateException("模组 " + getModId() + " 的元数据已经声明过了，不覆盖");
         }
         if (version == null || version.isBlank()) {
@@ -117,6 +162,10 @@ public abstract class ModContainer {
         // （不写 displayName 时上游就用 modId 作为显示名），照抄而不是另立一套。
         this.declaredDisplayName = displayName == null || displayName.isBlank() ? getModId() : displayName;
         this.declaredVersion = version;
+        // 依赖表是元数据的一部分：空表在这里表示「声明过、确实没有依赖」，不是「我们还没读」——
+        // 所以它必须随元数据同一时刻写定，而不是查询时才去猜。
+        this.declaredDependencies = java.util.List.copyOf(
+                dependencies == null ? java.util.List.of() : dependencies);
     }
 
     /** 上游抽象方法：这个容器是否持有某个模组实例。 */

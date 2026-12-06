@@ -2,6 +2,7 @@ package dev.unimute.host;
 
 import dev.unimute.adapt.event.EventKind;
 import dev.unimute.adapt.registry.RegistryKind;
+import dev.unimute.failure.CapabilityGapCodes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -54,8 +55,41 @@ public final class HostBridge {
     private static List<String> registeredLines = List.of();
     private static List<String> subscribedLines = List.of();
     private static List<String> tickLines = List.of();
+    /** 已经记过证据的 (锚点, 监听器) 键：tick 每秒 20 行会把日志与报告冲垮，同一对只记第一次。 */
+    private static final java.util.Set<String> TICK_EVIDENCE = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** 「钩子骨架没装」这条缺口只记一次：它是宿主装配缺陷，按 tick 重复记只会把台账淹掉。 */
+    private static boolean tickHooksMissingRecorded;
+    /** 归因：这一条是我们没做到（缺功能是我们的债，不是模组写错）。 */
+    public static final String ATTRIBUTION_OURS = "我方未做到";
+
+    /** 归因：证据不足以判断是谁的问题——写「未归因」，不许猜一个。 */
+    public static final String ATTRIBUTION_UNATTRIBUTED = "未归因";
+
+    /**
+     * 一条宿主门面缺口：码 + 主体 + 人话 + 归因，四段一个不少。
+     *
+     * <p>为什么要有主体与归因两栏而不是一条自由文本：读的人第一句问的是「哪个类 / 哪个界面」，
+     * 第二句问的是「这是你们没做到还是模组写错」。自由文本里这两件事经常只剩一件，于是
+     * 「少了一个按钮」会被读成「模组有问题」。{@link #line()} 是**唯一的文本形态**：即时日志与
+     * 启动摘要用的是同一份，不各拼一套措辞。
+     */
+    public record FacadeGap(String code, String subject, String detail, String attribution) {
+
+        public FacadeGap {
+            Objects.requireNonNull(code, "gap.code");
+            Objects.requireNonNull(subject, "gap.subject");
+            Objects.requireNonNull(detail, "gap.detail");
+            Objects.requireNonNull(attribution, "gap.attribution");
+        }
+
+        /** 一行：{@code 码 subject=主体 attribution=归因：人话}。 */
+        public String line() {
+            return code + " subject=" + subject + " attribution=" + attribution + "：" + detail;
+        }
+    }
+
     /** 宿主自己的界面/门面建不起来时的缺口：与注册/订阅/tick 同一套台账口径，逐条带码。 */
-    private static List<String> gapLines = List.of();
+    private static List<FacadeGap> gapLines = List.of();
 
     private HostBridge() {}
 
@@ -92,7 +126,13 @@ public final class HostBridge {
         registeredLines = List.of();
         subscribedLines = List.of();
         tickLines = List.of();
+        TICK_EVIDENCE.clear();
+        tickHooksMissingRecorded = false;
         gapLines = List.of();
+        // tick 自证行的节流状态与钩子表同一时机清掉：下一次派发要重新打一次「首次」行，
+        // 否则第二次启动的日志里一行派发证据都没有，而「没打过」与「没派发」在日志上长得一样。
+        dev.unimute.host.builtin.ClientTickDispatch.resetEvidence();
+        dev.unimute.host.EntrypointInvoker.resetEvidence();
         CURRENT_MOD.remove();
     }
 
@@ -251,22 +291,77 @@ public final class HostBridge {
                 + "（允许 " + EventKind.whitelist().keySet() + " 与 START_CLIENT_TICK/END_CLIENT_TICK）");
     }
 
+    /**
+     * 客户端 tick 的派发点（{@code START_CLIENT_TICK} / {@code END_CLIENT_TICK}）：**产品路径的唯一出口**。
+     *
+     * <p>为什么它必须在这里而不是在装配处：装配（{@code HostLauncher.bindInGame}）只把钩子表装上，
+     * 而「每 tick 调一次」这个动作只能由游戏自己的 tick 触发。此前 {@code fireTick} 只在无游戏的命令行路径
+     * （{@code HostRunner.execute}）里被调用，产品路径装了钩子却没有派发点——模组的 {@code ClientTickEvents}
+     * 在真游戏里永不触发，日志里也没有一行说明，属于「注册成功了、永远不会被调用」这一类最贵的静默。
+     *
+     * <p>三栏结果原样交回调用方（它是唯一会打印自证行的地方）：调用成功、声明了但接不到监听器、监听器抛异常。
+     * 证据行只在**同一对 (锚点, 监听器) 第一次真的被调用**时写入，否则 20 次/秒的 tick 会把台账淹没。
+     *
+     * <p>钩子骨架没装上（{@code HostBridge.install} 没调）时**不抛**：那会以每 tick 一次的频率把游戏打死。
+     * 记一条门面缺口（只记一次）并返回空派发——「没有派发点」这件事必须留痕，但不能成为新的崩溃点。
+     */
+    public static ClientHooks.TickDispatch fireClientTick(String point, Object context) {
+        Objects.requireNonNull(point, "point");
+        ClientHooks hooks = clientHooks;
+        if (hooks == null) {
+            if (!tickHooksMissingRecorded) {
+                tickHooksMissingRecorded = true;
+                recordGap(CapabilityGapCodes.Code.CLIENT_HOOK_UNRESOLVED.code(), "client-tick:" + point,
+                        "宿主没有安装客户端钩子骨架，这一轮的模组 tick 钩子不会被调用（产品路径未接线）",
+                        ATTRIBUTION_OURS);
+            }
+            return new ClientHooks.TickDispatch(List.of(), List.of(), List.of());
+        }
+        ClientHooks.TickDispatch dispatched = hooks.fireTick(point, context);
+        for (ClientHooks.Binding binding : dispatched.delivered()) {
+            if (TICK_EVIDENCE.add(binding.key())) {
+                recordTick(point, binding.listener(), binding.modId());
+            }
+        }
+        for (HostFailure failure : dispatched.failures()) {
+            tickLines.add("tick failure " + failure.code() + " " + failure.detail());
+        }
+        return dispatched;
+    }
+
+    /** 本次登记的客户端钩子条数：自证行要能说出「装了 N 条」，否则 {@code dispatched=0} 分不清是没有钩子还是没派发。 */
+    public static int clientHookCount() {
+        ClientHooks hooks = clientHooks;
+        return hooks == null ? 0 : hooks.size();
+    }
+
     /** tick 派发证据行：由执行器在真的调用到监听器之后写入。 */
     /**
      * 记一条宿主门面的能力缺口：玩家的界面上少了一样东西，必须有一行带码的证据。
      *
      * <p>调用点在我们自己的注入处理器里——那里的失败不许把游戏打死，但也不许无声无息。
      */
-    public static void recordGap(String code, String detail) {
-        Objects.requireNonNull(code, "code");
-        Objects.requireNonNull(detail, "detail");
-        List<String> lines = new ArrayList<>(gapLines);
-        lines.add(code + ": " + detail);
+    public static FacadeGap recordGap(String code, String subject, String detail, String attribution) {
+        FacadeGap gap = new FacadeGap(code, subject, detail, attribution);
+        List<FacadeGap> lines = new ArrayList<>(gapLines);
+        lines.add(gap);
         gapLines = List.copyOf(lines);
+        return gap;
     }
 
-    /** 本次运行记下的门面缺口（顺序与记录顺序一致）。 */
-    public static List<String> gaps() {
+    /** 归因不明的缺口：证据不足就写「未归因」，不许猜一个更顺耳的。 */
+    public static FacadeGap recordGap(String code, String subject, String detail) {
+        return recordGap(code, subject, detail, ATTRIBUTION_UNATTRIBUTED);
+    }
+
+    /**
+     * 本次运行记下的门面缺口（顺序与记录顺序一致）。
+     *
+     * <p><b>谁在读。</b>{@code HostLauncher.reportAbandoned}——启动摘要「本次加载我们放弃了什么」那一节，
+     * 逐条打印 {@link FacadeGap#line()}。此前这里没有任何读者：AT 的成员定位不到、界面建不起来那批
+     * 带码事实全落进这个列表再没人看，等于「定义了却没人消费」的藏账。
+     */
+    public static List<FacadeGap> gaps() {
         return gapLines;
     }
 

@@ -74,7 +74,10 @@ class BootExtraArgumentsTest {
         int exit = BootMain.run(new String[] {"plan", "--meta", "a", "--meta", "b"},
                 new PrintStream(new ByteArrayOutputStream()), new PrintStream(err));
 
-        assertEquals(BootMain.EXIT_REFUSED, exit);
+        // 重复的 --meta 是命令行用法错误，不是「看过这个制品然后拒绝它」。两者在外部脚本眼里
+        // 只差一个数字，但语义差一整类：EXIT_REFUSED 保留给制品级拒绝。断言不许因此变弱——
+        // 下面两条仍然要求那两次 --meta 与「两次」出现在 stderr 里。
+        assertEquals(BootMain.EXIT_USAGE, exit);
         assertTrue(err.toString().contains("--meta"), err.toString());
         assertTrue(err.toString().contains("两次"), err.toString());
     }

@@ -23,7 +23,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/mixins` | array\<mixinConfig\> | 必填 | Mixin 配置；按 configId 排序后写入 |
 | `/dependencies` | array\<dependency\> | 必填 | 依赖声明；按 modId、kind 排序后写入 |
 | `/unmappedDeclarations` | array\<unmapped\> | 必填 | 已识别但无法转换的声明；非空即拒绝加载（CLS-006），因此可加载的中间表示必须是空数组 |
-| `/carriedDeclarations` | array\<unmapped\> | 可选 | 我们知道没承载、但在宽松模式下仍带着加载的那批声明。与 `/unmappedDeclarations` 判据方向相反：那个是「带着它就不许加载」，这个是「带着它加载了，判决词必须是 `REFUSED`（我方债）并在启动摘要逐条列出放弃了什么」。缺省空数组 |
+| `/carriedDeclarations` | array\<unmapped\> | 可选 | 加载器知道没承载、但在宽松模式下仍带着加载的那批声明。与 `/unmappedDeclarations` 判据方向相反：那个是「带着它就不许加载」，这个是「带着它加载了，判决词必须是 `REFUSED`（加载器自身的债）并在启动摘要逐条列出放弃了什么」。缺省空数组 |
 
 ## 2. 定义字段
 
@@ -34,7 +34,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/artifact/fileName` | string | 必填 | 制品文件名，不含目录（杜绝绝对路径） |
 | `/artifact/sha256` | string | 必填 | 制品内容 SHA-256，64 位小写十六进制 |
 | `/artifact/sizeBytes` | integer | 必填 | 制品字节数，正整数 |
-| `/artifact/breaks` | array\<object\>?（可空） | 可选 | 「不兼容」声明，元素为 `{modId, versionRange, source}`。缺省或 null 与空表同义（＝没有这类声明）；**不参与拒绝判决**，只由冲突仲裁消费——它不是我们的判据，是模组自己说的「别和谁一起装」 |
+| `/artifact/breaks` | array\<object\>?（可空） | 可选 | 「不兼容」声明，元素为 `{modId, versionRange, source}`。缺省或 null 与空表同义（＝没有这类声明）；**不参与拒绝判决**，只由冲突仲裁消费——它不是加载器的判据，是模组自己说的「别和谁一起装」 |
 
 ### identity —— 模组身份
 
@@ -61,12 +61,12 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 
 ### entrypoint —— 归一化入口点
 
-来源加载器把入口点表达为“实现了某个接口的类”。UMIR 把它展开成**我们定义的插槽 + 显式方法 + 描述符**，
+来源加载器把入口点表达为“实现了某个接口的类”。UMIR 把它展开成**加载器定义的插槽 + 显式方法 + 描述符**，
 方法名与描述符由插槽契约决定，不来自模组声明。这是“转换式统一”与“寄生式适配”的分界点。
 
 | 字段路径 | 类型 | 必填/可选 | 说明 |
 | --- | --- | --- | --- |
-| `/entrypoint/slot` | enum(PRE_LAUNCH, INIT, CLIENT_INIT, SERVER_INIT) | 必填 | 我们定义的插槽，与来源加载器的键无关 |
+| `/entrypoint/slot` | enum(PRE_LAUNCH, INIT, CLIENT_INIT, SERVER_INIT) | 必填 | 加载器定义的插槽，与来源加载器的键无关 |
 | `/entrypoint/className` | string | 必填 | 入口点类全限定名 |
 | `/entrypoint/methodName` | string | 必填 | 入口点方法名，由插槽契约决定 |
 | `/entrypoint/descriptor` | string | 必填 | JVM 方法描述符，例如 `()V` |
@@ -88,7 +88,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/injectionTarget/memberNamespace` | enum(INTERMEDIARY, SRG, MOJMAP, MOD_OWN, UNKNOWN) 或 null | 可选 | 选择器成员名的命名空间。`UNKNOWN` 是合法值（写了但判不出来，保留原文供下游拒绝或降级），**`null` 只表示没写**——两者不许合并：前者是证据，后者是缺席。当前实现里该字段非空，实际输出总是五个枚举值之一；schema 留 null 只为将来能表达『缺席』 |
 | `/injectionTarget/requiredCount` | integer ≥ 0 | 可选 | 匹配数要求（上游 `@Inject(require=N)`）：0 = 没有计数要求（零匹配也合格），1 = 至少一处，N>1 = 至少 N 处。缺键 = 声明里没写 `require`（上游缺省 0），**不许写 null**——「没写」与「写了 0」在上游语义里等价，但前者是「作者没提要求」、后者是「作者明说零处也行」 |
 | `/injectionTarget/priority` | integer | 可选 | 同一落点上多条声明的稳定次序（上游 `@Mixin(priority=…)`），数值越大越先应用；缺键 = 作者没写（上游缺省 1000），**不许写 null** |
-| `/injectionTarget/slice` | object\<slice\> 或 null | 可选 | `@Slice` 窗口；null 表示模组没写 slice（按注解缺省取全方法范围），非 null 但含 `UNRECOGNIZED` 表示写了我们不解释的 `@At`，调用方必须拒绝而不是当成没写 |
+| `/injectionTarget/slice` | object\<slice\> 或 null | 可选 | `@Slice` 窗口；null 表示模组没写 slice（按注解缺省取全方法范围），非 null 但含 `UNRECOGNIZED` 表示写了加载器不解释的 `@At`，调用方必须拒绝而不是当成没写 |
 
 ### slice —— `@Slice` 窗口
 
@@ -103,7 +103,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 
 | 字段路径 | 类型 | 必填/可选 | 说明 |
 | --- | --- | --- | --- |
-| `/sliceAt/kind` | enum(INVOKE, FIELD, NEW, INSTANTIATE, CONSTANT, JUMP, UNRECOGNIZED) | 必填 | 落点类型；`UNRECOGNIZED` 表示我们不解释这个形态，调用方必须拒绝 |
+| `/sliceAt/kind` | enum(INVOKE, FIELD, NEW, INSTANTIATE, CONSTANT, JUMP, UNRECOGNIZED) | 必填 | 落点类型；`UNRECOGNIZED` 表示加载器不解释这个形态，调用方必须拒绝 |
 | `/sliceAt/target` | string 或 null | 必填 | 落点成员；非 INVOKE/FIELD 可为 null，`UNRECOGNIZED` 时必须非空（保留原始写法供拒绝理由引用） |
 | `/sliceAt/ordinal` | integer ≥ -1 | 必填 | 同名候选里取第几个；-1 表示注解没写 |
 | `/sliceAt/args` | array\<string\> | 必填 | 额外参数（`CONSTANT` 的常量文本等），按声明顺序 |
@@ -118,7 +118,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/mixinClass/injectionTargets` | array\<injectionTarget\> | 必填 | 按 targetClass、member、strategy 排序 |
 | `/mixinClass/optional` | boolean | 可选 | `@Pseudo` 声明的可选目标：目标类缺失时允许跳过 |
 | `/mixinClass/finalMembers` | array\<string\> | 可选 | `@Final` 标注的目标成员（name+descriptor，与 `shadowMembers` 同一种写法），按固定排序键排序。只承载声明；**它是成员级事实，不是类级**——把它当类级会让整类被抬到最高优先级，抢占顺序与上游相反而且一声不响。写在类上的 `@Final` 带码拒绝（`mixin-final-without-member`），不退化成类级声明 |
-| `/mixinClass/priority` | int, ≥0 | 可选 | `@Mixin(priority)` 的声明值。**只承载声明，不折算默认值**：没声明就是空，默认 1000 属运行期语义（类级 > 配置 `mixinPriority` > 1000，由消费方一处实现）。写成带默认值的必填会让「模组声明 1000」与「我们没读到」在数据上分不开；负值属非法声明，转换期拒绝 |
+| `/mixinClass/priority` | int, ≥0 | 可选 | `@Mixin(priority)` 的声明值。**只承载声明，不折算默认值**：没声明就是空，默认 1000 属运行期语义（类级 > 配置 `mixinPriority` > 1000，由消费方一处实现）。写成带默认值的必填会让「模组声明 1000」与「加载器没读到」在数据上分不开；负值属非法声明，转换期拒绝 |
 | `/mixinClass/shadowMembers` | array\<string\> | 可选 | `@Shadow` 声明的成员（name+descriptor），只承载声明；运行期语义属注入层 |
 | `/mixinClass/origin` | origin | 必填 | 溯源，指向该 Mixin 在配置文件中的声明 |
 
@@ -130,7 +130,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/mixinConfig/configEntry` | string | 必填 | 配置文件在制品内的条目路径 |
 | `/mixinConfig/packageName` | string | 必填 | Mixin 包名 |
 | `/mixinConfig/required` | boolean | 必填 | 配置自身的 required 声明（缺省 true；优先级：config.required > injectors.defaultRequire > true）。false 表示目标缺失时允许跳过 |
-| `/mixinConfig/requiredCount` | integer | 可选 | 每条注入至少匹配多少处（`injectors.defaultRequire` 的计数形态，缺省 1）。布尔只说「缺了要不要跳过」，计数说「匹配数够不够」；0 = 不做计数要求（任何匹配数含零都合格，永不因匹配数失败）；1（含缺省）= 至少一处；>1 = 至少 N 处，强制点上线前以 `MIXIN_REQUIRE_COUNT_UNSUPPORTED` 拒绝；负数在解析注解时折成实际值、不许进中间表示。与 `required` 的分工：那个管「目标类不在就跳过配置」（缺席），这个管「目标类在但一处都没匹配算不算失败」（零匹配） |
+| `/mixinConfig/requiredCount` | integer | 可选 | 每条注入至少匹配多少处（`injectors.defaultRequire` 的计数形态，缺省取上游 `MixinConfig#defaultRequireValue` 的字面初值 0）。布尔只说「缺了要不要跳过」，计数说「匹配数够不够」；0 = 不做计数要求（任何匹配数含零都合格，永不因匹配数失败）；1 = 至少一处；>1 = 至少 N 处，强制点上线前以 `MIXIN_REQUIRE_COUNT_UNSUPPORTED` 拒绝；负数在解析注解时折成实际值、不许进中间表示。与 `required` 的分工：那个管「目标类不在就跳过配置」（缺席），这个管「目标类在但一处都没匹配算不算失败」（零匹配） |
 | `/mixinConfig/priority` | integer | 可选 | Mixin 配置优先级（上游 `mixinPriority` 的两种写法之一，缺省 1000）。它决定多个 mixin 打同一个类时的先后；缺省不写时按 1000 解释，负数在构造器里拒绝。上游合法值域含 0（最低），所以「0」不许被当成「没写」。 |
 | `/mixinConfig/mixinPriority` | integer | 可选 | 与 `priority` 同义的别名（上游配置键的两种写法）。两者同时出现时以 `priority` 为准。 |
 | `/mixinConfig/ignoredKeys` | array\<string\> | 可选 | 已识别但对 v1 语义无影响的配置键，按字典序留痕 |

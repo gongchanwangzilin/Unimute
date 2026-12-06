@@ -2,6 +2,7 @@ package net.minecraftforge.common.extensions;
 
 import net.minecraft.class_1792;
 import net.minecraft.class_1799;
+import net.minecraft.class_1309;
 import net.minecraft.class_2680;
 import net.minecraft.class_3956;
 
@@ -49,5 +50,16 @@ public interface IForgeItem {
     /** 这个物品当工具用时能不能正确采集该方块；转调原版实现（上游同一调用）。 */
     default boolean isCorrectToolForDrops(class_1799 stack, class_2680 state) {
         return self().method_7856(state);
+    }
+
+    /**
+     * 手持这个物品能不能破掉对方的盾。
+     *
+     * <p>上游 47.4.28 的字节码只有一条：{@code return attacker.canDisableShield();}（{@code LivingEntity}
+     * 上的原版方法 {@code method_42149}，不是我们补的）。默认实现因此与攻击者状态一致；
+     * 真正会返回 true 的是斧类（{@code AxeItem} 覆写了这条）。
+     */
+    default boolean canDisableShield(class_1799 stack, class_1799 shield, class_1309 entity, class_1309 attacker) {
+        return attacker.method_42149();
     }
 }

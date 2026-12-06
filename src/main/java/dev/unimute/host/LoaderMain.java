@@ -13,6 +13,7 @@ import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import dev.unimute.preflight.MixinPreflight;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -71,9 +72,17 @@ public final class LoaderMain {
               --mappings official→intermediary 的 Tiny v2 映射（Fabric 的 mappings.tiny）。
                          给了它，<hostJar> 就按「原版 jar（混淆名）」使用：装载时改写成 intermediary 再定义，
                          并且宿主索引也建在改写后的名字上（选择器因此按 intermediary 作答）。
-                         它不提供成员级投影：成员级判定需要 mojmap 与 intermediary 两份映射，命令行目前不传
+                         它自己不说模组的目标名写在哪个空间：那由 --target-namespace 指定（默认 intermediary）。
+                         指定成表头里的另一列时，成员级投影与类名归位就从同一份表的两列建起，不再需要 --mojmap
+              --target-namespace <ns> 模组把目标名写在哪个命名空间，默认 intermediary（宿主自己的空间）。
+                         表头里没有这一列时按参数错（2）停，并且带码 NAMESPACE_UNKNOWN —— 不许退回原名，
+                         退回原名会让「这个类不存在」算在模组头上，而我们其实没在读它写的那一列
+              --mojmap <client.txt> 官方（mojmap）映射文本：与 --mappings 同时给，宿主索引换成 mojmap 命名。
+                         它内含的目标空间固定是 mojmap，因此与 --target-namespace 只能二选一
               --dump-unmapped [<path>] 把未承载声明逐条写出（code/declaration/location/reason，制表符分隔，
                          按 code+location 排序）；省略路径写 stdout。不改变判决与退出码
+              --diff-trace <path> 跑完把现场 trace 与这份对照，打一行 trace-diff：相同，或第一处分叉在哪一节
+                         第几条；对照可以是 trace 本体，也可以是带 trace 字段的判决文件。读不出来按参数错（2）停
               <hostJar>  宿主 jar：注入目标类结构的来源
               --libraries <dir>|<jar> 库来源（目录含子目录，逐层取 .jar）。给了 --version-json 时，
                          它只当「备用查找根」，库清单以版本 json 为准
@@ -191,7 +200,17 @@ public final class LoaderMain {
         return run(args, System.out, System.err);
     }
 
+    /** mods 根：零个模组时按工作目录下的 {@code mods}，否则取第一件的父目录——与恢复那条路同一判据。 */
+    private static Path modsRootOf(List<Path> modJars) {
+        return modJars.isEmpty()
+                ? Path.of("mods").toAbsolutePath()
+                : modJars.get(0).toAbsolutePath().getParent();
+    }
+
     static int run(String[] args, PrintStream out, PrintStream err) throws IOException {
+        // 新的一次启动从这里开始：同一进程里跑第二件制品、或启动器重开时，上一次的报表与禁用清单
+        // 都是别人的事实。清在解析参数之前，任何一条拒绝路径拿到的都是本次的状态。
+        dev.unimute.host.LoadReportHandle.startNewSession();
         boolean execute = false;
         Path mappings = null;
         Path mojmap = null;
@@ -203,9 +222,13 @@ public final class LoaderMain {
         boolean strict = false;
         boolean mappingsPending = false;
         boolean mojmapPending = false;
+        String targetNamespace = null;
+        boolean targetNamespacePending = false;
         boolean librariesPending = false;
         boolean versionPending = false;
         boolean restoreDisabled = false;
+        Path diffTracePath = null;
+        boolean diffTracePending = false;
         Path injectionSurface = null;
         boolean injectionSurfacePending = false;
         Path forgeInterfaces = null;
@@ -219,6 +242,11 @@ public final class LoaderMain {
             if (mojmapPending) {
                 mojmap = Path.of(argument);
                 mojmapPending = false;
+                continue;
+            }
+            if (targetNamespacePending) {
+                targetNamespace = argument;
+                targetNamespacePending = false;
                 continue;
             }
             if (librariesPending) {
@@ -263,6 +291,18 @@ public final class LoaderMain {
                 dumpPending = false;
                 continue;
             }
+            if (diffTracePending) {
+                diffTracePath = Path.of(argument);
+                diffTracePending = false;
+                continue;
+            }
+            if (DIFF_TRACE_FLAG.equals(argument)) {
+                if (diffTracePath != null || diffTracePending) {
+                    return usage(err, "重复指定了 " + DIFF_TRACE_FLAG + "：它只需要出现一次");
+                }
+                diffTracePending = true;
+                continue;
+            }
             if (STRICT_FLAG.equals(argument)) {
                 strict = true;
                 continue;
@@ -303,12 +343,31 @@ public final class LoaderMain {
                 mojmapPending = true;
                 continue;
             }
+            if (TARGET_NAMESPACE_FLAG.equals(argument)) {
+                if (targetNamespace != null || targetNamespacePending) {
+                    return usage(err, "重复指定了 " + TARGET_NAMESPACE_FLAG + "：它只需要出现一次");
+                }
+                targetNamespacePending = true;
+                continue;
+            }
             if (EXECUTE_FLAG.equals(argument)) {
                 if (execute) {
                     return usage(err, "重复指定了 " + EXECUTE_FLAG + "：它只需要出现一次");
                 }
                 execute = true;
                 continue;
+            }
+            // 近似拼错必须响一声：`--stric` 一路静默透传的话，玩家以为自己在严格模式里，
+            // 实际用宽松口径跑完了整个加载——「以为开了」比「没开」更贵，而且没有任何行能让人看出来。
+            // 只警告、不改道：未知参数一律照旧透传（`--username`、`--width` 这些是 MC 自己的开关，
+            // 拒绝它们就等于把游戏参数吃掉）。
+            if (argument.startsWith("--")) {
+                for (String known : NEAR_MISS_FLAGS) {
+                    if (nearMiss(argument, known)) {
+                        out.println("未知开关 " + argument + "，已按普通参数透传；你可能是想用 " + known);
+                        break;
+                    }
+                }
             }
             paths.add(Path.of(argument));
         }
@@ -317,6 +376,26 @@ public final class LoaderMain {
         }
         if (mojmapPending) {
             return usage(err, MOJMAP_FLAG + " 缺少官方（mojmap）映射文件路径");
+        }
+        if (targetNamespacePending) {
+            return usage(err, TARGET_NAMESPACE_FLAG + " 缺少命名空间名（例：intermediary、mojmap、named）");
+        }
+        if (targetNamespace == null) {
+            // 默认值跟着 --mojmap 走：那个入口的语义本来就是「模组写的是官方名」。
+            targetNamespace = mojmap == null
+                    ? dev.unimute.preflight.host.HostMemberProjection.INTERMEDIARY
+                    : dev.unimute.preflight.host.HostMemberProjection.MOJMAP;
+        }
+        if (mojmap != null
+                && !dev.unimute.preflight.host.HostMemberProjection.MOJMAP.equals(targetNamespace)) {
+            return usage(err, MOJMAP_FLAG + " 的内含目标空间是 "
+                    + dev.unimute.preflight.host.HostMemberProjection.MOJMAP + "（它那条路把官方名当模组目标名），"
+                    + "与显式指定的 " + TARGET_NAMESPACE_FLAG + "=" + targetNamespace
+                    + " 冲突：两个入口只能留一个");
+        }
+        if (!dev.unimute.preflight.host.HostMemberProjection.INTERMEDIARY.equals(targetNamespace) && mappings == null) {
+            return usage(err, TARGET_NAMESPACE_FLAG + "=" + targetNamespace + " 必须与 " + MAPPINGS_FLAG
+                    + " 同时给：目标空间与宿主空间的那两列都在这份 Tiny v2 里，没有它这条投影无从建起");
         }
         // 索引要换成 mojmap 命名、成员级投影要 intermediary 表：缺任何一份都不许退回「只换类名」，
         // 那种半套映射给出的是一份看起来正常、实际答不上成员名的索引。
@@ -337,6 +416,19 @@ public final class LoaderMain {
             // 省略路径是合法用法：清单写 stdout。
             dumpPending = false;
             dumpUnmapped = Path.of("-");
+        }
+        if (diffTracePending) {
+            return usage(err, DIFF_TRACE_FLAG + " 缺少对照 trace 的文件路径");
+        }
+        // 对照的那份**在跑之前读**：文件坏了要立刻以参数错停下，而不是跑完一次加载才说「对照读不出来」——
+        // 那时玩家已经等了一整轮，而且会以为是我们加载失败。
+        LoadTrace reference = null;
+        if (diffTracePath != null) {
+            try {
+                reference = readTraceReference(diffTracePath);
+            } catch (UnusableTraceReference unusable) {
+                return refuseUnusableTraceReference(unusable, err);
+            }
         }
         if (versionJson != null && !Files.isRegularFile(versionJson)) {
             return usage(err, "版本 json 不存在或不是普通文件: " + versionJson);
@@ -368,6 +460,10 @@ public final class LoaderMain {
         if (modJars.isEmpty()) {
             out.println("mods 0 本次没有任何模组：只加载宿主类与内置注入源");
         }
+        // 禁用清单路径在这里登记一次（模组屏自己不解析游戏目录）：启动侧知道 mods 根，
+        // 界面只读。没有禁用过就登记空——「没有清单」与「清单读不出来」在界面上是两句话。
+        dev.unimute.host.LoadReportHandle.publishDisabledManifest(
+                dev.unimute.host.arbitration.DisabledMods.latestManifest(modsRootOf(modJars)));
         // 索引必须按「注入层真正收到的宿主类」建：给了 --mappings 时那是改写后的 intermediary 字节，
         // 没给时才是原版原名。两边命名空间错位会让选择器查不到类，而报出来的却是「这个类不存在」——
         // 那是一条会把结论说反的假缺口。
@@ -381,6 +477,26 @@ public final class LoaderMain {
                     + " root=" + modsRoot);
             return EXIT_PLANNED;
         }
+        // 映射表能回答「哪几个命名空间两两之间投影得动」——这件事由表自己说，不由我们解析表头去猜。
+        // 两种入口共用这一次读：先问它认不认目标空间，再决定要不要建成员投影。
+        if (mappings != null) {
+            dev.unimute.preflight.host.HostNameMappings.NamespaceViews namespaceViews;
+            try {
+                namespaceViews = dev.unimute.preflight.host.HostNameMappings.fromTinyV2AllPairs(mappings);
+            } catch (IllegalArgumentException unusableTable) {
+                // 读不懂的表是参数错（2），不是加载失败、更不是崩溃：表头少于两列时一条投影都建不起来。
+                // 拒绝原文带码（NAMESPACE_HEADER_THIN 那一族），不在这里重拼一句。
+                return refuseUsage(err, String.valueOf(unusableTable.getMessage()));
+            }
+            if (!namespaceViews.knowsNamespace(targetNamespace)) {
+                // 带码拒绝而不是退回原名：退回原名会让「这个类不存在」落到模组头上，
+                // 而我们其实连它写的那一列都没在读。
+                return refuseUnknownNamespace(namespaceViews, targetNamespace, err);
+            }
+            out.println("host-index target-namespace " + targetNamespace
+                    + " namespaces=" + String.join(",", namespaceViews.namespaces())
+                    + " pairs=" + (namespaceViews.namespaces().size() * (namespaceViews.namespaces().size() - 1)));
+        }
         JarInjectionTargetRegistry index;
         // 宿主投影表只建一次：注入索引与转换器用的是同一份（两处各建一份就会出现
         // 「索引说这个类叫 A、转换器说它叫 B」这种谁都想不到的错配）。
@@ -391,13 +507,18 @@ public final class LoaderMain {
             hostProjection = dev.unimute.preflight.host.HostMemberProjection.join(
                     dev.unimute.preflight.host.HostNameMappings.fromProguardText("mojmap", mojmap),
                     dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings));
+            ResolvedLibraries resolved = resolveLibraries(versionJson, libraryPaths, out, false);
             index = mojmapIndex(hostJar, mappings, mojmap,
-                    resolveLibraries(versionJson, libraryPaths, out, false), out, hostProjection);
+                    resolved.jars(), resolved.manifest(), out, hostProjection);
         } else if (mappings == null) {
             index = JarInjectionTargetRegistry.fromHostJar(hostJar);
         } else {
+            // 目标空间由命令行指定：两侧都取同一份 Tiny v2 的列，不经 ProGuard 文本。
+            // 默认（intermediary）时这里返回空——宿主自己的空间不需要投影，行为与这个开关出现之前逐字相同。
+            hostProjection = projectionFromTiny(mappings, targetNamespace).orElse(null);
+            ResolvedLibraries resolved = resolveLibraries(versionJson, libraryPaths, out, false);
             index = intermediaryIndex(hostJar, mappings,
-                    resolveLibraries(versionJson, libraryPaths, out, false), out::println);
+                    resolved.jars(), resolved.manifest(), out::println, hostProjection);
         }
         // 名字表自证：alias 表装没装、回答了多少个名字。它与上面那行 provenance 回答的是同一个问题——
         // 「我们凭什么说某个名字不存在」。没装时打 none 而不是 0：0 是「表在但空」。
@@ -446,8 +567,9 @@ public final class LoaderMain {
                     hostProjection, dev.unimute.preflight.host.MappingProfile.minecraft1201()));
         }
         out.println("target-projection present=" + pipeline.hasTargetProjection()
-                + (hostProjection == null ? " source=absent（没有 --mojmap：目标类名不做命名空间归位）"
-                        : " source=host-index"));
+                + (hostProjection == null
+                        ? " source=absent（目标空间就是宿主自己的 " + targetNamespace + "：目标类名不做命名空间归位）"
+                        : " source=host-index target-namespace=" + targetNamespace));
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
         // 依赖求值的视野：每条依赖落在哪一档、素材覆盖到第几档。判决行只说「谁缺依赖」，
         // 这一行说「我们是带着第几档的视野说这句话的」——两者缺一个，读者分不出误杀与真缺口。
@@ -489,6 +611,18 @@ public final class LoaderMain {
             // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
             // 玩家自己决定要不要冒险，但知情权不能省。
             out.println("REFUSED strict: " + pipeline.unmappedDebts().size() + " 条能力缺口（--strict）");
+            // 开了 strict 的人要的是「到底缺什么」：拒绝之后逐条点名，而不是只给一个总数。
+            // 码取自缺口记录本身（不在这里重拼、也不换成别的码），与宿主那一侧的 refusal 行同一种写法。
+            for (String line : strictRefusalLines(pipeline.conversionGaps())) {
+                out.println(line);
+            }
+            if (pipeline.conversionGaps().isEmpty()) {
+                // 这批欠账只有字符串形态（注入面的整组降级走的是那条）：逐条原文照印，
+                // 宁可多印也不许只给一个数——「说了几条」与「说是哪几条」是两件事。
+                for (String debt : pipeline.unmappedDebts()) {
+                    out.println("refusal STRICT/UNMAPPED_DEBT detail=" + debt);
+                }
+            }
             return EXIT_REFUSED;
         }
         int dumpResult = dumpUnmapped(verdict, dumpUnmapped, out, err);
@@ -504,8 +638,10 @@ public final class LoaderMain {
                     yield arbitrationExit;
                 }
                 // 内核必须复用这份索引（按注入层真正收到的宿主类建），不许自己再建一份——
-                // 两份索引分叉过一次，方向是把正常模组判死。
-                RuntimeKernel.Outcome kernel = RuntimeKernel.run(modJars, index, TRACE_TICKS);
+                // 两份索引分叉过一次，方向是把正常模组判死。判决同理：这一次运行只认上面那一次判决，
+                // 内核不再拿一份没有目标类名归位的 pipeline 重判一遍。
+                RuntimeKernel.Outcome kernel =
+                        RuntimeKernel.run(planned, pipeline.unmappedDebts(), modJars, TRACE_TICKS);
                 if (kernel instanceof RuntimeKernel.Outcome.Refused refusedByKernel) {
                     // 内核自己已经判了拒绝时，trace 的 inputs 当然为空——那是拒绝的结果，不是原因。
                     // 在这里拿空 inputs 去套「放行前 trace 必须自洽」的闸门，会把内核的真码换成 TRACE_INVALID，
@@ -522,6 +658,7 @@ public final class LoaderMain {
                             + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                             + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                             + " total=" + tally.total());
+                    printTallyByCode(tally, out);
                     yield EXIT_REFUSED;
                 }
                 LoadTrace trace = traceOf(kernel);
@@ -537,8 +674,19 @@ public final class LoaderMain {
                     out.println("format " + note);
                 }
                 RefusalTally tally = RefusalTally.of(List.of(), planned.plan().skipped());
-                out.println("skipped=" + tally.skipped());
+                // 跳过数分两级印，键名带作用域：`skipped.plan=` 是**静态计划**跳过的声明数（required=false
+                // 且目标类不在，整条配置缺席）。注入点级那个数此刻还算不出来——注入还没跑，
+                // 它在注入台账落地之后印（`skipped.injectionPoint=`，见 apply 之后那一行）。
+                // 合成一个裸 `skipped=` 时，读的人无法分辨这两件事，而它们对玩家说的话完全不同：
+                // 前者是「模组标了可选、目标缺失」，后者是「目标在、注入点一处都没匹配」。
+                out.println("skipped.plan=" + tally.planSkipped());
+                printTallyByCode(tally, out);
                 out.println("traceFingerprint: " + trace.fingerprint());
+                if (reference != null) {
+                    // 判决由 TraceDiffer 做，这里只把结果说成一行：相同，或第一处分叉在哪一节第几条、两边各是什么。
+                    // 两份 trace 来自哪两个 sha 也一起印——「同输入」这句话要有凭据，否则比的是两件说不清的东西。
+                    out.println(diffLine(diffTracePath, reference, trace));
+                }
                 if (execute) {
                     // Forge 的 interface injection：给原版类补 implements IForge*（接口上是 default，方法体不写）。
                     // 表随加载器发布在 classpath 上（带产物指纹），必须在加载器建起来之前装好：
@@ -555,12 +703,18 @@ public final class LoaderMain {
             }
             case LoaderPipeline.Verdict.Refused refused -> {
                 printRefused(refused, out);
+                if (reference != null) {
+                    out.println(DIFF_TRACE_FLAG + " skipped: 本次运行是拒绝，没有可比的 trace（拒绝记录见上）");
+                }
                 yield EXIT_REFUSED;
             }
             case LoaderPipeline.Verdict.PartiallyRefused partial -> {
                 // 首行判决仍只有两个值：有任意制品被拒 → REFUSED。逐件明细行已经在本方法前面逐条打过，
                 // 真相在那里；组级的「部分放行」不进通过率，通过率永远按制品算。
                 printRefused(partial.refusals(), partial.modIds(), out);
+                if (reference != null) {
+                    out.println(DIFF_TRACE_FLAG + " skipped: 本次运行是拒绝，没有可比的 trace（拒绝记录见上）");
+                }
                 yield EXIT_REFUSED;
             }
         };
@@ -605,6 +759,11 @@ public final class LoaderMain {
         for (HostRunner.Gap gap : injection.gaps()) {
             notApplicable.add("模组 " + gap.modId() + " 的注入目标 " + gap.declaration()
                     + " 不在宿主里，跳过（" + gap.code() + "）");
+        }
+        // 宿主门面那一栏（AT 成员定位不到、界面/启动画面建不起来、事件永不派发）：不属于任何一件制品，
+        // 所以不按模组分行。文本取 {@link HostBridge.FacadeGap#line()}，与接缝摘要印的是同一份。
+        for (HostBridge.FacadeGap gap : HostBridge.gaps()) {
+            debt.add("宿主门面 " + gap.line());
         }
         // 这句话的判据是**派发台账**，不是「订阅非空」：订阅登记了、也真的派发过了，就不许说「收不到回调」。
         // 反过来说，「有回读但无决策」在这里正好是该死的形态——读数必须决定这句话说不说。
@@ -844,6 +1003,7 @@ public final class LoaderMain {
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                 + " total=" + tally.total());
+        printTallyByCode(tally, out);
         return EXIT_REFUSED;
     }
 
@@ -865,6 +1025,7 @@ public final class LoaderMain {
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                 + " total=" + tally.total());
+        printTallyByCode(tally, out);
         return EXIT_REFUSED;
     }
 
@@ -892,10 +1053,75 @@ public final class LoaderMain {
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                 + " total=" + tally.total());
+        printTallyByCode(tally, out);
         return EXIT_REFUSED;
     }
 
+    /** {@code --diff-trace} 指向的文件读不出来或不是 trace JSON：**参数错**，不是模组被拒、也不是我们崩了。 */
+    static final class UnusableTraceReference extends RuntimeException {
+        UnusableTraceReference(String reason) {
+            super(reason);
+        }
+    }
+
+    /**
+     * 读 {@code --diff-trace} 那份参照：接受两种形态——trace 本体，或带 {@code trace} 字段的判决文件（golden 是后者）。
+     *
+     * <p>读不出来就**抛** {@link UnusableTraceReference}，把「文件坏了」与「不是 trace JSON」分成两句话——
+     * 不返回空、不吞：返回空会把「我们没取到」说成「这份参照本来就没有」，而那两件事在读者眼里正好相反。
+     */
+    static LoadTrace readTraceReference(Path path) {
+        com.fasterxml.jackson.databind.JsonNode read;
+        try {
+            read = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(Files.readString(path, StandardCharsets.UTF_8));
+        } catch (IOException unreadable) {
+            throw new UnusableTraceReference("文件读不出来: " + unreadable + "（" + path + "）");
+        }
+        com.fasterxml.jackson.databind.JsonNode body = read.has("trace") ? read.path("trace") : read;
+        try {
+            return LoadTrace.fromJson(body);
+        } catch (RuntimeException malformed) {
+            throw new UnusableTraceReference("不是 trace JSON（要一份 trace 本体，或带 trace 字段的判决文件）: "
+                    + malformed.getClass().getSimpleName() + ": " + malformed.getMessage());
+        }
+    }
+
+    /** 对照文件不可用：一行人话 + 用法出口，退出码取 {@link #EXIT_USAGE}——路径是玩家给的，不是模组的事。 */
+    private static int refuseUnusableTraceReference(UnusableTraceReference unusable, PrintStream err) {
+        return usage(err, DIFF_TRACE_FLAG + " " + unusable.getMessage());
+    }
+
+    /**
+     * 一行对照结论：相同，或第一处分叉在哪一节、第几条、两边各是什么。
+     *
+     * <p>两侧的 trace 指纹一起印：「同输入」这句话要有凭据，否则读者分不清比的是哪两份东西。
+     * {@code index} 在这里印成 1 起（与 {@code TraceDiffer.Divergence#describe} 同一种数法），
+     * 免得同一处引用在日志里出现两种序号。
+     */
+    static String diffLine(Path referencePath, LoadTrace reference, LoadTrace fresh) {
+        String head = "trace-diff against=" + referencePath.getFileName()
+                + " reference=" + reference.fingerprint() + " fresh=" + fresh.fingerprint();
+        java.util.Optional<TraceDiffer.Divergence> divergence = TraceDiffer.firstDivergence(reference, fresh);
+        if (divergence.isEmpty()) {
+            return head + " identical";
+        }
+        TraceDiffer.Divergence first = divergence.orElseThrow();
+        return head + " divergent section=" + first.section() + " index=" + (first.index() + 1)
+                + " expected=" + first.expected() + " actual=" + first.actual();
+    }
+
     private static int usage(PrintStream err, String problem) {
+        return refuseUsage(err, problem);
+    }
+
+    /**
+     * 参数错的唯一出口：一行拒绝原文（带码时就是那条码）+ 用法，退出码 2。
+     *
+     * <p>单独有一个名字是因为它是 catch 里唯一的提出路：把「读不懂的映射表」这类例外折成判决而不是崩溃，
+     * 折的地方必须写得出来（静默兜底会让一次参数错误长成一次 exit 3）。
+     */
+    private static int refuseUsage(PrintStream err, String problem) {
         err.println("错误: " + problem);
         err.print(USAGE);
         return EXIT_USAGE;
@@ -919,6 +1145,18 @@ public final class LoaderMain {
     /** 官方（mojmap）映射文件：给了它，宿主索引换成 mojmap 命名，intermediary 由成员级投影翻译。 */
     static final String MOJMAP_FLAG = "--mojmap";
 
+    /**
+     * 模组把目标名写在哪个命名空间：{@code --target-namespace <ns>}，默认 {@code intermediary}。
+     *
+     * <p>为什么要有这一面：{@link #MOJMAP_FLAG} 那条路要求手里有一份 Mojang 的 ProGuard 文本，
+     * 而同一件事实在 Tiny v2 里往往已经有那一列。那张表能自己回答「哪几个命名空间两两之间投影得动」，
+     * 我们就不该再要求调用方额外准备一份文本、也不该自己去解析 tiny 的头。
+     *
+     * <p>命名空间不在表头时带码拒绝（{@code NAMESPACE_UNKNOWN}）而不是退回原名：退回原名等于
+     * 「模组写的是官方名，我们当成 intermediary 名去查」，查不到时那句「这个类不存在」会算在模组头上。
+     */
+    static final String TARGET_NAMESPACE_FLAG = "--target-namespace";
+
     /** 索引里同名类来自两份不同代字节：带码拒绝，不就近取舍。 */
     static final String HOST_CLASS_CONFLICT = "HOST_CLASS_CONFLICT";
 
@@ -932,11 +1170,65 @@ public final class LoaderMain {
     static final String DUMP_UNMAPPED_FLAG = "--dump-unmapped";
 
     /**
+     * 一个字符之差（漏写 / 多写 / 替换 / 相邻换位）才算「可能是想输入的开关」；差两个以上就是普通参数。
+     *
+     * <p>为什么不拒绝：这些开关与 MC 自己的参数走同一个循环，判错的代价是把游戏参数吃掉。
+     * 所以这里只回答「要不要提醒」，判决仍然交给调用点——提醒一行、照旧透传。
+     */
+    static boolean nearMiss(String given, String known) {
+        if (given.equals(known) || Math.abs(given.length() - known.length()) > 1) {
+            return false;
+        }
+        int i = 0;
+        int j = 0;
+        int edits = 0;
+        while (i < given.length() && j < known.length()) {
+            if (given.charAt(i) == known.charAt(j)) {
+                i++;
+                j++;
+                continue;
+            }
+            if (++edits > 1) {
+                return false;
+            }
+            if (given.length() > known.length()) {
+                i++;
+                continue;
+            }
+            if (given.length() < known.length()) {
+                j++;
+                continue;
+            }
+            if (i + 1 < given.length() && j + 1 < known.length()
+                    && given.charAt(i) == known.charAt(j + 1) && given.charAt(i + 1) == known.charAt(j)) {
+                i += 2;
+                j += 2;
+                continue;
+            }
+            i++;
+            j++;
+        }
+        return edits + Math.max(given.length() - i, known.length() - j) <= 1;
+    }
+
+    /**
      * 严格模式：默认宽松+响亮（能做多少做多少，每条都说出来），{@code --strict} 下任何「我方债」直接拒绝并停止。
      *
      * <p>玩家自己决定要不要冒险，但知情权不能省——所以默认永不静默，严格模式只是把「说出来」升级成「停下来」。
      */
     static final String STRICT_FLAG = "--strict";
+
+    /**
+     * trace 对照：{@code --diff-trace <文件>}，跑完把现场 trace 与盘上那份比对。
+     *
+     * <p>为什么要有这一面：{@code TraceDiffer} 是 CLS-021 的判据（同输入必有同 trace；不同要指出第一处分叉），
+     * 而它此前**只有测试能调**——偏偏误杀分析最需要它的就是人（同一批制品、两次运行、第一次分叉在哪）。
+     * 这不是第二份比对逻辑：命令行只把两份 trace 交给同一个 {@code TraceDiffer}，判决仍由它做。
+     *
+     * <p>为什么读不出来算参数错（{@code EXIT_USAGE}=2）而不是拒绝（1）或崩溃（3）：路径是玩家给的，
+     * 文件坏了不是模组的事、也不是我们的装配崩了。三种结局里这一条走「不能做并说清为什么」。
+     */
+    static final String DIFF_TRACE_FLAG = "--diff-trace";
 
     /**
      * 版本 json：按它列出的 maven 坐标挑库，而不是把 {@code libraries/} 整棵树扫进来。
@@ -951,6 +1243,21 @@ public final class LoaderMain {
 
     /** 从启停清单恢复被移到 .disabled 的模组，恢复完就退出（界面文案承诺过「可从清单恢复」）。 */
     static final String RESTORE_DISABLED_FLAG = "--restore-disabled";
+
+    /**
+     * 参与「近似拼错」比对的开关：只有 loader 级的那几个。
+     *
+     * <p>放在全部开关常量**之后**：静态初始化器不许前向引用（`illegal forward reference`），
+     * 而这张表天生要把它们全列一遍。
+     *
+     * <p>游戏自己的参数（`--username`、`--width`…）不在此列——它们本来就该原样透传，
+     * 拿它们去跟我们的开关算编辑距离只会制造噪声。
+     */
+    private static final List<String> NEAR_MISS_FLAGS = List.of(
+            EXECUTE_FLAG, MAPPINGS_FLAG, LIBRARIES_FLAG, FORGE_INTERFACES_FLAG, MOJMAP_FLAG,
+            TARGET_NAMESPACE_FLAG,
+            DUMP_UNMAPPED_FLAG, STRICT_FLAG, DIFF_TRACE_FLAG, VERSION_FLAG, INJECTION_SURFACE_FLAG,
+            RESTORE_DISABLED_FLAG);
 
     /** 加载器自身的库一律不进运行期父层：它们是输入格式的参考数据，不是运行时主导。 */
     private static final List<String> REFUSED_LIBRARY_PREFIXES =
@@ -1016,7 +1323,7 @@ public final class LoaderMain {
         if (versionJson == null) {
             libraries = libraryJars(libraryPaths);
         } else {
-            libraries = versionLibraries(versionJson, libraryPaths, out, true);
+            libraries = versionLibraries(versionJson, libraryPaths, out, true).jars();
             if (libraries.isEmpty()) {
                 // 0 条库会让帧计算与继承链全线退化，症状却是「模组的目标类不存在」——那条假缺口会把结论说反。
                 // 所以这里必须响亮地喊，不许安静地继续。
@@ -1067,21 +1374,43 @@ public final class LoaderMain {
         // 所以在这里装配（此时制品清单已齐），由 HostClassLoader 在定义原版类时应用。
         // 制品自己的 AT 由 parse 逐件读（含 JiJ 嵌套 jar）；Forge 那 468 条 widening 是**我们自己的数据资产**，
         // 随加载器发布在 classpath 上（dev/unimute/host/at/），不读玩家磁盘上的 forge-*-universal.jar。
-        AccessTransformers accessTransformers =
-                AccessTransformers.parse(new java.util.ArrayList<>(new java.util.LinkedHashSet<>(jarsByFileName.values())));
-        HostClassLoader.installAccessTransformers(accessTransformers);
+        dev.unimute.inject.at.AccessTransformerEngine.install(mappings,
+                new java.util.ArrayList<>(new java.util.LinkedHashSet<>(jarsByFileName.values())),
+                hostIndex.hostView().internalNames());
+        // access 位白名单：与 AT 同一个时机（任何原版类被定义之前）。
+        ClassTransforms.install();
+        // 往原版类里补成员：与接缝同一个装配点、同一个时机（任何原版类被定义之前）。
+        dev.unimute.host.patch.HostPatches.install();
         // Forge 的 interface injection：给原版类补 implements IForge*（方法体不写，接口上是 default）。
         // 表由 L3 从补丁 jar 与 vanilla jar 的 implements 差集反推；没给表时启动摘要打 table=absent，
         // 不静默跳过——否则模组撞到的 NoSuchMethodError 会被读成它自己的问题。
         // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
         // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
-        ModByteProjection.useIndexAliasesFromJar(hostJar);
+        ModByteProjection.installStartupMappings(hostJar, mappings);
         // 类型层级端口接的是本次加载真正在用的那份索引（{@code index()} 而不是另建一份）：
         // {@code @Coerce} 的宽返回靠它判「真能赋值 / 确知不能 / 查不到」，三态一一对应、不许折。
+        // 玩家开关的**最后一跳**要自己出声：这一行说的就是这个值从哪来、往下传的是什么。
+        // 没有它时，「玩家开了严格模式」与「装配层收到了严格模式」在日志上分不开——今天已经在
+        // 「defaultRequire 推 strict」「两参 applyPerSource」两处踩过同一形态。
+        out.println("loader-strict strict=" + strict + " source=" + (strict ? "command-line" : "default"));
+        // 玩家的 --strict 原样交给注入装配：引擎按这一个布尔决定「缺口记一行继续」还是「带同一个码拒绝」。
+        // 不在这里折成 defaultRequire：那是模组的声明，与玩家要不要冒险是两件事。
         InjectionWiring.Applied injection = InjectionWiring.apply(
-                mods, jarsByFileName, classTable, HostTypeAssignability.of(hostIndex));
+                mods, jarsByFileName, classTable, HostTypeAssignability.of(hostIndex), strict);
         out.println(injection.summary());
+        // 注入点级的跳过数直接取注入台账（`Applied.absent()` 就是台账里 SKIPPED 那一栏），装配层不重算第二份：
+        // 两处各数一遍，迟早出现同一次跳过在两个数里各记一次。计划级那个数早已在判决行印出（`skipped.plan=`），
+        // 两者分开印、各有作用域，任何一行自解释。
+        out.println("skipped.injectionPoint=" + injection.absent());
         for (String line : injection.ledgerLines()) {
+            out.println(line);
+        }
+        // 缺席与内置站点各占一节，排在模组行之后：两者都不占制品的判决账。
+        // 为什么分节而不并进模组行：那个行形被冻结用例钉着（每行 `injection `、含 REFUSED 的行数 == refused()）。
+        for (String line : injection.absentLines()) {
+            out.println(line);
+        }
+        for (String line : injection.builtinSites()) {
             out.println(line);
         }
         for (HostRunner.Gap gap : injection.gaps()) {
@@ -1094,6 +1423,8 @@ public final class LoaderMain {
                 : HostClassLoader.openRemapped(hostJar, injection.transformedClasses(), names, libraries)) {
             // 界面注入要用同一个加载器解析游戏类：登记在这里，注入处理器在游戏运行时会读它。
             HostLoaderHandle.set(hostLoader);
+            // 别名按**这一份**视图作答（就是实际用于校验的那一份）：宿主类的几种写法在这里合成同一个 Class。
+            hostLoader.hostView(hostIndex.hostView());
             // 自证：接口注入有没有真的落到类上。`interface-injection=` 数的是我们改了几份字节，
             // 这一行是读者一侧的证据——反射看 class_1799 的接口表里到底有没有 IForgeItemStack。
             out.println(InterfaceInjection.selfProof(hostLoader));
@@ -1190,8 +1521,22 @@ public final class LoaderMain {
             for (HostRunner.Gap gap : report.gaps()) {
                 out.println("refusal STRICT/" + gap.code() + " subject=" + gap.modId() + " detail=" + gap.declaration());
             }
-            out.println("tally CAPABILITY_GAP=" + report.gaps().size() + " LOADER_DEFECT=0 MOD_DEFECT=0 MOD_CONFLICT=0 total="
-                    + report.gaps().size());
+            // 同一批里可能既有缺口又有已被拒的件：拒的记录不许因为「先看见缺口」而被吞掉，
+            // 四个桶的数字必须是量出来的，不是照着「缺口之外都为 0」填的。
+            List<LoadRefusal> alsoRefused =
+                    outcome instanceof HostRunner.Outcome.Refused refused ? refused.failures() : List.of();
+            for (LoadRefusal refusal : alsoRefused) {
+                out.println("refusal " + refusal);
+            }
+            RefusalTally alongside = RefusalTally.of(alsoRefused);
+            Map<RefusalTally.Bucket, Integer> byBucket = alongside.byBucket();
+            out.println("tally CAPABILITY_GAP=" + report.gaps().size()
+                    + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
+                    + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                    + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                    + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                    + " total=" + (report.gaps().size() + alongside.total()));
+            printTallyByCode(alongside, out);
             return EXIT_REFUSED;
         }
         if (outcome instanceof HostRunner.Outcome.Refused refused) {
@@ -1207,6 +1552,7 @@ public final class LoaderMain {
                     + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                     + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                     + " total=" + tally.total());
+            printTallyByCode(tally, out);
             return EXIT_REFUSED;
         }
         return EXIT_PLANNED;
@@ -1249,7 +1595,7 @@ public final class LoaderMain {
      * 由 {@code host-libraries} 行说明），不做「找不到就换一个版本」的猜测。
      * 加载器自身的库（Forge / NeoForge / fabric-loader / Mixin）逐个拒绝，理由是运行时主导权在我们。
      */
-    private static List<Path> versionLibraries(
+    private static ResolvedLibraries versionLibraries(
             Path versionJson, List<Path> libraryPaths, PrintStream out, boolean report) throws IOException {
         com.fasterxml.jackson.databind.JsonNode root;
         try (java.io.InputStream input = Files.newInputStream(versionJson)) {
@@ -1279,6 +1625,7 @@ public final class LoaderMain {
         }
         List<Path> jars = new ArrayList<>();
         int declared = 0;
+        int jsonResolved = 0;
         for (com.fasterxml.jackson.databind.JsonNode library : root.path("libraries")) {
             String name = library.path("name").asText("");
             boolean refused = REFUSED_LIBRARY_PREFIXES.stream().anyMatch(name::startsWith);
@@ -1299,6 +1646,7 @@ public final class LoaderMain {
                 Path jar = candidateRoot.resolve(relative);
                 if (Files.isRegularFile(jar)) {
                     jars.add(jar);
+                    jsonResolved++;
                     break;
                 }
             }
@@ -1308,7 +1656,9 @@ public final class LoaderMain {
         if (report) {
             out.println("library-json declared=" + declared + " resolved=" + jars.size() + " roots=" + roots.size());
         }
-        return List.copyOf(jars);
+        // 声明数与解析数必须一起交出去：coverage 那一行只能由它算，不能由一个常量顶替。
+        return new ResolvedLibraries(
+                List.copyOf(jars), java.util.Optional.of(new LibraryManifest(declared, jsonResolved)));
     }
 
     /** {@code group:artifact:version[:classifier]} → maven 布局的相对路径；形态不合就返回空串。 */
@@ -1324,9 +1674,47 @@ public final class LoaderMain {
         return group + "/" + artifact + "/" + version + "/" + artifact + "-" + version + classifier + ".jar";
     }
 
-    private static List<Path> resolveLibraries(
+    /**
+     * 版本清单这一格的原样事实：清单声明几条、其中几条解析成了文件。
+     *
+     * <p>{@code resolved} 只数**清单里这一条解析成文件**的件数，不把调用方另外递进来的 jar 算进去——
+     * 「声明 8 条、拿到 7 条」是缺口，「另外还递来一件」不是缺口。
+     */
+    record LibraryManifest(int declared, int resolved) {
+
+        LibraryManifest {
+            if (declared < 0 || resolved < 0) {
+                throw new IllegalArgumentException("清单条数不得为负: declared=" + declared + " resolved=" + resolved);
+            }
+            if (resolved > declared) {
+                throw new IllegalArgumentException(
+                        "解析成功 " + resolved + " 件多于声明 " + declared + " 条：这两个数不是同一份清单的事实");
+            }
+        }
+
+        boolean complete() {
+            return declared == resolved;
+        }
+
+        /** 调用方直接递来一整份 jar 清单（没有版本 json）：这一份就是它声明的全部。 */
+        static LibraryManifest of(List<Path> jars) {
+            return new LibraryManifest(jars.size(), jars.size());
+        }
+    }
+
+    /**
+     * 库解析的两个结局：用哪些 jar，以及**这份清单完不完整**。
+     *
+     * <p>{@code manifest} 为空表示没有版本 json——「声明几条」这件事我们不知道。它既不是零条，
+     * 也不是「全在索引里」，这两种读法都会让 downstream 拿一句我们没资格说的话去判模组的罪。
+     */
+    record ResolvedLibraries(List<Path> jars, java.util.Optional<LibraryManifest> manifest) {}
+
+    static ResolvedLibraries resolveLibraries(
             Path versionJson, List<Path> libraryPaths, PrintStream out, boolean report) throws IOException {
-        return versionJson == null ? libraryJars(libraryPaths) : versionLibraries(versionJson, libraryPaths, out, report);
+        return versionJson == null
+                ? new ResolvedLibraries(libraryJars(libraryPaths), java.util.Optional.empty())
+                : versionLibraries(versionJson, libraryPaths, out, report);
     }
 
     /**
@@ -1345,20 +1733,27 @@ public final class LoaderMain {
      * **只印不改**——「选错空间要带码拒」与「混合批次怎么处理」另行裁定，这一行先让错误在日志第一眼可见。
      */
     /**
-     * 索引的自证面（L5 侧消费的那一半）：{@code choiceLines()} 原样印，{@code unjudgedMemberCount()} 与
+     * 索引的自证面（L5 侧消费的那一半）：{@code choiceLines()} 与 {@code hitLines()} 原样印，{@code unjudgedMemberCount()} 与
      * {@code hasProjection()} 合成一行「我们判不了多少成员、因为投影在不在」。
      *
      * <p>分工（与 L4 约定、不重不漏）：L5 读 {@code choiceLines} 与 {@code unjudgedMemberCount/hasProjection}
      * ——启动摘要面；L4 读 {@code unresolvedProjectionRefusal(subject)} 与 {@code targetOrigin(...)}
      * ——注入台账面。两边各读一份子集，谁都不印对方的，避免同一件事在报表里出现两遍还算成两条证据。
      */
-    private static void printIndexSelfReport(JarInjectionTargetRegistry index, PrintStream out) {
+    static void printIndexSelfReport(JarInjectionTargetRegistry index, PrintStream out) {
         List<String> choices = index.choiceLines();
+        // 命中行与「我们做了选择」是两件事：前者是「这个名字命中了几条」，后者是「多条时我们选了哪条」。
+        // 只印后者时，多匹配这件事在日志里等于没发生过——记了没人读，和没记一样。
+        List<String> hits = index.hitLines();
         out.println("index-selfreport choices=" + choices.size()
+                + " hits=" + hits.size()
                 + " unjudged-members=" + index.unjudgedMemberCount()
                 + " projection=" + (index.hasProjection() ? "present" : "absent"));
         for (String line : choices) {
             out.println("index-choice " + line);
+        }
+        for (String line : hits) {
+            out.println("index-hit " + line);
         }
     }
 
@@ -1418,7 +1813,8 @@ public final class LoaderMain {
     }
 
     private static JarInjectionTargetRegistry mojmapIndex(
-            Path hostJar, Path mappings, Path mojmap, List<Path> libraries, PrintStream out,
+            Path hostJar, Path mappings, Path mojmap, List<Path> libraries,
+            java.util.Optional<LibraryManifest> manifest, PrintStream out,
             dev.unimute.preflight.host.HostMemberProjection projection) throws IOException {
         List<Path> kept = deduplicatedLibraries(hostJar, libraries, out::println);
         List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
@@ -1431,7 +1827,7 @@ public final class LoaderMain {
         JarInjectionTargetRegistry registry =
                 JarInjectionTargetRegistry.fromClientSources(sources, mojmapSide, projection);
         out.println("host-index mojmap classes=" + registry.size() + " sources=" + sources.size());
-        reportIndexProvenance(kept, registry.size(), out::println);
+        reportIndexProvenance(kept, registry.size(), manifest, out::println);
         return registry;
     }
 
@@ -1491,6 +1887,33 @@ public final class LoaderMain {
      */
     static JarInjectionTargetRegistry intermediaryIndex(
             Path hostJar, Path mappings, List<Path> libraries, Consumer<String> log) throws IOException {
+        return intermediaryIndex(
+                hostJar, mappings, libraries, java.util.Optional.of(LibraryManifest.of(libraries)), log);
+    }
+
+    /**
+     * 生产入口：手里有版本清单时走这一条，{@code coverage} 由清单的声明数/解析数决定。
+     *
+     * <p>两条入口共用同一段建源；差别只在「这份清单完不完整」这一格——它不许由调用形态推断，
+     * 只能由调用方交进来的证据说话。
+     */
+    static JarInjectionTargetRegistry intermediaryIndex(
+            Path hostJar, Path mappings, List<Path> libraries,
+            java.util.Optional<LibraryManifest> manifest, Consumer<String> log) throws IOException {
+        return intermediaryIndex(hostJar, mappings, libraries, manifest, log, null);
+    }
+
+    /**
+     * 同一条建源，另带一张成员投影（{@code --target-namespace} 那条路用）。
+     *
+     * <p>投影只影响「成员坐标怎么换算」，索引仍建在宿主自己的命名空间（{@code naming}）上——
+     * 两件事分开，才不会出现「索引说这个类叫 A、投影把它翻成 B」的错配。给 {@code null}
+     * 就是这条投影出现之前的行为，逐字不变。
+     */
+    static JarInjectionTargetRegistry intermediaryIndex(
+            Path hostJar, Path mappings, List<Path> libraries,
+            java.util.Optional<LibraryManifest> manifest, Consumer<String> log,
+            dev.unimute.preflight.host.HostMemberProjection projection) throws IOException {
         List<Path> kept = deduplicatedLibraries(hostJar, libraries, log);
         List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
         sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(hostJar));
@@ -1501,11 +1924,64 @@ public final class LoaderMain {
                 dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings);
         // 索引与「这份索引完不完整」必须由同一个出口给出：两者分两处写时，coverage 那一半迟早没人填，
         // 而它一旦没人填，「这个类本版本确实没有」就只能永远记成我们的债。
+        //
+        // `manifest` 在手时它**就是**那一格的事实：声明几条、解析几条。此前这里调的是不带 inventory 的重载，
+        // 于是归因行里的库条数永远是 `?`——不是没取到，是取到了没填。三态仍然保留：
+        //   manifest 缺席 → `?`（我们没拿到清单，算不出）；在册 0 条 → `0`（清单说这一版没有库）；在册 N 条 → `N`。
+        java.util.Optional<JarInjectionTargetRegistry.LibraryInventory> inventory = manifest.map(
+                known -> new JarInjectionTargetRegistry.LibraryInventory(known.declared(), known.resolved()));
         JarInjectionTargetRegistry registry =
-                JarInjectionTargetRegistry.fromClientSources(sources, naming, null);
-        reportIndexProvenance(kept, registry.size(), log);
+                JarInjectionTargetRegistry.fromClientSources(sources, naming, projection, inventory.orElse(null));
+        reportIndexProvenance(kept, registry.size(), manifest, log);
         return registry;
     }
+
+    /**
+     * 「表头里没有这个命名空间」的拒绝行：码与理由都取自映射表那一侧（{@code NamespaceViews} 的投影入口）。
+     *
+     * <p>为什么借它的异常而不是自己拼一句：{@code NAMESPACE_UNKNOWN} 的产出点只该有一个。
+     * 这里拼一份字面量，报表按码聚合时就会出现「同一条事实两个码」，而读的人分不出哪一份是真的。
+     *
+     * <p>探针类名只用来让那条拒绝抛出来：映射表按「源空间 + 目标空间」查对，探针名查不到任何东西，
+     * 于是唯一的例外就是「这一对建不起来」——那正是要报的参数错。
+     */
+    static int refuseUnknownNamespace(
+            dev.unimute.preflight.host.HostNameMappings.NamespaceViews views, String targetNamespace, PrintStream err) {
+        try {
+            views.projectClass(
+                    targetNamespace, dev.unimute.preflight.host.HostMemberProjection.INTERMEDIARY,
+                    NAMESPACE_PROBE_CLASS);
+        } catch (IllegalArgumentException refused) {
+            return refuseUsage(err, String.valueOf(refused.getMessage()));
+        }
+        // 到了这里说明映射表的两条答案互相矛盾：知道的命名空间与投影能否建起不是同一件事。
+        // 那是我方的判据错，不许静默放行——放行的后果是拿一个查不到任何名字的空间去跑整轮加载。
+        throw new IllegalStateException("映射表自相矛盾：knowsNamespace(" + targetNamespace
+                + ")=false，但投影入口给了答复（探针类 " + NAMESPACE_PROBE_CLASS + "）");
+    }
+
+    /**
+     * 目标空间由命令行指定时的成员投影：两侧都取同一份 Tiny v2 的列，不经 ProGuard 文本。
+     *
+     * <p>{@code intermediary} 返回空是<b>结论</b>而不是省略：模组写的名字就是宿主自己的空间时，
+     * 投影无事可做，硬造一个同名两侧的联结只会让下游多一条「已投影」的假证据。
+     */
+    static java.util.Optional<dev.unimute.preflight.host.HostMemberProjection> projectionFromTiny(
+            Path mappings, String targetNamespace) throws IOException {
+        if (dev.unimute.preflight.host.HostMemberProjection.INTERMEDIARY.equals(targetNamespace)) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(dev.unimute.preflight.host.HostMemberProjection.join(
+                dev.unimute.preflight.host.HostNameMappings.fromTinyV2(targetNamespace, mappings),
+                dev.unimute.preflight.host.HostNameMappings.fromTinyV2(
+                        dev.unimute.preflight.host.HostMemberProjection.INTERMEDIARY, mappings)));
+    }
+
+    /**
+     * 探针类名：只为让映射表把「这对命名空间建不起来」那条拒绝抛出来，不参与任何查表结果。
+     * 取一个不可能出现在任何映射表里的形态——命中任何真类都会让拒绝变成「查得到这个类」。
+     */
+    static final String NAMESPACE_PROBE_CLASS = "dev/unimute/NamespaceProbe$NeverMapped";
 
     /**
      * 本批制品的类表（先到者胜，被丢的那份记在索引的 shadowed 里）。
@@ -1536,11 +2012,63 @@ public final class LoaderMain {
      * 它**不含制品自己的类**：制品源由转换与预检那一路补，索引这一层不替它答，所以本行不许被读成
      * 「整个加载集都看全了」。
      */
-    private static void reportIndexProvenance(List<Path> libraries, int indexed, Consumer<String> log) {
-        log.accept("host-index coverage=HOST_COMPLETE libs=" + libraries.size()
-                + " source=" + (libraries.isEmpty() ? "client-jar" : "client-jar+libraries")
-                + " provenance=none indexed=" + indexed);
+    private static void reportIndexProvenance(
+            List<Path> libraries, int indexed, java.util.Optional<LibraryManifest> manifest, Consumer<String> log) {
+        log.accept(provenanceLine(libraries, indexed, manifest));
     }
+
+    /**
+     * 严格模式中止时的逐条拒绝行：码取自缺口记录本身，不在这里重拼。
+     *
+     * <p>为什么不让调用点各拼一份：宿主那一侧（{@code report.gaps()}）与转换这一侧（{@code conversionGaps()}）
+     * 是两批记录，写成两套拼法就会出现「同一个码在这一侧叫 STRICT/X、在那一侧叫 X」——按码聚合的报表
+     * 当场对不上，而这正是 {@code --strict} 唯一要被验收的形式。
+     */
+    static java.util.List<String> strictRefusalLines(java.util.List<LoaderPipeline.ConversionGap> gaps) {
+        java.util.List<String> lines = new ArrayList<>();
+        for (LoaderPipeline.ConversionGap gap : gaps) {
+            lines.add("refusal STRICT/" + gap.code() + " subject=" + gap.modId()
+                    + " detail=" + gap.declaration() + " artifact=" + gap.artifact());
+        }
+        return lines;
+    }
+
+    /**
+     * 视野自述那一行的唯一产出点：{@code coverage} 由证据算，不是字面常量。
+     *
+     * <p>为什么这一格比缺功能严重：本行唯一的用途是「当我们把『目标找不到』判给模组时，说明我们的视野从哪儿来」。
+     * 写死 {@code HOST_COMPLETE} 等于在没有清单时也替自己作证，而下游会据此把我们的视野缺口记成模组缺陷——
+     * 归因错一次，玩家去找模组作者，作者说不是他的问题，两边都输。
+     *
+     * <p>三档按「缺的东西能不能点名」划：
+     * <ul>
+     *   <li>{@code HOST_COMPLETE}：拿到了清单，且清单里每一条都解析成了文件；</li>
+     *   <li>{@code HOST_INCOMPLETE}：拿到了清单，但有 {@code declared - resolved} 条没解析成文件——缺几条点几条；</li>
+     *   <li>{@code HOST_UNKNOWN}：没有版本清单（只给了 {@code --libraries}），「声明几条」这件事我们不知道。</li>
+     * </ul>
+     *
+     * <p>{@code HOST_UNKNOWN} 不许被读成「零条库」，也不许被读成「全在索引里」：它是「算不出」。
+     */
+    static String provenanceLine(List<Path> libraries, int indexed, java.util.Optional<LibraryManifest> manifest) {
+        String source = libraries.isEmpty() ? "client-jar" : "client-jar+libraries";
+        String head = "host-index coverage=";
+        if (manifest.isEmpty()) {
+            return head + "HOST_UNKNOWN libs=" + libraries.size() + " source=" + source
+                    + " provenance=none indexed=" + indexed
+                    + " declared=? reason=没有版本清单：清单声明几条算不出，本行不许被读成「全在索引里」";
+        }
+        LibraryManifest known = manifest.get();
+        if (known.complete()) {
+            return head + "HOST_COMPLETE libs=" + libraries.size() + " source=" + source
+                    + " provenance=none indexed=" + indexed;
+        }
+        int missing = known.declared() - known.resolved();
+        return head + "HOST_INCOMPLETE libs=" + libraries.size() + " source=" + source
+                + " provenance=none indexed=" + indexed
+                + " declared=" + known.declared() + " resolved=" + known.resolved() + " missing=" + missing
+                + " reason=清单里有 " + missing + " 条没解析成文件，我们没看全，不许据此判「宿主里没有这个类」";
+    }
+
 
     /**
      * 把一份库 jar 里被遮蔽的类剔掉，落到临时目录的另一份 jar：索引只认 jar，所以「按类取舍」必须落成文件。
@@ -1633,7 +2161,7 @@ public final class LoaderMain {
                     .thenComparing(claim -> claim.origin().path())
                     .thenComparing(claim -> claim.origin().pointer()));
             for (MixinPreflight.SlotClaim claim : claims) {
-                out.println("slot " + slot.getKey() + " mod=" + claim.modId() + " strategy=" + claim.strategy()
+                out.println("slot " + slot.getKey() + " mod=" + claim.modId() + " declared=" + claim.strategy()
                         + " declaredAt=" + claim.origin().path() + " " + claim.origin().pointer());
             }
         }
@@ -1641,6 +2169,25 @@ public final class LoaderMain {
             out.println("skippedOptional mixin=" + skipped.mixinClass() + " target=" + skipped.target()
                     + " declaredBy=" + skipped.declaredBy() + " origin=" + skipped.origin().path() + " "
                     + skipped.origin().pointer());
+        }
+        // plugin 门控跳过的**汇总**行：逐条留痕在上面已经有，缺的是「本次一共跳过几条」这一句。
+        // 只有用例在调它等于「算得出、没人看得见」。N=0 也要印（那时它自带 reason），
+        // 否则「没有跳过」与「没打印」在日志里是同一个形态。
+        out.println(planned.plan().conditionalSkipLine());
+        // 垫片面需求：本次加载被点名的 distinct 垫片类数。**只印需求侧的实数**，不印覆盖率——
+        // 带 SHIM 源的索引还没搬进启动路径，没有它算出来的 cov 恒为 0，那是「我们没问」不是「零覆盖」。
+        List<MixinPreflight.SlotClaim> allClaims = new ArrayList<>();
+        for (List<MixinPreflight.SlotClaim> claims : planned.plan().bySlot().values()) {
+            allClaims.addAll(claims);
+        }
+        out.println(ShimDemandReport.pendingLine(ShimDemandReport.collect(allClaims)));
+        // 模组类投影用的是哪份表：`tables=0` 也要印（那时 source=none）——「表没装上」必须是一个可见形态，
+        // 否则它只能靠 dump 与输入逐字节相同才看得出来。
+        out.println(ModByteProjection.summaryLine());
+        // 计划期攒下的宿主缺口（跨父同名库未隔离等）：与启动摘要同一个台账，谁先读到谁打印，
+        // 这样「只出计划不启动」的那条路上这些行也不会消失——否则同一批制品走两条路径会有两份不同的话。
+        for (String gap : ModByteProjection.drainHostGaps()) {
+            out.println(gap);
         }
     }
 
@@ -1653,7 +2200,11 @@ public final class LoaderMain {
         for (LoadRefusal refusal : refusals) {
             out.println("refusal " + refusal);
         }
-        RefusalTally tally = RefusalTally.of(refusals);
+        // 拒绝路径也要把计划期攒的宿主缺口打出来：拒了一部分不等于其余制品的缺口不存在，
+        // 而本条路径不经过 printPlanned，漏了这里那些行就只在台账里躺着。
+        for (String gap : ModByteProjection.drainHostGaps()) {
+            out.println(gap);
+        }        RefusalTally tally = RefusalTally.of(refusals);
         Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
         out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
                 + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
@@ -1661,7 +2212,31 @@ public final class LoaderMain {
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                 + " total=" + tally.total());
+        printTallyByCode(tally, out);
         out.println("surviving mods=" + String.join(",", survivingModIds));
+    }
+
+    /**
+     * 按码逐条印。桶回答「这件事归谁」，码回答「到底是什么事」——两份读数都要有才是可复核的：
+     * 只有桶时，一次运行里几十条拒绝全落在 {@code LOADER_DEFECT}，人还得自己数哪一类占了多少；
+     * 只有码时，读的人分不清这是我们没做到还是模组写错。
+     *
+     * <p>数据一律取 {@link RefusalTally#byCode()}，<b>不在打印点按台账重数一遍</b>：两处各数一次，
+     * 迟早出现同一批拒绝在两个读数里不一致，而那种不一致没人查得出是谁错。
+     *
+     * <p>0 条要自己说 0：一行都不印的话，读的人无法区分「没有拒绝」与「这一栏没接上」。
+     */
+    private static void printTallyByCode(RefusalTally tally, PrintStream out) {
+        Map<String, Integer> byCode = tally.byCode();
+        if (byCode.isEmpty()) {
+            out.println("tally-by-code none: 0 条拒绝记录，桶与码都没东西可聚合");
+            return;
+        }
+        StringBuilder line = new StringBuilder("tally-by-code");
+        for (Map.Entry<String, Integer> count : byCode.entrySet()) {
+            line.append(' ').append(count.getKey()).append('=').append(count.getValue());
+        }
+        out.println(line);
     }
 
     private static void printRefused(LoaderPipeline.Verdict.Refused refused, PrintStream out) {
@@ -1677,5 +2252,6 @@ public final class LoaderMain {
                 + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
                 + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
                 + " total=" + tally.total());
+        printTallyByCode(tally, out);
     }
 }

@@ -74,6 +74,8 @@ final class InterfaceInjection {
     private static final AtomicInteger SUPERS = new AtomicInteger();
     private static final Set<String> APPLIED = ConcurrentHashMap.newKeySet();
     private static final Set<String> SUPER_GAPS = ConcurrentHashMap.newKeySet();
+    /** 第几次加载：每次 {@link #install} 换代一次，自证行里印出来，免得两次加载的计数混成一份账。 */
+    private static final AtomicInteger LOAD = new AtomicInteger();
 
     /** 表里针对一个原版类的两件事：要补的接口、要换成的超类（后者没写就是 {@code null}）。 */
     record Row(List<String> addedInterfaces, String superClass) {}
@@ -135,10 +137,18 @@ final class InterfaceInjection {
         install(source, "external");
     }
 
+    /**
+     * 装表，并把它当作**一次加载的开始**：表与四个计数一起换代。
+     *
+     * <p>此前这里是「表装了第二次就抛」——那等于假定「一个 JVM 只加载一次」。测试里两条用例就互相打死，
+     * 生产里也没人写下过这条假设。现在的口径是显式的：**一次 install 打开一代（{@code load=N}）**，
+     * 同一次加载里再装第二份表才带码拒——判据是宿主加载器句柄在不在（{@code runHost} 登记、结束清掉），
+     * 那是「本次加载已经开始」的唯一现成信号。
+     */
     private static synchronized void install(Map<String, Row> source, String origin) {
-        if (table != null) {
-            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_TABLE_TWICE + ": 本次启动已经装过接口注入表，"
-                    + "第二次安装会让「命中了几条」分不清是谁的账");
+        if (HostLoaderHandle.present()) {
+            throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_TABLE_TWICE + ": 本次加载已经开始"
+                    + "（宿主加载器已登记），再装一份接口注入表会让「命中了几条」分不清是谁的账");
         }
         Map<String, Row> copy = new LinkedHashMap<>();
         for (Map.Entry<String, Row> entry : source.entrySet()) {
@@ -152,6 +162,14 @@ final class InterfaceInjection {
         }
         table = Map.copyOf(copy);
         provenance = origin;
+        // 换代：上一条加载的计数不许跟到这一条里来——`interface-injection=3/78` 混着两条加载的命中数，
+        // 读者无从知道这 3 条属于哪一次。行里带 `load=` 就是为这件事。
+        LOAD.incrementAndGet();
+        INJECTED.set(0);
+        CLASSES.set(0);
+        SUPERS.set(0);
+        APPLIED.clear();
+        SUPER_GAPS.clear();
     }
 
     /** 读 TSV：{@code 原版名<TAB>intermediary 名<TAB>加上的接口,…<TAB>换掉的超类<TAB>说明}。 */
@@ -307,7 +325,7 @@ final class InterfaceInjection {
                 + " rows=" + rows + " classes=" + CLASSES.get()
                 + " super-injection=" + SUPERS.get() + "/" + superRows
                 + " super-gaps=" + SUPER_GAPS.size()
-                + " table=present provenance=" + provenance + " phase=" + phase;
+                + " table=present provenance=" + provenance + " load=" + LOAD.get() + " phase=" + phase;
     }
 
     /**
@@ -316,20 +334,31 @@ final class InterfaceInjection {
      * <p>只有这一条能把「表读了」与「类真被改了」分开——{@link #line()} 数的是我们改了几份字节，
      * 读者一侧看到的变化必须由读者自己证明。
      */
-    static String selfProof(ClassLoader loader) {
+    static String selfProof(HostClassLoader loader) {
         String probe = "net/minecraft/class_1799";
         String wanted = "net/minecraftforge/common/extensions/IForgeItemStack";
         Map<String, Row> current = table;
         if (current == null) {
             return "interface-injection self-proof class_1799=" + probe + " implements " + wanted
-                    + "=no reason=table-absent";
+                    + "=no reason=table-absent load=" + LOAD.get();
+        }
+        if (!loader.supplies("net.minecraft.class_1799")) {
+            // 「宿主里没有这个类」不是「自证失败」：没有可证的对象。把它折成 SELF_PROOF_FAILED 并抛出，
+            // 等于让一次看不见变成一次判决、把整次加载打死——夹具里的宿主本来就不含这个类。
+            // 判据是加载器自己的提供清单（一个返回布尔的查询），不是「反射抛了没有」：
+            // 用异常当判据时，「没有这个类」与「有这个类但加载失败」长得一模一样。
+            return "interface-injection self-proof class_1799=" + probe + " implements " + wanted
+                    + "=unknown selfProof=not-applicable reason=host-class-absent load=" + LOAD.get()
+                    + "（宿主里没有这个类：本次没有可证的对象，记我方缺口，继续加载）";
         }
         Class<?> type;
         try {
             type = Class.forName("net.minecraft.class_1799", false, loader);
-        } catch (ClassNotFoundException absent) {
+        } catch (ClassNotFoundException inconsistent) {
+            // 提供清单说它在、加载却抛：清单与加载器不一致，这才是我们坏了，得让人看见。
             throw new IllegalStateException(HostCodes.INTERFACE_INJECTION_SELF_PROOF_FAILED
-                    + ": 自证要用 class_1799，但宿主加载器里取不到它", absent);
+                    + ": 提供清单里有 class_1799，加载却抛 ClassNotFoundException——索引与加载器不一致",
+                    inconsistent);
         }
         boolean found = false;
         for (Class<?> implemented : type.getInterfaces()) {
@@ -356,7 +385,7 @@ final class InterfaceInjection {
         }
         return "interface-injection self-proof class_1799=" + probe + " implements " + wanted + "=yes"
                 + " interfaces=" + type.getInterfaces().length
-                + " super=" + superName + " expected=" + expectedSuper + " ok=yes";
+                + " super=" + superName + " expected=" + expectedSuper + " ok=yes load=" + LOAD.get();
     }
 
     /** 表里所有被补上去的接口（内部名），给「模组引用了表里没有的接口」那条缺口用。 */

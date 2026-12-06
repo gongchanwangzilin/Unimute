@@ -5,6 +5,7 @@ import net.minecraft.class_1799;
 import net.minecraft.class_327;
 import net.minecraft.class_332;
 import net.minecraft.class_5684;
+import net.minecraftforge.eventbus.api.Cancelable;
 import net.minecraftforge.eventbus.api.Event;
 
 /**
@@ -67,7 +68,16 @@ public abstract class RenderTooltipEvent extends Event {
         this.y = value;
     }
 
-    /** 原版画之前（模组可以改坐标、换字体）。 */
+    /**
+     * 原版画之前（模组可以改坐标、换字体）。
+     *
+     * <p><b>可取消</b>：上游 {@code RenderTooltipEvent$Pre} 的类级 {@code RuntimeVisibleAnnotations} 有
+     * {@code Lnet/minecraftforge/eventbus/api/Cancelable;}（{@code javap -v} 原文）；{@code $Color} 在
+     * 47.4.28 里存在但没有这个注解，{@code $Post} 上游 47.4.28 <b>根本没有</b>——所以「整段替换提示框」
+     * 只在 {@code Pre} 上能取消。
+     * 缺这一格时模组在提示框渲染里 {@code setCanceled(true)} 会被 {@code Event#setCanceled} 抛出去。
+     */
+    @Cancelable
     public static class Pre extends RenderTooltipEvent {
         public Pre(class_1799 itemStack, class_332 guiGraphics, int x, int y) {
             super(itemStack, guiGraphics, x, y);

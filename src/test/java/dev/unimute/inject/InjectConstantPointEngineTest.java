@@ -322,13 +322,20 @@ class InjectConstantPointEngineTest {
     }
 
     @Test
-    void argsOnAHeadPointAreRefusedInsteadOfIgnored() {
+    void argsOnAHeadPointAreRecordedAsAGapNotRefused() {
         byte[] mixinBytes = mixin(new Handler_("mark", "(I" + CALLBACK_INFO + ")V",
                 injectAtHeadWithArgs("mixed(I)I", List.of("intValue=41"))));
 
         InjectionEngine.Outcome outcome = apply(mixinBytes);
-        assertEquals(List.of("AT_ELEMENT_UNSUPPORTED"), codes(outcome), outcome.ledger().toString());
-        assertTrue(outcome.of(InjectionEngine.Status.REFUSED).get(0).detail().contains("args"),
-                "拒绝理由要指名是 args：" + outcome.of(InjectionEngine.Status.REFUSED).get(0).detail());
+        assertEquals(
+                List.of(),
+                codes(outcome),
+                "HEAD 上的 args 是上游合法元素、我们没解释：这一档记缺口，不许进 REFUSED 桶");
+        List<InjectionEngine.LedgerEntry> skipped = outcome.of(InjectionEngine.Status.SKIPPED);
+        assertEquals(1, skipped.size(), outcome.ledger().toString());
+        assertEquals("AT_ELEMENT_UNSUPPORTED", skipped.get(0).code(), outcome.ledger().toString());
+        assertTrue(
+                skipped.get(0).detail().contains("args"),
+                "缺口行要指名是 args，否则读日志的人查不到是哪个元素：" + skipped.get(0).detail());
     }
 }

@@ -65,9 +65,25 @@ public final class AttributionTable {
         table.put(Refusals.STAGE_OUTCOME_UNKNOWN, Debt.OUR_DEBT);
         table.put(Refusals.MOD_METADATA_AMBIGUOUS, Debt.MOD_DEFECT);
         table.put(Refusals.MOD_ARCHIVE_UNREADABLE, Debt.MOD_DEFECT);
+        // 路径穿越：恶意/畸形输入，模组的事，且必须拒绝（不是缺口、不进缺口桶）。
+        table.put(Refusals.MOD_ARCHIVE_PATH_TRAVERSAL, Debt.MOD_DEFECT);
+        // 声明了注入配置却一个注入类都没接到：声明面与承载面对账不上，是制品的问题。
+        table.put(Refusals.MIXIN_DECLARATION_MISSING, Debt.MOD_DEFECT);
+        // 监听器抛异常：模组写的代码炸了。
+        table.put(Refusals.EVENT_DISPATCH_FAILED, Debt.MOD_DEFECT);
+        // 撞车三兄弟 + 占保留命名空间：撞车双方都在制品一侧，不是我们没实现。
+        table.put(Refusals.REGISTRY_DUPLICATE, Debt.MOD_CONFLICT);
+        table.put(Refusals.EVENT_DUPLICATE_SUBSCRIPTION, Debt.MOD_CONFLICT);
+        table.put(Refusals.CLIENT_DUPLICATE_HOOK, Debt.MOD_CONFLICT);
+        table.put(Refusals.REGISTRY_NAMESPACE_RESERVED, Debt.MOD_CONFLICT);
         table.put(Refusals.DEPENDENCY_CYCLE, Debt.MOD_DEFECT);
         // @At(id=X) 指向不存在的 slice：模组写了一个不存在的名字，与我们的视野无关。
         table.put(Refusals.AT_SLICE_ID_UNKNOWN, Debt.MOD_DEFECT);
+        // @At 的字面量与 At.Shift 的取值不在上游词表里：作者打错了字，不是我们没实现（那一侧是缺口码表）。
+        table.put(Refusals.AT_LITERAL_UNKNOWN, Debt.MOD_DEFECT);
+        table.put(Refusals.AT_SHIFT_UNKNOWN, Debt.MOD_DEFECT);
+        // require=N 已支持但实测匹配数不等于 N：声明是模组写的，数也从它的目标方法里数出来。
+        table.put(Refusals.MIXIN_REQUIRE_COUNT_UNMET, Debt.MOD_DEFECT);
         table.put(Refusals.REGISTRY_IDENTIFIER_REDECLARED, Debt.MOD_DEFECT);
         // 冲突侧：撞车只在「来源不同」时成立，所以与同制品重定义分属两栏。
         table.put(Refusals.MOD_ID_DUPLICATE, Debt.MOD_CONFLICT);
@@ -165,14 +181,9 @@ public final class AttributionTable {
         return Optional.ofNullable(MOD_BLAME_COUNTERPART.get(code));
     }
 
-    /** 只给「码可能来自合并前的旧记录」这类读取侧用：判不出来不猜。 */    /** 只给「码可能来自合并前的旧记录」这类读取侧用：判不出来不猜。 */
+    /** 只给「码可能来自合并前的旧记录」这类读取侧用：判不出来不猜。 */
     public static Optional<Debt> tryOf(String code) {
         Debt debt = TABLE.get(code);
         return debt == null ? Optional.empty() : Optional.of(debt);
-    }
-
-    /** 该码的归因是否依赖覆盖证据（两个方向的用例都只在有它时才有意义）。 */
-    public static boolean dependsOnCoverage(String code) {
-        return COVERAGE_DEPENDENT.contains(code);
     }
 }

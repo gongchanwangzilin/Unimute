@@ -66,6 +66,15 @@ public final class UnimuteEntry {
     public static final String SELF_CHECK = "--unimute-selfcheck";
 
     /**
+     * 玩家的严格模式开关：缺口逐条打印、继续加载是默认；带这个 flag 才中止。
+     *
+     * <p><b>它必须由这里解析并一路传下去，不能让宿主自己推。</b>严格与否是玩家的选择，
+     * 而「这份配置要求至少几处匹配」是模组的声明——宿主从别的数去推就等于替玩家做了决定，
+     * 结局是整件被拒，而日志里只会写「缺口」，写不出「谁开的严格模式」。
+     */
+    public static final String STRICT = "--strict";
+
+    /**
      * 引导链把「原版 profile 的 mainClass 是谁」用这个系统属性传进来。
      *
      * <p>我们的入口替换掉了命令行上的 {@code mainClass}，被替换掉的那个名字就只能这样传——原版 profile 的类
@@ -113,9 +122,13 @@ public final class UnimuteEntry {
     }
 
     /** {@code main} 的正文：每个结局都<b>返回</b>退出码，不在这里调 {@code System.exit}——出口只有一个。 */
-    private static int run(String[] args) throws IOException {
+    private static int run(String[] rawArgs) throws IOException {
+        // `--headless` 是**我们自己的**开关，先摘掉再往下传：游戏那边不认识它，留在参数里迟早有一天会撞上。
+        String[] args = HeadlessMode.parse(rawArgs);
+        // 只解析这一次：自证行与接缝拿到的是同一个对象，两处各解析一遍就会有两个判据。
+        StrictMode strict = StrictMode.of(Arrays.asList(args));
         if (Arrays.asList(args).contains(SELF_CHECK)) {
-            report(args);
+            report(args, strict);
             return 0;
         }
         Path gameDirectory = Path.of(valueAfter(args, "--gameDir"));
@@ -148,9 +161,23 @@ public final class UnimuteEntry {
         try (BootProgress progress = BootProgress.open(versionString(args), gameDirectory)) {
             progress.begin(gameDirectory, request.modJars());
             System.out.println(request.describe());
-            System.out.println("UNIMUTE_LAUNCH asm version=" + asmVersion());
+            // 真启动这一行才每次都打（`report(...)` 只在 `--unimute-selfcheck` 那条路上跑），
+            // 所以玩家的 `--strict` 必须在这里出现一次，否则「加了没生效」在日志上仍是空的。
+            System.out.println("UNIMUTE_LAUNCH asm version=" + asmVersion()
+                    + " strict=" + strict.enabled() + " source=" + strict.source());
+            System.out.println("UNIMUTE_VERSION version=" + BuildStamp.version()
+                    + " source=" + BuildStamp.versionSource()
+                    + " jar=" + BuildStamp.origin()
+                    + " property=" + System.getProperty("minecraft.launcher.version", "absent"));
+            // 窗口标题由游戏自己按 `minecraft.launcher.version` 拼（我们改名那条路只在门闩开了之后覆盖它）。
+            // 那一格是父进程渲染 `launcher_version` 占位符时写进来的；父进程跑 classes 目录就没有 manifest，
+            // 于是传下来的是回退值 `0.0.0-unversioned`——第二十轮实测正是这样：`UNIMUTE_VERSION` 读到
+            // manifest 的 `0.1.0-beta1`，标题却是回退值。这里用本进程的产物自证把它纠正过来。
+            if (BuildStamp.UNVERSIONED.equals(System.getProperty("minecraft.launcher.version", BuildStamp.UNVERSIONED))) {
+                System.setProperty("minecraft.launcher.version", BuildStamp.version());
+            }
             brandTheClient(versionString(args), gameDirectory);
-            exit = launch(request, args, progress, gameDirectory);
+            exit = launch(request, args, progress, gameDirectory, strict);
         }
         return exit;
     }
@@ -172,13 +199,33 @@ public final class UnimuteEntry {
                 // 恢复中断位，然后**照常往下走 halt**。这条线程的职责是「到点必退」：被中断就 return，
                 // 等于把「退出码已定却挂在关闭钩子上」重新变回无上限——那正是它存在的原因。
                 // 也不给任何默认值：这里没有「默认继续」这种结局，只有「退」这一种。
+                // 但中断是一次外部动作，只恢复中断位等于把它吞掉，所以照例记一条带码的证据再退。
                 Thread.currentThread().interrupt();
+                refuseExitGuardInterrupted(code, interrupted);
             }
             Runtime.getRuntime().halt(code);
         }, "unimute-exit-guard");
         guard.setDaemon(true);
         guard.start();
         System.exit(code);
+    }
+
+    /**
+     * 退出兜底线被打断：记一条带码的证据，退出码一个字节都不改。
+     *
+     * <p>为什么不按中断退出：这条线程存在的前提是「退出码已定就必须退」，谁打断它都不改变那个事实；
+     * 但「谁打断的」是一次可数的事件，只在心里恢复一下中断位，等于让「退出被谁提前了」在日志里不存在。
+     *
+     * <p>证据走**另一条守护线程**，不在这条线程上直接打印：兜底线存在的理由是「进程被挂住时也要退」，
+     * 而挂住的地方往往正是 stdout（管道没人读、管道满）。在这里同步 {@code println} 等于让证据去堵它
+     * 本来要救的那条路。写不出来就随 {@code halt} 一起消失——宁可少一条证据，不可少一次退出。
+     */
+    private static void refuseExitGuardInterrupted(int code, InterruptedException interrupted) {
+        String line = "UNIMUTE_EXIT_GUARD_INTERRUPTED code=" + BootCode.EXIT_GUARD_INTERRUPTED.text()
+                + " exit=" + code + " reason=" + interrupted;
+        Thread evidence = new Thread(() -> System.out.println(line), "unimute-exit-guard-evidence");
+        evidence.setDaemon(true);
+        evidence.start();
     }
 
     /**
@@ -381,7 +428,8 @@ public final class UnimuteEntry {
      * <p>每条终局都同时告诉界面怎么收场（成功交棒 / 带码拒绝 / 崩溃）——窗口留在桌面上不消失是缺陷，
      * 报一个不存在的成功状态更是缺陷。
      */
-    private static int launch(LaunchRequest request, String[] args, BootProgress progress, Path gameDirectory) {
+    private static int launch(LaunchRequest request, String[] args, BootProgress progress, Path gameDirectory,
+            StrictMode strict) {
         try {
             // 接缝之后的阶段由宿主自己推进（建加载器 / 打开客户端 jar / 装载模组 / AT / 注入 / 入口点），
             // 它们各自调用 Watchdog.stage(...)；这里只标「已交给接缝」这一格。
@@ -389,7 +437,7 @@ public final class UnimuteEntry {
             installChoiceWindow();
             Watchdog.stage(Watchdog.STAGE_HOST_LOADER, "HostLauncher.launch hostJar=" + request.hostJar(), 0);
             HostLauncher.launch(LaunchRequest.passThrough(args), request.hostJar(), request.mappings(),
-                    request.libraries(), request.modJars());
+                    request.libraries(), request.modJars(), strict.enabled());
             progress.succeeded();
             return 0;
         } catch (HostLauncher.LaunchRefused refused) {
@@ -412,16 +460,17 @@ public final class UnimuteEntry {
      * 注解/声明）与制品缺陷永远不进：那两类折进来，玩家会把「模组被拒」看成「加载器崩了」，两种剧情
      * 的处置完全相反。
      *
-     * <p>四条宿主侧的码目前写的是字符串：它们所在的分支还没进本层，常量在这里不存在（写了就编不过）。
-     * 等 主 把码登记进码表、那批合进来之后，这里换成常量引用——**没登记的裸串只是暂态，不许留下**。
+     * <p>**全部引用常量，一条裸串都没有**：裸串在报表里会被算成「未登记码」，于是「加载器崩了」与
+     * 「按条款拒绝」在按码聚合时被并进同一个桶——而这两种剧情的处置完全相反。这四条曾经是字符串
+     * （当时常量还没进本层的可见面），现在 {@link HostLauncher} 已经把它们登记成 public 常量，这里直接引用。
      */
     private static final java.util.Set<String> FATAL_CODES = java.util.Set.of(
             HostLauncher.GAME_MAIN_THREW,
             HostLauncher.HOST_LOADER_UNRESOLVED,
-            "SHIM_INSTALL_UNRESOLVED",
-            "MOD_LOADER_UNRESOLVED",
-            "GAME_BINDING_UNRESOLVED",
-            "GAME_MAIN_NOT_INVOCABLE",
+            HostLauncher.SHIM_INSTALL_UNRESOLVED,
+            HostLauncher.MOD_LOADER_UNRESOLVED,
+            HostLauncher.GAME_BINDING_UNRESOLVED,
+            HostLauncher.GAME_MAIN_NOT_INVOCABLE,
             dev.unimute.failure.CrashDiagnostic.CODE);
 
     /** 这一码是不是「加载器层面无法继续」：是则按崩溃处置，否则按条款拒绝。 */
@@ -446,6 +495,10 @@ public final class UnimuteEntry {
     private static int refuse(Path gameDirectory, BootFailure.Kind kind, String code, String detail,
                             Throwable original, Optional<BootProgress> progress) {
         System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + code + " detail=" + detail);
+        // 结论已定：先把看门狗收了，再去做「等人读完」这件事。
+        // 收了之后剩下的等待是给人看的（失败页上屏、玩家点关闭），不是启动卡住——两者在日志里长得一样，
+        // 所以必须在这里把那条线划出来，而不是让它自己 20 秒后再落一行 stage-timeout。
+        Watchdog.decided(kind.name() + " code=" + code);
         BootFailure.Page page = BootFailure.page(kind, code, detail, original, gameDirectory);
         if (kind == BootFailure.Kind.CRASHED) {
             original.printStackTrace(System.out);
@@ -459,20 +512,35 @@ public final class UnimuteEntry {
         System.out.flush();
         System.out.println(page.statusLine());
         System.out.flush();
-        if (BootFailureWindow.showable()) {
+        if (BootFailureWindow.showable() && !HeadlessMode.requested()) {
             // 有窗口就**等玩家读完再退**：这是设计，不是挂死——退出码已经定了，等着不影响它。
-            // 判据是「窗口建得出来」这一件事（BootFailureWindow.showable()），所以无头跑法永远不会等；
-            // 这一行把「等」这件事变成可 grep 的事实，免得将来有人拿无头脚本的结论去推图形路径。
+            // 判据是「窗口建得出来**且**没人要无头」两件事：只看窗口会让「有桌面的机器上跑自动化」
+            // 也走『等人』那条路（实测：本机取证时 BOOT_EXIT=4 就是 120 秒硬上限等出来的）。
             System.out.println("UNIMUTE_FAILURE page=shown wait=user code=" + code);
             System.out.flush();
             progress.ifPresent(screen -> screen.handOver(code));
             BootFailureWindow.show(page);
         } else {
-            System.out.println("UNIMUTE_FAILURE page=skipped reason=headless code=" + code);
-            progress.ifPresent(screen -> holdOnSplash(screen, kind, code, detail));
+            // 无头：**同一份数据**逐行打到 stdout，然后立刻按原退出码收工。
+            // 这里不画、不等，也不调 holdOnSplash（那一支会留下启动窗口，等它的正是 120 秒硬上限）。
+            printHeadlessRecord(page);
         }
         // 退出码按「崩了」与「按条款拒绝」分开（3 / 1）：两者曾经共用 1，读密码的人只能再去翻 stdout。
         return kind == BootFailure.Kind.CRASHED ? EXIT_CRASHED : EXIT_REFUSED;
+    }
+
+    /**
+     * 无头路径上的失败记录：与失败页<b>同一份数据</b>的逐行呈现。
+     *
+     * <p>页面上有、这里也必须有：码、完整结论（含整条理由，不截）、首帧、三份证据落在哪。
+     * 少一样，无头那条路就变成了「另一套逻辑」——而验收脚本读的正是这几行。
+     */
+    private static void printHeadlessRecord(BootFailure.Page page) {
+        System.out.println("UNIMUTE_FAILURE page=skipped reason=headless source=" + HeadlessMode.source()
+                + " code=" + page.code());
+        System.out.println("UNIMUTE_FAILURE conclusion=" + page.conclusion());
+        System.out.println("UNIMUTE_FAILURE first-frame=" + page.firstFrame());
+        System.out.flush();
     }
 
     /**
@@ -532,11 +600,34 @@ public final class UnimuteEntry {
      * 我们既不能证实也不能证伪。窗口标题、主菜单左下角读的都是这一串，所以一处拼好就全都带上了。
      */
     static String versionString(String mcVersion) {
-        String launcherVersion = System.getProperty("minecraft.launcher.version", "dev");
+        // 先看**本进程这份产物自己的** manifest：发行件里它一定有（两个打包器都写并从成品 jar 回读核对）。
+        // 系统属性 `minecraft.launcher.version` 是启动计划在**父进程**里渲染好传下来的，
+        // 而父进程可能跑的是 classes 目录（没有 manifest），那一格会是 `0.0.0-unversioned`——
+        // 第十六轮实测就是这么印出来的：jar manifest 写着 0.1.0-beta1，标题却是 0.0.0-unversioned。
+        // 所以「本进程的产物自证」优先，属性只在没有戳时兜底。
+        String launcherVersion = BuildStamp.version();
+        if (BuildStamp.UNVERSIONED.equals(launcherVersion)) {
+            launcherVersion = System.getProperty("minecraft.launcher.version", launcherVersion);
+        }
         return "Unimute " + launcherVersion + " (" + mcVersion + ")" + BuildStamp.titleSuffix();
     }
 
-    private static void report(String[] args) {
+    /**
+     * 玩家 {@code --strict} 的取值，以及它是从命令行来的还是缺省值。
+     *
+     * <p>两格一起印：只印 {@code strict=false} 时，「玩家没加」与「玩家加了但没传下去」在日志上长得一模一样——
+     * 后者正是这次要修的形态。
+     */
+    record StrictMode(boolean enabled, String source) {
+
+        static StrictMode of(List<String> arguments) {
+            return arguments.contains(STRICT)
+                    ? new StrictMode(true, "command-line")
+                    : new StrictMode(false, "default");
+        }
+    }
+
+    private static void report(String[] args, StrictMode strict) {
         List<String> passThrough = Arrays.asList(args);
         System.out.println("UNIMUTE_ENTRY class=" + UnimuteEntry.class.getName());
         System.out.println("UNIMUTE_ENTRY java=" + System.getProperty("java.version")
@@ -549,7 +640,8 @@ public final class UnimuteEntry {
         System.out.println("UNIMUTE_ENTRY launchTarget=" + valueAfter(passThrough, "--launchTarget")
                 + " version=" + valueAfter(passThrough, "--version")
                 + " gameDir=" + valueAfter(passThrough, "--gameDir")
-                + " username=" + valueAfter(passThrough, "--username"));
+                + " username=" + valueAfter(passThrough, "--username")
+                + " strict=" + strict.enabled() + " source=" + strict.source());
     }
 
     /** 实参数组版本：入口拿到的是 {@code String[]}，这一层只是把它转成列表视图。 */

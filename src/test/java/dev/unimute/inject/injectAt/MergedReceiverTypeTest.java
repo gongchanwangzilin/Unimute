@@ -39,6 +39,8 @@ class MergedReceiverTypeTest {
     private static final String MIXIN = "bench.Mixin";
     private static final String CALLBACK_INFO = "org/spongepowered/asm/mixin/injection/callback/CallbackInfo";
     private static final String SUPPLIER = "java/util/function/Supplier";
+    /** invokedynamic 的调用点名字：夹具与期望共用同一个字面量，免得两边写法漂移。 */
+    private static final String LAMBDA_CALL_SITE = "get";
 
     /** 实例处理器合入后：宿主里那条成员的接收者是宿主，注入点发出的调用 owner 也是宿主。 */
     @Test
@@ -120,7 +122,7 @@ class MergedReceiverTypeTest {
                         new TransformFixtures.MethodSpec("tick", "()V", Opcodes.ACC_PUBLIC,
                                 visitor -> {
                                     visitor.visitVarInsn(Opcodes.ALOAD, 0);
-                                    visitor.visitInvokeDynamicInsn("get", "(Lbench/Mixin;)L" + SUPPLIER + ";",
+                                    visitor.visitInvokeDynamicInsn(LAMBDA_CALL_SITE, "(Lbench/Mixin;)L" + SUPPLIER + ";",
                                             bootstrap, Type.getMethodType("()L" + SUPPLIER + ";"), implMethod,
                                             Type.getMethodType("()L" + SUPPLIER + ";"));
                                     visitor.visitInsn(Opcodes.POP);
@@ -139,7 +141,9 @@ class MergedReceiverTypeTest {
         TransformResult.Transformed transformed = assertInstanceOf(TransformResult.Transformed.class, result);
         List<String> leftovers = referencesTo(transformed.bytes(), "bench/Mixin");
         assertTrue(leftovers.isEmpty(), "换体后不许再有 owner 指向混响类的引用：" + leftovers);
-        assertEquals(List.of("call invite bench/Host lambda$tick$0 (Lbench/Host;)L" + SUPPLIER + ";"),
+        // 提取器打印的是 invokedynamic 的**调用点名字**（夹具自己写的那个），不是操作码。
+        // 夹具写的是 LAMBDA_CALL_SITE，所以期望也用它，别再写第二个字面量。
+        assertEquals(List.of("call " + LAMBDA_CALL_SITE + " bench/Host lambda$tick$0 (Lbench/Host;)L" + SUPPLIER + ";"),
                 lambdaCallSites(transformed.bytes()),
                 "调用点描述符、引导句柄 owner 与句柄描述符三处都要换成宿主类");
     }

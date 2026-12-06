@@ -113,6 +113,26 @@ public final class HostMemberProjection {
         /** 解析不到：码 + 证据。 */
         record Unresolved(Reason reason, String className, String member, String detail)
                 implements Resolution {}
+
+        /**
+         * 裸名引用在父类型链上命中多个成员：**不是歧义，是上游允许的形态**。
+         *
+         * <p>Mixin 对「只写名字」的选择器语义是**所有同名成员全部命中、全部注入**；把它记成
+         * {@link Reason#MEMBER_NAME_AMBIGUOUS} 等于把玩家本来该有的几处注入删掉，而日志里只剩一行
+         * 「我们不知道选哪个」。每条命中都带真实声明者（来自宿主字节码，不是猜的），调用方逐条落地
+         * 并把 {@link #matches()} 的条数如实报到台账与摘要里。
+         */
+        record Multiple(List<Resolved> matches) implements Resolution {
+            public Multiple {
+                Objects.requireNonNull(matches, "matches");
+                if (matches.size() < 2) {
+                    // 一条命中就是 Resolved：让它走这一档，调用方会以为「多命中」是常态而不再核对计数。
+                    throw new IllegalArgumentException(
+                            "Multiple 至少有两条命中；一条命中的情形是 Resolved：" + matches.size());
+                }
+                matches = List.copyOf(matches);
+            }
+        }
     }
 
     /**
@@ -232,8 +252,22 @@ public final class HostMemberProjection {
         int unjoined = 0;
         Set<String> unjoinedEntries = new TreeSet<>();
         for (HostNameMappings.MemberEntry entry : mojmapSide.memberEntries()) {
+            // 两张表的键都在**各自 ns0（源命名空间）**里：proguard 侧是 official，mojmap->intermediary 侧是 mojmap。
+            // 拿 official 坐标去查 mojmap 键的表，只有「official 名恰等于 mojmap 名」的成员能命中——今天那 25 个
+            // DontObfuscate 类那一族。所以查之前先把这一条翻到 mojmap 坐标：owner 与描述符都要翻，名字取 mappedName。
             Optional<String> intermediaryName = intermediarySide.mappedMember(
-                    entry.owner(), entry.name(), entry.descriptor(), entry.kind());
+                    mojmapSide.classNameOrSame(entry.owner()),
+                    entry.mappedName(),
+                    mojmapSide.remapDescriptor(entry.descriptor()),
+                    entry.kind());
+            if (intermediaryName.isEmpty()) {
+                // 仓里存在两种 intermediary 表形态：产品路喂 `mojmap -> intermediary`（ns0 = mojmap，上面那次查得到），
+                // 合成/历史表喂 `official -> intermediary`（ns0 = official，键就是 official 坐标）。
+                // 两种形态对同一份事实必须给出同一结论，所以查不到时按原坐标再查一次——这是同一条判据的第二种输入，
+                // 不是第二套判据；命中的写进下面同一张 forward 表，不另开分支。
+                intermediaryName =
+                        intermediarySide.mappedMember(entry.owner(), entry.name(), entry.descriptor(), entry.kind());
+            }
             if (intermediaryName.isEmpty()) {
                 unjoined++;
                 String owner = mojmapSide.classNameOrSame(entry.owner());
@@ -358,80 +392,6 @@ public final class HostMemberProjection {
         counts.put(intermediaryNamespace + "->" + mojmapNamespace, intermediaryToMojmap.size());
         counts.put("unjoined", unjoinedCount);
         return Map.copyOf(counts);
-    }
-
-    /** 制品侧成员引用 → 我们侧的同一个成员；两个方向都靠投影，不靠两份重载。 */
-    public sealed interface Reference {
-
-        /** 归位成功：{@code owner} 与描述符都已在我们侧的命名空间里。 */
-        record Resolved(String owner, String member, String declaredBy, Projection projection) implements Reference {}
-
-        /** 归不到位：原因与证据，消费方据此带码拒绝，不许自己再猜一次。 */
-        record Unresolved(Reason reason, String detail) implements Reference {}
-    }
-
-    /**
-     * 把制品侧的成员引用（{@code owner} 与{@code descriptor} 都可能写着 mojmap）归位到我们侧（intermediary）。
-     *
-     * <h2>为什么必须有这一处</h2>
-     *
-     * <p>真实 Forge 制品里，字节码引用的是 mojmap 名与 mojmap 描述符，例如
-     * {@code net/minecraftforge/registries/IForgeRegistry#getKey(Ljava/lang/Object;)Lnet/minecraft/resources/ResourceLocation;}
-     * （13 件语料里出现 26 次）、{@code NetworkRegistry#newSimpleChannel(Lnet/minecraft/resources/ResourceLocation;…)}。
-     * 而我们的垫片按 intermediary 声明。**同一个语义在一份 classpath 上是同一个方法**——
-     * 写两份重载在 JVM 里是两个方法，模组拿到的是链接错误，而错误信息会指向垫片本身。
-     *
-     * <h2>三种输入，一个答案</h2>
-     *
-     * <ol>
-     *   <li><b>MC 类型 + 在索引里</b>：成员名与描述符都过投影，成员名还要沿继承链归位；</li>
-     *   <li><b>MC 类型 + 不在索引里</b>：{@link Reference.Unresolved}，理由是「我们有映射但没索引到它」，
-     *       <b>不是</b>「这个成员不存在」；</li>
-     *   <li><b>非 MC 类型</b>（我们自己的垫片、库、模组自身）：类名与成员名原样，只把<b>描述符</b>换到
-     *       intermediary —— 那些类型不在映射表里，它们的名字本身就是最终名。</li>
-     * </ol>
-     *
-     * @param owner      制品侧写的类型，内部名（{@code net/minecraftforge/network/NetworkRegistry}）或点分都可
-     * @param memberName 成员名（制品侧写法）
-     * @param descriptor 描述符（制品侧写法：里面的 MC 类型可能是 mojmap）
-     */
-    public Reference locateReference(
-            HostClassIndex index, String owner, String memberName, String descriptor, HostNameMappings.MemberKind kind) {
-        Objects.requireNonNull(index, "宿主索引不得为空");
-        Objects.requireNonNull(owner, "成员引用的 owner 不得为空");
-        Objects.requireNonNull(memberName, "成员名不得为空");
-        Objects.requireNonNull(descriptor, "描述符不得为空");
-        String ownerIntermediary = projectClassTo(intermediaryNamespace, owner);
-        String descriptorIntermediary = remapDescriptorTo(intermediaryNamespace, descriptor);
-        String memberIntermediary = kind == HostNameMappings.MemberKind.METHOD
-                ? memberName + descriptorIntermediary
-                : memberName + ":" + descriptorIntermediary;
-        String ownerDotted = ownerIntermediary.replace('/', '.');
-
-        if (index.facts(ownerDotted).isEmpty() && !index.facts(owner.replace('/', '.')).isPresent()) {
-            if (!isMappedClass(mojmapNamespace, ownerDotted) && !isMappedClass(intermediaryNamespace, ownerDotted)) {
-                // 非 MC 类型：名字是最终名，只有描述符需要翻译。
-                return new Reference.Resolved(
-                        ownerIntermediary, memberIntermediary, ownerDotted, Projection.IDENTITY);
-            }
-            return new Reference.Unresolved(
-                    Reason.CLASS_MAPPED_BUT_NOT_INDEXED,
-                    "映射表认得 " + owner + "，但宿主索引里没有它：这是我们没索引到，" +
-                            "不是这条引用不存在");
-        }
-
-        // MC 类型的成员名也要换（{@code getBlockState} → {@code method_8320}），所以把**原文**交给解析器，
-        // 由它按 mojmap → intermediary 归位；描述符的翻译在候选构造里已经覆盖。
-        String memberText = kind == HostNameMappings.MemberKind.METHOD
-                ? memberName + descriptor
-                : memberName + ":" + descriptor;
-        Resolution resolved = resolve(index, mojmapNamespace, intermediaryNamespace, owner, memberText);
-        if (resolved instanceof Resolution.Resolved hit) {
-            return new Reference.Resolved(
-                    hit.className().replace('.', '/'), hit.member(), hit.declaredBy(), hit.projection());
-        }
-        Resolution.Unresolved miss = (Resolution.Unresolved) resolved;
-        return new Reference.Unresolved(miss.reason(), miss.detail());
     }
 
     /**
@@ -633,13 +593,34 @@ public final class HostMemberProjection {
             }
         }
         if (matches.size() > 1) {
-            return refuse(
-                    Reason.MEMBER_NAME_AMBIGUOUS,
-                    dotted,
-                    text.name(),
-                    "只有名字的引用 \"" + text.name() + "\" 在宿主 " + dotted + " 的父类型链上对应 "
-                            + matches.size() + " 个成员: " + describe(matches)
-                            + "；缺描述符无法唯一确定，拒绝而不是按名字猜参数形态");
+            // 多命中不是歧义：上游语义是全部命中。逐条给出真实声明者（宿主字节码），交回调用方落地。
+            List<Resolution.Resolved> all = new ArrayList<>(matches.size());
+            for (String match : matches) {
+                HostNameMappings.MemberKind kind = match.contains("(")
+                        ? HostNameMappings.MemberKind.METHOD
+                        : HostNameMappings.MemberKind.FIELD;
+                Optional<String> declaring = declaringClass(index, dotted, match, visited, unindexed);
+                if (declaring.isEmpty()) {
+                    // 有一条命中说不出声明者，就不再声称这是「全部命中」：那会把一部分命中说成全部。
+                    return refuse(
+                            Reason.MEMBER_NAME_AMBIGUOUS,
+                            dotted,
+                            text.name(),
+                            "只有名字的引用 \"" + text.name() + "\" 在宿主 " + dotted + " 的父类型链上对应 "
+                                    + matches.size() + " 个成员: " + describe(matches)
+                                    + "；其中 " + match + " 的声明者没查到，不敢声称这是全部命中");
+                }
+                all.add(new Resolution.Resolved(
+                        memberNamespace,
+                        toNamespace,
+                        dotted,
+                        match,
+                        kind,
+                        Projection.REFERENCE_SHAPE_INCOMPLETE,
+                        declaring.get(),
+                        index.originOf(declaring.get()).orElse("?")));
+            }
+            return new Resolution.Multiple(all);
         }
         return refuse(
                 Reason.MEMBER_NOT_MAPPED,
@@ -723,19 +704,19 @@ public final class HostMemberProjection {
     private List<Candidate> candidates(
             HostClassIndex index, String mojmapClass, String memberNamespace, MemberText text) {
         List<Candidate> candidates = new ArrayList<>();
-        if (memberNamespace.equals(intermediaryNamespace)) {
-            // 两个方向都要走，因为「成员写在哪套命名空间」不由类名决定：
-            // 制品常把类写成 intermediary、成员写成 mojmap（refmap 产物），也常反过来。
-            // 只走 forward 时，输入是 intermediary 成员名就永远查不到——而那一格会被 IDENTITY 兜住，
-            // 于是「表里明明有这一行」被报成 MEMBER_NOT_MAPPED（假缺口，责任还翻给模组）。
-            Key mapped = lookupWithAncestors(index, mojmapClass, text);
-            if (mapped == null) {
-                mapped = lookupIntermediaryWithAncestors(index, mojmapClass, text);
-            }
-            if (mapped != null) {
-                candidates.add(new Candidate(
-                        memberOf(mapped.name(), mapped.descriptor(), text.kind()), Projection.MAPPED));
-            }
+        // 两个方向都要走，因为「成员写在哪套命名空间」不由类名决定，也不由调用方声明的
+        // memberNamespace 决定：制品常把类写成 intermediary、成员写成 mojmap（refmap 产物），也常反过来。
+        // 两张表各自按自己的拼写建键（forward 是 mojmap、backward 是 intermediary），查不中的那条自然是空，
+        // 所以两条都试没有代价。此前 forward 只在 memberNamespace==intermediary 时试——而那正是它的键
+        // （mojmap 名字 + mojmap 描述符）永远对不上的那一格，于是「类名与成员名都写 mojmap」这一类
+        // 只能落到 IDENTITY，再被报成 MEMBER_NOT_MAPPED（假缺口，责任还翻给模组）。
+        Key mapped = lookupWithAncestors(index, mojmapClass, text);
+        if (mapped == null) {
+            mapped = lookupIntermediaryWithAncestors(index, mojmapClass, text);
+        }
+        if (mapped != null) {
+            candidates.add(new Candidate(
+                    memberOf(mapped.name(), mapped.descriptor(), text.kind()), Projection.MAPPED));
         }
         // 名字已经是最终名、只有描述符里的类型还在另一套命名空间 —— **两个方向都要试**。
         // 真实制品里大量如此（Botania 的构造器目标就是：类名已经是 intermediary，描述符还是
@@ -779,7 +760,9 @@ public final class HostMemberProjection {
             // 用 forward（mojmap → intermediary）：这张表的键是「mojmap 类名 + mojmap 名字 + mojmap 描述符」。
             // 拿 backward 去查（键是 intermediary 名与描述符）永远查不到——那正是这条路径此前从不产出
             // MAPPED 候选的原因，而它上游掩在 DESCRIPTOR_ONLY 后面看不出来。
-            Key hit = mojmapToIntermediary.get(new Key(current, text.name(), text.descriptor()));
+            // 键里的类名必须是**内部名（斜杠）**：两张成员表都由映射表的类名建成，而映射表里类名是
+            // `net/minecraft/...` 这种内部名。链在索引的写法（点分）上爬，查表时换回内部名。
+            Key hit = mojmapToIntermediary.get(new Key(current.replace('.', '/'), text.name(), text.descriptor()));
             if (hit != null) {
                 return hit;
             }

@@ -45,10 +45,20 @@ class RefusalTallyMatchesVerdictTest {
         assertEquals(
                 AttributionTable.Debt.OUR_DEBT, AttributionTable.of(refusal.code()), "trace 自检失败是我方债");
         assertEquals(1, tally.total(), "一条拒绝只算一次");
+        // 桶与 kind 无关（这一条没变），但「我方债」不再等于「缺口」：
+        // TRACE_INVALID 是我们**写错了**，不是我们**没做到**——它进 LOADER_SELF_DEFECT。
+        // 判据只有一处：CapabilityGapCodes.isCapabilityGap(code) 为假的 OUR_DEBT 就是自缺陷。
+        assertFalse(
+                CapabilityGapCodes.isCapabilityGap(refusal.code()),
+                "TRACE_INVALID 不是能力缺口：我们没有「还没实现」它，我们是把它记错了");
         assertEquals(
                 1,
+                tally.in(RefusalTally.Bucket.LOADER_SELF_DEFECT).size(),
+                "归因是我方债且不是缺口 → 进自缺陷桶，与 kind 无关");
+        assertEquals(
+                0,
                 tally.in(RefusalTally.Bucket.CAPABILITY_GAP).size(),
-                "归因是我方债 → 进缺口桶，与 kind 无关");
+                "自缺陷不许记成「我们还没实现」：那一栏是待偿清单，不是垃圾桶");
         assertEquals(0, tally.in(RefusalTally.Bucket.LOADER_DEFECT).size(), "同一条不许在两个桶里各算一次");
     }
 
@@ -62,11 +72,16 @@ class RefusalTallyMatchesVerdictTest {
     void bucketNeverContradictsTheAttributionTable() {
         for (String code : AttributionTable.keys()) {
             AttributionTable.Debt debt = AttributionTable.of(code);
-            RefusalTally.Bucket expected = switch (debt) {
-                case OUR_DEBT -> RefusalTally.Bucket.CAPABILITY_GAP;
-                case MOD_DEFECT -> RefusalTally.Bucket.MOD_DEFECT;
-                case MOD_CONFLICT -> RefusalTally.Bucket.MOD_CONFLICT;
-            };
+            // 桶只有两个来源，缺一不可：① 缺口码 → 缺口桶（这一档由 CapabilityGapCodes 决定，
+            // 不由归因表决定）；② 其余按归因表的债。原先这里把 OUR_DEBT 整个等价成 CAPABILITY_GAP，
+            // 于是「我们做错了」（TRACE_INVALID 这类自缺陷）被印成「我们还没实现」。
+            RefusalTally.Bucket expected = CapabilityGapCodes.isCapabilityGap(code)
+                    ? RefusalTally.Bucket.CAPABILITY_GAP
+                    : switch (debt) {
+                        case OUR_DEBT -> RefusalTally.Bucket.LOADER_SELF_DEFECT;
+                        case MOD_DEFECT -> RefusalTally.Bucket.MOD_DEFECT;
+                        case MOD_CONFLICT -> RefusalTally.Bucket.MOD_CONFLICT;
+                    };
             if (debt == AttributionTable.Debt.MOD_CONFLICT) {
                 // 冲突档不许从这个入口产出（它必须带可重算的最小见证），所以这里只断言它会拒绝。
                 org.junit.jupiter.api.Assertions.assertThrows(
@@ -76,8 +91,17 @@ class RefusalTallyMatchesVerdictTest {
                         "冲突码 " + code + " 不许走缺陷入口");
                 continue;
             }
+            // 视野必须显式给成 COMPLETE：六参入口默认 unknown，那会把「模组有罪」的码降级成对侧码
+            // （MIXIN_REQUIRED_TARGET_UNRESOLVED → …_NOT_PROVEN_ABSENT），于是断言比的是降级前的码、
+            // 分桶读的是降级后的码，两处永远对不上。降级本身是对的，问题在这条用例拿它当探针。
             LoadRefusal refusal = Refusals.capabilityGap(
-                    "probe", "探针不变量", "CLS-005", code, "probe-subject", "探针用的拒绝理由，长度要过门禁下限");
+                    "probe",
+                    "探针不变量",
+                    "CLS-005",
+                    code,
+                    "probe-subject",
+                    "探针用的拒绝理由，长度要过门禁下限",
+                    new ViewEvidence(ViewEvidence.Completeness.COMPLETE, 0, "probe"));
             assertEquals(
                     expected,
                     RefusalTally.bucketOf(refusal),

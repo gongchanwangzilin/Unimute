@@ -2,6 +2,8 @@ package net.minecraftforge.network;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.class_1297;
 import net.minecraft.class_1937;
@@ -19,10 +21,13 @@ import net.minecraft.class_5321;
  * 所以<b>这些静态字段必须是真的实例</b>（{@code GETSTATIC} 取值），{@code with(...)} 必须返回能继续 {@code send} 的目标，
  * {@code TargetPoint.p(...)} 必须返回真的供应者。字段给 null 就是模组 clinit 或发送处当场 NPE。
  *
- * <p><b>已实现</b>：九个静态分发目标、{@code with(Supplier)} / {@code noArg()}、{@code TargetPoint} 的两个构造
- * 与 {@code p(...)}、{@link PacketTarget#getDirection()}。
- * <b>未实现</b>：{@link PacketTarget#send} —— 它要一条真实连接，我们还没有网络层，
- * 于是抛 {@code NETWORK_TRANSPORT_UNSUPPORTED}（带码、带通道）。这是能力缺口，不是模组的问题。
+ * <p><b>已实现</b>：九个静态分发目标、{@code with(Supplier)} / {@code noArg()}、上游的
+ * {@code (BiFunction, NetworkDirection)} 构造器（模组自建分发目标走它，描述符逐字对齐）、
+ * {@code TargetPoint} 的两个构造与 {@code p(...)}、{@link PacketTarget#getDirection()} 与 {@link PacketTarget#send}。
+ *
+ * <p><b>{@code send} 的两种结局</b>：模组自建目标带着自己给的 {@code Consumer<Packet<?>>}，照上游调它
+ * （真的发得出去）；我们那九个静态目标没有连接层，抛 {@code NETWORK_TRANSPORT_UNSUPPORTED}（带码、带方向与包类型）。
+ * 后者是能力缺口，不是模组的问题——写在这里，因为「静默少做」不合法。
  */
 public class PacketDistributor<T> {
 
@@ -55,19 +60,40 @@ public class PacketDistributor<T> {
 
     private final NetworkDirection direction;
 
+    /** 上游的发送函数因子；{@code null} 表示这是我们自己那九个静态目标（没有连接层可发）。 */
+    private final BiFunction<PacketDistributor<T>, Supplier<T>, Consumer<class_2596>> functor;
+
     public PacketDistributor(NetworkDirection direction) {
         this.direction = Objects.requireNonNull(direction, "分发方向");
+        this.functor = null;
+    }
+
+    /**
+     * 上游 {@code PacketDistributor(BiFunction, NetworkDirection)}——模组自建分发目标走这一条
+     * （描述符 {@code (Ljava/util/function/BiFunction;Lnet/minecraftforge/network/NetworkDirection;)V}，
+     * 逐字取自 {@code javap -p -s}）。
+     *
+     * <p>语义照上游：{@code functor.apply(this, argument)} 造出「把包交给谁」的 {@code Consumer}，
+     * {@link PacketTarget#send} 再调它。所以模组自己的分发目标是<b>真的能发</b>的——它用的是模组自己给的连接路径，
+     * 不需要我们有网络层。我们那九个静态目标没有 functor，发送时按能力缺口拒绝（见 {@link PacketTarget#send}）。
+     */
+    public PacketDistributor(
+            BiFunction<PacketDistributor<T>, Supplier<T>, Consumer<class_2596>> functor,
+            NetworkDirection direction) {
+        this.direction = Objects.requireNonNull(direction, "分发方向");
+        this.functor = Objects.requireNonNull(functor, "发送函数因子");
     }
 
     /** 带一个参数的目标（玩家 / 维度 / 点 / 实体 / 区块 / 连接列表）。 */
     public PacketTarget with(Supplier<T> argument) {
         Objects.requireNonNull(argument, "分发目标的参数供应者");
-        return new PacketTarget(direction, channelNameHint(argument));
+        return new PacketTarget(direction, channelNameHint(argument),
+                this.functor == null ? null : this.functor.apply(this, argument));
     }
 
-    /** 不带参数的目标（广播 / 发给服务端）。 */
+    /** 不带参数的目标（广播 / 发给服务端）；上游实现就是 {@code with(() -> null)}。 */
     public PacketTarget noArg() {
-        return new PacketTarget(direction, "noArg");
+        return with(() -> null);
     }
 
     /**
@@ -83,8 +109,9 @@ public class PacketDistributor<T> {
     /**
      * 一次「发给谁」的具体目标。
      *
-     * <p>上游拿一个 {@code Consumer<Packet<?>>} 做真正的发送；我们还没有连接层，
-     * 所以这里记下方向、在被 {@code send} 时带码拒绝。
+     * <p>两种来源：模组自建分发目标（{@code PacketDistributor(BiFunction, NetworkDirection)}）带一个真的
+     * {@code Consumer<Packet<?>>}，{@code send} 就调它——那是模组自己的连接路径；我们那九个静态目标没有
+     * 连接层可用，{@code send} 按能力缺口带码拒绝（{@code NETWORK_TRANSPORT_UNSUPPORTED}）。
      */
     public static final class PacketTarget {
 
@@ -92,9 +119,13 @@ public class PacketDistributor<T> {
 
         private final String targetDescription;
 
-        PacketTarget(NetworkDirection direction, String targetDescription) {
+        /** 上游的 {@code packetConsumer}；{@code null} 表示这是我们的静态目标（没有连接层）。 */
+        private final Consumer<class_2596> packetConsumer;
+
+        PacketTarget(NetworkDirection direction, String targetDescription, Consumer<class_2596> packetConsumer) {
             this.direction = direction;
             this.targetDescription = targetDescription;
+            this.packetConsumer = packetConsumer;
         }
 
         /** 这个目标往哪个方向发。 */
@@ -105,12 +136,21 @@ public class PacketDistributor<T> {
         /**
          * 上游：把已经编好的包交给连接。
          *
-         * <p>未实现（见类注释）。包的类型要写进消息里，否则「谁在用这个发送面」在日志上无从分辨。
+         * <p>有 {@code packetConsumer} 时照上游调它；没有时（我们的静态目标）抛
+         * {@code NETWORK_TRANSPORT_UNSUPPORTED}——包的类型与方向写进消息里，否则「谁在用这个发送面」
+         * 在日志上无从分辨。
+         *
+         * @throws NullPointerException          包为 null（上游 {@code Consumer} 的判据就在下游，这里提前给同一类异常）
+         * @throws UnsupportedOperationException 这个目标没有连接层可发
          */
         public void send(class_2596 packet) {
+            Objects.requireNonNull(packet, "packet");
+            if (this.packetConsumer != null) {
+                this.packetConsumer.accept(packet);
+                return;
+            }
             throw new UnsupportedOperationException("NETWORK_TRANSPORT_UNSUPPORTED: 分发包 " + targetDescription
-                    + "（方向 " + direction + "，包类型 "
-                    + (packet == null ? "null" : packet.getClass().getName())
+                    + "（方向 " + direction + "，包类型 " + packet.getClass().getName()
                     + "）需要真实连接，我们还没有网络层");
         }
     }

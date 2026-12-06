@@ -1,10 +1,14 @@
 package dev.unimute.host;
 
 import dev.unimute.failure.HostCodes;
+import dev.unimute.preflight.host.HostClassView;
 
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import java.security.CodeSource;
+import java.security.ProtectionDomain;
+import java.security.cert.Certificate;
 import java.io.InputStream;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
@@ -64,11 +68,17 @@ import java.util.zip.ZipFile;
  *       同一个名字就有两个 Class（真机 {@code org/slf4j/MarkerFactory}）。父层给不出才失败。</li>
  * </ol>
  *
- * <p>另有一条不变量让 signer 问题在源头消失：本加载器<b>只定义自己读出来的字节</b>
- * （{@code defineClass(name, bytes)} 不带 {@code CodeSource}），因此本加载器定义的任何类都不归属任何
- * jar 位置、证书数为 0、{@code getSigners()} 恒为 {@code null}；它一次都不让 {@code URLClassLoader}
- * 从 jar URL 自己 define——那条路会把类挂到 jar 位置上，签名 jar 上那份 {@code CodeSource} 就是证书。
- * 证书集为空时 {@code ClassLoader.checkCerts} 没有可比对的东西，那个 {@code SecurityException} 无从产生。
+ * <p>另有一条不变量让 signer 问题在源头消失：本加载器<b>只定义自己读出来的字节</b>，一次都不让
+ * {@code URLClassLoader} 从 jar URL 自己 define——那条路会把类挂到 jar 位置上，签名 jar 上那份
+ * {@code CodeSource} 就是证书。我们自己 define 时挂的是一份**有位置、无证书**的域
+ * （{@code new CodeSource(位置, (Certificate[]) null)}）：证书集恒为 {@code null}，
+ * {@code getSigners()} 与 {@code getCertificates()} 都是 {@code null}，于是 {@code ClassLoader.checkCerts}
+ * 没有可比对的东西，那个 {@code SecurityException} 无从产生。
+ *
+ * <p><b>为什么必须给位置</b>：位置为 null 时，模组读
+ * {@code Minecraft.class.getProtectionDomain().getCodeSource().getLocation()} 会在自己的入口点里
+ * 撞 {@code NullPointerException}（与 {@link ModClassLoader} 里那段同一个病）。位置取的是本加载器
+ * 服务的那份 jar（重映射路径下就是原版客户端 jar，宿主 jar 路径下就是宿主 jar）。
  *
  * <p>能力边界（写出来而不是藏着）：变换后的宿主字节码里若有对**模组侧 handler 类**的引用，
  * 本加载器看不见那些类——那是下一层的联合加载问题，不在本轮的字节使用路径上。
@@ -150,20 +160,6 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     static final List<String> UNSUPPORTED_SHIM_PREFIXES = List.of("org/spongepowered/asm/launch/");
 
     /**
-     * 本次启动的 Access Transformer 表（模组声明的可见性放宽）。
-     *
-     * <p>为什么是静态安装点：AT 作用的是**宿主侧原版类**，而那批类由本加载器定义——表必须在第一个
-     * 原版类被定义之前就位，而「拿到制品清单」这件事发生在装载入口（{@code LoaderMain}），
-     * 与本加载器的构造时机不同。安装一次、只读，不用构造器参数穿三层面包。
-     */
-    private static volatile AccessTransformers accessTransformers;
-
-    /** 装载入口在打开本加载器之前调用。 */
-    static void installAccessTransformers(AccessTransformers transformers) {
-        accessTransformers = transformers;
-    }
-
-    /**
      * 只存在于库 jar 的 {@code com.mojang} 前缀（内部名形态）：启动摘要里逐条报出「归宿主命名空间」的那四个。
      *
      * <p>为什么单独列出来而不是只留 {@code com/mojang/}：客户端 jar 自带 {@code com.mojang.blaze3d}、
@@ -211,6 +207,16 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     /** 独占包里那些只存在于库 jar 的类的字节（{@code com.mojang.brigadier} 这类），由我们自己读、自己定义。 */
     private final Map<String, byte[]> libraryClasses;
     private final Path jarPath;
+
+    /** 本加载器定义的所有类共用的域：位置是本加载器服务的 jar，证书恒为 {@code null}。见类头那条不变量。 */
+    private final ProtectionDomain protectionDomain;
+    /**
+     * 宿主类视图（一份条目答三套写法）：用来把「同一份类以另一个名字被问到」接成同一个 Class。
+     *
+     * <p>为空表示这条加载路径没有视图（证据探针、单元夹具）：那时不做别名，宁可报缺席，
+     * 也不拿一张自己拼的表去猜——猜出来的名字会把加载器缺陷伪装成「宿主里没有这个类」。
+     */
+    private HostClassView hostView;
     /** 宿主 jar 的全部类字节：懒读一次，之后从内存取——绝不让 {@code URLClassLoader} 自己去 jar 里 define。 */
     private Map<String, byte[]> hostJarClasses;
     /**
@@ -237,13 +243,12 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         this.transformed = copy;
         this.libraryClasses = new TreeMap<>(libraryClasses);
         this.jarPath = hostJar;
+        this.protectionDomain = new ProtectionDomain(
+                new CodeSource(hostJar.toUri().toURL(), (Certificate[]) null), null);
         reportHeldBridgeNames(hostJar);
         // 装配自证：无条件打印，`files=0` 也打。没有这一行时「AT 读了 0 个文件」与「装配根本没被调用」
         // 在日志里长得一模一样，而两者的修法完全不同（前者是数据没发出去，后者是接线漏了）。
-        System.out.println(accessTransformers == null
-                ? "access-transformers files=0 classes=0 rules=0 sources=none（本次启动没有装配 AT："
-                        + "所有 AT 声明都不会生效）"
-                : accessTransformers.summary());
+        System.out.println(dev.unimute.inject.at.AccessTransformerEngine.summary());
         // 接口注入的自证行同样无条件打印：`table=absent` 与「表装了但一条没命中」必须能分开。
         System.out.println(InterfaceInjection.line("loading"));
         // 能力存档的已知边界：进启动摘要，不只写在 javadoc 里——数据不落盘是玩家会遇到的事，
@@ -255,6 +260,8 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 + " trigger=任何一次存档重载——世界保存再载入后挂在物品/方块实体上的能力全部消失"
                 + "（不是上游格式兼容问题，是我们没有写出点）；载入已有 Forge 存档读不回是同一件事的附带后果"
                 + " code=" + HostLauncher.CAPABILITY_PERSISTENCE_GAP + " mod=host");
+        // 静态成员补丁那一条不在这里报：报「装不上」是装配点（HostPatches.install）的决定，
+        // 而装载器的构造发生在装配之前——在这里报会把「后来装上了」也印成缺口。
     }
 
     /**
@@ -515,7 +522,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             }
             // 这条入口同样是我们写字节、我们定义：与 findClass 那条一样先过写回校验。
             WrittenBytecodeVerification.requireValid(binaryName, bytecode);
-            Class<?> defined = defineClass(binaryName, bytecode, 0, bytecode.length);
+            Class<?> defined = defineClass(binaryName, bytecode, 0, bytecode.length, protectionDomain);
             definedDigests.put(binaryName, digestOf(bytecode));
             return defined;
         }
@@ -632,6 +639,11 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     /** 加载器名@身份哈希：两只同名加载器只能靠身份哈希区分，名字本身会完全一样。 */
     private static String label(ClassLoader loader) {
         return loader == null ? "bootstrap" : loader.getName() + "@" + Integer.toHexString(System.identityHashCode(loader));
+    }
+
+    /** 开放期设一次，之后只读：给的是「实际用于校验的那一份」视图，不是另建一份。 */
+    public void hostView(HostClassView view) {
+        this.hostView = view;
     }
 
     /** 目前暴露给本加载器的模组 id，按并入顺序：摘要行与诊断行都读这一处。 */
@@ -811,11 +823,17 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         String internal = missing.replace('.', '/');
         System.out.println("class-absent name=" + internal + " requester=" + requesterOf()
                 + " via=" + name.replace('.', '/'));
-        ClassNotFoundException coded = new ClassNotFoundException(CLASS_ABSENT + ": " + missing
+        // cause 必须由构造器一并给出：{@code ClassNotFoundException(String)} 内部走的是
+        // {@code super(s, null)}，cause 已经被「初始化成 null」，之后再 {@code initCause} 会抛
+        // {@code IllegalStateException: Can't overwrite cause}——于是「缺超类」这条路离开加载器的不是
+        // 带码的 CNFE，而是一句与缺类无关的 ISE，读的人无从知道缺的是哪一环。
+        return new ClassNotFoundException(CLASS_ABSENT + ": " + missing
                 + " 解析 " + name + " 的过程中缺这一环，取不到字节；请求方 " + requesterOf()
-                + "；逐条查过：" + absenceReport(internal));
-        coded.initCause(absent);
-        return coded;
+                + "；逐条查过：" + absenceReport(internal)
+                + dev.unimute.boot.PinnedLibraries.attributionFor(internal)
+                        .map(line -> "；" + line + " requester=" + requesterOf())
+                        .orElse(""),
+                absent);
     }
 
     /**
@@ -836,6 +854,27 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         }
     }
 
+    /**
+     * 「往原版类里补静态成员」这条路这次没装上：记一条门面缺口，进启动摘要「本次加载我们放弃了什么」。
+     *
+     * <p><b>判据已经从「机制没接」改成「表里有几行、donor 在不在」</b>：机制与装配点都已就位
+     * （{@code host/patch/HostPatches} → {@code ForgePatchMembers} → 补丁表），剩下的缺口是
+     * **donor 产物没随分发发布**，所以这次一个成员也补不上。报的是这个事实，不是「代码没写」。
+     *
+     * <p>为什么每次启动都记：判据是机制层的事实（表里有 N 行要补），不是「这个模组恰好需要它」。
+     * 按需才报会漏掉最坏的那种——模组撞 {@code NoSuchMethodError} 时报错指向它自己，
+     * 而我们的日志里什么都没有。
+     */
+    public static void reportStaticMemberPatchUnavailable() {
+        int tableRows = dev.unimute.inject.patch.ForgeVanillaPatchTable.entries().size();
+        HostBridge.recordGap(HostLauncher.STATIC_MEMBER_PATCH_UNAVAILABLE, "static-member-patch",
+                "往原版类里补静态成员：补丁表里有 " + tableRows + " 行要补，但本次分发没带 donor 产物"
+                        + "（META-INF/unimute-patch-donors.properties 不在），装配点因此什么都没装。"
+                        + "上游补在原版类上的成员（class_4696#getRenderLayers 这类）一个都不会长出来，"
+                        + "需要它们的模组会在链接期撞 NoSuchMethodError，而报错指向模组自己",
+                HostBridge.ATTRIBUTION_OURS);
+    }
+
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
         String internal = name.replace('.', '/');
@@ -852,16 +891,12 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             byte[] bytes = own.get();
             // AT 只作用在**宿主侧原版类**上：模组自己的类不经过这里（那是「放宽原版的可见性」，
             // 对模组类没有语义）。放在写回校验之前，校验器看到的就是最终会进 JVM 的那份字节。
-            if (accessTransformers != null && game != null && game.covers(internal)
-                    && accessTransformers.needsTransform(internal, bytes)) {
-                byte[] widened = accessTransformers.apply(internal, bytes);
-                // 应用自证：装配打印的是「读了什么」，这一行是「真的改了字节」。一条就够——
-                // 每次启动至少一条这样的行，才能把「表装配了」和「表真的命中并改写」分开。
-                if (widened != bytes) {
-                    accessTransformers.reportApplied(internal);
-                }
-                bytes = widened;
-            }
+            // 与 ClassTransforms 是同一条类变换链上的相邻两步，不是第二套 classloader。
+            bytes = dev.unimute.inject.at.AccessTransformerEngine.apply(internal, bytes);
+            // access 位白名单：Forge 有几处 API 成立的前提是加载期摘掉原版的类级修饰符
+            // （Ingredient 的 FINAL、EnchantmentCategory 的 ABSTRACT）。白名单外一个字节不动，
+            // 命中时逐条打 class-transform 行。放在静态成员补丁之前：补丁那一步可能依赖类已不是 abstract。
+            bytes = ClassTransforms.apply(internal, bytes);
             // 上游给原版类补的静态成员（{@code class_4696#getRenderLayers} 这一类）必须在这里长上去：
             // 模组是直接 {@code invokestatic} 打到原版类上的，类一旦定义字节就定死，这里是最后一次机会。
             // 放在写回校验之前：校验器看到的就是最终会进 JVM 的那份字节。
@@ -879,15 +914,37 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 // 会在运行期变成一句指回模组的 NoSuchMethodError，所以在这里带码拒绝。
                 game.requireNoResidue(name, bytes);
             }
-            return defineClass(name, bytes, 0, bytes.length);
+            return defineClass(name, bytes, 0, bytes.length, protectionDomain);
+        }
+        // 别名：视图说这个名字以另一套写法存在时，把那一份类**同一个对象**交回去。
+        // 不许按请求名再定义一份——两份 Class 身份会让 instanceof、注入身份与反射三处静默分叉。
+        if (hostView != null) {
+            HostClassView.Lookup lookup = hostView.resolve(internal);
+            if (lookup instanceof HostClassView.Lookup.Hit hit && !hit.internalName().equals(internal)) {
+                try {
+                    return loadClass(hit.internalName().replace('/', '.'), false);
+                } catch (ClassNotFoundException aliasedAbsent) {
+                    throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 在视图里是 "
+                            + hit.internalName() + "（" + hit.namespace() + "），但那个内部名也取不到："
+                            + aliasedAbsent.getMessage(), aliasedAbsent);
+                }
+            }
+            if (lookup instanceof HostClassView.Lookup.Uncovered uncovered) {
+                // 「我们答不了」不许变成一次成功的加载，也不许悄悄折成「不存在」。
+                throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 我们答不了（"
+                        + uncovered.reason() + "）——未覆盖不等于不存在，requester=" + requesterOf());
+            }
         }
         // 诊断行（只印不改行为）：缺类时把「谁在要它、那个类是谁定义的」打出来。
         // 这条的存在理由很具体：一次真实启动里 Forge 模组引用 mojmap 名而宿主是 intermediary 空间，
         // 报出来的只有一句 NoClassDefFoundError——分不清「投影没跑」与「投影跑了但没换掉」。
         // 判据是「请求方由哪个加载器定义」：ModClassLoader ⇒ 投影该跑而过；HostClassLoader/父层 ⇒ 投影根本没跑。
-        System.out.println("class-absent name=" + internal + " requester=" + requesterOf());
-        throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 取不到字节；逐条查过："
-                + absenceReport(internal)
+        String requester = requesterOf();
+        System.out.println("class-absent name=" + internal + " requester=" + requester);
+        // 请求方必须同时进异常消息，不能只打在 stdout：判决行与拒绝记录是从异常消息里取的，
+        // 玩家/开发者拿到的那一行如果只有类名，就只能靠猜是谁在要它。
+        throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 取不到字节，requester=" + requester
+                + "；逐条查过：" + absenceReport(internal)
                 + (startsWith(internal, EXCLUSIVE_PREFIXES)
                         ? "；该包由本加载器独占定义，不回落父加载器——同一 package 两种来源会让 JVM 以"
                                 + " signer information does not match 拒绝整个加载"
@@ -932,6 +989,10 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         return java.lang.StackWalker.getInstance(java.lang.StackWalker.Option.RETAIN_CLASS_REFERENCE)
                 .walk(frames -> frames
                 .filter(frame -> !frame.getClassName().startsWith("dev.unimute.host.HostClassLoader"))
+                // 跳过类加载的「管道帧」：它们不是请求方，只是把 loadClass 一层层转发下来的 JDK 自己的代码。
+                // 不跳的话，findClass 那条路上的第一帧永远是 {@code java.lang.ClassLoader}，
+                // 于是「请求方」这一栏永远是同一句没有信息量的答案——而这一栏的用途恰恰是点名是谁在要它。
+                .filter(frame -> !isClassLoadingPlumbing(frame.getClassName()))
                 .findFirst()
                 .map(frame -> {
                     String cls = frame.getClassName();
@@ -941,6 +1002,15 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                             + (definedBy == null ? "<bootstrap>" : definedBy.getClass().getSimpleName());
                 })
                 .orElse("<unknown>"));
+    }
+
+    /** 类加载自身的管道帧：{@code ClassLoader.loadClass/findClass}、{@code Class} 的反射入口、JDK 内部转发。 */
+    private static boolean isClassLoadingPlumbing(String className) {
+        return className.equals("java.lang.ClassLoader")
+                || className.startsWith("java.lang.ClassLoader$")
+                || className.equals("java.lang.Class")
+                || className.startsWith("jdk.internal.loader.")
+                || className.startsWith("jdk.internal.reflect.");
     }
 
     private static void probe(StringBuilder text, String source, boolean present) {

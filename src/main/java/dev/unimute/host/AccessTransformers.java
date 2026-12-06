@@ -92,10 +92,14 @@ final class AccessTransformers {
     /**
      * 已翻译到 intermediary 的一条规则：成员名也是 intermediary（整类规则时 {@code member} 为空）。
      *
+     * <p><b>包内可见</b>是为了让用例能直接喂规则表：这张表在装配期由 {@link #parse} 产出，而要钉住
+     * 「收窄型规则命中同名重载」那一行，必须能让 {@link #apply} 拿到同样形状的规则（成员名已是 intermediary、
+     * {@code descriptor} 为空——这正是我们现在的形态）。
+     *
      * @param access 归一后的可见性：{@code public}/{@code protected}/{@code private}/{@code default}
      * @param finalMode {@code -} 去 final、{@code +} 加 final、空串表示不动 final
      */
-    private record Rule(String member, String descriptor, boolean method, String access, String finalMode, String raw) {}
+    record Rule(String member, String descriptor, boolean method, String access, String finalMode, String raw) {}
 
     /** intermediary 类名 → 该类上的规则（文件顺序）。 */
     private final Map<String, List<Rule>> byClass;
@@ -141,6 +145,32 @@ final class AccessTransformers {
         }
         nested.sort(java.util.Comparator.naturalOrder());
         this.innerTargets = List.copyOf(nested);
+    }
+
+    /**
+     * 规则表已经在 intermediary 名上时的入口：{@link #apply} 拿到的是同一张表的同一形状。
+     *
+     * <p>存在的理由是那条证据线**必须能被钉住**：收窄形态（{@code private}/{@code protected}/{@code default}）
+     * 按名字匹配到同名重载时，我们把它们一起改了可见性——这是一条只有加载期才看得见的事实，
+     * 而 {@link #parse} 那条路要先有映射表才能产出规则（测试里没有那张表），于是这一行在用例里永远验不到。
+     * 同一个 {@link #apply}、同一种 {@link Rule}，只是规则从别处来。
+     */
+    static AccessTransformers ofIntermediaryRules(Map<String, List<Rule>> byClass) {
+        return new AccessTransformers(byClass, List.of("<in-memory>"), 0, 0, 0,
+                byClass.values().stream().mapToInt(List::size).sum(), 0, 0);
+    }
+
+    /**
+     * 收窄型规则命中同名重载的次数：一次运行里「我们把不该动的成员也改了可见性」的处数。
+     *
+     * <p>为什么要计数而不是只打日志：这一档不崩、不少类、{@code widened} 照样涨，唯一症状是某个重载
+     * 突然对模组不可见（{@code IllegalAccessError} 指向模组）。装配行里没有这个数时，只能靠人翻日志。
+     */
+    private final java.util.concurrent.atomic.AtomicInteger narrowingImprecise =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    int narrowingImpreciseCount() {
+        return narrowingImprecise.get();
     }
 
     /**
@@ -214,9 +244,10 @@ final class AccessTransformers {
         byte[] index;
         try (InputStream input = loader.getResourceAsStream(BUNDLED_INDEX)) {
             if (input == null) {
-                HostBridge.recordGap(SOURCE_MISSING, "随加载器发布的 Forge AT 数据资产没读到（" + BUNDLED_INDEX
+                HostBridge.recordGap(SOURCE_MISSING, "at-asset-" + BUNDLED_INDEX, "随加载器发布的 Forge AT 数据资产没读到（" + BUNDLED_INDEX
                         + "，加载器 " + loader + "）：本次 AT 只剩模组自己声明的 " + modRules
-                        + " 条，Forge 面 widening（457 条）不会生效——那批模组会 IllegalAccessError，而报错指向模组");
+                        + " 条，Forge 面 widening（457 条）不会生效——那批模组会 IllegalAccessError，而报错指向模组",
+                        HostBridge.ATTRIBUTION_OURS);
                 return;
             }
             index = input.readAllBytes();
@@ -233,8 +264,9 @@ final class AccessTransformers {
             byte[] content;
             try (InputStream input = loader.getResourceAsStream(resource)) {
                 if (input == null) {
-                    HostBridge.recordGap(SOURCE_MISSING, "AT 清单点名的文件不在 classpath 上：" + resource
-                            + "（清单在，文件缺——入口 jar 只打了 classes、漏了 resources 就是这个形状）");
+                    HostBridge.recordGap(SOURCE_MISSING, resource, "AT 清单点名的文件不在 classpath 上：" + resource
+                            + "（清单在，文件缺——入口 jar 只打了 classes、漏了 resources 就是这个形状）",
+                            HostBridge.ATTRIBUTION_OURS);
                     continue;
                 }
                 content = input.readAllBytes();
@@ -331,7 +363,8 @@ final class AccessTransformers {
             }
             String[] parts = stripped.split("\\s+");
             if (parts.length < 2) {
-                HostBridge.recordGap(UNRESOLVED, "AT 行语法不认识（来自 " + source + "）：" + stripped);
+                HostBridge.recordGap(UNRESOLVED, source, "AT 行语法不认识（来自 " + source + "）：" + stripped,
+                        HostBridge.ATTRIBUTION_OURS);
                 continue;
             }
             String access = parts[0];
@@ -339,9 +372,10 @@ final class AccessTransformers {
             Optional<String> intermediaryClass = bridge.flatMap(index -> index.intermediaryClassOf(officialClass));
             if (intermediaryClass.isEmpty()) {
                 skipped[0]++;
-                HostBridge.recordGap(UNRESOLVED, "AT 目标类定位不到：" + stripped + "（来自 " + source
+                HostBridge.recordGap(UNRESOLVED, officialClass, "AT 目标类定位不到：" + stripped + "（来自 " + source
                         + "，官方类名 " + officialClass + "；" + (bridge.isEmpty()
-                                ? "本次启动没有映射表" : "投影表里没有这一行") + "）");
+                                ? "本次启动没有映射表" : "投影表里没有这一行") + "）",
+                        HostBridge.ATTRIBUTION_OURS);
                 continue;
             }
             String target = intermediaryClass.get();
@@ -371,6 +405,10 @@ final class AccessTransformers {
      * **同名重载会被一起放宽**。对 {@code public} 无害（两条都该公开），对 {@code default} 会把本不该收窄的
      * 那条也收窄。收窄形态在上游 AT 里极少（见 {@link #widen} 的写法），暂不为此加描述符精确化那一跳；
      * 真要精确化，就在 here 填上 {@code Rule#descriptor()} 并让 {@link #widenMember} 的比对生效。
+     *
+     * <p><b>这条边界不再只写在注释里。</b>收窄型规则命中同名重载时，{@link #apply} 当场打一行
+     * {@code access-transformers narrowing-imprecise …}（见 {@link #reportNarrowingImprecise}）：
+     * 哪条规则、改成了什么可见性、命中了哪几个重载。行在、数在，读日志的人不用再看源码才知道我们做了粗匹配。
      */
     private static java.util.Optional<Rule> ruleOf(String member, String access, String raw,
             ModByteProjection.SrgBridge bridge, int[] skipped) {
@@ -393,8 +431,8 @@ final class AccessTransformers {
         String translated = method ? bridge.methodName(name) : bridge.fieldName(name);
         if (translated.isEmpty()) {
             skipped[1]++;
-            HostBridge.recordGap(UNRESOLVED, "AT 成员定位不到：" + raw + "（" + (method ? "方法" : "字段")
-                    + " " + name + "）");
+            HostBridge.recordGap(UNRESOLVED, name, "AT 成员定位不到：" + raw + "（" + (method ? "方法" : "字段")
+                    + " " + name + "）", HostBridge.ATTRIBUTION_OURS);
             return java.util.Optional.empty();
         }
         return java.util.Optional.of(new Rule(translated, "", method, head.access(), head.finalMode(), raw));
@@ -421,7 +459,8 @@ final class AccessTransformers {
         }
         if (!level.equals("public") && !level.equals("protected") && !level.equals("private")
                 && !level.equals("default")) {
-            HostBridge.recordGap(UNRESOLVED, "AT 修饰符不认识：" + raw + "（修饰符 " + token + "）");
+            HostBridge.recordGap(UNRESOLVED, token, "AT 修饰符不认识：" + raw + "（修饰符 " + token + "）",
+                    HostBridge.ATTRIBUTION_OURS);
             return java.util.Optional.empty();
         }
         return java.util.Optional.of(new Rule("", "", false, level, finalMode, raw));
@@ -613,6 +652,9 @@ final class AccessTransformers {
     byte[] apply(String intermediaryClass, byte[] bytes) {
         List<Rule> rules = byClass.getOrDefault(intermediaryClass, List.of());
         boolean[] changed = {false};
+        // 每条成员级规则在这一份字节里命中了哪些同名成员（描述符按出现顺序）。只在
+        // 「收窄型规则 + 命中不止一个」时用它出一行证据——放宽（public）命中多个是好事，不该吵。
+        Map<Rule, List<String>> matches = new LinkedHashMap<>();
         ClassReader reader = new ClassReader(bytes);
         ClassWriter writer = new ClassWriter(0);
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
@@ -642,6 +684,7 @@ final class AccessTransformers {
 
             @Override
             public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+                collectMatches(matches, rules, name, descriptor, false);
                 int widened = widenMember(access, rules, name, descriptor, false);
                 changed[0] |= widened != access;
                 return super.visitField(widened, name, descriptor, signature, value);
@@ -650,12 +693,66 @@ final class AccessTransformers {
             @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
                     String[] exceptions) {
+                collectMatches(matches, rules, name, descriptor, true);
                 int widened = widenMember(access, rules, name, descriptor, true);
                 changed[0] |= widened != access;
                 return super.visitMethod(widened, name, descriptor, signature, exceptions);
             }
         }, 0);
+        reportNarrowingImprecise(intermediaryClass, matches);
         return changed[0] ? writer.toByteArray() : bytes;
+    }
+
+    /** 一条成员级规则是否覆盖这个成员：名字 + 成员种类；{@code descriptor} 为空时不做描述符筛选。 */
+    private static boolean coversMember(Rule rule, String name, String descriptor, boolean method) {
+        if (rule.member().isEmpty() || !rule.member().equals(name) || rule.method() != method) {
+            return false;
+        }
+        return rule.descriptor().isEmpty() || rule.descriptor().equals(descriptor);
+    }
+
+    private static void collectMatches(Map<Rule, List<String>> matches, List<Rule> rules, String name,
+            String descriptor, boolean method) {
+        for (Rule rule : rules) {
+            if (coversMember(rule, name, descriptor, method)) {
+                // 记「名字+描述符」而不是只记描述符：行里 `members=()V,(I)V` 读不出是哪个成员，
+                // 而这一行的用处正是让人看出「被一起改窄的是哪几条」。
+                matches.computeIfAbsent(rule, unused -> new ArrayList<>()).add(name + descriptor);
+            }
+        }
+    }
+
+    /**
+     * 收窄型规则命中同名重载时的证据行。
+     *
+     * <p><b>为什么这一行非有不可。</b>我们的 {@link Rule#descriptor()} 现在是空的，所以规则**只按名字**匹配：
+     * 同一个类里两个同名重载会被一起改可见性。对 {@code public}（放宽）无所谓——两条本来就都该公开；
+     * 对 {@code private}/{@code protected}/{@code default}（收窄）就是缺陷：那条不该动的成员被我们改窄了，
+     * 模组在运行期撞 {@code IllegalAccessError}，而报错指向的是模组。此前这件事只写在 javadoc 里，
+     * 日志、台账、启动摘要一个字都没有——「不确定时默认拒绝」的分支里，我们实际上选择了静默。
+     *
+     * <p><b>谁在什么时候读它。</b>与 {@code access-transformers applied …} 同一处、同一批读者：AT 应用期的
+     * 自证行，进启动日志，由执行器 harness 与看日志的人读。不新开通道，也不进制品声明那一栏——
+     * 它是我们自己的匹配粒度问题，不是模组的声明。
+     *
+     * <p>判据只认两件事：这条规则是不是收窄型、它在<b>这一份字节</b>里命中了几个同名成员。命中一个不报
+     * （那是精确的）；命中多个才报，并把描述符逐个列出来——读的人据此就能判断哪个不该动。
+     */
+    private void reportNarrowingImprecise(String intermediaryClass, Map<Rule, List<String>> matches) {
+        for (Map.Entry<Rule, List<String>> entry : matches.entrySet()) {
+            Rule rule = entry.getKey();
+            List<String> members = entry.getValue();
+            if (members.size() < 2 || "public".equals(rule.access())) {
+                continue;
+            }
+            narrowingImprecise.incrementAndGet();
+            System.out.println("access-transformers narrowing-imprecise class=" + intermediaryClass
+                    + " rule=" + rule.raw() + " access=" + rule.access()
+                    + " matched=" + members.size() + " members=" + String.join(",", members)
+                    + "（这条规则只按名字匹配（Rule.descriptor 为空），把这几个同名重载一起改成了 "
+                    + rule.access() + "；我们没做描述符精确化，其中可能有不该动的成员。"
+                    + "不是模组写错，也不是上游变了）");
+        }
     }
 
     private static int widenClass(int access, List<Rule> rules) {
@@ -671,10 +768,8 @@ final class AccessTransformers {
     private static int widenMember(int access, List<Rule> rules, String name, String descriptor, boolean method) {
         int widened = access;
         for (Rule rule : rules) {
-            if (rule.member().isEmpty() || !rule.member().equals(name) || rule.method() != method) {
-                continue;
-            }
-            if (!rule.descriptor().isEmpty() && !rule.descriptor().equals(descriptor)) {
+            // 与证据行共用同一份判据：两处各写一遍「算不算命中」，迟早出现「报了却没改」。
+            if (!coversMember(rule, name, descriptor, method)) {
                 continue;
             }
             widened = widen(widened, rule.access(), rule.finalMode());

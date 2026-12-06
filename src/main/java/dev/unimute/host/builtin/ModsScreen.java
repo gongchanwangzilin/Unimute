@@ -203,6 +203,15 @@ public final class ModsScreen {
             lastOpenedRows = rows().size();
             lastUnavailableCode = null;
             System.out.println("unimute ui mods screen opened rows=" + lastOpenedRows);
+            // 一行可核的「屏幕真的开了、里面有几件」：件数与缺口件数取屏幕自己那一行的同一份摘要
+            // （LoadReport#summary 是唯一合成点），并把那一行原文带上，读日志的人不必再猜屏上写了什么。
+            // 缺口语义按屏幕的量词：这里是「有缺口的件数」（mods），不是「放弃的能力条数」（items）。
+            String gaps = LoadReportHandle.current()
+                    .map(report -> Integer.toString(report.summary().gaps()))
+                    .orElse("UNKNOWN");
+            System.out.println("mods-screen open=true screen=" + screen.getClass().getName()
+                    + " mods=" + lastOpenedRows + " gaps=" + gaps
+                    + " line=\"" + summaryLabel() + "\"");
         } catch (RuntimeException | LinkageError failed) {
             // 玩家点一下按钮就把进程打死，是最坏的形态：他在做一件正常操作，而且崩在输入回调里
             // （原版崩溃前还会先「保存世界」，玩家会以为自己把存档搞坏了）。
@@ -221,8 +230,9 @@ public final class ModsScreen {
         String code = codeOf(detail);
         lastOpenedRows = -1;
         lastUnavailableCode = code;
-        dev.unimute.host.HostBridge.recordGap(code, detail);
+        dev.unimute.host.HostBridge.recordGap(code, "Mods 屏", detail, dev.unimute.host.HostBridge.ATTRIBUTION_OURS);
         System.out.println(UNAVAILABLE_LEDGER + " code=" + code + " detail=" + detail);
+        System.out.println("mods-screen open=false mods=0 gaps=UNKNOWN code=" + code);
     }
 
     /** 从我们自己的异常消息里取码（消息形如 {@code 码: 人话}）；没有码形就答 {@link HostCodes#UI_MODS_SCREEN_UNRESOLVED}。 */
@@ -257,14 +267,15 @@ public final class ModsScreen {
         Object font = ScreenSupport.field(screen, "field_22793");
         int height = ScreenSupport.intField(screen, "field_22790");
         int top = rowsTop(api, font);
-        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT - 1);
+        int room = visibleRows(top, height);
         listWindow = room;
         int count = Math.min(rows.size(), room);
         listOffset = Math.max(0, Math.min(listOffset, rows.size() - count));
         ScreenSupport.invoke(ScreenSupport.declaredMethod(screen.getClass(), "method_37067"), screen);
-        // 第一行是报告摘要（进入这一屏先看到「进了多少 / 带缺口多少 / 拒了多少」），制品从第二行起。
-        ScreenSupport.addButton(screen, SUMMARY_LABEL, rowsLeft(), top, rowLabelWidth(), ROW_HEIGHT - 4,
-                ModsScreen::selectSummary);
+        // 第一行是报告摘要（进入这一屏先看到「进了多少 / 共多少 / 带缺口多少」），制品从第二行起。
+        String summaryLabel = summaryLabel();
+        ScreenSupport.addButton(screen, api.fit(font, summaryLabel, rowLabelWidth()), rowsLeft(), top,
+                rowLabelWidth(), ROW_HEIGHT - 4, ModsScreen::selectSummary);
         rowLabels = new String[rows.size()];
         rowLabelsElided = new boolean[rows.size()];
         rowSubtitles = new String[rows.size()];
@@ -279,7 +290,7 @@ public final class ModsScreen {
             String fitted = api.fit(font, rowLabels[index], rowLabelWidth());
             rowLabelsElided[index] = !fitted.equals(rowLabels[index]);
             widest = Math.max(widest, api.fontWidth(font, rowLabels[index]));
-            ScreenSupport.addButton(screen, fitted, rowsLeft(), top + (index - listOffset + 1) * ROW_HEIGHT,
+            ScreenSupport.addButton(screen, fitted, rowsLeft(), rowTop(top, listOffset, index),
                     rowLabelWidth(), ROW_HEIGHT - 4, () -> select(row));
         }
         // 底部按钮按 Forge ModListScreen.init() 的排法：Done 在最左那一块（Forge: dimensions(listWidth+6,
@@ -302,7 +313,8 @@ public final class ModsScreen {
         }
         System.out.println("unimute ui mods screen init rows=" + rows.size() + " shown=" + count
                 + " selected=" + selected + " elided=" + countElided()
-                + " rowWidth=" + rowLabelWidth() + " maxRowLabelWidth=" + widest);
+                + " rowWidth=" + rowLabelWidth() + " maxRowLabelWidth=" + widest
+                + " counts=[" + summaryLabel + "]");
     }
 
     /**
@@ -351,8 +363,9 @@ public final class ModsScreen {
                 }
                 notice.append('v').append(below).append(" below");
             }
+            // 提示画在「最后一条看得见的行」的下一格：同一个 rowTop 算，别在这里再写一遍乘法。
             int noticeY = Math.min(bottom - PADDING - api.fontHeight(font),
-                    rowsTop(api, font) + (listWindow + 1) * ROW_HEIGHT);
+                    rowTop(rowsTop(api, font), listOffset, listOffset + listWindow));
             api.draw(graphics, font, notice.toString(), listPanelLeft() + PADDING, noticeY, FOOTER_COLOR);
         }
 
@@ -543,6 +556,45 @@ public final class ModsScreen {
         return PADDING + api.fontHeight(font) + 6;
     }
 
+    /**
+     * 一屏能放几行：建按钮、画副标题、悬停命中**共用这一份**。
+     *
+     * <p>此前这三处各自写了一遍 {@code (contentBottom(height) - top) / ROW_HEIGHT - 1}：
+     * 三份同源的算式只要有一处跟另一处不同步，就出现「按钮画在这里、悬停命中在那里」。
+     * 去掉摘要行那一格（{@code - 1}），因为摘要占的是第一行。
+     */
+    static int visibleRows(int listTop, int height) {
+        return Math.max(0, (contentBottom(height) - listTop) / ROW_HEIGHT - 1);
+    }
+
+    /**
+     * 第 {@code index} 行的上边界：**唯一一处**算「某一行画在哪儿」。
+     *
+     * <p>行号是全局的（{@code 0..rows.size()-1}），画出来的是第 {@code index - listOffset + 1} 格：
+     * {@code + 1} 是摘要那一行，{@code - listOffset} 是滚动偏移。绘制、命中、悬停提示全部调它，
+     * 谁再自己乘一遍 {@code ROW_HEIGHT}，就与这里分叉——真实事故是悬停显示**别的模组**的名字。
+     */
+    static int rowTop(int listTop, int listOffset, int index) {
+        return listTop + (index - listOffset + 1) * ROW_HEIGHT;
+    }
+
+    /**
+     * 鼠标纵坐标落在哪一行（全局行号）；不在任何一行上时返回 {@code -1}。
+     *
+     * <p>判据与 {@link #rowTop} 严格互逆：对任意可见行 {@code i}，
+     * {@code rowIndexAt(top, offset, visible, rowTop(top, offset, i) + ROW_HEIGHT / 2) == i}。
+     * 摘要行与窗口外的行一律返回 {@code -1}——「没有悬停在行上」是一个明确的值，不是第 0 行。
+     *
+     * @param visibleRows 这一屏画了几行（{@link #visibleRows}）；窗口外的行不许被命中
+     */
+    static int rowIndexAt(int listTop, int listOffset, int visibleRows, int mouseY) {
+        int slot = (mouseY - listTop) / ROW_HEIGHT - 1;
+        if (slot < 0 || slot >= visibleRows) {
+            return -1;
+        }
+        return listOffset + slot;
+    }
+
     private static int rowsLeft() {
         return listPanelLeft() + 4;
     }
@@ -574,7 +626,9 @@ public final class ModsScreen {
         if (mouseX < rowsLeft() || mouseX > rowsLeft() + rowLabelWidth() || mouseY < top) {
             return;
         }
-        int index = (mouseY - top) / ROW_HEIGHT;
+        // 命中与绘制共用同一份几何：这里曾经自己按 (mouseY - top) / ROW_HEIGHT 直接索引，
+        // 于是不滚动就错一行、滚动后偏差累加——悬停显示的是**别的模组**的名字。
+        int index = rowIndexAt(top, listOffset, visibleRows(top, height), mouseY);
         if (index < 0 || index >= rowLabels.length || index >= rowLabelsElided.length
                 || !rowLabelsElided[index]) {
             return;
@@ -609,8 +663,20 @@ public final class ModsScreen {
         System.out.println("unimute ui mods select summary " + LoadOutcomeModel.from(LoadReportHandle.current()).headline());
     }
 
-    /** 一行报告摘要的文案：进了多少 / 带缺口多少 / 拒了多少（数字与详情同源）。 */
-    private static final String SUMMARY_LABEL = "Report summary";
+    /**
+     * 左列第一行的文案：{@code Mods: <loaded>/<total> (gaps: N)}，与详情、启动摘要、报告文件同源。
+     *
+     * <p>数字从 {@link LoadReport#summary()} 转发（那一处是唯一合成点），本类不二次计算；
+     * 报告对象还没发布时整行写 {@code UNKNOWN}，不写 {@code 0/0}——那是「什么都没少」的假话。
+     *
+     * <p>这一行**不随搜索过滤变化**：它写的是这次加载的全体。真实形态是玩家筛完只剩一件，
+     * 屏幕若写成「1/15」会让人以为只加载了一件。
+     */
+    private static String summaryLabel() {
+        return LoadReportHandle.current()
+                .map(report -> LoadOutcomeModel.countsLine(report.summary()))
+                .orElseGet(LoadOutcomeModel::countsLineUnavailable);
+    }
 
     private static void select(int row) {
         selected = row;
@@ -782,11 +848,55 @@ public final class ModsScreen {
      * 所以「屏幕说 3 件、文件里 5 件」这类分叉在这里不可能发生。被拒的每件都带码——只有名字等于让人
      * 自己去翻 json。
      */
+    /**
+     * 禁用清单那几行：件数 + 清单路径 + 读不出来时的码。
+     *
+     * <p>读失败必须说话（带 {@link HostCodes#UI_LOAD_REPORT_UNREADABLE}），不许显示成「没有禁用」——
+     * 「清单不在」与「清单坏了」对玩家的动作完全不同：前者什么都不用做，后者要去交报告。
+     */
+    private static List<String> disabledLines(
+            java.nio.file.Path manifest, ScreenSupport.Api api, Object font, int maxWidth) {
+        try {
+            List<dev.unimute.report.ModListPage.Disabled> disabled =
+                    dev.unimute.report.ModListPage.readManifest(manifest);
+            if (disabled.isEmpty()) {
+                return LoadOutcomeModel.wrap("Disabled for this launch: 0 artifact(s)", api.measurer(font), maxWidth);
+            }
+            return LoadOutcomeModel.wrap(
+                    "Disabled for this launch: " + disabled.size() + " artifact(s) · recover: " + manifest,
+                    api.measurer(font),
+                    maxWidth);
+        } catch (java.io.IOException unreadable) {
+            return reportDefect(HostCodes.UI_LOAD_REPORT_UNREADABLE,
+                    "禁用清单 " + manifest + " 读不出来 —— " + unreadable.getMessage()
+                            + "（屏幕这一格只能写不可用，不写「没有禁用」）", api, font, maxWidth);
+        }
+    }
+
+    /**
+     * 失败汇（SC002 认可的名字，见 {@code RuleScanner.SINK_NAMES}）：一行带码的日志 + 屏幕上那一格。
+     *
+     * <p>为什么必须有这个名字而不是「catch 里 return 一行文本」：扫描器判的是「这个 catch 有没有
+     * 走审计过的失败出路」，只写屏幕不算——屏幕那一格玩家看得到，日志和人看不到。
+     */
+    private static List<String> reportDefect(
+            String code, String detail, ScreenSupport.Api api, Object font, int maxWidth) {
+        System.out.println(code + ": " + detail);
+        return LoadOutcomeModel.wrap("Disabled list unreadable (" + code + "): " + detail,
+                api.measurer(font), maxWidth);
+    }
+
     private static List<String> summaryLines(ScreenSupport.Api api, Object font, int maxWidth) {
         LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
         List<String> lines = new java.util.ArrayList<>();
-        lines.addAll(LoadOutcomeModel.wrap("Loaded: " + model.rows().size() + " artifact(s)",
+        // 与左列第一行读同一份数字（LoadReport.Summary 是唯一合成点）：这里只排版，不二次计算。
+        java.util.Optional<LoadReport.Summary> counts = LoadReportHandle.current().map(LoadReport::summary);
+        String loaded = counts.map(item -> item.loaded() + "/" + item.total()).orElse("UNKNOWN/UNKNOWN");
+        lines.addAll(LoadOutcomeModel.wrap("Loaded: " + loaded + " artifact(s)",
                 api.measurer(font), maxWidth));
+        // 「有缺口的件数」与下面那条「放弃的能力条数」是两个量，各自写清标签，不共用一个名字。
+        counts.ifPresent(item -> lines.addAll(LoadOutcomeModel.wrap(
+                "Artifacts with gaps: " + item.gaps(), api.measurer(font), maxWidth)));
         lines.addAll(LoadOutcomeModel.wrap("Capabilities we gave up: " + model.gaps(),
                 api.measurer(font), maxWidth));
         lines.addAll(LoadOutcomeModel.wrap("Refused artifacts: " + model.refused(),
@@ -794,6 +904,11 @@ public final class ModsScreen {
         if (model.unknown() > 0) {
             lines.addAll(LoadOutcomeModel.wrap("Could not be judged: " + model.unknown(),
                     api.measurer(font), maxWidth));
+        }
+        // 禁用清单：启动侧登记路径、这里只读。「禁用了但它还在跑」由 ModListPage 反证，
+        // 屏幕上的数字与那份清单一同源——两处各数一遍就会出现「屏幕说 1 件、文件里 2 件」。
+        if (LoadReportHandle.disabledManifest().isPresent()) {
+            lines.addAll(disabledLines(LoadReportHandle.disabledManifest().get(), api, font, maxWidth));
         }
         for (LoadOutcomeModel.Row row : model.rows()) {
             if (row.losses().isEmpty()) {
@@ -854,8 +969,14 @@ public final class ModsScreen {
      * <p>目录来自 {@code class_310#field_1697}（{@code Minecraft#runDirectory}，编译期 jar 里就是
      * {@code public final java.io.File}），有 {@code mods/} 就开 mods，没有就开游戏目录本身。
      *
-     * <p>拿不到桌面能力（无 AWT Desktop、无头环境、被安全管理器挡住）时**带码降级**：一行
-     * {@link #HostCodes.UI_MODS_OPEN_FOLDER_UNAVAILABLE} 写清原因，按钮留着但点了只打日志——静默无反应是最坏的形态。
+     * <p>打开方式**优先外部进程、参数列表显式给出、不经过 shell**：Windows 用 {@code explorer.exe}、
+     * macOS 用 {@code /usr/bin/open}、其余用 {@code xdg-open}。之所以不用 {@code java.awt.Desktop}：
+     * ① Linux 上 AWT 往往根本没有桌面实现，而 {@code xdg-open} 在同一条机器上能成；
+     * ② macOS 上从已经跑着 GLFW 的主线程碰 AWT/AppKit 正是 {@code -XStartOnFirstThread} 崩溃的常见来路。
+     * 这条按钮只在客户端主线程上被点，两个后果都赔不起。
+     *
+     * <p>一个启动器都没有时**带码降级**：一行 {@link #HostCodes.UI_MODS_OPEN_FOLDER_UNAVAILABLE} 写清
+     * 找的是哪个启动器、什么错，按钮留着但点了只打日志——静默无反应是最坏的形态。
      */
     private static void openModsFolder() {
         try {
@@ -870,15 +991,53 @@ public final class ModsScreen {
             }
             java.io.File mods = new java.io.File(gameDir, "mods");
             java.io.File target = mods.isDirectory() ? mods : gameDir;
-            if (!java.awt.Desktop.isDesktopSupported()
-                    || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
-                refuseFolder("本机没有可用的桌面 OPEN 能力（headless 或 AWT 不可用）");
-                return;
-            }
-            java.awt.Desktop.getDesktop().open(target);
-            System.out.println("unimute ui mods open-folder path=" + target);
-        } catch (java.io.IOException | RuntimeException failed) {
+            openWithPlatformLauncher(target.toPath());
+        } catch (RuntimeException failed) {
+            // 这里只接运行期异常：`openWithPlatformLauncher` 自己把 IOException 收成了带码降级，
+            // 再在 catch 里写 IOException 就是「try 体里永远不会抛」的编译错（Java 直接拒绝）。
             refuseFolder(String.valueOf(failed));
+        }
+    }
+
+    /**
+     * 按平台选一个目录启动器并启动它：命令与参数分开给，不拼字符串、不经过 shell。
+     *
+     * <p>路径原样作为一个参数传：含空格、中文、&amp; 的目录在这里不会被解释成别的东西。
+     */
+    private static void openWithPlatformLauncher(java.nio.file.Path directory) {
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        List<String> command;
+        // explorer.exe 成功时也常返回 1：它把请求交给正在跑的 shell 就退出了。拿它的退出码判「目录没打开」，
+        // 等于给每一次成功的点击记一条失败。只有 /usr/bin/open 与 xdg-open 的退出码承载「打开成功与否」。
+        boolean exitCodeMeaningful;
+        if (os.startsWith("windows")) {
+            command = List.of("explorer.exe", directory.toString());
+            exitCodeMeaningful = false;
+        } else if (os.startsWith("mac")) {
+            command = List.of("/usr/bin/open", directory.toString());
+            exitCodeMeaningful = true;
+        } else {
+            command = List.of("xdg-open", directory.toString());
+            exitCodeMeaningful = true;
+        }
+        try {
+            // 输出与错误都丢掉、只保留退出状态：不丢会被管道缓冲区卡住子进程，而阻塞的不是我们想要的信息。
+            // 退出码非零意味着「启动器在，但没打开」（xdg-open 有装但没有文件管理器就是这么失败的），
+            // 这条以前被整条丢掉——按钮什么都没发生，日志里却写着正常打开。异步观察，不在客户端主线程上等。
+            Process started = new ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            System.out.println("unimute ui mods open-folder requested path=" + directory
+                    + " launcher=" + command.get(0) + " os=" + os);
+            started.onExit().thenAccept(finished -> {
+                if (exitCodeMeaningful && finished.exitValue() != 0) {
+                    refuseFolder("目录启动器 " + command.get(0) + " 以退出码 " + finished.exitValue()
+                            + " 结束（os=" + os + "，目录没打开）");
+                }
+            });
+        } catch (java.io.IOException absent) {
+            refuseFolder("本机找不到目录启动器 " + command.get(0) + "（os=" + os + "，" + absent.getMessage() + "）");
         }
     }
 
@@ -974,12 +1133,12 @@ public final class ModsScreen {
             return;
         }
         int top = rowsTop(api, font);
-        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT - 1);
+        int room = visibleRows(top, height);
         int count = Math.max(0, Math.min(rowSubtitles.length - listOffset, room));
         api.scissorOn(graphics, listPanelLeft() + PADDING, top, listPanelRight() - PADDING, bottom);
         for (int index = listOffset; index < listOffset + count; index++) {
             api.draw(graphics, font, api.fit(font, rowSubtitles[index], rowLabelWidth()),
-                    rowsLeft(), top + (index - listOffset + 1) * ROW_HEIGHT + 16, FOOTER_COLOR);
+                    rowsLeft(), rowTop(top, listOffset, index) + 16, FOOTER_COLOR);
         }
         api.scissorOff(graphics);
     }

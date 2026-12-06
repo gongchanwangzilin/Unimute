@@ -84,7 +84,9 @@ class CoerceReceiverTest {
     /** 形参类型就是宿主类：直接压 {@code this}，不许凭空多一条 CHECKCAST。 */
     @Test
     void receiverParameterOfHostTypeIsPassedWithoutCast() {
-        String member = "onTick(Lbench/Host;L" + CALLBACK_INFO + ";)V";
+        String handlerName = "onTick";
+        String handlerDescriptor = "(Lbench/Host;L" + CALLBACK_INFO + ";)V";
+        String member = handlerName + handlerDescriptor;
         HandlerTable handlers = HandlerTable.of(Map.of(HANDLER_CLASS, handlerFor("bench/Host", false)));
 
         TransformResult result = InjectTransform.apply(instanceHost(), List.of(plan(member)), handlers);
@@ -93,7 +95,12 @@ class CoerceReceiverTest {
         List<String> instructions = instructionsOf(transformed.bytes(), "tick()V");
         assertTrue(instructions.stream().noneMatch(text -> text.startsWith("typeinsn " + Opcodes.CHECKCAST)),
                 "宿主类型直传即可，不需要转换：" + instructions);
-        assertTrue(instructions.contains("call " + Opcodes.INVOKESTATIC + " " + HANDLER_CLASS + " onTick " + member),
+        // 提取器把「操作码 owner 方法名 描述符」四段各用空格隔开打印，方法名与描述符是两个字段，
+        // 所以期望串要用 name + " " + descriptor 拼，不能拿 member（name+descriptor 连写）当尾段——
+        // 那样期望串里会出现 "onTick onTick(…)"，恒不可能成立。
+        assertTrue(
+                instructions.contains("call " + Opcodes.INVOKESTATIC + " " + HANDLER_CLASS + " "
+                        + handlerName + " " + handlerDescriptor),
                 "接收者形参是宿主类时按原样调用：" + instructions);
     }
 

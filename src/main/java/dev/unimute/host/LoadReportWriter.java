@@ -336,47 +336,12 @@ public final class LoadReportWriter {
         }
         Objects.requireNonNull(converted, "converted");
         Objects.requireNonNull(modJars, "modJars");
-        Map<String, UmIr.Mod> convertedByFile = new LinkedHashMap<>();
-        for (UmIr.Mod mod : converted) {
-            convertedByFile.put(mod.artifact().fileName(), mod);
-        }
-        Map<String, LoadReport.Loader> rows = new LinkedHashMap<>();
-        Map<String, String> rowOf = new LinkedHashMap<>();
-        for (Path jar : modJars) {
-            String fileName = jar.getFileName().toString();
-            UmIr.Mod mod = convertedByFile.get(fileName);
-            String name = mod == null ? undeclaredId(fileName) : artifactNameOf(mod);
-            rows.putIfAbsent(name, mod == null ? LoadReport.Loader.UNKNOWN : loaderOf(mod.sourceLoader()));
-            rowOf.put(fileName, name);
-            rowOf.put(undeclaredId(fileName), name);
-            if (mod != null) {
-                rowOf.put(mod.mod().id(), name);
-            }
-        }
-        Map<String, List<LoadReport.Detail>> detailsOfRow = new LinkedHashMap<>();
-        for (LoadRefusal refusal : refusals) {
-            Set<String> hit = new LinkedHashSet<>();
-            for (String identity : identitiesOf(refusal)) {
-                String row = rowOf.get(identity);
-                if (row != null) {
-                    hit.add(row);
-                }
-            }
-            for (String row : hit) {
-                detailsOfRow
-                        .computeIfAbsent(row, unused -> new ArrayList<>())
-                        .add(new LoadReport.Detail(
-                                LoadReport.Kind.ARTIFACT,
-                                dev.unimute.failure.RefusalLine.fields()
-                                        .clause(refusal.clause()).subject(refusal.subject()).render(),
-                                LoadReport.StepStatus.REFUSED,
-                                refusal.code(),
-                                refusal.detail()));
-            }
-        }
+        Rows rows = rowsOf(converted, modJars);
+        Map<String, List<LoadReport.Detail>> detailRows =
+                detailsOfRow(refusals, rows, LoadReport.Kind.ARTIFACT, LoadReport.StepStatus.REFUSED);
         List<LoadReport.Artifact> artifacts = new ArrayList<>();
-        for (Map.Entry<String, LoadReport.Loader> row : rows.entrySet()) {
-            List<LoadReport.Detail> details = detailsOfRow.getOrDefault(row.getKey(), List.of());
+        for (Map.Entry<String, LoadReport.Loader> row : rows.loaders().entrySet()) {
+            List<LoadReport.Detail> details = detailRows.getOrDefault(row.getKey(), List.of());
             if (details.isEmpty()) {
                 details = List.of(new LoadReport.Detail(
                         LoadReport.Kind.ARTIFACT,
@@ -398,6 +363,141 @@ public final class LoadReportWriter {
             artifacts.add(new LoadReport.Artifact(row.getKey(), row.getValue(), verdict, details));
         }
         return new LoadReport(artifacts);
+    }
+
+    /**
+     * 绑定阶段的失败（{@code game-binding}：同模组重复注册 / 重复订阅 / 重复客户端钩子）挂到**已经进运行期**的那一行上。
+     *
+     * <p><b>为什么它们不能走 {@link #refused}</b>：那条通道的每一行都是 {@code REFUSED}，而不变式
+     * 「{@code REFUSED} 严格等于没进运行期」（见 {@link #requireRefusedNotDelivered}）会在第一份报告写盘前直接抛——
+     * 任何有重复注册的模组都会把整场启动打成 {@code EXIT=3}「加载器崩了」，而真因只是模组自己写重了一条。
+     * 这些制品的类加载器早就建好、入口点也早就登记了，它们是**已交付**的。
+     *
+     * <p>所以结论按两条轴记：落地程度是 {@code PARTIALLY_EFFECTIVE}（这一项没生效，其余照跑），
+     * 明细是 {@link LoadReport.Kind#GAP} + {@link LoadReport.StepStatus#GAP}（进缺口台账）。
+     * 一条明细三处出口：启动摘要的 {@code abandoned} 一节、{@code unimute-report.json}、Mods 屏，
+     * 三处读的是同一个 {@link LoadReport.Detail}，所以「玩家会看到什么」不需要另写一份文案。
+     *
+     * <p>挂不上任何一行的失败**不吞**：它们原样交回调用方去打（{@code unattached}）。
+     * 编一行制品、或塞进别人的行，都会让报表说出不存在的事实。
+     *
+     * @param delivered 已经按「进运行期」装配好的报表
+     * @param refusals  绑定阶段失败（{@code HostRunner.GameBinding#failures()}）
+     * @return 合并后的报表 + 没能挂到任何制品行的失败
+     */
+    public static BindFailures bindingFailures(
+            LoadReport delivered, List<LoadRefusal> refusals, List<UmIr.Mod> converted, List<Path> modJars) {
+        Objects.requireNonNull(delivered, "delivered");
+        Objects.requireNonNull(refusals, "refusals");
+        Objects.requireNonNull(converted, "converted");
+        Objects.requireNonNull(modJars, "modJars");
+        if (refusals.isEmpty()) {
+            return new BindFailures(delivered, List.of());
+        }
+        Rows rows = rowsOf(converted, modJars);
+        Map<String, List<LoadReport.Detail>> extra =
+                detailsOfRow(refusals, rows, LoadReport.Kind.GAP, LoadReport.StepStatus.GAP);
+        Map<String, List<LoadReport.Detail>> detailsByName = new LinkedHashMap<>();
+        for (LoadReport.Artifact artifact : delivered.artifacts()) {
+            detailsByName.put(artifact.name(), new ArrayList<>(artifact.details()));
+        }
+        // 挂不上的（这条拒绝点的制品不在这份报表里）不在这里编一行，也不塞给别人：交给调用方去打。
+        Set<String> touched = new LinkedHashSet<>();
+        for (Map.Entry<String, List<LoadReport.Detail>> addition : extra.entrySet()) {
+            List<LoadReport.Detail> details = detailsByName.get(addition.getKey());
+            if (details != null) {
+                details.addAll(addition.getValue());
+                touched.add(addition.getKey());
+            }
+        }
+        List<LoadReport.Artifact> merged = new ArrayList<>();
+        for (LoadReport.Artifact artifact : delivered.artifacts()) {
+            List<LoadReport.Detail> details = detailsByName.get(artifact.name());
+            merged.add(touched.contains(artifact.name())
+                    ? new LoadReport.Artifact(
+                            artifact.name(),
+                            artifact.loader(),
+                            LoadReport.Artifact.deriveDelivered(details),
+                            details,
+                            artifact.identity())
+                    : artifact);
+        }
+        List<LoadRefusal> unattached = new ArrayList<>();
+        for (LoadRefusal refusal : refusals) {
+            boolean attached = identitiesOf(refusal).stream().anyMatch(touched::contains);
+            if (!attached) {
+                unattached.add(refusal);
+            }
+        }
+        return new BindFailures(new LoadReport(merged), List.copyOf(unattached));
+    }
+
+    /**
+     * 一次 {@link #bindingFailures} 的结果：合并后的报表，以及没能挂到任何制品行的失败。
+     *
+     * @param report     合并后的报表（被挂上的那几件结论变成 {@code PARTIALLY_EFFECTIVE}）
+     * @param unattached 没有对应制品行的失败：调用方必须自己打出来，不许静默丢掉
+     */
+    public record BindFailures(LoadReport report, List<LoadRefusal> unattached) {
+
+        public BindFailures {
+            Objects.requireNonNull(report, "bindFailures.report");
+            unattached = List.copyOf(Objects.requireNonNull(unattached, "bindFailures.unattached"));
+        }
+    }
+
+    /** 拒绝记录的身份 → 制品行：{@link #refused} 与 {@link #bindingFailures} 共用同一套映射，不各写一份。 */
+    private record Rows(Map<String, LoadReport.Loader> loaders, Map<String, String> rowOf) {}
+
+    private static Rows rowsOf(List<UmIr.Mod> converted, List<Path> modJars) {
+        Map<String, UmIr.Mod> convertedByFile = new LinkedHashMap<>();
+        for (UmIr.Mod mod : converted) {
+            convertedByFile.put(mod.artifact().fileName(), mod);
+        }
+        Map<String, LoadReport.Loader> loaders = new LinkedHashMap<>();
+        Map<String, String> rowOf = new LinkedHashMap<>();
+        for (Path jar : modJars) {
+            String fileName = jar.getFileName().toString();
+            UmIr.Mod mod = convertedByFile.get(fileName);
+            String name = mod == null ? undeclaredId(fileName) : artifactNameOf(mod);
+            loaders.putIfAbsent(name, mod == null ? LoadReport.Loader.UNKNOWN : loaderOf(mod.sourceLoader()));
+            rowOf.put(fileName, name);
+            rowOf.put(undeclaredId(fileName), name);
+            if (mod != null) {
+                rowOf.put(mod.mod().id(), name);
+            }
+        }
+        return new Rows(loaders, rowOf);
+    }
+
+    /** 每条拒绝记录按归因找到它该挂的行，并写成一条明细；状态由调用方定（拒绝那一路是 REFUSED，绑定那一路是 GAP）。 */
+    private static Map<String, List<LoadReport.Detail>> detailsOfRow(
+            List<LoadRefusal> refusals,
+            Rows rows,
+            LoadReport.Kind kind,
+            LoadReport.StepStatus status) {
+        Map<String, List<LoadReport.Detail>> detailsOfRow = new LinkedHashMap<>();
+        for (LoadRefusal refusal : refusals) {
+            Set<String> hit = new LinkedHashSet<>();
+            for (String identity : identitiesOf(refusal)) {
+                String row = rows.rowOf().get(identity);
+                if (row != null) {
+                    hit.add(row);
+                }
+            }
+            for (String row : hit) {
+                detailsOfRow
+                        .computeIfAbsent(row, unused -> new ArrayList<>())
+                        .add(new LoadReport.Detail(
+                                kind,
+                                dev.unimute.failure.RefusalLine.fields()
+                                        .clause(refusal.clause()).subject(refusal.subject()).render(),
+                                status,
+                                refusal.code(),
+                                refusal.detail()));
+            }
+        }
+        return detailsOfRow;
     }
 
     /**

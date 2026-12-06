@@ -356,7 +356,13 @@ class ModifyConstantEngineTest {
 
         assertEquals(1, outcome.of(InjectionEngine.Status.SKIPPED).size(), outcome.ledger().toString());
         InjectionEngine.LedgerEntry skipped = outcome.of(InjectionEngine.Status.SKIPPED).get(0);
-        assertEquals("", skipped.code(), "宽容放行不是「带码拒绝」，码位留空");
+        assertEquals(
+                "AT_TARGET_ABSENT_IN_METHOD",
+                skipped.code(),
+                "宽容放行是「不拒」，不是「不记」：这一处没做，必须带自己的码进台账");
+        assertTrue(
+                outcome.of(InjectionEngine.Status.REFUSED).isEmpty(),
+                "宽容的另一半是「不拒」，拒绝桶必须为空: " + outcome.ledger());
         assertTrue(skipped.detail().contains("零匹配"), skipped.detail());
         assertTrue(outcome.transformedClasses().isEmpty(), "零匹配的类不该产出一份「改过」的字节");
     }
@@ -390,14 +396,21 @@ class ModifyConstantEngineTest {
     }
 
     @Test
-    void unreadableDiscriminatorValueIsRefusedInsteadOfDropped() {
+    void unreadableDiscriminatorValueIsRecordedAsAGapNotRefused() {
         byte[] mixinBytes = mixin(List.of(new Handler_("odd", "(I)I",
                 returningInt(0), modifyConstant("compute(I)I", annotation -> annotation.visit("intValue", "41")))));
 
         InjectionEngine.Outcome outcome = apply(mixinBytes);
-        assertEquals(List.of("ELEMENT_UNSUPPORTED"), codes(outcome), outcome.ledger().toString());
-        assertTrue(outcome.of(InjectionEngine.Status.REFUSED).get(0).detail().contains("intValue"),
-                "拒绝理由要指名是哪个元素：" + outcome.of(InjectionEngine.Status.REFUSED).get(0).detail());
+        assertEquals(
+                List.of(),
+                codes(outcome),
+                "读不懂的 intValue 是上游合法元素、我们没解释：这一档记缺口，不许进 REFUSED 桶");
+        List<InjectionEngine.LedgerEntry> skipped = outcome.of(InjectionEngine.Status.SKIPPED);
+        assertEquals(1, skipped.size(), outcome.ledger().toString());
+        assertEquals("ELEMENT_UNSUPPORTED", skipped.get(0).code(), outcome.ledger().toString());
+        assertTrue(
+                skipped.get(0).detail().contains("intValue"),
+                "缺口行要指名是哪个元素，否则读日志的人查不到差在哪：" + skipped.get(0).detail());
     }
 
     /** 把宿主与 Mixin 一起定义出来，让改写的调用在运行期真的解析得到。 */

@@ -63,5 +63,14 @@ public enum ArgGapCode {
      * <p>上游 {@code BeforeInvoke.java:170} 把 {@code getDesc() == null} 的选择器当正常输入，随后退到
      * permissive 二次搜索；我们装不下「按名字匹配全部候选」，所以这条声明放弃而不是猜一个成员。
      */
-    AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED
+    AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED,
+
+    /**
+     * {@code @At(desc = @Desc(...))}：上游 0.8.5 的正式元素，我们把注入点收窄不到那个成员。
+     *
+     * <p>{@code At.java:48}（真实 {@code mixin-0.8.5.jar} 的 {@code org.spongepowered.asm.mixin.injection.At}）
+     * 声明 {@code Desc desc() default @Desc("")}，{@code Desc} 带 owner/value/ret/args/min/max。它描述的是
+     * 被调/被取的那个成员，丢掉这个约束会把落点放大到同族全部指令上——所以这条声明放弃，其余声明照常加载。
+     */
+    AT_ELEMENT_UNSUPPORTED
 }

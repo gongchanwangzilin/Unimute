@@ -46,6 +46,37 @@ import java.time.Instant;
 public record LoadReport(List<Artifact> artifacts, Optional<NothingAssembled> nothingAssembled) {
 
     /**
+     * 一份只读的启动计数（给界面/启动器渲染用）：三个数的**唯一合成点**就是这里。
+     *
+     * @param loaded 进了运行期的件数 = {@code FULLY_EFFECTIVE} + {@code PARTIALLY_EFFECTIVE}
+     * @param total  本次识别的全部件数（= {@code artifacts.size()}）
+     * @param gaps   有缺口的件数 = {@code PARTIALLY_EFFECTIVE} 的件数
+     */
+    public record Summary(int loaded, int total, int gaps) {}
+
+    /**
+     * 三个数的只读取值。<b>{@code REFUSED} 不计入 {@code loaded}</b>——它没进运行期，
+     * 把它算成「已加载」会让界面上的 {@code loaded/total} 与真实情况对不上，而那是玩家唯一能看见的一行。
+     *
+     * <p>为什么它必须在这里：`host/**` 只允许转发，不允许二次计算；三个数的合成点放在两处，
+     * 迟早出现「界面数与报告数不一致」，而那时没人知道该信哪一个。
+     */
+    public Summary summary() {
+        int full = 0;
+        int partial = 0;
+        for (Artifact artifact : artifacts) {
+            Verdict verdict = artifact.verdict();
+            if (verdict == Verdict.FULLY_EFFECTIVE) {
+                full++;
+            } else if (verdict == Verdict.PARTIALLY_EFFECTIVE) {
+                partial++;
+            }
+        }
+        return new Summary(full + partial, artifacts.size(), partial);
+    }
+
+
+    /**
      * 一次**没有装配出任何制品**的加载：不是「每一件都被拒」，而是「没有一件被交给加载器」。
      *
      * <p>为什么要单独一个状态、而不是拿空制品表表示：空制品表在报表里与「这次一件模组都没装」长得一模一样，
@@ -294,7 +325,9 @@ public record LoadReport(List<Artifact> artifacts, Optional<NothingAssembled> no
             details = List.copyOf(sorted);
             if (verdict == Verdict.UNKNOWN && details.stream().noneMatch(item -> item.status() == StepStatus.UNKNOWN)) {
                 throw new IllegalArgumentException(
-                        "artifact.verdict=UNKNOWN 必须在明细里写出为什么判定不了（" + name + "）：结论是算出来的，不是填的");
+                        "artifact.verdict=UNKNOWN 必须在明细里写出为什么判定不了（" + name + "）：结论是算出来的，不是填的；"
+                                + "该补的是一条 StepStatus.UNKNOWN 明细——产出侧见 host/LoadReportWriter 的装配点，"
+                                + "那里才知道这一步为什么判不了");
             }
             if (verdict == Verdict.PARTIALLY_EFFECTIVE
                     && details.stream().noneMatch(item -> item.status().notEffective())
@@ -581,20 +614,6 @@ public record LoadReport(List<Artifact> artifacts, Optional<NothingAssembled> no
                         state.path("code").asText(), state.path("detail").asText()))
                 : java.util.Optional.empty();
         return new LoadReport(artifacts, nothing);
-    }
-
-    /** 一件制品的结论理由，用于 Mods 屏的悬停文本；不猜，只复述明细。 */
-    public Optional<String> explain(String artifactName) {
-        for (Artifact artifact : artifacts) {
-            if (artifact.name().equals(artifactName)) {
-                List<String> losses = artifact.details().stream()
-                        .filter(item -> item.detail() != null)
-                        .map(item -> item.subject() + " → " + statusLabel(item.status()) + "：" + item.detail())
-                        .toList();
-                return Optional.of(losses.isEmpty() ? "没有需要解释的失败项" : String.join("；", losses));
-            }
-        }
-        return Optional.empty();
     }
 
     private static void requireText(String value, String field) {

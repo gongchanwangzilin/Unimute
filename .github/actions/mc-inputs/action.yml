@@ -1,0 +1,72 @@
+# CI 输入的唯一定义处：三份 Mojang 库 + 45 件 1.20.1 语料，一份 cache。
+#
+# 为什么是一个 composite action 而不是两处 YAML：`build`（编译 + staticCheck + 全量测试）
+# 与 `probe`（点名的一条或几条）都要跑同一批用例，输入必须**一模一样**。抄两份，
+# 迟早出现「build 上绿、probe 上红」，而差异不是代码、是某一处漏了一步。
+# （`build` 自 2026-12-04 起在 `workflow_dispatch` 上也跑，不再有 `full_build` 开关。）
+#
+# 为什么恢复与保存分开：`actions/cache@v4` 只在作业成功时保存，而这棵树现在还挂着已知红，
+# 合起来用的话缓存永远不会落盘、每次都要重下（实测第一发与重跑都是 `Cache not found`）。
+#
+# 缓存键里两段都是**内容**指纹，不是「最新版」也不是日期：库那一段是 1.20.1 版本 json 的 sha1，
+# 语料那一段是 `scripts/corpus-1201.tsv` 的 sha1。换一件语料、换一次版本，键就变。
+# L3 的宿主索引输入接进来时：加一行 `--fingerprint-only`、加一条 cache path、
+# 在 Fetch 里加一步——**不要**另开一份 cache，同一批输入只有一个键。
+name: mc-inputs
+description: 备齐两份门共用的 CI 输入（Mojang 库 + 1.20.1 语料），并导出环境变量
+
+outputs:
+  fingerprint:
+    description: 本次输入的内容指纹（库版本 json sha1 + 语料 manifest sha1）
+    value: ${{ steps.fp.outputs.fingerprint }}
+
+runs:
+  using: composite
+  steps:
+    # 失败必须把原文打出来：`libs=$(…)` 会把 stdout 整段吞进变量，脚本那句
+    # `MC_LIBRARIES_FAILED kind=…` 就再也到不了日志——上一发就是这样，只看到一个 exit 3，
+    # 读起来像「指纹算不出来」，其实是被吞掉的理由。所以两边都 `2>&1` 接住、失败就原样打出。
+    - name: Fingerprint
+      id: fp
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! libs=$(bash scripts/fetch-mc-libraries.sh --version 1.20.1 --fingerprint-only 2>&1); then
+          echo "$libs"; exit 3
+        fi
+        if ! corpus=$(bash scripts/fetch-mc-corpus.sh --fingerprint-only 2>&1); then
+          echo "$corpus"; exit 3
+        fi
+        echo "fingerprint=${libs}-${corpus}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore
+      id: restore
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ${{ runner.temp }}/mc-inputs
+          ~/.capy/work/corpus1201
+        key: mc-inputs-${{ runner.os }}-${{ steps.fp.outputs.fingerprint }}
+
+    # 语料落在 `~/.capy/work/corpus1201/`：`Corpus1201ProductionPathTest` 的默认台账路径就是那儿，
+    # 而且它读的是 `-Dunimute.corpus.ledger`（build.gradle 只转发 `unimute.repoRoot`，命令行 `-D` 传不进
+    # 测试 JVM）。所以落点必须是默认路径，不许多加一层环境假设。
+    - name: Fetch
+      shell: bash
+      run: |
+        set -euo pipefail
+        bash scripts/fetch-mc-libraries.sh --into "$RUNNER_TEMP/mc-inputs/libraries" --version 1.20.1
+        bash scripts/fetch-mc-corpus.sh --into "$HOME/.capy/work/corpus1201"
+        {
+          echo "UNIMUTE_MC_LIBRARIES=$RUNNER_TEMP/mc-inputs/libraries"
+          echo "UNIMUTE_MC_CORPUS_1_20_1=$HOME/.capy/work/corpus1201"
+        } >> "$GITHUB_ENV"
+
+    - name: Save
+      if: always() && steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          ${{ runner.temp }}/mc-inputs
+          ~/.capy/work/corpus1201
+        key: mc-inputs-${{ runner.os }}-${{ steps.fp.outputs.fingerprint }}

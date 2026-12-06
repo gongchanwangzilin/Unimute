@@ -146,7 +146,18 @@ public record ArbitrationArtifact(
         return List.copyOf(result);
     }
 
-    /** 一件从未被转换过的制品：只给出文件与身份，用于「同一 modId 两份文件」这类纯文件级判定。 */
+    /**
+     * 一件从未被转换过的制品：只给出文件与身份，用于「同一 modId 两份文件」这类纯文件级判定。
+     *
+     * <p><b>测试专用镜像</b>：产品路径只有 {@link #fromIr} 一个入口（转换之后拿 IR 建），
+     * 这个方法没有产品调用点——审计器把它记成 {@code [test-only]} 是对的。留着它是因为构件用例
+     * 需要造「没有 IR 的制品」，删掉就要改冻结用例，那是 主 的批次。
+     *
+     * <p>两个入口在同一输入上必须给出同一结论：同一份文件、同一个 sha、同一个模组、不声明依赖时，
+     * {@code ofFile} 与 {@code fromIr} 建出来的文件名 / 指纹 / 嵌套标记 / 路径 / 成员（id、版本、
+     * 空 requires、空 breaks）逐项相等。断言在 {@code ArbitrationArtifactMirrorTest}，
+     * 改任何一边都要它继续绿——否则用例验的那条路就不是产品走的那条。
+     */
     public static ArbitrationArtifact ofFile(
             String fileName, String sha256, Optional<Path> file, List<String> modIds, String version) {
         List<Member> members = new ArrayList<>();

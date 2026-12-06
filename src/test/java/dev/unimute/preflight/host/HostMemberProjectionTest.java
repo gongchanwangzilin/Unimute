@@ -179,16 +179,16 @@ class HostMemberProjectionTest {
                 tiny,
                 String.join(
                         "\n",
-                        "tiny\t2\t0\tofficial\tintermediary",
-                        "c\ta\tnet/minecraft/class_1",
-                        "\tm\t()V\ta\tmethod_1",
-                        "c\td\tnet/minecraft/class_4",
-                        "\tm\t()V\ta\tmethod_1",
-                        "c\tc\tnet/minecraft/class_3",
-                        "c\tb\tnet/minecraft/class_2",
-                        "\tf\tI\ta\tfield_2",
-                        "\tf\tLa;\tc\tfield_3",
-                        "\tm\t()I\te\tmethod_9"),
+                        "tiny\t2\t0\tmojmap\tintermediary",
+                        "c\tnet/minecraft/Entity\tnet/minecraft/class_1",
+                        "\tm\t()V\ttick\tmethod_1",
+                        "c\tnet/minecraft/Tickable\tnet/minecraft/class_4",
+                        "\tm\t()V\ttick\tmethod_1",
+                        "c\tnet/minecraft/LocalPlayer\tnet/minecraft/class_3",
+                        "c\tnet/minecraft/Holder\tnet/minecraft/class_2",
+                        "\tf\tI\tcount\tfield_2",
+                        "\tf\tLnet/minecraft/Entity;\towner\tfield_3",
+                        "\tm\t()I\tcount\tmethod_9"),
                 StandardCharsets.UTF_8);
 
         HostNameMappings mojmapSide = HostNameMappings.fromProguardText(MOJMAP, proguard);

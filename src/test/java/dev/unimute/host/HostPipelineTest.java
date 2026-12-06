@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -126,11 +127,21 @@ class HostPipelineTest {
                                 && line.contains("listener=" + HOOKS + "::onTick")
                                 && line.contains("mod=probemod")),
                 "每条触发证据都要带点、监听器与来源模组，否则它证不了任何事: " + hooks);
-        assertEquals(List.of(), report.gaps(), "这条链路上不该有接不上的监听器: " + report.gaps());
+        // 服务端启动事件这一派在这个夹具里**发不出荷载**：单元测试运行期 classpath 上没有 MinecraftServer
+        // （它是 compileOnly），事件对象造不出来。产品的结局是「一个监听器都不调 + 落一条带码的我方缺口」，
+        // 既不是模组缺陷，也不是静默成功——所以这里断的就是那条缺口，而不是一个空列表。
+        assertEquals(1, report.gaps().size(), "荷载造不出时要恰好一条缺口: " + report.gaps());
+        assertEquals(HostEvents.GAP_DISPATCH_INCOMPLETE, report.gaps().get(0).code());
+        assertEquals("probemod", report.gaps().get(0).modId());
         assertEquals(2, report.ticks());
 
         assertTrue(stdout.contains(TOKEN), "入口点必须真的被执行（探针令牌在 stdout）: " + stdout);
-        assertTrue(stdout.contains("HOOK-STARTED:started"), "服务端已启动事件必须派发到监听器: " + stdout);
+        // 真派发的证据不在这条用例里，只证我们不拿假对象糊弄监听器：桩没被打上，台账自报这一档没做到。
+        // 真正的凭据由实机启动给出：`event dispatch kind=server_lifecycle:server_started delivered=1 … payload=net.minecraftforge…`
+        // 与 `HOOK-STARTED:started`。
+        assertFalse(stdout.contains("HOOK-STARTED:started"), "荷载缺失时监听器不许被调用: " + stdout);
+        assertTrue(stdout.contains("incomplete=1"), "派发台账必须自报这一派没做到: " + stdout);
+        assertTrue(stdout.contains("payload=skipped-payload-unavailable"), "台账要写明是哪一档没做到: " + stdout);
         assertTrue(stdout.contains("HOOK-TICK:0") && stdout.contains("HOOK-TICK:1"),
                 "每个 tick 都要调一次客户端 tick 钩子: " + stdout);
     }

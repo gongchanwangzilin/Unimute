@@ -92,6 +92,37 @@ def layer_of(path: str) -> str:
     return "未归属"
 
 
+def _shipped_skips(loader_dist: str) -> list[str]:
+    """打包器自己跳过的文件名 glob。
+
+    `#347` 之后 loader-dist 里有 `official-srg-*) … skipped=unused-lane … continue`：那份表留在
+    `libs/maps/` 但**不进 jar**。审计如果照目录枚举，就会把「已经处置掉的东西」继续报成 UNREAD。
+    """
+    return re.findall(r"^\s*([\w.*-]+)\)\s*echo\s+\"LOADER_DIST_MAPS\s+skipped=", loader_dist, re.MULTILINE)
+
+
+def _glob_matches(pattern: str, name: str) -> bool:
+    if pattern.endswith("*"):
+        return name.startswith(pattern[:-1])
+    return name == pattern
+
+
+def tree_sha(root: str) -> str:
+    """被审计的那棵树是谁：`记录 sha` 少了这一列，结论第二天就会在前进过的 main 上被当成现状。"""
+    import subprocess
+
+    try:
+        sha = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True,
+                             timeout=20).stdout.strip()
+        dirty = subprocess.run(["git", "-C", root, "status", "--porcelain"], capture_output=True, text=True,
+                               timeout=20).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    if not sha:
+        return "unknown"
+    return sha + ("+dirty" if dirty else "")
+
+
 @dataclasses.dataclass
 class Shipped:
     cp_path: str          # classpath 路径，不带前导斜杠，例如 dev/unimute/host/at/index.txt
@@ -146,7 +177,6 @@ def enumerate_shipped(root: str) -> tuple[list[Shipped], list[str]]:
     """枚举发行物里的非 class 资源，并核对打包路径的来源没变。"""
     shipped: list[Shipped] = []
     warnings: list[str] = []
-
     resources = os.path.join(root, "src", "main", "resources")
     for current, _dirs, files in os.walk(resources):
         for file_name in sorted(files):
@@ -166,10 +196,17 @@ def enumerate_shipped(root: str) -> tuple[list[Shipped], list[str]]:
         else:
             warnings.append("contracts/%s 不在仓库里：发行物清单少一项" % name)
 
+    loader_dist = _read_text(os.path.join(root, "scripts", "loader-dist.sh"))
+    skips = _shipped_skips(loader_dist)
     maps_dir = os.path.join(root, MAP_SOURCE_DIR)
     if os.path.isdir(maps_dir):
         for file_name in sorted(os.listdir(maps_dir)):
             if not (file_name.endswith(".tiny") or file_name.endswith(".tsrg")):
+                continue
+            skipped = next((pattern for pattern in skips if _glob_matches(pattern, file_name)), None)
+            if skipped is not None:
+                warnings.append("SKIPPED_BY_PACKAGER %s 匹配 loader-dist 的跳过规则 %r（不进发行物）"
+                                % (file_name, skipped))
                 continue
             shipped.append(
                 Shipped(
@@ -181,7 +218,6 @@ def enumerate_shipped(root: str) -> tuple[list[Shipped], list[str]]:
     else:
         warnings.append("%s 不在仓库里：映射表是否还进发行物，未验证" % MAP_SOURCE_DIR)
 
-    loader_dist = _read_text(os.path.join(root, "scripts", "loader-dist.sh"))
     for entry in GENERATED_ENTRIES:
         if entry not in loader_dist:
             warnings.append("scripts/loader-dist.sh 里找不到 %s：这一项是否仍进 jar，未验证" % entry)
@@ -328,6 +364,11 @@ def _classify(resource: Shipped, index: JavaIndex, shipped: list[Shipped], reada
         where = jar_enum[0][0]
         return Verdict("READ", "JAR_ENUM", where, _evidence(path, jar_enum),
                        "按 jar 条目前缀枚举读（ZipFile + 目录前缀 + 文件名前缀）；改动前缀就要同步这份审计", layer)
+    entry_calls = _jar_entry_call_hits(resource, index)
+    if entry_calls:
+        where = entry_calls[0][0]
+        return Verdict("READ", "JAR_ENTRY_CALL", where, _evidence(path, entry_calls),
+                       "经单一读取口（MappingTables.find/require）按前缀从 jar 取；前缀变了要同步这份审计", layer)
     if filesystem:
         where = filesystem[0][0]
         return Verdict(
@@ -359,6 +400,46 @@ def _covers_directory(value: str, directory: str) -> bool:
     if value == directory:
         return True
     return len([segment for segment in value.split("/") if segment]) >= 2
+
+
+def _jar_entry_call_hits(resource: Shipped, index: JavaIndex) -> list[tuple[str, str]]:
+    """单一读取口的形态：`MappingTables.find(TABLE_PREFIX)`。
+
+    表目录与 jar 枚举收在一个类里（`preflight/host/MappingTables`），前缀由调用方当实参传进去
+    ——本文件里没有那条前缀字面量。不认这一形态，`official-mojmap-intermediary-*` 会被再次误报成 UNREAD
+    （`#343` 之前正是如此）。
+    """
+    readers: set[str] = set()
+    for file in index.files:
+        if "ZipFile" not in file.code and "JarFile" not in file.code:
+            continue
+        for literal in file.literals:
+            value = literal.value.lstrip("/")
+            if (value.endswith("/") and resource.cp_path.startswith(value)
+                    and _covers_directory(value, resource.directory)):
+                readers.add(os.path.basename(file.path)[: -len(".java")])
+                break
+    if not readers:
+        return []
+    hits: list[tuple[str, str]] = []
+    pattern = re.compile(r"\b([A-Z][\w$]*)\.(find|require|load|read|open|source)\s*\(([^()]*)\)")
+    for file in index.files:
+        if os.path.basename(file.path)[: -len(".java")] in readers:
+            continue
+        for match in pattern.finditer(file.code):
+            if match.group(1) not in readers:
+                continue
+            resolved = javasrc.substitute_constants(match.group(3), index.constants)
+            candidates = [literal for literal in javasrc._STRING_RE.findall(resolved)]
+            if not any(candidate and len(candidate) > 3 and
+                       (candidate == resource.stem or resource.stem.startswith(candidate))
+                       for candidate in candidates):
+                continue
+            line = file.code.count("\n", 0, match.start()) + 1
+            hits.append(("%s:%d" % (file.path, line),
+                         "%s:%d %s.%s(%s) resolved=%s" % (file.path, line, match.group(1), match.group(2),
+                                                          match.group(3).strip(), resolved)))
+    return hits
 
 
 def _jar_enum_hits(resource: Shipped, index: JavaIndex) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
@@ -418,6 +499,21 @@ def _evidence(path: str, hits: list[tuple[str, str]]) -> str:
     return "[%s] %s" % (path, body)
 
 
+def _read_dispositions(path: str) -> dict[str, str]:
+    """人工复核结论：两列 TSV，第一列是 classpath 路径，第二列是处置（删 / 补读取点 / 已修(#NNN) …）。"""
+    dispositions: dict[str, str] = {}
+    if not path:
+        return dispositions
+    with open(path, "r", encoding="utf-8") as handle:
+        for line in handle:
+            line = line.rstrip("\n")
+            if not line or line.startswith("#") or "\t" not in line:
+                continue
+            key, value = line.split("\t", 1)
+            dispositions[key.strip()] = value.strip()
+    return dispositions
+
+
 def severity_of(verdict: Verdict, resource: Shipped) -> str:
     if verdict.bucket == "UNREAD":
         return "HIGH" if resource.runtime else "MEDIUM"
@@ -431,6 +527,8 @@ def main() -> int:
     parser.add_argument("--root", default=os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
     parser.add_argument("--tsv", default="")
     parser.add_argument("--bucket", default="", help="只打印某一档：READ / MAYBE / UNREAD")
+    parser.add_argument("--dispositions", default="",
+                        help="人工复核结论：两列 TSV（资源路径<TAB>处置），填进「处置」列")
     parser.add_argument("--version", action="store_true")
     args = parser.parse_args()
 
@@ -458,7 +556,10 @@ def main() -> int:
     order = {"HIGH": 0, "MEDIUM": 1, "LOW": 2, "INFO": 3}
     rows.sort(key=lambda row: (order[row[0]], row[1].cp_path))
 
-    header = ["严重度", "文件:行", "形态", "证据原文", "建议修法", "归属层"]
+    dispositions = _read_dispositions(args.dispositions)
+    sha = tree_sha(root)
+
+    header = ["严重度", "文件:行", "形态", "证据原文", "建议修法", "归属层", "核对时 main sha", "处置"]
     lines = ["\t".join(header)]
     for severity, resource, verdict in rows:
         if args.bucket and verdict.bucket != args.bucket:
@@ -472,6 +573,8 @@ def main() -> int:
             evidence,
             fix,
             verdict.layer,
+            sha,
+            dispositions.get(resource.cp_path, "—"),
         ]))
 
     counts = {"READ": 0, "MAYBE": 0, "UNREAD": 0}
@@ -490,8 +593,8 @@ def main() -> int:
     else:
         sys.stdout.write(text)
 
-    print("SHIPPED_AUDIT root=%s resources=%d read=%d maybe=%d unread=%d HIGH=%d HIGH_UNREAD=%d"
-          % (root, len(rows), counts["READ"], counts["MAYBE"], counts["UNREAD"], high, high_unread))
+    print("SHIPPED_AUDIT tree=%s resources=%d read=%d maybe=%d unread=%d HIGH=%d HIGH_UNREAD=%d"
+          % (sha, len(rows), counts["READ"], counts["MAYBE"], counts["UNREAD"], high, high_unread))
     for warning in warnings:
         print("WARN " + warning)
     return 0

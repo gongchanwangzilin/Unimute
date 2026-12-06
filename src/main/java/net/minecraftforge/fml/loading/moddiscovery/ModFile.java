@@ -215,10 +215,31 @@ public class ModFile implements IModFile {
         try {
             return FileSystems.newFileSystem(uri, Map.of());
         } catch (FileSystemAlreadyExistsException alreadyOpen) {
-            return FileSystems.getFileSystem(uri);
+            return reuseOpenJar(jar, uri, alreadyOpen);
         } catch (IOException unreadable) {
             throw new UncheckedIOException("打不开模组文件（制品 " + jar + "）", unreadable);
         }
+    }
+
+    /**
+     * 路径上已经有一个 jar 文件系统时复用它。
+     *
+     * <p><b>不复用就已经关掉的那种要抛</b>：把 {@code ClosedFileSystemException} 留给模组手里的 Path，
+     * 症状会出现在调用方的 {@code Files.exists} 上，而根因（有人关了我们的 jar）没人看得见。
+     */
+    private static FileSystem reuseOpenJar(Path jar, java.net.URI uri, RuntimeException alreadyOpen) {
+        FileSystem existing;
+        try {
+            existing = FileSystems.getFileSystem(uri);
+        } catch (java.nio.file.FileSystemNotFoundException released) {
+            throw new IllegalStateException(
+                    "制品的 jar 文件系统刚被关闭，无法复用（制品 " + jar + "）", released);
+        }
+        if (!existing.isOpen()) {
+            throw new IllegalStateException(
+                    "制品的 jar 文件系统存在但已关闭，不接受一个失效的根目录（制品 " + jar + "）", alreadyOpen);
+        }
+        return existing;
     }
 
     /** {@link SecureJar} 的真值视图：根路径就是 jar，模块 URI 就是 jar 文件系统的根目录 URI。 */

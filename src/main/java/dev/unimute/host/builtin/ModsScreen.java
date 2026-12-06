@@ -867,7 +867,7 @@ public final class ModsScreen {
         List<String> lines = new java.util.ArrayList<>();
         lines.addAll(LoadOutcomeModel.wrap("Loaded: " + model.rows().size() + " artifact(s)",
                 api.measurer(font), maxWidth));
-        lines.addAll(LoadOutcomeModel.wrap("Capabilities we gave up: " + model.gaps(),
+        lines.addAll(LoadOutcomeModel.wrap("Capabilities the loader could not apply: " + model.gaps(),
                 api.measurer(font), maxWidth));
         lines.addAll(LoadOutcomeModel.wrap("Refused artifacts: " + model.refused(),
                 api.measurer(font), maxWidth));

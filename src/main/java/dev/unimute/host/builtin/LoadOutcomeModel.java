@@ -298,11 +298,11 @@ public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int re
         return line.toString();
     }
 
-    /** 制品结论的显示文本：{@code FULLY_EFFECTIVE} 对玩家就是 PASS；部分生效要写明这是我们自己的债。 */
+    /** 制品结论的显示文本：{@code FULLY_EFFECTIVE} 对玩家就是 PASS；部分生效要写明这是加载器的能力缺口。 */
     private static String statusLabel(LoadReport.Verdict verdict) {
         return switch (verdict) {
             case FULLY_EFFECTIVE -> "PASS";
-            case PARTIALLY_EFFECTIVE -> "PARTIALLY_EFFECTIVE（我方债）";
+            case PARTIALLY_EFFECTIVE -> "PARTIALLY_EFFECTIVE（加载器能力缺口）";
             case REFUSED -> "REFUSED";
             case UNKNOWN -> "UNKNOWN";
         };

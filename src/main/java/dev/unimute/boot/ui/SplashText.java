@@ -76,7 +76,7 @@ public final class SplashText {
         EN.put("total", "of");
         EN.put("mod", "mod");
         EN.put("waiting", "waiting for the client");
-        EN.put("overlay", "loading: our panel stays on top until resources finish");
+        EN.put("overlay", "loading: the loader panel stays on top until resources finish");
         EN.put("ready", "title screen ready, handing over");
         EN.put("observed", "confirmed");
         EN.put("noMods", "no mods (vanilla only)");

@@ -225,7 +225,8 @@ def parse(path: str, source: str) -> JavaFile:
     constants: list[Constant] = []
     for match in _CONST_RE.finditer(code):
         raw = match.group(3)
-        value = "".join(part[1:-1] for part in _STRING_RE.findall(raw))
+        # `findall` 有捕获组时返回的是组内容（**不含引号**），再切一刀就会吃掉首尾字符。
+        value = "".join(_STRING_RE.findall(raw))
         constants.append(
             Constant(
                 name=match.group(2),

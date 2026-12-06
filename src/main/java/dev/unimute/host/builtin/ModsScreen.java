@@ -257,7 +257,7 @@ public final class ModsScreen {
         Object font = ScreenSupport.field(screen, "field_22793");
         int height = ScreenSupport.intField(screen, "field_22790");
         int top = rowsTop(api, font);
-        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT - 1);
+        int room = visibleRows(top, height);
         listWindow = room;
         int count = Math.min(rows.size(), room);
         listOffset = Math.max(0, Math.min(listOffset, rows.size() - count));
@@ -279,7 +279,7 @@ public final class ModsScreen {
             String fitted = api.fit(font, rowLabels[index], rowLabelWidth());
             rowLabelsElided[index] = !fitted.equals(rowLabels[index]);
             widest = Math.max(widest, api.fontWidth(font, rowLabels[index]));
-            ScreenSupport.addButton(screen, fitted, rowsLeft(), top + (index - listOffset + 1) * ROW_HEIGHT,
+            ScreenSupport.addButton(screen, fitted, rowsLeft(), rowTop(top, listOffset, index),
                     rowLabelWidth(), ROW_HEIGHT - 4, () -> select(row));
         }
         // 底部按钮按 Forge ModListScreen.init() 的排法：Done 在最左那一块（Forge: dimensions(listWidth+6,
@@ -351,8 +351,9 @@ public final class ModsScreen {
                 }
                 notice.append('v').append(below).append(" below");
             }
+            // 提示画在「最后一条看得见的行」的下一格：同一个 rowTop 算，别在这里再写一遍乘法。
             int noticeY = Math.min(bottom - PADDING - api.fontHeight(font),
-                    rowsTop(api, font) + (listWindow + 1) * ROW_HEIGHT);
+                    rowTop(rowsTop(api, font), listOffset, listOffset + listWindow));
             api.draw(graphics, font, notice.toString(), listPanelLeft() + PADDING, noticeY, FOOTER_COLOR);
         }
 
@@ -543,6 +544,45 @@ public final class ModsScreen {
         return PADDING + api.fontHeight(font) + 6;
     }
 
+    /**
+     * 一屏能放几行：建按钮、画副标题、悬停命中**共用这一份**。
+     *
+     * <p>此前这三处各自写了一遍 {@code (contentBottom(height) - top) / ROW_HEIGHT - 1}：
+     * 三份同源的算式只要有一处跟另一处不同步，就出现「按钮画在这里、悬停命中在那里」。
+     * 去掉摘要行那一格（{@code - 1}），因为摘要占的是第一行。
+     */
+    static int visibleRows(int listTop, int height) {
+        return Math.max(0, (contentBottom(height) - listTop) / ROW_HEIGHT - 1);
+    }
+
+    /**
+     * 第 {@code index} 行的上边界：**唯一一处**算「某一行画在哪儿」。
+     *
+     * <p>行号是全局的（{@code 0..rows.size()-1}），画出来的是第 {@code index - listOffset + 1} 格：
+     * {@code + 1} 是摘要那一行，{@code - listOffset} 是滚动偏移。绘制、命中、悬停提示全部调它，
+     * 谁再自己乘一遍 {@code ROW_HEIGHT}，就与这里分叉——真实事故是悬停显示**别的模组**的名字。
+     */
+    static int rowTop(int listTop, int listOffset, int index) {
+        return listTop + (index - listOffset + 1) * ROW_HEIGHT;
+    }
+
+    /**
+     * 鼠标纵坐标落在哪一行（全局行号）；不在任何一行上时返回 {@code -1}。
+     *
+     * <p>判据与 {@link #rowTop} 严格互逆：对任意可见行 {@code i}，
+     * {@code rowIndexAt(top, offset, visible, rowTop(top, offset, i) + ROW_HEIGHT / 2) == i}。
+     * 摘要行与窗口外的行一律返回 {@code -1}——「没有悬停在行上」是一个明确的值，不是第 0 行。
+     *
+     * @param visibleRows 这一屏画了几行（{@link #visibleRows}）；窗口外的行不许被命中
+     */
+    static int rowIndexAt(int listTop, int listOffset, int visibleRows, int mouseY) {
+        int slot = (mouseY - listTop) / ROW_HEIGHT - 1;
+        if (slot < 0 || slot >= visibleRows) {
+            return -1;
+        }
+        return listOffset + slot;
+    }
+
     private static int rowsLeft() {
         return listPanelLeft() + 4;
     }
@@ -574,7 +614,9 @@ public final class ModsScreen {
         if (mouseX < rowsLeft() || mouseX > rowsLeft() + rowLabelWidth() || mouseY < top) {
             return;
         }
-        int index = (mouseY - top) / ROW_HEIGHT;
+        // 命中与绘制共用同一份几何：这里曾经自己按 (mouseY - top) / ROW_HEIGHT 直接索引，
+        // 于是不滚动就错一行、滚动后偏差累加——悬停显示的是**别的模组**的名字。
+        int index = rowIndexAt(top, listOffset, visibleRows(top, height), mouseY);
         if (index < 0 || index >= rowLabels.length || index >= rowLabelsElided.length
                 || !rowLabelsElided[index]) {
             return;
@@ -1061,12 +1103,12 @@ public final class ModsScreen {
             return;
         }
         int top = rowsTop(api, font);
-        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT - 1);
+        int room = visibleRows(top, height);
         int count = Math.max(0, Math.min(rowSubtitles.length - listOffset, room));
         api.scissorOn(graphics, listPanelLeft() + PADDING, top, listPanelRight() - PADDING, bottom);
         for (int index = listOffset; index < listOffset + count; index++) {
             api.draw(graphics, font, api.fit(font, rowSubtitles[index], rowLabelWidth()),
-                    rowsLeft(), top + (index - listOffset + 1) * ROW_HEIGHT + 16, FOOTER_COLOR);
+                    rowsLeft(), rowTop(top, listOffset, index) + 16, FOOTER_COLOR);
         }
         api.scissorOff(graphics);
     }

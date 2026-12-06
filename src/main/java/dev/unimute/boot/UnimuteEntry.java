@@ -460,16 +460,17 @@ public final class UnimuteEntry {
      * 注解/声明）与制品缺陷永远不进：那两类折进来，玩家会把「模组被拒」看成「加载器崩了」，两种剧情
      * 的处置完全相反。
      *
-     * <p>四条宿主侧的码目前写的是字符串：它们所在的分支还没进本层，常量在这里不存在（写了就编不过）。
-     * 等 主 把码登记进码表、那批合进来之后，这里换成常量引用——**没登记的裸串只是暂态，不许留下**。
+     * <p>**全部引用常量，一条裸串都没有**：裸串在报表里会被算成「未登记码」，于是「加载器崩了」与
+     * 「按条款拒绝」在按码聚合时被并进同一个桶——而这两种剧情的处置完全相反。这四条曾经是字符串
+     * （当时常量还没进本层的可见面），现在 {@link HostLauncher} 已经把它们登记成 public 常量，这里直接引用。
      */
     private static final java.util.Set<String> FATAL_CODES = java.util.Set.of(
             HostLauncher.GAME_MAIN_THREW,
             HostLauncher.HOST_LOADER_UNRESOLVED,
-            "SHIM_INSTALL_UNRESOLVED",
-            "MOD_LOADER_UNRESOLVED",
-            "GAME_BINDING_UNRESOLVED",
-            "GAME_MAIN_NOT_INVOCABLE",
+            HostLauncher.SHIM_INSTALL_UNRESOLVED,
+            HostLauncher.MOD_LOADER_UNRESOLVED,
+            HostLauncher.GAME_BINDING_UNRESOLVED,
+            HostLauncher.GAME_MAIN_NOT_INVOCABLE,
             dev.unimute.failure.CrashDiagnostic.CODE);
 
     /** 这一码是不是「加载器层面无法继续」：是则按崩溃处置，否则按条款拒绝。 */

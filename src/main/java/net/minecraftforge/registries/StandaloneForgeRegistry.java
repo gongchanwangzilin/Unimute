@@ -385,6 +385,12 @@ public final class StandaloneForgeRegistry<T> implements IForgeRegistry<T> {
             return Stream.empty();
         }
 
+        /** {@code ITagManager} 上游就 extends {@code Iterable<ITag<V>>}：没有标签时是空迭代器。 */
+        @Override
+        public Iterator<ITag<T>> iterator() {
+            return List.<ITag<T>>of().iterator();
+        }
+
         @Override
         public class_6862<T> createTagKey(class_2960 location) {
             Objects.requireNonNull(location, "location");

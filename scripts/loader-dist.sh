@@ -345,6 +345,11 @@ map_props=()
 for src in "$MAPS_DIR"/*.tiny "$MAPS_DIR"/*.tsrg; do
   [ -e "$src" ] || continue
   map_name=$(basename "$src")
+  # `official-srg-*.tiny` 承载 official(obf) → srg，而 1.20.1 产品路径里没有 obf 命名空间
+  # （模组字节是 mojmap 类名 + SRG 成员名），全仓零读取点：4 MB 死重量。跳过要出声，不许静默少一份。
+  case "$map_name" in
+    official-srg-*) echo "LOADER_DIST_MAPS skipped=unused-lane file=$map_name reason=no-obf-namespace-in-1.20.1"; continue ;;
+  esac
   cp "$src" "$MAP_STAGE/$MAP_RES_DIR/$map_name" || { rm -rf "$MAP_STAGE"; fail "maps-copy" "拷 $map_name 进暂存目录失败"; }
   map_sha=$(sha256sum "$MAP_STAGE/$MAP_RES_DIR/$map_name" | cut -d' ' -f1)
   map_bytes=$(wc -c < "$MAP_STAGE/$MAP_RES_DIR/$map_name" | tr -d ' ')

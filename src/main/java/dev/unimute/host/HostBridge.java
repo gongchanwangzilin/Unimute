@@ -2,6 +2,8 @@ package dev.unimute.host;
 
 import dev.unimute.adapt.event.EventKind;
 import dev.unimute.adapt.registry.RegistryKind;
+import dev.unimute.failure.CapabilityGapCodes;
+import dev.unimute.failure.HostFailure;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -54,6 +56,10 @@ public final class HostBridge {
     private static List<String> registeredLines = List.of();
     private static List<String> subscribedLines = List.of();
     private static List<String> tickLines = List.of();
+    /** 已经记过证据的 (锚点, 监听器) 键：tick 每秒 20 行会把日志与报告冲垮，同一对只记第一次。 */
+    private static final java.util.Set<String> TICK_EVIDENCE = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** 「钩子骨架没装」这条缺口只记一次：它是宿主装配缺陷，按 tick 重复记只会把台账淹掉。 */
+    private static boolean tickHooksMissingRecorded;
     /** 归因：这一条是我们没做到（缺功能是我们的债，不是模组写错）。 */
     public static final String ATTRIBUTION_OURS = "我方未做到";
 
@@ -121,7 +127,12 @@ public final class HostBridge {
         registeredLines = List.of();
         subscribedLines = List.of();
         tickLines = List.of();
+        TICK_EVIDENCE.clear();
+        tickHooksMissingRecorded = false;
         gapLines = List.of();
+        // tick 自证行的节流状态与钩子表同一时机清掉：下一次派发要重新打一次「首次」行，
+        // 否则第二次启动的日志里一行派发证据都没有，而「没打过」与「没派发」在日志上长得一样。
+        dev.unimute.host.builtin.ClientTickDispatch.resetEvidence();
         CURRENT_MOD.remove();
     }
 
@@ -278,6 +289,50 @@ public final class HostBridge {
         }
         throw new IllegalStateException("宿主没有这个事件/钩子注册点：" + point
                 + "（允许 " + EventKind.whitelist().keySet() + " 与 START_CLIENT_TICK/END_CLIENT_TICK）");
+    }
+
+    /**
+     * 客户端 tick 的派发点（{@code START_CLIENT_TICK} / {@code END_CLIENT_TICK}）：**产品路径的唯一出口**。
+     *
+     * <p>为什么它必须在这里而不是在装配处：装配（{@code HostLauncher.bindInGame}）只把钩子表装上，
+     * 而「每 tick 调一次」这个动作只能由游戏自己的 tick 触发。此前 {@code fireTick} 只在无游戏的命令行路径
+     * （{@code HostRunner.execute}）里被调用，产品路径装了钩子却没有派发点——模组的 {@code ClientTickEvents}
+     * 在真游戏里永不触发，日志里也没有一行说明，属于「注册成功了、永远不会被调用」这一类最贵的静默。
+     *
+     * <p>三栏结果原样交回调用方（它是唯一会打印自证行的地方）：调用成功、声明了但接不到监听器、监听器抛异常。
+     * 证据行只在**同一对 (锚点, 监听器) 第一次真的被调用**时写入，否则 20 次/秒的 tick 会把台账淹没。
+     *
+     * <p>钩子骨架没装上（{@code HostBridge.install} 没调）时**不抛**：那会以每 tick 一次的频率把游戏打死。
+     * 记一条门面缺口（只记一次）并返回空派发——「没有派发点」这件事必须留痕，但不能成为新的崩溃点。
+     */
+    public static ClientHooks.TickDispatch fireClientTick(String point, Object context) {
+        Objects.requireNonNull(point, "point");
+        ClientHooks hooks = clientHooks;
+        if (hooks == null) {
+            if (!tickHooksMissingRecorded) {
+                tickHooksMissingRecorded = true;
+                recordGap(CapabilityGapCodes.Code.CLIENT_HOOK_UNRESOLVED.code(), "client-tick:" + point,
+                        "宿主没有安装客户端钩子骨架，这一轮的模组 tick 钩子不会被调用（产品路径未接线）",
+                        ATTRIBUTION_OURS);
+            }
+            return new ClientHooks.TickDispatch(List.of(), List.of(), List.of());
+        }
+        ClientHooks.TickDispatch dispatched = hooks.fireTick(point, context);
+        for (ClientHooks.Binding binding : dispatched.delivered()) {
+            if (TICK_EVIDENCE.add(binding.key())) {
+                recordTick(point, binding.listener(), binding.modId());
+            }
+        }
+        for (HostFailure failure : dispatched.failures()) {
+            tickLines.add("tick failure " + failure.code() + " " + failure.detail());
+        }
+        return dispatched;
+    }
+
+    /** 本次登记的客户端钩子条数：自证行要能说出「装了 N 条」，否则 {@code dispatched=0} 分不清是没有钩子还是没派发。 */
+    public static int clientHookCount() {
+        ClientHooks hooks = clientHooks;
+        return hooks == null ? 0 : hooks.size();
     }
 
     /** tick 派发证据行：由执行器在真的调用到监听器之后写入。 */

@@ -59,8 +59,8 @@ public final class HostBridge {
     private static final java.util.Set<String> TICK_EVIDENCE = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** 「钩子骨架没装」这条缺口只记一次：它是宿主装配缺陷，按 tick 重复记只会把台账淹掉。 */
     private static boolean tickHooksMissingRecorded;
-    /** 归因：这一条是我们没做到（缺功能是我们的债，不是模组写错）。 */
-    public static final String ATTRIBUTION_OURS = "我方未做到";
+    /** 归因：这一条是加载器没做到（缺功能是加载器的债，不是模组写错）。 */
+    public static final String ATTRIBUTION_OURS = "加载器未做到";
 
     /** 归因：证据不足以判断是谁的问题——写「未归因」，不许猜一个。 */
     public static final String ATTRIBUTION_UNATTRIBUTED = "未归因";

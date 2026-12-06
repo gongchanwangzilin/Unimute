@@ -296,7 +296,45 @@ public final class ForgeVanillaPatchTable {
                         "Forge 47.4.28 的补丁把 copyFromBuilder(BrainBuilder) 加在 Brain 上，体在字节里可反汇编："
                                 + "builder.addAvailableBehaviorsByPriorityTo(memories)、setSchedule(builder.getSchedule())、"
                                 + "灌 activeActivities/activityRequirements/coreActivities/defaultActivity",
-                        vanillaJar + " 里 class_4095 的方法表按名字+描述符搜 copyFromBuilder 命中 0 条"));
+                        vanillaJar + " 里 class_4095 的方法表按名字+描述符搜 copyFromBuilder 命中 0 条"),
+                new Entry(
+                        "net/minecraft/class_1792$class_1793",
+                        "net.minecraft.world.item.Item$Properties",
+                        "dev/unimute/patch/donor/ItemPropertiesPatchDonor",
+                        List.of(
+                                new ClassPatchAppender.Member("canRepair", "Z"),
+                                new ClassPatchAppender.Member("setNoRepair",
+                                        "()Lnet/minecraft/class_1792$class_1793;")),
+                        Kind.PATCHED_MEMBER,
+                        "net/minecraft/class_1792$class_1793",
+                        "Forge 47.4.28 给 Item$Properties 补了 private boolean canRepair 与"
+                                + " setNoRepair()——体是 this.canRepair = false; return this;（返回 this 才能链式调用）。"
+                                + "模组侧引用点：touhoulittlemaid-1.5.3 的物品注册里 11 条"
+                                + " NoSuchMethodError: net.minecraft.class_1792$class_1793.setNoRepair()，"
+                                + "挡掉 11 条物品注册，进而 59 条 unknown string 与 38 条成就解析失败。"
+                                + "体取自 client jar 反汇编（putfield 的目标字段名是 canRepair，不是 noRepair）",
+                        vanillaJar + " 里 class_1792$class_1793 的字段共 7 个、方法共 9 个，"
+                                + "canRepair 与 setNoRepair 两样按名字命中 0 条"),
+                new Entry(
+                        "net/minecraft/class_2316",
+                        "net.minecraft.commands.synchronization.ArgumentTypeInfos",
+                        "dev/unimute/patch/donor/ArgumentTypeInfosPatchDonor",
+                        List.of(
+                                new ClassPatchAppender.Member("registerByClass",
+                                        "(Ljava/lang/Class;Lnet/minecraft/class_2314;)"
+                                                + "Lnet/minecraft/class_2314;")),
+                        Kind.PATCHED_MEMBER,
+                        "net/minecraft/class_2316",
+                        "Forge 47.4.28 给 ArgumentTypeInfos 补了 static registerByClass(Class, ArgumentTypeInfo)，"
+                                + "体是 BY_CLASS.put(clazz, serializer); return serializer;（返回类型不是 void）。"
+                                + "模组侧引用点：flywheel-forge-1.20.1-1.0.5 的 FlywheelForge 与 "
+                                + "Ponder-Forge-1.20.1-1.0.91 的 ForgePonder 两个类的常量池里都有 registerByClass；"
+                                + "真机 r29 的 NoSuchMethodError: "
+                                + "net.minecraft.class_2316.registerByClass(java.lang.Class, net.minecraft.class_2314) "
+                                + "就是这一条。byClassMap 那张表原版就有（field_10921，private static final Map），"
+                                + "所以这里只补方法、不补字段",
+                        vanillaJar + " 里 class_2316 的字段只有 1 个（field_10921 Ljava/util/Map;）、方法 8 个，"
+                                + "registerByClass 按名字命中 0 条"));
     }
 
     private static List<Entry> sorted(List<Entry> entries) {

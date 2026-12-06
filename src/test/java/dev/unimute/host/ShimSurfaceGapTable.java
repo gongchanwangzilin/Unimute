@@ -29,8 +29,13 @@ import java.util.TreeSet;
  *   <li>{@code keep}：只用于 {@code EXTRA}——这个成员是我们实现必需的，必须写一句为什么模组不会链接它。</li>
  * </ul>
  *
- * <p>类级两栏（{@code absent-class} / {@code own-class}）只登记、不判红：它们回答「上游哪些类型我们整类没有」，
- * 是下一阶段按包补垫片类的工作面，与本轮「成员面」那条闸门分开。**分开不等于不算**——两栏都逐条列出。
+ * <p>类级行（{@code absent-class} / {@code own-class}，以及 {@code declared-gap}）只登记、不判红：它们回答
+ * 「上游哪些类型我们整类没有」，是下一阶段按包补垫片类的工作面，与本轮「成员面」那条闸门分开。
+ * **分开不等于不算**——两栏都逐条列出。
+ *
+ * <p>为什么类级也收 {@code declared-gap}：一整族类可以按裁定「不做」，理由写清（例如
+ * {@code common/ticket/**} 这一族要先建五个前置类，主动押后）。只收 {@code absent-class} 的话，
+ * 这种裁定在表里无处落地——标记文件写了、生成器也照着写了，读表的口却抛异常，闸门红在格式上而不是事实上。
  *
  * <p>反垃圾桶的两道机器约束：①每一行都必须对得上一条**当前真实存在**的差异（{@code 过期行}会红，
  * 所以补完成员必须同时删行）；②{@code declared-gap}/{@code deferred}/{@code keep} 的 reason 不能为空。
@@ -47,15 +52,28 @@ final class ShimSurfaceGapTable {
 
     static final String KEEP = "keep";
 
+    /** 多出来的成员里「上游真没有、我们实现需要」的那一档：保留，但必须写清为什么模组不会链接到它。 */
+    static final String INTENTIONAL = "intentional";
+
+    /**
+     * 「上游有两个形制、我们必须都答」那一档：例如 mixin 0.8.5 是 {@code (String, Selector, String)}、
+     * 0.8.7 是 {@code (String, Specifier, String)}。并存是兼容，不是冲突。
+     *
+     * <p>三档含义必须分开：{@link #INTENTIONAL} 上游没有、我们必需；{@link #INTENTIONAL_DUAL} 上游有两个形制、
+     * 我们都答；{@link #FILL} 该改成上游那一条。含义合并了，下一个人就分不清哪一条是债。
+     */
+    static final String INTENTIONAL_DUAL = "intentional-dual";
+
     static final String ABSENT_CLASS = "absent-class";
 
     static final String OWN_CLASS = "own-class";
 
-    private static final Set<String> DISPOSITIONS = Set.of(FILL, DEFERRED, DECLARED_GAP, KEEP, ABSENT_CLASS, OWN_CLASS);
+    private static final Set<String> DISPOSITIONS =
+            Set.of(FILL, DEFERRED, DECLARED_GAP, KEEP, INTENTIONAL, INTENTIONAL_DUAL, ABSENT_CLASS, OWN_CLASS);
 
     /** 一行处置。{@code kind} 是表里的 kind 列（MEMBER/CLASS），与差异栏不是一回事。 */
     record Entry(String kind, String owner, String member, String descriptor, String disposition, String code,
-            String ownerThread, String criterion, String reason, int line) {
+            String ownerThread, String criterion, String reason, int line, int refs) {
 
         boolean isClassRow() {
             return "CLASS".equals(kind);
@@ -116,12 +134,12 @@ final class ShimSurfaceGapTable {
                 continue;
             }
             String[] columns = line.split("\t", -1);
-            if (columns.length != 12) {
-                throw new IllegalStateException(FILE + " 第 " + lineNumber + " 行不是 12 列（实际 " + columns.length
+            if (columns.length != 13) {
+                throw new IllegalStateException(FILE + " 第 " + lineNumber + " 行不是 13 列（实际 " + columns.length
                         + " 列）: " + line);
             }
-            Entry entry = new Entry(columns[0], columns[1], columns[3], columns[4], columns[7], columns[8],
-                    columns[9], columns[10], columns[11], lineNumber);
+            Entry entry = new Entry(columns[0], columns[1], columns[3], columns[4], columns[8], columns[9],
+                    columns[10], columns[11], columns[12], lineNumber, parseRefs(columns[6], lineNumber));
             validate(entry);
             Entry previous = rows.put(entry.key(), entry);
             if (previous != null) {
@@ -132,6 +150,15 @@ final class ShimSurfaceGapTable {
         return new ShimSurfaceGapTable(rows);
     }
 
+    /** refs 列是 45 件 1.20.1 语料的引用面计数；解析不出来就抛，不当 0。 */
+    private static int parseRefs(String text, int lineNumber) {
+        try {
+            return Integer.parseInt(text.strip());
+        } catch (NumberFormatException notANumber) {
+            throw new IllegalStateException(FILE + " 第 " + lineNumber + " 行的 refs 列不是整数: " + text, notANumber);
+        }
+    }
+
     private static void validate(Entry entry) {
         if (!DISPOSITIONS.contains(entry.disposition())) {
             throw new IllegalStateException(FILE + " 第 " + entry.line() + " 行的处置 " + entry.disposition()
@@ -140,9 +167,9 @@ final class ShimSurfaceGapTable {
         if (!"MEMBER".equals(entry.kind()) && !"CLASS".equals(entry.kind())) {
             throw new IllegalStateException(FILE + " 第 " + entry.line() + " 行的 kind 只有 MEMBER/CLASS: " + entry.kind());
         }
-        if (entry.isClassRow() && !Set.of(ABSENT_CLASS, OWN_CLASS).contains(entry.disposition())) {
+        if (entry.isClassRow() && !Set.of(ABSENT_CLASS, OWN_CLASS, DECLARED_GAP).contains(entry.disposition())) {
             throw new IllegalStateException(FILE + " 第 " + entry.line() + " 行是类级行，处置只能是 "
-                    + ABSENT_CLASS + "/" + OWN_CLASS + ": " + entry.disposition());
+                    + ABSENT_CLASS + "/" + OWN_CLASS + "/" + DECLARED_GAP + ": " + entry.disposition());
         }
         if (!entry.isClassRow() && Set.of(ABSENT_CLASS, OWN_CLASS).contains(entry.disposition())) {
             throw new IllegalStateException(FILE + " 第 " + entry.line() + " 行是成员行，不能用类级处置 "
@@ -186,31 +213,48 @@ final class ShimSurfaceGapTable {
 
     static final String BASELINE_FILE = "handoffs/shim-surface-fill-baseline.txt";
 
+    /** 棘轮的两种结果：涨（红）与落后（只提醒）。 */
+    record Ratchet(List<String> growth, List<String> stale) {
+
+        boolean holds() {
+            return growth.isEmpty();
+        }
+
+        String staleLine() {
+            return stale.isEmpty() ? "" : "ratchet stale: " + String.join("；", stale)
+                    + "（下次维护批请下调 handoffs/shim-surface-fill-baseline.txt）";
+        }
+    }
+
     /**
-     * 棘轮：本次计数必须**逐项等于**入库基线。
+     * 棘轮：**只拦涨**。
      *
-     * <p>比基线大 = 新增缺口（立刻拦住）；比基线小 = 修好了却没把基线改小——那一项以后就再也拦不住
-     * 新增缺口，数目会一直骗人。两个方向都红，所以这道台阶只能往下走。
+     * <p>{@code > 基线} = 新增缺口或新增多余成员，红。{@code < 基线} = 有人把缺口补掉了，**放行**，
+     * 只打一行 {@code ratchet stale} 提醒下次维护批把基线降下来。
+     *
+     * <p>为什么不是「必须相等」：每一次补成员都会让计数变小，若「变小也红」，任何补成员的 PR 都必须
+     * 与基线重生同批——那是结构性死锁（UNIM-133 的 #387 就撞在上面）。提醒负责让基线不落后，
+     * 红负责拦住新增；两件事分开，谁都不用等谁。
      */
-    static List<String> ratchet(Map<String, Integer> current, Map<String, Integer> baseline) {
-        List<String> findings = new ArrayList<>();
+    static Ratchet ratchet(Map<String, Integer> current, Map<String, Integer> baseline) {
+        List<String> growth = new ArrayList<>();
+        List<String> stale = new ArrayList<>();
         Set<String> keys = new TreeSet<>(baseline.keySet());
         keys.addAll(current.keySet());
         for (String key : keys) {
             Integer expected = baseline.get(key);
             Integer actual = current.get(key);
             if (expected == null) {
-                findings.add(key + " 在 " + BASELINE_FILE + " 里没有这一项（实际 " + actual + "）");
+                growth.add(key + " 在 " + BASELINE_FILE + " 里没有这一项（实际 " + actual + "）：新增一栏就得进基线");
             } else if (actual == null) {
-                findings.add(key + "=" + expected + " 在基线里，但本次算不出来");
+                growth.add(key + "=" + expected + " 在基线里，但本次算不出来");
             } else if (actual > expected) {
-                findings.add(key + " 从 " + expected + " 涨到 " + actual + "：新增缺口，先处置再改基线");
+                growth.add(key + " 从 " + expected + " 涨到 " + actual + "：新增缺口，先处置再改基线");
             } else if (actual < expected) {
-                findings.add(key + " 从 " + expected + " 降到 " + actual + "：修好了就要同批把 "
-                        + BASELINE_FILE + " 这一项改小，否则棘轮以后拦不住新增");
+                stale.add(key + " baseline=" + expected + " actual=" + actual);
             }
         }
-        return findings;
+        return new Ratchet(growth, stale);
     }
 
     static Map<String, Integer> readBaseline(Path repo) {

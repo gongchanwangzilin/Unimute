@@ -14,7 +14,7 @@ import net.fabricmc.fabric.api.transfer.v1.transaction.TransactionContext;
  * 公开成员 {@code isOpen}/{@code openOuter}/{@code getCurrentUnsafe}/{@code getLifecycle}、
  * 包私有的 {@code open()}/{@code validateCurrentThread()}，以及内部类 {@code TransactionImpl}。
  *
- * <p>upstream: fabric-transfer-api-v1-0.92.2 net/fabricmc/fabric/impl/transfer/transaction/TransactionManagerImpl.java
+ * upstream: fabric-transfer-api-v1-0.92.2 net/fabricmc/fabric/impl/transfer/transaction/TransactionManagerImpl.java
  * —— 关闭回调里那两个 catch 是上游刻意保留的：**回调抛异常不许把事务管理器的全局状态带坏**，
  * 所以先把异常攒起来、状态推完、最后一起抛。这行凭据是静态检查对它们的唯一放行依据。
  *

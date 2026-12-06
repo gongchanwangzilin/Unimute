@@ -197,9 +197,12 @@ public final class BlockApiLookupImpl<A, C> implements BlockApiLookup<A, C> {
             return (Set<class_2248>) field.get(type);
         } catch (IllegalAccessException | RuntimeException denied) {
             throw new IllegalStateException(
-                    "读不到 class_2591.field_19315（方块实体类型支持的方块集合）："
+                    dev.unimute.host.HostFailure.SHIM_MEMBER_UNIMPLEMENTED
+                            + " 读不到 class_2591.field_19315（方块实体类型支持的方块集合）："
                             + denied.getClass().getName() + ": " + denied.getMessage()
-                            + "。上游经 mixin 访问器读同一个字段；索引与运行期原版类不是同一版时会出现这条",
+                            + "。上游经 mixin 访问器读同一个字段，我们只能反射（全仓仅此一处反射读它）；"
+                            + "索引与运行期原版类不是同一版时会出现这条。这里不返回空集合——"
+                            + "空集合会让 registerForBlockEntities/registerSelf 静默登记不上任何方块",
                     denied);
         }
     }
@@ -216,7 +219,10 @@ public final class BlockApiLookupImpl<A, C> implements BlockApiLookup<A, C> {
                 return found;
             } catch (NoSuchFieldException missing) {
                 throw new IllegalStateException(
-                        "class_2591 里没有 field_19315（方块实体类型的方块集合）：索引与运行期原版类不是同一版",
+                        dev.unimute.host.HostFailure.SHIM_MEMBER_UNIMPLEMENTED
+                                + " class_2591 里没有 field_19315（方块实体类型的方块集合）："
+                                + "索引与运行期原版类不是同一版。这里不返回空集合——"
+                                + "空集合会让 registerForBlockEntities/registerSelf 静默登记不上任何方块",
                         missing);
             }
         }

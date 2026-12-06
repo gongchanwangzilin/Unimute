@@ -35,8 +35,11 @@ import net.minecraft.class_2960;
  *
  * <p>{@code registerSelf} 上游会为每个方块实体类型造一个探针实例（{@code type.instantiate(BlockPos.ORIGIN, 默认状态)}）
  * 来判它是否实现 {@link BlockApiProvider}；我们改成在 {@code find} 时判 {@code blockEntity instanceof BlockApiProvider}。
- * 判据相同（同一个接口），差别只在于「何时判」：注销/替换实例这类运行期变化在我们这边会立刻生效，
- * 上游那边固化在登记时刻。
+ *
+ * <p><b>可观察差异（不是「等义」）</b>：上游在<b>登记期</b>就可能抛 {@code ClassCastException} 之类
+ * （探针实例造不出来、或类型对不上），错误在模组初始化时就出现；我们把它<b>延后到第一次 {@code find}</b>——
+ * 同一段模组代码在我们的宿主里会先登记成功、在第一次查询时才看到差异（表现为「查不到 / 没反应」而不是启动期异常）。
+ * 排查这类问题时先看 {@code registerSelf} 的登记，再看第一次 {@code find} 的时机。
  */
 public interface BlockApiLookup<A, C> {
 

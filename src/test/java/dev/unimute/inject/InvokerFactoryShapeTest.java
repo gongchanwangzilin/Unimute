@@ -30,9 +30,16 @@ class InvokerFactoryShapeTest {
     /** 上游这一档的台账码：产品产出的是 String 镜像，不是枚举。 */
     private static final String FACTORY_UNSUPPORTED = "INVOKER_FACTORY_SHAPE_UNSUPPORTED";
 
+    /**
+     * 构造器带一个 int 形参：{@code @Invoker} 的转发要求描述符逐字一致，而计划里的构造器描述符是从
+     * 处理器形参推出来的（处理器收 {@code (I)} ⇒ 目标 {@code <init>(I)V}）。写成 {@code ()V} 会让
+     * 「构造器声明为 ()V、而 @Invoker 要的是 (I)V」这条**更早的**判据先命中，于是永远走不到工厂形状那两支。
+     */
     private static MethodSpec constructor() {
-        return new MethodSpec("<init>", "()V", Opcodes.ACC_PUBLIC, visitor -> {
+        return new MethodSpec("<init>", "(I)V", Opcodes.ACC_PUBLIC, visitor -> {
             visitor.visitVarInsn(Opcodes.ALOAD, 0);
+            visitor.visitVarInsn(Opcodes.ILOAD, 1);
+            visitor.visitInsn(Opcodes.POP);
             visitor.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
             visitor.visitInsn(Opcodes.RETURN);
         });

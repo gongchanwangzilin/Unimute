@@ -1,6 +1,9 @@
 package net.minecraftforge.common;
 
+import com.electronwill.nightconfig.core.Config;
 import com.electronwill.nightconfig.core.EnumGetMethod;
+import com.electronwill.nightconfig.core.UnmodifiableConfig;
+import com.electronwill.nightconfig.core.utils.UnmodifiableConfigWrapper;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -39,8 +42,19 @@ import java.util.stream.Collectors;
  *   <li>{@code setConfig(CommentedConfig)} 需要 nightconfig 的类型，本类<b>不声明</b>它：调用在链接期得到
  *       {@code NoSuchMethodError}（明确），而不是拿到一个假的成功（隐蔽）。</li>
  * </ul>
+ *
+ * <p><b>继承关系照上游</b>：上游是 {@code ForgeConfigSpec extends UnmodifiableConfigWrapper<UnmodifiableConfig>}，
+ * 所以 {@code getRaw(String)} / {@code getRaw(List)} / {@code valueMap()} / {@code entrySet()} / {@code contains(...)}
+ * 全部是<b>从父类继承</b>的，本类一个都不另写（两份语义读者分不清哪个是真的）。父类要的那份容器由
+ * {@code Builder#build()} 按路径写入每个声明的默认值造出来，落在上游同名字段 {@code values} 上。
+ *
+ * <p><b>关于 {@code config} 这个字段名</b>：47.4.28 的上游字节里没有叫 {@code config} 的字段
+ * （字段表是 {@code levelComments} / {@code levelTranslationKeys} / {@code values} / {@code childConfig} /
+ * {@code isCorrecting} 加五个 {@code static}），也不可能有——它全部是 {@code private}。所以「模组引用
+ * {@code ForgeConfigSpec.config}」这件事在 47.4.28 上不成立，不能照着这个名字补一个字段：补出来的字段没有人会读到，
+ * 只会让「矩阵里 absent 变 shim」而实际什么都没修好。
  */
-public final class ForgeConfigSpec {
+public final class ForgeConfigSpec extends UnmodifiableConfigWrapper<UnmodifiableConfig> {
 
     /** 只出默认值时的留痕码：第一次取值打一行，说明宿主没有读配置文件。 */
     public static final String DEFAULTS_ONLY = "CONFIG_DEFAULTS_ONLY";
@@ -50,10 +64,21 @@ public final class ForgeConfigSpec {
 
     private static boolean defaultsReported;
 
-    private final List<ConfigValue<?>> values;
+    /**
+     * 上游同名字段（{@code private final UnmodifiableConfig values}）：本 spec 自己那份值容器。
+     *
+     * <p>上游有两个容器——{@code values}（默认值）与构造时传进来的那份 spec。这里只有一份，两个名字指同一个对象：
+     * 没有配置文件读取器，默认值容器同时就是规格容器。
+     */
+    private final UnmodifiableConfig values;
 
-    private ForgeConfigSpec(List<ConfigValue<?>> values) {
-        this.values = List.copyOf(values);
+    /** 按声明顺序排的条目表（诊断与将来的读取器共用；上游没有这个字段，它是本实现的登记表）。 */
+    private final List<ConfigValue<?>> declared;
+
+    private ForgeConfigSpec(List<ConfigValue<?>> declared, UnmodifiableConfig values) {
+        super(values);
+        this.values = values;
+        this.declared = List.copyOf(declared);
     }
 
     /**
@@ -66,9 +91,33 @@ public final class ForgeConfigSpec {
         return List.of(Objects.requireNonNull(key, "key").split("\\.", -1));
     }
 
-    /** 本 spec 声明的条目数（诊断用；与 {@code values} 是同一份，不另数一遍）。 */
+    /**
+     * 本 spec 声明的条目数——**不再自己数一遍**：上游 {@code size()} 继承自
+     * {@code UnmodifiableConfigWrapper}，答的是「那份值容器里有多少个键」。
+     * 每个声明都按自己的路径写进了容器，两者在正常用法下相等；路径重复时以上游的答案为准。
+     */
     public int size() {
-        return values.size();
+        return super.size();
+    }
+
+    /**
+     * 本 spec 自己的那份值容器（上游 {@code getSpec()}，返回 {@code values} 字段）。
+     *
+     * <p>模组用它做「这个键在规格里吗」「默认值是什么」——这两问现在都答得出来，因为
+     * {@link #buildValues} 在构建时把每个声明的默认值按路径写进了这份 nightconfig 容器。
+     */
+    public UnmodifiableConfig getSpec() {
+        return values;
+    }
+
+    /**
+     * 是否正在做区间修正（上游 {@code isCorrecting()}）。
+     *
+     * <p>上游只在 {@code correct(CommentedConfig)} 执行期间为真；我们没有修正流程，所以恒为 {@code false}——
+     * 这与上游「没有配置文件读进来」时的取值一致，不是编出来的常量。
+     */
+    public boolean isCorrecting() {
+        return false;
     }
 
     /** 配置文件是否已经读进来；没有读取器，所以恒为 {@code false}。 */
@@ -90,7 +139,7 @@ public final class ForgeConfigSpec {
     /** spec 里的全部条目（诊断与将来的读取器共用一份；按声明顺序）。 */
     public Map<String, ConfigValue<?>> entries() {
         Map<String, ConfigValue<?>> byPath = new LinkedHashMap<>();
-        for (ConfigValue<?> value : values) {
+        for (ConfigValue<?> value : declared) {
             byPath.put(String.join(".", value.getPath()), value);
         }
         return Map.copyOf(byPath);
@@ -864,7 +913,23 @@ public final class ForgeConfigSpec {
 
         /** 结束声明，产出一份 spec。 */
         public ForgeConfigSpec build() {
-            return new ForgeConfigSpec(values);
+            return new ForgeConfigSpec(values, buildValues(values));
+        }
+
+        /**
+         * 把每个声明的默认值按路径写进一份 nightconfig 内存容器——上游 {@code build()} 做的是同一件事，
+         * 也是 {@link ForgeConfigSpec#getRaw} 一族的答案来源。
+         *
+         * <p><b>为什么要真的建一份容器，而不是自己去实现 {@code getRaw}</b>：上游 {@code getRaw(String)} 与
+         * {@code getRaw(List)} 是 {@code UnmodifiableConfig} 的 default/abstract 成员，由
+         * {@code UnmodifiableConfigWrapper} 继承下来。自己再写一份就是同一个语义两个实现，读者分不清哪个是真的。
+         */
+        private static UnmodifiableConfig buildValues(List<ConfigValue<?>> declared) {
+            Config config = Config.inMemory();
+            for (ConfigValue<?> value : declared) {
+                config.set(value.getPath(), value.get());
+            }
+            return config;
         }
 
         // ------------------------------------------------------------- 内部实现

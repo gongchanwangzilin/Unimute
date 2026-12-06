@@ -121,14 +121,25 @@ public class ForgeHooks {
      * {@code if (location.getNamespace().equals("forge")) return location.getPath(); else return location.getNamespace() + ":" + location.getPath();}
      * ——比较写的是常量的 {@code equals}，两个分支取的是同一个对象的两种串，没有别的分支。
      *
+     * <p>命名空间与路径从 {@code toString()} 里拆，不调 {@code getNamespace()}/{@code getPath()} 的中介名——
+     * 那两个访问器在运行期不是中介名（UNIM-133 的 CI 实测过），{@code toString()} 才是三种命名空间共有的面。
+     * {@code toString()} 对 {@code minecraft} 省略前缀，所以缺省分支补回 {@code minecraft:}，与原判据逐字等价。
+     *
      * <p><b>谁消费它</b>：补丁面把 Forge 的 {@code TagsProvider} 六参构造器搬到原版类上，那条体在尾部用它
      * 拼 {@code existingFileHelper} 的元素资源前缀（见 `handoffs/patch-face-findings.md`）。仓内暂无人直接调——
      * 它和本类其它成员一样，由模组字节码与补丁体消费，不是「定义了没人看」。
      */
     public static String prefixNamespace(class_2960 location) {
-        String namespace = location.method_12836();
-        String path = location.method_12832();
-        return namespace.equals("forge") ? path : namespace + ":" + path;
+        String text = location.toString();
+        int colon = text.indexOf(':');
+        if (colon < 0) {
+            return "minecraft:" + text;
+        }
+        String namespace = text.substring(0, colon);
+        if (namespace.equals("forge")) {
+            return text.substring(colon + 1);
+        }
+        return text;
     }
 
     /**

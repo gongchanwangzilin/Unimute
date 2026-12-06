@@ -249,8 +249,25 @@ public class FluidType {
         /** 上游的入口：带上资源位置，用它拼默认的描述键（{@code fluid.<namespace>.<path>}）。 */
         public static Properties create(class_2960 stillFluidId) {
             Properties properties = new Properties();
-            properties.descriptionId = "fluid." + stillFluidId.method_12836() + "." + stillFluidId.method_12832();
+            properties.descriptionId = "fluid." + namespaceOf(stillFluidId) + "." + pathOf(stillFluidId);
             return properties;
+        }
+
+        /**
+         * 命名空间 / 路径从 {@code toString()} 里拆（不调 {@code getNamespace()}/{@code getPath()} 的中介名：
+         * 它们在运行期不是中介名，UNIM-133 的 CI 实测过）。{@code toString()} 对 {@code minecraft} 会省略前缀，
+         * 所以缺省分支要把 {@code minecraft} 补回来——否则默认命名空间的流体描述键会变成 {@code fluid.stone}。
+         */
+        private static String namespaceOf(class_2960 location) {
+            String text = location.toString();
+            int colon = text.indexOf(':');
+            return colon < 0 ? "minecraft" : text.substring(0, colon);
+        }
+
+        private static String pathOf(class_2960 location) {
+            String text = location.toString();
+            int colon = text.indexOf(':');
+            return colon < 0 ? text : text.substring(colon + 1);
         }
 
         public Properties descriptionId(String descriptionId) {

@@ -62,7 +62,7 @@ class MappingTablePinningTest {
 
     @Test
     void aMatchingManifestLetsTheTablesThroughAndCountsBoth(@TempDir Path directory) throws IOException {
-        System.setProperty(MappingTables.JAR_PROPERTY, jar(directory, SRG_BODY, true, true).toString());
+        System.setProperty(MappingTables.JAR_PROPERTY, jar(directory, SRG_BODY, false, true).toString());
 
         MappingTables.Found srg = MappingTables.require("srg-intermediary-");
         MappingTables.Found spell = MappingTables.require("mojmap-srg-");
@@ -78,7 +78,7 @@ class MappingTablePinningTest {
     @Test
     void oneChangedByteIsRefusedWithTheTableNameAndBothHashes(@TempDir Path directory) throws IOException {
         // 清单按**原样**写，表体多一个字节：唯一变量就是「实际字节与清单不符」。
-        System.setProperty(MappingTables.JAR_PROPERTY, jar(directory, SRG_BODY, false, true).toString());
+        System.setProperty(MappingTables.JAR_PROPERTY, jar(directory, SRG_BODY, true, true).toString());
 
         MappingTables.RefusedException refused = assertThrows(
                 MappingTables.RefusedException.class,

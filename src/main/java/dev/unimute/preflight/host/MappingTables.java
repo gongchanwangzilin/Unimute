@@ -244,26 +244,32 @@ public final class MappingTables {
      * 降级成警告等于「用错表跑完再报错」，而那个报错会指向模组。
      */
     private static void verify(Found found) throws IOException {
-        Optional<String> manifest = manifestOf(found.label());
-        if (manifest.isEmpty()) {
-            return;
-        }
+        // 「清单不在」是一个**值**，不是一条提前返回的分支：开发树形态下它只留痕，不参与计数。
+        manifestOf(found.label()).ifPresent(manifest -> requirePinned(found, manifest));
+    }
+
+    /**
+     * 清单在时逐条核：缺这一行 → {@link #UNPINNED_CODE}；字节不符 → {@link #SHA_MISMATCH_CODE}。
+     *
+     * <p>两处「查不到」都用 {@code orElseThrow} 表达成拒绝，而不是返回默认值：这张表不可信时继续用它，
+     * 后果是成员投影落在另一份命名空间上，而症状最后出现在模组身上。
+     */
+    private static void requirePinned(Found found, String manifest) {
         pinned = "present";
         String fileName = tableFileName(found.label());
-        String entry = property(manifest.get(), "map." + fileName);
-        if (entry == null) {
-            throw new RefusedException(UNPINNED_CODE,
-                    "表 " + fileName + " 就在发行物里，但清单 " + MANIFEST_RESOURCE
-                            + " 没有 map." + fileName + " 这一行：表进了发行物却没登记");
-        }
-        String[] parts = entry.trim().split("\\s+");
-        String expectedSha = parts[0];
+        String listing = property(manifest, "map." + fileName)
+                .orElseThrow(() -> new RefusedException(UNPINNED_CODE,
+                        "表 " + fileName + " 就在发行物里，但清单 " + MANIFEST_RESOURCE
+                                + " 没有 map." + fileName + " 这一行：表进了发行物却没登记"));
+        String expectedSha = listing.trim().split("\\s+")[0];
         String actualSha = sha256(found.content());
-        if (!expectedSha.equalsIgnoreCase(actualSha)) {
-            throw new RefusedException(SHA_MISMATCH_CODE,
-                    "表 " + fileName + " 的实际 sha256=" + actualSha + "，清单写的是 " + expectedSha
-                            + "（字节数实际=" + found.content().length + "）");
-        }
+        Optional.of(expectedSha)
+                .filter(expected -> !expected.equalsIgnoreCase(actualSha))
+                .ifPresent(expected -> {
+                    throw new RefusedException(SHA_MISMATCH_CODE,
+                            "表 " + fileName + " 的实际 sha256=" + actualSha + "，清单写的是 " + expected
+                                    + "（字节数实际=" + found.content().length + "）");
+                });
         synchronized (MappingTables.class) {
             VERIFIED.add(found.label());
         }
@@ -324,18 +330,14 @@ public final class MappingTables {
     }
 
     /** properties 的行解析：只认 {@code key=value}，注释与空行跳过（清单是我们自己写的，格式固定）。 */
-    private static String property(String manifest, String key) {
-        for (String line : manifest.split("\n")) {
-            String trimmed = line.strip();
-            if (trimmed.isEmpty() || trimmed.startsWith("#")) {
-                continue;
-            }
-            int equals = trimmed.indexOf('=');
-            if (equals > 0 && trimmed.substring(0, equals).strip().equals(key)) {
-                return trimmed.substring(equals + 1).strip();
-            }
-        }
-        return null;
+    private static Optional<String> property(String manifest, String key) {
+        return manifest.lines()
+                .map(String::strip)
+                .filter(line -> !line.isEmpty() && !line.startsWith("#"))
+                .filter(line -> line.indexOf('=') > 0)
+                .filter(line -> line.substring(0, line.indexOf('=')).strip().equals(key))
+                .map(line -> line.substring(line.indexOf('=') + 1).strip())
+                .findFirst();
     }
 
     static String sha256(byte[] content) {

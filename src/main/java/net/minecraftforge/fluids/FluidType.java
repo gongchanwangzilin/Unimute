@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
+import net.minecraft.class_1297;
 import net.minecraft.class_1792;
 import net.minecraft.class_1799;
 import net.minecraft.class_2561;
@@ -85,6 +86,17 @@ public class FluidType {
     }
 
     /** 比空气轻（上游 final，同上）。 */
+    /**
+     * 实体能不能在这种流体里游泳。
+     *
+     * <p>上游 47.4.28 字节码只有两条：{@code aload_0; getfield canSwim; ireturn}——返回值来自构造期
+     * {@code Properties} 里的开关，**不看实体参数**。默认 {@code false}（上游 `Properties.canSwim` 的初值），
+     * 有水性的流体在 {@code Properties} 上自己调 {@code canSwim(true)}。
+     */
+    public boolean canSwim(class_1297 entity) {
+        return properties.canSwim;
+    }
+
     public final boolean isLighterThanAir() {
         return properties.lighterThanAir;
     }
@@ -105,6 +117,8 @@ public class FluidType {
         private boolean air = false;
 
         private boolean lighterThanAir = false;
+
+        private boolean canSwim = false;
 
         private Supplier<class_1792> bucket;
 
@@ -154,6 +168,12 @@ public class FluidType {
         }
 
         /** 比空气轻（上浮）。 */
+        /** 上游同名开关：这种流体里能不能游泳。 */
+        public Properties canSwim(boolean value) {
+            this.canSwim = value;
+            return this;
+        }
+
         public Properties lighterThanAir() {
             this.lighterThanAir = true;
             return this;

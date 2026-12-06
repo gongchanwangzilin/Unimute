@@ -75,6 +75,47 @@ class PlayerFacingCopyVoiceTest {
         requireThirdPerson(hints);
     }
 
+    /**
+     * 五个字段**逐条回到各自的唯一来源**，不只是比 zh_hint。
+     *
+     * <p>写这条的理由是一次真实事故：重渲染器漏了枚举末位常量，把
+     * {@code STATIC_MEMBER_PATCH_UNAVAILABLE} 的 {@code kind} 从 {@code gap} 静默改成了 {@code refusal}——
+     * 条数没变、顺序没变、只有一个字段改了，肉眼看 diff 只盯着中文文案根本看不见。
+     * 「与 HEAD 逐条相等」是评审时的比对（一次性），能长期站住的是这条：**每个字段都必须等于生成它的那个来源**，
+     * 于是任何一侧漂移（渲染器、词表、码表）都会在同一个地方红。
+     */
+    @Test
+    void everyEntryFieldEqualsTheSourceThatOwnsIt() throws Exception {
+        Path table = Path.of(RefusalCodesExport.PATH);
+        JsonNode entries = new ObjectMapper()
+                .readTree(Files.readString(table, StandardCharsets.UTF_8))
+                .path("entries");
+        java.util.Set<String> gapCodes = new java.util.HashSet<>();
+        for (CapabilityGapCodes.Code code : CapabilityGapCodes.Code.values()) {
+            gapCodes.add(code.code());
+        }
+        Map<String, String> drift = new LinkedHashMap<>();
+        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        for (JsonNode entry : entries) {
+            String code = entry.path("code").asText();
+            seen.add(code);
+            CodeLabels.Label label = CodeLabels.require(code);
+            expect(drift, code, "kind", entry.path("kind").asText(), gapCodes.contains(code) ? "gap" : "refusal");
+            expect(drift, code, "category", entry.path("category").asText(), label.owner().name());
+            expect(drift, code, "clause", entry.path("clause").asText(), label.clause());
+            expect(drift, code, "zh_hint", entry.path("zh_hint").asText(), label.player());
+        }
+        assertTrue(drift.isEmpty(), "码表字段与它的来源不一致（码.字段=产物值→来源值）：" + drift);
+        assertEquals(new java.util.TreeSet<>(CodeLabels.all()), new java.util.TreeSet<>(seen),
+                "码的集合必须与 CodeLabels 全量一致：多一条是表外造词，少一条是漏渲染");
+    }
+
+    private static void expect(Map<String, String> drift, String code, String field, String actual, String expected) {
+        if (!expected.equals(actual)) {
+            drift.put(code + "." + field, actual + " → " + expected);
+        }
+    }
+
     /** 反例①：四句第一人称必须被逐句点名，四个词一个都不许漏。 */
     @Test
     void aPlantedFirstPersonSentenceIsReported() {

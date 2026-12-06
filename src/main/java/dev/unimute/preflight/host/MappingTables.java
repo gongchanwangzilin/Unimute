@@ -1,5 +1,6 @@
 package dev.unimute.preflight.host;
 
+import dev.unimute.failure.Refusals;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URISyntaxException;
@@ -69,11 +70,16 @@ public final class MappingTables {
     /** 表取不到时的码：我方债（表是我们发行物的一部分）。 */
     public static final String ABSENT_CODE = "MAPPING_TABLE_ABSENT";
 
-    /** 实际字节与清单不符：发行物自己不一致，拒绝加载。 */
-    public static final String SHA_MISMATCH_CODE = "MAPPING_TABLE_SHA_MISMATCH";
+    /**
+     * 实际字节与清单不符：发行物自己不一致，拒绝加载。
+     *
+     * <p>字面量只在 {@link Refusals} 里留一份。同一段文本在码表与产出点各写一次，看起来一模一样，
+     * 但按码聚合的报表会把其中一处算成「未登记码」。
+     */
+    public static final String SHA_MISMATCH_CODE = Refusals.MAPPING_TABLE_SHA_MISMATCH;
 
-    /** 清单存在但缺这一行：表进了发行物却没登记，拒绝加载。 */
-    public static final String UNPINNED_CODE = "MAPPING_TABLE_UNPINNED";
+    /** 清单存在但缺这一行：表进了发行物却没登记，拒绝加载。字面量同上，只留在 {@link Refusals}。 */
+    public static final String UNPINNED_CODE = Refusals.MAPPING_TABLE_UNPINNED;
 
     /** 显式指定表 jar（开发/测试/对照）。 */
     public static final String JAR_PROPERTY = "unimute.mapsJar";

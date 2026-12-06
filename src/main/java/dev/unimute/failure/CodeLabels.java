@@ -524,6 +524,13 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-006"));
 
+        // evidence: 规则原文 + 查过的来源（索引 / 别名表 / 本批制品自有类）与各自的命中数
+        register(map, new Label(
+                CapabilityGapCodes.Code.ACCESS_TRANSFORMER_TARGET_ABSENT.code(), Owner.LOADER_DEBT,
+                "这个模组的一条访问放宽规则指向的类或成员在游戏里找不到，加载器跳过了那一条；游戏可以继续，依赖这条放宽的功能可能出错。",
+                "debt=<待分配>；模组作者无需改动。",
+                "CLS-006"));
+
         // evidence: 声明的配置数 + 实际接到的注入类数
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGETS_UNDECLARED.code(), Owner.MOD_DEFECT,
@@ -889,6 +896,16 @@ public final class CodeLabels {
                 "这个模组有一条声明用了加载器没登记过的写法；游戏可以继续，那一条不会生效。",
                 "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-006"));
+        register(map, new Label(
+                Refusals.MAPPING_TABLE_SHA_MISMATCH, Owner.MOD_DEFECT,
+                "发行包里的映射表与清单登记的校验和对不上，加载器按规则拒绝加载，游戏没有启动（疑似损坏或被替换）；请重新下载完整发行包。",
+                "换成发行包里自带的那份映射表，或重新下载完整发行包；清单声明的与实测的校验和见证据段。",
+                "CLS-004"));
+        register(map, new Label(
+                Refusals.MAPPING_TABLE_UNPINNED, Owner.MOD_DEFECT,
+                "发行包里的映射表没有在发行清单里登记，加载器按规则拒绝加载，游戏没有启动；请重新下载完整发行包。",
+                "换成清单里登记过的那份映射表，或重新下载完整发行包；表名与清单已登记的键见证据段。",
+                "CLS-004"));
 
         return Collections.unmodifiableMap(map);
     }

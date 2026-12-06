@@ -7,16 +7,16 @@
 
 - **前置**：把本次发行的入口 jar 放进 `.minecraft/versions/<id>/`，同目录放 `scripts/pcl2-alias.sh` 生成的 `<id>.json`；
 - **动作**：在 PCL2 里选中该版本并启动一次；
-- **通过判据**（三条同时成立才记通过）：① PCL2 版本列表里出现该 id 且显示的是我们的版本串；② 启动后窗口标题是 `Unimute 0.1.0-beta1 (1.20.1)`；③ 日志里有 `UNIMUTE_VERSION version=0.1.0-beta1 source=manifest jar=<文件名>`；
+- **通过判据**（三条同时成立才记通过）：① PCL2 版本列表里出现该 id 且显示的是 Unimute 的版本串；② 启动后窗口标题是 `Unimute 0.1.0-beta1 (1.20.1)`；③ 日志里有 `UNIMUTE_VERSION version=0.1.0-beta1 source=manifest jar=<文件名>`；
 - **`url` 字段**：本地目录方式**留空即可**，`downloads.artifact.url` 不参与该路径。发布者若改为分发下载地址，需另外验一次「从零安装」路径；
-- **谁验**：发布者（不是我们代理）。
+- **谁验**：发布者（不是由 Unimute 一侧代验）。
 - **状态**：未跑。
 
 ## S2 · 进世界后标题也被改名
 
 - **前置**：任意一次带模组的启动，加载快于观察起点（第十六轮实测形态）；
 - **动作**：进到世界后看窗口标题；
-- **通过判据**：`UNIMUTE_TITLE summary … result=set`（`Preparing spawn area` 会开门闩），且窗口标题是我们那串；
+- **通过判据**：`UNIMUTE_TITLE summary … result=set`（`Preparing spawn area` 会开门闩），且窗口标题是 Unimute 的版本串；
 - **反例**：`result=absent attempts=0` ⇒ 门闩仍没开，贴 `why=` 与 `gate=` 两行回来；
 - **状态**：未跑（`#285` 之后第一次窗口验）。
 

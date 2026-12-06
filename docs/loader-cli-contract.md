@@ -6,7 +6,7 @@
 
 | 项 | 值 | 从哪来 |
 | --- | --- | --- |
-| 码表版本（`refusal-codes.json` 的 sha256） | `38faca43a821818e9dd4a29996b60e9cbb75c0272a3c64b9a2328ba252be3c60` | `docs/refusal-codes.json` 的字节；码表变了它就变 |
+| 码表版本（`refusal-codes.json` 的 sha256） | `a61585bd796e5c5525d83889160c92097bdb6da1e28a240730cb389133fdcd96` | `docs/refusal-codes.json` 的字节；码表变了它就变 |
 | `Implementation-Version` | 产物 MANIFEST 主节，形如 `unimute <版本号>` | release 打包时写入（`scripts/loader-dist.sh`）；运行期由 `boot/BuildStamp` 读回自报 |
 
 只显示 jar 版本不够：**码表换了、界面还在用旧文案**，用户看到的是错的中文。两个值都要显示，码表 sha 取不到时明写「码表未知」，不要静默省略。
@@ -48,7 +48,7 @@ java -cp <按 classpath.txt 拼> dev.unimute.host.LoaderMain [选项...] <hostJa
 | `--injection-surface <dir>` | 无 | 按默认路径查找，并打印一行 `reason`（「没给」与「没有这一层」在日志里必须分开） | 注入面目录：给了就写到这里，冲突仲裁读它判 `GLOBAL_IMPACT` |
 | `--dump-unmapped [<path>]` | 不输出 | 不产生 dump；**判决与退出码不变** | 未承载声明清单，省略路径写 stdout，见 §3.3 |
 | `--diff-trace <path>` | 无 | 不做对照 | 跑完把现场 trace 与这份比对，打一行 `trace-diff`：相同，或第一处分叉在哪一节第几条。读不出来 → 退出码 `2` |
-| `--strict` | 宽松 | 任何「我方债」按默认口径**继续加载并把放弃的逐条说出来** | 严格模式：出现我方债就直接拒绝并停止（退出码 `1`） |
+| `--strict` | 宽松 | 任何「加载器自身的债」按默认口径**继续加载并把放弃的逐条说出来** | 严格模式：出现加载器自身的债就直接拒绝并停止（退出码 `1`） |
 | `--restore-disabled` | 不做 | 不恢复 | 从启停清单把上次被移到 `.disabled` 的模组恢复，打印条数后**退出**（不与加载同时进行） |
 
 行为约定：
@@ -126,7 +126,7 @@ refusal code=<码名> clause=<CLS-0NN|-> subject=<类#成员 或 模组 id> reas
 要点：
 
 - `run` 用来判断这份报告是不是**本次**启动写的（`LoadReport#writtenByThisRun` 比对 `pid` 与 JVM 启动时刻）。盘上那份可能是上一次的，读到旧文件时不要当本次结果。
-- **两条轴不要混**：`verdict` 讲「落地程度」；`PARTIALLY_EFFECTIVE` 是**进了运行期但有缺口**（我方债，不算通过），`REFUSED` 严格等于**没进运行期**。把 `PARTIALLY_EFFECTIVE` 算进「通过」是最容易犯的一次错。
+- **两条轴不要混**：`verdict` 讲「落地程度」；`PARTIALLY_EFFECTIVE` 是**进了运行期但有缺口**（加载器自身的债，不算通过），`REFUSED` 严格等于**没进运行期**。把 `PARTIALLY_EFFECTIVE` 算进「通过」是最容易犯的一次错。
 - 这里给的是**结构样例**，值不是某次真实运行的字节。
 - 字段名稳定，枚举**取值集合**可能增加；遇到不认识的枚举值请按「未知」显示，不要崩，也不要猜成另一个值。
 
@@ -150,14 +150,14 @@ dump-unmapped entries=<N> artifact=<制品名> clauses=<CLS-006,CLS-005> [path=<
 
 ## 4. 码表：只有一套，IDE 侧**只翻译，不自造**
 
-- **机器可读**：`docs/refusal-codes.json`（本仓内，release 打包收进发行包）。125 条：89 条缺口码 + 36 条拒绝码。字段 `code / kind / category / clause / zh_hint`：
-  - `kind`：`refusal`（拒绝/缺陷/冲突/环境）或 `gap`（能力缺口，我方债）。判法是**这个码是不是 `CapabilityGapCodes.Code` 的枚举常量**；`category` 才是它的归属，两者不要互相推导。两边**不许**出现同一个字符串：同一条失败只能有一个名字，所以「我们不会这种写法」记 `MIXIN_SLICE_UNSUPPORTED`（缺口，继续加载）、「模组把这段写坏了」记 `MIXIN_SLICE_MALFORMED`（拒绝，停）——两条判据不混；
+- **机器可读**：`docs/refusal-codes.json`（本仓内，release 打包收进发行包）。128 条：90 条缺口码 + 38 条拒绝码。字段 `code / kind / category / clause / zh_hint`：
+  - `kind`：`refusal`（拒绝/缺陷/冲突/环境）或 `gap`（能力缺口，加载器自身的债）。判法是**这个码是不是 `CapabilityGapCodes.Code` 的枚举常量**；`category` 才是它的归属，两者不要互相推导。两边**不许**出现同一个字符串：同一条失败只能有一个名字，所以「加载器不会这种写法」记 `MIXIN_SLICE_UNSUPPORTED`（缺口，继续加载）、「模组把这段写坏了」记 `MIXIN_SLICE_MALFORMED`（拒绝，停）——两条判据不混；
   - `category`：`LOADER_DEBT / MOD_DEFECT / MOD_CONFLICT / ENVIRONMENT / LOADER_DEFECT / OBSERVATION`；
   - `zh_hint`：给玩家的那句话，**与日志里那句同源**（都出自 `CodeLabels`），所以界面文案与日志文案不会打架。
 - **人读**：发行包的 `REFUSAL-CODES.md`。**注意：本仓目前没有这个文件**——它是 release 打包应当由 `refusal-codes.json` 渲染出来的那一份。在此之前，人读口径就是 `refusal-codes.json` 本身。
 - 生成方式：`dev.unimute.contract.RefusalCodesExport#json()` 从 `CodeLabels` 生成，`RefusalCodesExportTest` 钉住三件事——表里每个码都在 JSON 里、JSON 里每个码都能在表里查到、仓内文件与重新生成的结果**逐字节相同**。所以「码表里有、JSON 里没有」这种分叉在构建上就不可能通过。
-- **记账事件码不在本表**（`EventCodes`：我们看见了、做了判断、但这不是拒绝）。它若混进拒绝码表，会把通过率的分母判死。IDE 侧不要把事件码当拒绝显示。
-- 取不到某个码的中文时：显示码名本身 + 一句「文案未知（码表版本 <sha 前 8 位>）」，**不要**自己编一句话——编出来的文案会被当成我们的说法。
+- **记账事件码不在本表**（`EventCodes`：加载器看见了、做了判断、但这不是拒绝）。它若混进拒绝码表，会把通过率的分母判死。IDE 侧不要把事件码当拒绝显示。
+- 取不到某个码的中文时：显示码名本身 + 一句「文案未知（码表版本 <sha 前 8 位>）」，**不要**自己编一句话——编出来的文案会被当成加载器的说法。
 
 ---
 
@@ -182,7 +182,7 @@ dump-unmapped entries=<N> artifact=<制品名> clauses=<CLS-006,CLS-005> [path=<
 
 ---
 
-## 6. 变更纪律（我们自己也要守）
+## 6. 变更纪律（加载器自身同样适用）
 
 1. 本文件与代码不一致时，先改本文件再改代码，二者同一笔提交；
 2. `refusal-codes.json` 只许从 `CodeLabels` 重新生成，不许手改（`RefusalCodesExportTest` 会红）；

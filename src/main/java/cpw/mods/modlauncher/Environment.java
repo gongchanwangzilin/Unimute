@@ -1,5 +1,6 @@
 package cpw.mods.modlauncher;
 
+import cpw.mods.modlauncher.api.ILaunchHandlerService;
 import cpw.mods.modlauncher.api.IModuleLayerManager;
 import cpw.mods.modlauncher.api.INameMappingService;
 import cpw.mods.modlauncher.api.TypesafeMap;
@@ -16,15 +17,11 @@ import java.util.function.Function;
  * <p>属性表是真的：{@link #getProperty}/{@link #computePropertyIfAbsent} 读写 {@link Launcher#blackboard()}
  * 那张 {@link TypesafeMap}，模组放进去的属性拿得回来。
  *
- * <p>四个 {@code find*} 里面有三个答空，而且那是事实而不是缺省值：
+ * <p>四个 {@code find*} 都答空，而且都是事实而不是缺省值：
  * {@code findLaunchPlugin} 答空是因为本宿主不装载 launch plugin（没有 modlauncher 的生命周期，一个也没有是真答案）；
+ * {@code findLaunchHandler} 答空是因为启动入口固定是我们的（模组换不了它）；
  * {@code findModuleLayerManager} 答空是因为没有模块层（见 {@link IModuleLayerManager}）；
  * {@code findNameMapping} 答空是因为映射不走 modlauncher 的服务发现，走我们自己的投影链路。
- *
- * <p>{@code findLaunchHandler} **不在本类**：上游返回 {@code ILaunchHandlerService}，该类型牵出
- * {@code ITransformingClassLoaderBuilder} 与 {@code ServiceRunner} 两个类型，本宿主暂不声明。
- * 缺这一条时调用方拿到 {@code NoSuchMethodError}（明确），而不是 {@code Optional.empty()}
- * （那会被读成「没有处理器」，是假答案）。
  */
 public final class Environment {
 
@@ -45,6 +42,11 @@ public final class Environment {
 
     /** 本宿主不装载 launch plugin：一个也没有是事实。 */
     public Optional<ILaunchPluginService> findLaunchPlugin(String name) {
+        return Optional.empty();
+    }
+
+    /** 启动入口固定是我们的，模组换不了它：没有可返回的处理器。 */
+    public Optional<ILaunchHandlerService> findLaunchHandler(String name) {
         return Optional.empty();
     }
 

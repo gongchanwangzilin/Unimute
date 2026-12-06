@@ -169,6 +169,13 @@ public final class UnimuteEntry {
                     + " source=" + BuildStamp.versionSource()
                     + " jar=" + BuildStamp.origin()
                     + " property=" + System.getProperty("minecraft.launcher.version", "absent"));
+            // 窗口标题由游戏自己按 `minecraft.launcher.version` 拼（我们改名那条路只在门闩开了之后覆盖它）。
+            // 那一格是父进程渲染 `launcher_version` 占位符时写进来的；父进程跑 classes 目录就没有 manifest，
+            // 于是传下来的是回退值 `0.0.0-unversioned`——第二十轮实测正是这样：`UNIMUTE_VERSION` 读到
+            // manifest 的 `0.1.0-beta1`，标题却是回退值。这里用本进程的产物自证把它纠正过来。
+            if (BuildStamp.UNVERSIONED.equals(System.getProperty("minecraft.launcher.version", BuildStamp.UNVERSIONED))) {
+                System.setProperty("minecraft.launcher.version", BuildStamp.version());
+            }
             brandTheClient(versionString(args), gameDirectory);
             exit = launch(request, args, progress, gameDirectory, strict);
         }

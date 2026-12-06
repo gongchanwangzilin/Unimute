@@ -240,6 +240,85 @@ public final class LoadReportWriter {
     }
 
     /**
+     * 组模式：**已放行的制品只占一行**，被逐条拒绝的声明并进同一行的明细里。
+     *
+     * <p>真机 A 组实测的缺陷：两件附属 + 本体一次加载，绑定阶段有逐条失败，装配时先把放行的那几件
+     * 出了一遍行（{@link #delivered}），再走整批拒绝那一路（{@link #refused}）——而后者按「每一件都被拒」
+     * 给**所有** jar 都开了一行，于是同一件制品在一份报表里出现两次，
+     * {@code LoadReport} 的不变式直接抛 {@code IllegalArgumentException}，整份报表退回
+     * 「每件一行 INTERNAL_DEFECT」的托底。这不是冲突，是我们自己的记账 bug。
+     *
+     * <p>处置按两条轴分开：这件制品**已经进了运行期**（它在 {@code delivered} 里），所以它的拒绝明细记
+     * {@code GAP}——{@code REFUSED} 严格等于「没进运行期」，并把那一行折成
+     * {@code PARTIALLY_EFFECTIVE}；真正没进运行期的那些（报表里没有同名行）照旧各占一行 {@code REFUSED}。
+     * 一条都归不到任何制品的拒绝不许丢：它们合成一行「未归属」，条数与首条原文都写在里面。
+     *
+     * @param delivered 已经出好的、放行制品的报表
+     * @param refusals  组模式里逐条被拒的声明（这些制品**已放行**）
+     */
+    public static LoadReport withPartialRefusals(LoadReport delivered, List<LoadRefusal> refusals) {
+        Objects.requireNonNull(delivered, "delivered");
+        Objects.requireNonNull(refusals, "refusals");
+        Map<String, List<LoadReport.Detail>> merge = new LinkedHashMap<>();
+        Map<String, LoadReport.Loader> loaders = new LinkedHashMap<>();
+        for (LoadReport.Artifact artifact : delivered.artifacts()) {
+            loaders.put(artifact.name(), artifact.loader());
+        }
+        List<LoadRefusal> unplaced = new ArrayList<>();
+        for (LoadRefusal refusal : refusals) {
+            List<String> hits = identitiesOf(refusal).stream().filter(loaders::containsKey).toList();
+            if (hits.isEmpty()) {
+                unplaced.add(refusal);
+                continue;
+            }
+            for (String hit : hits) {
+                merge.computeIfAbsent(hit, unused -> new ArrayList<>()).add(partialRefusalDetail(refusal));
+            }
+        }
+        List<LoadReport.Artifact> artifacts = new ArrayList<>();
+        for (LoadReport.Artifact artifact : delivered.artifacts()) {
+            List<LoadReport.Detail> extra = merge.get(artifact.name());
+            if (extra == null || extra.isEmpty()) {
+                artifacts.add(artifact);
+                continue;
+            }
+            List<LoadReport.Detail> details = new ArrayList<>(artifact.details());
+            details.addAll(extra);
+            artifacts.add(new LoadReport.Artifact(artifact.name(), artifact.loader(),
+                    LoadReport.Artifact.deriveDelivered(details), List.copyOf(details)));
+        }
+        if (!unplaced.isEmpty()) {
+            List<LoadReport.Detail> details = new ArrayList<>();
+            for (LoadRefusal refusal : unplaced) {
+                details.add(new LoadReport.Detail(
+                        LoadReport.Kind.ARTIFACT,
+                        dev.unimute.failure.RefusalLine.fields()
+                                .clause(refusal.clause()).subject(refusal.subject()).render(),
+                        LoadReport.StepStatus.NOT_DISPATCHED,
+                        refusal.code(),
+                        refusal.detail()));
+            }
+            artifacts.add(new LoadReport.Artifact(
+                    "（未归属的逐条拒绝）" + unplaced.size() + " 条",
+                    LoadReport.Loader.UNKNOWN,
+                    LoadReport.Verdict.REFUSED,
+                    List.copyOf(details)));
+        }
+        return new LoadReport(artifacts);
+    }
+
+    /** 一条「已放行的制品里被拒的声明」：记 GAP，不记 REFUSED——REFUSED 严格等于没进运行期。 */
+    private static LoadReport.Detail partialRefusalDetail(LoadRefusal refusal) {
+        return new LoadReport.Detail(
+                LoadReport.Kind.ARTIFACT,
+                dev.unimute.failure.RefusalLine.fields()
+                        .clause(refusal.clause()).subject(refusal.subject()).render(),
+                LoadReport.StepStatus.GAP,
+                refusal.code(),
+                refusal.detail() + "（制品已放行：这条声明没有落地，其余照常加载）");
+    }
+
+    /**
      * 一件制品的报表行拼不出来时它占的那一行：制品仍在报表里，不许缺席。
      *
      * <p>结论写死 {@code PARTIALLY_EFFECTIVE}，不许由明细推：这一件**已经进了运行期**（它在

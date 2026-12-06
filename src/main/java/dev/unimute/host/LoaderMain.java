@@ -1304,6 +1304,8 @@ public final class LoaderMain {
             JarInjectionTargetRegistry hostIndex,
             PrintStream out)
             throws IOException {
+        // --strict 也管监听器：默认宽松（隔离、记全、继续派发），严格档第一个失败即中止。
+        EventDispatch.strict(strict);
         Map<String, Path> jarsByFileName = new LinkedHashMap<>();
         for (Path modJar : modJars) {
             jarsByFileName.put(modJar.getFileName().toString(), modJar);

@@ -238,8 +238,13 @@ public final class ClassPatchAppender {
             String key = member.name() + member.descriptor();
             MethodNode replacement = donorMethods.get(key);
             // 访问标志取目标类原有那条：这是原版已有的成员，可见性与 final 属于原版的约定，
-            // 来源类那份只是它的实现。
+            // 来源类那份只是它的实现。**唯一例外是 ACC_ABSTRACT**：抽象方法没有 Code，带 Code 的抽象方法在
+            // JVM 里是非法类。用有体的实现替换一条抽象方法，结果必然退化成「抽象方法带体」的坏字节，
+            // 所以这里必须把 ACC_ABSTRACT 摘掉——判据是「替换方的体非空」，不是按目标类名或成员名放行。
             int access = targetMethods.get(key).access;
+            if ((access & Opcodes.ACC_ABSTRACT) != 0 && !replacement.instructions.isEmpty()) {
+                access &= ~Opcodes.ACC_ABSTRACT;
+            }
             MethodVisitor visitor = writer.visitMethod(access, replacement.name, replacement.desc,
                     replacement.signature, replacement.exceptions.toArray(new String[0]));
             if (visitor != null) {

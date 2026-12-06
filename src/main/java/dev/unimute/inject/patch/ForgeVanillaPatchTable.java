@@ -219,6 +219,37 @@ public final class ForgeVanillaPatchTable {
                         "Forge 47.4.28 的 IForgeItem 里 getEntityLifespan(ItemStack,Level) 是 default 方法，"
                                 + "Item 原版字节里没有；ItemEntity 的常量池里能看到对它的调用",
                         vanillaJar + " 里 class_1792 的方法表按名字+描述符搜 getEntityLifespan 命中 0 条"),
+                // 这一行是唯一一条 donor 不由构建期派生、由我们程序化写出来的：class_1886 在 Forge 47.4.28
+                // 的 universal jar 里没有字节（补丁只在补丁段），派生器无从搬。签名来源见
+                // dev/unimute/host/patch/ProgrammaticDonors 的类注释：真机 NoSuchMethodError 错误串 +
+                // 本仓 mojmap↔intermediary 表；未按上游 javap 核实。
+                new Entry(
+                        "net/minecraft/class_1886",
+                        "net.minecraft.world.item.enchantment.EnchantmentCategory",
+                        "dev/unimute/patch/donor/EnchantmentCategoryPatchDonor",
+                        List.of(
+                                new ClassPatchAppender.Member("create",
+                                        "(Ljava/lang/String;Ljava/util/function/Predicate;)"
+                                                + "Lnet/minecraft/class_1886;"),
+                                // canEnchant 原版是抽象的（每个枚举常量各自 override）。不换实现的话，
+                                // create 造出来的实例一调它就是 AbstractMethodError——症状出现在游戏里、
+                                // 指向模组，而根因是我们只补了 create。
+                                new ClassPatchAppender.Member("method_8177", "(Lnet/minecraft/class_1792;)Z",
+                                        ClassPatchAppender.Mode.REPLACE),
+                                new ClassPatchAppender.Member("<init>",
+                                        "(Ljava/lang/String;ILjava/util/function/Predicate;)V"),
+                                new ClassPatchAppender.Member("delegate", "Ljava/util/function/Predicate;")),
+                        Kind.PATCHED_MEMBER,
+                        "net/minecraft/class_1886",
+                        "Forge 47.4.28 给 EnchantmentCategory 补了 private Predicate delegate 字段、"
+                                + "static create(String, Predicate<Item>) 与具体的 canEnchant；"
+                                + "该补丁只在补丁段，Forge 47.4.28 universal jar 里没有 class_1886 的字节，"
+                                + "签名取自真机 NoSuchMethodError 错误串 "
+                                + "net.minecraft.class_1886.create(java.lang.String, java.util.function.Predicate)"
+                                + "，未按上游 javap 核实（待真机复跑补核）",
+                        vanillaJar + " 里 class_1886 的方法表只有 values/valueOf/<init>/method_8177(抽象)/"
+                                + "method_36688/<clinit>，create 命中 0 条；delegate 字段与 "
+                                + "(String,int,Predicate) 构造器同样命中 0 条"),
                 new Entry(
                         "net/minecraft/class_29",
                         "net.minecraft.world.level.storage.PlayerDataStorage",

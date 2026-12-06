@@ -370,6 +370,8 @@ public final class HostLauncher {
         // 都看不见，与「AT 根本没被装配」长得一模一样。
         HostClassLoader.installAccessTransformers(
                 AccessTransformers.parse(List.copyOf(jarsByFileName.values())));
+        // access 位白名单（Ingredient 的 FINAL、EnchantmentCategory 的 ABSTRACT）：与 AT 同一个时机。
+        ClassTransforms.install();
         // 往原版类里补成员（Forge 补丁面）：与 AT 同一个时机——任何原版类被定义之前。装晚了就是静默少补，
         // 模组撞 NoSuchMethodError 而报错指向它自己。
         dev.unimute.host.patch.HostPatches.install();
@@ -980,6 +982,21 @@ public final class HostLauncher {
         // 这一批是屏幕与摘要里给人读的同一件事——两批同源（同一份 LoadReport），不各算一遍。
         for (GapNotice.Row row : GapNotice.notices(report)) {
             out.accept("gap-line " + row.line());
+        }
+        // 「我们改了什么」：摘 access 位是唯一一类**主动改写原版语义**的变换，读日志的人必须能看见。
+        // 与缺口分节：缺口是「我们没做到」，这里是「我们做了且不打算藏着」。
+        // 0 条也照打 none：静默与「本次没改原版」在日志里长得一模一样。
+        List<String> applied = ClassTransforms.appliedLines();
+        out.accept("class-transform-section applied=" + applied.size());
+        if (applied.isEmpty()) {
+            out.accept("class-transform-section none（本次没有摘过任何原版 access 位）");
+        } else {
+            for (String line : applied) {
+                out.accept("class-transform " + line);
+            }
+        }
+        for (String line : ClassTransforms.skippedLines()) {
+            out.accept("class-transform " + line);
         }
     }
 

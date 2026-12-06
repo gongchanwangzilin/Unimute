@@ -268,7 +268,30 @@ public final class ForgePatchMembers implements StaticMemberPatch {
                     + "——provenance 说本次带了 donor，缺的那几行会在模型定义期少成员，"
                     + "而症状是模组撞 NoSuchMethodError（我们自己的分发缺陷，不是模组写错）");
         }
+        announceProgrammatic();
         return lookupFrom(map, ForgePatchMembers::readResource);
+    }
+
+    /**
+     * 程序化 donor 的自证行：每条成员一行，点名目标类、成员与字节来源。
+     *
+     * <p>为什么必须打：这一档的字节不是从产物里读来的，读日志的人无法从 provenance 或名表里看出
+     * 「这个成员是我们按签名写出来的」。真机复跑时若这条签名猜错，唯一的线索就是这行
+     * {@code source=programmatic}——没有它，「方法存在但语义不对」会看起来像上游的实现。
+     *
+     * <p>只打<b>表里真在用的</b>程序化标签：注册了却没被任何一行引用，等于一份没人消费的字节。
+     */
+    static void announceProgrammatic() {
+        for (ForgeVanillaPatchTable.Entry entry : ForgeVanillaPatchTable.entries()) {
+            if (ProgrammaticDonors.bytes(entry.donorClass()).isEmpty()) {
+                continue;
+            }
+            String shortTarget = entry.targetClass().substring(entry.targetClass().lastIndexOf('/') + 1);
+            for (ClassPatchAppender.Member member : entry.members()) {
+                System.out.println("patch-donor target=" + shortTarget + " member=" + member.name()
+                        + member.descriptor() + " source=programmatic");
+            }
+        }
     }
 
     /**
@@ -299,11 +322,18 @@ public final class ForgePatchMembers implements StaticMemberPatch {
         return map;
     }
 
-    /** 补丁表里每一行的 {@code donorClass()} 都必须在名表里出现。返回缺的那些，顺序与表一致。 */
+    /**
+     * 补丁表里每一行的 {@code donorClass()} 都必须有字节来源：名表里有条目，或者它是
+     * {@link ProgrammaticDonors} 认得的程序化标签。返回缺的那些，顺序与表一致。
+     *
+     * <p>两档同列在这里是因为覆盖问的只有一个问题——「这一行的字节取得到吗」。名表与程序化两条来源都在，
+     * 却各报一份覆盖，迟早出现「表说齐了、取字节时却抛」。
+     */
     static List<String> coverageProblems(Map<String, String> map) {
         List<String> problems = new ArrayList<>();
         for (ForgeVanillaPatchTable.Entry entry : ForgeVanillaPatchTable.entries()) {
-            if (!map.containsKey(entry.donorClass())) {
+            if (!map.containsKey(entry.donorClass())
+                    && ProgrammaticDonors.bytes(entry.donorClass()).isEmpty()) {
                 problems.add(entry.targetClass() + "@" + entry.donorClass());
             }
         }
@@ -311,21 +341,23 @@ public final class ForgePatchMembers implements StaticMemberPatch {
     }
 
     /**
-     * 按名表把标签翻成条目名再取字节。
+     * 把标签翻成字节：名表里有条目就按条目名取，否则问 {@link ProgrammaticDonors}。
+     *
+     * <p>两档合并成<b>一条</b>解析路径：调用方给的永远是「标签」，拿到的永远是「字节」。名表事后被改小、
+     * 程序化标签拼错、两条都没有——三种情形都落到同一个带码异常，不出现「某条 donor 只有它自己走的路」。
      *
      * @param map      标签 → 条目名
      * @param resource 条目名 → 字节；产品路径由 {@link #readResource} 读 classpath
      */
     static Function<String, byte[]> lookupFrom(Map<String, String> map, Function<String, byte[]> resource) {
-        return label -> {
-            String entry = map.get(label);
-            if (entry == null) {
-                throw new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT + ": 补丁表要的 donor " + label
-                        + " 不在名表 " + DONOR_MAP + " 里——覆盖检查应当在装配前就拦住，这里再兜一次是为了"
-                        + "不让「名表事后被改小」变成运行期的 NoSuchMethodError");
-            }
-            return resource.apply(entry);
-        };
+        return label -> Optional.ofNullable(map.get(label))
+                .map(resource)
+                .or(() -> ProgrammaticDonors.bytes(label))
+                .orElseThrow(() -> new IllegalStateException(CLIENT_RENDER_TYPE_PATCH_ABSENT
+                        + ": 补丁表要的 donor " + label + " 既不在名表 " + DONOR_MAP + " 里，"
+                        + "也不是程序化 donor（" + String.join(", ", ProgrammaticDonors.labels()) + "）"
+                        + "——覆盖检查应当在装配前就拦住，这里再兜一次是为了不让「名表事后被改小」"
+                        + "变成运行期的 NoSuchMethodError"));
     }
 
     /** provenance 四项必须齐且非空。缺项直接抛：半份 provenance 无法分辨「产物就这么生成」与「我们读错」。 */

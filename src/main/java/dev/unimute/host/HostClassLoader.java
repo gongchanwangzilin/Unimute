@@ -918,6 +918,10 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 }
                 bytes = widened;
             }
+            // access 位白名单：Forge 有几处 API 成立的前提是加载期摘掉原版的类级修饰符
+            // （Ingredient 的 FINAL、EnchantmentCategory 的 ABSTRACT）。白名单外一个字节不动，
+            // 命中时逐条打 class-transform 行。放在静态成员补丁之前：补丁那一步可能依赖类已不是 abstract。
+            bytes = ClassTransforms.apply(internal, bytes);
             // 上游给原版类补的静态成员（{@code class_4696#getRenderLayers} 这一类）必须在这里长上去：
             // 模组是直接 {@code invokestatic} 打到原版类上的，类一旦定义字节就定死，这里是最后一次机会。
             // 放在写回校验之前：校验器看到的就是最终会进 JVM 的那份字节。

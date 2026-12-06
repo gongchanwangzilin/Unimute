@@ -53,6 +53,19 @@ public final class ClientTickDispatch {
     }
 
     /**
+     * 派发一次（无游戏路径：{@code HostRunner} 与命令行夹具走这条），Forge 总线这一档按 0 条记账。
+     *
+     * <p>为什么 0 条不算撒谎：这条路径根本没有游戏循环，也就没有
+     * {@code TickEvent.ClientTickEvent} 的派发点，Forge 侧确实一条都没投出去——自证行上写 {@code forge=0}
+     * 是事实。真的在游戏里被调用的那条是 {@link #dispatch(String, Object, int)}。
+     *
+     * @return 三栏结果（调用成功 / 接不到监听器 / 监听器抛异常），调用方要判决时读它
+     */
+    static ClientHooks.TickDispatch dispatch(String point, Object client) {
+        return dispatch(point, client, 0);
+    }
+
+    /**
      * 派发一次并把自证行打出来。
      *
      * <p>参数收 {@code Object} 而不是 {@code class_310}：注入处理器由引擎按 public 成员解析，

@@ -1167,7 +1167,7 @@ public final class RegistryBridge {
                     + "这条注册没有落地，但不再是加载器崩溃", broken);
         }
         if (value == null) {
-            throw new FactoryFailed("模组自己的工厂返回了 null：没有值可落，这条注册没有落地");
+            throw new FactoryFailed("模组自己的工厂返回了 null：没有值可落，这条注册没有落地", null);
         }
         return value;
     }

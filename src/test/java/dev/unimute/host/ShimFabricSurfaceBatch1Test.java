@@ -64,21 +64,21 @@ class ShimFabricSurfaceBatch1Test {
     @Test
     void packetByteBufsExposesExactlyTheUpstreamFactories() throws IOException {
         ClassNode node = read(NET + "PacketByteBufs");
-        String b = "(Lio/netty/buffer/ByteBuf;)";
+        String b = "Lio/netty/buffer/ByteBuf;";
         TreeSet<String> expected = expect(
                 "empty", "()" + BUF,
                 "create", "()" + BUF,
-                "readBytes", b + "I)" + BUF,
-                "readSlice", b + "I)" + BUF,
-                "readRetainedSlice", b + "I)" + BUF,
-                "copy", b + ")" + BUF,
-                "copy", b + "II)" + BUF,
-                "slice", b + ")" + BUF,
-                "slice", b + "II)" + BUF,
-                "retainedSlice", b + ")" + BUF,
-                "retainedSlice", b + "II)" + BUF,
-                "duplicate", b + ")" + BUF,
-                "retainedDuplicate", b + ")" + BUF);
+                "readBytes", "(" + b + "I)" + BUF,
+                "readSlice", "(" + b + "I)" + BUF,
+                "readRetainedSlice", "(" + b + "I)" + BUF,
+                "copy", "(" + b + ")" + BUF,
+                "copy", "(" + b + "II)" + BUF,
+                "slice", "(" + b + ")" + BUF,
+                "slice", "(" + b + "II)" + BUF,
+                "retainedSlice", "(" + b + ")" + BUF,
+                "retainedSlice", "(" + b + "II)" + BUF,
+                "duplicate", "(" + b + ")" + BUF,
+                "retainedDuplicate", "(" + b + ")" + BUF);
         assertEquals(expected, declaredMethods(node), "PacketByteBufs 的工厂面与上游不一致");
     }
 
@@ -217,9 +217,16 @@ class ShimFabricSurfaceBatch1Test {
         return expected;
     }
 
+    /**
+     * 只收 public 方法：模组只能引用 public 成员，私有助手（例如 {@code ResourceManagerHelper} 里拼包名的
+     * {@code packRoot}）不是公开面，把它算进控制表会让「多一个私有方法」被误报成「公开面变了」。
+     */
     private static TreeSet<String> declaredMethods(ClassNode node) {
         TreeSet<String> methods = new TreeSet<>();
         for (MethodNode method : node.methods) {
+            if ((method.access & Opcodes.ACC_PUBLIC) == 0) {
+                continue;
+            }
             if ("<clinit>".equals(method.name) || "<init>".equals(method.name)) {
                 continue;
             }

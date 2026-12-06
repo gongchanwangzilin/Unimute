@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.class_2960;
+import net.minecraftforge.network.event.EventNetworkChannel;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 /**
@@ -77,6 +78,9 @@ public class NetworkRegistry {
     /** 已登记的通道名（同一进程内，键是通道标识符）。 */
     private static final Map<class_2960, SimpleChannel> CHANNELS = new ConcurrentHashMap<>();
 
+    /** 已登记的事件通道（{@code newEventChannel} 的那一族）。 */
+    private static final Map<class_2960, EventNetworkChannel> EVENT_CHANNELS = new ConcurrentHashMap<>();
+
     public NetworkRegistry() {}
 
     /** 上游：接受 {@code accepted} 这个版本，或者对端根本没装这个通道。 */
@@ -115,6 +119,36 @@ public class NetworkRegistry {
                     + " 已经被登记过（同名通道重复登记是模组冲突，不是加载器可协调的降级场景）；"
                     + "先登记的那一条仍在，新的一条被拒");
         }
+        return channel;
+    }
+
+    /**
+     * 建一条<b>事件式</b>通道（上游 {@code newEventChannel}，architectury 这类制品用它）。
+     *
+     * <p>上游的四个参数：通道名、把入站包变成事件的供应者、客户端/服务端各自的版本接受判据。
+     * 我们照收、照存，并<b>记一条能力缺口</b>：通道不会有入站包，所以挂上去的处理器不会被触发——
+     * 这件事必须在启动摘要里读得到，否则模组看起来「注册成功、只是永远收不到消息」。
+     *
+     * <p>同名通道重复登记与 {@link #newSimpleChannel} 同一口径：那是模组冲突，显式拒绝。
+     */
+    public static EventNetworkChannel newEventChannel(
+            class_2960 name,
+            Supplier<NetworkEvent> eventSupplier,
+            Predicate<String> clientAcceptedVersions,
+            Predicate<String> serverAcceptedVersions) {
+        Objects.requireNonNull(name, "通道名");
+        Objects.requireNonNull(eventSupplier, "通道 " + name + " 的事件供应者");
+        Objects.requireNonNull(clientAcceptedVersions, "通道 " + name + " 的客户端接受判据");
+        Objects.requireNonNull(serverAcceptedVersions, "通道 " + name + " 的服务端接受判据");
+        EventNetworkChannel channel = new EventNetworkChannel(name, eventSupplier);
+        EventNetworkChannel previous = EVENT_CHANNELS.putIfAbsent(name, channel);
+        if (previous != null) {
+            throw new IllegalStateException("NETWORK_CHANNEL_DUPLICATE: 事件通道 " + name
+                    + " 已经被登记过（同名通道重复登记是模组冲突，不是加载器可协调的降级场景）");
+        }
+        dev.unimute.host.RegistryBridge.shimMemberUnimplemented(name.method_12836(),
+                "NetworkRegistry#newEventChannel",
+                "事件通道的收发（没有入站连接，通道事件永远不会被派发；addListener 的处理器不会被执行）");
         return channel;
     }
 

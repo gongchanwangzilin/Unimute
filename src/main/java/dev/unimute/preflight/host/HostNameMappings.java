@@ -159,10 +159,21 @@ public final class HostNameMappings {
     /** Fabric intermediary（Tiny v2，可以是 {@code .tiny} 文件或含 {@code mappings/mappings.tiny} 的 jar）。 */
     public static HostNameMappings fromTinyV2(String namespace, Path mappings) throws IOException {
         requireNamespace(namespace);
-        String text = readTiny(requireFile(mappings));
+        Path file = requireFile(mappings);
+        return fromTinyV2(namespace, readTiny(file), file.toString());
+    }
+
+    /**
+     * 同一张表的**文本**入口：表跟着加载器发布、以 jar 条目形式存在时没有可读的文件路径，
+     * 但它是同一份数据，不该因为「拿不到 Path」就少读一张。
+     *
+     * @param label 只用于诊断消息（表名/资源名），不参与解析
+     */
+    public static HostNameMappings fromTinyV2(String namespace, String text, String label) {
+        requireNamespace(namespace);
         List<String> lines = text.lines().toList();
         if (lines.isEmpty()) {
-            throw new IllegalArgumentException("Tiny v2 映射为空: " + mappings.getFileName());
+            throw new IllegalArgumentException("Tiny v2 映射为空: " + label);
         }
         String[] header = lines.get(0).split("\t");
         if (header.length < 4 || !TINY_HEADER.equals(header[0]) || !TINY_VERSION_2.equals(header[1])) {
@@ -170,7 +181,7 @@ public final class HostNameMappings {
         }
         int namespaceIndex = indexOf(header, namespace);
         if (namespaceIndex < 3) {
-            throw new IllegalArgumentException("Tiny v2 映射里没有命名空间 " + namespace + ": " + lines.get(0));
+            throw new IllegalArgumentException("Tiny v2 映射里没有命名空间 " + namespace + ": " + label + " 首行=" + lines.get(0));
         }
         // 头是 tiny	2	<小版本>	<命名空间0>	<命名空间1>…；数据行前缀是 c（类）或 m/f + 描述符（成员），
         // 所以命名空间 k 落在类行的 1+k 列、成员行的 2+k 列。
@@ -213,7 +224,7 @@ public final class HostNameMappings {
             }
         }
         if (targetBySource.isEmpty()) {
-            throw new IllegalArgumentException("Tiny v2 映射里没有任何类行: " + mappings.getFileName());
+            throw new IllegalArgumentException("Tiny v2 映射里没有任何类行: " + label);
         }
         return new HostNameMappings(
                 namespace, targetBySource, methods, fields, skippedLineTypes, Map.of(), Map.of());

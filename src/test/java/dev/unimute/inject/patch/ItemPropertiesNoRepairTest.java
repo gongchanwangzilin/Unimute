@@ -55,7 +55,8 @@ class ItemPropertiesNoRepairTest {
     void setNoRepairClearsCanRepairAndReturnsThis() {
         Method method = method(donor(), METHOD + METHOD_DESCRIPTOR);
 
-        assertEquals(List.of("ALOAD_0", "ICONST_0", "PUTFIELD " + TARGET + "." + FIELD, "ALOAD_0", "ARETURN"),
+        String put = "PUTFIELD " + TARGET + "." + FIELD + ":" + FIELD_DESCRIPTOR;
+        assertEquals(List.of("ALOAD_0", "ICONST_0", put, "ALOAD_0", "ARETURN"),
                 method.instructions,
                 "体必须是 this.canRepair = false; return this;——上游字节是 "
                         + "aload_0; iconst_0; putfield canRepair:Z; aload_0; areturn。"
@@ -72,10 +73,13 @@ class ItemPropertiesNoRepairTest {
         assertTrue(names.contains(FIELD), "表行必须带上字段 canRepair: " + names);
         assertTrue(names.contains(METHOD), "表行必须带上 setNoRepair: " + names);
 
-        // donor 里 PUTFIELD 的 owner 必须就是表行声明的目标类：它是原版类，不是 donor 自己
+        // 落点三元组必须是「被补的那个类自己」：owner 是原版类而不是 donor，name/desc 与上游字段逐字一致。
+        // 只断言 owner 不够——owner 对、字段名或类型错，运行期是 NoSuchFieldError，而栈指向模组。
         Method method = method(donor(), METHOD + METHOD_DESCRIPTOR);
-        assertTrue(method.instructions.contains("PUTFIELD " + TARGET + "." + FIELD),
-                "PUTFIELD 的 owner 必须是原版类 " + TARGET + "，实际：" + method.instructions);
+        assertTrue(method.instructions.contains("PUTFIELD " + TARGET + "." + FIELD + ":" + FIELD_DESCRIPTOR),
+                "落点必须是 " + TARGET + "." + FIELD + ":" + FIELD_DESCRIPTOR
+                        + "（补丁体碰的是被补类自己的字段，不是 donor 的，也不是原版别的字段）。实际："
+                        + method.instructions);
     }
 
     private static byte[] donor() {
@@ -117,7 +121,8 @@ class ItemPropertiesNoRepairTest {
 
                     @Override
                     public void visitFieldInsn(int opcode, String owner, String fieldName, String fieldDescriptor) {
-                        method.instructions.add(opName(opcode) + " " + owner + "." + fieldName);
+                        method.instructions.add(opName(opcode) + " " + owner + "." + fieldName
+                                + ":" + fieldDescriptor);
                     }
 
                     @Override

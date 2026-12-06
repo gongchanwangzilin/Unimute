@@ -299,6 +299,12 @@ public final class ProgrammaticDonors {
      * {@code NoSuchFieldError}。
      *
      * <p>体里没有分支，所以不需要显式帧（对照 {@link #lootContext()} 那两条带 IFNULL/IFNONNULL 的体）。
+     *
+     * <p><b>补丁体里的成员名规则</b>：{@code canRepair} 与 {@code setNoRepair} 是 Forge 后加的成员，
+     * intermediary 与 SRG 里都没有它们的名字（原版 {@code class_1792$class_1793} 的 7 个字段里没有任何
+     * repair 字段），所以两个名字都保持 mojmap 原名，<b>不许</b>写成 {@code field_*} / {@code method_*}——
+     * 模组字节码引用的就是原名，改了就是链接期 {@code NoSuchMethodError}，而报错指向模组。
+     * 反过来：一旦补丁体要碰<b>原版已有</b>的字段或方法，那一侧必须换成 intermediary 名，不能照抄 mojmap。
      */
     static byte[] itemProperties() {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);

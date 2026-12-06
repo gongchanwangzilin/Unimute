@@ -2,7 +2,7 @@
 
 package net.fabricmc.fabric.api.itemgroup.v1;
 
-public class FabricItemGroupEntries extends java.lang.Object extends net.minecraft.class_1761.class_7704 {
+public class FabricItemGroupEntries implements net.minecraft.class_1761.class_7704 {
     public FabricItemGroupEntries() {
         throw new UnsupportedOperationException(
                 "SHIM_MEMBER_UNIMPLEMENTED owner=net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroupEntries member=<init>()V capability=stub");

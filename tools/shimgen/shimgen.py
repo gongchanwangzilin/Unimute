@@ -252,7 +252,13 @@ def repo_classes(also_refs: list[str]) -> set[str]:
         for name in files:
             if not name.endswith(".java"):
                 continue
-            rel = os.path.relpath(os.path.join(base, name), root).replace(os.sep, "/")
+            path = os.path.join(base, name)
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                if handle.readline() == UPSTREAM_MARKER:
+                    # 我们自己生成的桩不算「已存在」——否则重跑会把上一轮的产物当成手写实现跳过，
+                    # 结果是一批陈旧文件永远不再更新。
+                    continue
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
             found.add(rel[:-5])
     for ref in also_refs:
         try:
@@ -396,16 +402,17 @@ def main() -> int:
 
         iface = is_interface(cf.access)
         lines = [UPSTREAM_MARKER, "package %s;" % package.replace("/", "."), ""]
-        header = "public " + ("interface " if iface else ("abstract class " if is_abstract(cf.access) else "class "))
-        header += simple
-        if superclass and not iface:
-            header += " extends " + superclass.replace("/", ".").replace("$", ".")
-        parents = [] if iface else list(cf.interfaces)
+        parents = [name.replace("/", ".").replace("$", ".") for name in cf.interfaces]
         if iface:
-            parents = list(cf.interfaces)
             header = "public interface " + simple
-        if parents:
-            header += " extends " + ", ".join(name.replace("/", ".").replace("$", ".") for name in parents)
+            if parents:
+                header += " extends " + ", ".join(parents)
+        else:
+            header = "public " + ("abstract " if is_abstract(cf.access) else "") + "class " + simple
+            if superclass and superclass != "java/lang/Object":
+                header += " extends " + superclass.replace("/", ".").replace("$", ".")
+            if parents:
+                header += " implements " + ", ".join(parents)
         lines.append(header + " {")
         placeholders = 0
         for field in fields:

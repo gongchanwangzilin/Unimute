@@ -12,6 +12,16 @@ Determinism: rows are sorted, the output carries no timestamps and no absolute p
 
 Usage:
   python tools/shim-surface/shim-surface.py --repo <repo root> [--libraries <library root>]
+  python tools/shim-surface/shim-surface.py --repo <root> --classes-from <dir> [--refs <corpus-scan dir>]
+
+`--classes-from` reads *our* compiled shim classes. It accepts either a classes root or a downloaded
+CI artifact root (it descends into `build/classes/java/main`) — **no local gradle run is needed or
+wanted**: this device must not build (16 GB, shared build lock, and the stop-build order), so the
+authoritative class set is the one CI already produced. Download it with
+
+  gh run download <run-id> -R gongchanwangzilin/Unimute -n "unimute-build-<sha>" -D <dir>
+
+and pass `--classes-from <dir>`. `--classes` is the same thing under its old name.
 
 `--libraries` defaults to the `D:/Minecraft/meta/libraries` profile root used by this device; every
 jar is looked up by its profile-relative path, so a CI checkout only needs the same layout.
@@ -393,9 +403,13 @@ def main(argv):
     print("baseline: %s  classes=%d members=%d"
           % (stem, len(upstream), int(properties[-2].split("=")[1])))
 
-    if "--classes" not in argv:
+    flag = "--classes-from" if "--classes-from" in argv else ("--classes" if "--classes" in argv else None)
+    if flag is None:
         return
-    classes_dir = Path(argv[argv.index("--classes") + 1])
+    classes_dir = Path(argv[argv.index(flag) + 1])
+    artifact_root = classes_dir / "build" / "classes" / "java" / "main"
+    if artifact_root.is_dir():
+        classes_dir = artifact_root
     ours = {}
     for path in sorted(classes_dir.rglob("*.class")):
         internal = path.relative_to(classes_dir).as_posix()[:-6]

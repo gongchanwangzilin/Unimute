@@ -1,40 +1,43 @@
 package net.minecraftforge.common;
 
+import com.electronwill.nightconfig.core.EnumGetMethod;
+
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * 配置声明（对标 Forge 1.20.1 / 47.4.x 的 {@code net.minecraftforge.common.ForgeConfigSpec}）。
  *
- * <p>upstream: {@code forge-1.20.1-47.4.28-universal.jar}，成员面以 {@code javap -p -s}
- * 打出来的 {@code net/minecraftforge/common/ForgeConfigSpec$Builder} 为准。
+ * <p>upstream: {@code forge-1.20.1-47.4.28-universal.jar}，
+ * {@code javap -p -s 'net/minecraftforge/common/ForgeConfigSpec$Builder'} 的成员面逐条对照。
  *
  * <p>模组加载期就会构造它：{@code new ForgeConfigSpec.Builder().comment(...).push(...).define(...).pop().build()}，
- * 然后把结果交给 FML 去读文件。它出现在入口点第一行，所以缺它等于模组当场 {@code NoClassDefFoundError}。
+ * 然后把结果交给 FML 去读文件。它出现在入口点第一行，所以缺一条成员等于模组当场 {@code NoSuchMethodError}。
  *
  * <p><b>上游语义与实现范围</b>
  * <ul>
- *   <li>{@link Builder} 的链式方法照抄签名（描述符逐字对齐）。</li>
- *   <li>{@link ConfigValue} 持有「默认值 + 当前值」，{@link ConfigValue#get()} 返回当前值；
- *       默认值在<b>声明那一刻</b>取一次并按声明时的校验器检查——上游的 {@code define} 同样在这里拒绝非法默认值。</li>
- *   <li>{@link Builder#comment(String)}、{@link Builder#translation(String)}、{@link Builder#worldRestart()}
- *       都是「对下一个声明生效、随后清空」的三样上下文，落在 {@link ValueSpec} 上并可读回：
- *       声明转一下就丢的字段等于没声明。</li>
+ *   <li>{@link Builder} 的成员面按上游字节码逐条对齐：{@code define} 12 条、{@code defineInRange} 16 条、
+ *       {@code defineEnum} 20 条、{@code defineInList} 4 条、{@code defineList} 4 条、
+ *       {@code defineListAllowEmpty} 4 条，以及 {@code comment}/{@code translation}/{@code worldRestart}/
+ *       {@code push}/{@code pop} 各形态。</li>
+ *   <li>20 条 {@code defineEnum} 全部归到同一份数据上：{@code 路径 + 默认值 + EnumGetMethod + 枚举类型 + 白名单}。
+ *       重载只决定这五样怎么来，不各存一套（布尔重载与最终形态的对应关系见各方法注释）。</li>
+ *   <li>默认值按上游行为处理：<b>声明期不校验</b>（上游 {@code define(List, ValueSpec, Supplier)} 的字节码里
+ *       没有校验调用），配置文件读进来时由 {@code Range#correct} 拉回边界。提前拒绝会把上游能加载的模组判死。</li>
+ *   <li>{@code comment}/{@code translation}/{@code worldRestart} 只对下一个声明生效，落在 {@link ValueSpec} 上并可读回。</li>
  *   <li><b>没有配置文件读取器</b>（上游走 nightconfig，宿主里没有那份依赖），所以当前值恒等于默认值：
- *       这与上游「配置文件不存在」时的行为一致，但模组若期望玩家改配置生效，此时不生效。
- *       这个事实在第一次取值时打一行码（{@link #DEFAULTS_ONLY}），不静默。</li>
- *   <li>{@link Builder#configure(java.util.function.Function)} 已按上游字节码实现：先
- *       {@code apply(this)}、再 {@code build()}、最后 {@code Pair.of(值, spec)}——顺序抄自上游
- *       {@code forge-1.20.1-47.4.28-universal.jar} 里该方法的字节码（{@code invokeinterface Function.apply}
- *       → {@code invokevirtual build} → {@code invokestatic Pair.of}）。返回类型是 commons-lang3 的
- *       {@code Pair}：那是运行期本来就有的真包，我们只借它的类型，不垫一份。</li>
- *   <li>{@code setConfig(CommentedConfig)} 需要 nightconfig 的类型，本类<b>不声明</b>它：调用会在链接期
- *       得到 {@code NoSuchMethodError}（明确），而不是拿到一个假的成功（隐蔽）。</li>
+ *       这与上游「配置文件不存在」时的行为一致。这个事实在第一次取值时打一行码（{@link #DEFAULTS_ONLY}），不静默。</li>
+ *   <li>{@code setConfig(CommentedConfig)} 需要 nightconfig 的类型，本类<b>不声明</b>它：调用在链接期得到
+ *       {@code NoSuchMethodError}（明确），而不是拿到一个假的成功（隐蔽）。</li>
  * </ul>
  */
 public final class ForgeConfigSpec {
@@ -42,12 +45,25 @@ public final class ForgeConfigSpec {
     /** 只出默认值时的留痕码：第一次取值打一行，说明宿主没有读配置文件。 */
     public static final String DEFAULTS_ONLY = "CONFIG_DEFAULTS_ONLY";
 
+    /** 多行注释之间用什么连接（上游 {@code LINE_JOINER} 就是 {@code Joiner.on("\n")}）。 */
+    private static final String LINE_SEPARATOR = "\n";
+
     private static boolean defaultsReported;
 
     private final List<ConfigValue<?>> values;
 
     private ForgeConfigSpec(List<ConfigValue<?>> values) {
         this.values = List.copyOf(values);
+    }
+
+    /**
+     * 上游 {@code ForgeConfigSpec#split}：把键按 {@code .} 切成路径段（上游用 {@code Splitter.on(".")}）。
+     *
+     * <p>模组写 {@code define("category.key", …)} 时，那两段在配置文件里是真的分两层的；
+     * 当成一整个键会让玩家的配置文件结构变样，读写两端就永远对不上。
+     */
+    private static List<String> split(String key) {
+        return List.of(Objects.requireNonNull(key, "key").split("\\.", -1));
     }
 
     /** 本 spec 声明的条目数（诊断用；与 {@code values} 是同一份，不另数一遍）。 */
@@ -73,7 +89,7 @@ public final class ForgeConfigSpec {
      * 一个配置项。
      *
      * <p>上游的 {@code get()} 在 {@code ConfigValue<T>} 上，擦除后返回 {@code Object}——模组的字节码里
-     * 就是这个描述符，所以这里必须声明在父类上，不能在子类里改成 {@code boolean}/{@code int}。
+     * 就是这个描述符，所以必须声明在父类上，不能在子类里改成 {@code boolean}/{@code int}。
      * 上游同时让它 {@code implements Supplier<T>}：模组会把它当 {@code Supplier} 传出去。
      */
     public static class ConfigValue<T> implements Supplier<T> {
@@ -97,19 +113,24 @@ public final class ForgeConfigSpec {
             return path;
         }
 
-        /** 当前值。没有文件读取器，因此等于默认值；第一次取值打一行 {@link #DEFAULTS_ONLY}。 */
+        /**
+         * 当前值。
+         *
+         * <p>上游在 {@code childConfig == null}（配置未读入）时直接 {@code defaultSupplier.get()}——
+         * 不做区间修正也不做白名单校验。我们同一口径：没有读取器，返回值就是声明时的默认值。
+         */
         @Override
         public T get() {
             reportDefaultsOnce();
             return current;
         }
 
-        /** 默认值（上游每次向供应者取一次；我们没有可变来源，取声明时那一份）。 */
+        /** 默认值（上游每次向供应者取一次；我们没有可变来源，取声明时那一份的语义等价物）。 */
         public T getDefault() {
             return defaultSupplier.get();
         }
 
-        /** 声明时随这个值一起记下的注释／翻译键／是否需要重启世界。 */
+        /** 声明时随这个值一起记下的注释／翻译键／重启标记／区间。 */
         public ValueSpec getSpec() {
             return spec;
         }
@@ -173,22 +194,31 @@ public final class ForgeConfigSpec {
         }
     }
 
-    /** 枚举值。 */
+    /**
+     * 枚举值。
+     *
+     * <p>上游 {@code EnumValue} 只存 {@code converter} 与 {@code clazz}——白名单（{@code Enum[]}/{@code Collection}
+     * 重载）在上游被折进校验器里，事后问不出来。这里把白名单**同时作为数据存下来**：
+     * 模组声明了允许哪些值，读回时就必须答得出哪些值。
+     */
     public static final class EnumValue<T extends Enum<T>> extends ConfigValue<T> {
 
-        private final com.electronwill.nightconfig.core.EnumGetMethod converter;
-
+        private final EnumGetMethod converter;
         private final Class<T> clazz;
+        private final List<T> allowedValues;
+        private final boolean whitelistDeclared;
 
-        EnumValue(Builder parent, List<String> path, Supplier<T> defaultSupplier,
-                com.electronwill.nightconfig.core.EnumGetMethod converter, Class<T> clazz, ValueSpec spec) {
+        EnumValue(Builder parent, List<String> path, Supplier<T> defaultSupplier, EnumGetMethod converter,
+                Class<T> clazz, List<T> allowedValues, boolean whitelistDeclared, ValueSpec spec) {
             super(parent, path, defaultSupplier, spec);
             this.converter = Objects.requireNonNull(converter, "converter");
             this.clazz = Objects.requireNonNull(clazz, "clazz");
+            this.allowedValues = List.copyOf(allowedValues);
+            this.whitelistDeclared = whitelistDeclared;
         }
 
         /** 声明时指定的取值方式（上游同名成员 {@code converter} 的语义）。 */
-        public com.electronwill.nightconfig.core.EnumGetMethod getConverter() {
+        public EnumGetMethod getConverter() {
             return this.converter;
         }
 
@@ -196,13 +226,53 @@ public final class ForgeConfigSpec {
         public Class<T> getClazz() {
             return this.clazz;
         }
+
+        /**
+         * 声明时允许的取值，按声明顺序。
+         *
+         * <p>用「整表」重载（含二参 {@code defineEnum}）时这里是该枚举的全部常量——上游就是先把
+         * {@code getEnumConstants()} 当成白名单传下去的。用谓词重载时这里是空表，见 {@link #hasAllowedValues()}。
+         */
+        public List<T> getAllowedValues() {
+            return allowedValues;
+        }
+
+        /**
+         * 声明时有没有给出白名单。
+         *
+         * <p>必须与 {@link #getAllowedValues()} 一起看：空表 + {@code false} 是「没声明白名单」，
+         * 空表 + {@code true} 是「声明了一个空白名单」，后者与上游一样什么都收不下。
+         */
+        public boolean hasAllowedValues() {
+            return whitelistDeclared;
+        }
+
+        /**
+         * 把配置里的原始值按声明的方式读成枚举。
+         *
+         * @throws IllegalArgumentException 取值方式认不出这个值，或解析出来不在白名单／校验器允许的范围内
+         */
+        public T resolve(Object rawValue) {
+            T resolved = this.converter.get(rawValue, this.clazz);
+            if (!getSpec().test(resolved)) {
+                throw new IllegalArgumentException("值 " + rawValue + " 不在 " + this.clazz.getName()
+                        + " 允许的取值内: " + String.join(".", getPath()));
+            }
+            return resolved;
+        }
+
+        /** 设置当前值；越出白名单／校验器的值当场拒，不留到运行期。 */
+        @Override
+        public void set(T value) {
+            super.set(resolve(value));
+        }
     }
 
     /**
      * 一个声明的元数据（上游 {@code ForgeConfigSpec$ValueSpec}）。
      *
      * <p>它是 {@code comment} / {@code translation} / {@code worldRestart} 三样上下文的落点，
-     * 也是「默认值 + 校验器 + 区间」的唯一载体：模组声明完一个值之后，这三样必须还能被读出来。
+     * 也是「默认值 + 校验器 + 区间」的唯一载体：模组声明完一个值之后，这几样必须还能被读出来。
      */
     public static class ValueSpec {
 
@@ -230,7 +300,7 @@ public final class ForgeConfigSpec {
             return comment;
         }
 
-        /** {@link Builder#translation(String)} 给的翻译键（没有时为 {@code null}）。 */
+        /** {@code Builder#translation(String)} 给的翻译键（没有时为 {@code null}）。 */
         public String getTranslationKey() {
             return langKey;
         }
@@ -241,7 +311,7 @@ public final class ForgeConfigSpec {
             return (Range<V>) range;
         }
 
-        /** {@link Builder#worldRestart()} 是否对这一个值生效。 */
+        /** {@code Builder#worldRestart()} 是否对这一个值生效。 */
         public boolean needsWorldRestart() {
             return worldRestart;
         }
@@ -250,12 +320,12 @@ public final class ForgeConfigSpec {
             return clazz;
         }
 
-        /** 这个值能不能被接受（默认值在声明期走的就是这条路，将来读文件也走它）。 */
+        /** 这个值能不能被接受（{@link EnumValue#resolve} 走的就是这条路）。 */
         public boolean test(Object value) {
             return validator.test(value);
         }
 
-        /** 把越界的值拉回默认值（上游 {@code Range#correct} 的语义）。 */
+        /** 把越界的值拉回边界（上游 {@code Range#correct} 的语义，配置文件读入时用）。 */
         public Object correct(Object value) {
             return range == null ? value : range.correct(value, getDefault());
         }
@@ -330,7 +400,7 @@ public final class ForgeConfigSpec {
          * 值的第一个分量是工厂的产物（通常是模组自己的配置持有类），第二个才是 spec。
          */
         public <T> org.apache.commons.lang3.tuple.Pair<T, ForgeConfigSpec> configure(
-                java.util.function.Function<Builder, T> factory) {
+                Function<Builder, T> factory) {
             Objects.requireNonNull(factory, "configure.factory");
             T built = factory.apply(this);
             return org.apache.commons.lang3.tuple.Pair.of(built, build());
@@ -341,7 +411,6 @@ public final class ForgeConfigSpec {
         private final List<String> pendingComments = new ArrayList<>();
         private String pendingLangKey;
         private boolean pendingWorldRestart;
-        private Class<?> pendingClazz = Object.class;
 
         /** 上游无参构造器（模组最常见的第一行就是 {@code new ForgeConfigSpec.Builder()}）。 */
         public Builder() {}
@@ -374,8 +443,8 @@ public final class ForgeConfigSpec {
         /**
          * 声明下一个值要重启世界才生效（上游语义：写进 spec，由 FML 在配置界面上提示玩家）。
          *
-         * <p>我们没有配置界面，也没有读取器，所以这条标记当前没有消费方；
-         * 它仍然必须被记住——模组声明了「改它要重启」，事后读回却是 {@code false} 就是撒谎。
+         * <p>我们没有配置界面，所以这条标记当前没有读者；它仍然必须被记住——
+         * 模组声明了「改它要重启」，事后读回却是 {@code false} 就是撒谎。
          */
         public Builder worldRestart() {
             this.pendingWorldRestart = true;
@@ -387,11 +456,9 @@ public final class ForgeConfigSpec {
             return push(split(section));
         }
 
-        /** 一次进多节（上游 {@code push(List<String>)}，模组按路径表批量进节时用）。 */
+        /** 一次进多节（上游 {@code push(List)}）。 */
         public Builder push(List<String> section) {
-            for (String part : Objects.requireNonNull(section, "section")) {
-                push(part);
-            }
+            currentPath.addAll(Objects.requireNonNull(section, "section"));
             return this;
         }
 
@@ -417,56 +484,212 @@ public final class ForgeConfigSpec {
             return this;
         }
 
-        /** 声明一个布尔项。 */
+        // ---------------------------------------------------------------- define
+
+        /** 布尔项（模组最常用的一条：语料里 26 次引用）。 */
         public BooleanValue define(String key, boolean defaultValue) {
             return declareBoolean(split(key), () -> defaultValue);
         }
 
-        /** 声明一个任意类型的项（擦除后就是 {@code ConfigValue}）。 */
+        /** 布尔项（路径表形态）。 */
+        public BooleanValue define(List<String> key, boolean defaultValue) {
+            return declareBoolean(key, () -> defaultValue);
+        }
+
+        /** 布尔项（供应者形态：默认值在声明时才取）。 */
+        public BooleanValue define(String key, Supplier<Boolean> defaultSupplier) {
+            return declareBoolean(split(key), defaultSupplier);
+        }
+
+        /** 布尔项（供应者 + 路径表）。 */
+        public BooleanValue define(List<String> key, Supplier<Boolean> defaultSupplier) {
+            return declareBoolean(key, defaultSupplier);
+        }
+
+        /** 任意类型的项（擦除后就是 {@code ConfigValue}）。 */
         public <T> ConfigValue<T> define(String key, T defaultValue) {
             return declareValue(split(key), () -> defaultValue, nonNull(), Object.class);
         }
 
-        /** 声明一个整数区间项：值会被夹到 [{@code min}, {@code max}]。 */
+        /** 任意类型的项（路径表形态）。 */
+        public <T> ConfigValue<T> define(List<String> key, T defaultValue) {
+            return declareValue(key, () -> defaultValue, nonNull(), Object.class);
+        }
+
+        /** 带校验器的项。 */
+        public <T> ConfigValue<T> define(String key, T defaultValue, Predicate<Object> validator) {
+            return declareValue(split(key), () -> defaultValue, validator, Object.class);
+        }
+
+        /** 带校验器的项（路径表形态）。 */
+        public <T> ConfigValue<T> define(List<String> key, T defaultValue, Predicate<Object> validator) {
+            return declareValue(key, () -> defaultValue, validator, Object.class);
+        }
+
+        /** 带校验器、默认值由供应者给的项。 */
+        public <T> ConfigValue<T> define(String key, Supplier<T> defaultSupplier, Predicate<Object> validator) {
+            return declareValue(split(key), defaultSupplier, validator, Object.class);
+        }
+
+        /** 带校验器、默认值由供应者给的项（路径表形态）。 */
+        public <T> ConfigValue<T> define(List<String> key, Supplier<T> defaultSupplier, Predicate<Object> validator) {
+            return declareValue(key, defaultSupplier, validator, Object.class);
+        }
+
+        /** 带校验器与显式类型的项（上游用它把元素类型记进 spec）。 */
+        public <T> ConfigValue<T> define(List<String> key, Supplier<T> defaultSupplier, Predicate<Object> validator,
+                Class<?> clazz) {
+            return declareValue(key, defaultSupplier, validator, clazz);
+        }
+
+        /**
+         * 用一个现成的 {@link ValueSpec} 声明（上游的最终形态：其余 {@code define} 都归到它）。
+         *
+         * <p>上游字节码里这个方法只做三件事：拼当前节、把默认值写进存储、重置声明上下文——
+         * <b>不校验默认值</b>。我们同一口径，见 {@link ConfigValue#get()} 的注释。
+         */
+        public <T> ConfigValue<T> define(List<String> key, ValueSpec spec, Supplier<T> defaultSupplier) {
+            Objects.requireNonNull(spec, "spec");
+            ConfigValue<T> value = new ConfigValue<>(this, fullPath(key), defaultSupplier, spec);
+            values.add(value);
+            return value;
+        }
+
+        // ------------------------------------------------------- defineInRange
+
+        /** 泛型区间项：上游 {@code (String, V, V, V, Class<V>)}，模组自定义可比较类型走这条。 */
+        public <V extends Comparable<? super V>> ConfigValue<V> defineInRange(
+                String key, V defaultValue, V min, V max, Class<V> clazz) {
+            return declareRange(split(key), () -> defaultValue, min, max, clazz);
+        }
+
+        /** 泛型区间项（路径表形态）。 */
+        public <V extends Comparable<? super V>> ConfigValue<V> defineInRange(
+                List<String> key, V defaultValue, V min, V max, Class<V> clazz) {
+            return declareRange(key, () -> defaultValue, min, max, clazz);
+        }
+
+        /** 泛型区间项（默认值由供应者给）。 */
+        public <V extends Comparable<? super V>> ConfigValue<V> defineInRange(
+                String key, Supplier<V> defaultSupplier, V min, V max, Class<V> clazz) {
+            return declareRange(split(key), defaultSupplier, min, max, clazz);
+        }
+
+        /** 泛型区间项（供应者 + 路径表）。 */
+        public <V extends Comparable<? super V>> ConfigValue<V> defineInRange(
+                List<String> key, Supplier<V> defaultSupplier, V min, V max, Class<V> clazz) {
+            return declareRange(key, defaultSupplier, min, max, clazz);
+        }
+
+        /** 整数区间项。 */
         public IntValue defineInRange(String key, int defaultValue, int min, int max) {
             return declareInt(split(key), () -> defaultValue, min, max);
         }
 
-        /** 声明一个浮点区间项。 */
+        /** 整数区间项（路径表形态）。 */
+        public IntValue defineInRange(List<String> key, int defaultValue, int min, int max) {
+            return declareInt(key, () -> defaultValue, min, max);
+        }
+
+        /** 整数区间项（默认值由供应者给）。 */
+        public IntValue defineInRange(String key, Supplier<Integer> defaultSupplier, int min, int max) {
+            return declareInt(split(key), defaultSupplier, min, max);
+        }
+
+        /** 整数区间项（供应者 + 路径表）。 */
+        public IntValue defineInRange(List<String> key, Supplier<Integer> defaultSupplier, int min, int max) {
+            return declareInt(key, defaultSupplier, min, max);
+        }
+
+        /** 浮点区间项。 */
         public DoubleValue defineInRange(String key, double defaultValue, double min, double max) {
             return declareDouble(split(key), () -> defaultValue, min, max);
         }
 
-        /** 声明一个长整数区间项。 */
+        /** 浮点区间项（路径表形态）。 */
+        public DoubleValue defineInRange(List<String> key, double defaultValue, double min, double max) {
+            return declareDouble(key, () -> defaultValue, min, max);
+        }
+
+        /** 浮点区间项（默认值由供应者给）。 */
+        public DoubleValue defineInRange(String key, Supplier<Double> defaultSupplier, double min, double max) {
+            return declareDouble(split(key), defaultSupplier, min, max);
+        }
+
+        /** 浮点区间项（供应者 + 路径表）。 */
+        public DoubleValue defineInRange(List<String> key, Supplier<Double> defaultSupplier, double min, double max) {
+            return declareDouble(key, defaultSupplier, min, max);
+        }
+
+        /** 长整数区间项。 */
         public LongValue defineInRange(String key, long defaultValue, long min, long max) {
             return declareLong(split(key), () -> defaultValue, min, max);
         }
 
-        /**
-         * 声明一个枚举项（取默认方式 {@link com.electronwill.nightconfig.core.EnumGetMethod#NAME}）。
-         */
-        public <T extends Enum<T>> EnumValue<T> defineEnum(String key, T defaultValue) {
-            return declareEnum(split(key), () -> defaultValue,
-                    com.electronwill.nightconfig.core.EnumGetMethod.NAME);
+        /** 长整数区间项（路径表形态）。 */
+        public LongValue defineInRange(List<String> key, long defaultValue, long min, long max) {
+            return declareLong(key, () -> defaultValue, min, max);
         }
 
-        /**
-         * 声明一个枚举项，并指定「配置文件里的值怎么读成枚举」。
-         *
-         * <p>上游签名是 {@code (String, T, EnumGetMethod)}，第三个参数是 nightconfig 的枚举取值方式；
-         * 取值模型是「只出默认值」（见类注释），所以 {@code converter} 在此不被消费，
-         * 但它<b>必须被保存并可读回</b>：模组会在 {@code EnumValue} 上按上游语义取它，
-         * 而「声明时说了怎么读、事后读回却是 null」是绝不能制造的形态。
-         */
-        public <T extends Enum<T>> EnumValue<T> defineEnum(String key, T defaultValue,
-                com.electronwill.nightconfig.core.EnumGetMethod converter) {
-            return declareEnum(split(key), () -> defaultValue, converter);
+        /** 长整数区间项（默认值由供应者给）。 */
+        public LongValue defineInRange(String key, Supplier<Long> defaultSupplier, long min, long max) {
+            return declareLong(split(key), defaultSupplier, min, max);
         }
 
-        /** 声明一个列表项；{@code validator} 校验每个元素，我们不读文件所以只在声明期校验默认值。 */
+        /** 长整数区间项（供应者 + 路径表）。 */
+        public LongValue defineInRange(List<String> key, Supplier<Long> defaultSupplier, long min, long max) {
+            return declareLong(key, defaultSupplier, min, max);
+        }
+
+        // -------------------------------------------------------- defineInList
+
+        /** 取值必须落在给定集合里。 */
+        public <T> ConfigValue<T> defineInList(String key, T defaultValue, Collection<? extends T> acceptableValues) {
+            return declareInList(split(key), () -> defaultValue, acceptableValues);
+        }
+
+        /** 取值必须落在给定集合里（默认值由供应者给）。 */
+        public <T> ConfigValue<T> defineInList(
+                String key, Supplier<T> defaultSupplier, Collection<? extends T> acceptableValues) {
+            return declareInList(split(key), defaultSupplier, acceptableValues);
+        }
+
+        /** 取值必须落在给定集合里（路径表形态）。 */
+        public <T> ConfigValue<T> defineInList(
+                List<String> key, T defaultValue, Collection<? extends T> acceptableValues) {
+            return declareInList(key, () -> defaultValue, acceptableValues);
+        }
+
+        /** 取值必须落在给定集合里（供应者 + 路径表）。 */
+        public <T> ConfigValue<T> defineInList(
+                List<String> key, Supplier<T> defaultSupplier, Collection<? extends T> acceptableValues) {
+            return declareInList(key, defaultSupplier, acceptableValues);
+        }
+
+        // ------------------------------------------------------------ lists
+
+        /** 列表项；{@code validator} 校验每个元素。 */
         public <T> ConfigValue<List<? extends T>> defineList(
                 String key, List<? extends T> defaultValue, Predicate<Object> validator) {
             return declareList(split(key), () -> List.copyOf(defaultValue), validator);
+        }
+
+        /** 列表项（默认表由供应者给）。 */
+        public <T> ConfigValue<List<? extends T>> defineList(
+                String key, Supplier<List<? extends T>> defaultSupplier, Predicate<Object> validator) {
+            return declareList(split(key), defaultSupplier, validator);
+        }
+
+        /** 列表项（路径表形态）。 */
+        public <T> ConfigValue<List<? extends T>> defineList(
+                List<String> key, List<? extends T> defaultValue, Predicate<Object> validator) {
+            return declareList(key, () -> List.copyOf(defaultValue), validator);
+        }
+
+        /** 列表项（供应者 + 路径表）。 */
+        public <T> ConfigValue<List<? extends T>> defineList(
+                List<String> key, Supplier<List<? extends T>> defaultSupplier, Predicate<Object> validator) {
+            return declareList(key, defaultSupplier, validator);
         }
 
         /** 空表也合法的列表项。 */
@@ -475,16 +698,157 @@ public final class ForgeConfigSpec {
             return declareList(split(key), () -> List.copyOf(defaultValue), validator);
         }
 
-        /** 空表也合法的列表项（上游另有 {@code List} 路径的重载）。 */
+        /** 空表也合法的列表项（默认表由供应者给）。 */
+        public <T> ConfigValue<List<? extends T>> defineListAllowEmpty(
+                String key, Supplier<List<? extends T>> defaultSupplier, Predicate<Object> validator) {
+            return declareList(split(key), defaultSupplier, validator);
+        }
+
+        /** 空表也合法的列表项（路径表形态）。 */
         public <T> ConfigValue<List<? extends T>> defineListAllowEmpty(
                 List<String> key, List<? extends T> defaultValue, Predicate<Object> validator) {
             return declareList(key, () -> List.copyOf(defaultValue), validator);
         }
 
-        /** 空表也合法的列表项（供应者版）。 */
+        /** 空表也合法的列表项（供应者 + 路径表）。 */
         public <T> ConfigValue<List<? extends T>> defineListAllowEmpty(
                 List<String> key, Supplier<List<? extends T>> defaultSupplier, Predicate<Object> validator) {
             return declareList(key, defaultSupplier, validator);
+        }
+
+        // ----------------------------------------------------------- defineEnum
+
+        /**
+         * 枚举项（二参形态）。白名单 = 该枚举的全部常量，取值方式 {@link EnumGetMethod#NAME_IGNORECASE}。
+         *
+         * <p>两者都照上游字节码：上游先 {@code getDeclaringClass().getEnumConstants()} 当白名单传给
+         * 集合重载，集合重载再把 converter 缺省成 {@code NAME_IGNORECASE}。
+         */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(String key, V defaultValue) {
+            return defineEnum(split(key), defaultValue);
+        }
+
+        /** 枚举项（二参形态，路径表）。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(List<String> key, V defaultValue) {
+            Class<V> clazz = typeOf(defaultValue);
+            return declareEnumWithWhitelist(key, () -> defaultValue, EnumGetMethod.NAME_IGNORECASE,
+                    allValues(clazz), clazz);
+        }
+
+        /** 枚举项 + 显式取值方式（白名单仍为全部常量，与上游一致）。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(String key, V defaultValue, EnumGetMethod converter) {
+            return defineEnum(split(key), defaultValue, converter);
+        }
+
+        /** 枚举项 + 显式取值方式（路径表）。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(List<String> key, V defaultValue, EnumGetMethod converter) {
+            Class<V> clazz = typeOf(defaultValue);
+            return declareEnumWithWhitelist(key, () -> defaultValue, Objects.requireNonNull(converter, "converter"),
+                    allValues(clazz), clazz);
+        }
+
+        /** 枚举项 + 白名单（varargs）。 */
+        @SafeVarargs
+        public final <V extends Enum<V>> EnumValue<V> defineEnum(String key, V defaultValue,
+                V... acceptableValues) {
+            return defineEnum(split(key), defaultValue, acceptableValues);
+        }
+
+        /** 枚举项 + 白名单（varargs，路径表）。 */
+        @SafeVarargs
+        public final <V extends Enum<V>> EnumValue<V> defineEnum(List<String> key, V defaultValue,
+                V... acceptableValues) {
+            return defineEnum(key, defaultValue, EnumGetMethod.NAME_IGNORECASE, acceptableValues);
+        }
+
+        /** 枚举项 + 显式取值方式 + 白名单（varargs）。 */
+        @SafeVarargs
+        public final <V extends Enum<V>> EnumValue<V> defineEnum(String key, V defaultValue,
+                EnumGetMethod converter, V... acceptableValues) {
+            return defineEnum(split(key), defaultValue, converter, acceptableValues);
+        }
+
+        /** 枚举项 + 显式取值方式 + 白名单（varargs，路径表）。 */
+        @SafeVarargs
+        public final <V extends Enum<V>> EnumValue<V> defineEnum(List<String> key, V defaultValue,
+                EnumGetMethod converter, V... acceptableValues) {
+            return defineEnum(key, defaultValue, converter, Arrays.asList(acceptableValues));
+        }
+
+        /** 枚举项 + 白名单（集合形态）。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(String key, V defaultValue,
+                Collection<V> acceptableValues) {
+            return defineEnum(split(key), defaultValue, acceptableValues);
+        }
+
+        /** 枚举项 + 白名单（集合形态，路径表）。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(List<String> key, V defaultValue,
+                Collection<V> acceptableValues) {
+            return defineEnum(key, defaultValue, EnumGetMethod.NAME_IGNORECASE, acceptableValues);
+        }
+
+        /** 枚举项 + 显式取值方式 + 白名单（集合形态）。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(String key, V defaultValue,
+                EnumGetMethod converter, Collection<V> acceptableValues) {
+            return defineEnum(split(key), defaultValue, converter, acceptableValues);
+        }
+
+        /** 枚举项 + 显式取值方式 + 白名单（集合形态，路径表）。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(List<String> key, V defaultValue,
+                EnumGetMethod converter, Collection<V> acceptableValues) {
+            List<V> allowed = new ArrayList<>(Objects.requireNonNull(acceptableValues, "acceptableValues"));
+            return declareEnumWithWhitelist(key, () -> defaultValue, Objects.requireNonNull(converter, "converter"),
+                    allowed, typeOf(defaultValue));
+        }
+
+        /** 枚举项 + 谓词（缺省取值方式 {@code NAME_IGNORECASE}）。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(String key, V defaultValue, Predicate<Object> validator) {
+            return defineEnum(split(key), defaultValue, validator);
+        }
+
+        /** 枚举项 + 谓词（路径表）。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(List<String> key, V defaultValue,
+                Predicate<Object> validator) {
+            return defineEnum(key, defaultValue, EnumGetMethod.NAME_IGNORECASE, validator);
+        }
+
+        /** 枚举项 + 显式取值方式 + 谓词。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(String key, V defaultValue,
+                EnumGetMethod converter, Predicate<Object> validator) {
+            return defineEnum(split(key), defaultValue, converter, validator);
+        }
+
+        /** 枚举项 + 显式取值方式 + 谓词（路径表）。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(List<String> key, V defaultValue,
+                EnumGetMethod converter, Predicate<Object> validator) {
+            return declareEnum(key, () -> defaultValue, Objects.requireNonNull(converter, "converter"),
+                    Objects.requireNonNull(validator, "validator"), typeOf(defaultValue), List.of(), false);
+        }
+
+        /** 枚举项 + 供应者 + 谓词 + 显式枚举类型（缺省取值方式 {@code NAME_IGNORECASE}）。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(String key, Supplier<V> defaultSupplier,
+                Predicate<Object> validator, Class<V> clazz) {
+            return defineEnum(split(key), defaultSupplier, validator, clazz);
+        }
+
+        /** 枚举项 + 供应者 + 谓词 + 显式枚举类型（路径表）。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(List<String> key, Supplier<V> defaultSupplier,
+                Predicate<Object> validator, Class<V> clazz) {
+            return defineEnum(key, defaultSupplier, EnumGetMethod.NAME_IGNORECASE, validator, clazz);
+        }
+
+        /** 枚举项 + 供应者 + 显式取值方式 + 谓词 + 显式枚举类型。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(String key, Supplier<V> defaultSupplier,
+                EnumGetMethod converter, Predicate<Object> validator, Class<V> clazz) {
+            return defineEnum(split(key), defaultSupplier, converter, validator, clazz);
+        }
+
+        /** 枚举项 + 供应者 + 显式取值方式 + 谓词 + 显式枚举类型（路径表）。 */
+        public <V extends Enum<V>> EnumValue<V> defineEnum(List<String> key, Supplier<V> defaultSupplier,
+                EnumGetMethod converter, Predicate<Object> validator, Class<V> clazz) {
+            return declareEnum(key, Objects.requireNonNull(defaultSupplier, "defaultSupplier"),
+                    Objects.requireNonNull(converter, "converter"), Objects.requireNonNull(validator, "validator"),
+                    Objects.requireNonNull(clazz, "clazz"), List.of(), false);
         }
 
         /** 结束声明，产出一份 spec。 */
@@ -492,50 +856,85 @@ public final class ForgeConfigSpec {
             return new ForgeConfigSpec(values);
         }
 
+        // ------------------------------------------------------------- 内部实现
+
         private BooleanValue declareBoolean(List<String> key, Supplier<Boolean> defaultSupplier) {
             return declare(new BooleanValue(this, fullPath(key), defaultSupplier,
-                    spec(defaultSupplier, value -> value instanceof Boolean)));
+                    takeSpec(defaultSupplier, value -> value instanceof Boolean, Boolean.class)));
         }
 
         private <T> ConfigValue<T> declareValue(List<String> key, Supplier<T> defaultSupplier,
                 Predicate<Object> validator, Class<?> clazz) {
-            pendingClazz = clazz;
-            return declare(new ConfigValue<>(this, fullPath(key), defaultSupplier, spec(defaultSupplier, validator)));
+            return declare(new ConfigValue<>(this, fullPath(key), defaultSupplier,
+                    takeSpec(defaultSupplier, validator, clazz)));
+        }
+
+        private <V extends Comparable<? super V>> ConfigValue<V> declareRange(List<String> key,
+                Supplier<V> defaultSupplier, V min, V max, Class<V> clazz) {
+            Objects.requireNonNull(clazz, "clazz");
+            Range<V> range = new Range<>(clazz, min, max);
+            pendingComments.add("Range: " + range);
+            return declare(new ConfigValue<>(this, fullPath(key), defaultSupplier,
+                    takeSpec(defaultSupplier, range, clazz, range)));
         }
 
         private IntValue declareInt(List<String> key, Supplier<Integer> defaultSupplier, int min, int max) {
-            pendingClazz = Integer.class;
             Range<Integer> range = new Range<>(Integer.class, min, max);
-            return declare(new IntValue(this, fullPath(key), defaultSupplier, spec(defaultSupplier, range, range)));
+            pendingComments.add("Range: " + range);
+            return declare(new IntValue(this, fullPath(key), defaultSupplier,
+                    takeSpec(defaultSupplier, range, Integer.class, range)));
         }
 
         private DoubleValue declareDouble(List<String> key, Supplier<Double> defaultSupplier, double min, double max) {
-            pendingClazz = Double.class;
             Range<Double> range = new Range<>(Double.class, min, max);
-            return declare(new DoubleValue(this, fullPath(key), defaultSupplier, spec(defaultSupplier, range, range)));
+            pendingComments.add("Range: " + range);
+            return declare(new DoubleValue(this, fullPath(key), defaultSupplier,
+                    takeSpec(defaultSupplier, range, Double.class, range)));
         }
 
         private LongValue declareLong(List<String> key, Supplier<Long> defaultSupplier, long min, long max) {
-            pendingClazz = Long.class;
             Range<Long> range = new Range<>(Long.class, min, max);
-            return declare(new LongValue(this, fullPath(key), defaultSupplier, spec(defaultSupplier, range, range)));
+            pendingComments.add("Range: " + range);
+            return declare(new LongValue(this, fullPath(key), defaultSupplier,
+                    takeSpec(defaultSupplier, range, Long.class, range)));
         }
 
-        @SuppressWarnings("unchecked")
-        private <T extends Enum<T>> EnumValue<T> declareEnum(List<String> key, Supplier<T> defaultSupplier,
-                com.electronwill.nightconfig.core.EnumGetMethod converter) {
-            T declared = defaultSupplier.get();
-            Class<T> clazz = (Class<T>) declared.getDeclaringClass();
-            pendingClazz = clazz;
-            return declare(new EnumValue<>(this, fullPath(key), defaultSupplier, converter, clazz,
-                    spec(defaultSupplier, nonNull())));
+        private <T> ConfigValue<T> declareInList(List<String> key, Supplier<T> defaultSupplier,
+                Collection<? extends T> acceptableValues) {
+            List<T> allowed = List.copyOf(Objects.requireNonNull(acceptableValues, "acceptableValues"));
+            return declare(new ConfigValue<>(this, fullPath(key), defaultSupplier,
+                    takeSpec(defaultSupplier, allowed::contains, Object.class)));
         }
 
         private <T> ConfigValue<List<? extends T>> declareList(List<String> key,
                 Supplier<List<? extends T>> defaultSupplier, Predicate<Object> elementValidator) {
-            pendingClazz = List.class;
             return declare(new ConfigValue<>(this, fullPath(key), defaultSupplier,
-                    spec(defaultSupplier, listOf(elementValidator))));
+                    takeSpec(defaultSupplier, listOf(elementValidator), List.class)));
+        }
+
+        /**
+         * 20 条 {@code defineEnum} 的唯一落点。
+         *
+         * <p>五样数据在这里一次成型：路径、默认值供应者、{@code EnumGetMethod}、枚举类型、白名单。
+         * 白名单同时充当校验器（{@code acceptance} 由同一个集合派生），不存两份。
+         *
+         * <p>上游还会把「允许的取值」写成一行注释（字节码里 {@code Collectors.joining(", ")} 后接
+         * {@code comment(...)}），这里照做——玩家在配置文件里看到的就是哪些值能写。
+         */
+        private <V extends Enum<V>> EnumValue<V> declareEnum(List<String> key, Supplier<V> defaultSupplier,
+                EnumGetMethod converter, Predicate<Object> acceptance, Class<V> clazz,
+                List<V> allowedValues, boolean whitelistDeclared) {
+            pendingComments.add("Allowed Values: " + names(clazz, acceptance));
+            ValueSpec spec = takeSpec(defaultSupplier, acceptance, clazz);
+            return declare(new EnumValue<>(this, fullPath(key), defaultSupplier, converter, clazz,
+                    allowedValues, whitelistDeclared, spec));
+        }
+
+        /** 白名单形态的统一入口：白名单既是数据也是校验器，共用同一个实例。 */
+        private <V extends Enum<V>> EnumValue<V> declareEnumWithWhitelist(List<String> key,
+                Supplier<V> defaultSupplier, EnumGetMethod converter, List<V> allowedValues, Class<V> clazz) {
+            List<V> allowed = List.copyOf(allowedValues);
+            return declareEnum(key, defaultSupplier, converter, allowed::contains, clazz, allowed, true);
         }
 
         private <V extends ConfigValue<?>> V declare(V value) {
@@ -543,15 +942,21 @@ public final class ForgeConfigSpec {
             return value;
         }
 
-        /**
-         * 上游 {@code ForgeConfigSpec#split}：把键按 {@code .} 切成路径段。
-         *
-         * <p>这不是我们发明的：上游 {@code push(String)} / 每个 {@code define(String, …)} 的第一步都是
-         * {@code split(...)}（{@code Splitter.on(".")}）。模组写 {@code define("category.key", …)} 时，
-         * 那两条路径段在配置文件里是真的分两层的；把它当一整个键会让玩家的配置文件结构变样。
-         */
-        private static List<String> split(String key) {
-            return List.of(Objects.requireNonNull(key, "key").split("\.", -1));
+        private static <V extends Enum<V>> Class<V> typeOf(V defaultValue) {
+            return Objects.requireNonNull(defaultValue, "defaultValue").getDeclaringClass();
+        }
+
+        /** 该枚举的全部常量（上游二参族先把它们当白名单传下去）。 */
+        private static <V extends Enum<V>> List<V> allValues(Class<V> clazz) {
+            return Arrays.asList(clazz.getEnumConstants());
+        }
+
+        /** 上游把白名单写进注释时用的是枚举常量名，按 {@code ", "} 连接。 */
+        private static <V extends Enum<V>> String names(Class<V> clazz, Predicate<Object> shown) {
+            return Arrays.stream(clazz.getEnumConstants())
+                    .filter(shown)
+                    .map(Enum::name)
+                    .collect(Collectors.joining(", "));
         }
 
         private List<String> fullPath(List<String> key) {
@@ -561,24 +966,24 @@ public final class ForgeConfigSpec {
             return List.copyOf(full);
         }
 
+        private ValueSpec takeSpec(Supplier<?> defaultSupplier, Predicate<Object> validator, Class<?> clazz) {
+            return takeSpec(defaultSupplier, validator, clazz, null);
+        }
+
         /**
-         * 取走「下一个声明」的三样上下文，并清空它们。
+         * 取走「下一个声明」的上下文并清空它。
          *
          * <p>上游同一口径：注释、翻译键、重启标记只对它后面那一个声明生效；
          * 不清空会让第二条配置莫名带上第一条的注释，而玩家看到的是一份错位的配置文件。
          */
-        private ValueSpec spec(Supplier<?> defaultSupplier, Predicate<Object> validator) {
-            return spec(defaultSupplier, validator, null);
-        }
-
-        private ValueSpec spec(Supplier<?> defaultSupplier, Predicate<Object> validator, Range<?> range) {
-            ValueSpec spec = new ValueSpec(defaultSupplier, validator, range, pendingClazz,
-                    pendingComments.isEmpty() ? null : String.join("\n", pendingComments),
+        private ValueSpec takeSpec(Supplier<?> defaultSupplier, Predicate<Object> validator, Class<?> clazz,
+                Range<?> range) {
+            ValueSpec spec = new ValueSpec(defaultSupplier, validator, range, clazz,
+                    pendingComments.isEmpty() ? null : String.join(LINE_SEPARATOR, pendingComments),
                     pendingLangKey, pendingWorldRestart);
             pendingComments.clear();
             pendingLangKey = null;
             pendingWorldRestart = false;
-            pendingClazz = Object.class;
             return spec;
         }
 

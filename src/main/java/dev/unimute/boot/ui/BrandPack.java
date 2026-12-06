@@ -21,12 +21,22 @@ import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 
 /**
- * 「原版那张图换成我们的」：把一个只做换皮的内置资源包写进游戏目录，并在 {@code options.txt} 里启用它。
+ * 「原版那张加载屏换成我们的」：把一个只换加载屏背景的内置资源包写进游戏目录，并在 {@code options.txt} 里启用它。
  *
  * <p><b>为什么是资源包而不是注入</b>：原版加载屏（{@code LoadingOverlay}）画的是
  * {@code minecraft:textures/gui/title/mojangstudios.png} 这一张 512×512 的图——整块红底就是这个纹理本身。
  * 换掉它等于换掉整块屏幕，不需要改原版任何一个类，也不和宿主的资源层抢位置：资源包是原版自己的机制，
  * 我们只是把包里那个文件放过去。
+ *
+ * <p><b>只换这一张，别的原版资产一张都不碰</b>：主菜单大标题
+ * （{@code textures/gui/title/minecraft.png}）与右侧那几句黄色斜字（{@code texts/splashes.txt}）
+ * 都是原版资产，玩家认的就是它们。早先这两张被我们覆盖成了自己的品牌图与自己的文案，
+ * 用户的原话是「你怎么把大标题改了呀」「右侧的这个小栏也别改」，所以这里连写入路径都不留：
+ * 资源包里不出现这两个路径，原版那张 LOGO 与原版闪语表原样生效。
+ *
+ * <p><b>「不再写」不等于「已经还原」</b>：上一版把这两份文件写进过
+ * {@code resourcepacks/unimute-ui/}，盘上那份会一直被原版读到——只停写，主菜单还是我们画的那张图。
+ * 所以每次安装都先把这两条路径**剪掉**，剪掉了哪几条写进证据行（一条都没剪就写 {@code pruned=[]}）。
  *
  * <p><b>为什么在启动器里做</b>：这是启动器该负的责任（门面是我们的），而且它必须对每个玩家生效，
  * 不能只在某台机器上手工放过一次。同一份文件每次启动重写一遍，内容按字节比对，路径与内容都可复算。
@@ -46,42 +56,14 @@ public final class BrandPack {
     private static final int TEXTURE_EDGE = 512;
 
     /**
-     * 主菜单那个大字 Logo。原版这张图是 1024×256（主菜单把它缩到界面上画），
-     * **我们的覆盖图必须同尺寸**：尺寸一致，原版怎么采样这张图，我们这边就怎么采样，一点不用猜。
-     */
-    private static final String TITLE_LOGO = "assets/minecraft/textures/gui/title/minecraft.png";
-
-    private static final int TITLE_LOGO_WIDTH = 1024;
-    private static final int TITLE_LOGO_HEIGHT = 256;
-
-    /** 原版给这张图配的采样元数据（{@code blur:true}）。覆盖图不带它，缩放后的边缘与原版不同。 */
-    private static final String TITLE_LOGO_META = TITLE_LOGO + ".mcmeta";
-
-    /** 原版这份 mcmeta 的原文（40 字节，逐字节照抄）。 */
-    private static final String TITLE_LOGO_META_BODY = "{\n  \"texture\": {\n    \"blur\": true\n  }\n}\n";
-
-    /** 主菜单闪语表：一行一条，原版从里面随机抽一条显示。 */
-    private static final String SPLASHES = "assets/minecraft/texts/splashes.txt";
-
-    /**
-     * 我们写进去的闪语前缀。
+     * 原版拥有、我们**不许**覆盖的资产：主菜单大标题、它的采样元数据、右侧闪语表。
      *
-     * <p>它的用途是<b>让覆盖生效可被判据看见</b>：主菜单每次随机抽一条，截图里出现这个前缀，
-     * 就等于「资源包真的被原版读到了」——比任何一行日志都直接。
+     * <p>这张表的用途只有一个——把旧版本留在盘上的那几份覆盖剪掉。写入路径里永远不会再出现它们。
      */
-    static final String SPLASH_PREFIX = "unimute-";
-
-    /**
-     * 闪语内容。**只许 ASCII**：这一屏在字库资源就绪之前就会画出来，中文在这里是永久方块。
-     *
-     * <p>主语只用「加载器 / 模组 / 游戏」，不出现「我们」——玩家会读到这一行。
-     */
-    static final List<String> SPLASH_LINES = List.of(
-            SPLASH_PREFIX + "1 unified mod host",
-            SPLASH_PREFIX + "2 Forge, Fabric and NeoForge in one host",
-            SPLASH_PREFIX + "3 mod list built by the loader",
-            SPLASH_PREFIX + "4 no upstream loader in the runtime",
-            SPLASH_PREFIX + "5 refusal codes in REFUSAL-CODES.md");
+    private static final List<String> VANILLA_OWNED = List.of(
+            "assets/minecraft/textures/gui/title/minecraft.png",
+            "assets/minecraft/textures/gui/title/minecraft.png.mcmeta",
+            "assets/minecraft/texts/splashes.txt");
 
     /** 1.20.1 的资源包格式号。 */
     private static final int PACK_FORMAT = 15;
@@ -96,7 +78,7 @@ public final class BrandPack {
      * 装包并启用，然后打一行可复算的证据。
      *
      * @param gameDirectory 游戏目录（沙箱运行目录）
-     * @param version       版本串，画在图上；与窗口标题、主菜单左下角同一串
+     * @param version       版本串，画在加载屏纹理上；与窗口标题、主菜单左下角同一串
      * @param out           证据输出
      * @return 本次写出的纹理字节数
      */
@@ -106,20 +88,29 @@ public final class BrandPack {
         Files.createDirectories(texture.getParent());
         Files.writeString(pack.resolve("pack.mcmeta"), packMeta(), StandardCharsets.UTF_8);
         int bytes = writeTexture(texture, version);
-        Path logo = pack.resolve(TITLE_LOGO);
-        Files.createDirectories(logo.getParent());
-        int logoBytes = writeLogo(logo);
-        Files.writeString(pack.resolve(TITLE_LOGO_META), TITLE_LOGO_META_BODY, StandardCharsets.UTF_8);
-        Path splashes = pack.resolve(SPLASHES);
-        Files.createDirectories(splashes.getParent());
-        Files.write(splashes, SPLASH_LINES, StandardCharsets.UTF_8);
+        List<String> pruned = pruneVanillaOwned(pack);
         List<String> enabled = enableOptions(gameDirectory.resolve("options.txt"));
         out.println("UNIMUTE_UI pack=" + pack + " texture=" + texture + " size=" + TEXTURE_EDGE + "x"
                 + TEXTURE_EDGE + " bytes=" + bytes
-                + " logo=" + TITLE_LOGO_WIDTH + "x" + TITLE_LOGO_HEIGHT + " logoBytes=" + logoBytes
-                + " splash=" + SPLASH_PREFIX + "<n> splashes=" + SPLASH_LINES.size()
+                + " pruned=" + pruned
                 + " resourcePacks=" + enabled);
         return bytes;
+    }
+
+    /**
+     * 剪掉旧版本写进来的原版资产覆盖，返回真删掉的相对路径。
+     *
+     * <p>返回空表意味着「盘上本来就没有」，这条事实同样要写进证据行——「没有覆盖」与「没检查」
+     * 在日志里必须分得开，所以这里不返回 {@code void}。
+     */
+    private static List<String> pruneVanillaOwned(Path pack) throws IOException {
+        List<String> pruned = new ArrayList<>();
+        for (String relPath : VANILLA_OWNED) {
+            if (Files.deleteIfExists(pack.resolve(relPath))) {
+                pruned.add(relPath);
+            }
+        }
+        return List.copyOf(pruned);
     }
 
     private static String packMeta() {
@@ -127,15 +118,15 @@ public final class BrandPack {
                 + ",\"description\":\"Unimute - 启动画面与品牌\"}}\n";
     }
 
+    /** 烤进加载屏纹理的副标题：**早期上屏**，所以只能是 ASCII（含中文就是永久方块）。 */
+    private static final String BAKED_SUBTITLE = "unified mod host";
+
     /**
      * 画我们的加载屏纹理。
      *
      * <p>原版这张图是整屏背景（铺满），所以我们画的是<b>一整块背景</b>而不是一个居中小图：
      * 深色底 + 一条品牌色的横线 + 我们的名字与副标题 + 右下角的版本串。
      */
-    /** 烤进加载屏纹理的副标题：**早期上屏**，所以只能是 ASCII（含中文就是永久方块）。 */
-    private static final String BAKED_SUBTITLE = "unified mod host";
-
     static int writeTexture(Path texture, String version) throws IOException {
         BufferedImage image = new BufferedImage(TEXTURE_EDGE, TEXTURE_EDGE, BufferedImage.TYPE_INT_ARGB);
         Graphics2D graphics = image.createGraphics();
@@ -172,42 +163,6 @@ public final class BrandPack {
     private static void centre(Graphics2D graphics, String text, int baseline) {
         FontMetrics metrics = graphics.getFontMetrics();
         int x = (TEXTURE_EDGE - metrics.stringWidth(text)) / 2;
-        graphics.drawString(text, x, baseline);
-    }
-
-    /**
-     * 画主菜单那个大字 Logo：透明底 + 我们的名字 + 一条品牌色横线 + 一行副标题。
-     *
-     * <p><b>底色必须透明</b>：这张图是画在旋转全景之上的，填一块不透明底就等于给主菜单糊了一块板子。
-     * 尺寸与元数据照抄原版（1024×256 + {@code blur:true}），原版怎么采样它，我们这边就怎么采样。
-     */
-    static int writeLogo(Path logo) throws IOException {
-        BufferedImage image = new BufferedImage(TITLE_LOGO_WIDTH, TITLE_LOGO_HEIGHT, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D graphics = image.createGraphics();
-        graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
-                RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        Font base = BootProgress.pickFont();
-        graphics.setColor(new Color(0xE8E8E8));
-        graphics.setFont(base.deriveFont(Font.BOLD, 132f));
-        SplashText.requireAscii("主菜单 Logo 文字", "Unimute");
-        centreIn(graphics, "Unimute", TITLE_LOGO_WIDTH, 150);
-        graphics.setColor(new Color(0x39C0B0));
-        graphics.fillRect(TITLE_LOGO_WIDTH / 2 - 300, 176, 600, 6);
-        graphics.setColor(new Color(0x9AD1FF));
-        graphics.setFont(base.deriveFont(Font.PLAIN, 44f));
-        SplashText.requireAscii("主菜单 Logo 副标题", BAKED_SUBTITLE);
-        centreIn(graphics, BAKED_SUBTITLE, TITLE_LOGO_WIDTH, 238);
-        graphics.dispose();
-
-        Files.createDirectories(logo.getParent());
-        ImageIO.write(image, "png", logo.toFile());
-        return (int) Files.size(logo);
-    }
-
-    /** 把一行字画在宽度 {@code width} 的水平正中，基线落在 {@code baseline}。 */
-    private static void centreIn(Graphics2D graphics, String text, int width, int baseline) {
-        int x = (width - graphics.getFontMetrics().stringWidth(text)) / 2;
         graphics.drawString(text, x, baseline);
     }
 

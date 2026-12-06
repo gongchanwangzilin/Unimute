@@ -203,6 +203,15 @@ public final class ModsScreen {
             lastOpenedRows = rows().size();
             lastUnavailableCode = null;
             System.out.println("unimute ui mods screen opened rows=" + lastOpenedRows);
+            // 一行可核的「屏幕真的开了、里面有几件」：件数与缺口件数取屏幕自己那一行的同一份摘要
+            // （LoadReport#summary 是唯一合成点），并把那一行原文带上，读日志的人不必再猜屏上写了什么。
+            // 缺口语义按屏幕的量词：这里是「有缺口的件数」（mods），不是「放弃的能力条数」（items）。
+            String gaps = LoadReportHandle.current()
+                    .map(report -> Integer.toString(report.summary().gaps()))
+                    .orElse("UNKNOWN");
+            System.out.println("mods-screen open=true screen=" + screen.getClass().getName()
+                    + " mods=" + lastOpenedRows + " gaps=" + gaps
+                    + " line=\"" + summaryLabel() + "\"");
         } catch (RuntimeException | LinkageError failed) {
             // 玩家点一下按钮就把进程打死，是最坏的形态：他在做一件正常操作，而且崩在输入回调里
             // （原版崩溃前还会先「保存世界」，玩家会以为自己把存档搞坏了）。
@@ -223,6 +232,7 @@ public final class ModsScreen {
         lastUnavailableCode = code;
         dev.unimute.host.HostBridge.recordGap(code, "Mods 屏", detail, dev.unimute.host.HostBridge.ATTRIBUTION_OURS);
         System.out.println(UNAVAILABLE_LEDGER + " code=" + code + " detail=" + detail);
+        System.out.println("mods-screen open=false mods=0 gaps=UNKNOWN code=" + code);
     }
 
     /** 从我们自己的异常消息里取码（消息形如 {@code 码: 人话}）；没有码形就答 {@link HostCodes#UI_MODS_SCREEN_UNRESOLVED}。 */
@@ -887,7 +897,7 @@ public final class ModsScreen {
         // 「有缺口的件数」与下面那条「放弃的能力条数」是两个量，各自写清标签，不共用一个名字。
         counts.ifPresent(item -> lines.addAll(LoadOutcomeModel.wrap(
                 "Artifacts with gaps: " + item.gaps(), api.measurer(font), maxWidth)));
-        lines.addAll(LoadOutcomeModel.wrap("Capabilities we gave up: " + model.gaps(),
+        lines.addAll(LoadOutcomeModel.wrap("Capabilities the loader could not apply: " + model.gaps(),
                 api.measurer(font), maxWidth));
         lines.addAll(LoadOutcomeModel.wrap("Refused artifacts: " + model.refused(),
                 api.measurer(font), maxWidth));

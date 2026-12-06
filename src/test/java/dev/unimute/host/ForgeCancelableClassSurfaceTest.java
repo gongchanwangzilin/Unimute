@@ -38,9 +38,13 @@ class ForgeCancelableClassSurfaceTest {
     }
 
     /**
-     * 同一个缺陷的第二处：上游 {@code RenderTooltipEvent$Pre} 带 {@code @Cancelable}，
-     * 同族的 {@code $Post} 与 {@code $Color} <b>不带</b>。这一条把「哪几个嵌套类可取消」一起钉死，
-     * 免得下次补齐时顺手把 {@code Post} 也标成可取消。
+     * 同一个缺陷的第二处：上游 {@code RenderTooltipEvent$Pre} 带 {@code @Cancelable}。
+     *
+     * <p>另外两格按上游原样钉住：{@code $Color} 在 47.4.28 里存在但不带这个注解；
+     * {@code $Post} <b>上游 47.4.28 根本没有</b>（jar 里 {@code RenderTooltipEvent} 的
+     * {@code InnerClasses} 只有 {@code Pre}、{@code Color}、{@code GatherComponents}，
+     * {@code javap -v} 原文）。我们的 {@code Post} 是多出来的一个类，模组引用不到它，
+     * 但多出来的面会让人以为上游也有——这一条把它标成「不可取消」至少不会再多一格假的取消语义。
      */
     @Test
     void renderTooltipPreIsCancelableButPostAndColorAreNot() {
@@ -48,7 +52,7 @@ class ForgeCancelableClassSurfaceTest {
                 "上游 RenderTooltipEvent$Pre 的类级注解面里有 @Cancelable");
 
         assertFalse(RenderTooltipEvent.Post.class.isAnnotationPresent(Cancelable.class),
-                "上游 RenderTooltipEvent$Post 不带 @Cancelable，多标一格等于放行一个本不该被取消的事件");
+                "上游 47.4.28 没有 RenderTooltipEvent$Post；我们多出来的这个类更不该带 @Cancelable");
 
         assertFalse(RenderTooltipEvent.Color.class.isAnnotationPresent(Cancelable.class),
                 "上游 RenderTooltipEvent$Color 不带 @Cancelable");

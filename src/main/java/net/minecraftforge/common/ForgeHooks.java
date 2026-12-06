@@ -77,6 +77,9 @@ public class ForgeHooks {
             MinecraftForge.EVENT_BUS.post(event);
             looting = event.getLootingLevel();
         }
+        return looting;
+    }
+
     /**
      * 把资源位置写成「带命名空间的路径串」：命名空间是 {@code forge} 时只给路径，否则给 {@code 命名空间:路径}。
      *

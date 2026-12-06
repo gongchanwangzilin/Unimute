@@ -76,6 +76,17 @@ public final class ForgeConfigSpec {
         return false;
     }
 
+    /**
+     * 把整份配置写回文件（上游 {@code ()V}，语料里 3 处引用）。
+     *
+     * <p><b>未实现</b>：没有 nightconfig 也没有配置文件写入器。抛而不是静默成功——
+     * 静默成功会让模组以为玩家的改动已落盘，而下次启动原样读回旧值。
+     */
+    public void save() {
+        throw new UnsupportedOperationException(
+                "加载器还没有配置文件写入器（上游走 nightconfig）：ForgeConfigSpec#save() 无法执行");
+    }
+
     /** spec 里的全部条目（诊断与将来的读取器共用一份；按声明顺序）。 */
     public Map<String, ConfigValue<?>> entries() {
         Map<String, ConfigValue<?>> byPath = new LinkedHashMap<>();

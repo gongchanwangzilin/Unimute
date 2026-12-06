@@ -25,8 +25,9 @@ import org.junit.jupiter.api.Test;
  */
 class SoundDefinitionTest {
 
+    /** 只走原版公开的单参构造器：双参 `(String, String)` 是 Forge 补丁面加的，测试编译视图里没有。 */
     private static class_2960 id(String namespace, String path) {
-        return new class_2960(namespace, path);
+        return new class_2960(namespace + ":" + path);
     }
 
     @Test

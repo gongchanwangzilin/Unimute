@@ -169,16 +169,16 @@ final class ShimSurfaceBaseline {
             String[] columns = line.split("\t", -1);
             switch (columns[0]) {
                 case "CLASS" -> {
-                    if (columns.length != 8) {
-                        throw new IllegalStateException("上游基准的类行必须是 8 列: " + line);
+                    if (columns.length != 10) {
+                        throw new IllegalStateException("上游基准的类行必须是 10 列: " + line);
                     }
                     members.computeIfAbsent(columns[1], owner -> new TreeMap<>());
                     upstreamClass.put(columns[1], columns[6]);
                     classRows++;
                 }
                 case "MEMBER" -> {
-                    if (columns.length != 8) {
-                        throw new IllegalStateException("上游基准的成员行必须是 8 列: " + line);
+                    if (columns.length != 10) {
+                        throw new IllegalStateException("上游基准的成员行必须是 10 列: " + line);
                     }
                     members.computeIfAbsent(columns[1], owner -> new TreeMap<>())
                             .put(new Member(Member.ofKind(columns[2]), columns[3], columns[4]),

@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -54,7 +55,7 @@ final class ShimSurfaceGapTable {
 
     /** 一行处置。{@code kind} 是表里的 kind 列（MEMBER/CLASS），与差异栏不是一回事。 */
     record Entry(String kind, String owner, String member, String descriptor, String disposition, String code,
-            String ownerThread, String reason, int line) {
+            String ownerThread, String criterion, String reason, int line) {
 
         boolean isClassRow() {
             return "CLASS".equals(kind);
@@ -115,12 +116,12 @@ final class ShimSurfaceGapTable {
                 continue;
             }
             String[] columns = line.split("\t", -1);
-            if (columns.length != 11) {
-                throw new IllegalStateException(FILE + " 第 " + lineNumber + " 行不是 11 列（实际 " + columns.length
+            if (columns.length != 12) {
+                throw new IllegalStateException(FILE + " 第 " + lineNumber + " 行不是 12 列（实际 " + columns.length
                         + " 列）: " + line);
             }
             Entry entry = new Entry(columns[0], columns[1], columns[3], columns[4], columns[7], columns[8],
-                    columns[9], columns[10], lineNumber);
+                    columns[9], columns[10], columns[11], lineNumber);
             validate(entry);
             Entry previous = rows.put(entry.key(), entry);
             if (previous != null) {
@@ -151,9 +152,15 @@ final class ShimSurfaceGapTable {
             throw new IllegalStateException(FILE + " 第 " + entry.line()
                     + " 行标了 deferred 却没有 owner 线程：分派不出去的行等于没人做");
         }
-        if (Set.of(DEFERRED, DECLARED_GAP, KEEP).contains(entry.disposition()) && entry.reason().isBlank()) {
+        if (Set.of(FILL, DEFERRED, DECLARED_GAP, KEEP).contains(entry.disposition()) && entry.reason().isBlank()) {
             throw new IllegalStateException(FILE + " 第 " + entry.line() + " 行处置 " + entry.disposition()
                     + " 必须写一句理由：没有理由的登记就是把表当垃圾桶");
+        }
+        if (Set.of(FILL, DEFERRED).contains(entry.disposition())
+                && (entry.ownerThread().isBlank() || entry.criterion().isBlank())) {
+            throw new IllegalStateException(FILE + " 第 " + entry.line() + " 行处置 " + entry.disposition()
+                    + " 必须带 owner（线程码或 unassigned）与判据（什么时候能补）：分派不出去又说不清何时做，"
+                    + "这一行等于没人管");
         }
         if (entry.disposition().equals(DECLARED_GAP) && entry.code().isBlank()) {
             throw new IllegalStateException(FILE + " 第 " + entry.line() + " 行 declared-gap 必须带码");
@@ -175,6 +182,69 @@ final class ShimSurfaceGapTable {
 
     static String classKey(String owner) {
         return "CLASS\t" + owner;
+    }
+
+    static final String BASELINE_FILE = "handoffs/shim-surface-fill-baseline.txt";
+
+    /**
+     * 棘轮：本次计数必须**逐项等于**入库基线。
+     *
+     * <p>比基线大 = 新增缺口（立刻拦住）；比基线小 = 修好了却没把基线改小——那一项以后就再也拦不住
+     * 新增缺口，数目会一直骗人。两个方向都红，所以这道台阶只能往下走。
+     */
+    static List<String> ratchet(Map<String, Integer> current, Map<String, Integer> baseline) {
+        List<String> findings = new ArrayList<>();
+        Set<String> keys = new TreeSet<>(baseline.keySet());
+        keys.addAll(current.keySet());
+        for (String key : keys) {
+            Integer expected = baseline.get(key);
+            Integer actual = current.get(key);
+            if (expected == null) {
+                findings.add(key + " 在 " + BASELINE_FILE + " 里没有这一项（实际 " + actual + "）");
+            } else if (actual == null) {
+                findings.add(key + "=" + expected + " 在基线里，但本次算不出来");
+            } else if (actual > expected) {
+                findings.add(key + " 从 " + expected + " 涨到 " + actual + "：新增缺口，先处置再改基线");
+            } else if (actual < expected) {
+                findings.add(key + " 从 " + expected + " 降到 " + actual + "：修好了就要同批把 "
+                        + BASELINE_FILE + " 这一项改小，否则棘轮以后拦不住新增");
+            }
+        }
+        return findings;
+    }
+
+    static Map<String, Integer> readBaseline(Path repo) {
+        Path file = repo.resolve(BASELINE_FILE);
+        Map<String, Integer> baseline = new TreeMap<>();
+        List<String> lines;
+        try {
+            lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        } catch (IOException unreadable) {
+            throw new UncheckedIOException(new IOException("读不到棘轮基线 " + file, unreadable));
+        }
+        for (String line : lines) {
+            if (line.isBlank() || line.startsWith("#")) {
+                continue;
+            }
+            int equals = line.indexOf('=');
+            if (equals <= 0) {
+                throw new IllegalStateException(BASELINE_FILE + " 的行必须是 key=value: " + line);
+            }
+            baseline.put(line.substring(0, equals).strip(), Integer.parseInt(line.substring(equals + 1).strip()));
+        }
+        if (baseline.isEmpty()) {
+            throw new IllegalStateException(BASELINE_FILE + " 是空的：没有基线就没有棘轮");
+        }
+        return baseline;
+    }
+
+    /** 按处置计数，报表里与三栏条数一起贴：单看条数分不清「在做」与「登记为不做」。 */
+    static Map<String, Integer> dispositionTally(Map<String, Entry> rows) {
+        Map<String, Integer> tally = new TreeMap<>();
+        for (Entry entry : rows.values()) {
+            tally.merge(entry.disposition(), 1, Integer::sum);
+        }
+        return tally;
     }
 
     static Map<String, Integer> kindTally(List<Row> rows, Kind kind) {

@@ -53,9 +53,12 @@ class RefusingCodecTest {
         Class<?> dynamicOps = Class.forName("com.mojang.serialization.DynamicOps");
         Method method = codec.getClass().getMethod(operation, dynamicOps, Object.class);
         assertNotNull(method, "拒绝型 Codec 上应有 " + operation + "（Codec 的默认实现）");
+        // encodeStart 的默认实现会先碰 ops（ops.empty()/withLifecycle）：传 null 会在到我们这里之前就 NPE，
+        // 那测的就不是缺口而是空指针。用真实的 JsonOps.INSTANCE。
+        Object ops = Class.forName("com.mojang.serialization.JsonOps").getField("INSTANCE").get(null);
 
         InvocationTargetException thrown = assertThrows(InvocationTargetException.class,
-                () -> method.invoke(codec, null, null),
+                () -> method.invoke(codec, ops, null),
                 operation + " 必须抛，实际没抛——拒绝型 codec 若静默返回就等于放行");
         Throwable cause = thrown.getCause();
         if (!(cause instanceof UnsupportedOperationException)) {

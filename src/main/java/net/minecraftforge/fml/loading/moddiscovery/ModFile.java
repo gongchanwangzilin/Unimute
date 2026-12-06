@@ -99,9 +99,15 @@ public class ModFile implements IModFile {
         return mods;
     }
 
-    /** 这个文件的描述符视图；与 {@link ModFileInfo#getFile()} 指向同一个对象。 */
+    /**
+     * 这个文件的描述符视图；与 {@link ModFileInfo#getFile()} 指向同一个对象。
+     *
+     * <p><b>返回类型必须是上游的 {@code IModFileInfo}</b>：模组按
+     * {@code ()Lnet/minecraftforge/forgespi/language/IModFileInfo;} 这个描述符调用，
+     * 写成协变的 {@code ModFileInfo} 会让它 {@code NoSuchMethodError}——协变只方便我们自己。
+     */
     @Override
-    public ModFileInfo getModFileInfo() {
+    public IModFileInfo getModFileInfo() {
         synchronized (this) {
             if (fileInfo == null) {
                 fileInfo = new ModFileInfo(mods, this);

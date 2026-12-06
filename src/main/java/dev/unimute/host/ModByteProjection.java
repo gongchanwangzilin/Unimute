@@ -583,6 +583,8 @@ final class ModByteProjection {
             ModByteProjection indexed = new ModByteProjection(
                     installedTables, srg.methods(), srg.fields(), srg.table(), installedSpelling, null);
             System.out.println("mod-mappings source=" + indexed.sourceLabel() + " " + indexed.describe());
+            // 映射表指纹自证：核过几张 / 本次共几张 / 清单在不在。只打「核过几张」不算自证。
+            System.out.println(dev.unimute.preflight.host.MappingTables.verificationLine());
             // 摘要行的 source 只回答「哪条路赢了」：装配（assembled）还是属性覆盖（property）。
             // 装配进来的是 tiny 还是索引别名，由上一行的 describe 说清，两个问题不挤在一格。
             return new Loaded(Optional.of(indexed), "", "assembled");
@@ -641,6 +643,7 @@ final class ModByteProjection {
                 memberObf.isEmpty() ? null : memberObf.get(0));
         System.out.println("mod-mappings loaded source=property files=" + sources.size() + " "
                 + projection.describe() + " sources=" + String.join(",", sources));
+        System.out.println(dev.unimute.preflight.host.MappingTables.verificationLine());
         return new Loaded(Optional.of(projection), "", "property");
     }
 

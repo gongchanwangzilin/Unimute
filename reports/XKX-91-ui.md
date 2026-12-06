@@ -49,6 +49,27 @@
 | `report/GapNotice.java:130` | `这一件有没有缺口我们没算出来（不是「没有缺口」）` | `加载器没有算出这一件有没有缺口（不是「没有缺口」）` | 加载器缺陷 | 「算不出来」是加载器的视野缺口，必须明确归加载器，否则会被读成模组的错 |
 | `report/GapNotice.java:131` | `功能是否正常我们还说不准，逐条原因见加载报告` | `加载器还无法判断功能是否正常，逐条原因见加载报告` | 加载器缺陷 | 同上，半句里也要有主语 |
 
+### 2.5 失败页正文与 Mods 屏禁用清单（`report/**`，主导者 2026-12-06 裁定归本笔）
+
+`Buckets` 是失败页那句人话的唯一来源（`CrashPage` 直接印 `placement.sentence()` / `zone().meaning()`），
+所以第一人称最大的一片在这里。**只换主语与代词，责任判断的语义逐字保留。**
+
+| 位置 | 原文 | 改成 | 档 | 理由 |
+| --- | --- | --- | --- | --- |
+| `report/Buckets.java`（`OUR_DEBT` 三栏） | `我们的` / `这一类叫能力缺口：模组写得没错，是我们还没做到这一块。` / `这一条已经登记为我们的债` | `加载器` / `…是加载器还没做到这一块。` / `…登记为加载器的债` | 加载器缺陷 | 「模组写得没错」这半句是给玩家判断责任的，一字不动；换的只是「谁没做到」 |
+| `report/Buckets.java`（`OUR_DEFECT`） | `我们的` / `把这一页和附带的报告文件交给我们` | `加载器` / `…交给加载器开发者` | 加载器缺陷 | 缺陷档的指路对象是加载器开发者，不是说话的人 |
+| `report/Buckets.java`（`UNCLASSIFIED` 与兜底句） | `我们的（暂未归类）` / `这次失败的归属我们还没算出来` / `这次失败我们还没能给它归类` | `加载器的（暂未归类）` / `…加载器还没算出来` / `加载器还没能给这次失败归类` | 加载器缺陷 | 「不猜」这条语义原样保留 |
+| `report/CrashPage.java:149` | `四类归属这样读：能力缺口 = 我们的；模组缺陷 = 作者的；…` | `…能力缺口 = 加载器的；模组缺陷 = 作者的；…` | 加载器缺陷 | 四类归属解说，其余三类的写法不动 |
+| `report/ModListPage.java:269` | `这是我们的缺陷，不是你的操作错了——请把这一页和加载报告交给我们。` | `这是加载器的缺陷…交给加载器开发者。` | 加载器缺陷 | 「不是你的操作错了」是判据，保留 |
+| `report/ModListPage.java:272` | `我们不会把它写成「已禁用」冒充事实。` | `加载器不会把它写成「已禁用」冒充事实。` | 加载器缺陷 | 同上 |
+| `report/DependencyHints.java`（4 处） | `这个版本范围我们读不了` / `（我们这边看到的是 …` / `把这一页交给我们：…我们还没能求值` / `（我们这边提供的是 …` | 主语换成「加载器」/「加载器开发者」 | 加载器缺陷 | 版本区间读不懂是加载器的债，不是模组缺陷 |
+| `report/ResourceOverlay.java:296` | `…我们按叠放顺序处理并逐条列出。` | `…加载器按叠放顺序处理并逐条列出。` | 加载器缺陷 | 资源包叠放是加载器在做 |
+
+附带一处**非文案**的结构调整：`Buckets.zoneOfHostAttribution` 原来按 `"我方缺陷"` / `"我方债"` 两个
+**表键片段**匹配 `HostCodes.attribution` 的标签，现在改判中性的 `"缺陷"` / `"债"`。理由：那两段正被
+UNIM-131 重写，抄片段等于把本类钉在别人的措辞上；判到那一步时「环境 / 冲突 / 模组缺陷 / 记录行」
+都已返回，对现有全部表项的结论不变。这一处让 `Buckets` 不再依赖第一人称标签，也让闸门能整文件扫它。
+
 > 说明：`GapNotice` 位于 `report/**`，不在任务书点名的 `host/**`、`boot/**` 两栏里，但「缺口提示那行（少了 N 项、还能玩）」正是这个类。
 > 改动只有上面两条玩家句子，没有碰 `failure/**`、`contract/**`、`contracts/**`、`schema/**`、README/docs。
 
@@ -69,6 +90,7 @@
 | `host/**` + `boot/**` 玩家/诊断字面量命中（中文字面量扫描） | **113** | **97** |
 | 其中闸门覆盖的四类玩家可见面（摘要 4 个方法体 / Mods 屏 / 失败页 / 缺口提示） | **13** | **0** |
 | 闸门覆盖面里的英文字面量命中（`we`/`our`） | 2 | **0** |
+| `report/**` 玩家门面（5 个类 + GapNotice）第一人称字面量 | 22 | **0** |
 
 按包（含注释外的字面量，同一套规则）：
 
@@ -98,7 +120,7 @@
 
 三条用例，两条正例一条反例组：
 
-1. `playerFacingSurfacesSpeakInThirdPerson` —— 扫 10 个玩家可见类（整份字面量）＋ `LoaderMain` 的
+1. `playerFacingSurfacesSpeakInThirdPerson` —— 扫 15 个玩家可见类（整份字面量，含 `report/**` 的 `Buckets`/`CrashPage`/`ModListPage`/`DependencyHints`/`ResourceOverlay`）＋ `LoaderMain` 的
    `printGaveUp` / `printPlanned` / `arbitrate` / `requireSelfConsistentTrace` 四个方法体；命中即失败，并点名
    `文件:行: 命中词: 原文`。同时自证「扫到了东西」：字面量总数 < 100 直接判失败，防止判据取错位置后空转变绿。
 2. `theCheckerCatchesFirstPersonInBothLanguages`（**反例**）—— 中文「我们自己没接上」必须命中；英文
@@ -117,7 +139,7 @@
 因此本 PR 不附测试输出行，也不编一行替代它。等价的**预检**（同一套规则用独立脚本在树上跑一遍，不是 JUnit 输出）：
 
 ```
-扫描面字面量 1016 条（10 个整类 + LoaderMain 4 个方法体），第一人称命中 0 条
+扫描面字面量 1301 条（15 个整类 + LoaderMain 4 个方法体），第一人称命中 0 条
 ```
 
 需要 `主导者`/`审查员` 跑一次验收套件才有真正的 `PASSED` 原行。
@@ -165,11 +187,14 @@
 | `src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java:98` | `assertEquals("PARTIALLY_EFFECTIVE（我方债）", …)` | `"PARTIALLY_EFFECTIVE（加载器能力缺口）"` |
 | `src/test/java/dev/unimute/report/GapNoticeTest.java:76` | 期望行含 `这一件有没有缺口我们没算出来` / `功能是否正常我们还说不准` | 换成第 2.4 节的新文案 |
 | `src/test/java/dev/unimute/boot/launcher/VersionMergeTest.java:146` | `.contains("mainClass 不是我们的入口")` | `.contains("mainClass 不是加载器的入口")` |
+| `src/test/java/dev/unimute/report/CrashPageTest.java:60,61,62,72,120` | 整页逐行期望里的 `这一条算「我们的」` / `是我们还没做到这一块` / `能力缺口 = 我们的` / `登记为我们的债` / `这次失败我们还没能给它归类` | 换成第 2.5 节的新句子 |
+| `src/test/java/dev/unimute/report/ModListPageTest.java:90` | `.contains("这是我们的缺陷，不是你的操作错了")` | `.contains("这是加载器的缺陷，不是你的操作错了")` |
+| `src/test/java/dev/unimute/report/DependencyHintsTest.java:20,32` | 期望行含 `（我们这边提供的是 …）` | `（加载器这边提供的是 …）` |
 
-改字面量、不改判据。请 `主` 在合并批里与 `freezeContract` 一起收；本笔不动这四行。
+改字面量、不改判据。请 `主` 在合并批里与 `freezeContract` 一起收；本笔不动这些断言（层线程不许改 `src/test`）。
 
 CI（run 47633940703 / job 146032583875）实测：`2258 tests completed, 8 failed, 32 skipped`。红的构成——
-上面四行**能力红**（断言钉着旧文案）＋ `ContractIntegrityTest`×3 与 `ChainRewriteBoundaryTest` 共四条**记账红**
+上面这些行**能力红**（断言钉着旧文案）＋ `ContractIntegrityTest`×3 与 `ChainRewriteBoundaryTest` 共四条**记账红**
 （新增 `src/test` 撞重算链）。除此之外没有别的新红。
 
 ## 9. 运行面

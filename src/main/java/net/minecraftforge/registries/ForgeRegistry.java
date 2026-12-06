@@ -85,6 +85,9 @@ public class ForgeRegistry<T> implements IForgeRegistry<T> {
     /** {@code getSlaveMap} 的槽：上游由 {@code setSlaveMap} 填，接口上没有写入口，所以我们这里永远是空的。 */
     private final Map<class_2960, Object> slaves = new LinkedHashMap<>();
 
+    /** 历史名 → 现行名（上游在装填期由 {@code addAlias} 填，读存档做 id 重映射时查它）。 */
+    private final Map<class_2960, class_2960> aliases = new LinkedHashMap<>();
+
     /**
      * 构造一张表。
      *
@@ -360,6 +363,27 @@ public class ForgeRegistry<T> implements IForgeRegistry<T> {
         return RegistryBridge.registryByName(this.registryName).map(raw -> (class_2378<T>) raw);
     }
 
+    /**
+     * 上游:159 附近——登记一个历史名别名（旧版本用过的注册名 → 现行名）。
+     *
+     * <p>上游的判据两条：表已经锁定时抛 {@code IllegalStateException("Attempted to register the alias %s -> %s too late")}；
+     * 别名自反（{@code from.equals(to)}）时只警告、不写表。我们<b>没有锁定阶段</b>（表从建出来那一刻就是可查的），
+     * 所以第一条在这里不会发生——真锁定的接口我们也没有，故不假造一个锁定状态位。第二条照做：不写自反别名。
+     *
+     * <p><b>别名什么时候被查</b>：上游在「读存档、比对 id 映射表」那一步用它们把旧名翻成新名（{@code IdMappingEvent}）。
+     * 我们没有那一步，所以别名现在只是被记下来（{@code toString} 里能看到几条）——<b>它不影响 {@code getValue}</b>，
+     * 与上游一致：上游的普通查询也不查别名。
+     */
+    public void addAlias(class_2960 from, class_2960 to) {
+        Objects.requireNonNull(from, "from");
+        Objects.requireNonNull(to, "to");
+        if (!from.equals(to)) {
+            synchronized (this.aliases) {
+                this.aliases.put(from, to);
+            }
+        }
+    }
+
     // ---- 数字 id（见类文档：本次运行内稳定、非上游数值） ----
 
     /** 上游:247——这个值在本表的数字 id；不在表里给 {@code -1}（上游同样如此）。 */
@@ -415,7 +439,14 @@ public class ForgeRegistry<T> implements IForgeRegistry<T> {
 
     @Override
     public String toString() {
-        return "ForgeRegistry[" + this.registryName + "]";
+        return "ForgeRegistry[" + this.registryName + " aliases=" + aliasCount() + "]";
+    }
+
+    /** 记下的别名条数（诊断用：{@code toString} 读它，模组面不暴露）。 */
+    private int aliasCount() {
+        synchronized (this.aliases) {
+            return this.aliases.size();
+        }
     }
 
     private String namespace() {

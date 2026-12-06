@@ -2448,5 +2448,17 @@
     "changed" : [ "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java" ],
     "removed" : [ ],
     "reason" : "收口冻结：新增 1 项、变更 1 项、移除 0 项，涉及条款 CLS-023。新增：src/test/java/net/minecraftforge/common/util/MavenVersionStringHelperTest.java。变更：src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java。移除栏只报「清单里有、树里没有」：改名或换位置的路径不算移除，只在变更栏出现。锚在 c55918ea。"
+  }, {
+    "seq" : 237,
+    "version" : "1.2.263",
+    "manifestSha256" : "15878ea8258ac866e852650c344b4d5a07267caf456fefd2dcc91d0fdb283002",
+    "anchorSha256" : "b0635dc21a13f4ac5e5c110fceb1a864870546fa9d5956903fc43567ea46c792",
+    "previousEntrySha256" : "f0e506ed115a4a6b0d73817c6515387a37bdee68e25a89137926f4ad6b91d264",
+    "commit" : "dc3149b8cb97f2d680cd8252ab28f0e4abf1255e",
+    "parentCommit" : "ac2861697010bc010a70c1f037b6abd980efa245",
+    "added" : [ "src/test/java/dev/unimute/boot/FatalCodesAreConstantsTest.java", "src/test/java/dev/unimute/boot/ui/BootFailureVersionTableTest.java", "src/test/java/dev/unimute/host/BindingFailureStaysDeliveredTest.java", "src/test/java/dev/unimute/host/InjectMethodElementTypeTest.java", "src/test/java/dev/unimute/host/SrgMemberNameProjectionTest.java", "src/test/java/dev/unimute/host/builtin/ClientTickDispatchTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenRowGeometryTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberProjectionForwardMojmapTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/boot/FatalCodesAreConstantsTest.java", "src/test/java/dev/unimute/boot/ui/BootFailureVersionTableTest.java", "src/test/java/dev/unimute/host/BindingFailureStaysDeliveredTest.java", "src/test/java/dev/unimute/host/InjectMethodElementTypeTest.java", "src/test/java/dev/unimute/host/ShimSurfaceParityTest.java", "src/test/java/dev/unimute/host/builtin/ClientTickDispatchTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenRowGeometryTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberProjectionForwardMojmapTest.java" ],
+    "removed" : [ ],
+    "reason" : "收口冻结：新增 8 项、变更 1 项、移除 0 项，涉及条款 CLS-023。新增：src/test/java/dev/unimute/boot/FatalCodesAreConstantsTest.java、src/test/java/dev/unimute/boot/ui/BootFailureVersionTableTest.java、src/test/java/dev/unimute/host/BindingFailureStaysDeliveredTest.java、src/test/java/dev/unimute/host/InjectMethodElementTypeTest.java、src/test/java/dev/unimute/host/SrgMemberNameProjectionTest.java、src/test/java/dev/unimute/host/builtin/ClientTickDispatchTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenRowGeometryTest.java、src/test/java/dev/unimute/preflight/host/HostMemberProjectionForwardMojmapTest.java。变更：src/test/java/dev/unimute/host/ShimSurfaceParityTest.java。移除栏只报「清单里有、树里没有」：改名或换位置的路径不算移除，只在变更栏出现。锚在 dc3149b8。"
   } ]
 }

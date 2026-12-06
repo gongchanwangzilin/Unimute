@@ -61,7 +61,7 @@ public final class EventDispatch {
      * 监听器自己抛了的时候用的宿主诊断码。
      *
      * <p>产出点在本类；**登记表在 {@code dev.unimute.failure.HostCodes}**（那一栏归 L1/主，本层只提需求：
-     * 新增 1 个码，产出点 {@code EventDispatch#reportFailure}）。
+     * 新增 1 个码，产出点 {@code EventDispatch#reportDefect}）。
      */
     public static final String LISTENER_FAILED = "LISTENER_FAILED";
 
@@ -365,7 +365,7 @@ public final class EventDispatch {
             invokeListener(subscriber, event);
             DELIVERED.incrementAndGet();
         } catch (Throwable thrown) {
-            reportFailure(subscriber, event, thrown);
+            reportDefect(subscriber, event, thrown);
         }
     }
 
@@ -389,10 +389,13 @@ public final class EventDispatch {
     /**
      * 记一条 {@link #LISTENER_FAILED}：谁、什么事件、根因链最内层、前 3 帧；同族后续写「（同 #N）」。
      *
+     * <p>名字用 {@code reportDefect} 是闸门的口径：{@code SC002} 只认「抛出」与「经 refuse/reportDefect
+     * 这一族汇记一条带码的失败」两条出路，而这个仓里「记码 + 印一行」的汇只许叫这一个名字（{@code SC008}）。
+     *
      * <p>根因取**最内层**的原因链末端：外层常常只是 {@code InvocationTargetException} 或
      * {@code ExceptionInInitializerError}，真正说话的是最里面那个。
      */
-    private static void reportFailure(Subscriber subscriber, Object event, Throwable thrown) {
+    private static void reportDefect(Subscriber subscriber, Object event, Throwable thrown) {
         Throwable root = thrown;
         while (root.getCause() != null && root.getCause() != root) {
             root = root.getCause();
@@ -694,7 +697,36 @@ public final class EventDispatch {
      * 而症状正是这次那个崩溃。所以返回 {@code null}，由登记处落一行缺口，等能读类文件的解析器接上。
      */
     private static Class<?> siblingLambdaType(Class<?> type) {
-        Class<?> host = type.getNestHost();
+        Class<?> host = lambdaHost(type);
+        if (host == null) {
+            return null;
+        }
+        return lambdaParameterTypeOf(host);
+    }
+
+    /**
+     * lambda 实例所属的类：隐藏 lambda 类的名字是 {@code <出处类>$$Lambda$…/0x…}，按这个前缀在
+     * **同一 nest 的成员**里找回去。
+     *
+     * <p>不能用 {@link Class#getNestHost()}：它给的是最外层的 nest 宿主，而 lambda 定义在哪个嵌套类里
+     * 才算数——用最外层就会把同一个顶层类里别的嵌套类的 lambda（参数类型完全不同）当成候选，
+     * 实测抓到过一次把 {@code String} 认成事件类型。
+     */
+    private static Class<?> lambdaHost(Class<?> type) {
+        String name = type.getName();
+        if (!name.contains("$$Lambda")) {
+            return null;
+        }
+        for (Class<?> member : type.getNestHost().getNestMembers()) {
+            if (name.startsWith(member.getName() + "$$Lambda")) {
+                return member;
+            }
+        }
+        return null;
+    }
+
+    /** 出处类里那批 {@code lambda$…} 方法的形参类型；不唯一就返回 {@code null}（不猜）。 */
+    private static Class<?> lambdaParameterTypeOf(Class<?> host) {
         Class<?> resolved = null;
         for (Method method : host.getDeclaredMethods()) {
             if (method.getParameterCount() != 1 || !method.getName().startsWith("lambda$")) {

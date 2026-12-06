@@ -50,11 +50,13 @@ class PlayerFacingCopyVoiceTest {
 
     @Test
     void everyPlayerHintSpeaksInThirdPerson() {
+        requireSomethingWasScanned(playerHints());
         requireThirdPerson(playerHints());
     }
 
     @Test
     void everyPlayerFixSpeaksInThirdPerson() {
+        requireSomethingWasScanned(playerFixes());
         requireThirdPerson(playerFixes());
     }
 
@@ -128,8 +130,15 @@ class PlayerFacingCopyVoiceTest {
         return offending;
     }
 
-    private static void requireThirdPerson(Map<String, String> byCode) {
+    /**
+     * 尺寸下限单列一条断言：它抓的是「表缩水或读空」，不是「有第一人称」。
+     * 两者混在一条里，反例用例会以一个不相干的理由变红——闸门自己先假红，就没人信它的红。
+     */
+    private static void requireSomethingWasScanned(Map<String, String> byCode) {
         assertTrue(byCode.size() >= MIN_LABELS, "文案来源只有 " + byCode.size() + " 条，闸门扫不到东西等于没扫");
+    }
+
+    private static void requireThirdPerson(Map<String, String> byCode) {
         Map<String, List<String>> offending = firstPersonHits(byCode);
         assertTrue(offending.isEmpty(),
                 "玩家可见文案里还有第一人称，主语只能是「加载器」「模组」「游戏」（码 → 命中的词）：" + offending);

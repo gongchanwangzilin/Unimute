@@ -760,6 +760,7 @@ public final class LoaderMain {
             return;
         }
         throw new IllegalStateException(CrashDiagnostic.CODE
+                + " [" + dev.unimute.failure.EventCodes.TRACE_INVALID + "]"
                 + " 放行前 trace 不自洽（这是加载器自身的装配缺陷，不是模组被拒）："
                 + String.join(" | ", problems));
     }

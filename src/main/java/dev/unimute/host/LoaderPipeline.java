@@ -724,6 +724,71 @@ public final class LoaderPipeline {
         return List.copyOf(copy);
     }
 
+    /**
+     * 同一件事的 UMIR 形态：五档装载顺序（机制修改 → 依赖 → 普通 → 附属 → 改别的模组）。
+     *
+     * <p>两个 {@code ordered} 管的是两件不同的事，谁都不替代谁：
+     *
+     * <ul>
+     *   <li>{@link #ordered(List)} 是**转换顺序**——逐件独立，顺序只影响逐件判决行的排列，取文件名字典序；</li>
+     *   <li>这一份是**装载顺序**——依赖判决已经出结论之后才排，吃 {@link DependencyGraph} 的边表，
+     *       判据全部在 {@link LoadOrder}（那里是唯一的实现，这里只做边表搬运）。</li>
+     * </ul>
+     *
+     * <p>边表从判决里取：接受侧与拒绝侧的边都在，被摘掉的单元靠它解释「为什么它原本排在后面」。
+     */
+    public static LoadOrder.Plan ordered(
+            List<UmIr.Mod> mods, DependencyGraph.Verdict dependencies, LoadOrder.Evidence evidence) {
+        return LoadOrder.order(mods, dependencyEdges(dependencies), evidence);
+    }
+
+    /** 依赖判决里的边表。两种结局都带边，拒绝那侧同样要用它解释顺序。 */
+    private static List<DependencyGraph.Edge> dependencyEdges(DependencyGraph.Verdict dependencies) {
+        return switch (dependencies) {
+            case DependencyGraph.Verdict.Accepted accepted -> accepted.edges();
+            case DependencyGraph.Verdict.Refused refused -> refused.edges();
+        };
+    }
+
+    /**
+     * 排序期装配层手上确实有的那部分证据。
+     *
+     * <p>只有类归属是现成的：本次加载的类集合就是「谁的类」这个问题的唯一来源，自己/别人的界限按制品文件名判
+     * （嵌套件归外层制品，见 {@link ArtifactSources#outerFileName}）。两条机制证据都是
+     * {@link LoadOrder.Signal#UNKNOWN}——**这是「我们没取到」，不是「制品没有」**：原版类索引要到预检阶段才进来，
+     * 注册点扫描要读模组字节，装配层此时两样都没有。{@link LoadOrder} 见到 UNKNOWN 就退到普通档并留一行
+     * 「证据不足，按普通档」，所以第 1 档在这里是**假阴性**而不是假绿——要把它变真，得把原版类集合与
+     * 注册扫描接成这一层的入参，那是另一件事，不许拿一个恒假的布尔把它遮过去。
+     */
+    private static LoadOrder.Evidence loadOrderEvidence(LoadClassSet classes) {
+        return new LoadOrder.Evidence() {
+            @Override
+            public LoadOrder.Owner ownerOf(String targetClass, String ownArtifact) {
+                LoadClassSet.Lookup lookup = classes.lookup(targetClass.replace('.', '/'));
+                if (lookup instanceof LoadClassSet.Lookup.Found found) {
+                    String outer = ArtifactSources.outerFileName(ownArtifact);
+                    String declared = found.entry().artifact();
+                    return declared.equals(outer) || declared.equals(ownArtifact)
+                            ? LoadOrder.Owner.OWN
+                            : LoadOrder.Owner.OTHER_MOD;
+                }
+                // Absent / NotCovered 都只是「我们没看见」：目标可能是原版类（我们手上没有原版索引），
+                // 也可能是没被载入的制品。两种情形都不许答成「不是原版」，那会把第 1 档判成第 5 档。
+                return LoadOrder.Owner.UNKNOWN;
+            }
+
+            @Override
+            public LoadOrder.Signal registersIntoVanillaRegistry(String artifact) {
+                return LoadOrder.Signal.UNKNOWN;
+            }
+
+            @Override
+            public LoadOrder.Signal overridesVanillaData(String artifact) {
+                return LoadOrder.Signal.UNKNOWN;
+            }
+        };
+    }
+
     /** CONVERT 阶段：制品 → UMIR。任一份制品被拒绝即整体拒绝（CLS-006）。 */
     public Stage convert(List<Path> ordered) throws IOException {
         List<UmIr.Mod> mods = new ArrayList<>();
@@ -1226,6 +1291,16 @@ public final class LoaderPipeline {
                 preflightRefusals.add(refusal);
                 blameArtifact(blamed.get(), refusal);
             }
+        }
+        // 装载顺序在这里定：依赖判决已经出结论（边表就是它给的），五档排序吃这份边表。
+        // 逐件判据与例外原样打印——「顺序按普通档处理」这类结论必须能在日志里被读到，
+        // 否则第 1 档的假阴性会静默消失，而它与「这批模组确实都是普通档」在报表上长得一模一样。
+        LoadOrder.Plan loadOrder = ordered(survivors, dependencies, loadOrderEvidence(convertedMods.classSet()));
+        // 就地改写而不是换一个列表：survivors 已经被上面几处闭包捕获，换引用等于让它们看旧顺序。
+        survivors.clear();
+        survivors.addAll(loadOrder.mods());
+        for (String line : loadOrder.report()) {
+            System.out.println("load-order " + line);
         }
         // 零模组不是拒绝：没有制品，就没有可拒的东西。只有「带着拒绝记录」才是拒绝（全部制品被拒），
         // 否则空装载集合是一次合法的零模组启动，由 preflight 给出空计划继续往下走。

@@ -114,8 +114,17 @@ public final class RenderTier {
         return verdicts;
     }
 
-    /** 渲染单元判据：目标落在渲染包前缀，或它自己声明要替换渲染管线。 */
+    /**
+     * 渲染单元判据：**自身就是替换渲染管线的那个模组**、或目标落在渲染包前缀、或它声明提供替换者的 id。
+     *
+     * <p>第一条不能省：{@code provides} 的语义是「我实现了别人的 id」，而 sodium / iris 替换的是**自己**
+     * ——它们在 {@code fabric.mod.json} 里根本不写 {@code provides}（实测两件都是 {@code provides=None}）。
+     * 只看 {@code provides} 会让这条判据在真实制品上恒假，那时「替换管线的单元也算渲染单元」从未生效过。
+     */
     static boolean isRenderUnit(Subject each, Set<String> pipelineReplacing) {
+        if (pipelineReplacing.contains(each.unitId())) {
+            return true;
+        }
         for (String target : each.targetClassNames()) {
             for (String prefix : RENDER_PREFIXES) {
                 if (target.startsWith(prefix)) {

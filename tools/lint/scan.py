@@ -38,6 +38,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from datetime import date
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
 # --------------------------------------------------------------------------------------
@@ -2139,29 +2140,71 @@ def collect_scripts(roots: Sequence[Path]) -> List[Path]:
     return files
 
 
-def load_script_whitelist() -> Tuple[Dict[str, int], List[str]]:
-    """Per-file finding budgets with their reasons, plus the entries that lacked a usable reason."""
-    entries: Dict[str, int] = {}
-    unreasoned: List[str] = []
-    if not SCRIPT_WHITELIST.is_file():
-        return entries, unreasoned
-    for raw in SCRIPT_WHITELIST.read_text(encoding="utf-8").split("\n"):
-        text = raw.strip()
-        if not text or text.startswith("#"):
+@dataclass(frozen=True)
+class WhitelistEntry:
+    budget: int
+    reason: str
+    expires: str
+
+
+@dataclass(frozen=True)
+class Whitelist:
+    entries: "Dict[str, WhitelistEntry]"
+    expired: "List[Tuple[str, WhitelistEntry]]"
+    invalid: "List[str]"
+
+
+def parse_whitelist(text, today):
+    """Parse `<path> <budget> <reason...> <expires>` lines into entries, expired and invalid.
+
+    Four columns in that order; the reason may contain spaces (path = first token, budget = second,
+    expiry = last, everything between is the reason). An entry missing a reason, a parsable budget
+    or a parsable ISO date is `invalid` and the caller refuses to scan: a budget nobody can read is
+    not a budget. `today` is ISO; an entry expiring before it is `expired`, which the caller reports
+    as `WHITELIST-EXPIRED` and fails on -- an expiry nobody acts on would be decoration.
+    """
+    entries = {}
+    expired = []
+    invalid = []
+    for raw in text.split(chr(10)):
+        line = raw.strip()
+        if not line or line.startswith("#"):
             continue
-        parts = text.split(None, 2)
-        if len(parts) < 3 or not parts[2].strip():
-            unreasoned.append(parts[0])
+        parts = line.split(None, 2)
+        if len(parts) < 3:
+            invalid.append(line)
             continue
+        path, budget_text, rest = parts
+        reason, _, expires = rest.rpartition(" ")
         try:
-            entries[parts[0]] = int(parts[1])
+            budget = int(budget_text)
+            deadline = date.fromisoformat(expires.strip())
+            today_date = date.fromisoformat(today)
         except ValueError:
-            unreasoned.append(parts[0])
-    return entries, unreasoned
+            invalid.append(line)
+            continue
+        if not reason.strip():
+            invalid.append(line)
+            continue
+        entry = WhitelistEntry(budget, reason.strip(), expires.strip())
+        entries[path] = entry
+        if deadline < today_date:
+            expired.append((path, entry))
+    return Whitelist(entries, expired, invalid)
 
 
-def scan_scripts(roots: Sequence[Path]) -> Tuple[List[Finding], int, Dict[str, int], List[str]]:
-    budgets, unreasoned = load_script_whitelist()
+def load_script_whitelist():
+    if not SCRIPT_WHITELIST.is_file():
+        return Whitelist({}, [], [])
+    return parse_whitelist(
+        SCRIPT_WHITELIST.read_text(encoding="utf-8"), date.today().isoformat()
+    )
+
+
+
+def scan_scripts(roots: Sequence[Path]) -> Tuple[List[Finding], int, Whitelist]:
+    whitelist = load_script_whitelist()
+    budgets = {path: entry.budget for path, entry in whitelist.entries.items()}
     findings: List[Finding] = []
     scanned = 0
     for path in collect_scripts(roots):
@@ -2185,7 +2228,7 @@ def scan_scripts(roots: Sequence[Path]) -> Tuple[List[Finding], int, Dict[str, i
         local.sort(key=lambda item: (item.line, item.column, item.rule_id))
         findings.extend(local[budgets.get(name, 0):])
     findings.sort(key=lambda item: (item.path, item.line, item.column, item.rule_id))
-    return findings, scanned, budgets, unreasoned
+    return findings, scanned, whitelist
 
 
 # --------------------------------------------------------------------------------------
@@ -2265,6 +2308,13 @@ def scan(files: Sequence[Path], clause_ids: Optional[Set[str]] = None) -> Tuple[
     return findings, totals
 
 
+def expired_lines(expired: Sequence[Tuple[str, "WhitelistEntry"]]) -> List[str]:
+    return [
+        f"WHITELIST-EXPIRED: {path} expired on {entry.expires} (budget {entry.budget})"
+        for path, entry in expired
+    ]
+
+
 def summarize(
     files: int,
     findings: Sequence[Finding],
@@ -2274,6 +2324,7 @@ def summarize(
     clauses_verified: bool = True,
     scripts: int = 0,
     whitelisted: int = 0,
+    expired: Sequence[Tuple[str, "WhitelistEntry"]] = (),
 ) -> Tuple[str, int]:
     counted = [item for item in findings if not item.abstained]
     abstained = [item for item in findings if item.abstained]
@@ -2298,6 +2349,7 @@ def summarize(
         )
         lines.append(f"structures scanned: {structures}")
         lines.append(f"scripts scanned: {scripts} (whitelisted: {whitelisted})")
+        lines.extend(expired_lines(expired))
         lines.extend(registry_note)
         if abstained:
             lines.append(abstain_note(abstained, len(counted)))
@@ -2309,6 +2361,7 @@ def summarize(
     )
     lines.append(f"structures scanned: {structures}")
     lines.append(f"scripts scanned: {scripts} (whitelisted: {whitelisted})")
+    lines.extend(expired_lines(expired))
     lines.extend(registry_note)
     width = max(len(registered.rule_id) for registered in RULES)
     for registered in RULES:
@@ -3112,9 +3165,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if args.no_scripts
             else [Path(item) for item in args.script_root] or [Path("scripts"), Path("tools")]
         )
-        script_findings, script_files, script_whitelist, unreasoned = scan_scripts(script_roots)
-        for name in unreasoned:
-            raise ScanError(f"whitelist entry without a reason: {name} (tools/lint/ascii-whitelist.txt)")
+        script_findings, script_files, whitelist = scan_scripts(script_roots)
+        for bad in whitelist.invalid:
+            raise ScanError(
+                "unreadable whitelist entry, want '<path> <budget> <reason> <expires-YYYY-MM-DD>': " + bad
+            )
         findings.extend(script_findings)
         findings.sort(key=lambda item: (item.path, item.line, item.column, item.rule_id))
     except ScanError as error:
@@ -3129,7 +3184,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         payload = {
             "files": len(files),
             "scripts": script_files,
-            "scriptsWhitelisted": len(script_whitelist),
+            "scriptsWhitelisted": len(whitelist.entries),
             "advisory": args.advisory,
             "counted": len(counted),
             "abstained": len(findings) - len(counted),
@@ -3175,9 +3230,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         args.advisory,
         clause_ids is not None,
         script_files,
-        len(script_whitelist),
+        len(whitelist.entries),
+        whitelist.expired,
     )
     print(summary)
+    if whitelist.expired:
+        print(f"WHITELIST-EXPIRED: {len(whitelist.expired)} budget(s) past their expiry date")
+        return 1
     return exit_code
 
 

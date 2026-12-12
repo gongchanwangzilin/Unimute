@@ -54,6 +54,30 @@ class MetadataKeyClassificationTest {
                 "码不许回落到元数据键那一枚");
     }
 
+    /**
+     * 同一前缀下的另一支：**插槽认识、值形态不支持**（既不是字符串也不是数组）。
+     *
+     * <p>产出点把它记成 {@code entrypoints-shape.<slot>}（`FabricConverter#addEntrypointValues`），
+     * 它与「插槽不认识」是两回事：插槽在、入口本该执行，只是这一行的值写法我们读不了。
+     * 若把它也喂给 `ENTRYPOINT_SLOT_UNKNOWN`，玩家会看到「这个插槽我们不认识」——
+     * 而我们其实认识它，错的是**我们没实现那种值形态**。这条用例钉住它不是插槽族。
+     */
+    @Test
+    void knownSlotWithUnsupportedValueShapeStaysAMetadataKeyGap() {
+        String declaration = "entrypoints-shape.main";
+        GapLedger.Split split = GapLedger.split(
+                List.of(decl(declaration, "fabric.mod.json#/entrypoints/main")), Set.of(declaration));
+
+        assertEquals(1, split.gaps().size(), "值形态不支持仍是我方债，必须进缺口桶：" + split.notes());
+        assertEquals(
+                CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code(),
+                split.gaps().get(0).code(),
+                "插槽认识、值写法不支持 —— 这条属元数据键缺口");
+        assertFalse(
+                split.gaps().get(0).code().equals(CapabilityGapCodes.Code.ENTRYPOINT_SLOT_UNKNOWN.code()),
+                "不许被插槽族的分支吃掉");
+    }
+
     @Test
     void theTwoOthersThatLookSimilarStayDebt() {
         // mixinConfig.* 与 TOML 表键是真缺口，这次不动它们——用例钉住「分类改动没有把它们顺手放掉」。

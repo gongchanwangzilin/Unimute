@@ -288,8 +288,16 @@ public final class InjectionEngine {
         }
     }
 
-    /** 应用结果：变换后的宿主类字节（只含真正改过的类）与逐条台账。 */
-    public record Outcome(Map<String, byte[]> transformedClasses, List<LedgerEntry> ledger) {
+    /**
+     * 应用结果：变换后的宿主类字节（只含真正改过的类）与逐条台账。
+     *
+     * @param landing 落点裁定的发现面（要问玩家什么、谁与谁双持、哪儿比不出来）。装配层拿它决定
+     *                「先问再重建」还是「照常落地」——引擎不认识模组也不弹窗，所以这个事实必须交出去
+     */
+    public record Outcome(
+            Map<String, byte[]> transformedClasses,
+            List<LedgerEntry> ledger,
+            LandingArbitration.Analysis landing) {
 
         public Outcome {
             Map<String, byte[]> copy = new LinkedHashMap<>();
@@ -298,6 +306,12 @@ public final class InjectionEngine {
             }
             transformedClasses = Map.copyOf(copy);
             ledger = List.copyOf(ledger);
+        }
+
+        /** 兼容构造：没有落点裁定可报时（例如只做字节变换的内部调用）用空分析。 */
+        public Outcome(Map<String, byte[]> transformedClasses, List<LedgerEntry> ledger) {
+            this(transformedClasses, ledger,
+                    new LandingArbitration.Analysis(List.of(), List.of(), Map.of()));
         }
 
         @Override
@@ -634,6 +648,8 @@ public final class InjectionEngine {
         TargetMethodInventory inventory = inventoryOf(hosts, members);
 
         List<LedgerEntry> ledger = new ArrayList<>();
+        // 落点裁定的发现面逐类收集：装配层要靠它决定「先问玩家再重建」，而引擎自己不弹窗、不认识模组。
+        List<LandingArbitration.Decision> landingSink = new ArrayList<>();
         Map<String, List<InjectionPlan>> injectPlansByClass = new TreeMap<>();
         Map<String, List<PlannedArg>> argPlansByClass = new TreeMap<>();
 
@@ -732,7 +748,7 @@ public final class InjectionEngine {
                     entry.getKey(), entry.getValue(),
                     carried.getOrDefault(entry.getKey(), hosts.get(entry.getKey())),
                     handlers, mixinBytes, optionalMixins, hosts, targets.translation(), targets.types(),
-                    defaultRequireOf, mergedPairs, mergedByArgs, landingChoices);
+                    defaultRequireOf, mergedPairs, mergedByArgs, landingChoices, landingSink);
             ledger.addAll(outcome.ledger());
             if (outcome.bytes() != null) {
                 transformed.put(entry.getKey(), outcome.bytes());
@@ -774,7 +790,7 @@ public final class InjectionEngine {
                 .thenComparing(LedgerEntry::targetMember)
                 .thenComparing(LedgerEntry::annotation)
                 .thenComparing(LedgerEntry::code));
-        return new Outcome(verified, sorted);
+        return new Outcome(verified, sorted, LandingArbitration.collect(landingSink, landingChoices.keySet()));
     }
 
     /**
@@ -1218,7 +1234,8 @@ public final class InjectionEngine {
             java.util.function.ToIntFunction<InjectionPlan> defaultRequireOf,
             Set<String> preMergedPairs,
             Map<String, HandlerMethod> preMergedHandlers,
-            Map<String, String> landingChoices) {
+            Map<String, String> landingChoices,
+            List<LandingArbitration.Decision> landingSink) {
         List<LedgerEntry> ledger = new ArrayList<>();
         if (host == null) {
             for (InjectionPlan plan : plans) {
@@ -1266,8 +1283,9 @@ public final class InjectionEngine {
             return landingPayloads.computeIfAbsent(key, unused ->
                     LandingPayload.normalize(mixinBytes.get(plan.sourceRef().mixinClass()), plan.handler()));
         };
-        Map<InjectionPlan, LandingArbitration.Decision> landings =
-                LandingArbitration.byPlan(LandingArbitration.decide(ordered, payloadOf, landingChoices));
+        List<LandingArbitration.Decision> decisions = LandingArbitration.decide(ordered, payloadOf, landingChoices);
+        landingSink.addAll(decisions);
+        Map<InjectionPlan, LandingArbitration.Decision> landings = LandingArbitration.byPlan(decisions);
 
         byte[] current = host;
         int appliedPlans = 0;

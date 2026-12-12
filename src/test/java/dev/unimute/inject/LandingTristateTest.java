@@ -131,6 +131,11 @@ class LandingTristateTest {
                 "台账要写出玩家选的那一侧: " + loser.detail());
         assertTrue(outcome.landing().conflicts().isEmpty(),
                 "选过之后同一个冲突不许再出现在发现面里（否则每次启动都要重问）: " + outcome.landing());
+        assertTrue(outcome.ledger().stream().noneMatch(entry -> LedgerCodes.INJECT_LANDING_CONFLICT.equals(entry.code())),
+                "选完之后 INJECT_LANDING_CONFLICT 必须消失——它只表示「真冲突且还没选」，"
+                        + "留着它等于把已经决定的事又报一遍: " + outcome.ledger());
+        assertTrue(outcome.ledger().stream().noneMatch(entry -> entry.status() == InjectionEngine.Status.REFUSED),
+                "选了之后这一对不许再有任何拒绝行: " + outcome.ledger());
 
         byte[] transformed = outcome.transformedClasses().get(HOST.replace('.', '/'));
         assertEquals(0, handledBy(transformed, "aGate"), "被淘汰的那一侧不许写字节");

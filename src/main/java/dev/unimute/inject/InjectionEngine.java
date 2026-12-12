@@ -1802,11 +1802,18 @@ public final class InjectionEngine {
         }
         if (decision.outcome() instanceof LandingArbitration.Skip skip) {
             String fingerprint = decision.conflict().map(LandingArbitration.Conflict::fingerprint).orElse("");
-            return Optional.of(skipped(plan, LedgerCodes.INJECT_LANDING_PLAYER_CHOSEN,
-                    "落点 " + LandingArbitration.landingKey(plan) + " 上两条注入的代码不同，玩家选择保留 "
-                            + skip.survivor().planKey() + "（fingerprint=" + fingerprint + " chose="
-                            + skip.survivor().planKey() + "，选择已落盘，下次启动不再问同一个问题）；"
-                            + "本条不写字节——被取代的那一侧如果照写，同一个落点会有两份互斥的注入"));
+            // 「保留了哪一边」放进 site：启动摘要要有一行玩家面的告知（他上次选过），而台账行本身只讲结局。
+            return Optional.of(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                    plan.kind().name(), plan.targetClass(), plan.targetSelector(),
+                    plan.at().map(InjectionPoint::describe).orElse(""),
+                    plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                    Status.SKIPPED, LedgerCodes.INJECT_LANDING_PLAYER_CHOSEN,
+                    "kept=" + skip.survivor().planKey() + " fingerprint=" + fingerprint,
+                    tagged(LedgerCodes.INJECT_LANDING_PLAYER_CHOSEN,
+                            "落点 " + LandingArbitration.landingKey(plan) + " 上两条注入的代码不同，玩家选择保留 "
+                                    + skip.survivor().planKey() + "（fingerprint=" + fingerprint + " chose="
+                                    + skip.survivor().planKey() + "，选择已落盘，下次启动不再问同一个问题）；"
+                                    + "本条不写字节——被取代的那一侧如果照写，同一个落点会有两份互斥的注入")));
         }
         if (decision.outcome() instanceof LandingArbitration.Undecided undecided) {
             return Optional.of(refused(plan, LedgerCodes.INJECT_LANDING_CONFLICT,

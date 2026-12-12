@@ -636,6 +636,12 @@ public final class InjectionWiring {
                 // 引擎只报台账（它不认识制品），「算不算债、债归谁」由装配层判——这一行就是那个判断点。
                 gaps.add(argumentTransformGap(entry, modByMixin));
             }
+            if (LedgerCodes.INJECT_LANDING_PLAYER_CHOSEN.equals(entry.code())) {
+                // 玩家面的一行：功能少了却不知道自己选过，等于没告知。它不进三态台账（那行在上面按判决印），
+                // 只说明「这次按你上次的选择保留了哪一边」。
+                lines.add("landing-choice kept=" + entry.site() + " dropped=" + entry.mixinClass() + " on "
+                        + entry.targetClass() + "#" + entry.targetMember());
+            }
             if (entry.status() != InjectionEngine.Status.SKIPPED) {
                 lines.add("injection " + entry.describe() + " source=MOD");
             }

@@ -1557,7 +1557,7 @@ public final class ForgeConverter {
             String classEntry = className.replace('.', '/') + ".class";
             if (!jar.has(classEntry)) {
                 refuseModDefect(
-                        "MIXIN_CLASS_ABSENT",
+                        dev.unimute.failure.Refusals.MIXIN_CLASS_ABSENT,
                         "Mixin 类 " + className + " 在制品中不存在（" + classEntry + "）",
                         List.of(configEntry + "#" + pointer, classEntry));
                 return Optional.empty();

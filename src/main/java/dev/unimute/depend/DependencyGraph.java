@@ -42,10 +42,10 @@ import java.util.TreeSet;
  */
 public final class DependencyGraph {
 
-    public static final String CODE_DEPENDENCY_MISSING = "DEPENDENCY_MISSING";
+    public static final String CODE_DEPENDENCY_MISSING = dev.unimute.failure.Refusals.DEPENDENCY_MISSING;
     public static final String CODE_DEPENDENCY_RANGE_UNPARSEABLE =
             dev.unimute.failure.CapabilityGapCodes.Code.DEPENDENCY_RANGE_UNPARSEABLE.code();
-    public static final String CODE_DEPENDENCY_CONFLICT = "DEPENDENCY_CONFLICT";
+    public static final String CODE_DEPENDENCY_CONFLICT = dev.unimute.failure.Refusals.DEPENDENCY_CONFLICT;
     /** 自依赖与环依赖共用一个码：自依赖是长度为 1 的环，判据与证据形态相同。 */
     public static final String CODE_DEPENDENCY_CYCLE = Refusals.DEPENDENCY_CYCLE;
     /** {@code provides} 声明的 id 同时是组里另一件制品的真实 modId：那是冒充，不是兼容。 */

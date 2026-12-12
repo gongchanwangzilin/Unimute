@@ -837,7 +837,7 @@ public final class FabricConverter {
                 refuseModDefect(
                         "入口点类 " + className + " 在制品中不存在（" + classEntry + "）",
                         List.of(MOD_JSON_ENTRY + "#" + pointer, classEntry),
-                        "ENTRYPOINT_CLASS_ABSENT");
+                        dev.unimute.failure.Refusals.ENTRYPOINT_CLASS_ABSENT);
                 return;
             }
             entrypoints.add(new UmIr.Entrypoint(
@@ -1626,7 +1626,7 @@ public final class FabricConverter {
                 refuseModDefect(
                         "Mixin 类 " + className + " 在制品中不存在（" + classEntry + "）",
                         List.of(configEntry + "#" + pointer, classEntry),
-                        "MIXIN_CLASS_ABSENT");
+                        dev.unimute.failure.Refusals.MIXIN_CLASS_ABSENT);
                 return Optional.empty();
             }
             MemberAnnotations.Enrichment enrichment =

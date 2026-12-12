@@ -3,6 +3,7 @@ package dev.unimute.host;
 import dev.unimute.convert.FabricConverter;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.LoaderClaims;
+import dev.unimute.convert.LoadUnits;
 import dev.unimute.convert.NestedModules;
 import dev.unimute.depend.DependencyGraph;
 import dev.unimute.depend.DependencySources;
@@ -157,12 +158,23 @@ public final class LoaderPipeline {
      * @param debts    这件制品带的能力缺口（我方债），不构成拒绝
      */
     public record ArtifactOutcome(
-            String artifact, List<String> modIds, List<LoadRefusal> refusals, List<String> debts) {
+            String artifact,
+            List<String> modIds,
+            List<LoadRefusal> refusals,
+            List<String> debts,
+            List<UmIr.LoadUnit> units) {
 
         public ArtifactOutcome {
             modIds = List.copyOf(modIds);
             refusals = List.copyOf(refusals);
             debts = List.copyOf(debts);
+            units = List.copyOf(units);
+        }
+
+        /** 老的四参形态：{@code units} 缺省为空表（＝这次没有展开出单元）。 */
+        public ArtifactOutcome(
+                String artifact, List<String> modIds, List<LoadRefusal> refusals, List<String> debts) {
+            this(artifact, modIds, refusals, debts, List.of());
         }
 
         /** 这件制品是否被拒（缺口不算拒绝：缺口是债，我们仍然加载）。 */
@@ -357,13 +369,23 @@ public final class LoaderPipeline {
         record Converted(
                 List<UmIr.Mod> mods,
                 Map<String, GapLedger.Reconciliation> reconciliations,
-                LoadClassSet classSet)
+                LoadClassSet classSet,
+                List<UmIr.LoadUnit> units)
                 implements Stage {
 
             public Converted {
                 mods = List.copyOf(mods);
                 reconciliations = Map.copyOf(reconciliations);
                 java.util.Objects.requireNonNull(classSet, "converted.classSet");
+                units = List.copyOf(units);
+            }
+
+            /** 老的三参形态：{@code units} 缺省为空表（＝调用方还没接单元层）。 */
+            public Converted(
+                    List<UmIr.Mod> mods,
+                    Map<String, GapLedger.Reconciliation> reconciliations,
+                    LoadClassSet classSet) {
+                this(mods, reconciliations, classSet, List.of());
             }
         }
 
@@ -702,9 +724,76 @@ public final class LoaderPipeline {
         return List.copyOf(copy);
     }
 
+    /**
+     * 同一件事的 UMIR 形态：五档装载顺序（机制修改 → 依赖 → 普通 → 附属 → 改别的模组）。
+     *
+     * <p>两个 {@code ordered} 管的是两件不同的事，谁都不替代谁：
+     *
+     * <ul>
+     *   <li>{@link #ordered(List)} 是**转换顺序**——逐件独立，顺序只影响逐件判决行的排列，取文件名字典序；</li>
+     *   <li>这一份是**装载顺序**——依赖判决已经出结论之后才排，吃 {@link DependencyGraph} 的边表，
+     *       判据全部在 {@link LoadOrder}（那里是唯一的实现，这里只做边表搬运）。</li>
+     * </ul>
+     *
+     * <p>边表从判决里取：接受侧与拒绝侧的边都在，被摘掉的单元靠它解释「为什么它原本排在后面」。
+     */
+    public static LoadOrder.Plan ordered(
+            List<UmIr.Mod> mods, DependencyGraph.Verdict dependencies, LoadOrder.Evidence evidence) {
+        return LoadOrder.order(mods, dependencyEdges(dependencies), evidence);
+    }
+
+    /** 依赖判决里的边表。两种结局都带边，拒绝那侧同样要用它解释顺序。 */
+    private static List<DependencyGraph.Edge> dependencyEdges(DependencyGraph.Verdict dependencies) {
+        return switch (dependencies) {
+            case DependencyGraph.Verdict.Accepted accepted -> accepted.edges();
+            case DependencyGraph.Verdict.Refused refused -> refused.edges();
+        };
+    }
+
+    /**
+     * 排序期装配层手上确实有的那部分证据。
+     *
+     * <p>只有类归属是现成的：本次加载的类集合就是「谁的类」这个问题的唯一来源，自己/别人的界限按制品文件名判
+     * （嵌套件归外层制品，见 {@link ArtifactSources#outerFileName}）。两条机制证据都是
+     * {@link LoadOrder.Signal#UNKNOWN}——**这是「我们没取到」，不是「制品没有」**：原版类索引要到预检阶段才进来，
+     * 注册点扫描要读模组字节，装配层此时两样都没有。{@link LoadOrder} 见到 UNKNOWN 就退到普通档并留一行
+     * 「证据不足，按普通档」，所以第 1 档在这里是**假阴性**而不是假绿——要把它变真，得把原版类集合与
+     * 注册扫描接成这一层的入参，那是另一件事，不许拿一个恒假的布尔把它遮过去。
+     */
+    private static LoadOrder.Evidence loadOrderEvidence(LoadClassSet classes) {
+        return new LoadOrder.Evidence() {
+            @Override
+            public LoadOrder.Owner ownerOf(String targetClass, String ownArtifact) {
+                LoadClassSet.Lookup lookup = classes.lookup(targetClass.replace('.', '/'));
+                if (lookup instanceof LoadClassSet.Lookup.Found found) {
+                    String outer = ArtifactSources.outerFileName(ownArtifact);
+                    String declared = found.entry().artifact();
+                    return declared.equals(outer) || declared.equals(ownArtifact)
+                            ? LoadOrder.Owner.OWN
+                            : LoadOrder.Owner.OTHER_MOD;
+                }
+                // Absent / NotCovered 都只是「我们没看见」：目标可能是原版类（我们手上没有原版索引），
+                // 也可能是没被载入的制品。两种情形都不许答成「不是原版」，那会把第 1 档判成第 5 档。
+                return LoadOrder.Owner.UNKNOWN;
+            }
+
+            @Override
+            public LoadOrder.Signal registersIntoVanillaRegistry(String artifact) {
+                return LoadOrder.Signal.UNKNOWN;
+            }
+
+            @Override
+            public LoadOrder.Signal overridesVanillaData(String artifact) {
+                return LoadOrder.Signal.UNKNOWN;
+            }
+        };
+    }
+
     /** CONVERT 阶段：制品 → UMIR。任一份制品被拒绝即整体拒绝（CLS-006）。 */
     public Stage convert(List<Path> ordered) throws IOException {
         List<UmIr.Mod> mods = new ArrayList<>();
+        // 单元是制品级事实：逐件收，合并成这一批的清单（与 mods 的合并同源，不重新展开一遍）。
+        List<UmIr.LoadUnit> units = new ArrayList<>();
         Map<String, GapLedger.Reconciliation> reconciliations = new java.util.LinkedHashMap<>();
         Map<String, Map<String, LoadClassSet.Entry>> containers = new java.util.LinkedHashMap<>();
         // 每个容器的字节读取口，与 containers 同步合并：条目与读取口是同一个身份的两面。
@@ -736,7 +825,8 @@ public final class LoaderPipeline {
                     modIds.add(mod.mod().id());
                     debts.addAll(debtLinesOf(mod, debtLines));
                 }
-                artifactOutcomes.add(new ArtifactOutcome(artifact, modIds, List.of(), debts));
+                units.addAll(converted.units());
+                artifactOutcomes.add(new ArtifactOutcome(artifact, modIds, List.of(), debts, converted.units()));
                 continue;
             }
             throw new IllegalStateException("单制品转换只能返回 Converted 或 Refused，实际 " + outcome);
@@ -760,7 +850,8 @@ public final class LoaderPipeline {
         return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations),
                 LoadClassSet.of(containers, Map.copyOf(readers), uncovered.isEmpty()
                         ? java.util.Optional.empty()
-                        : java.util.Optional.of(uncovered.get(0))));
+                        : java.util.Optional.of(uncovered.get(0))),
+                units);
     }
 
     /**
@@ -937,7 +1028,7 @@ public final class LoaderPipeline {
             }
         }
         return new Stage.Converted(List.copyOf(merged), convertedStage.reconciliations(),
-                convertedStage.classSet());
+                convertedStage.classSet(), convertedStage.units());
     }
 
     /**
@@ -959,10 +1050,18 @@ public final class LoaderPipeline {
      * 0 个入口点」，于是依赖校验看见的是「同包的模块不存在」，把一次**我们没转**记成模组的
      * {@code DEPENDENCY_MISSING}——性质错，玩家还会去装一个不需要装的 jar。
      */
-    private Stage convertAs(SourceJar jar, LoaderClaims.Format format) {
+    private Stage convertAs(SourceJar jar, LoaderClaims.Format format) throws IOException {
+        // 装载单元是**制品级**的展开：一个制品里有几份声明、各归哪个加载器，与「这一次按哪种格式转换」无关。
+        // 所以它在这里算一次，结果随 Stage.Converted 一起交出去；转换器不认识它，也不需要认识。
+        LoadUnits.Plan unitPlan = LoadUnits.expand(jar);
+        formatNotes.addAll(unitPlan.notes());
+        if (unitPlan instanceof LoadUnits.Refused unitRefused) {
+            // 同 id 两份实质化声明写了两个版本：带码原样交出，不在这里另包一层异常、也不换成别的码。
+            return new Stage.Refused(List.of(unitRefused.refusal()));
+        }
         Collector collector;
         try {
-            collector = new Collector(jar);
+            collector = new Collector(jar, unitPlan.units());
         } catch (LinkageError unreachable) {
             // 「我们的类取不到」与「制品有问题」必须分开：前者是环境（类目录在加载期间被换掉），
             // 后者才是要写进逐件判决的那一类。真实事故：EXIT=3 崩在 `new Collector(jar)`，
@@ -1077,6 +1176,8 @@ public final class LoaderPipeline {
     private final class Collector {
 
         private final SourceJar jar;
+        /** 装载单元：制品级展开的结果，与模块数量无关（一份描述符就是一份声明）。 */
+        private final List<UmIr.LoadUnit> units;
         private final List<UmIr.Mod> mods = new ArrayList<>();
         private final Map<String, GapLedger.Reconciliation> reconciliations = new LinkedHashMap<>();
         private final List<LoadRefusal> refusals = new ArrayList<>();
@@ -1084,8 +1185,9 @@ public final class LoaderPipeline {
         private final Map<String, java.util.function.Function<String, byte[]>> readers = new LinkedHashMap<>();
         private java.util.Optional<String> uncovered = java.util.Optional.empty();
 
-        Collector(SourceJar jar) {
+        Collector(SourceJar jar, List<UmIr.LoadUnit> units) {
             this.jar = jar;
+            this.units = List.copyOf(units);
             // 类集合与转换同源：条目来自**这一次**读到的容器，不重新打开制品再扫。
             recordContainer(jar);
             for (String nested : jar.nestedJars()) {
@@ -1149,7 +1251,7 @@ public final class LoaderPipeline {
                 return new Stage.Refused(List.copyOf(refusals));
             }
             return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations),
-                    LoadClassSet.of(containers, readers, uncovered));
+                    LoadClassSet.of(containers, readers, uncovered), units);
         }
     }
 
@@ -1207,6 +1309,16 @@ public final class LoaderPipeline {
                 preflightRefusals.add(refusal);
                 blameArtifact(blamed.get(), refusal);
             }
+        }
+        // 装载顺序在这里定：依赖判决已经出结论（边表就是它给的），五档排序吃这份边表。
+        // 逐件判据与例外原样打印——「顺序按普通档处理」这类结论必须能在日志里被读到，
+        // 否则第 1 档的假阴性会静默消失，而它与「这批模组确实都是普通档」在报表上长得一模一样。
+        LoadOrder.Plan loadOrder = ordered(survivors, dependencies, loadOrderEvidence(convertedMods.classSet()));
+        // 就地改写而不是换一个列表：survivors 已经被上面几处闭包捕获，换引用等于让它们看旧顺序。
+        survivors.clear();
+        survivors.addAll(loadOrder.mods());
+        for (String line : loadOrder.report()) {
+            System.out.println("load-order " + line);
         }
         // 零模组不是拒绝：没有制品，就没有可拒的东西。只有「带着拒绝记录」才是拒绝（全部制品被拒），
         // 否则空装载集合是一次合法的零模组启动，由 preflight 给出空计划继续往下走。

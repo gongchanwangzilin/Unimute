@@ -690,6 +690,38 @@ public final class Refusals {
     public static final String WRITTEN_BYTECODE_INVALID = "WRITTEN_BYTECODE_INVALID";
 
     /**
+     * 两条依赖声明同时生效会让加载结果不确定（最小冲突集可重算）。
+     *
+     * <p>归 MOD_CONFLICT：撞车发生在两件制品之间，证据是能重算的最小集。
+     * detail 必须给出两个制品、各自的声明原文与最小冲突集。
+     */
+    public static final String DEPENDENCY_CONFLICT = "DEPENDENCY_CONFLICT";
+
+    /**
+     * 模组声明为必需的依赖不在本次加载里。
+     *
+     * <p>归 MOD_DEFECT：依赖是模组写的，缺的是它自己要求的东西。
+     * detail 必须给出缺失的 modId、它的声明原文与本次加载里同 id 的版本。
+     */
+    public static final String DEPENDENCY_MISSING = "DEPENDENCY_MISSING";
+
+    /**
+     * 描述里点名的入口类在制品里不存在。
+     *
+     * <p>归 MOD_DEFECT：类名是模组自己写的。
+     * detail 必须给出类名、它在包里的期望条目路径与声明位置。
+     */
+    public static final String ENTRYPOINT_CLASS_ABSENT = "ENTRYPOINT_CLASS_ABSENT";
+
+    /**
+     * 注入配置点名的 mixin 类在制品里不存在。
+     *
+     * <p>归 MOD_DEFECT：类名是模组配置里写的。
+     * detail 必须给出类名、期望条目路径与配置文件里的位置。
+     */
+    public static final String MIXIN_CLASS_ABSENT = "MIXIN_CLASS_ABSENT";
+
+    /**
      * 本类里声明的全部拒绝码。
      *
      * <p>存在的理由是一处重复了两次的漂移：归因表的键必须「有声明处」，而那条判据原先由用例<b>手抄</b>一份
@@ -737,6 +769,10 @@ public final class Refusals {
             PROVIDES_IMPERSONATES,
             MIXIN_WILDCARD_NOT_EXPANDED,
             MIXIN_REQUIRE_COUNT_UNMET,
+            DEPENDENCY_CONFLICT,
+            DEPENDENCY_MISSING,
+            ENTRYPOINT_CLASS_ABSENT,
+            MIXIN_CLASS_ABSENT,
             ENTRYPOINT_NOT_REACHED,
             TARGET_VERSION_MISMATCH,
             ARTIFACT_ENTRY_COUNT_EXCEEDED,

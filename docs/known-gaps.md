@@ -171,7 +171,15 @@
    （`schema/umir-v1.schema.json` 同步加 optional 字段）。**仍未接线的一半**：判定档
    （`JarInjectionTargetRegistry#accessOf` → `AccessVerdict.WIDENED`）没有变，仍然从未产出过——
    **字节已放宽、判定档未接线，这两句必须一起看**，否则会误以为 `WIDENED` 生效了。
-5. **代价（全局放宽，必须明说）**：我们只有一个宿主类空间，所以 `transitive-*` 与普通声明在字节层面同效。
+5. **字节级对照已完成、游戏内未验（发布前必验项）**：AW 应用路径已落地并完成字节级对照——
+   `libs/maps/official-mojmap-intermediary-d725f882.tiny`（sha256 `d725f882…`）把 38 个类级目标 remap 成
+   intermediary 后，接上后 `changed=36/38`、`declared=700 applied=39 transitive-applied=22`，同一输入两次逐字节相等
+   （`net/minecraft/class_1959$class_5482` access `0x30 → 0x31`）。**「游戏内 `IllegalAccessError` / `NoSuchMethodError`
+   消失」这一层未验证，属发布前必验项**——它不能被「单测 + 字节证据」替代。
+6. **已知盲区：判定档 `WIDENED` 仍未接线（不是漏做）**：现状 = **字节已放宽、判定档未接线**；后果 = **报表与预检看不到
+   放宽状态**（`JarInjectionTargetRegistry#accessOf` 的 `AccessVerdict.WIDENED` 仍从未产出）。这是有意留给下一笔的接线，
+   在它落地之前，任何「本次放宽了几条」只能从启动摘要的 `access-widener declared/applied/missed` 那一行读。
+7. **代价（全局放宽，必须明说）**：我们只有一个宿主类空间，所以 `transitive-*` 与普通声明在字节层面同效。
    全局放宽意味着「**不依赖它的模组也可能拿到放宽**」，方向是**更宽松而不是更严**，**不会误杀**正常模组，
    但可能让某些模组走到上游不会走的路径。启动摘要里有一行 `access-widener: N 条 transitive 已全局放宽
    （上游只对依赖方生效）`，`docs/known-gaps.md` 这一节与 PR 正文同时留档。

@@ -420,7 +420,15 @@ public final class LoaderClaims {
         try {
             claims = claims(jar);
         } catch (UnreadableDescriptorException unreadable) {
-            return new Unreadable(unreadable.format, unreadable.descriptor, unreadable.getMessage());
+            // 拒绝记录就在 catch 里造：这是「判不了」的第三种结局，但它有明确归属（模组缺陷）。
+            return new Unreadable(unreadable.format, unreadable.descriptor, unreadable.getMessage(),
+                    Refusals.refuse(new FailureClassifier.Draft(
+                            Refusals.MOD_METADATA_UNREADABLE,
+                            jar.fileName(),
+                            "CLS-006",
+                            unreadable.getMessage() + "；这是制品侧的问题（描述符写坏或被截断），不是加载器判不了",
+                            new Attribution.SingleModArtifact(
+                                    jar.fileName(), METADATA_SPEC, List.of(unreadable.descriptor)))));
         }
         java.util.Optional<NotAMod.Basis> notAMod = notAModBasis(jar, claims);
         if (notAMod.isPresent()) {
@@ -474,13 +482,7 @@ public final class LoaderClaims {
                     new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, locations))));
         }
         if (selection instanceof Unreadable unreadable) {
-            return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
-                    Refusals.MOD_METADATA_UNREADABLE,
-                    jar.fileName(),
-                    "CLS-006",
-                    unreadable.detail() + "；这是制品侧的问题（描述符写坏或被截断），不是加载器判不了",
-                    new Attribution.SingleModArtifact(
-                            jar.fileName(), METADATA_SPEC, List.of(unreadable.descriptor())))));
+            return Optional.of(unreadable.refusal());
         }
         if (selection instanceof Unsubstantiated unsubstantiated) {
             return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
@@ -1369,7 +1371,8 @@ public final class LoaderClaims {
      * 描述符读不动：Ambigous/Unsubstantiated 之外的第三种「判不了」，但它有明确归属（模组缺陷），
      * 所以不复用那两条——那两条的码分别是「两份不同 modId 的声明」与「有描述符但没有代码实质化」。
      */
-    public record Unreadable(Format format, String descriptor, String detail) implements Selection {
+    public record Unreadable(Format format, String descriptor, String detail, LoadRefusal refusal)
+            implements Selection {
 
         @Override
         public List<Claim> claims() {

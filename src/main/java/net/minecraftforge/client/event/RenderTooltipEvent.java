@@ -1,10 +1,13 @@
 package net.minecraftforge.client.event;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 import net.minecraft.class_1799;
 import net.minecraft.class_327;
 import net.minecraft.class_332;
 import net.minecraft.class_5684;
+import net.minecraft.class_8000;
 import net.minecraftforge.eventbus.api.Cancelable;
 import net.minecraftforge.eventbus.api.Event;
 
@@ -28,19 +31,33 @@ import net.minecraftforge.eventbus.api.Event;
  */
 public abstract class RenderTooltipEvent extends Event {
 
-    private final class_1799 itemStack;
+    protected final class_1799 itemStack;
 
-    private final class_332 guiGraphics;
+    protected final class_332 graphics;
 
-    private int x;
+    protected int x;
 
-    private int y;
+    protected int y;
 
-    protected RenderTooltipEvent(class_1799 itemStack, class_332 guiGraphics, int x, int y) {
+    protected class_327 font;
+
+    protected final List<class_5684> components;
+
+    /**
+     * 上游 47.4.28 的构造器：{@code (ItemStack, GuiGraphics, int x, int y, Font, List<ClientTooltipComponent>)}。
+     *
+     * <p>字节码逐条对上：{@code components} 存的是 {@code Collections.unmodifiableList(入参)}（包装，不复制），
+     * 其余五个字段原样存入。我们额外对 {@code guiGraphics} 做了 {@code requireNonNull}——上游不校验，
+     * 但把它留成 null 只会在后面绘制时炸得更远。
+     */
+    protected RenderTooltipEvent(class_1799 itemStack, class_332 guiGraphics, int x, int y, class_327 font,
+            List<class_5684> components) {
         this.itemStack = itemStack;
-        this.guiGraphics = Objects.requireNonNull(guiGraphics, "绘制上下文");
+        this.graphics = Objects.requireNonNull(guiGraphics, "绘制上下文");
+        this.components = Collections.unmodifiableList(Objects.requireNonNull(components, "提示框组件"));
         this.x = x;
         this.y = y;
+        this.font = font;
     }
 
     /** 触发提示框的物品（可能是空栈，例如在 GUI 里悬停非物品元素时）。 */
@@ -48,8 +65,9 @@ public abstract class RenderTooltipEvent extends Event {
         return itemStack;
     }
 
-    public class_332 getGuiGraphics() {
-        return guiGraphics;
+    /** 上游 {@code getGraphics()}（47.4.28 字节码里的名字就是它）。 */
+    public class_332 getGraphics() {
+        return graphics;
     }
 
     public int getX() {
@@ -68,6 +86,16 @@ public abstract class RenderTooltipEvent extends Event {
         this.y = value;
     }
 
+    /** 提示框用的字体（上游 {@code RenderTooltipEvent#getFont}，读的就是构造器收下的那个 {@code Font}）。 */
+    public class_327 getFont() {
+        return font;
+    }
+
+    /** 提示框的组件列表；上游存 {@code Collections.unmodifiableList(入参)}，所以我们也是只读视图。 */
+    public List<class_5684> getComponents() {
+        return components;
+    }
+
     /**
      * 原版画之前（模组可以改坐标、换字体）。
      *
@@ -79,15 +107,57 @@ public abstract class RenderTooltipEvent extends Event {
      */
     @Cancelable
     public static class Pre extends RenderTooltipEvent {
-        public Pre(class_1799 itemStack, class_332 guiGraphics, int x, int y) {
-            super(itemStack, guiGraphics, x, y);
+
+        private final int screenWidth;
+
+        private final int screenHeight;
+
+        private final class_8000 positioner;
+
+        /**
+         * 上游 47.4.28 的 9 参构造器，字节码顺序逐条对上：前六个交给基类
+         * （{@code ItemStack, GuiGraphics, x, y, Font, List<ClientTooltipComponent>}），
+         * 第 5/6 个存 {@code screenWidth}/{@code screenHeight}，第 9 个存 {@code positioner}。
+         */
+        public Pre(class_1799 itemStack, class_332 guiGraphics, int x, int y, int screenWidth, int screenHeight,
+                class_327 font, List<class_5684> components, class_8000 positioner) {
+            super(itemStack, guiGraphics, x, y, font, components);
+            this.screenWidth = screenWidth;
+            this.screenHeight = screenHeight;
+            this.positioner = positioner;
+        }
+
+        /** 触发这一次提示框的屏幕宽度（模组按它算自己的换行与贴边）。 */
+        public int getScreenWidth() {
+            return screenWidth;
+        }
+
+        /** 触发这一次提示框的屏幕高度。 */
+        public int getScreenHeight() {
+            return screenHeight;
+        }
+
+        /** 决定提示框位置的定位器；模组读它来判断这一帧走的是哪条定位路径。 */
+        public class_8000 getTooltipPositioner() {
+            return positioner;
+        }
+
+        /** 上游把 {@code x} 的写入口**声明在 {@code Pre} 上**（基类只有 getter），字节码是 {@code putfield x}。 */
+        public void setX(int value) {
+            this.x = value;
+        }
+
+        /** 同上，{@code putfield y}。 */
+        public void setY(int value) {
+            this.y = value;
         }
     }
 
     /** 原版画之后。 */
     public static class Post extends RenderTooltipEvent {
-        public Post(class_1799 itemStack, class_332 guiGraphics, int x, int y) {
-            super(itemStack, guiGraphics, x, y);
+        public Post(class_1799 itemStack, class_332 guiGraphics, int x, int y, class_327 font,
+                List<class_5684> components) {
+            super(itemStack, guiGraphics, x, y, font, components);
         }
     }
 
@@ -132,7 +202,7 @@ public abstract class RenderTooltipEvent extends Event {
 
         public Color(class_1799 stack, class_332 graphics, int x, int y, class_327 fr, int background,
                 int borderStart, int borderEnd, java.util.List<class_5684> components) {
-            super(stack, graphics, x, y);
+            super(stack, graphics, x, y, fr, components);
             this.originalBackground = background;
             this.originalBorderStart = borderStart;
             this.originalBorderEnd = borderEnd;

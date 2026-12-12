@@ -1,15 +1,24 @@
 package net.minecraftforge.fml.loading.moddiscovery;
 
 import cpw.mods.jarhandling.SecureJar;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
+import java.lang.module.ModuleDescriptor;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystemAlreadyExistsException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.CodeSigner;
+import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 import net.minecraftforge.forgespi.language.IModFileInfo;
 import net.minecraftforge.forgespi.language.IModInfo;
@@ -235,14 +244,184 @@ public class ModFile implements IModFile {
     /** {@link SecureJar} 的真值视图：根路径就是 jar，模块 URI 就是 jar 文件系统的根目录 URI。 */
     private final class JarView implements SecureJar {
 
+        private ModuleDescriptor moduleDescriptor;
+
         @Override
         public Path getRootPath() {
             return path;
         }
 
         @Override
-        public ModuleDataProvider moduleDataProvider() {
-            return () -> jarFileSystem().getPath("/").toUri();
+        public Path getPrimaryPath() {
+            return path;
         }
+
+        @Override
+        public SecureJar.ModuleDataProvider moduleDataProvider() {
+            return new ModuleView(this);
+        }
+
+        @Override
+        public String name() {
+            return descriptor().name();
+        }
+
+        @Override
+        public Set<String> getPackages() {
+            return descriptor().packages();
+        }
+
+        @Override
+        public Path getPath(String first, String... more) {
+            return jarFileSystem().getPath(first, more);
+        }
+
+        /** 从 {@code META-INF/services} 读服务实现（上游 {@code getProviders()} 的同一来源）。 */
+        @Override
+        public List<SecureJar.Provider> getProviders() {
+            Map<String, List<String>> byService = new TreeMap<>();
+            try (java.util.jar.JarFile jar = new java.util.jar.JarFile(path.toFile())) {
+                Enumeration<? extends java.util.jar.JarEntry> entries = jar.entries();
+                while (entries.hasMoreElements()) {
+                    java.util.jar.JarEntry entry = entries.nextElement();
+                    String entryName = entry.getName();
+                    if (!entryName.startsWith("META-INF/services/") || entry.isDirectory()) {
+                        continue;
+                    }
+                    byService.put(entryName.substring("META-INF/services/".length()),
+                            serviceProviders(jar, entry));
+                }
+            } catch (IOException unreadable) {
+                throw new UncheckedIOException("读不了制品里的服务声明（制品 " + path + "）", unreadable);
+            }
+            List<SecureJar.Provider> providers = new ArrayList<>();
+            byService.forEach((service, implementations) -> providers.add(new SecureJar.Provider(service, implementations)));
+            return List.copyOf(providers);
+        }
+
+        @Override
+        public CodeSigner[] getManifestSigners() {
+            throw new UnsupportedOperationException(
+                    "SecureJar#getManifestSigners: 本宿主不校验签名（制品 " + path + "）；"
+                            + "返回空数组会被读成「验证过，没有签名者问题」");
+        }
+
+        @Override
+        public Status verifyPath(Path entryPath) {
+            throw new UnsupportedOperationException(
+                    "SecureJar#verifyPath: 本宿主不校验签名（制品 " + path + "）");
+        }
+
+        @Override
+        public Status getFileStatus(String entryPath) {
+            throw new UnsupportedOperationException(
+                    "SecureJar#getFileStatus: 本宿主不校验签名（制品 " + path + "）");
+        }
+
+        @Override
+        public java.util.jar.Attributes getTrustedManifestEntries(String entryPath) {
+            throw new UnsupportedOperationException(
+                    "SecureJar#getTrustedManifestEntries: 本宿主不校验签名（制品 " + path + "）");
+        }
+
+        @Override
+        public boolean hasSecurityData() {
+            throw new UnsupportedOperationException(
+                    "SecureJar#hasSecurityData: 本宿主不读签名数据，没看过就没有答案（制品 " + path + "）");
+        }
+
+        /** 自动模块名与包列表：{@code ModuleFinder} 对没有 {@code module-info} 的 jar 也会推出真实描述符。 */
+        private ModuleDescriptor descriptor() {
+            synchronized (this) {
+                if (moduleDescriptor == null) {
+                    moduleDescriptor = java.lang.module.ModuleFinder.of(path).findAll().stream()
+                            .findFirst()
+                            .orElseThrow(() -> new IllegalStateException(
+                                    "制品的模块描述符算不出来（制品 " + path + "）"))
+                            .descriptor();
+                }
+                return moduleDescriptor;
+            }
+        }
+    }
+
+    /** {@code SecureJar.ModuleDataProvider} 的真值视图。 */
+    private final class ModuleView implements SecureJar.ModuleDataProvider {
+
+        private final JarView view;
+
+        private ModuleView(JarView view) {
+            this.view = view;
+        }
+
+        @Override
+        public String name() {
+            return view.descriptor().name();
+        }
+
+        @Override
+        public ModuleDescriptor descriptor() {
+            return view.descriptor();
+        }
+
+        @Override
+        public java.net.URI uri() {
+            return jarFileSystem().getPath("/").toUri();
+        }
+
+        @Override
+        public java.util.Optional<java.net.URI> findFile(String entry) {
+            FileSystem jar = jarFileSystem();
+            Path candidate = jar.getPath(entry);
+            return Files.exists(candidate) ? java.util.Optional.of(candidate.toUri()) : java.util.Optional.empty();
+        }
+
+        @Override
+        public java.util.Optional<java.io.InputStream> open(String entry) {
+            FileSystem jar = jarFileSystem();
+            Path candidate = jar.getPath(entry);
+            if (!Files.exists(candidate)) {
+                return java.util.Optional.empty();
+            }
+            try {
+                return java.util.Optional.of(Files.newInputStream(candidate));
+            } catch (IOException unreadable) {
+                throw new UncheckedIOException("打不开制品里的条目 " + entry + "（制品 " + path + "）", unreadable);
+            }
+        }
+
+        @Override
+        public java.util.jar.Manifest getManifest() {
+            try (java.util.jar.JarFile jar = new java.util.jar.JarFile(path.toFile())) {
+                return jar.getManifest();
+            } catch (IOException unreadable) {
+                throw new UncheckedIOException("读不了制品的清单（制品 " + path + "）", unreadable);
+            }
+        }
+
+        @Override
+        public CodeSigner[] verifyAndGetSigners(String entry, byte[] bytes) {
+            throw new UnsupportedOperationException(
+                    "SecureJar.ModuleDataProvider#verifyAndGetSigners: 本宿主不校验签名（制品 " + path + "）");
+        }
+    }
+
+    /** {@code META-INF/services/<service>} 里声明的实现类名（上游 {@code Provider#fromPath} 的同一读法）。 */
+    private static List<String> serviceProviders(java.util.jar.JarFile jar, java.util.jar.JarEntry entry) {
+        List<String> implementations = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(jar.getInputStream(entry), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                int comment = line.indexOf('#');
+                String candidate = (comment < 0 ? line : line.substring(0, comment)).strip();
+                if (!candidate.isEmpty()) {
+                    implementations.add(candidate);
+                }
+            }
+        } catch (IOException unreadable) {
+            throw new UncheckedIOException("读不了服务声明条目 " + entry.getName(), unreadable);
+        }
+        return List.copyOf(implementations);
     }
 }

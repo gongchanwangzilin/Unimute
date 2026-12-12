@@ -28,12 +28,23 @@ public abstract class ModelFile {
         return location;
     }
 
-    /** 已经确认存在的模型文件（上游的 {@code exists()} 由 {@code ExistingFileHelper} 回答，我们没有那套校验）。 */
+    /**
+     * 已经确认存在的模型文件：构造器收一个 {@code ExistingFileHelper}，上游 {@code exists()} 就是问它。
+     *
+     * <p>形参照抄上游 {@code (ResourceLocation, ExistingFileHelper)}，helper 原样存下来——
+     * 我们的 {@code exists()} 目前还不问它（那需要数据生成产物树，本仓没有输出端），
+     * 但**不能把入参丢掉**：丢了之后 {@code exists()} 永远只能靠猜。
+     */
     public static class ExistingModelFile extends ModelFile {
 
-        public ExistingModelFile(class_2960 location) {
+        private final net.minecraftforge.common.data.ExistingFileHelper existingHelper;
+
+        public ExistingModelFile(class_2960 location,
+                net.minecraftforge.common.data.ExistingFileHelper existingFileHelper) {
             super(location);
+            this.existingHelper = java.util.Objects.requireNonNull(existingFileHelper, "existingFileHelper");
         }
+
     }
 
     /** 不检查存在性的模型文件：模组用它引用「运行时一定有」的模型（原版的、或别的模组生成的）。 */

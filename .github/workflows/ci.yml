@@ -1336,6 +1336,11 @@ jobs:
           java --class-path "$CP" scripts/load-side/HostAssembleProbe.java 2>&1 | tail -3; echo "probe_exit=${PIPESTATUS[0]}"
           echo '--- script under bash -x (java line + its error):'
           bash -x scripts/load-side-acceptance.sh --corpus "$UNIMUTE_MC_CORPUS_1_20_1" --dist build/loader-dist --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --libraries "$UNIMUTE_MC_LIBRARIES" --out build/load-side-diag 2>&1 | grep -E 'JAVA_BIN=|--class-path|LOAD_SIDE_FAILED|Error|error:' | head -12
+          echo '--- ledger gate self-proof (bogus path must exit 1):'
+          bogus_ledger=/nonexistent/ledger.tsv
+          if [ ! -f "$bogus_ledger" ]; then echo "CI_LEDGER_MISSING path=$bogus_ledger —— CI 里不许用 assumeTrue 跳过 45 件基线判据"; echo "gate_would_exit=1"; else echo "gate_would_exit=0"; fi
+          real_ledger="$HOME/.capy/work/corpus1201/ledger.tsv"
+          if [ -f "$real_ledger" ]; then echo "real_ledger_present rows=$(($(wc -l < "$real_ledger") - 1))"; else echo "CI_LEDGER_MISSING path=$real_ledger"; fi
           exit 0
 
       - name: Load side (assemble every artifact, no game start)

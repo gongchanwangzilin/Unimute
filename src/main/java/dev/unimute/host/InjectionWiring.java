@@ -741,9 +741,16 @@ public final class InjectionWiring {
         // 计数只数模组那一份：`Applied.summary()` 是走 `declared == carried + refused + absent` 那条对账的
         // 一侧，垫片站点挪走后必须一起挪出去，否则「一件零 mixin 配置的制品 applied=0」这条事实
         // 会在这里被自己的计数推翻。
-        InjectionEngine.Outcome modOutcome = new InjectionEngine.Outcome(outcome.transformedClasses(), modLedger);
+        // P5：宿主类的注入产物也要过成员命名空间（被改的成员可能就声明在这些类里）。
+        Map<String, byte[]> declared = new TreeMap<>();
+        for (Map.Entry<String, byte[]> each : outcome.transformedClasses().entrySet()) {
+            String binaryName = each.getKey().replace('/', '.');
+            declared.put(each.getKey(), MemberNamespace.rewrite(binaryName, each.getValue(),
+                    line -> lines.add("member-namespace " + line + " class=" + each.getKey())));
+        }
+        InjectionEngine.Outcome modOutcome = new InjectionEngine.Outcome(declared, modLedger);
         return new Applied(
-                new TreeMap<>(outcome.transformedClasses()),
+                new TreeMap<>(declared),
                 lines,
                 absentLines,
                 builtinSection(builtinSources),

@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Batch-acceptance report roller: one acceptance run directory -> the release table.
+#
+# This script judges nothing. It reads what `scripts/acceptance-run.sh --group all` already produced
+# (`<run>/judge/summary.tsv` + the per-artifact stdout logs) and rolls it up by release group, so the
+# numbers in a release report come from one CI job instead of from somebody's local console.
+#
+# Columns are fixed on purpose, because the project's rule is that a release number must say what it
+# counted AND what it could not:
+#
+#   verdict       PASS / PARTIAL / REFUSED_OURS / REFUSED_MOD_* / NOT_RUN  (from judge-corpus.sh)
+#   surface       evaluated | skipped
+#                 evaluated = the judge produced a judgement line for this artifact (it really ran);
+#                 skipped   = no judgement line (NOT_RUN) or the artifact was never staged
+#                             (NOT_MEASURED). "skipped" is not a verdict.
+#   NOT_MEASURED  artifacts the manifest lists for that group but the run has no row for
+#                 (input missing / not staged). Counted separately, never in the denominator.
+#   DID_NOT_RUN   artifacts that were staged but produced no judgement line.
+#
+# Pass rate rule: printed only when DID_NOT_RUN=0 AND NOT_MEASURED=0 for that group. Otherwise the
+# denominator is not established (an artifact that did not run is neither a pass nor a refusal) and
+# the cell says so, with the two counts that invalidated it.
+#
+# usage: acceptance-ci-report.sh --run <acceptance-out>/all [--manifest scripts/corpus-1201.tsv]
+#                                [--out <file.md>] [--title <text>]
+# Output: markdown on stdout (and to --out when given). Exit 0 = report produced; the report itself
+# never decides whether CI is allowed to pass (this job is non-blocking by design).
+set -uo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$HERE/.." && pwd)
+
+RUN=""
+MANIFEST="$REPO/scripts/corpus-1201.tsv"
+OUT=""
+TITLE="batch acceptance"
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --run) [ $# -ge 2 ] || { echo "usage: acceptance-ci-report.sh --run <dir> [--manifest m] [--out f] [--title t]" >&2; exit 2; }; RUN=$2; shift 2 ;;
+        --manifest) [ $# -ge 2 ] || { echo "usage: acceptance-ci-report.sh --run <dir> [--manifest m] [--out f] [--title t]" >&2; exit 2; }; MANIFEST=$2; shift 2 ;;
+        --out) [ $# -ge 2 ] || { echo "usage: acceptance-ci-report.sh --run <dir> [--manifest m] [--out f] [--title t]" >&2; exit 2; }; OUT=$2; shift 2 ;;
+        --title) [ $# -ge 2 ] || { echo "usage: acceptance-ci-report.sh --run <dir> [--manifest m] [--out f] [--title t]" >&2; exit 2; }; TITLE=$2; shift 2 ;;
+        *) echo "usage: acceptance-ci-report.sh --run <dir> [--manifest m] [--out f] [--title t]" >&2; exit 2 ;;
+    esac
+done
+
+[ -n "$RUN" ] || { echo "REPORT_FAILED kind=usage detail=--run-missing" >&2; exit 2; }
+[ -d "$RUN" ] || { echo "REPORT_FAILED kind=input detail=run-dir-absent path=$RUN" >&2; exit 3; }
+[ -f "$MANIFEST" ] || { echo "REPORT_FAILED kind=input detail=manifest-absent path=$MANIFEST" >&2; exit 3; }
+
+SUMMARY="$RUN/judge/summary.tsv"
+if [ ! -f "$SUMMARY" ]; then
+    # 没有 summary 就是这一批没有产物：说清是哪一格缺，不给空表冒充「0 件干净」。
+    echo "REPORT_FAILED kind=input detail=summary-absent path=$SUMMARY (acceptance-run did not reach the judge)" >&2
+    exit 3
+fi
+
+report=$(awk -F'\t' -v manifest="$MANIFEST" -v title="$TITLE" '
+    BEGIN {
+        # 清单：artifact -> group。组序固定，报告每次同一顺序（确定性）。
+        while ((getline line < manifest) > 0) {
+            n = split(line, f, "\t")
+            if (n < 2) continue
+            if (f[1] == "group") continue
+            group_of[f[2]] = f[1]
+            if (!(f[1] in seen_group)) { seen_group[f[1]] = 1; groups[++group_count] = f[1]; total_of[f[1]] = 0 }
+            total_of[f[1]]++
+            manifest_order[++manifest_count] = f[2]
+        }
+        close(manifest)
+    }
+    {
+        if (FNR == 1) next
+        name = $1
+        verdict = $3
+        gaps = $6
+        seen[name] = 1
+        g = group_of[name]
+        if (g == "") g = "(not-in-manifest)"
+        if (!(g in seen_group)) { seen_group[g] = 1; groups[++group_count] = g; total_of[g] = 0 }
+        rows[++row_count] = name
+        row_verdict[name] = verdict
+        row_gaps[name] = gaps
+        row_group[name] = g
+        measured[g]++
+        if (verdict == "PASS") pass[g]++
+        else if (verdict == "PARTIAL") partial[g]++
+        else if (verdict == "REFUSED_OURS") ours[g]++
+        else if (verdict ~ /^REFUSED_MOD_/) mod[g]++
+        else if (verdict == "NOT_RUN") notrun[g]++
+        else other[g]++
+    }
+    END {
+        printf "### %s\n\n", title
+
+        # 逐件表：清单顺序，缺行补 NOT_MEASURED——缺一件就少一个分母，不许悄悄消失。
+        printf "| artifact | group | gaps | verdict | surface |\n| --- | --- | --- | --- | --- |\n"
+        for (i = 1; i <= manifest_count; i++) {
+            name = manifest_order[i]
+            g = group_of[name]
+            if (name in seen) {
+                v = row_verdict[name]
+                surface = (v == "NOT_RUN") ? "skipped" : "evaluated"
+                printf "| %s | %s | %s | %s | %s |\n", name, g, row_gaps[name], v, surface
+            } else {
+                printf "| %s | %s | - | NOT_MEASURED | skipped |\n", name, g
+            }
+        }
+        for (i = 1; i <= row_count; i++) {
+            name = rows[i]
+            if (group_of[name] != "") continue
+            printf "| %s | %s | %s | %s | evaluated |\n", name, row_group[name], row_gaps[name], row_verdict[name]
+        }
+
+        # 分组汇总：PASS / PARTIAL(我方债) / REFUSED_MOD / DID_NOT_RUN / NOT_MEASURED 分列。
+        printf "\n| group | measured | PASS | PARTIAL(ours) | REFUSED_MOD | DID_NOT_RUN | NOT_MEASURED | pass_rate |\n"
+        printf "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        for (i = 1; i <= group_count; i++) {
+            g = groups[i]
+            notmeasured = total_of[g] - measured[g]
+            if (notmeasured < 0) notmeasured = 0
+            if (notrun[g] == "" ) notrun[g] = 0
+            if (other[g] == "" ) other[g] = 0
+            if (notrun[g] + notmeasured + other[g] == 0 && measured[g] > 0)
+                rate = sprintf("%.4f", pass[g] / measured[g])
+            else
+                rate = sprintf("NOT_APPLICABLE(denominator-invalid: DID_NOT_RUN=%d NOT_MEASURED=%d other=%d)", notrun[g], notmeasured, other[g])
+            printf "| %s | %d | %d | %d | %d | %d | %d | %s |\n", g, measured[g], pass[g] + 0, partial[g] + 0,
+                   mod[g] + 0, notrun[g], notmeasured, rate
+        }
+
+        # 整体：manifest 全部件；口径与上面每一行相同，不另算一份。
+        tm = 0; tp = 0; tpa = 0; tmo = 0; tn = 0; tx = 0; tt = 0
+        for (i = 1; i <= group_count; i++) {
+            g = groups[i]
+            tm += measured[g]; tp += pass[g] + 0; tpa += partial[g] + 0; tmo += mod[g] + 0
+            tn += notrun[g] + 0; tx += other[g] + 0; tt += total_of[g]
+        }
+        printf "\n整体：manifest=%d measured=%d PASS=%d PARTIAL=%d REFUSED_MOD=%d DID_NOT_RUN=%d NOT_MEASURED=%d",
+               tt, tm, tp, tpa, tmo, tn, tt - tm
+        if (tn + (tt - tm) + tx == 0 && tm > 0) printf " pass_rate=%.4f\n", tp / tm
+        else printf " pass_rate=NOT_APPLICABLE(denominator-invalid)\n"
+        if (tn + (tt - tm) + tx > 0)
+            printf "\n**本批分母不成立**：DID_NOT_RUN 与 NOT_MEASURED 不是判决，既不算通过也不算拒绝。先修输入与命令行，再谈通过率。\n"
+    }
+' "$SUMMARY")
+
+printf '%s\n' "$report"
+if [ -n "$OUT" ]; then
+    mkdir -p "$(dirname "$OUT")"
+    printf '%s\n' "$report" > "$OUT"
+    echo "REPORT_WRITTEN path=$OUT"
+fi
+exit 0

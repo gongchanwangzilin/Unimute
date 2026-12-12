@@ -1249,3 +1249,77 @@ jobs:
 
       - name: Check commit trailers for ${{ steps.range.outputs.label }}
         run: bash scripts/check-commit-trailers.sh '${{ steps.range.outputs.base }}' '${{ steps.range.outputs.head }}'
+  # 发布数字的**唯一合法来源**：45 件真实语料的 batch 验收。
+  #
+  # 为什么是非阻塞作业：它是「读数产线」，不是「代码门」。红只说明这批读数有问题（输入没取到、
+  # 命令行写错、某件跑崩），不该拦住任何 PR 的合并。所以三件事一起做到：
+  #   * `continue-on-error: true`（作业失败不让整发 run 判红）；
+  #   * 没有任何 job `needs` 它（它不能成为别人的前置）；
+  #   * 名字里带 non-blocking，读 checks 列表的人一眼看得出它不进必需检查集。
+  #
+  # 为什么只在 dispatch 与 push:main 上跑：45 件逐件判要几十分钟，挂到每个 PR push 上是成本与
+  # 噪声，不是信号。发布数字本来也只在 main 上取。
+  #
+  # 输入从哪儿来（不许在 CI 里跑一份不完整的语料还给出通过率）：
+  #   * 45 件语料：`.github/actions/mc-inputs` → `$UNIMUTE_MC_CORPUS_1_20_1`，按
+  #     `scripts/corpus-1201.tsv` 里钉死的 Modrinth 不可变 URL 取，逐件核 sha512 + sha256 + 字节数；
+  #   * 宿主 client jar 与 mojmap 表：`scripts/fetch-mojang-inputs.sh --require 1.20.1/mojmap`；
+  #   * 加载器发行件：`build` 作业上传的 `loader-dist` artifact（按内容 sha256 自证，见 README.txt）。
+  # 少任何一样，`acceptance-run.sh` 会 `ACCEPTANCE_FAILED kind=input` 退出 3，不产出表格。
+  batch-acceptance:
+    name: batch acceptance (45 artifacts, non-blocking)
+    if: always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    needs: [build]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 与 build / probe 同一个复合 action：语料与库只解析一次、缓存键是内容指纹。
+      - name: CI inputs (Mojang libraries + 1.20.1 corpus)
+        uses: ./.github/actions/mc-inputs
+
+      - name: Mojang inputs (client jar + mapping tables)
+        run: bash scripts/fetch-mojang-inputs.sh --require 1.20.1/mojmap
+
+      # 发行件来自 `build`：`loader-dist.sh` 的 classpath.txt 是相对路径，粘到哪儿都一致，
+      # 所以这里不重编、不重打，直接用 build 已经打过的那一份。
+      - name: Download the loader distribution
+        uses: actions/download-artifact@v4
+        with:
+          name: loader-dist
+          path: build/loader-dist
+
+      # 一批 45 件。`--group all` 就是清单里的全部；分组汇总由下一步从 summary.tsv 折出来，
+      # 不重跑 judge（重跑一次就多一份可能不一致的输入）。
+      - name: Batch acceptance (all 45 artifacts)
+        run: |
+          bash scripts/acceptance-run.sh --group all             --corpus "${UNIMUTE_MC_CORPUS_1_20_1:?mc-inputs did not export the corpus path}"             --dist build/loader-dist             --libraries "${UNIMUTE_MC_LIBRARIES:?mc-inputs did not export the libraries path}"             --host build/mojang-inputs/artifacts/1.20.1/client.jar             --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)"             --out build/acceptance
+
+      # 表格与汇总**即使上一步红了也要出**：DID_NOT_RUN>0 时那份「没跑起来」的清单才是要读的东西。
+      - name: Roll the release table
+        if: always()
+        run: |
+          set -uo pipefail
+          if bash scripts/acceptance-ci-report.sh --run build/acceptance/all                --manifest scripts/corpus-1201.tsv --out build/acceptance/report.md                --title "batch acceptance: 45 real artifacts (group=all)"; then
+            cat build/acceptance/report.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "REPORT_FAILED: acceptance run did not reach the judge; see the step above" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the batch report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: batch-acceptance-${{ github.sha }}
+          path: |
+            build/acceptance
+          if-no-files-found: warn

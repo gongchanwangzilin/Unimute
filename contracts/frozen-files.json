@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.269",
+  "frozenVersion" : "1.2.270",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结 seq 243：PR #426 新增两个测试文件 src/test/java/dev/unimute/convert/SourceJarCodeIdentityTest.java 与 src/test/java/dev/unimute/failure/CodeTableReconciliationTest.java，并修改 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java、src/test/java/dev/unimute/host/T1TailsProductionTest.java 及冻结根内的 src/main/java/dev/unimute/contract/RefusalCodesExport.java；按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 2 项 / 变更 3 项 / 移除 0 项",
-    "added" : [ "src/test/java/dev/unimute/convert/SourceJarCodeIdentityTest.java", "src/test/java/dev/unimute/failure/CodeTableReconciliationTest.java" ],
-    "changed" : [ "src/main/java/dev/unimute/contract/RefusalCodesExport.java（6ab3fbbae7f19487fe89e9ceb70db3bfab04d1218dd02dda693322a5edc17f30 → 6ea56a6e2d41d1ff3de47ec534bdfc44ae8f2f492f3198ae4e5db2de0bd640f5）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（f614192aad8264263357e0afcd27faea3da0225b079302ce9651e9311c70183b → 33ca3c1c0b8e5406706d8af4ad6239594bb60fa574c1cb898c37326bc2fa70a9）", "src/test/java/dev/unimute/host/T1TailsProductionTest.java（d296eb87ae8042fcd54b32fb1e4eb762362e13a0d1819b393be51d89de111126 → 57cf2b5d5e78f17a8f8bfdc552bdbd255fc4697d56f442df2cd1da2852ac9be3）" ],
+    "reason" : "契约冻结 seq 244：PR #433 新增 src/test/java/dev/unimute/contract/ChainGateTopologyTest.java 并修改 src/main/java/dev/unimute/contract/ContractFreezer.java（本笔同时修改链门禁的实现：filesTouchedBetween 由 rev-list --ancestry-path 逐提交 diff-tree 改为两棵树直差 git diff --name-only --no-renames）；回溯审计口径即门禁自身谓词，从 historyRewrite.atEntrySeq=180 起共 63 段，漏登记 0 条（head=origin/main 203288d8a1d7）；按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 1 项 / 变更 1 项 / 移除 0 项",
+    "added" : [ "src/test/java/dev/unimute/contract/ChainGateTopologyTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（27c4ef5ae1877fd486ffa83306a47443eac0765d2e7591571f3c4d883de11834 → 37ad69618337196a4b1091193ee39be32af8663078035dff18d0bc5a5a972bee）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1258,6 +1258,11 @@
     "added" : [ "src/test/java/dev/unimute/convert/SourceJarCodeIdentityTest.java", "src/test/java/dev/unimute/failure/CodeTableReconciliationTest.java" ],
     "changed" : [ "src/main/java/dev/unimute/contract/RefusalCodesExport.java（6ab3fbbae7f19487fe89e9ceb70db3bfab04d1218dd02dda693322a5edc17f30 → 6ea56a6e2d41d1ff3de47ec534bdfc44ae8f2f492f3198ae4e5db2de0bd640f5）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（f614192aad8264263357e0afcd27faea3da0225b079302ce9651e9311c70183b → 33ca3c1c0b8e5406706d8af4ad6239594bb60fa574c1cb898c37326bc2fa70a9）", "src/test/java/dev/unimute/host/T1TailsProductionTest.java（d296eb87ae8042fcd54b32fb1e4eb762362e13a0d1819b393be51d89de111126 → 57cf2b5d5e78f17a8f8bfdc552bdbd255fc4697d56f442df2cd1da2852ac9be3）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结 seq 244：PR #433 新增 src/test/java/dev/unimute/contract/ChainGateTopologyTest.java 并修改 src/main/java/dev/unimute/contract/ContractFreezer.java（本笔同时修改链门禁的实现：filesTouchedBetween 由 rev-list --ancestry-path 逐提交 diff-tree 改为两棵树直差 git diff --name-only --no-renames）；回溯审计口径即门禁自身谓词，从 historyRewrite.atEntrySeq=180 起共 63 段，漏登记 0 条（head=origin/main 203288d8a1d7）；按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 1 项 / 变更 1 项 / 移除 0 项",
+    "added" : [ "src/test/java/dev/unimute/contract/ChainGateTopologyTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（27c4ef5ae1877fd486ffa83306a47443eac0765d2e7591571f3c4d883de11834 → 37ad69618337196a4b1091193ee39be32af8663078035dff18d0bc5a5a972bee）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1316,6 +1321,7 @@
     "src/test/java/dev/unimute/check/StaticCheckRulesTest.java" : [ "abstainAnnotationMustCiteExistingClause", "abstainAnnotationSilencesRules", "cleanFixtureProducesNoFindings", "emptyInputIsNotAPass", "emptyRefusalSinkDeclarationsDoNotCountAsReporting", "mainSourcesProduceZeroFindings", "ruleFixturesProduceExpectedFindings", "ruleIdsAreUniqueAndBoundToClauses", "rulesAreDocumented", "sourceLine", "unparsableSourceFailsInsteadOfBeingSkipped", "x" ],
     "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java" : [ "aNormalMethodThatPrintsIsNotASink", "printUsage", "reportDefect", "reportFailure", "secondSinkImplementationUnderAnotherNameIsReported", "theOneRecognizedSinkNameIsNotReported" ],
     "src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java" : [ "anchorRefCarriesNamespaceAndDescriptorAndForbidsUnknownKeys", "everyD7CodeIsRegisteredWithAPlayerFacingSentence", "phaseVocabularyIsExactlyTheFourBoundaryAndCallPhases", "registryWindowCarriesOpenCloseAndLateRegister", "selectorIsRequiredForCallPhasesAndForbiddenForBoundaryPhases", "stableCodesAreLabelledAsRecordsNotDefects", "topLevelRequiredFieldsAreExactlyTheSpecifiedSix", "upstreamDeclaredPhaseRequiresEvidence" ],
+    "src/test/java/dev/unimute/contract/ChainGateTopologyTest.java" : [ "aBranchCutFromAnOlderBaseStillContributesItsFiles", "commit", "git", "write" ],
     "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" : [ "boundaryLineage", "boundaryOnlyExemptsTheEntriesBeforeItAndExplainsWhy", "realChainHasNoProblemsLeftAfterTheBoundary" ],
     "src/test/java/dev/unimute/contract/ChainSegmentScopeTest.java" : [ "aBranchThatReallyTouchesAnUndeclaredFrozenFileIsStillReported", "aStalePullRequestIsNotBlamedForTheBasesOwnNetZeroCommits", "commit", "git", "sha256", "write", "writeChain" ],
     "src/test/java/dev/unimute/contract/Clause006CompletenessTest.java" : [ "aStepThatDidNotTakeEffectNeverDerivesAFullyEffectiveVerdict", "schemaAcceptsAnIrThatOnlyCarriesKnownUncarriedDeclarations", "schemaRefusesAnIrThatStillCarriesAnUnmappedDeclaration" ],
@@ -1999,7 +2005,7 @@
     "sha256" : "7223b26464e498c6775131ccab00f1b2574ca667a576402b0cb78c512f720732"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezer.java",
-    "sha256" : "27c4ef5ae1877fd486ffa83306a47443eac0765d2e7591571f3c4d883de11834"
+    "sha256" : "37ad69618337196a4b1091193ee39be32af8663078035dff18d0bc5a5a972bee"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
     "sha256" : "61bbce3b228a5ae3253ddcb6ae19cc61d45c09b3c5d27c0fadf0a0792780bd6c"
@@ -2180,6 +2186,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java",
     "sha256" : "a67d236af26d3a1988b349825e342fd6f347e9277031f82ee04a625a058b2a07"
+  }, {
+    "path" : "src/test/java/dev/unimute/contract/ChainGateTopologyTest.java",
+    "sha256" : "2b2410ffab90c12f3d40eacb446d4f7501affe309bc0ea1ca4d5cbbe3560b3ff"
   }, {
     "path" : "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java",
     "sha256" : "c51a58312394c7961e46d9fce9fef99dc4a267fd48242c9e8fc80ceb444dfc38"

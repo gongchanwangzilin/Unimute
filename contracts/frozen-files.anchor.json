@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "dcfeced58013f5f06ac51d30620957f0c4964124acdcea85f7721b1a01d422c5",
+  "sha256" : "e0e8ac0b641ae2fd3f731baf5cabccd31d33964a21efa38edccf5717d63bfe83",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结 seq 243：PR #426 新增两个测试文件 src/test/java/dev/unimute/convert/SourceJarCodeIdentityTest.java 与 src/test/java/dev/unimute/failure/CodeTableReconciliationTest.java，并修改 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java、src/test/java/dev/unimute/host/T1TailsProductionTest.java 及冻结根内的 src/main/java/dev/unimute/contract/RefusalCodesExport.java；按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 2 项 / 变更 3 项 / 移除 0 项",
-  "chainVersion" : "1.2.269"
+  "lastChangeReason" : "契约冻结 seq 244：PR #433 新增 src/test/java/dev/unimute/contract/ChainGateTopologyTest.java 并修改 src/main/java/dev/unimute/contract/ContractFreezer.java（本笔同时修改链门禁的实现：filesTouchedBetween 由 rev-list --ancestry-path 逐提交 diff-tree 改为两棵树直差 git diff --name-only --no-renames）；回溯审计口径即门禁自身谓词，从 historyRewrite.atEntrySeq=180 起共 63 段，漏登记 0 条（head=origin/main 203288d8a1d7）；按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 1 项 / 变更 1 项 / 移除 0 项",
+  "chainVersion" : "1.2.270"
 }

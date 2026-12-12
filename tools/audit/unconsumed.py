@@ -36,6 +36,9 @@ import tempfile
 
 TOOL_VERSION = "1.0.0"
 
+# 本脚本覆盖的判据类别：写进基线头，半年后能回答「这份基线是按哪套判据生成的」。
+UNCONSUMED_JUDGEMENTS = ["type-unreferenced", "method-unreferenced", "field-unreferenced", "enum-const-unreferenced"]
+
 SHIM_PREFIXES = (
     "net/fabricmc/",
     "net/minecraftforge/",
@@ -252,6 +255,25 @@ def self_test() -> int:
     return 0 if ok else 1
 
 
+def _refuse_overwrite(path, judgements):
+    """同文件名绝不覆盖：已有文件的 judgements 与本次不同，就不许写。
+
+    覆盖等于抹掉历史——以后再没人回答得出「这一批比上一批好还是坏」。
+    判据变了就换新文件名（`…-v2.json`、`v3`…）。
+    """
+    if not os.path.isfile(path):
+        return
+    try:
+        with open(path, encoding="utf-8") as fh:
+            old = json.load(fh).get("judgements")
+    except (ValueError, OSError):
+        return
+    if old is not None and list(old) != list(judgements):
+        raise SystemExit(
+            f"拒绝覆盖 {path}：该文件的 judgements={old}，本次 judgements={judgements}。"
+            "判据变了就换新文件名（…-v2.json / v3…），不许把新口径写进同一份基线。")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
@@ -281,6 +303,7 @@ def main(argv=None) -> int:
 
     keys = {key_of(f) for f in hard}
     if args.write_baseline:
+        _refuse_overwrite(args.write_baseline, UNCONSUMED_JUDGEMENTS)
         head = subprocess.run(["git", "-C", args.root, "rev-parse", "HEAD"],
                               capture_output=True, text=True).stdout.strip()
         with open(args.write_baseline, "w", encoding="utf-8") as fh:
@@ -290,7 +313,8 @@ def main(argv=None) -> int:
                 "head": head,
                 "written_at": __import__("datetime").datetime.now(
                     __import__("datetime").timezone.utc).isoformat(timespec="seconds"),
-                "keys": sorted(keys),
+                "judgements": UNCONSUMED_JUDGEMENTS,
+                "keys": sorted(set(keys)),
             }, fh, ensure_ascii=False, indent=1)
         return 0
     if args.baseline and os.path.isfile(args.baseline):

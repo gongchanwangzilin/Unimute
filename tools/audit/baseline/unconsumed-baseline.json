@@ -1,8 +1,14 @@
 {
  "tool": "unconsumed.py",
  "tool_version": "1.0.0",
- "head": "d60b95709136e8d29bc5fe036392ab0fce3bb1cd",
- "written_at": "2026-12-12T15:10:53+00:00",
+ "head": "824b86404d5783a64293981439da5a3b10b20dff",
+ "written_at": "2026-12-12T15:35:39+00:00",
+ "judgements": [
+  "type-unreferenced",
+  "method-unreferenced",
+  "field-unreferenced",
+  "enum-const-unreferenced"
+ ],
  "keys": [
   "enum_const|src/main/java/com/electronwill/nightconfig/core/EnumGetMethod.java|ORDINAL_OR_NAME",
   "enum_const|src/main/java/com/electronwill/nightconfig/core/EnumGetMethod.java|ORDINAL_OR_NAME_IGNORECASE",

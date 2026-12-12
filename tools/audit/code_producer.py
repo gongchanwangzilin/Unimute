@@ -32,6 +32,9 @@ import subprocess
 import datetime
 
 TOOL_VERSION = "1.0.0"
+
+# 本脚本覆盖的判据类别：写进基线头，半年后能回答「这份基线是按哪套判据生成的」。
+CODE_PRODUCER_JUDGEMENTS = ["registered-without-producer", "unregistered-literal", "registered-but-bare-literal"]
 import re
 import sys
 import tempfile
@@ -169,7 +172,8 @@ def main(argv=None) -> int:
             json.dump({"registered_only": reg_only, "unregistered": unreg}, fh,
                       ensure_ascii=False, indent=1)
     keys = sorted({("registered_only", c) for c in reg_only}
-                  | {("unregistered", u["code"]) for u in unreg})
+                  | {("unregistered", u["code"]) for u in unreg}
+                  | {("bare_literal", c) for c in bare_literal})
     if args.write_baseline:
         _write_baseline(args.write_baseline, args.root, [list(k) for k in keys])
         return 0
@@ -178,13 +182,35 @@ def main(argv=None) -> int:
     return 6 if (reg_only or unreg) else 0
 
 
+def _refuse_overwrite(path, judgements):
+    """同文件名绝不覆盖：已有文件的 judgements 与本次不同，就不许写。
+
+    覆盖等于抹掉历史——以后再没人回答得出「这一批比上一批好还是坏」。
+    判据变了就换新文件名（`…-v2.json`、`v3`…）。
+    """
+    import os as _os
+    if not _os.path.isfile(path):
+        return
+    try:
+        with open(path, encoding="utf-8") as fh:
+            old = json.load(fh).get("judgements")
+    except (ValueError, OSError):
+        return
+    if old is not None and list(old) != list(judgements):
+        raise SystemExit(
+            f"拒绝覆盖 {path}：该文件的 judgements={old}，本次 judgements={judgements}。"
+            "判据变了就换新文件名（…-v2.json / v3…），不许把新口径写进同一份基线。")
+
+
 def _write_baseline(path, root, keys):
+    _refuse_overwrite(path, CODE_PRODUCER_JUDGEMENTS)
     head = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"],
                           capture_output=True, text=True).stdout.strip()
     with open(path, "w", encoding="utf-8") as fh:
         json.dump({"tool": "code_producer.py", "tool_version": TOOL_VERSION, "head": head,
                    "written_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-                   "keys": keys}, fh, ensure_ascii=False, indent=1)
+                   "judgements": CODE_PRODUCER_JUDGEMENTS,
+                   "keys": [list(k) for k in sorted({tuple(k) for k in keys})]}, fh, ensure_ascii=False, indent=1)
 
 
 def _compare_baseline(path, keys):

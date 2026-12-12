@@ -1437,7 +1437,7 @@ public final class LoaderPipeline {
                     formatNotes.add("member-namespace override-check=unavailable —— 计划期没有覆盖链，"
                             + "覆写/接口实现这类「不许改名」的判据在事实收集这一步不生效（撞上时由落点裁定暴露）");
                 }
-                for (dev.unimute.plan.MemberKey member : declaredMembers(jar.requireEntry(entry))) {
+                for (DeclaredMember member : declaredMembers(jar.requireEntry(entry))) {
                     for (String target : targets) {
                         memberAdditions.add(new dev.unimute.plan.MemberAddition(
                                 unitId,
@@ -1454,17 +1454,19 @@ public final class LoaderPipeline {
         }
     }
 
+    /** 一条「名字 + 描述符 + 种类」的声明事实：owner 由调用方按 target 填，不在这里造空 owner 的键。 */
+    private record DeclaredMember(String name, String descriptor, dev.unimute.plan.MemberKey.Kind kind) {}
+
     /** 一个混合类自己声明的字段与方法（去掉 {@code <init>}/{@code <clinit>} 与合成 lambda 体）。 */
-    private static java.util.List<dev.unimute.plan.MemberKey> declaredMembers(byte[] bytes) {
-        java.util.List<dev.unimute.plan.MemberKey> declared = new java.util.ArrayList<>();
+    private static java.util.List<DeclaredMember> declaredMembers(byte[] bytes) {
+        java.util.List<DeclaredMember> declared = new java.util.ArrayList<>();
         new org.objectweb.asm.ClassReader(bytes)
                 .accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
                     @Override
                     public org.objectweb.asm.FieldVisitor visitField(
                             int access, String name, String descriptor, String signature, Object value) {
                         if (renamableMemberName(name)) {
-                            declared.add(new dev.unimute.plan.MemberKey(
-                                    "", name, descriptor, dev.unimute.plan.MemberKey.Kind.FIELD));
+                            declared.add(new DeclaredMember(name, descriptor, dev.unimute.plan.MemberKey.Kind.FIELD));
                         }
                         return null;
                     }
@@ -1473,8 +1475,7 @@ public final class LoaderPipeline {
                     public org.objectweb.asm.MethodVisitor visitMethod(
                             int access, String name, String descriptor, String signature, String[] exceptions) {
                         if (renamableMemberName(name)) {
-                            declared.add(new dev.unimute.plan.MemberKey(
-                                    "", name, descriptor, dev.unimute.plan.MemberKey.Kind.METHOD));
+                            declared.add(new DeclaredMember(name, descriptor, dev.unimute.plan.MemberKey.Kind.METHOD));
                         }
                         return null;
                     }

@@ -232,22 +232,33 @@ public final class MemberNamespacePlan {
     /** 一条落盘记录。{@code renamedTo} 为空串表示「这一格只记了 keeper，本次没改名」。 */
     record StoredDecision(String fingerprint, String kind, String subject, String chosen, String renamedTo) {}
 
+    /**
+     * 一条要进启动摘要的风险行：存盘读/写出问题时统一从这个汇里出。
+     *
+     * <p>它是本类唯一的失败汇（SC008 只许一个名字）：存盘坏掉是我们的缺陷，必须让读摘要的人看见，
+     * 不许静默当成「没有记录」。
+     */
+    private static void reportDefect(List<String> risks, String line) {
+        risks.add(line);
+    }
+
     private static Map<String, StoredDecision> read(Path gameDir, List<String> risks) {
         Map<String, StoredDecision> stored = new TreeMap<>();
-        if (gameDir == null) {
-            return stored;
+        Path file = gameDir == null ? null : gameDir.resolve(STORE_RELATIVE);
+        if (file != null && Files.isRegularFile(file)) {
+            readInto(file, stored, risks);
         }
-        Path file = gameDir.resolve(STORE_RELATIVE);
-        if (!Files.isRegularFile(file)) {
-            return stored;
-        }
+        return stored;
+    }
+
+    private static void readInto(Path file, Map<String, StoredDecision> stored, List<String> risks) {
         try {
             var root = JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
             int version = root.path("version").asInt(-1);
             if (version != VERSION) {
-                risks.add("MEMBER_NAMESPACE_STORE_VERSION_UNKNOWN path=" + file + " version=" + version
+                reportDefect(risks, "MEMBER_NAMESPACE_STORE_VERSION_UNKNOWN path=" + file + " version=" + version
                         + " —— 只认版本 " + VERSION + "，本次按「没有记录」处理，改完覆盖写回");
-                return stored;
+                return;
             }
             for (var node : root.path("entries")) {
                 String fingerprint = node.path("fingerprint").asText("");
@@ -263,15 +274,17 @@ public final class MemberNamespacePlan {
             }
         } catch (IOException | RuntimeException unreadable) {
             // 读不出来不是「没有记录」：留一行，让人知道这次不是干净起步。裁定仍按确定性规则重算。
-            risks.add("MEMBER_NAMESPACE_STORE_UNREADABLE path=" + file + " —— " + unreadable
+            reportDefect(risks, "MEMBER_NAMESPACE_STORE_UNREADABLE path=" + file + " —— " + unreadable
                     + "；本次按「没有记录」重新裁定，改完覆盖写回");
         }
-        return stored;
     }
 
     private static Optional<Path> write(Path gameDir, Iterable<StoredDecision> entries, List<String> risks) {
+        Optional<Path> written = Optional.empty();
         if (gameDir == null) {
-            return Optional.empty();
+            reportDefect(risks, "MEMBER_NAMESPACE_STORE_SKIPPED —— 本次没有游戏目录，改名裁定不落盘"
+                    + "（下次启动按当时的排名重新裁定，可能改另一个人）");
+            return written;
         }
         Path file = gameDir.resolve(STORE_RELATIVE);
         ObjectNode root = JSON.createObjectNode();
@@ -292,13 +305,13 @@ public final class MemberNamespacePlan {
             Files.createDirectories(file.getParent());
             Files.writeString(file, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n",
                     StandardCharsets.UTF_8);
-            return Optional.of(file);
+            written = Optional.of(file);
         } catch (IOException unwritable) {
             // 写不下去不能当没事：下次启动会重新裁定（结果可能不同），必须让人知道。
-            risks.add("MEMBER_NAMESPACE_STORE_UNWRITABLE path=" + file + " —— " + unwritable
+            reportDefect(risks, "MEMBER_NAMESPACE_STORE_UNWRITABLE path=" + file + " —— " + unwritable
                     + "；本次裁定只在这一次生效，下次启动可能改另一个人");
-            return Optional.empty();
         }
+        return written;
     }
 
     /** 把不参与改名的两类（构造器与类初始化器）挡在事实收集这一步之外，供收集方共用。 */

@@ -207,10 +207,10 @@ final class MemberNamespace {
         }
 
         private void reference(String owner, String name, String descriptor, MemberKey.Kind kind) {
-            if (owner == null || name == null || descriptor == null || owner.isEmpty()) {
-                return;
+            // 正向守卫：只有三样都在才是可判的引用（ASM 不会给 null，这一支只为不造空键）。
+            if (owner != null && name != null && descriptor != null && !owner.isEmpty()) {
+                references.add(new MemberKey(owner, name, descriptor, kind));
             }
-            references.add(new MemberKey(owner, name, descriptor, kind));
         }
     }
 

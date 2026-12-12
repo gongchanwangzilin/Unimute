@@ -1083,6 +1083,46 @@ public final class CodeLabels {
                 "CLS-006"));
 
         register(map, new Label(
+                Refusals.MEMBER_NAMESPACE_REFERENCE_STALE, Owner.LOADER_DEFECT,
+                "加载器给两个模组的新成员改名之后，还有一处代码在用旧名字调用它，因此停下了这次启动；"
+                        + "漏改的是加载器这一步，不是模组写错了。",
+                "模组作者无需改动；把这份报告交给加载器开发者——引用重定向漏了一条，属于加载器的计划缺陷。",
+                "CLS-004"));
+        register(map, new Label(
+                Refusals.MEMBER_NAMESPACE_DECLARATION_ABSENT, Owner.LOADER_DEFECT,
+                "加载器计划给某个新成员改名，但改完之后在目标类里找不到那个新名字，因此停下了这次启动；"
+                        + "计划与执行对不上是加载器自己的问题。",
+                "模组作者无需改动；把这份报告交给加载器开发者——改名计划与改写结果不一致。",
+                "CLS-004"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.MEMBER_NAMESPACE_UNRESOLVABLE.code(), Owner.LOADER_DEBT,
+                "两个模组在同一个类上撞了同名成员，而这一条属于「改名会改坏」的形态（覆写、接口实现等），"
+                        + "加载器还没有别的解，只能先在摘要里说明。",
+                "无需操作；加载器会在后续版本里给出可选处置。这条不影响这次启动。",
+                "CLS-004"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.MEMBER_NAMESPACE_AMBIGUOUS_REFERENCE.code(), Owner.LOADER_DEBT,
+                "加载器在改名后看到一处引用的归属判不出来（同一类上还有同名但签名不同的成员），"
+                        + "只能把它记下来而不是猜。",
+                "无需操作；这条是加载器视野的边界，不影响正常加载。",
+                "CLS-004"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.RENDER_THREAD_AFFINITY_UNPROVEN.code(), Owner.LOADER_DEBT,
+                "这个模组改的是渲染目标，而加载器无法证明它只在渲染线程被调用；功能照常加载，风险记在这里。",
+                "无需操作；若出现渲染线程相关的崩溃，把这份报告交给加载器开发者。",
+                "CLS-004"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.RENDER_INIT_ORDER_UNPROVEN.code(), Owner.LOADER_DEBT,
+                "这个模组往渲染目标上加了成员，而这些成员可能在渲染管线建立之前就被初始化；"
+                        + "加载器没有可证明的时序证据，只能把它记下来。",
+                "无需操作；若出现渲染初始化阶段的崩溃，把这份报告交给加载器开发者。",
+                "CLS-004"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.RENDER_HOOK_ORDER_UNDECIDED.code(), Owner.LOADER_DEBT,
+                "两处注入落在同一个渲染点上，而它们都没有声明先后顺序；加载器无法定序，只能记下来。",
+                "无需操作；若渲染结果与预期不符，把这份报告交给加载器开发者。",
+                "CLS-004"));
+        register(map, new Label(
                 Refusals.PLAN_REGISTRATION_ID_TWICE, Owner.LOADER_DEFECT,
                 "加载器在装载前编排模组功能时，把同一个注册项算了两遍，因此停下了这次启动；这一处重复出在加载器自己排计划这一步，不是模组写错了。",
                 "模组作者无需改动；把这次报告交给加载器开发者——计划期的唯一性没算出来，属于加载器的计划缺陷。",

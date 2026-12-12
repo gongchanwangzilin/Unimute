@@ -44,7 +44,7 @@ public final class UmIr {
 
     public enum DependencyKind { REQUIRED, RECOMMENDS, SUGGESTS, BREAKS, CONFLICTS }
 
-    public enum InjectionStrategy { OVERWRITE, INJECT, REDIRECT, MODIFY_ARG, MODIFY_VARIABLE, ACCESSOR, INVOKER }
+    public enum InjectionStrategy { OVERWRITE, INJECT, REDIRECT, MODIFY_ARG, MODIFY_VARIABLE, MODIFY_CONSTANT, ACCESSOR, INVOKER }
 
     /** 入口点写成 {@code Class::method} 时的调用形态。 */
     public enum MethodReferenceKind { STATIC, INSTANCE }

@@ -3,6 +3,7 @@ package dev.unimute.host;
 import dev.unimute.convert.FabricConverter;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.LoaderClaims;
+import dev.unimute.convert.LoadUnits;
 import dev.unimute.convert.NestedModules;
 import dev.unimute.depend.DependencyGraph;
 import dev.unimute.depend.DependencySources;
@@ -157,12 +158,23 @@ public final class LoaderPipeline {
      * @param debts    这件制品带的能力缺口（我方债），不构成拒绝
      */
     public record ArtifactOutcome(
-            String artifact, List<String> modIds, List<LoadRefusal> refusals, List<String> debts) {
+            String artifact,
+            List<String> modIds,
+            List<LoadRefusal> refusals,
+            List<String> debts,
+            List<UmIr.LoadUnit> units) {
 
         public ArtifactOutcome {
             modIds = List.copyOf(modIds);
             refusals = List.copyOf(refusals);
             debts = List.copyOf(debts);
+            units = List.copyOf(units);
+        }
+
+        /** 老的四参形态：{@code units} 缺省为空表（＝这次没有展开出单元）。 */
+        public ArtifactOutcome(
+                String artifact, List<String> modIds, List<LoadRefusal> refusals, List<String> debts) {
+            this(artifact, modIds, refusals, debts, List.of());
         }
 
         /** 这件制品是否被拒（缺口不算拒绝：缺口是债，我们仍然加载）。 */
@@ -357,13 +369,23 @@ public final class LoaderPipeline {
         record Converted(
                 List<UmIr.Mod> mods,
                 Map<String, GapLedger.Reconciliation> reconciliations,
-                LoadClassSet classSet)
+                LoadClassSet classSet,
+                List<UmIr.LoadUnit> units)
                 implements Stage {
 
             public Converted {
                 mods = List.copyOf(mods);
                 reconciliations = Map.copyOf(reconciliations);
                 java.util.Objects.requireNonNull(classSet, "converted.classSet");
+                units = List.copyOf(units);
+            }
+
+            /** 老的三参形态：{@code units} 缺省为空表（＝调用方还没接单元层）。 */
+            public Converted(
+                    List<UmIr.Mod> mods,
+                    Map<String, GapLedger.Reconciliation> reconciliations,
+                    LoadClassSet classSet) {
+                this(mods, reconciliations, classSet, List.of());
             }
         }
 
@@ -736,7 +758,7 @@ public final class LoaderPipeline {
                     modIds.add(mod.mod().id());
                     debts.addAll(debtLinesOf(mod, debtLines));
                 }
-                artifactOutcomes.add(new ArtifactOutcome(artifact, modIds, List.of(), debts));
+                artifactOutcomes.add(new ArtifactOutcome(artifact, modIds, List.of(), debts, converted.units()));
                 continue;
             }
             throw new IllegalStateException("单制品转换只能返回 Converted 或 Refused，实际 " + outcome);
@@ -937,7 +959,7 @@ public final class LoaderPipeline {
             }
         }
         return new Stage.Converted(List.copyOf(merged), convertedStage.reconciliations(),
-                convertedStage.classSet());
+                convertedStage.classSet(), convertedStage.units());
     }
 
     /**
@@ -959,10 +981,18 @@ public final class LoaderPipeline {
      * 0 个入口点」，于是依赖校验看见的是「同包的模块不存在」，把一次**我们没转**记成模组的
      * {@code DEPENDENCY_MISSING}——性质错，玩家还会去装一个不需要装的 jar。
      */
-    private Stage convertAs(SourceJar jar, LoaderClaims.Format format) {
+    private Stage convertAs(SourceJar jar, LoaderClaims.Format format) throws IOException {
+        // 装载单元是**制品级**的展开：一个制品里有几份声明、各归哪个加载器，与「这一次按哪种格式转换」无关。
+        // 所以它在这里算一次，结果随 Stage.Converted 一起交出去；转换器不认识它，也不需要认识。
+        LoadUnits.Plan unitPlan = LoadUnits.expand(jar);
+        formatNotes.addAll(unitPlan.notes());
+        if (unitPlan instanceof LoadUnits.Refused unitRefused) {
+            // 同 id 两份实质化声明写了两个版本：带码原样交出，不在这里另包一层异常、也不换成别的码。
+            return new Stage.Refused(List.of(unitRefused.refusal()));
+        }
         Collector collector;
         try {
-            collector = new Collector(jar);
+            collector = new Collector(jar, unitPlan.units());
         } catch (LinkageError unreachable) {
             // 「我们的类取不到」与「制品有问题」必须分开：前者是环境（类目录在加载期间被换掉），
             // 后者才是要写进逐件判决的那一类。真实事故：EXIT=3 崩在 `new Collector(jar)`，
@@ -1065,6 +1095,8 @@ public final class LoaderPipeline {
     private final class Collector {
 
         private final SourceJar jar;
+        /** 装载单元：制品级展开的结果，与模块数量无关（一份描述符就是一份声明）。 */
+        private final List<UmIr.LoadUnit> units;
         private final List<UmIr.Mod> mods = new ArrayList<>();
         private final Map<String, GapLedger.Reconciliation> reconciliations = new LinkedHashMap<>();
         private final List<LoadRefusal> refusals = new ArrayList<>();
@@ -1072,8 +1104,9 @@ public final class LoaderPipeline {
         private final Map<String, java.util.function.Function<String, byte[]>> readers = new LinkedHashMap<>();
         private java.util.Optional<String> uncovered = java.util.Optional.empty();
 
-        Collector(SourceJar jar) {
+        Collector(SourceJar jar, List<UmIr.LoadUnit> units) {
             this.jar = jar;
+            this.units = List.copyOf(units);
             // 类集合与转换同源：条目来自**这一次**读到的容器，不重新打开制品再扫。
             recordContainer(jar);
             for (String nested : jar.nestedJars()) {
@@ -1131,7 +1164,7 @@ public final class LoaderPipeline {
                 return new Stage.Refused(List.copyOf(refusals));
             }
             return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations),
-                    LoadClassSet.of(containers, readers, uncovered));
+                    LoadClassSet.of(containers, readers, uncovered), units);
         }
     }
 

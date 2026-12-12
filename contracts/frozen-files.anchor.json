@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "b70831b59d8a9a1cf1f8eedb31cdaf10e253f3cad356ea8501a1f32f4f82af5d",
+  "sha256" : "f85dcd732ff232c1f1090289a4507e0f59003289b25bc8fb3d4e756b95cb664e",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "#490 在冻结之后补的一笔（两处永假分支删掉、渲染事实改从 IR 真实目标算）带来的新用例：新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java；plan/** 与 host/** 不在冻结根内，故 plan/RenderTier.java 与 host/LoaderPipeline.java 不进账。按 CLS-016 与 CLS-024 记账。",
-  "chainVersion" : "1.2.298"
+  "lastChangeReason" : "#476 L-3 的 SRG 成员名桥与 L-4 的嵌套提示补上一组判定来源用例：新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java、src/test/java/dev/unimute/host/LoaderNestedNotesTest.java；host/** 与 net/minecraftforge/** 不在冻结根内，故 host/SrgMemberNames.java、host/ModByteProjection.java、host/LoaderMain.java 与 ObfuscationReflectionHelper.java 不进账。按 CLS-016 与 CLS-024 记账。",
+  "chainVersion" : "1.2.299"
 }

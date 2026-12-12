@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.298",
+  "frozenVersion" : "1.2.299",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "#490 在冻结之后补的一笔（两处永假分支删掉、渲染事实改从 IR 真实目标算）带来的新用例：新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java；plan/** 与 host/** 不在冻结根内，故 plan/RenderTier.java 与 host/LoaderPipeline.java 不进账。按 CLS-016 与 CLS-024 记账。",
-    "added" : [ "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" ],
+    "reason" : "#476 L-3 的 SRG 成员名桥与 L-4 的嵌套提示补上一组判定来源用例：新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java、src/test/java/dev/unimute/host/LoaderNestedNotesTest.java；host/** 与 net/minecraftforge/** 不在冻结根内，故 host/SrgMemberNames.java、host/ModByteProjection.java、host/LoaderMain.java 与 ObfuscationReflectionHelper.java 不进账。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/host/LoaderNestedNotesTest.java", "src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -1403,6 +1403,11 @@
     "added" : [ "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "#476 L-3 的 SRG 成员名桥与 L-4 的嵌套提示补上一组判定来源用例：新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java、src/test/java/dev/unimute/host/LoaderNestedNotesTest.java；host/** 与 net/minecraftforge/** 不在冻结根内，故 host/SrgMemberNames.java、host/ModByteProjection.java、host/LoaderMain.java 与 ObfuscationReflectionHelper.java 不进账。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/host/LoaderNestedNotesTest.java", "src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1683,6 +1688,7 @@
     "src/test/java/dev/unimute/host/LoadUnitPipelineTest.java" : [ "everyDeclarationOfAMultiDescriptorArtifactIsReported", "fabricJson", "modsToml", "neoforgeToml", "singleDeclarationArtifactCarriesExactlyOneUnit", "twoVersionsUnderOneIdRefuseTheArtifactWithItsCode" ],
     "src/test/java/dev/unimute/host/LoaderIdentitySelfEvidenceTest.java" : [ "identitiesAreSortedSoTheLineIsComparableAcrossRuns", "theLineCarriesBothTheSourceAndTheIdentitiesWeAnswer" ],
     "src/test/java/dev/unimute/host/LoaderMainTest.java" : [ "nonZipArtifactIsRefusedWithACodeInsteadOfBeingPassed", "printsTheModIdsAndSlotsAndExitsZeroWhenTheLoadIsPlanned", "printsTheUsageAndExitsTwoWhenAJarPathDoesNotExist", "printsTheUsageAndExitsTwoWhenNoArgumentIsGiven", "unjudgeableOptionalMixinIsRecordedAsDebtInsteadOfSkipped", "unjudgeableTargetDoesNotRefuseAndRecordsTheDebt", "zeroModsIsALegalLaunchThatStillPasses" ],
+    "src/test/java/dev/unimute/host/LoaderNestedNotesTest.java" : [ "emptyNotesProduceNoLines", "linesAreSortedByArtifactSoOutputDoesNotDependOnMapOrder", "nestedNotesBecomeAbandonedLinesWithTheirCode" ],
     "src/test/java/dev/unimute/host/LoaderPipelineTest.java" : [ "accessWidenerIsRecordedAsOurDebtAndStillPlans", "bareHostJarCannotProveAbsenceSoTheGapIsRecordedAndTheLoadContinues", "capabilityGapIsRecordedAsOurDebtAndNeverAsAModDefect", "modSideRefusalsDoNotEnterTheGapBucket", "neoforgeSideDeclarationIsUnderstoodInsteadOfBeingAnUnmappedDeclaration", "planningIsDeterministic", "plansAModAgainstARealHostJar", "plansARealNeoForgeModThroughTheNeoForgePath", "plansNeoForgeModDeterministically", "refusesWhenArtifactCarriesNoLoaderMetadata", "refusesWhenTwoModsFightOverTheSameExclusiveSlot", "stubMetadataIsIgnoredAndTheSubstantiatedLoaderIsChosen" ],
     "src/test/java/dev/unimute/host/LoaderPipelineZeroModsTest.java" : [ "allArtifactsRefusedStillRefuseWithTheirRecords", "zeroArtifactsPlanZeroModsAndProceed" ],
     "src/test/java/dev/unimute/host/LoggerSurfaceTest.java" : [ "close", "demandRowReferringToMarkerManager", "everyMarkerMemberWeDeclareIsBackedByACorpusDemandRow", "flush", "placeholdersAreReplacedInsteadOfSwallowed", "publish", "theFixedArityOverloadsExistInTheCompiledInterface" ],
@@ -1738,6 +1744,7 @@
     "src/test/java/dev/unimute/host/ShimSurfaceParityTest.java" : [ "injectShimDeclaresTheShapeFixturesWrite", "method", "mixinAnnotationsResolveToTheProductShimNotATestShadow", "overwriteAndMixinKeepTheirUpstreamElementSurface" ],
     "src/test/java/dev/unimute/host/SignatureMappingTest.java" : [ "anonymousInnerClassKeepsItsParentTypeArgument", "assumeRealJar", "classSignatureAndGenericMethodSignatureSurvive", "dottedInnerClassSignatureIsMapped", "losingASignatureIsRefusedNamingTheClassAndMember", "methodSignatures", "signatureOf", "test", "visit" ],
     "src/test/java/dev/unimute/host/SrgMemberNameProjectionTest.java" : [ "aMissingTableIsRefusedWithACode", "aSrgFieldNameIsProjectedThroughTheSrgMemberTable", "aSrgFieldWithNoRowStaysOriginalAndIsRecordedAsAGap", "entry", "reset", "restore" ],
+    "src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java" : [ "ordinaryNamesPassThroughRemapUnchanged", "shapeAcceptsOnlySrgMemberNames", "unresolvedSrgNameIsEmptyNotNullTheOriginal" ],
     "src/test/java/dev/unimute/host/StartupSummaryLinesTest.java" : [ "startupSummaryAlwaysPrintsTheConditionalSkipSummaryLine", "startupSummaryPrintsShimDemandAsPendingInsteadOfAZeroCoverage" ],
     "src/test/java/dev/unimute/host/StaticMemberPatchTargetsEvidenceTest.java" : [ "anEmptyTableStillPrintsItsOwnZeroLine", "captureOut", "resetInstalledTable", "theAssemblyLineNamesEveryPatchedClassAndItsPatch" ],
     "src/test/java/dev/unimute/host/StaticMemberPatchUnavailableEvidenceTest.java" : [ "theMissingRouteIsRecordedAndReachesTheAbandonedSummary" ],
@@ -3050,6 +3057,9 @@
     "path" : "src/test/java/dev/unimute/host/LoaderMainTest.java",
     "sha256" : "e263af439a3d3cd221f3c754261bc259fe4826799221e0b246561cd2b239a24c"
   }, {
+    "path" : "src/test/java/dev/unimute/host/LoaderNestedNotesTest.java",
+    "sha256" : "42f24d458eb81158f3364483d10db1b7afc2eadcbf9a7c9f5789e0d2a6581088"
+  }, {
     "path" : "src/test/java/dev/unimute/host/LoaderPipelineTest.java",
     "sha256" : "0f726236a7ec5848bcc968310e0d5e440e65bb6d9e13108b6fbfc25832930581"
   }, {
@@ -3214,6 +3224,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/SrgMemberNameProjectionTest.java",
     "sha256" : "323a4d5680a8f18e91702f769478422c28a2d3c8a1622ccde2f7b3a38b1b67f8"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java",
+    "sha256" : "b0ff544642b6f15c32558e8f36080e70ac94a1a22410b476323c6328db2041a0"
   }, {
     "path" : "src/test/java/dev/unimute/host/StartupSummaryLinesTest.java",
     "sha256" : "b8c6753de8c6016bf3041a1354c45d7f3958357444828ff606aa772595e43c9d"

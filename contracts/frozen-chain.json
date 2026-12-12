@@ -2880,5 +2880,17 @@
     "changed" : [ "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" ],
     "removed" : [ ],
     "reason" : "#490 在冻结之后补的一笔（两处永假分支删掉、渲染事实改从 IR 真实目标算）带来的新用例：新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java；plan/** 与 host/** 不在冻结根内，故 plan/RenderTier.java 与 host/LoaderPipeline.java 不进账。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 273,
+    "version" : "1.2.299",
+    "manifestSha256" : "f85dcd732ff232c1f1090289a4507e0f59003289b25bc8fb3d4e756b95cb664e",
+    "anchorSha256" : "7bdae94f7580b0458133ee6afdccb0de69d44fead7d3365b86dea3beca1a6a41",
+    "previousEntrySha256" : "49462fa8d90259d42bed1ccbf08a225294746fc265fa83a9aa0221f3e50a5306",
+    "commit" : "699f90336e1ad6e722b21d53e2bd2b61a00e3fc1",
+    "parentCommit" : "c1891b440e5a99baaf19a0d79c027e22928fb34f",
+    "added" : [ "src/test/java/dev/unimute/host/LoaderNestedNotesTest.java", "src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/host/LoaderNestedNotesTest.java", "src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java" ],
+    "removed" : [ ],
+    "reason" : "#476 L-3 的 SRG 成员名桥与 L-4 的嵌套提示补上一组判定来源用例：新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java、src/test/java/dev/unimute/host/LoaderNestedNotesTest.java；host/** 与 net/minecraftforge/** 不在冻结根内，故 host/SrgMemberNames.java、host/ModByteProjection.java、host/LoaderMain.java 与 ObfuscationReflectionHelper.java 不进账。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

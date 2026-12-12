@@ -26,7 +26,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 CORPUS=""; DIST=""; HOST=""; MAPPINGS=""; LIBRARIES=""; VERSION_JSON=""
-OUT="build/load-side"; PLAN_SUMMARY=""; LIMIT=600; JAVA_BIN="${JAVA_HOME:+$JAVA_HOME/bin/}java"
+OUT="build/load-side"; PLAN_SUMMARY=""; LIMIT=600; JAVA_BIN="${JAVA_HOME:+$JAVA_HOME/bin/}java"; SELF_TEST=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -40,10 +40,42 @@ while [ $# -gt 0 ]; do
     --plan-summary) PLAN_SUMMARY=$2; shift 2 ;;
     --timeout) LIMIT=$2; shift 2 ;;
     --java) JAVA_BIN=$2; shift 2 ;;
+    --self-test) SELF_TEST=1; shift ;;
     -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) echo "LOAD_SIDE_USAGE unknown-option=$1" >&2; exit 2 ;;
   esac
 done
+# 两面并列的渲染抽成函数：自测与正式输出读的是同一段，不另写一份。
+# awk 变量名不许叫 `load`（gawk 内建名），所以用 `lsf`；`-v` 与 `getline < …` 必须是同一个名字——
+# 两处不一致时装载面整列打 ABSENT，看上去「两面都印了」，实际只有一面。
+render_two_columns() { # $1 plan-summary.tsv $2 load-side.keyed
+  awk -F'\t' -v lsf="$2" '
+    BEGIN { while ((getline line < lsf) > 0) { split(line, p, "\t"); lc[p[1]] = p[2]; lg[p[1]] = p[3] } }
+    NR > 1 { printf "%-52s 计划面=%-14s gaps=%-5s 装载面=%-14s gaps=%s\n", $1, $2, $6, (($1 in lc) ? lc[$1] : "ABSENT"), (($1 in lg) ? lg[$1] : "-") }
+  ' "$1"
+}
+
+if [ "$SELF_TEST" = "1" ]; then
+  selftest_dir=$(mktemp -d) || { echo "LOAD_SIDE_SELFTEST failed reason=mktemp" >&2; exit 3; }
+  printf 'artifact\tclass\tverdict\tbucket\tfirst-code\tgaps\texit\tseconds\n' > "$selftest_dir/plan.tsv"
+  printf 'a.jar\tPLAN_OK\tPASS a.jar\t\t\t0\t0\t1\n' >> "$selftest_dir/plan.tsv"
+  printf 'a.jar\tPASS\t0\n' > "$selftest_dir/load.keyed"
+  rendered=$(render_two_columns "$selftest_dir/plan.tsv" "$selftest_dir/load.keyed")
+  rm -rf "$selftest_dir"
+  if printf '%s' "$rendered" | grep -q 'ABSENT'; then
+    echo "LOAD_SIDE_SELFTEST failed detail=两栏并排出现 ABSENT（-v 与 getline 的变量名不一致就会这样）" >&2
+    printf '%s\n' "$rendered" >&2
+    exit 3
+  fi
+  if ! printf '%s' "$rendered" | grep -q '计划面=PLAN_OK' || ! printf '%s' "$rendered" | grep -q '装载面=PASS'; then
+    echo "LOAD_SIDE_SELFTEST failed detail=两栏没有同时出现（计划面=PLAN_OK / 装载面=PASS）" >&2
+    printf '%s\n' "$rendered" >&2
+    exit 3
+  fi
+  echo "LOAD_SIDE_SELFTEST ok cases=1"
+  exit 0
+fi
+
 for required in CORPUS DIST HOST MAPPINGS LIBRARIES; do
   [ -n "${!required}" ] || { echo "LOAD_SIDE_USAGE missing=--$(echo "$required" | tr 'A-Z_' 'a-z-')" >&2; exit 2; }
 done
@@ -184,8 +216,5 @@ if [ -n "$PLAN_SUMMARY" ] && [ -f "$PLAN_SUMMARY" ]; then
   echo "--- 两面并列（计划面 = judge-corpus；装载面 = 本脚本；任一栏 ABSENT 表示该栏没有这件）"
   awk -F'\t' 'NR>1 { class[$1]=$2; gaps[$1]=$3 } END { for (a in class) printf "%s\t%s\t%s\n", a, class[a], gaps[a] }' \
     "$SUMMARY" | sort > "$OUT/logs/load-side.keyed"
-  awk -F'\t' -v load="$OUT/logs/load-side.keyed" '
-    BEGIN { while ((getline line < loadside) > 0) { split(line, p, "\t"); lc[p[1]] = p[2]; lg[p[1]] = p[3] } }
-    NR > 1 { printf "%-52s 计划面=%-14s gaps=%-5s 装载面=%-14s gaps=%s\n", $1, $2, $6, (($1 in lc) ? lc[$1] : "ABSENT"), (($1 in lg) ? lg[$1] : "-") }
-  ' "$PLAN_SUMMARY"
+  render_two_columns "$PLAN_SUMMARY" "$OUT/logs/load-side.keyed"
 fi

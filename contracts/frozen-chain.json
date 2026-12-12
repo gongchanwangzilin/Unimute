@@ -2520,5 +2520,17 @@
     "changed" : [ "src/test/java/dev/unimute/cache/CacheKeyTest.java", "src/test/java/dev/unimute/cache/LoadCacheTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 242：PR #427（feat/wp4-load-cache）新增两个测试文件 src/test/java/dev/unimute/cache/CacheKeyTest.java 与 src/test/java/dev/unimute/cache/LoadCacheTest.java，按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 2 项 / 变更 0 项 / 移除 0 项"
+  }, {
+    "seq" : 243,
+    "version" : "1.2.269",
+    "manifestSha256" : "dcfeced58013f5f06ac51d30620957f0c4964124acdcea85f7721b1a01d422c5",
+    "anchorSha256" : "7a711e59ad80cc5f8c930881140ef77f6026174633e62a1f30c2dce001009122",
+    "previousEntrySha256" : "a8844483162d0fea3ccbdb466fcf6135d61eed19a4b0e7657414fb0124287d03",
+    "commit" : "bf7c62cf031e04bf5daab1e9ca257e32f8a03603",
+    "parentCommit" : "adb99e01ec40690da3c30fb674366cae2af145c1",
+    "added" : [ "src/test/java/dev/unimute/convert/SourceJarCodeIdentityTest.java", "src/test/java/dev/unimute/failure/CodeTableReconciliationTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/RefusalCodesExport.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/T1TailsProductionTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 243：PR #426 新增两个测试文件 src/test/java/dev/unimute/convert/SourceJarCodeIdentityTest.java 与 src/test/java/dev/unimute/failure/CodeTableReconciliationTest.java，并修改 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java、src/test/java/dev/unimute/host/T1TailsProductionTest.java 及冻结根内的 src/main/java/dev/unimute/contract/RefusalCodesExport.java；按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 2 项 / 变更 3 项 / 移除 0 项"
   } ]
 }

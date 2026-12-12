@@ -96,7 +96,7 @@ public final class HostRegistry {
         if (valueClass == null || valueClass.isBlank()) {
             return new Result.Rejected(HostFailure.refuseModDefect(
                     modId,
-                    "REGISTRY_VALUE_ABSENT",
+                    dev.unimute.failure.CapabilityGapCodes.Code.REGISTRY_VALUE_ABSENT.code(),
                     "CLS-022",
                     "模组 " + modId + " 注册 " + identifier + " 时没有给出注册值类",
                     List.of("registry/" + kind.key() + "#" + identifier)));

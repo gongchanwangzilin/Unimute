@@ -1,5 +1,18 @@
 # 已知缺口（当前轮）
 
+> **当前 34 件真实制品的两个数（判定面，CI batch，run 48958299930 / head 1ece6617；两数判据不同，不许合并）：**
+>
+> - `PASS=2`：判据是「判决 PASS 且汇总行 `artifact … gaps=0`」（`scripts/judge-corpus.sh` 的 `classify()`）。
+>   两件是 `balm-forge-1.20.1-7.3.44.jar` 与 `cloth-config-11.1.136-forge.jar`。
+> - **日志里零 `DEBT` 行的只有 1 件**：`cloth-config-11.1.136-forge.jar`。
+>   `balm-forge-1.20.1-7.3.44.jar` 汇总行写 `gaps=0`，可它自己的日志里有 **32 条 `DEBT 放弃：…`**
+>   （如 `MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT`）。
+> - **这个不一致是我们判据的问题，不是同一批次的转述混用**：汇总 `gaps` 只计转换期缺口（`artifact … gaps=`），
+>   注入面欠账只出现在 `DEBT` 行里、没进这一列。修法是把注入面欠账并入判 PASS 的 `gaps`，**未修好之前只并列两个数、
+>   各带定义，不合成一句**。
+> - 缺口码分布（single 逐件日志诊断，**不进对外数字**）集中在 `UNIQUE_MEMBER_UNSUPPORTED` / `METADATA_KEY_UNSUPPORTED` /
+>   `MIXIN_INJECTOR_UNSUPPORTED`，逐码表见 `handoffs/acceptance-runbook.md` §7。
+>
 **先读这一页，再看通过率。** 缺口是债，不是通过：`gaps>0` 的制品判决记 `REFUSED`（加载器自身的债），
 不进通过率分子。只有四类算非加载器问题——模组冲突、模组重名、重复模组、不正常依赖。
 

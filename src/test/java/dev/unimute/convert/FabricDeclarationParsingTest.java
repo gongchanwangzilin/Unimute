@@ -221,8 +221,8 @@ class FabricDeclarationParsingTest {
 
         assertEquals(1, converted.gaps().size(), "一个没映射的入口点键就是一条缺口：" + converted.gaps());
         CapabilityGap gap = converted.gaps().get(0);
-        assertEquals("METADATA_KEY_UNSUPPORTED", gap.code(), "缺口要带已登记的码：" + gap);
-        assertEquals("entrypoints.modmenu", gap.declaration(), "缺口要挂在那条声明上（制品原文的键名）：" + gap);
+        assertEquals("ENTRYPOINT_SLOT_UNKNOWN", gap.code(), "缺口要带已登记的码：" + gap);
+        assertEquals("entrypoints-slot.modmenu", gap.declaration(), "缺口要挂在那条声明上（制品原文的键名）：" + gap);
         assertTrue(
                 gap.location().contains("fabric.mod.json"),
                 "缺口行必须指回描述符里那一处，位置不许留空：" + gap.location());

@@ -895,7 +895,7 @@ public final class LoaderClaims {
             if (claim.equals(chosen) || claim.declaredAccessWidener().isEmpty()) {
                 continue;
             }
-            lines.add("UNSELECTED_DESCRIPTOR_DECLARATION format=" + claim.format().label()
+            lines.add(dev.unimute.failure.EventCodes.UNSELECTED_DESCRIPTOR_DECLARATION + " format=" + claim.format().label()
                     + " id=" + claim.declaredId()
                     + " key=accessWidener value=" + claim.declaredAccessWidener()
                     + " reason=这份描述符没被选型采用（见 notLoaded），它声明的放宽文件因此没有进入转换；"

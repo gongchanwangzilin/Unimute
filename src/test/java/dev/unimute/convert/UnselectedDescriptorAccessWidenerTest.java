@@ -77,6 +77,33 @@ class UnselectedDescriptorAccessWidenerTest {
                 "只有一份描述符时没有「未选中」这回事，不该出这行: " + selection.notes());
     }
 
+    @Test
+    void theOtherEventCodesKeepTheirOwnShapes(@TempDir Path directory) throws IOException {
+        // 新码不许把同族分支顺带激活：单描述符件里既不该有本行，也不该凭空出现 HYBRID_FORMAT_CHOSEN。
+        Path jar = hybrid(directory, true);
+        LoaderClaims.Selection hybrid = LoaderClaims.select(SourceJar.open(jar));
+        assertTrue(
+                hybrid.notes().stream().anyMatch(line -> line.startsWith("HYBRID_FORMAT_CHOSEN")),
+                "hybrid 件本来就该有 HYBRID_FORMAT_CHOSEN：" + hybrid.notes());
+
+        Path single = directory.resolve("single.jar");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(single))) {
+            Map<String, byte[]> entries = new LinkedHashMap<>();
+            entries.put("fabric.mod.json", fabricJson(true));
+            entries.put("example.accesswidener", AW_TEXT.getBytes(StandardCharsets.UTF_8));
+            entries.put("com/example/FabricEntry.class", plain("com/example/FabricEntry"));
+            for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
+                zip.putNextEntry(new ZipEntry(entry.getKey()));
+                zip.write(entry.getValue());
+                zip.closeEntry();
+            }
+        }
+        LoaderClaims.Selection only = LoaderClaims.select(SourceJar.open(single));
+        assertTrue(
+                only.notes().stream().noneMatch(line -> line.startsWith("HYBRID_FORMAT_CHOSEN")),
+                "单描述符件不该出现 HYBRID_FORMAT_CHOSEN：" + only.notes());
+    }
+
     /** 一个 hybrid 制品：Forge 主描述符 + 带 AW 的 fabric 副描述符。{@code mainAlsoDeclaresAw} 只改主那份。 */
     private static Path hybrid(Path directory, boolean mainAlsoDeclaresAw) throws IOException {
         Map<String, byte[]> entries = new LinkedHashMap<>();

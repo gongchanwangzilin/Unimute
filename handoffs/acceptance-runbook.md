@@ -240,11 +240,23 @@ run=3 ...
 
 来源：main 的 `build` 作业产物 `judge-reports`（run `48958299930` / head `1ece6617`），取 `summary-batch.tsv` 与 `codes-batch.tsv`。
 
-`overall`（34 件）：
+**两版分母各自一栏，不许合并**（同一次 CI batch，同一份 `summary-batch.tsv`）：
 
 ```
-ACCEPTANCE_BATCH group=overall total=34 PASS=2 PARTIAL=26 REFUSED_OURS=0 REFUSED_MOD_CONFLICT=6 DID_NOT_RUN=0 pass_rate=0.0588
+ACCEPTANCE_BATCH group=overall              total=34 PASS=2 PARTIAL=26 REFUSED_OURS=0 REFUSED_MOD=6 DID_NOT_RUN=0 pass_rate=0.0588
+ACCEPTANCE_BATCH group=overall-family-dedup total=31 PASS=2 PARTIAL=26 REFUSED_OURS=0 REFUSED_MOD=3 DID_NOT_RUN=0 pass_rate=0.0645
 ```
+
+- **① `overall`（原样 34 件，含同族两份）**：玩家的真实形态——forge 与 fabric 两份变体同时装进去。
+- **② `overall-family-dedup`（31 件）**：**按制品族去重**，用来回答「我们的能力缺口在哪」。
+  去重规则写死：**族 = 文件名去扩展名、截到第一个 `-<数字>` 之前的词、再剥掉尾部 `-fabric/-forge/-neoforge`**
+  （例：`Patchouli-1.20.1-85-FABRIC` → `Patchouli`；`create-fabric-6.0.8.1+build.1744` → `create`）；
+  **代表按加载器优先级取 forge > neoforge > fabric > 无加载器标记**，同优先级取清单里的先出现者。
+  **只改分母的组成，不改任何判决。** 选了谁逐件落在 `<group>/family-keepers.tsv`。
+- **残留冲突是已知限制，不是 bug**：family-dedup 后仍有 **3 件** `MOD_ID_DUPLICATE`
+  （`Patchouli-1.20.1-85-FORGE`、`architectury-9.2.14-forge`、`geckolib-forge-1.20.1-4.8.6`）——
+  说明与它们同 modId 的另一份**不叫同一个文件名族**（另一件把同族 jar 夹带进来，或命名不成族）。
+  **文件名族 ≠ modId 族**；要真正按 modId 去重必须读描述符里的 id（后续工作），当前口径以本节写死的文件名为准。
 
 - 6 件 `REFUSED_MOD_CONFLICT` 全部是 `MOD_ID_DUPLICATE`：语料里同一模组的 forge 与 fabric 两个变体被**同时**装进一批，
   id 撞车是**批的组成**造成的（属于「重复模组」那一类非我方问题），不是单个制品写坏。

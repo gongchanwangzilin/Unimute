@@ -81,7 +81,7 @@ if [ -z "$ARTIFACT" ] && [ -z "$GROUP" ]; then
 fi
 
 case "$GROUP" in
-    ""|all|overall|maid|create|render|stability) : ;;
+    ""|all|overall|overall-family-dedup|maid|create|render|stability) : ;;
     *) echo "ACCEPTANCE_FAILED kind=usage detail=unknown-group $GROUP" >&2; exit 2 ;;
 esac
 
@@ -139,7 +139,52 @@ resolve() { # $1 file name -> prints path or nothing
     [ -n "$candidate" ] && printf '%s' "$candidate"
 }
 
+# Family key: strip the extension, cut at the first "-<digit>" (version start), then drop a trailing
+# loader token. Examples: Patchouli-1.20.1-85-FABRIC -> Patchouli; create-fabric-6.0.8.1+build.1744
+# -> create; geckolib-forge-1.20.1-4.8.6 -> geckolib. Same modId family => one denominator entry.
+family_key() {
+    local n=$1
+    n=${n%.jar}
+    n=${n%%-[0-9]*}
+    n=${n%-fabric}; n=${n%-forge}; n=${n%-neoforge}
+    printf '%s' "$n"
+}
+
+# Loader priority for picking the family representative: forge > neoforge > fabric > no token.
+loader_rank() {
+    case "$1" in
+        *[Ff][Oo][Rr][Gg][Ee]*) case "$1" in *[Nn][Ee][Oo][Ff][Oo][Rr][Gg][Ee]*) printf '1' ;; *) printf '0' ;; esac ;;
+        *[Nn][Ee][Oo][Ff][Oo][Rr][Gg][Ee]*) printf '1' ;;
+        *[Ff][Aa][Bb][Rr][Ii][Cc]*) printf '2' ;;
+        *) printf '3' ;;
+    esac
+}
+
 MISSING=()
+# overall-family-dedup: same denominator rule as overall, but one representative per modId family.
+# The rule is written down on purpose: forge > neoforge > fabric > no-loader-token; ties keep the
+# first row in corpus-1201.tsv order. This changes ONLY the denominator's composition, never a verdict.
+KEEPER_FILE=""
+if [ "$GROUP" = "overall-family-dedup" ]; then
+    KEEPER_FILE="$RUN_DIR/family-keepers.tsv"
+    : > "$KEEPER_FILE"
+    declare -A KEEPER=()
+    while IFS=$'	' read -r row_group row_file _rest; do
+        [ "$row_group" = "overall" ] || continue
+        [ -n "$row_file" ] || continue
+        key=$(family_key "$row_file")
+        current=${KEEPER[$key]:-}
+        if [ -z "$current" ] || [ "$(loader_rank "$row_file")" -lt "$(loader_rank "$current")" ]; then
+            KEEPER[$key]=$row_file
+        fi
+    done < "$TSV"
+    for key in $(printf '%s
+' "${!KEEPER[@]}" | sort); do
+        printf '%s	%s
+' "$key" "${KEEPER[$key]}" >> "$KEEPER_FILE"
+    done
+fi
+
 if [ -n "$ARTIFACT" ]; then
     [ -f "$ARTIFACT" ] || { echo "ACCEPTANCE_FAILED kind=input detail=artifact-absent $ARTIFACT" >&2; exit 3; }
     stage "$ARTIFACT"
@@ -149,7 +194,12 @@ else
     while IFS=$'\t' read -r row_group row_file _rest; do
         [ "$row_group" = "group" ] && continue
         [ -n "$row_file" ] || continue
-        if [ "$GROUP" != "all" ] && [ "$row_group" != "$GROUP" ]; then
+        if [ "$GROUP" = "overall-family-dedup" ]; then
+            [ "$row_group" = "overall" ] || continue
+            if [ "${KEEPER[$(family_key "$row_file")]:-}" != "$row_file" ]; then
+                continue
+            fi
+        elif [ "$GROUP" != "all" ] && [ "$row_group" != "$GROUP" ]; then
             continue
         fi
         found=$(resolve "$row_file")
@@ -179,6 +229,10 @@ CMD=(bash "$HERE/judge-corpus.sh" --corpus "$STAGE" --dist "$DIST" --libraries "
     echo "# host_jar sha256: $(sha256sum "$HOST" | cut -d' ' -f1)"
     echo "# mappings sha256: $(sha256sum "$MAPPINGS" | cut -d' ' -f1)"
     echo "# staged artifacts: $STAGED"
+    if [ -n "$KEEPER_FILE" ]; then
+        echo "# family dedup rule: forge > neoforge > fabric > no-loader-token (ties: corpus-1201.tsv order)"
+        echo "# family keepers (family<TAB>kept artifact): $KEEPER_FILE"
+    fi
     if [ "${#MISSING[@]}" -gt 0 ]; then
         echo "# NOT STAGED (input missing, not a verdict): ${MISSING[*]}"
     fi

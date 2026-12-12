@@ -1,5 +1,11 @@
 # 已知缺口（当前轮）
 
+> **当前 34 件里只有 1 件是无缺口通过。**（判定面，CI batch，run 48958299930 / head 1ece6617：
+> `PASS=2 / PARTIAL=26 / REFUSED_MOD_CONFLICT=6 / REFUSED_OURS=0 / DID_NOT_RUN=0`；两件 PASS 里只有一件零缺口。）
+> 缺口集中在少数几类码上（`UNIQUE_MEMBER_UNSUPPORTED` 20 件、`METADATA_KEY_UNSUPPORTED` 19 件、
+> `MIXIN_INJECTOR_UNSUPPORTED` 16 件），逐码分布见 `handoffs/acceptance-runbook.md` §7。
+> 这句不是丢人，是让人知道我们在哪。
+
 **先读这一页，再看通过率。** 缺口是债，不是通过：`gaps>0` 的制品判决记 `REFUSED`（加载器自身的债），
 不进通过率分子。只有四类算非加载器问题——模组冲突、模组重名、重复模组、不正常依赖。
 

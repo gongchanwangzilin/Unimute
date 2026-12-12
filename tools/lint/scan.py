@@ -2011,79 +2011,185 @@ def word_before(code: str, index: int) -> str:
     return code[start:end].lower()
 
 
-def non_ascii_in_command(code: str) -> Iterator[Tuple[int, str]]:
-    """Yield (column, char) for non-ASCII characters that are not a prose argument.
+SEPARATORS = ("&&", "||", "|", ";", "&")
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
-    Exempt: non-ASCII inside a single-quoted string whose verb is in PROSE_VERBS. Everything else
-    is a command word -- including a double-quoted echo body, because that payload is still
-    word-split by the shell.
+
+def command_words(code: str) -> Iterator[Tuple[str, int]]:
+    """Yield (word, start index) for every word the shell resolves in *command position*.
+
+    Command position is the first word of the line and the first word after `&&`, `||`, `|`, `;` or
+    `&`. Three constructs are skipped because the shell does not resolve them as command names:
+    `VAR=value` prefixes, `case` patterns (a word ending in `)`), and the message text of a
+    `${VAR:?message}` expansion (the whole expansion is one word, spaces included).
     """
-    quote = ""
-    quote_start = -1
     index = 0
-    while index < len(code):
+    length = len(code)
+    at_command_start = True
+    while index < length:
         ch = code[index]
-        if ord(ch) < 128:
-            if quote:
-                if ch == "\\" and quote == '"':
-                    index += 2
-                    continue
-                if ch == quote:
-                    quote = ""
-            elif ch in ("'", '"'):
-                quote = ch
-                quote_start = index
+        if ch in " \t":
             index += 1
             continue
-        if not (quote == "'" and word_before(code, quote_start) in PROSE_VERBS):
-            yield index + 1, ch
+        if code.startswith("&&", index) or code.startswith("||", index):
+            at_command_start = True
+            index += 2
+            continue
+        if ch in "|;&":
+            at_command_start = True
+            index += 1
+            continue
+        word_start = index
+        quote = ""
+        while index < length:
+            current = code[index]
+            if quote:
+                if current == "\\" and quote == '"':
+                    index += 2
+                    continue
+                if current == quote:
+                    quote = ""
+                index += 1
+                continue
+            if current == "$" and code.startswith("${", index):
+                depth = 0
+                while index < length:
+                    if code.startswith("${", index):
+                        depth += 1
+                        index += 2
+                        continue
+                    if code[index] == "}":
+                        depth -= 1
+                        index += 1
+                        if depth == 0:
+                            break
+                        continue
+                    index += 1
+                continue
+            if current in ("'", '"'):
+                quote = current
+                index += 1
+                continue
+            if current in " \t":
+                break
+            if code.startswith("&&", index) or code.startswith("||", index):
+                break
+            if current in "|;&":
+                break
+            index += 1
+        word = code[word_start:index]
+        if at_command_start and not ASSIGNMENT.match(word) and not word.endswith(")"):
+            yield word, word_start
+            at_command_start = False
+
+
+
+def non_ascii_in_command(code: str) -> Iterator[Tuple[int, str]]:
+    """Yield (column, char) for non-ASCII inside a word the shell would run as a command."""
+    for word, start in command_words(code):
+        for offset, ch in enumerate(word):
+            if ord(ch) >= 128:
+                yield start + offset + 1, ch
+                break
+
+
+
+def logical_lines(raw_lines: List[str]) -> List[Tuple[int, str]]:
+    """Join backslash continuations: (first physical line number, joined text).
+
+    A command split across lines is one command; scanning the halves separately would read the tail
+    of an argument list as a fresh command position (that is how `"我们自己的前提被破坏" 1`, the
+    continuation of a `run_case` call, first showed up as a finding).
+    """
+    joined: List[Tuple[int, str]] = []
+    buffer = ""
+    first = 0
+    for number, line in enumerate(raw_lines, start=1):
+        if not buffer:
+            first = number
+        if line.endswith("\\"):
+            buffer += line[:-1] + " "
+            continue
+        joined.append((first, buffer + line))
+        buffer = ""
+    if buffer:
+        joined.append((first, buffer))
+    return joined
+
+
+def advance_quote(text: str, state: str) -> str:
+    """The quote a line ends in ("", "'" or \'"\'), so a multi-line quoted program is skipped.
+
+    Inline awk/python programs are commonly one `'...'` spanning many lines; their content is data
+    for the shell even though it looks like commands.
+    """
+    index = 0
+    while index < len(text):
+        ch = text[index]
+        if state == "'":
+            if ch == "'":
+                state = ""
+        elif state == '"':
+            if ch == "\\":
+                index += 2
+                continue
+            if ch == '"':
+                state = ""
+        elif ch in ("'", '"'):
+            state = ch
         index += 1
+    return state
 
 
 @rule(
     "CMD-NON-ASCII",
     "error",
-    "A command line carrying non-ASCII outside a single-quoted prose argument.",
+    "Non-ASCII in a word the shell resolves as a command name.",
     prevents=(
-        "Prose spliced into a command word becomes a command the shell tries to resolve. "
-        "Twice today a Chinese sentence was handed to cmd.exe as a command name and failed with "
-        "'is not recognized as an internal or external command', which reads like a loader failure "
-        "and costs a debugging round; spoken discipline did not stop it."
+        "A command word that reads as prose becomes a command the shell tries to resolve. Twice a "
+        "Chinese sentence was handed to cmd.exe as a command name and failed with 'is not recognized "
+        "as an internal or external command', which reads like a loader failure and costs a debugging "
+        "round; spoken discipline did not stop it."
     ),
     correct_fix=(
-        "Move the prose into a single-quoted argument of printf / Write-Host / echo "
-        "(printf '...'), or write it to a file and pass the path (git commit -F <file>). "
-        "Keep the command itself ASCII."
+        "Keep the command word ASCII and let the prose be data: pass it as an argument "
+        "(echo \"...\", printf '...') or put it in a file and read the path with -F."
     ),
     applies_to="script",
 )
 def check_non_ascii_command(script: ScriptFile) -> Iterator[Finding]:
     """CMD-NON-ASCII.
 
-    Scope: every `.sh/.ps1/.bat` under the script roots. Comment text is not a command word and is
-    skipped (a '#' that starts a word outside quotes, or a whole-line ``rem``/``::`` in batch).
-    Non-ASCII inside a single-quoted argument of printf / echo / Write-Host / Write-Output is
-    allowed: that is prose data. A double-quoted body is *not* allowed -- the shell still word-splits
-    it, and `echo "` followed by prose is the exact shape that ran as a command. One finding per
-    line, at the first offending character, quoting the whole line so the fix is unambiguous.
+    **The purpose is not "no Chinese in scripts" -- it is "Chinese must never be what the shell runs
+    as a command".** A maintainer who reads it as the former will widen the whitelist until the rule
+    means nothing; that is why this sentence is here and not in a commit message.
 
-    Heredoc bodies are data, not commands, so they are skipped -- many scripts here embed Python
-    or JSON that way, and a Python string literal is not a shell command word. The exception is a
-    heredoc fed straight to a shell (`bash <<'EOF'`): those bodies are still scanned, because the
-    shell does parse them. This is the one place the rule deliberately looks past a line, and it is
-    stated here rather than left to be discovered.
+    Scope: a word in *command position* -- the first word of a line, or the first word after
+    `&&` / `||` / `|` / `;` / `&` (VAR=value prefixes skipped, as the shell skips them). That is where
+    the shell resolves a word into an executable, and where
+    `'k（今天是「大量小文件」拖慢 → E'` landed and failed with "is not recognized as an internal or
+    external command".
+
+    Not in scope, deliberately: arguments (`echo "中文"`, `printf '中文'`, `ls 目录`), comment text,
+    heredoc bodies (except a heredoc fed to a shell), backslash-continued tails, `${VAR:?message}`
+    message text, `case` patterns, and multi-line quoted programs. Each skip is a construct the shell
+    does not run as a command name, and each has a self-test case.
     """
     terminator: Optional[str] = None
     scan_body = True
-    for number, line in enumerate(script.lines, start=1):
+    quote_state = ""
+    for number, text in logical_lines(script.lines):
         if terminator is not None:
-            if line.strip() == terminator:
+            if text.strip() == terminator:
                 terminator = None
                 continue
             if not scan_body:
                 continue
-        limit = script_comment_start(line, script.suffix)
-        code = line[:limit]
+        if quote_state:
+            quote_state = advance_quote(text, quote_state)
+            continue
+        limit = script_comment_start(text, script.suffix)
+        code = text[:limit]
         opens = heredoc_start(code, script.suffix)
         if opens is not None:
             terminator, scan_body = opens
@@ -2094,12 +2200,15 @@ def check_non_ascii_command(script: ScriptFile) -> Iterator[Finding]:
                 column,
                 "CMD-NON-ASCII",
                 "error",
-                "non-ASCII {hex} in a command word: {text!r} -- move the prose into a single-quoted "
-                "printf/Write-Host argument, or a file read with -F".format(
-                    hex=hex(ord(ch)), text=line.strip()
+                "non-ASCII {hex} where the shell resolves a command name: {text!r} -- keep the "
+                "command word ASCII; put the prose in a quoted argument (echo \"...\", "
+                "printf '...'), or in a file read with -F".format(
+                    hex=hex(ord(ch)), text=text.strip()
                 ),
             )
             break
+        quote_state = advance_quote(code, "")
+
 
 
 HEREDOC = re.compile("<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_.-]*)")
@@ -3020,6 +3129,11 @@ class A {
 # SELF_TEST_CASES -- one case proves the rule fires on the shape that caused the incident,
 # the other proves a legitimate form stays quiet. A rule with only the firing case would
 # be a rule that never proved it can be quiet.
+
+# Script-pass cases: (rule id, file name, file text, expect a finding). Same contract as
+# SELF_TEST_CASES -- one case proves the rule fires on the shape that caused the incident,
+# and several prove the legitimate forms stay quiet. A rule with only the firing case would
+# be a rule that never proved it can be quiet.
 SCRIPT_SELF_TEST_CASES: List[Tuple[str, str, str, bool]] = [
     (
         "CMD-NON-ASCII",
@@ -3047,21 +3161,51 @@ SCRIPT_SELF_TEST_CASES: List[Tuple[str, str, str, bool]] = [
     ),
     (
         "CMD-NON-ASCII",
-        'prose-in-echo-body.sh',
-        'rm -rf "$X" && echo "准备清理（今天是大量小文件）"\n',
-        True,
-    ),
-    (
-        "CMD-NON-ASCII",
-        'prose-as-command-word.sh',
+        'prose-is-an-argument.sh',
         'ls 目录\n',
+        False,
+    ),
+    (
+        "CMD-NON-ASCII",
+        'prose-in-echo-body.sh',
+        'echo "完成"\n',
+        False,
+    ),
+    (
+        "CMD-NON-ASCII",
+        'prose-is-the-command.sh',
+        "'k（今天是「大量小文件」拖慢 → E'\n",
         True,
     ),
     (
         "CMD-NON-ASCII",
-        'short-prose-in-echo-body.sh',
-        'echo "完成"\n',
+        'prose-after-and-and.sh',
+        'rm -rf "$X" && 清理目录\n',
         True,
+    ),
+    (
+        "CMD-NON-ASCII",
+        'prose-after-assignment.sh',
+        'FOO=1 清理目录\n',
+        True,
+    ),
+    (
+        "CMD-NON-ASCII",
+        'prose-inside-parameter-expansion.sh',
+        'TREE=${TREE:?用法: TREE=<worktree 目录>} && echo "$TREE"\n',
+        False,
+    ),
+    (
+        "CMD-NON-ASCII",
+        'prose-in-case-pattern.sh',
+        '*"中文"*) pass "evidence" ;;\n',
+        False,
+    ),
+    (
+        "CMD-NON-ASCII",
+        'prose-on-a-continuation-line.sh',
+        'run_case a b \\n    "中文" 1\n',
+        False,
     ),
 ]
 def self_test() -> int:

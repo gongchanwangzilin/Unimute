@@ -33,12 +33,20 @@ fail() { echo "JUDGE_CORPUS_FAILED kind=$1 $2" >&2; exit 3; }
 # 症状是 `Could not find or load main class dev.unimute.host.LoaderMain` —— 那读起来像「jar 坏了」，
 # 实际是命令行写错了。这一条踩过一次（45 件全 NOT_RUN、stdout 0 行）。
 abspath() {
+  local result
   case "$1" in
-    /*) printf '%s' "$1" ;;
-    [A-Za-z]:*) printf '%s' "$1" ;;
+    /*) result=$1 ;;
+    [A-Za-z]:*) result=$1 ;;
     *) base=$(cd "$(dirname "$1")" 2>/dev/null && pwd) || return 1
-       printf '%s/%s' "$base" "$(basename "$1")" ;;
+       result="$base/$(basename "$1")" ;;
   esac
+  # java 是原生程序：MSYS 形态的 /c/... 它认不出来（实测报成「模组 jar 不存在或不是普通文件」，
+  # 读起来像制品坏了，实际是命令行写错了）。有 cygpath 就换成平台原生形态。
+  if command -v cygpath >/dev/null 2>&1; then
+    cygpath -m "$result"
+  else
+    printf '%s' "$result"
+  fi
 }
 
 while [ $# -gt 0 ]; do
@@ -93,6 +101,21 @@ ARGS=(--mappings "$MAPPINGS" --libraries "$LIBRARIES")
 [ -n "$VERSION_JSON" ] && ARGS+=(--version-json "$VERSION_JSON")
 
 rm -rf "$OUT"; mkdir -p "$OUT/logs" "$OUT/runs"
+# Windows 的 argv 上限约 32 KB，而一个真实库根（meta/libraries 几千个 jar）拼出来的 classpath
+# 轻松超过它：实测 `Argument list too long`、自检 exit=126，而那个形态读起来像「主类找不到」。
+# JVM 的 @argfile 不受这个上限约束，Linux 上行为完全一致，所以 classpath 一律走参数文件。
+CP_ARG_FILE_ABS="$(cd "$OUT/logs" && pwd)/classpath.args"
+# java 是**原生程序**：MSYS 形态的 /c/... 它打不开（`Error: could not open ...classpath.args`，
+# 与「主类找不到」同样是环境错而不是判决）。有 cygpath 就换成平台原生形态。
+if command -v cygpath >/dev/null 2>&1; then
+    CP_ARG_FILE="$(cygpath -m "$CP_ARG_FILE_ABS")"
+else
+    CP_ARG_FILE="$CP_ARG_FILE_ABS"
+fi
+{
+    printf -- '-cp\n'
+    printf '"%s"\n' "$CP"
+} > "$CP_ARG_FILE"
 NSTRACE="$OUT/logs/namespace.log"; : > "$NSTRACE"
 
 ARTIFACTS=$(find "$CORPUS" -type f -name '*.jar' | sort)
@@ -102,7 +125,7 @@ COUNT=$(printf '%s\n' "$ARTIFACTS" | grep -c . || true)
 # 先自证这条 classpath 起得来：无参数跑 LoaderMain 必须**退出 2（参数错）**。不是 2 就说明这条
 # classpath 压根找不到主类（实测形态：45 件全 NOT_RUN、每份 stdout 0 行、stderr 只有
 # `Could not find or load main class`）——那是环境错，不是「全部被拒」。
-java -cp "$CP" dev.unimute.host.LoaderMain > "$OUT/logs/selfcheck.stdout" 2> "$OUT/logs/selfcheck.stderr"
+java "@$CP_ARG_FILE" dev.unimute.host.LoaderMain > "$OUT/logs/selfcheck.stdout" 2> "$OUT/logs/selfcheck.stderr"
 selfcheck_rc=$?
 echo "classpath-selfcheck exit=$selfcheck_rc (期望 2 = 参数错)"
 if [ "$selfcheck_rc" != "2" ]; then
@@ -223,7 +246,7 @@ if [ "$MODE" = single ] || [ "$MODE" = both ]; then
     read -r art_format art_ns art_reason <<< "$(artifact_namespace "$jar")"
     echo "target-namespace=$art_ns artifact=$name format=$art_format reason=$art_reason" | tee -a "$NSTRACE"
     per_args=("${ARGS[@]}" --target-namespace "$art_ns")
-    ( cd "$rundir" || exit 3; timeout "$LIMIT" java -cp "$CP" dev.unimute.host.LoaderMain "${per_args[@]}" "$HOST" "$jar" ) \
+    ( cd "$rundir" || exit 3; timeout "$LIMIT" java "@$CP_ARG_FILE" dev.unimute.host.LoaderMain "${per_args[@]}" "$HOST" "$jar" ) \
       > "$OUT/logs/$name.stdout" 2> "$OUT/logs/$name.stderr"
     rc=$?
     seconds=$(( $(date +%s) - started ))
@@ -269,7 +292,7 @@ if [ "$MODE" = batch ] || [ "$MODE" = both ]; then
   done <<< "$ARTIFACTS"
   echo "target-namespace=$batch_ns scope=batch reason=$batch_reason" | tee -a "$NSTRACE"
   batch_args=("${ARGS[@]}" --target-namespace "$batch_ns")
-  ( cd "$OUT/runs/batch" || exit 3; timeout "$BATCH_LIMIT" java -cp "$CP" dev.unimute.host.LoaderMain "${batch_args[@]}" "$HOST" $ARTIFACTS ) \
+  ( cd "$OUT/runs/batch" || exit 3; timeout "$BATCH_LIMIT" java "@$CP_ARG_FILE" dev.unimute.host.LoaderMain "${batch_args[@]}" "$HOST" $ARTIFACTS ) \
     > "$OUT/logs/batch.stdout" 2> "$OUT/logs/batch.stderr"
   brc=$?
   bseconds=$(( $(date +%s) - started ))

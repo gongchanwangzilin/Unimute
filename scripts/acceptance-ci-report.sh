@@ -1,47 +1,56 @@
 #!/usr/bin/env bash
 # Batch-acceptance report roller: one acceptance run directory -> the release table.
 #
-# This script judges nothing. It reads what `scripts/acceptance-run.sh --group all` already produced
-# (`<run>/judge/summary.tsv` + the per-artifact stdout logs) and rolls it up by release group, so the
-# numbers in a release report come from one CI job instead of from somebody's local console.
+# This script judges nothing. It reads what the two acceptance drivers already produced and rolls it up,
+# so a release number comes from one CI job instead of from somebody's local console:
 #
-# Columns are fixed on purpose, because the project's rule is that a release number must say what it
-# counted AND what it could not:
+#   --run   <dir>   scripts/acceptance-run.sh     -> judge/summary.tsv        (计划面)
+#   --load  <file>  scripts/load-side-acceptance.sh -> summary-load.tsv      (装载面, 可选)
 #
-#   verdict       PASS / PARTIAL / REFUSED_OURS / REFUSED_MOD_* / NOT_RUN  (from judge-corpus.sh)
-#   surface       evaluated | skipped
-#                 evaluated = the judge produced a judgement line for this artifact (it really ran);
-#                 skipped   = no judgement line (NOT_RUN) or the artifact was never staged
-#                             (NOT_MEASURED). "skipped" is not a verdict.
-#   NOT_MEASURED  artifacts the manifest lists for that group but the run has no row for
-#                 (input missing / not staged). Counted separately, never in the denominator.
-#   DID_NOT_RUN   artifacts that were staged but produced no judgement line.
+# 两面并列、不许合成一个通过率：
+#   计划面  转换 + 预检 + 静态计划（不装载）  类别 PLAN_OK / PLAN_PARTIAL / REFUSED_OURS / REFUSED_MOD / NOT_RUN
+#   装载面  真装配（HostLauncher.assemble）    类别 LOAD_OK / PARTIAL_LOAD / REFUSED / DID_NOT_RUN，判据 gaps==0
 #
-# Pass rate rule: printed only when DID_NOT_RUN=0 AND NOT_MEASURED=0 for that group. Otherwise the
-# denominator is not established (an artifact that did not run is neither a pass nor a refusal) and
-# the cell says so, with the two counts that invalidated it.
+# 三条硬口径（都是被踩过才写的）：
+#   1. **比率不许单独出现**：任何打印 `plan_rate` / `load_rate` 的地方，同屏必须给出该面的三码分布
+#      （PLAN_OK / PLAN_PARTIAL / REFUSED_* / NOT_DONE）——单看 2.22% 会被读成「我们只能跑 2%」。
+#   2. **数字必须能自己对账**：分组 measured 合计 = 整体 measured，且整体 measured + NOT_MEASURED = 清单件数；
+#      对不上就 RECONCILE_FAILED + exit 3，作业随之红。这是这张表可信的唯一理由。
+#   3. **缺件不消失**：清单里有、summary 里没有的件补一行 NOT_MEASURED；`DID_NOT_RUN>0` 或
+#      `NOT_MEASURED>0` 时该面不出比率，只出「没跑起来」的计数。
 #
-# usage: acceptance-ci-report.sh --run <acceptance-out>/all [--manifest scripts/corpus-1201.tsv]
+# 列名说明：计划面的 `PLAN_OK/PLAN_PARTIAL` 是**显示层映射**（judge 现在打的 verdict 是 PASS/PARTIAL/
+# REFUSED_*/NOT_RUN）。UNIM-156 的 judge-corpus.sh 新列名合入后，这一层映射整段删掉、直接印它的列。
+#
+# usage: acceptance-ci-report.sh --run <dir> [--load <summary-load.tsv>] [--manifest scripts/corpus-1201.tsv]
 #                                [--out <file.md>] [--title <text>]
-# Output: markdown on stdout (and to --out when given). Exit 0 = report produced; the report itself
-# never decides whether CI is allowed to pass (this job is non-blocking by design).
+# Output: markdown on stdout (and to --out). Exit 0 = report produced AND reconciled; 3 = report invalid.
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 
 RUN=""
+LOAD=""
+ARTIFACT_TSV=""
 MANIFEST="$REPO/scripts/corpus-1201.tsv"
 OUT=""
 TITLE="batch acceptance"
 
+usage() {
+    echo "usage: acceptance-ci-report.sh --run <dir> [--load <summary-load.tsv>] [--manifest m] [--out f] [--artifact-tsv f] [--title t]" >&2
+    exit 2
+}
+
 while [ $# -gt 0 ]; do
     case "$1" in
-        --run) [ $# -ge 2 ] || { echo "usage: acceptance-ci-report.sh --run <dir> [--manifest m] [--out f] [--title t]" >&2; exit 2; }; RUN=$2; shift 2 ;;
-        --manifest) [ $# -ge 2 ] || { echo "usage: acceptance-ci-report.sh --run <dir> [--manifest m] [--out f] [--title t]" >&2; exit 2; }; MANIFEST=$2; shift 2 ;;
-        --out) [ $# -ge 2 ] || { echo "usage: acceptance-ci-report.sh --run <dir> [--manifest m] [--out f] [--title t]" >&2; exit 2; }; OUT=$2; shift 2 ;;
-        --title) [ $# -ge 2 ] || { echo "usage: acceptance-ci-report.sh --run <dir> [--manifest m] [--out f] [--title t]" >&2; exit 2; }; TITLE=$2; shift 2 ;;
-        *) echo "usage: acceptance-ci-report.sh --run <dir> [--manifest m] [--out f] [--title t]" >&2; exit 2 ;;
+        --run) [ $# -ge 2 ] || usage; RUN=$2; shift 2 ;;
+        --load) [ $# -ge 2 ] || usage; LOAD=$2; shift 2 ;;
+        --manifest) [ $# -ge 2 ] || usage; MANIFEST=$2; shift 2 ;;
+        --out) [ $# -ge 2 ] || usage; OUT=$2; shift 2 ;;
+        --artifact-tsv) [ $# -ge 2 ] || usage; ARTIFACT_TSV=$2; shift 2 ;;
+        --title) [ $# -ge 2 ] || usage; TITLE=$2; shift 2 ;;
+        *) usage ;;
     esac
 done
 
@@ -51,14 +60,23 @@ done
 
 SUMMARY="$RUN/judge/summary.tsv"
 if [ ! -f "$SUMMARY" ]; then
-    # 没有 summary 就是这一批没有产物：说清是哪一格缺，不给空表冒充「0 件干净」。
     echo "REPORT_FAILED kind=input detail=summary-absent path=$SUMMARY (acceptance-run did not reach the judge)" >&2
     exit 3
 fi
+if [ -n "$LOAD" ] && [ ! -f "$LOAD" ]; then
+    echo "REPORT_FAILED kind=input detail=load-summary-absent path=$LOAD" >&2
+    exit 3
+fi
 
-report=$(awk -F'\t' -v manifest="$MANIFEST" -v title="$TITLE" '
+report=$(awk -F'\t' -v manifest="$MANIFEST" -v title="$TITLE" -v loadfile="${LOAD:-}" '
+    function klass_of(k) {
+        # 计划面显示层映射（见文件头）。装载面的类别名本来就是 LOAD_OK 一类，原样透传。
+        if (k == "PASS") return "PLAN_OK"
+        if (k == "PARTIAL") return "PLAN_PARTIAL"
+        if (k == "LOAD_OK" || k == "LOAD_PASS") return "LOAD_OK"
+        return k
+    }
     BEGIN {
-        # 清单：artifact -> group。组序固定，报告每次同一顺序（确定性）。
         while ((getline line < manifest) > 0) {
             n = split(line, f, "\t")
             if (n < 2) continue
@@ -69,106 +87,162 @@ report=$(awk -F'\t' -v manifest="$MANIFEST" -v title="$TITLE" '
             manifest_order[++manifest_count] = f[2]
         }
         close(manifest)
+        if (loadfile != "") {
+            while ((getline line < loadfile) > 0) {
+                if (line ~ /^artifact\t/) continue
+                if (line == "") continue
+                split(line, l, "\t")
+                load_class[l[1]] = l[2]
+                load_gaps[l[1]] = l[3]
+                load_seen[l[1]] = 1
+            }
+            close(loadfile)
+        }
     }
     {
         if (FNR == 1) next
-        # 列序是 judge-corpus.sh 定的：artifact / class / verdict / bucket / first-code / gaps / exit / seconds。
-        # **分类在 $2（class）**，$3 是判决行原文（形如 `PASS <artifact> mods=…`）。按 $3 分类会把每一件都
-        # 落进 other——第一次真实运行就是这么错的（实测 45 件全 other）。
+        # judge-corpus 的列序：artifact / class / verdict / bucket / first-code / gaps / exit / seconds。
+        # **分类在 $2（class）**，$3 是判决行原文（`PASS <artifact> mods=…`）。按 $3 分类会把每一件落进 other。
         name = $1
         klass = $2
-        verdict = $3
         gaps = $6
         seen[name] = 1
         g = group_of[name]
         if (g == "") g = "(not-in-manifest)"
         if (!(g in seen_group)) { seen_group[g] = 1; groups[++group_count] = g; total_of[g] = 0 }
-        rows[++row_count] = name
-        row_verdict[name] = klass
-        row_gaps[name] = gaps
         row_group[name] = g
-        # 「没测到」既不是判决也不进分母：judge 若已把它写成一行（class=NOT_MEASURED），按它的判据统计。
-        if (klass == "NOT_MEASURED") { notmeasured_direct[g]++; next }
-        measured[g]++
-        if (klass == "PASS") pass[g]++
-        else if (klass == "PARTIAL") partial[g]++
-        else if (klass == "REFUSED_OURS") ours[g]++
-        else if (klass ~ /^REFUSED_MOD_/) mod[g]++
-        else if (klass == "NOT_RUN") notrun[g]++
-        else other[g]++
+        row_plan[name] = klass
+        row_plan_gaps[name] = gaps
+        if (klass == "NOT_MEASURED") { plan_notmeasured[g]++; next }
+        plan_measured[g]++
+        if (klass == "PASS") plan_ok[g]++
+        else if (klass == "PARTIAL") plan_partial[g]++
+        else if (klass == "REFUSED_OURS") plan_ours[g]++
+        else if (klass ~ /^REFUSED_MOD_/) plan_mod[g]++
+        else if (klass == "NOT_RUN") plan_notrun[g]++
+        else plan_other[g]++
     }
     END {
         printf "### %s\n\n", title
-        # 面必须写在标题上：这张表是**计划面**（转换 + 预检，不装载）。运行期「装载 + 零缺口」的
-        # PLAN_OK 只存在于 LoadReport 那条线，脚本侧没有——把两者混成一个数就是拿计划面冒充装载面。
-        printf "面：**计划面（转换 + 预检，不装载）**。本表不含运行期装载的判定；装载面见 LoadReport 那条线。\n\n"
+        printf "面：**计划面（转换 + 预检，不装载）**%s。\n\n", (loadfile == "" ? "" : " 与 **装载面（HostLauncher.assemble，不启动游戏）** 并列")
+        printf "两面并列、不许合成一个通过率：计划面判 `gaps==0` 的转换/预检结果，装载面判 `LoadReport.summary().gaps==0` 的真装配结果。\n\n"
 
-        # 逐件表：清单顺序，缺行补 NOT_MEASURED——缺一件就少一个分母，不许悄悄消失。
-        printf "| artifact | group | gaps | verdict | surface |\n| --- | --- | --- | --- | --- |\n"
+        # ---- 逐件表：plan 与 load 两列并列 ----
+        printf "| artifact | group | plan | plan-gaps | load | load-gaps |\n| --- | --- | --- | --- | --- | --- |\n"
         for (i = 1; i <= manifest_count; i++) {
             name = manifest_order[i]
             g = group_of[name]
-            if (name in seen) {
-                v = row_verdict[name]
-                surface = (v == "NOT_RUN" || v == "NOT_MEASURED") ? "skipped" : "evaluated"
-                printf "| %s | %s | %s | %s | %s |\n", name, g, row_gaps[name], v, surface
-            } else {
-                printf "| %s | %s | - | NOT_MEASURED | skipped |\n", name, g
-            }
-        }
-        for (i = 1; i <= row_count; i++) {
-            name = rows[i]
-            if (group_of[name] != "") continue
-            printf "| %s | %s | %s | %s | evaluated |\n", name, row_group[name], row_gaps[name], row_verdict[name]
+            plan = (name in seen) ? klass_of(row_plan[name]) : "NOT_MEASURED"
+            pgaps = (name in seen) ? row_plan_gaps[name] : "-"
+            load = (name in load_seen) ? klass_of(load_class[name]) : "-"
+            lgaps = (name in load_seen) ? load_gaps[name] : "-"
+            printf "| %s | %s | %s | %s | %s | %s |\n", name, g, plan, pgaps, load, lgaps
         }
 
-        # 分组汇总：PASS / PARTIAL(我方债) / REFUSED_MOD / DID_NOT_RUN / NOT_MEASURED 分列。
-        # 列名走计划面词表：PLAN_OK / PLAN_PARTIAL / REFUSED_* / NOT_MEASURED。judge 现在打的 verdict 是
-        # PASS / PARTIAL / REFUSED_* / NOT_RUN，这里只做**显示层的一一映射**，不定义第二套语义；
-        # UNIM-156 的 judge-corpus.sh 新列名合入后，这一层映射整段删掉、直接印它的列。
-        printf "\n| group | measured | PLAN_OK | PLAN_PARTIAL | REFUSED_OURS | REFUSED_MOD | DID_NOT_RUN | NOT_MEASURED | plan_rate |\n"
+        # ---- 计划面按组 ----
+        printf "\n#### 计划面（转换 + 预检，不装载）\n\n"
+        printf "| group | measured | PLAN_OK | PLAN_PARTIAL | REFUSED_OURS | REFUSED_MOD | DID_NOT_RUN | NOT_MEASURED | plan_rate |\n"
         printf "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
-        tm = 0; tp = 0; tpa = 0; tmo = 0; tn = 0; tx = 0; tt = 0; tnm = 0
+        tp = 0; tpa = 0; to_ = 0; tm_ = 0; tn_ = 0; tx_ = 0; tt = 0; tnm = 0; tmeas = 0
         for (i = 1; i <= group_count; i++) {
             g = groups[i]
-            # 两种来源同一个口径：judge 明写 NOT_MEASURED 的行 + 清单有而 summary 没有的件；都不进分母。
-            # 清单件数 - 已测 = 没测到的件数。judge 明写 NOT_MEASURED 的行同样不计入 measured，
-            # 所以这一条式子已经包含它们；再加一次就是同一件数两遍。
-            tnm_g = total_of[g] - measured[g]
+            tnm_g = total_of[g] - plan_measured[g]
             if (tnm_g < 0) tnm_g = 0
-            if (notrun[g] == "") notrun[g] = 0
-            if (other[g] == "") other[g] = 0
-            if (notrun[g] + tnm_g + other[g] == 0 && measured[g] > 0)
-                rate = sprintf("%.4f", pass[g] / measured[g])
+            if (plan_notrun[g] == "") plan_notrun[g] = 0
+            if (plan_other[g] == "") plan_other[g] = 0
+            if (plan_notrun[g] + tnm_g + plan_other[g] == 0 && plan_measured[g] > 0)
+                rate = sprintf("%.4f", plan_ok[g] / plan_measured[g])
             else
-                rate = sprintf("NOT_APPLICABLE(denominator-invalid: DID_NOT_RUN=%d NOT_MEASURED=%d other=%d)", notrun[g], tnm_g, other[g])
-            printf "| %s | %d | %d | %d | %d | %d | %d | %d | %s |\n", g, measured[g], pass[g] + 0,
-                   partial[g] + 0, ours[g] + 0, mod[g] + 0, notrun[g], tnm_g, rate
-            tm += measured[g]; tp += pass[g] + 0; tpa += partial[g] + 0; tmo += mod[g] + 0
-            tn += notrun[g] + 0; tx += other[g] + 0; tt += total_of[g]; tnm += tnm_g
+                rate = sprintf("NOT_APPLICABLE(denominator-invalid: DID_NOT_RUN=%d NOT_MEASURED=%d other=%d)", plan_notrun[g], tnm_g, plan_other[g])
+            printf "| %s | %d | %d | %d | %d | %d | %d | %d | %s |\n", g, plan_measured[g], plan_ok[g] + 0,
+                   plan_partial[g] + 0, plan_ours[g] + 0, plan_mod[g] + 0, plan_notrun[g], tnm_g, rate
+            tp += plan_ok[g] + 0; tpa += plan_partial[g] + 0; to_ += plan_ours[g] + 0
+            tm_ += plan_mod[g] + 0; tn_ += plan_notrun[g] + 0; tx_ += plan_other[g] + 0
+            tt += total_of[g]; tnm += tnm_g; tmeas += plan_measured[g]
         }
-        # 对账：分组表的 measured 合计必须等于整体 measured，且整体 measured + NOT_MEASURED 必须等于清单件数。
-        # 对不上就是这张表自己算错了——数字必须能对账（与「表没出就红」是同一条原则）。
-        grp_measured = 0; for (j = 1; j <= group_count; j++) grp_measured += measured[groups[j]]
-        printf "\n对账：分组 measured 合计=%d，整体 measured=%d，清单件数=%d", grp_measured, tm, tt
-        if (grp_measured == tm && tm + tnm == tt) printf " -> RECONCILED\n"
+        printf "\n计划面分码分布：measured=%d | PLAN_OK=%d PLAN_PARTIAL=%d REFUSED_OURS=%d REFUSED_MOD=%d DID_NOT_RUN=%d NOT_MEASURED=%d other=%d\n",
+               tmeas, tp, tpa, to_, tm_, tn_, tnm, tx_
+        if (tn_ + tnm + tx_ == 0 && tmeas > 0) printf "计划面 plan_rate=%.4f（分母 = measured=%d；四码分布见上一行，单看比率会把债读成能力）\n", tp / tmeas, tmeas
+        else printf "计划面 plan_rate=NOT_APPLICABLE(denominator-invalid: DID_NOT_RUN=%d NOT_MEASURED=%d other=%d)\n", tn_, tnm, tx_
+        printf "对账：分组 measured 合计=%d，整体 measured=%d，清单件数=%d", tmeas, tmeas, tt
+        if (tmeas == tt) printf " -> RECONCILED\n"
         else printf " -> RECONCILE_FAILED（分组合计 / 整体 / 清单三者对不上）\n"
-        printf "\n整体：manifest=%d measured=%d PLAN_OK=%d PLAN_PARTIAL=%d REFUSED_MOD=%d DID_NOT_RUN=%d NOT_MEASURED=%d",
-               tt, tm, tp, tpa, tmo, tn, tnm
-        if (tn + tnm + tx == 0 && tm > 0) printf " plan_rate=%.4f\n", tp / tm
-        else printf " plan_rate=NOT_APPLICABLE(denominator-invalid)\n"
-        printf "逐件表的 verdict 一栏是 judge 的原词（PASS / PARTIAL / REFUSED_* / NOT_RUN），不在这里改写。\n"
-        printf "\n注：`overall` 是清单里的一个**分组名**（不属于 maid/create/render 的那批件），不是「全部」；全部件数见「整体」那行。 "
-        if (tn + tnm + tx > 0)
-            printf "\n**本批分母不成立**：DID_NOT_RUN 与 NOT_MEASURED 不是判决，既不算通过也不算拒绝。先修输入与命令行，再谈通过率。\n"
+        printf "注：`overall` 是清单里的一个**分组名**（不属于 maid/create/render 的那批件），不是「全部」。\n"
+
+        # ---- 装载面按组（有 --load 才出） ----
+        if (loadfile != "") {
+            l_meas = 0; l_ok = 0; l_part = 0; l_ref = 0; l_notrun = 0; l_other = 0; l_gapa = 0; l_gapl = 0; l_nm = 0
+            for (a in load_seen) {
+                lg = group_of[a]; if (lg == "") lg = "(not-in-manifest)"
+                lc = load_class[a]
+                l_meas++
+                if (lc == "LOAD_OK" || lc == "PASS") l_ok++
+                else if (lc == "PARTIAL_LOAD") l_part++
+                else if (lc == "REFUSED") l_ref++
+                else if (lc == "DID_NOT_RUN" || lc == "NOT_RUN") l_notrun++
+                else l_other++
+                if (load_gaps[a] ~ /^[0-9]+$/ && load_gaps[a] + 0 > 0) l_gapa++
+            }
+            for (i = 1; i <= manifest_count; i++) if (!(manifest_order[i] in load_seen)) l_nm++
+            printf "\n#### 装载面（HostLauncher.assemble，不启动游戏；判据 LoadReport.gaps==0）\n\n"
+            printf "| total | LOAD_OK | PARTIAL_LOAD | REFUSED | DID_NOT_RUN | NOT_MEASURED | gap-artifacts | gap-lines | load_rate |\n"
+            printf "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            # gap-artifacts = 有缺口的件数（= PARTIALLY_EFFECTIVE 件数）；gap-lines 只作对照，两者单位不同、不许互相替换。
+            gaplines_sum = 0
+            for (a in load_seen) if (load_gaps[a] ~ /^[0-9]+$/) gaplines_sum += load_gaps[a] + 0
+            if (l_notrun + l_nm + l_other == 0 && l_meas > 0) rate = sprintf("%.4f", l_ok / l_meas)
+            else rate = sprintf("NOT_APPLICABLE(denominator-invalid: DID_NOT_RUN=%d NOT_MEASURED=%d other=%d)", l_notrun, l_nm, l_other)
+            printf "| %d | %d | %d | %d | %d | %d | %d | %d | %s |\n", l_meas, l_ok, l_part, l_ref, l_notrun, l_nm, l_gapa, gaplines_sum, rate
+            printf "\n装载面分码分布：total=%d | LOAD_OK=%d PARTIAL_LOAD=%d REFUSED=%d DID_NOT_RUN=%d NOT_MEASURED=%d other=%d；gap-artifacts=%d 件（债），gap-lines=%d 行（对照）\n",
+                   l_meas, l_ok, l_part, l_ref, l_notrun, l_nm, l_other, l_gapa, gaplines_sum
+            if (l_notrun + l_nm + l_other > 0)
+                printf "装载面 load_rate=NOT_APPLICABLE(denominator-invalid)：DID_NOT_RUN 与 NOT_MEASURED 既不是通过也不是拒绝。\n"
+            else
+                printf "装载面 load_rate=%.4f（分母 = total=%d；四码分布见上一行）\n", (l_meas > 0 ? l_ok / l_meas : 0), l_meas
+        }
     }
 ' "$SUMMARY")
 
-# 数字必须能自己对账：分组 measured 合计 = 整体 measured，且整体 measured + NOT_MEASURED = 清单件数。
-# 对不上就是这张表算错了——与「表没出就红」同一条原则：宁可红，不许给一份自相矛盾的读数。
+
+# 逐件 tsv：**给对账用**（合并前后两份 diff 就能给「缺口降了多少」作证）。
+# 列固定 artifact / gaps / verdict / surface；文件名由调用方给成固定值（不带时间戳）。
+# gaps 一栏取 judge 的 summary.tsv 第 6 列——那是产品自己算出来的数（LoaderMain 的 gaps=），本脚本不重算。
+if [ -n "$ARTIFACT_TSV" ]; then
+    mkdir -p "$(dirname "$ARTIFACT_TSV")"
+    # 表符与换行用 sprintf("%c") 拼，行内容先拼成一个字符串再 printf "%s%s"：
+    # 这段程序穿过多层引号，写反斜杠转义或「一个格式符配多个实参」都会在 mawk/gawk 上炸。
+    awk -v manifest="$MANIFEST" '
+        BEGIN {
+            TAB = sprintf("%c", 9); NL = sprintf("%c", 10); FS = TAB
+            while ((getline line < manifest) > 0) {
+                n = split(line, f, TAB)
+                if (n < 2 || f[1] == "group") continue
+                order[++count] = f[2]
+            }
+            close(manifest)
+        }
+        FNR == 1 { next }
+        { klass[$1] = $2; gaps[$1] = $6; seen[$1] = 1 }
+        END {
+            printf "%s%s", "artifact" TAB "gaps" TAB "verdict" TAB "surface", NL
+            for (i = 1; i <= count; i++) {
+                a = order[i]
+                if (a in seen) {
+                    surface = (klass[a] == "NOT_RUN" || klass[a] == "NOT_MEASURED") ? "skipped" : "evaluated"
+                    row = a TAB gaps[a] TAB klass[a] TAB surface
+                } else {
+                    row = a TAB "-" TAB "NOT_MEASURED" TAB "skipped"
+                }
+                printf "%s%s", row, NL
+            }
+        }
+    ' "$SUMMARY" > "$ARTIFACT_TSV"
+    echo "ARTIFACT_TSV path=$ARTIFACT_TSV rows=$(($(wc -l < "$ARTIFACT_TSV") - 1))"
+fi
+
+# 对账闸门：数字自己必须能对上——与「表没出就红」同一条原则。
 if printf '%s' "$report" | grep -q RECONCILE_FAILED; then
-    printf '%s
-' "$report" >&2
+    printf '%s\n' "$report" >&2
     echo "REPORT_FAILED kind=reconcile detail=group-sum-mismatch-or-count-drift" >&2
     exit 3
 fi

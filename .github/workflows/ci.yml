@@ -1271,6 +1271,153 @@ jobs:
   #   * 宿主 client jar 与 mojmap 表：`scripts/fetch-mojang-inputs.sh --require 1.20.1/mojmap`；
   #   * 加载器发行件：`build` 作业上传的 `loader-dist` artifact（按内容 sha256 自证，见 README.txt）。
   # 少任何一样，`acceptance-run.sh` 会 `ACCEPTANCE_FAILED kind=input` 退出 3，不产出表格。
+  # 装载面验收：制品真的交给 `HostLauncher.assemble`（与 launch 起游戏之前同一段装配），判 `LoadReport.gaps==0`。
+  #
+  # 与 `batch-acceptance` 的分工：那条只判计划面（转换 + 预检，不装载），这条判装载面；**两面并列输出、
+  # 不许合成一个通过率**（同一次运行里两面的表放在同一份 job summary 里）。
+  #
+  # 输入：与计划面同一批（mc-inputs 的 45 件 + 这一版库集、fetch-mojang-inputs 的 client jar、
+  # `libs/version-json/1.20.1-47.4.28.json`、`build` 作业的 loader-dist）。版本 json 在仓库里，
+  # `--libraries` 用 mc-inputs 落的那一份**单版本**库集（整棵 meta 树会撞同名类，判成 HOST_CLASS_CONFLICT）。
+  #
+  # 非必需检查：不在必需检查集里、没有 job needs 它；但表出不来 / 对账不过就红（同 batch 的硬要求）。
+  load-side-acceptance:
+    name: load-side acceptance (assemble, not a required check)
+    if: always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: CI inputs (Mojang libraries + 1.20.1 corpus)
+        uses: ./.github/actions/mc-inputs
+
+      - name: Mojang inputs (client jar + mapping tables)
+        run: bash scripts/fetch-mojang-inputs.sh --require 1.20.1/mojmap
+
+      - name: Download the loader distribution
+        uses: actions/download-artifact@v4
+        with:
+          name: loader-dist
+          path: build/loader-dist
+
+      # 计划面先跑一遍（只为同一张表的 plan 列；约 2.5 分钟），再跑装载面。两步命令都单行，
+      # 理由与 batch 作业里写的同一条：`run: |` 是字面块，结尾的反斜杠会被原样交给 bash。
+      - name: Plan side (for the same table)
+        run: |
+          set +e
+          set -uo pipefail
+          : > build/acceptance.log
+          bash scripts/acceptance-run.sh --group all --corpus "${UNIMUTE_MC_CORPUS_1_20_1:?mc-inputs did not export the corpus path}" --dist build/loader-dist --libraries "${UNIMUTE_MC_LIBRARIES:?mc-inputs did not export the libraries path}" --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --out build/acceptance 2>&1 | tee build/acceptance.log
+          rc=${PIPESTATUS[0]}
+          grep -m1 '^ACCEPTANCE_GROUP ' build/acceptance.log | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^out=/) { sub(/^out=/, "", $i); print $i; exit } }' > build/acceptance.run-dir
+          echo "plan_exit=$rc run_dir=$(cat build/acceptance.run-dir)"
+          exit 0
+
+      # 诊断步（临时）：把探针单独跑一次、**不吞输出**。脚本里那一发是 `>/dev/null 2>&1`，
+      # 只报 `probe-usage-exit exit=1`，看不到原因。这一步只为把原因打出来，读数仍以下一步为准。
+      # 诊断步（临时）：把手拼 classpath 的探针跑一次（已证明 exit=2，探针本身没问题），
+      # 再用 bash -x 把脚本**真正那条 java 命令**与报错打出来——脚本里那一发是 `>/dev/null 2>&1`。
+      - name: Diagnose the load-side probe
+        run: |
+          set +e
+          CP="build/loader-dist/unimute-loader.jar"
+          for j in build/loader-dist/lib/*.jar; do CP="$CP:$j"; done
+          for j in "$UNIMUTE_MC_LIBRARIES"/*.jar; do CP="$CP:$j"; done
+          echo "cp_len=${#CP}"
+          java --class-path "$CP" scripts/load-side/HostAssembleProbe.java 2>&1 | tail -3; echo "probe_exit=${PIPESTATUS[0]}"
+          echo '--- script under bash -x (java line + its error):'
+          bash -x scripts/load-side-acceptance.sh --corpus "$UNIMUTE_MC_CORPUS_1_20_1" --dist build/loader-dist --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --libraries "$UNIMUTE_MC_LIBRARIES" --out build/load-side-diag 2>&1 | grep -E 'JAVA_BIN=|--class-path|LOAD_SIDE_FAILED|Error|error:' | head -12
+          echo '--- ledger gate self-proof (bogus path must exit 1):'
+          bogus_ledger=/nonexistent/ledger.tsv
+          if [ ! -f "$bogus_ledger" ]; then echo "CI_LEDGER_MISSING path=$bogus_ledger —— CI 里不许用 assumeTrue 跳过 45 件基线判据"; echo "gate_would_exit=1"; else echo "gate_would_exit=0"; fi
+          real_ledger="$HOME/.capy/work/corpus1201/ledger.tsv"
+          if [ -f "$real_ledger" ]; then echo "real_ledger_present rows=$(($(wc -l < "$real_ledger") - 1))"; else echo "CI_LEDGER_MISSING path=$real_ledger"; fi
+          exit 0
+
+      # 装载面要的是**客户端整套库**（按版本 json 的 libraries[] 展开、按平台 rules 过滤），
+      # 不是 fetch-mc-libraries.sh 那 3 条 pin（那是另一道门禁的契约，不动它）。
+      # 缓存键 = 版本 json 的内容 sha256 + 平台：换版本就是换一批，别拿「最新」当键。
+      - name: Cache client libraries (version json content)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/mc-client-libs
+          key: mc-client-libs-${{ runner.os }}-${{ hashFiles('libs/version-json/1.20.1-47.4.28.json') }}
+
+      - name: Fetch client libraries (declared==resolved or red)
+        run: |
+          set -uo pipefail
+          bash scripts/fetch-mc-client-libraries.sh --version-json libs/version-json/1.20.1-47.4.28.json --into "$RUNNER_TEMP/mc-client-libs" 2>&1 | tail -20
+          rc=${PIPESTATUS[0]}
+          echo "client_libs_exit=$rc jars=$(find "$RUNNER_TEMP/mc-client-libs" -maxdepth 1 -name '*.jar' 2>/dev/null | wc -l)"
+          if [ "$rc" != "0" ]; then echo "CI_CLIENT_LIBS_FAILED exit=$rc（declared!=resolved：输入不全不许出读数）"; exit 1; fi
+
+      - name: Load side (assemble every artifact, no game start)
+        run: |
+          set +e
+          set -uo pipefail
+          : > build/load-side.log
+          start=$(date +%s)
+          bash scripts/load-side-acceptance.sh --corpus "${UNIMUTE_MC_CORPUS_1_20_1:?}" --dist build/loader-dist --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --libraries "$RUNNER_TEMP/mc-client-libs" --out build/load-side 2>&1 | tee build/load-side.log
+          rc=${PIPESTATUS[0]}
+          echo "$rc" > build/load-side.rc
+          echo "load_exit=$rc elapsed_s=$(( $(date +%s) - start ))"
+          grep -E '^LOAD_SIDE ' build/load-side.log | tail -2
+          exit 0
+
+      # 两面并列表 + 对账；表出不来或对账不过 -> exit 1（与 batch 同一条硬要求）。
+      - name: Roll the two-face table
+        if: always()
+        run: |
+          set -uo pipefail
+          run_dir=$(cat build/acceptance.run-dir 2>/dev/null || true)
+          load_summary=build/load-side/summary-load.tsv
+          echo "run_dir=${run_dir:-<none>} load_summary=$load_summary"
+          load_rc=$(cat build/load-side.rc 2>/dev/null || echo missing)
+          if [ "$load_rc" != "0" ]; then
+            echo "REPORT_FAILED kind=load-side detail=exit-$load_rc（装载面没跑完，读数不成立）"
+            grep -E '^LOAD_SIDE' build/load-side.log 2>&1 | tail -5
+            exit 1
+          fi
+          if [ -z "$run_dir" ] || [ ! -d "$run_dir" ] || [ ! -f "$load_summary" ]; then
+            echo 'REPORT_FAILED kind=input detail=plan-or-load-input-absent'
+            echo '--- ls build/acceptance / build/load-side:'; ls -R build/acceptance build/load-side 2>&1 | head -30
+            echo '--- ACCEPTANCE_* lines:'; grep -E '^ACCEPTANCE_' build/acceptance.log 2>&1 | head -5
+            echo '--- LOAD_SIDE lines:'; grep -E '^LOAD_SIDE' build/load-side.log 2>&1 | head -5
+            exit 1
+          fi
+          bash scripts/acceptance-ci-report.sh --run "$run_dir" --load "$load_summary" --manifest scripts/corpus-1201.tsv --out build/load-side/report.md --title "acceptance: plan face vs load face (45 real artifacts)" || { echo 'REPORT_FAILED kind=report detail=roller-exit'; exit 1; }
+          if [ ! -s build/load-side/report.md ]; then echo 'REPORT_FAILED kind=report detail=empty-report'; exit 1; fi
+          if grep -q '装载面分码分布：total=0 ' build/load-side/report.md; then echo 'REPORT_FAILED kind=load-side detail=no-artifact-measured（45 件全 NOT_MEASURED 不是读数）'; exit 1; fi
+          if grep -q '计划面分码分布：measured=0 ' build/load-side/report.md; then echo 'REPORT_FAILED kind=plan-side detail=no-artifact-measured'; exit 1; fi
+          headline=$(grep -hE '^LOAD_SIDE group=load' build/load-side.log 2>/dev/null | tail -1)
+          if [ -z "$headline" ]; then headline="LOAD_SIDE_MISSING（装载面没出读数）"; fi
+          pass_load=$(printf '%s' "$headline" | sed -n 's/.*PASS(load)=\([0-9]*\).*/\1/p')
+          echo "summary_headline=PASS(load)=${pass_load:-MISSING}"
+          printf '**PASS(load)=%s** — %s\n\n> `PASS(load)` 是 45 件里 `gaps==0` 的件数；`PARTIAL_LOAD` 是债，不算通过。比率必须与分布同屏，不许单独出现。\n\n' "${pass_load:-MISSING}" "$headline" >> "$GITHUB_STEP_SUMMARY"
+          cat build/load-side/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the two-face report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-side-acceptance-${{ github.sha }}
+          path: |
+            build/load-side/report.md
+            build/load-side/summary-load.tsv
+            build/load-side/README.txt
+            build/load-side/not-run.txt
+          if-no-files-found: warn
+
+
   batch-acceptance:
     name: batch acceptance (plan face, not a required check)
     if: always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
@@ -1311,6 +1458,19 @@ jobs:
       # `ACCEPTANCE_GROUP … out=<RUN_DIR>` 那行取——不猜目录名。命令一律写成一行：YAML 的 `run: |` 是
       # 字面块，写 `\` 续行会被原样交给 bash（上一发就是这么坏的：run_dir 取到空、报告整段没出）。
       # `set +e` 是必需的：judge 的退出码要原样保留（非零也要出表），而 `bash -e` 会在那一行中止整步。
+      # CI 里缺 `ledger.tsv` 不许 skip：`Corpus1201ProductionPathTest` 用 `assumeTrue` 跳过的样子，
+      # 在读报告的人眼里等于绿，于是「45 件基线」这条判据谁都没在跑。这里把它变成作业红。
+      # 本机仍可 skip（本机没有全集语料），CI 不许。
+      - name: Corpus ledger must exist (CI only; skip is not green)
+        run: |
+          ledger="$HOME/.capy/work/corpus1201/ledger.tsv"
+          if [ ! -f "$ledger" ]; then
+            echo "CI_LEDGER_MISSING path=$ledger —— CI 里不许用 assumeTrue 跳过 45 件基线判据"
+            ls -R "$HOME/.capy/work/corpus1201" 2>&1 | head -20
+            exit 1
+          fi
+          echo "ledger=$ledger rows=$(($(wc -l < "$ledger") - 1))"
+
       - name: Batch acceptance (all 45 artifacts)
         run: |
           set +e
@@ -1337,7 +1497,7 @@ jobs:
             echo '--- ACCEPTANCE_* lines in the log:'; grep -E '^ACCEPTANCE_' build/acceptance.log 2>&1 | head -5
             exit 1
           fi
-          bash scripts/acceptance-ci-report.sh --run "$run_dir" --manifest scripts/corpus-1201.tsv --out build/acceptance/report.md --title "batch acceptance: 45 real artifacts (group=${{ inputs.group || 'all' }}, plan face)" || { echo 'REPORT_FAILED kind=report detail=roller-exit'; exit 1; }
+          bash scripts/acceptance-ci-report.sh --run "$run_dir" --manifest scripts/corpus-1201.tsv --artifact-tsv build/acceptance/per-artifact.tsv --out build/acceptance/report.md --title "batch acceptance: 45 real artifacts (group=${{ inputs.group || 'all' }}, plan face)" || { echo 'REPORT_FAILED kind=report detail=roller-exit'; exit 1; }
           if [ ! -s build/acceptance/report.md ]; then echo 'REPORT_FAILED kind=report detail=empty-report'; exit 1; fi
           cat build/acceptance/report.md >> "$GITHUB_STEP_SUMMARY"
 

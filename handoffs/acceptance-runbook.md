@@ -327,3 +327,73 @@ ACCEPTANCE_BATCH group=overall-family-dedup total=31 PASS=2 PARTIAL=26 REFUSED_O
 - 单件链路在本机用 `dist-*`（历史构建产物）+ `refm-jars` 里的一件真实制品验证过，**loader jar 的 sha256 记在产物 README**；
   CI 上要用当次 `scripts/loader-dist.sh` 的产物重跑一遍才算发布证据。
 - 组 1-4 的全量跑批**必须在 CI**（本机 16 GB，跑批与沙箱/构建不能同机并行）；本机只做单件自检。
+
+## 7. 两面读数与「比率不许单独出现」（2026-12-12 项目经理定）
+
+**一面一个判据，两面不许合成一个通过率。**
+
+| 面 | 由谁判 | 类别 | PASS 的判据 |
+| --- | --- | --- | --- |
+| 计划面（转换 + 预检，不装载） | `scripts/judge-corpus.sh`（`acceptance-run.sh` 是薄驱动） | `PLAN_OK` / `PLAN_PARTIAL` / `REFUSED_OURS` / `REFUSED_MOD_*` / `DID_NOT_RUN` / `NOT_MEASURED` | `gaps==0` 的干净件 |
+| 装载面（真装配，不启动游戏） | `scripts/load-side-acceptance.sh`（`HostLauncher.assemble` + `LoadReport`） | `LOAD_OK` / `PARTIAL_LOAD` / `REFUSED` / `DID_NOT_RUN` / `NOT_MEASURED` | `LoadReport.summary().gaps==0` |
+
+`scripts/acceptance-ci-report.sh --run <plan> --load <summary-load.tsv>` 把两面并进同一张表（逐件 `plan` /
+`load` 两列 + 两个分组汇总），CI 作业 `load-side-acceptance` 跑它。
+
+### 7.1 `plan_rate` / `load_rate` 不许单独出现
+
+任何引用比率的行，**同屏必须给出该面的分码分布**（`PLAN_OK / PLAN_PARTIAL / REFUSED_* / DID_NOT_RUN / NOT_MEASURED`）。
+理由：现在的计划面 `plan_rate` 是 **0.0222**，单看会读成「我们只能跑 2%」；真实含义是 45 件里只有 1 件
+`gaps==0`、25 件是**我方债**（`PLAN_PARTIAL`）、17 件是模组侧拒绝。**比率是结果，分布才是内容。**
+
+### 7.2 `RECONCILE_FAILED`：这张表可信的唯一理由
+
+每份报告都带一行对账：
+
+```
+对账：分组 measured 合计=45，整体 measured=45，清单件数=45 -> RECONCILED
+```
+
+等式是 **分组 measured 合计 = 整体 measured**，且 **整体 measured + NOT_MEASURED = 清单件数**。
+对不上时打印 `RECONCILE_FAILED` 并让脚本 exit 3、**作业随之红**——与「表出不来就红」同一条原则：
+**宁可红，不许给一份自相矛盾的读数。**
+
+> 读表时注意：`overall` 是 `scripts/corpus-1201.tsv` 里的**分组名**（不属于 maid/create/render 的那批件，
+> 34 件），不是「全部」；全部件数看「整体」那行。45 = 3(maid) + 4(create) + 4(render) + 34(overall)。
+
+### 7.3 装载面的输入从哪来（2026-12-12 实测定论，别再按报错补库）
+
+装载面探针要的是**客户端整套库**，不是 `scripts/fetch-mc-libraries.sh` 那 3 条 pin（后者是库类归属门禁的契约，不动它）。
+作业里由 `scripts/fetch-mc-client-libraries.sh` 按版本 json 的 `libraries[]` 展开（按平台 `rules` 过滤、带 `features` 的规则视为不匹配）、
+逐件核 sha1 与字节数、**扁平**落到一个目录，`declared != resolved` 即 `MC_CLIENT_LIBS_FAILED` + `CI_CLIENT_LIBS_FAILED`，作业红。
+缓存键 = 版本 json 的内容 sha256 + 平台（换版本就是换一批，别拿「最新」当键）。
+
+实测（run 49019862645，head `2628b0e24`，linux）：
+
+```
+MC_CLIENT_LIBS_OK declared=114 resolved=114 into=…/_temp/mc-client-libs version_json_sha256=a3bf0326…
+client_libs_exit=0 jars=113
+```
+
+> `declared=114` 与 `jars=113` 的差是 **1 件 zip**（`de.oceanlabs.mcp:mcp_config:1.20.1-20230612.114412`，`…mcp_config-…zip`），
+> 不是丢件。classpath 拼的是 `*.jar`，那件 zip 本来就不该进去。
+
+补库前 45 件里有 **26 件** `DID_NOT_RUN`，具名原因统一是 `NoClassDefFoundError: joptsimple/OptionSpec`（输入缺件，不是产品缺陷）；
+补库后同一批 **DID_NOT_RUN=2**，且两条都不再是缺件：
+
+| 制品 | 具名原因 | 性质 |
+| --- | --- | --- |
+| `modernfix-forge-5.28.9+mc1.20.1.jar` | `WrittenBytecodeInvalid: net.minecraft.class_2966 <member-namespace> MEMBER_NAMESPACE_DECLARATION_ABSENT`——计划要把 `class_2966#f_135868_Lorg/slf4j/Logger;` 改名为 `modernfix$f_135868_`，但改写后的类里没有这条声明 | 我方（改写目标与拿到字节不是同一份） |
+| `sodium-fabric-0.5.13+mc1.20.1.jar` | `IllegalStateException: LOCAL 形态的处理器还没实现接收者形参：modifyThreadPoolSize(I)I` | 我方（处理器的接收者形参未实现） |
+
+装载面本次读数（同屏给分布，比率不单独出现）：
+
+```
+LOAD_SIDE group=load total=45 PASS(load)=0 PARTIAL_LOAD=24 REFUSED=19 DID_NOT_RUN=2
+          load_rate=NOT_APPLICABLE(denominator-invalid: DID_NOT_RUN=2)
+gap-artifacts=24 件（债），gap-lines=89 行（对照）   load_exit=0  elapsed_s=883
+对账：分组 measured 合计=45，整体 measured=45，清单件数=45 -> RECONCILED
+```
+
+耗时口径：`load-side` 这一**步** 883s（≈14.7 分钟，未过 20 分钟线）；整个作业从 checkout 到上传约 27 分钟（含计划面、诊断步、取库）。
+作业只挂 `workflow_dispatch` + `push main`，不进必需检查集。

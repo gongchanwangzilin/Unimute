@@ -36,8 +36,10 @@ bash scripts/acceptance-run.sh --group all \
   --out build/acceptance
 ```
 
-`--group` 取 `all | maid | create | render`，件清单来自 `scripts/corpus-1201.tsv` 的 `group` 列
-（`overall` 34 + `render` 4 + `create` 4 + `maid` 3 = 45；`all` 是四组合并）。**不读文件名猜分组。**
+`--group` 取 `all | overall | maid | create | render`，件清单来自 `scripts/corpus-1201.tsv` 的 `group` 列
+（`overall` 34 + `render` 4 + `create` 4 + `maid` 3 = 45；`all` 是四组合并，`overall` 只取 34 那一组）。
+**不读文件名猜分组。** 语料根可以是扁平目录（CI `mc-inputs` 落盘形态）或「一件一个子目录」（本机 `refm-jars` 形态），
+两种都只按文件名定位；找不到的件记 `NOT STAGED`（输入缺），**不记判决**。
 
 ### 1.3 稳定性（连续 3 次启动）
 
@@ -157,6 +159,21 @@ bash scripts/judge-corpus.sh --corpus <dir> --dist dist --libraries <libs> \
 
 每组一张表，表头固定，不得把五组加成一个数：
 
+### 放批节奏与「每批一行」
+
+一次只跑一组，顺序固定：`maid` → `render` → `create` → `overall`（→ 需要时 `all`）。每批只出一行：
+
+```
+ACCEPTANCE_BATCH group=<组> total=<N> PASS=<n> PARTIAL=<n> REFUSED_OURS=<n> REFUSED_MOD=<n> DID_NOT_RUN=<n> pass_rate=<x|NOT_APPLICABLE>
+```
+
+两条硬规则：
+
+1. **`DID_NOT_RUN` 永远单独一栏**（judge 的 `NOT_RUN`）：没跑起来既不是通过也不是拒绝，不许并进任何桶。
+2. **`DID_NOT_RUN > 0` 时不出通过率**——连分母都不成立。此时那一栏必须是
+   `pass_rate=NOT_APPLICABLE(denominator-invalid: DID_NOT_RUN=n)`，并去查命令行/classpath（§2 的三个已知坑）。
+   `PARTIAL`（gaps>0）按既定口径记「我方债」，不进分子。
+
 ### 组 1 · 45 件真实制品整体
 ```
 group=all artifacts=45 staged=<n> missing=<n>
@@ -199,7 +216,15 @@ run=3 ...
 
 ---
 
-## 6. 不碰的东西
+## 6. 已知坑（跑批前先看这三条，全都被实测踩过）
+
+| 坑 | 症状（看起来像什么） | 真因 | 修法 |
+| --- | --- | --- | --- |
+| classpath 超 Windows argv 上限 | 自检 `exit=126`、`Argument list too long`，**像「主类找不到」** | 整棵库根几千个 jar 拼进 `-cp` | 走 JVM `@argfile`（已在 `judge-corpus.sh` 内） |
+| MSYS 路径形态 | 「模组 jar 不存在或不是普通文件」、`Error: could not open ...args`，**像制品坏了** | `java` 是原生程序，不认 `/c/...`；`cygpath -w` 的反斜杠在 `@argfile` 里被当转义 | 一律 `cygpath -m`（正斜杠混合形态） |
+| `--libraries` 给了整棵树 | `LOADER_DEFECT/HOST_CLASS_CONFLICT clause=CLS-022`，**最容易被当成产品缺陷** | 树里躺着多个加载器族的同名类（如 mixinextras 的 forge 版与 fabric-loader 自带版） | 用 CI `mc-inputs` 的单版本库集；**判据对、输入错** |
+
+## 7. 不碰的东西
 
 - `D:/Minecraft/profiles/**`（用户 79 个 Forge 模组 + 存档）：**一字节不读写、不启动、不当语料**。
 - `D:/Minecraft/meta/**`：只读引用（client jar、libraries、java、assets）。

@@ -81,7 +81,7 @@ if [ -z "$ARTIFACT" ] && [ -z "$GROUP" ]; then
 fi
 
 case "$GROUP" in
-    ""|all|maid|create|render|stability) : ;;
+    ""|all|overall|maid|create|render|stability) : ;;
     *) echo "ACCEPTANCE_FAILED kind=usage detail=unknown-group $GROUP" >&2; exit 2 ;;
 esac
 
@@ -130,6 +130,15 @@ stage() { # $1 source jar
     ln "$src" "$STAGE/$name" 2>/dev/null || cp "$src" "$STAGE/$name"
 }
 
+# 语料根可以是扁平的（CI mc-inputs 落盘形态），也可以是「一件一个子目录」（本机 refm-jars 形态）。
+# 两种都只按**文件名**定位，不猜别的层级；找不到就是「输入缺」，记 NOT STAGED，不记判决。
+resolve() { # $1 file name -> prints path or nothing
+    local name=$1 candidate
+    if [ -f "$CORPUS/$name" ]; then printf '%s' "$CORPUS/$name"; return; fi
+    candidate=$(find "$CORPUS" -maxdepth 2 -type f -name "$name" 2>/dev/null | sort | head -1)
+    [ -n "$candidate" ] && printf '%s' "$candidate"
+}
+
 MISSING=()
 if [ -n "$ARTIFACT" ]; then
     [ -f "$ARTIFACT" ] || { echo "ACCEPTANCE_FAILED kind=input detail=artifact-absent $ARTIFACT" >&2; exit 3; }
@@ -143,8 +152,9 @@ else
         if [ "$GROUP" != "all" ] && [ "$row_group" != "$GROUP" ]; then
             continue
         fi
-        if [ -f "$CORPUS/$row_file" ]; then
-            stage "$CORPUS/$row_file"
+        found=$(resolve "$row_file")
+        if [ -n "$found" ]; then
+            stage "$found"
         else
             MISSING+=("$row_file")
         fi
@@ -200,6 +210,26 @@ for log in "$JUDGE_OUT"/logs/*.stdout; do
     } >> "$RUN_DIR/verdict-lines.txt"
 done
 
+# 每批一行汇总。硬规则：DID_NOT_RUN（judge 里叫 NOT_RUN）单独一栏；它 > 0 时**不出通过率**——
+# 连分母都不成立（没跑起来既不是通过也不是拒绝），只能说「本批分母不成立」。
+SUMMARY="$JUDGE_OUT/summary.tsv"
+if [ -f "$SUMMARY" ]; then
+    batch_line=$(awk -F'	' 'NR>1 {
+            total++
+            if ($2=="PASS") pass++
+            else if ($2=="PARTIAL") partial++
+            else if ($2=="REFUSED_OURS") ours++
+            else if ($2 ~ /^REFUSED_MOD_/) mod++
+            else if ($2=="NOT_RUN") notrun++
+        }
+        END {
+            printf "total=%d PASS=%d PARTIAL=%d REFUSED_OURS=%d REFUSED_MOD=%d DID_NOT_RUN=%d",
+                total, pass, partial, ours, mod, notrun
+            if (notrun>0) printf " pass_rate=NOT_APPLICABLE(denominator-invalid: DID_NOT_RUN=%d)", notrun
+            else if (total>0) printf " pass_rate=%.4f", pass/total
+        }' "$SUMMARY")
+    echo "ACCEPTANCE_BATCH group=$LABEL $batch_line"
+fi
 echo "ACCEPTANCE_GROUP group=$LABEL staged=$STAGED out=$RUN_DIR judge_exit=$judge_rc"
 if [ "${#MISSING[@]}" -gt 0 ]; then
     echo "ACCEPTANCE_MISSING count=${#MISSING[@]} names=${MISSING[*]}"

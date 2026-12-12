@@ -145,6 +145,68 @@
 在 1.20.1 上的真实覆盖面就是那几件共 jar 制品，**不要按它的代码量排工作**：它能被覆盖的部分已经
 被 Forge 路径挡住了大半。把预算放在 Fabric 与 Forge 两条真实路径上。
 
+## 1.20.1 的 NeoForge 制品不带 `neoforge.mods.toml`（2026-12-12 记）
+
+1. **结论**：1.20.1 的 NeoForge（47.x）与 Forge 共用 `META-INF/mods.toml`；
+   `META-INF/neoforge.mods.toml` 是 1.20.2+ 才普及的文件名，**1.20.1 语料里不存在这种描述符**。
+   任何「取一件 1.20.1 NeoForge 制品、从 `neoforge.mods.toml` 数依赖块」的做法在真实世界拿不到输入。
+2. **调查方法（原样）**：Modrinth API `categories:neoforge` + `versions:1.20.1`，按下载排序取前 16 个项目
+   （ferrite-core、immediatelyfast、entitytexturefeatures、collective、no-chat-reports、creativecore、
+   sound-physics-remastered、modernfix、xaeros-world-map、simple-voice-chat、curios、jade、geckolib、
+   kotlin-for-forge 等；另有 4 个项目 1.20.1 无 neoforge 构建），**逐件下载后解压**，检查
+   `META-INF/neoforge.mods.toml` 是否在条目表里。
+3. **命中数**：`META-INF/neoforge.mods.toml` = **0 / 16**；16 件全部是 `META-INF/mods.toml`。
+   与本文件上一节「NeoForge 路径的真实覆盖面很小」是同一条事实的两面。
+4. **候选件留档（候选，未入语料）**：
+   - 制品：`geckolib-neoforge-1.20.1-4.4.9.jar`（GeckoLib 4 的 neoforge 构建，与语料里已有的
+     `geckolib-fabric` / `geckolib-forge` 同族第三条）
+   - SHA-256：`104bdd4a42f7c1eee791da3a3e79c1e65bd2318c1cbca38a7152795164bd13af`
+   - 项目页 / 下载源：Modrinth `https://modrinth.com/mod/geckolib`（project id `8BmcQJ2H`）
+   - 许可证：MIT
+   - 描述符：`META-INF/mods.toml`，`modLoader="javafml"`、`loaderVersion="[47,)"`、
+     `license="MIT"`、`displayName="GeckoLib 4"`；依赖块 `[[dependencies.geckolib]]` **2 块**
+   - `LoaderClaims.select` 判定：`format=forge by=evidence hybrid=false`，证据级 `E3`
+     （`[[mods]]` 声明 `modId=geckolib`；1 个 `@Mod` 类；56 个类引用 `net/minecraftforge`）。
+     这不是误判——1.20.1 的 NeoForge 与 Forge 共用描述符与包名，`Format.inFamily()` 也把两者算同一家族。
+5. **对「三类描述符各一件」那类证据任务的影响**：Fabric 与 Forge 两行可从语料直接得到真数；
+   **NeoForge 那一行只能记「本语料不可得」**。若将来要真数，需要一次独立的语料扩编
+   （把上面那件候选件入册并把「45 件」这个分母一起改），不要夹在证据任务里顺手做。
+
+### 三条候选判据都分不开 1.20.1 的 Forge 与 NeoForge（同一次调查）
+
+判据是「能不能把一件真实 1.20.1 NeoForge 件与同族 Forge 件分开」。样本用 GeckoLib 的三条同族构建
+（fabric / forge / neoforge），对照语料里其余 Forge 系制品。**逐字段原文**（两份 `META-INF/mods.toml`，原样抄录）：
+
+| 字段 | `geckolib-neoforge-1.20.1-4.4.9.jar` | `geckolib-forge-1.20.1-4.8.6.jar` |
+| --- | --- | --- |
+| 描述符条目 | `META-INF/mods.toml` | `META-INF/mods.toml` |
+| `modLoader=` | `"javafml"` | `"javafml"` |
+| `loaderVersion=` | `"[47,)"` | `"[47,)"` |
+| `[[mods]] modId=` | `"geckolib"` | `"geckolib"` |
+| `[[dependencies.geckolib]] modId=` | `"forge"`，`mandatory=true`，`versionRange="[47.1,)"` | `"forge"`，`mandatory=true`，`versionRange="[47.1,)"` |
+| 依赖 `modId="neoforge"` | 无 | 无 |
+| 条目 `net/neoforged/**` | 0 | 0 |
+| 常量池引用 `net/neoforged/`（内部名）的类 | **0 / 237** | 0 |
+
+三条候选判据的结果：
+
+1. **依赖 modId 是 `neoforge` 还是 `forge`**：两份都是 `forge`。语料 45 件里**没有任何一件**声明依赖 `modId="neoforge"`。
+2. **`loaderVersion` 区间**：两份都是 `[47,)`。语料里的取值是 `*`/`[28,)`/`[32,)`/`[41,)`/`[46,)`/`[47,)`，
+   与「Forge 还是 NeoForge」无关。
+3. **引用类是否落在 `net/neoforged/**`**：**内部名形式（`net/neoforged/`）在 45 件语料 + 候选件里 0 命中**
+   （连条目都没有）。**更正（2026-12-12 身份笔实测）**：这个 0 只覆盖「内部名」形态——按 ASM 逐类扫常量池时，
+   语料里有 **2 件以点号反射串**引用 NeoForge 面：`BadOptimizations-3.0.1-1.20.1` 的
+   `PlatformMethods.class` 里有 `net.neoforged.fml.ModList`（配 `Class.forName`）、`modernfix-forge-5.28.9+mc1.20.1`。
+   点号串里没有 `net/neoforged/` 这个子串，所以「按字节 grep 内部名」会漏掉它们。判据因此改成
+   **内部名 + 点号反射串一起认**（`convert/NeoForgeIdentityReferences`），本节的 0 只能读作「内部名形态 0」。
+
+结论：**1.20.1 的 NeoForge（47.x）就是 Forge 47.x 的分叉，描述符、包名、依赖 id 全部沿用 Forge 那套；
+`net.neoforged` 包与 `neoforge.mods.toml` 都是 1.20.2+ 才出现。** 因此 1.20.1 上「这件是 Forge 还是 NeoForge」
+**在制品自身里没有可判据**，唯一区分物是分发渠道的 loader 标签（Modrinth/CurseForge 的 tag、文件名里的
+`neoforge`），那是**站外元数据**，不能当字节证据用（同一件 geckolib 的文件名写 neoforge、描述符写的还是 forge 依赖）。
+
+身份答复的取法见 `docs/known-gaps.md`「1.20.1 的 Forge 系身份分不清 Forge 与 NeoForge」一节。
+
 ## 使用约定
 
 1. 任何用这批制品产出的统计表都必须按 `AGENTS.md` 第 10 条标注：写明制品名、SHA-256 与下载来源，

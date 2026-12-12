@@ -173,6 +173,7 @@ public final class RefusalTally {
         if (debt.isPresent()) {
             return switch (debt.orElseThrow()) {
                 case OUR_DEBT -> Bucket.LOADER_SELF_DEFECT;
+                case LOADER_DEFECT -> Bucket.LOADER_DEFECT;
                 case MOD_DEFECT -> Bucket.MOD_DEFECT;
                 case MOD_CONFLICT -> Bucket.MOD_CONFLICT;
             };

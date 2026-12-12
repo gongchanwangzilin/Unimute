@@ -31,7 +31,18 @@ public final class AttributionTable {
         /** 模组自己的事：文本不成形、声明了不兼容的版本、同一制品重复注册。 */
         MOD_DEFECT,
         /** 两个模组撞车：注册项重名、模组 id 重名（不同制品）。 */
-        MOD_CONFLICT
+        MOD_CONFLICT,
+        /**
+         * 加载器自身没算出 / 撑不住，且这不是「欠着的功能」（{@link #OUR_DEBT}）而是「这一步我们做不出来」。
+         *
+         * <p>与 {@link #OUR_DEBT} 的区别在桶：那一档进 {@code LOADER_SELF_DEFECT}（功能做了但做错了，是 bug），
+         * 这一档进 {@code LOADER_DEFECT}（这一步的前提不成立，本次加载停下）。两者对玩家说的话不同，
+         * 所以在表里就分开，不靠 {@code kind()} 的默认分支兜。
+         *
+         * <p>只登记「计划期自身判据」这一类码（计划期唯一性、计划期比较器）。制品展开限额那五条
+         * 仍然按原样不进表——它们是策略上限，不是做不出来。
+         */
+        LOADER_DEFECT
     }
 
     /**
@@ -84,6 +95,10 @@ public final class AttributionTable {
         table.put(Refusals.AT_SHIFT_UNKNOWN, Debt.MOD_DEFECT);
         // require=N 已支持但实测匹配数不等于 N：声明是模组写的，数也从它的目标方法里数出来。
         table.put(Refusals.MIXIN_REQUIRE_COUNT_UNMET, Debt.MOD_DEFECT);
+        // 落点代码比不出来：判据在我们这边（归一化拿不到载荷），按不确定默认拒绝。
+        table.put(Refusals.INJECT_LANDING_COMPARISON_FAILED, Debt.OUR_DEBT);
+        // 选择文件读不出来：文件与格式都是我们的，归我方债。
+        table.put(Refusals.LAUNCH_CHOICES_UNREADABLE, Debt.OUR_DEBT);
         table.put(Refusals.REGISTRY_IDENTIFIER_REDECLARED, Debt.MOD_DEFECT);
         // 冲突侧：撞车只在「来源不同」时成立，所以与同制品重定义分属两栏。
         table.put(Refusals.MOD_ID_DUPLICATE, Debt.MOD_CONFLICT);
@@ -114,6 +129,11 @@ public final class AttributionTable {
         table.put(Refusals.MIXIN_WILDCARD_NOT_EXPANDED, Debt.OUR_DEBT);
         // 入口点声明了却没跑到：可能是我们的调度，也可能是制品自身链接失败，先记我方债，具体原因由更细的明细说。
         table.put(Refusals.ENTRYPOINT_NOT_REACHED, Debt.OUR_DEBT);
+        // 计划期自身判据出错：我们没在计划期算出唯一性 / 算不出两条注入是否等价。
+        // 明确登记为 LOADER_DEFECT，不落默认桶——落默认桶意味着「换个 kind 推导就换一个桶」，
+        // 而这两条的归因本身就是它们存在的理由。
+        table.put(Refusals.PLAN_REGISTRATION_ID_TWICE, Debt.LOADER_DEFECT);
+        table.put(Refusals.PLAN_INJECTION_INCOMPARABLE, Debt.LOADER_DEFECT);
         // 制品展开限额（ARTIFACT_* 五条）**故意不登记在这张表里**：它们是我们的策略上限，不是「我们做错了」。
         // 不进表时 {@link RefusalTally#bucketOf} 按拒绝 kind 落 LOADER_DEFECT；登记成 OUR_DEBT 会落
         // LOADER_SELF_DEFECT，而那一栏的语义是「功能做了但做错了」（bug）。这一条与 T1 的桶断言一致：

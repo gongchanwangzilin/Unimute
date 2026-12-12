@@ -103,6 +103,8 @@ public final class LoaderPipeline {
 
     /** 来源格式判定留下的观测量（选了哪一侧、忽略了哪份描述符桩），由入口写进启动摘要。 */
     private final List<String> formatNotes = new ArrayList<>();
+    /** 计划期唯一性合并掉的单元（A3）：它们不交给下游，台账里逐条说明了与谁同字节。 */
+    private final List<String> mergedUnits = new ArrayList<>();
     /** 嵌套展开留下的观测，按**产出它的那件制品**（jar 文件名）归组：报表要挂到那一行上。 */
     private final Map<String, List<String>> nestedNotes = new LinkedHashMap<>();
 
@@ -137,6 +139,23 @@ public final class LoaderPipeline {
 
     /** 同一批欠账的结构化形态：{@link #unmappedDebts()} 的那一行由它生成，两者不会各说一套。 */
     private final List<ConversionGap> conversionGaps = new ArrayList<>();
+
+    /**
+     * P5 的输入事实：哪些单元往哪个 owner 上新加了哪个成员（由转换期收集，计划期裁定）。
+     *
+     * <p>为什么在转换期收：混合类的字节只有那里拿得到（{@link SourceJar}），而裁定必须发生在任何字节被
+     * 改写之前。收集只记事实，不判冲突——判在 {@link #preflight}。
+     */
+    private final List<dev.unimute.plan.MemberAddition> memberAdditions = new ArrayList<>();
+
+    /** 单元 → 本轮确定性排序位次（转换顺序 = 输入制品的确定性顺序；落盘保证跨运行稳定）。 */
+    private final Map<String, Integer> memberNamespaceRanks = new LinkedHashMap<>();
+
+    /**
+     * 改名裁定的落盘根（游戏目录）。{@code null} = 这次不落盘（用例与无游戏目录的路径），
+     * 裁定照常做，只是跨运行稳定那一条不生效——这一条会进摘要，不许静默。
+     */
+    private java.nio.file.Path configRoot;
 
     /** 归不到具体模组的能力缺口：留着给入口打印，不因此拒绝整组。 */
     private final List<LoadRefusal> misplacedGaps = new ArrayList<>();
@@ -247,28 +266,50 @@ public final class LoaderPipeline {
      * 而真实启动走的是装配路径（宿主索引 + 成员投影），那条路必须显式传进来。
      * 没有表时装配层会印一行自述，不会静默地「什么都没投影」。
      */
-    // 运行期命名空间按**目标版本**的档案给（这是装配前的默认值；制品自己的版本声明由转换器逐件判）。
-    private TargetProjection targetProjection = TargetProjection.shared(MappingProfile.minecraft1201());
+    /**
+     * 目标版本的档案：<b>整个装配只有一个取档点</b>。
+     *
+     * <p>取档走 {@link MappingProfile#requireForVersion(String)}——缺档时它抛出带码的拒绝
+     * （{@code MAPPING_PROFILE_ABSENT}），不退回默认版本；三个转换器与投影都从这一份档案取值，
+     * 于是「转换器按 A 版、投影按 B 版」这种半接线在结构上不可能出现。
+     *
+     * <p>本字段必须声明在用到它的字段之前：字段初始化按声明顺序执行。
+     */
+    private final MappingProfile profile =
+            MappingProfile.requireForVersion(dev.unimute.convert.TargetVersion.TARGET_MINECRAFT);
 
-    private FabricConverter fabricConverter = new FabricConverter(MappingProfile.minecraft1201(), targetProjection);
+    // 运行期命名空间按**目标版本**的档案给（制品自己的版本声明由转换器逐件判）。
+    private TargetProjection targetProjection = TargetProjection.shared(profile);
 
-    private NeoForgeConverter neoForgeConverter =
-            new NeoForgeConverter(MappingProfile.minecraft1201(), targetProjection);
+    private FabricConverter fabricConverter = new FabricConverter(profile, targetProjection);
 
-    private ForgeConverter forgeConverter = new ForgeConverter(MappingProfile.minecraft1201(), targetProjection);
+    private NeoForgeConverter neoForgeConverter = new NeoForgeConverter(profile, targetProjection);
+
+    private ForgeConverter forgeConverter = new ForgeConverter(profile, targetProjection);
 
     /**
      * 装配层传宿主投影表：三个转换器一起换，避免出现「一族有表、另一族没有」的半接线。
      *
      * <p>必须在 {@link #load} 之前调用；转换器是无状态的，重建它们不丢任何已转换结果。
      */
+    /** 装配层给「改名裁定」的落盘根（游戏目录）。不给就只在本轮生效，并在摘要里说明。 */
+    public LoaderPipeline useConfigRoot(java.nio.file.Path root) {
+        this.configRoot = root;
+        return this;
+    }
+
     public LoaderPipeline useTargetProjection(TargetProjection projection) {
         TargetProjection installed = java.util.Objects.requireNonNull(projection, "projection");
         this.targetProjection = installed;
-        this.fabricConverter = new FabricConverter(MappingProfile.minecraft1201(), installed);
-        this.neoForgeConverter = new NeoForgeConverter(MappingProfile.minecraft1201(), installed);
-        this.forgeConverter = new ForgeConverter(MappingProfile.minecraft1201(), installed);
+        this.fabricConverter = new FabricConverter(profile, installed);
+        this.neoForgeConverter = new NeoForgeConverter(profile, installed);
+        this.forgeConverter = new ForgeConverter(profile, installed);
         return this;
+    }
+
+    /** 本次装配用的目标版本档案（装配层建投影表时取同一份，不许各自再取一次）。 */
+    public MappingProfile profile() {
+        return profile;
     }
 
     /** 本次装配进来的投影表有没有真表（没有时转换器按「不投影」走，摘要里要说明这一点）。 */
@@ -1059,9 +1100,20 @@ public final class LoaderPipeline {
             // 同 id 两份实质化声明写了两个版本：带码原样交出，不在这里另包一层异常、也不换成别的码。
             return new Stage.Refused(List.of(unitRefused.refusal()));
         }
+        java.util.Optional<Stage> uniqueness = planUniqueness(jar, unitPlan.units());
+        if (uniqueness.isPresent()) {
+            return uniqueness.get();
+        }
         Collector collector;
         try {
-            collector = new Collector(jar, unitPlan.units());
+            // 归一在装载层面的落点：只有主人单元被交给下游；被合并的单元不进单元清单。
+            List<UmIr.LoadUnit> survivingUnits = new ArrayList<>();
+            for (UmIr.LoadUnit unit : unitPlan.units()) {
+                if (!mergedUnits.contains(unit.unitId())) {
+                    survivingUnits.add(unit);
+                }
+            }
+            collector = new Collector(jar, survivingUnits);
         } catch (LinkageError unreachable) {
             // 「我们的类取不到」与「制品有问题」必须分开：前者是环境（类目录在加载期间被换掉），
             // 后者才是要写进逐件判决的那一类。真实事故：EXIT=3 崩在 `new Collector(jar)`，
@@ -1079,7 +1131,11 @@ public final class LoaderPipeline {
                 ForgeConverter.Outcome outcome = forgeConverter.convert(jar);
                 if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
                     for (UmIr.Mod ir : converted.irs()) {
-                        collector.converted(ir, GapLedger.reconcile(ir, converted.gaps()), converted.gaps());
+                        collector.converted(
+                                ir,
+                                converted.reconciliationOf(ir),
+                                converted.gaps(),
+                                converted.surfaceFor(ir));
                     }
                 } else if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
                     collector.refused(refused.refusal());
@@ -1090,7 +1146,11 @@ public final class LoaderPipeline {
             case NEOFORGE -> {
                 for (NeoForgeConverter.Outcome outcome : neoForgeConverter.convertAll(jar)) {
                     if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
-                        collector.converted(converted.ir(), converted.reconciliation(), converted.gaps());
+                        collector.converted(
+                                converted.ir(),
+                                converted.reconciliation(),
+                                converted.gaps(),
+                                converted.surface());
                     } else if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
                         collector.refused(refused.refusal());
                     } else {
@@ -1101,7 +1161,11 @@ public final class LoaderPipeline {
             case FABRIC -> {
                 for (FabricConverter.Outcome outcome : fabricConverter.convertAll(jar)) {
                     if (outcome instanceof FabricConverter.Outcome.Converted converted) {
-                        collector.converted(converted.ir(), converted.reconciliation(), converted.gaps());
+                        collector.converted(
+                                converted.ir(),
+                                converted.reconciliation(),
+                                converted.gaps(),
+                                converted.surface());
                     } else if (outcome instanceof FabricConverter.Outcome.Refused refused) {
                         collector.refused(refused.refusal());
                     } else {
@@ -1111,6 +1175,79 @@ public final class LoaderPipeline {
             }
         }
         return collector.stage();
+    }
+
+    /**
+     * 计划期唯一性（A3）：把制品展开出的单元按**代码字节**归一，同字节只留一个主人。
+     *
+     * <p>类摘要取的是**这一次读到的字节**（{@link SourceJar#requireEntry}），不读盘上第二遍、也不从路径推：
+     * 「加载几份代码」这件事只能由字节本身回答。
+     *
+     * <p>注册项 id 那一档的事实来源还没接上——它需要「哪一份声明声称了哪个注册项」，而今天的识别器是按类字节
+     * 认出意图、并不知道那个类归哪个单元；在这个归属判据落地之前，这里传空表，并且**不假装判过**：
+     * 空表意味着「没有注册事实要合并」，不是「合并过了、结果干净」。
+     */
+    private java.util.Optional<Stage> planUniqueness(SourceJar jar, List<UmIr.LoadUnit> units)
+            throws java.io.IOException {
+        List<dev.unimute.plan.UnitCode> codes = new ArrayList<>();
+        int namedBefore = 0;
+        for (UmIr.LoadUnit unit : units) {
+            // **单元级**事实：只取这一份声明自己点名的类（Fabric 是入口点类、Forge/NeoForge 是 @Mod 类），
+            // 不许把整件制品的类表复制给每个单元——那样 N 个单元的摘要必然相等，台账上那句「同字节」
+            // 就是一句从没比较过的话。
+            java.util.Optional<dev.unimute.convert.LoaderClaims.Format> format = unitFormat(unit.loader());
+            if (format.isEmpty()) {
+                throw new IllegalStateException("装载单元的 loader 不是已知来源格式：" + unit.loader());
+            }
+            Map<String, String> digests = new java.util.TreeMap<>();
+            List<String> declared = dev.unimute.convert.LoaderClaims.declaredClasses(jar, format.get());
+            for (String internal : declared) {
+                String entry = internal + ".class";
+                if (!jar.has(entry)) {
+                    // 点名的类不在制品里：那是另一条判据的事（入口点/注入类缺失），这里不为它编摘要。
+                    continue;
+                }
+                digests.put(internal, dev.unimute.plan.UnitCode.digest(jar.requireEntry(entry)));
+            }
+            namedBefore += digests.size();
+            codes.add(new dev.unimute.plan.UnitCode(unit.unitId(), digests));
+        }
+        dev.unimute.plan.PlanUniqueness.Outcome outcome =
+                dev.unimute.plan.PlanUniqueness.apply(jar.fileName(), codes, List.of());
+        formatNotes.addAll(outcome.ledger());
+        if (outcome instanceof dev.unimute.plan.PlanUniqueness.Refused refused) {
+            return java.util.Optional.of(new Stage.Refused(List.of(refused.refusal())));
+        }
+        dev.unimute.plan.PlanUniqueness.Applied applied =
+                (dev.unimute.plan.PlanUniqueness.Applied) outcome;
+        int namedAfter = 0;
+        for (List<String> owned : applied.owners().values()) {
+            namedAfter += owned.size();
+        }
+        // 归一在装载层面的**可观测作用**：被合并掉的单元不再出现在交给下游的单元清单里，
+        // 它们点名的类也只在主人那份里算一次。两个数不相等时留一行，读的人能算出「省了几份」。
+        mergedUnits.clear();
+        for (UmIr.LoadUnit unit : units) {
+            if (!applied.owners().containsKey(unit.unitId())) {
+                mergedUnits.add(unit.unitId());
+            }
+        }
+        if (!mergedUnits.isEmpty()) {
+            formatNotes.add("MERGE_UNIT_CLASSES artifact=" + jar.fileName()
+                    + " before=" + namedBefore + " after=" + namedAfter
+                    + " mergedUnits=" + String.join(",", new java.util.TreeSet<>(mergedUnits)));
+        }
+        return java.util.Optional.empty();
+    }
+
+    /** 单元的 loader 标签 → 来源格式枚举。标签集合由 {@code ir.UmIr.LoadUnit#LOADERS} 唯一规定。 */
+    private static java.util.Optional<dev.unimute.convert.LoaderClaims.Format> unitFormat(String loader) {
+        for (dev.unimute.convert.LoaderClaims.Format format : dev.unimute.convert.LoaderClaims.Format.values()) {
+            if (format.name().equals(loader)) {
+                return java.util.Optional.of(format);
+            }
+        }
+        return java.util.Optional.empty();
     }
 
     /**
@@ -1211,11 +1348,18 @@ public final class LoaderPipeline {
          * 而玩家与模组作者要的是「哪个声明没承载、为什么」。这里把缺口本体一起收下，逐条落成一行。
          */
         void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation,
-                List<dev.unimute.failure.CapabilityGap> gaps) {
+                List<dev.unimute.failure.CapabilityGap> gaps, GapLedger.DeclarationSurface surface) {
             for (dev.unimute.failure.CapabilityGap gap : gaps) {
                 unmappedDebts.add("放弃：" + gap.code() + " 模组=" + ir.mod().id()
                         + " 声明=" + gap.declaration() + " 位置=" + gap.location() + " 原因=" + gap.reason());
             }
+            // 「哪一段没被核对」必须进启动摘要：写在代码注释里没人读，而读报表的人有权知道
+            // 这一栏的数字是不是对过账的。但它**不进**「本次放弃了什么」那份清单——那一栏说的是
+            // 「我们放弃了什么」，塞一条观测量进去等于把观测挤进制品声明通道；改走独立观测行。
+            for (String line : surface.unaccountableLines()) {
+                formatNotes.add(line + " 模组=" + ir.mod().id());
+            }
+            collectMemberAdditions(jar, ir);
             mods.add(ir);
             reconciliations.putAll(reconciliationOf(ir, reconciliation));
         }
@@ -1237,12 +1381,179 @@ public final class LoaderPipeline {
         }
     }
 
+    /** P5 的规则集指纹：规则改了就该重算，不许沿用旧裁定。 */
+    private static final String MEMBER_NAMESPACE_RULES =
+            dev.unimute.plan.UnitCode.digest("member-namespace-rules-v1".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    /**
+     * 渲染 allowlist 的规模（known-only）：实测 {@code client/renderer/**} 462 + {@code com/mojang/blaze3d/**} 128
+     * = 590 个类行（{@code mojmap-intermediary-a577a487.tiny}）。这两个前缀在 1.20.1 上是全部渲染类，
+     * {@code client/render/**} 是 0 行（派活文本里的笔误）。
+     */
+    private static final int RENDER_ALLOWLIST_CLASSES = 590;
+
+    /** 已知会替换渲染管线的 modid（known-only 名单；新族出现要加在这里，不许按名字猜）。 */
+    private static final java.util.Set<String> RENDER_PIPELINE_REPLACING =
+            java.util.Set.of("sodium", "iris", "embeddium", "rubidium", "oculus");
+
+    /**
+     * 收集 P5 的事实：混合类往哪个 owner 上新加了哪个成员。
+     *
+     * <p>只记事实、不判冲突。事实来源是细的，边界写在下面几条 note 里而不是靠读者猜：混合类条目读不到时记一行
+     * {@code fact-skipped}（不当「没有新增成员」）；只有 {@code @Unique}、没有任何注入声明的混合类拿不到 targets，
+     * 本次收集不到它；覆写判据需要覆盖链，计划期拿不到，先按「可改名」登记。
+     */
+    private void collectMemberAdditions(SourceJar jar, UmIr.Mod ir) {
+        String unitId = unitIdOf(ir.mod().id());
+        int rank = memberNamespaceRanks.computeIfAbsent(unitId, id -> memberNamespaceRanks.size());
+        String sha = ir.artifact().sha256();
+        String identity = ir.mod().id() + "@" + ir.mod().version() + "#"
+                + (sha == null || sha.length() < 12 ? sha : sha.substring(0, 12));
+        boolean overrideCheckNoted = false;
+        boolean uniqueOnlyNoted = false;
+        for (UmIr.MixinConfig config : ir.mixins()) {
+            for (UmIr.MixinClass mixin : config.mixins()) {
+                java.util.Set<String> targets = new java.util.TreeSet<>();
+                for (UmIr.InjectionTarget target : mixin.injectionTargets()) {
+                    targets.add(target.targetClass().replace('.', '/'));
+                }
+                if (targets.isEmpty()) {
+                    if (!uniqueOnlyNoted) {
+                        uniqueOnlyNoted = true;
+                        formatNotes.add("member-namespace fact-note 混合类 " + mixin.className()
+                                + " 没有任何注入声明：只带 @Unique 成员的那种本次收集不到"
+                                + "（这是覆盖边界，不是「它没有新增成员」）");
+                    }
+                    continue;
+                }
+                String entry = mixin.classEntry();
+                if (entry == null || entry.isBlank() || !jar.has(entry)) {
+                    formatNotes.add("member-namespace fact-skipped mixin=" + mixin.className() + " entry=" + entry
+                            + " —— 混合类条目不在制品里，这一份「新增成员」事实没取到（不是没有）");
+                    continue;
+                }
+                if (!overrideCheckNoted) {
+                    overrideCheckNoted = true;
+                    formatNotes.add("member-namespace override-check=unavailable —— 计划期没有覆盖链，"
+                            + "覆写/接口实现这类「不许改名」的判据在事实收集这一步不生效（撞上时由落点裁定暴露）");
+                }
+                for (DeclaredMember member : declaredMembers(jar.requireEntry(entry))) {
+                    for (String target : targets) {
+                        memberAdditions.add(new dev.unimute.plan.MemberAddition(
+                                unitId,
+                                ir.artifact().fileName(),
+                                identity,
+                                rank,
+                                new dev.unimute.plan.MemberKey(
+                                        target, member.name(), member.descriptor(), member.kind()),
+                                mixin.className() + "#" + member.name() + member.descriptor(),
+                                true));
+                    }
+                }
+            }
+        }
+    }
+
+    /** 一条「名字 + 描述符 + 种类」的声明事实：owner 由调用方按 target 填，不在这里造空 owner 的键。 */
+    private record DeclaredMember(String name, String descriptor, dev.unimute.plan.MemberKey.Kind kind) {}
+
+    /** 一个混合类自己声明的字段与方法（去掉 {@code <init>}/{@code <clinit>} 与合成 lambda 体）。 */
+    private static java.util.List<DeclaredMember> declaredMembers(byte[] bytes) {
+        java.util.List<DeclaredMember> declared = new java.util.ArrayList<>();
+        new org.objectweb.asm.ClassReader(bytes)
+                .accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                    @Override
+                    public org.objectweb.asm.FieldVisitor visitField(
+                            int access, String name, String descriptor, String signature, Object value) {
+                        if (renamableMemberName(name)) {
+                            declared.add(new DeclaredMember(name, descriptor, dev.unimute.plan.MemberKey.Kind.FIELD));
+                        }
+                        return null;
+                    }
+
+                    @Override
+                    public org.objectweb.asm.MethodVisitor visitMethod(
+                            int access, String name, String descriptor, String signature, String[] exceptions) {
+                        if (renamableMemberName(name)) {
+                            declared.add(new DeclaredMember(name, descriptor, dev.unimute.plan.MemberKey.Kind.METHOD));
+                        }
+                        return null;
+                    }
+                }, org.objectweb.asm.ClassReader.SKIP_CODE | org.objectweb.asm.ClassReader.SKIP_DEBUG
+                        | org.objectweb.asm.ClassReader.SKIP_FRAMES);
+        return declared;
+    }
+
+    /** 可改名成员名：构造器/类初始化器永不改（不是成员名），合成 lambda 体改了也没意义。 */
+    private static boolean renamableMemberName(String name) {
+        return name != null && !name.isBlank() && !name.startsWith("<") && !name.startsWith("lambda$");
+    }
+
+    /** 模组 id → 单元标识；找不到就退回 modId（单元展开与 IR 的 modId 应一一对应）。 */
+    private String unitIdOf(String modId) {
+        for (String unitId : memberNamespaceRanks.keySet()) {
+            if (unitId.equals(modId) || unitId.endsWith("|" + modId) || unitId.endsWith(":" + modId)) {
+                return unitId;
+            }
+        }
+        return modId;
+    }
+
+    /** 渲染档：known-only 覆盖 + 三查，结论全部进摘要（不拒；是否在 strict 下转拒绝由调用方决定）。 */
+    private void renderTierLines(List<UmIr.Mod> mods) {
+        java.util.List<dev.unimute.plan.RenderTier.Subject> subjects = new java.util.ArrayList<>();
+        for (UmIr.Mod ir : mods) {
+            java.util.Set<String> targets = new java.util.TreeSet<>();
+            java.util.List<String> landings = new java.util.ArrayList<>();
+            for (UmIr.MixinConfig config : ir.mixins()) {
+                for (UmIr.MixinClass mixin : config.mixins()) {
+                    for (UmIr.InjectionTarget target : mixin.injectionTargets()) {
+                        String owner = target.targetClass().replace('.', '/');
+                        targets.add(owner);
+                        landings.add(owner + "#" + target.member());
+                    }
+                }
+            }
+            java.util.Set<String> provided = new java.util.TreeSet<>();
+            for (UmIr.Provided each : ir.mod().provides()) {
+                provided.add(each.modId());
+            }
+            subjects.add(new dev.unimute.plan.RenderTier.Subject(
+                    ir.mod().id(), targets, false, provided, false, landings));
+        }
+        int renderUnits = 0;
+        for (dev.unimute.plan.RenderTier.Verdict verdict
+                : dev.unimute.plan.RenderTier.classify(subjects, RENDER_PIPELINE_REPLACING)) {
+            if (verdict.renderTarget()) {
+                renderUnits++;
+            }
+            for (String line : verdict.risks()) {
+                formatNotes.add("render-tier " + line);
+            }
+        }
+        formatNotes.add("render-tier " + dev.unimute.plan.RenderTier.coverageLine(
+                RENDER_ALLOWLIST_CLASSES, "HostClassIndex+mapping-table", renderUnits));
+    }
+
     /** PREFLIGHT 阶段：入口点参数 → 注入目标 → 冲突。顺序固定，任一步拒绝即整体拒绝。 */
     public Stage preflight(List<UmIr.Mod> mods, InjectionTargetRegistry host) {
         EntrypointArgumentPreflight.Result arguments = entrypointArguments.check(mods, entrypointArgumentProvider);
         if (arguments instanceof EntrypointArgumentPreflight.Result.Refused refused) {
             return new Stage.Refused(refused.refusals());
         }
+        // P5：成员命名空间的裁定必须在任何字节被改写之前做完，结果装进字节层（ModByteProjection / InjectionWiring）。
+        dev.unimute.plan.MemberNamespacePlan.Decision members =
+                dev.unimute.plan.MemberNamespacePlan.decide(MEMBER_NAMESPACE_RULES, memberAdditions, configRoot);
+        MemberNamespace.install(members.renames());
+        members.ledger().forEach(line -> formatNotes.add("member-namespace " + line));
+        members.risks().forEach(line -> formatNotes.add("member-namespace " + line));
+        formatNotes.add("member-namespace renamed=" + members.renamed() + " facts=" + memberAdditions.size()
+                + " store=" + members.store().map(java.nio.file.Path::toString).orElse("none"));
+        if (configRoot == null) {
+            formatNotes.add("member-namespace store=none —— 本次没有游戏目录，改谁不落盘，"
+                    + "下次启动可能改另一个人（这是事实，不是警告）");
+        }
+        renderTierLines(mods);
         MixinPreflight.Result result = preflight.check(mods, host);
         if (result instanceof MixinPreflight.Result.Refused refused) {
             return new Stage.Refused(refused.refusals());
@@ -1378,6 +1689,7 @@ public final class LoaderPipeline {
             return new Verdict.Refused(List.of(refuseUnknownOutcome("load", planned)), convertedMods.mods());
         }
         List<String> modIds = survivors.stream().map(mod -> mod.mod().id()).toList();
+        requireSurvivorsWithinArtifacts(survivors, modJars, modIds);
         if (preflightRefusals.isEmpty()) {
             return new Verdict.Planned(
                     modIds, accepted.plan(), survivors, convertedMods.reconciliations(), convertedMods.classSet());
@@ -1385,6 +1697,44 @@ public final class LoaderPipeline {
         return new Verdict.PartiallyRefused(
                 modIds, accepted.plan(), survivors, convertedMods.reconciliations(),
                 convertedMods.classSet(), preflightRefusals);
+    }
+
+    /**
+     * 计划期唯一性的出口守卫：**存活集合必须与输入制品清单一一对得上**。
+     *
+     * <p>为什么要有这一条：唯一性（{@code survivors}）是计划期的产出，而在此之前它只经 {@code modIds()}、
+     * {@code mods()} 出去，没有任何人验过「留下来的这些确实来自这一次给进来的制品」。计划期一旦把一件制品的
+     * 幸存者算成了别人家的、或者凭空虚增一个，下游拿到的是一个自洽但**不对应任何输入**的集合——那种形态
+     * 不崩、只是加载了不该加载的东西。
+     *
+     * <p>判据三条，任一不成立当场抛（{@code LOADER_DEFECT} 形态的内部不变量，不许静默放过）：
+     * ① 每个幸存者的制品文件名在输入清单里；② 每个幸存者的 modId 在 {@code modIds} 里；
+     * ③ modId 不重复（同一个 modId 两个幸存者意味着唯一性没做完）。
+     */
+    static void requireSurvivorsWithinArtifacts(
+            List<UmIr.Mod> survivors, List<Path> modJars, List<String> modIds) {
+        java.util.Set<String> inputs = new java.util.LinkedHashSet<>();
+        for (Path modJar : modJars) {
+            inputs.add(modJar.getFileName().toString());
+        }
+        java.util.Set<String> seenIds = new java.util.LinkedHashSet<>();
+        for (UmIr.Mod survivor : survivors) {
+            String artifact = survivor.artifact().fileName();
+            // 内嵌模块的制品名是 `外层!/内层`：它的外层必须来自本次输入。这不是「别人家的制品」，
+            // 而是一件输入制品里夹带的那一层——容器前缀与 `NestedModules` 用的是同一种写法。
+            String container = ArtifactSources.outerFileName(artifact);
+            if (!inputs.contains(container)) {
+                throw new IllegalStateException("计划期存活集合里出现了不属于本次输入的制品：" + artifact
+                        + "（本次输入 " + inputs + "）——唯一性算到了别人家的制品上");
+            }
+            if (!modIds.contains(survivor.mod().id())) {
+                throw new IllegalStateException("计划期存活集合里的模组不在 modIds 里：" + survivor.mod().id());
+            }
+            if (!seenIds.add(survivor.mod().id())) {
+                throw new IllegalStateException("计划期存活集合里同一个 modId 出现了两次："
+                        + survivor.mod().id() + "——唯一性没做完");
+            }
+        }
     }
 
     /**

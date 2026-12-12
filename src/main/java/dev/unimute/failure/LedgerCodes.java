@@ -75,6 +75,15 @@ public final class LedgerCodes {
     public static final String SHADOW_MEMBER_ABSENT = "SHADOW_MEMBER_ABSENT";
 
     public static final String INJECT_LANDING_CONFLICT = "INJECT_LANDING_CONFLICT";
+
+    /**
+     * 同一落点上两条代码不同的注入，玩家已经选过其中一条：这一条不写字节。
+     *
+     * <p>它是**结局**码，不是失败：选择已经落盘，下次启动不再问同一个问题。与
+     * {@link #INJECT_LANDING_CONFLICT} 分开——那个只表示「真冲突且玩家还没选」（发现期产出），
+     * 玩家选完就必须消失，不许两套并存继续产出。
+     */
+    public static final String INJECT_LANDING_PLAYER_CHOSEN = "INJECT_LANDING_PLAYER_CHOSEN";
     public static final String MEMBER_PROJECTION_UNAVAILABLE = "MEMBER_PROJECTION_UNAVAILABLE";
     public static final String HOST_BYTES_INDEX_SKELETON = "HOST_BYTES_INDEX_SKELETON";
     public static final String INJECT_PLAN_UNRESOLVED_AT_ARBITRATION = "INJECT_PLAN_UNRESOLVED_AT_ARBITRATION";
@@ -252,6 +261,7 @@ public final class LedgerCodes {
         map.put(ARG_TRANSFORM_UNIMPLEMENTED, "参数变换在 v1 未实现");
         map.put(SHADOW_MEMBER_ABSENT, "@Shadow 声明的成员不存在");
         map.put(INJECT_LANDING_CONFLICT, "两条 {@code @Redirect} 落在**同一个落点**上（身份键全同）");
+        map.put(INJECT_LANDING_PLAYER_CHOSEN, "同一落点两条代码不同的注入，玩家已选另一条：这一条不写字节（选择已落盘）");
         map.put(MEMBER_PROJECTION_UNAVAILABLE, "成员选择器是 SRG 名，而成员级投影没给出宿主命名空间里的对照");
         map.put(HOST_BYTES_INDEX_SKELETON, "目标类的字节是「索引骨架」：只保签名与成员表，方法没有 Code 属性");
         map.put(INJECT_PLAN_UNRESOLVED_AT_ARBITRATION, "走到落点仲裁时，这条计划还没有目标描述符");

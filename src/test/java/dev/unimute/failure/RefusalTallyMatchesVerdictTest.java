@@ -85,6 +85,7 @@ class RefusalTallyMatchesVerdictTest {
                     ? RefusalTally.Bucket.CAPABILITY_GAP
                     : switch (debt) {
                         case OUR_DEBT -> RefusalTally.Bucket.LOADER_SELF_DEFECT;
+                        case LOADER_DEFECT -> RefusalTally.Bucket.LOADER_DEFECT;
                         case MOD_DEFECT -> RefusalTally.Bucket.MOD_DEFECT;
                         case MOD_CONFLICT -> RefusalTally.Bucket.MOD_CONFLICT;
                     };

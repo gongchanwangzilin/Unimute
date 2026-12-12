@@ -1,5 +1,18 @@
 # 已知缺口（当前轮）
 
+> **当前 34 件真实制品的两个数（判定面，CI batch，run 48958299930 / head 1ece6617；两数判据不同，不许合并）：**
+>
+> - `PASS=2`：判据是「判决 PASS 且汇总行 `artifact … gaps=0`」（`scripts/judge-corpus.sh` 的 `classify()`）。
+>   两件是 `balm-forge-1.20.1-7.3.44.jar` 与 `cloth-config-11.1.136-forge.jar`。
+> - **日志里零 `DEBT` 行的只有 1 件**：`cloth-config-11.1.136-forge.jar`。
+>   `balm-forge-1.20.1-7.3.44.jar` 汇总行写 `gaps=0`，可它自己的日志里有 **32 条 `DEBT 放弃：…`**
+>   （如 `MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT`）。
+> - **这个不一致是我们判据的问题，不是同一批次的转述混用**：汇总 `gaps` 只计转换期缺口（`artifact … gaps=`），
+>   注入面欠账只出现在 `DEBT` 行里、没进这一列。修法是把注入面欠账并入判 PASS 的 `gaps`，**未修好之前只并列两个数、
+>   各带定义，不合成一句**。
+> - 缺口码分布（single 逐件日志诊断，**不进对外数字**）集中在 `UNIQUE_MEMBER_UNSUPPORTED` / `METADATA_KEY_UNSUPPORTED` /
+>   `MIXIN_INJECTOR_UNSUPPORTED`，逐码表见 `handoffs/acceptance-runbook.md` §7。
+>
 **先读这一页，再看通过率。** 缺口是债，不是通过：`gaps>0` 的制品判决记 `REFUSED`（加载器自身的债），
 不进通过率分子。只有四类算非加载器问题——模组冲突、模组重名、重复模组、不正常依赖。
 
@@ -26,6 +39,21 @@
 - **mojmap 类覆盖 7436 → 7411**：真实客户端 jar 上有 25 个类没被 mojmap 覆盖（`RealHostIndexTest` 正面判据）。
   在这 25 个类名被贴出并查明之前，任何「这个类不存在」的结论都要打折扣。消解条件：这 25 个类各自
   有类事实 + 成员表 + 索引键三样证据。
+
+## 二·五、A4 注入落点：两笔待做（2026-12-12）
+
+- **方法体 `Code` 字节的直接比较需要一个自写的 class 读取器**：用户口径的主判据是「先比方法体字节的 sha256」，
+  而本仓 ASM 9.11.1 的 `ClassReader` 没有 `readBytecode(MethodNode)`（`javap` 只列
+  `readBytecodeInstructionOffset`），取不到 `Code` 属性原文。今天的形态是
+  **类文件级 sha 快路径 + 归一化慢路径**：类字节与成员键都相同（即同一个方法）才短路，
+  否则逐条比归一化后的指令与操作数。
+  为什么够用：判据仍是「代码是否一样」，语义上与 `Code` 字节比较等价（唯一的差别是类字节相同但成员不同时不短路——
+  那是必须的，同一个类里两个不同处理器的类文件当然相同而方法体可以完全不同）。
+  代价：双加载器上两份混入是**不同的类**，类字节必然不同，常见形态仍走慢路径，**不是 O(1)**。
+  要拿到 O(1) 就得实现那个读取器（独立一笔）。
+- **同一落点上两条不同注入的「指令级合成」**：一条指令只能被替换一次，第二条注入找不到可改目标，
+  所以本层只做「代码相同 → 一份代码两个名字」与「代码不同 → 玩家选择」。
+  「相同前缀 + 不同后缀合成一段新代码」需要指令级重写与语义等价校验，不是本层的重构。
 
 ## 三、加载器自己的不变量还没接进运行路径
 
@@ -73,13 +101,114 @@
 4. **消解条件**：上面第 2 条里任一类真实输入被它拒过一次（附那次输入的制品名与 sha），这一条即从「纸上的分支」
    变成真实防线，届时从本页删除。
 
+### 计划期唯一性：注册 id 那一档今天在生产路径上不可达（A3 / UNIM-162）
+
+`PLAN_REGISTRATION_ID_TWICE`（`plan/PlanUniqueness`，归 `LOADER_DEFECT`）**今天只有用例能触发，生产路径不可达**。
+按「每加一条判决路径必须回答它在哪一次真实输入上分过类」这条口径，它现在等于**这一档没有检查**，不许当成防线计入。
+
+1. **现状**：识别器（`semantic/RegistrationRecognizer`）是按**类字节**认出「这个类要注册一项」，而它不知道
+   那个类属于哪个装载单元——单元是按描述符声明切出来的（`convert/LoadUnits`），两者之间没有归属判据。
+   于是 `host/LoaderPipeline#planUniqueness` 传给 `PlanUniqueness.apply` 的注册事实是**空表**。空表的意思是
+   「没有注册事实要合并」，**不是**「合并过了、结果干净」；这句话同时写在调用点的注释里。
+2. **后果**：同一个 `registryKey#namespace:path` 被同一制品的两个单元同时声称时，**不会**被拒（也不会被合并）——
+   这一档在真实制品上今天等于没检查。**`SAME_BYTES` 那一档不受影响**：字节归一用的是这次读到的类条目字节，
+   在 `planUniqueness` 里是真判据，`PlanUniquenessTest#threeDeclarationsOfOneJarCollapseToOneCodeCopy` 与
+   `#byteIdenticalCodeKeepsOneOwnerAndSaysWhoSharesIt` 走的就是产品那条路。
+   **同一个空事实表也让注入等价那一档（`PLAN_INJECTION_INCOMPARABLE`）保持「纸上的分支」**：它的产出点在 A4 的
+   注入一致性判定那一笔，本笔只登记、不产出，也不进任何「已覆盖」统计。
+3. **消解条件**：把「注册事实 → 单元」的归属判据接上（谁认领哪个注册项：按承载注册的那个类属于哪个单元的载荷清单，
+   或按声明指针指向哪份描述符），然后以**一条真实或构造制品**让 `PLAN_REGISTRATION_ID_TWICE` 在生产路径
+   （`LoaderPipeline.convert` → `planUniqueness`）真的产出一次，附上制品名与台账原文——这是「纸上的分支」
+   变成真实防线的唯一凭据，届时从本页删除。
+
+### 1.20.1 的 Forge 系身份分不清 Forge 与 NeoForge（UNIM-160 调查，2026-12-12）
+
+1. **事实（逐字段原文见 `docs/real-mod-corpus.md` 同名小节）**：1.20.1 的 NeoForge（47.x）是 Forge 47.x 的分叉，
+   两者共用 `META-INF/mods.toml`、共用 `net.minecraftforge` 包名、依赖里写的都是 `modId="forge"`。
+   三条候选判据全部落空：
+   - 依赖 modId 是 `neoforge`：**45 件语料 + 候选件 0 命中**（连 geckolib 的 neoforge 构建也写 `forge`）；
+   - `loaderVersion` 区间：geckolib 的 neoforge 与 forge 构建都是 `"[47,)"`，其余件取 `*`/`[28,)`/`[32,)`/`[41,)`/`[46,)`/`[47,)`，与格式无关；
+   - `net/neoforged/**`：**条目 0 个、常量池引用 0 个类**（45 件语料 + 候选件 46 个制品全扫）。
+   唯一区分物是分发渠道标签（Modrinth/CurseForge、文件名里的 `neoforge`），属站外元数据，不能当字节证据。
+2. **后果（为什么算债）**：唯一主导原则要求「加载器身份查询由我们按模组来源格式作答」。今天一件真实 NeoForge 1.20.1
+   制品会被判成 `forge`（`LoaderClaims.select` → `format=forge by=evidence(E3)`），而**制品里确实没有任何字节能推翻这个判定**。
+   危险不在于这个判定错，而在于它是**静默的**：如果将来某件真 NeoForge 件在运行期问 `isNeoForge()`，
+   我们会答 false 而日志里没有任何痕迹说明「这条身份是推定的」。
+3. **身份答复取法（本次结论，待实现）**：
+   - `isForge()` → **true**；`isNeoForge()` → **false**，并在启动摘要里留一行
+     「身份推定 family=forge-line（依据：描述符 mods.toml + 依赖 modId=forge；1.20.1 无 net.neoforged 判据）」。
+   - **不答「两位都 true」**：1.20.1 的 NeoForge 件里没有一个类引用 `net.neoforged`（46 个制品实测），
+     答 true 只会把模组推进一条我们没实现的 API 面，而且那正是模组会按它分支的地方。
+   - 判据留给将来：若某件 1.20.1 制品**真的**引用了 `net/neoforged/**` 或声明 `modId="neoforge"`，那它超出本行；
+     按能力缺口记债（我们的垫片没有 `net.neoforged` 面），不靠猜身份掩盖。
+4. **消解条件**：`主` 在 `failure/CapabilityGapCodes` 登记一个「Forge 系身份不可分辨」的码（本包只做调查，
+   不新增码、不改 `convert/**`/`adapt/**`）；随后 `LoaderClaims` 的判定结果带上「推定」标记，身份垫片按第 3 条作答，
+   并由一条用例钉住「同一制品的 `select` 结果与身份答复一致」。
+
+### Access Widener 完全没有应用路径（2026-12-12 立项为 P0）
+
+1. **事实（三处静态证据）**：`preflight/host/AccessWidenerView#of(...)` 在 `src/main/java` **一次都没被调用**——
+   `JarInjectionTargetRegistry` 的十个构造点全部传 `AccessWidenerView.empty()`（`:282/292/760/853/874/907/980/997/1014`）；
+   `UmIr.Identity#accessWideners()` 在**产品侧零读者**（只有 `UmIrFieldSlotsTest`、`RegistryAccessVerdictTest` 读）；
+   于是 `JarInjectionTargetRegistry#accessOf`（`:660-664`）→ `HostMemberAccess#decide`（`:91`）里 `widenedMember(...)`
+   恒为 false，`AccessVerdict.WIDENED` 这一档**从未产出过**。另外 `convert/AccessWidenerFile#modifierOf`（`:172-179`）
+   只认 `accessible|extendable|mutable`，语料里 828 条 `transitive-*`（`transitive-accessible` 811 /
+   `transitive-extendable` 15 / `transitive-mutable` 2）走 `:94-99` 被记成 `ACCESS_WIDENER_UNSUPPORTED`。
+2. **后果**：模组的 access widener **今天全被忽略**——普通 `accessible` 与 `transitive-*` 一样不生效，区别只是后者
+   被记成「未实现」。真实后果是**后置崩溃**：模组靠 AW 才拿得到的私有/包私有成员，会在第一次链接时以
+   `IllegalAccessError` / `NoSuchMethodError` 炸在运行期，栈指向模组，而我们交付的观感是「装上了、一碰就崩」。
+   **教训（必须留档）：能力缺口挂在台账上会掩盖后置崩溃。** 828 条缺口让报表看起来只是「transitive 解析没做」，
+   而事实是整条通路没有应用点——台账按码聚合只能回答「我们没做到哪一步」，回答不了「这个能力有没有接线」。
+   以后凡是「解析成功但没人消费」的码，一律按后置崩溃候选处理。
+3. **消解条件**：建「AW 应用路径」工作包（设计见 `handoffs/wp7-access-widener-design.md`）：
+   ① 跟 Forge AT 一样在**定义期**（`HostClassLoader:895`）与编译视图（`CompileView:329-330`）应用放宽，
+   让普通三类修饰符真正生效；② `transitive-*` 解析成基础修饰符 + 传递维（IR 维度随应用路径一起提 amendment，
+   **没有消费者之前不进 `schema/`**）；③ 两类都生效后再谈按依赖方传递。落地判据 = 一件真实依赖 AW 的制品
+   在接上前后有可对照的状态变化（`docs/known-gaps.md` 与 `records/` 各留一份证据）。
+
 ## 四、明确不在范围内
 
 威胁模型只覆盖①恶意/畸形模组输入（必须显式拒绝 + 有码 + 不崩溃）②正常模组不许误判。
 **不在范围内**：需要改本地 `.jar`、伪造构建环境才能触发的形态（删校验器、替换重算链、篡改记录）——
 不修，只写已知边界。这类「绕过」不算靶。
 
-## 五、当前运行形态下不可达的判决分支
+## 五、暂不实现：`net.minecraftforge/**` 的 NeoForge 身份查询垫片（2026-12-12 记）
+
+1. **今天不建**：`Platform.isNeoForge()` / `net.neoforged.*` 这一层身份查询垫片**暂不新建**。理由是「没有消费者」：
+   语料 45 件里对 `net/neoforged` 的引用只有 2 件，且都是**点号反射串**
+   （`BadOptimizations` 的 `net.neoforged.fml.ModList` + `Class.forName`、`ModernFix`），
+   没有一处是对上游身份 API 的**真实可达调用**；建一个没人调用的垫片只会扩大垫片面与审计面。
+2. **触发条件（建它的唯一理由）**：语料里出现对 `net.neoforged` 身份查询的**真实可达调用**
+   （例如 `INVOKESTATIC net/neoforged/fml/Platform.isNeoForge()Z` 出现在被调用的方法体里，
+   而不是只在常量池/反射字符串里）。届时：先由 L5 补垫片、再由本笔的
+   `adapt/identity/ForgeLineIdentity` 作答（`isForge()=true` / `isNeoForge()=false`）。
+3. **判据怎么量**：`convert/NeoForgeIdentityReferences` 按引用计（含点号反射串），
+   `ForgeLineGap` 只在「Forge 线装载 且 有引用」时给那一件记 `LOADER_FAMILY_AMBIGUOUS`。
+   本条的「可达」与「按引用」是两个刻度，报数时不许混：引用数 ≥ 可达数。
+
+## 六、`LOADER_FAMILY_AMBIGUOUS` 的归档口径（2026-12-12 记）
+
+它是**能力债（我方）**：`CapabilityGapCodes.Code` 里的缺口码，落「我方债」那一栏——
+**不是** `MOD_CONFLICT`、**不是** `MOD_DEFECT`。报表与对账时它进缺口计数，不进通过率分子；
+命中它的制品判 `PARTIALLY_EFFECTIVE`（进了运行期、带缺口继续加载），不是 `REFUSED`。
+
+## 七、安装程序未在真实启动器上端到端验证（2026-12-12 记）
+
+**事实**：`dev/unimute/install/**` 的全部判据都在 `@TempDir` 里造的假实例上（官方 / PCL2 / HMCL 三套目录形态），
+**没有**任何一次「在真实启动器里装一次、在它里面选到 `1.20.1-unimute` 并启动成功」的实测。
+另外「目录只读」那条拒绝的反向用例只在类 Unix 上跑（Windows 上只读目录行为不可靠），**未在 Windows 上验过**。
+
+**为什么现在不做**：真实启动器验证需要一台装有官方 / PCL2 / HMCL 的机器与一次真实启动；
+它不影响「安装器的写入判据」（那些都有假实例用例），只影响「启动器端到端」这一格。
+
+**触发条件（做它的唯一理由）**：第一次在真实启动器上分发安装程序之前，
+在至少一个真实启动器上执行「装一次 → 版本列表出现 `1.20.1-unimute` → 启动 → 日志出现
+`UNIMUTE_ENTRY passThroughArguments=…` 与 `mod-mappings tables=…` 两行」，把那次输出贴进本轮交付清单。
+
+**对外口径**：`docs/installer-codes.md` 的「未验证」小节与 `RELEASE.md` 的安装程序一节写的是同一句话，
+玩家第一次接触我们的东西时必须看得到它，不许只留在内部文档里。
+
+## 八、当前运行形态下不可达的判决分支
 
 - **`ENTRYPOINT_INACCESSIBLE`（LOADER_DEFECT）**：入口构造器/方法存在但不可访问时使用。实测：`Constructor#trySetAccessible()` 对**未命名模块**里的类**返回 true**，所以 private 构造器的普通模组类照常实例化，该分支触发不了。
   - 证据用例：`src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java`（断言 `Outcome.Ran`；它变红即说明运行形态变了、该分支第一次被真实触发，届时改为断言该码）。

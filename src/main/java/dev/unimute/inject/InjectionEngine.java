@@ -26,6 +26,7 @@ import dev.unimute.inject.constant.ConstantTransform;
 import dev.unimute.inject.gen.GeneratedMemberTransform;
 import dev.unimute.inject.overwrite.OverwriteTransform;
 import dev.unimute.inject.redirect.RedirectTransform;
+import dev.unimute.failure.Refusals;
 import dev.unimute.preflight.host.HostSrgMappings;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -287,8 +288,16 @@ public final class InjectionEngine {
         }
     }
 
-    /** 应用结果：变换后的宿主类字节（只含真正改过的类）与逐条台账。 */
-    public record Outcome(Map<String, byte[]> transformedClasses, List<LedgerEntry> ledger) {
+    /**
+     * 应用结果：变换后的宿主类字节（只含真正改过的类）与逐条台账。
+     *
+     * @param landing 落点裁定的发现面（要问玩家什么、谁与谁双持、哪儿比不出来）。装配层拿它决定
+     *                「先问再重建」还是「照常落地」——引擎不认识模组也不弹窗，所以这个事实必须交出去
+     */
+    public record Outcome(
+            Map<String, byte[]> transformedClasses,
+            List<LedgerEntry> ledger,
+            LandingArbitration.Analysis landing) {
 
         public Outcome {
             Map<String, byte[]> copy = new LinkedHashMap<>();
@@ -297,6 +306,12 @@ public final class InjectionEngine {
             }
             transformedClasses = Map.copyOf(copy);
             ledger = List.copyOf(ledger);
+        }
+
+        /** 兼容构造：没有落点裁定可报时（例如只做字节变换的内部调用）用空分析。 */
+        public Outcome(Map<String, byte[]> transformedClasses, List<LedgerEntry> ledger) {
+            this(transformedClasses, ledger,
+                    new LandingArbitration.Analysis(List.of(), List.of(), Map.of()));
         }
 
         @Override
@@ -560,6 +575,29 @@ public final class InjectionEngine {
     }
 
     /**
+     * 同 {@link #applyPerSource(List, Targets, boolean)}，另带玩家已落盘的落点选择。
+     *
+     * <p>{@code landingChoices} 是「冲突指纹 → 玩家留下的那一侧计划键」。有它就按存活集合重建计划
+     * （败者记 {@code INJECT_LANDING_PLAYER_CHOSEN} 不写字节）；没有它就真冲突时带码停下，
+     * 由装配层去问玩家——引擎自己不弹窗。
+     */
+    public static Outcome applyPerSourceWithChoices(
+            List<MixinSource> mixins, Targets targets, boolean strict, Map<String, String> landingChoices) {
+        Objects.requireNonNull(mixins, "mixins");
+        Objects.requireNonNull(targets, "targets");
+        Objects.requireNonNull(landingChoices, "landingChoices");
+        return SHARED.run(mixins, targets, null, mixin -> {
+            if (!mixin.boundDeclared()) {
+                throw new IllegalArgumentException("mixin " + mixin.className()
+                        + " 没有给出下界（defaultRequire）：下界缺失与下界为 0 是两个事实——前者是我们的接线错，"
+                        + "后者是上游语义「这条配置不要求任何注入点」。把前者当后者，就是静默少做。"
+                        + "逐份入口要求每份配置显式给出，缺了就在这里停下");
+            }
+            return mixin.defaultRequire();
+        }, strict, landingChoices);
+    }
+
+    /**
      * 带宿主 loader 交付的入口：{@code sink} 在解析任何计划之前先收到 {@link Targets#hostLoader()}。
      *
      * <p><b>兼容/测试镜像入口</b>：仓内产品装配点（{@code host/InjectionWiring}）只调 {@code applyPerSource}
@@ -577,6 +615,22 @@ public final class InjectionEngine {
             HostLoaderSink sink,
             java.util.function.ToIntFunction<MixinSource> lowerBound,
             boolean strict) {
+        return run(mixins, targets, sink, lowerBound, strict, Map.of());
+    }
+
+    /**
+     * 同 {@link #run(List, Targets, HostLoaderSink, java.util.function.ToIntFunction, boolean)}，另带玩家的落点选择。
+     *
+     * @param landingChoices 落点冲突的落盘键 → 玩家留下的那一侧的计划键（{@code mixinClass#handler}）。
+     *                       空 = 没有任何选择：真冲突就带码停下，不许替玩家挑边。
+     */
+    private Outcome run(
+            List<MixinSource> mixins,
+            Targets targets,
+            HostLoaderSink sink,
+            java.util.function.ToIntFunction<MixinSource> lowerBound,
+            boolean strict,
+            Map<String, String> landingChoices) {
         // 每份配置的下界按 mixin 类名索引。**查不到就是缺陷，不是 0**：0 的含义是「这条配置不要求任何注入点」，
         // 拿它给「我们不知道这份配置要几处」兜底，等于把一份真实的计数要求静默吞掉。
         Map<String, Integer> defaultRequireByMixin = new TreeMap<>();
@@ -617,6 +671,8 @@ public final class InjectionEngine {
         TargetMethodInventory inventory = inventoryOf(hosts, members);
 
         List<LedgerEntry> ledger = new ArrayList<>();
+        // 落点裁定的发现面逐类收集：装配层要靠它决定「先问玩家再重建」，而引擎自己不弹窗、不认识模组。
+        List<LandingArbitration.Decision> landingSink = new ArrayList<>();
         Map<String, List<InjectionPlan>> injectPlansByClass = new TreeMap<>();
         Map<String, List<PlannedArg>> argPlansByClass = new TreeMap<>();
 
@@ -715,7 +771,7 @@ public final class InjectionEngine {
                     entry.getKey(), entry.getValue(),
                     carried.getOrDefault(entry.getKey(), hosts.get(entry.getKey())),
                     handlers, mixinBytes, optionalMixins, hosts, targets.translation(), targets.types(),
-                    defaultRequireOf, mergedPairs, mergedByArgs);
+                    defaultRequireOf, mergedPairs, mergedByArgs, landingChoices, landingSink);
             ledger.addAll(outcome.ledger());
             if (outcome.bytes() != null) {
                 transformed.put(entry.getKey(), outcome.bytes());
@@ -757,7 +813,7 @@ public final class InjectionEngine {
                 .thenComparing(LedgerEntry::targetMember)
                 .thenComparing(LedgerEntry::annotation)
                 .thenComparing(LedgerEntry::code));
-        return new Outcome(verified, sorted);
+        return new Outcome(verified, sorted, LandingArbitration.collect(landingSink, landingChoices.keySet()));
     }
 
     /**
@@ -1200,7 +1256,9 @@ public final class InjectionEngine {
             TypeAssignability types,
             java.util.function.ToIntFunction<InjectionPlan> defaultRequireOf,
             Set<String> preMergedPairs,
-            Map<String, HandlerMethod> preMergedHandlers) {
+            Map<String, HandlerMethod> preMergedHandlers,
+            Map<String, String> landingChoices,
+            List<LandingArbitration.Decision> landingSink) {
         List<LedgerEntry> ledger = new ArrayList<>();
         if (host == null) {
             for (InjectionPlan plan : plans) {
@@ -1241,6 +1299,72 @@ public final class InjectionEngine {
                 .thenComparing(InjectionPlan::handler)
                 .thenComparing(plan -> plan.at().map(InjectionPoint::describe).orElse("")));
 
+        // 顺序：解析 → 合并 → 裁定 → 逐条变换；四步只此一种，颠倒会让被合并掉的那条仍然参与裁定。
+        // 计划期合并回答「清单要不要收缩成一条」（plan/InjectionMerge，PHAN 行 PLAN_MERGED）；
+        // 裁定回答「两条不同注入怎么处置」（本类，一份代码两个名字 / 玩家选择）。判据同源、入口各异。
+        List<dev.unimute.plan.InjectionMerge.Candidate> mergeCandidates = new ArrayList<>();
+        for (InjectionPlan plan : ordered) {
+            if (plan.kind() == InjectionKind.REDIRECT) {
+                mergeCandidates.add(new dev.unimute.plan.InjectionMerge.Candidate(
+                        redirectLandingKey(plan),
+                        plan.sourceRef().mixinClass() + "#" + plan.handler(),
+                        mixinBytes.get(plan.sourceRef().mixinClass()),
+                        plan.handler()));
+            }
+        }
+        dev.unimute.plan.InjectionMerge.Outcome mergeOutcome = dev.unimute.plan.InjectionMerge.merge(mergeCandidates);
+        Set<String> mergeKept = new TreeSet<>();
+        for (dev.unimute.plan.InjectionMerge.Candidate kept : mergeOutcome.survivors()) {
+            mergeKept.add(kept.landingKey() + "|" + kept.owner());
+        }
+        List<InjectionPlan> droppedByMerge = new ArrayList<>();
+        Map<String, String> mergeAliases = new LinkedHashMap<>();
+        ordered.removeIf(plan -> plan.kind() == InjectionKind.REDIRECT
+                && !mergeKept.contains(redirectLandingKey(plan) + "|"
+                        + plan.sourceRef().mixinClass() + "#" + plan.handler())
+                && droppedByMerge.add(plan));
+        for (InjectionPlan plan : droppedByMerge) {
+            // 配对与收缩是**同一笔**：被合并掉的那条不再写字节，但它的 API 名必须解析到主副本，
+            // 否则「代码一样 → 只加载一份 + API 双持」就退化成「丢掉一条注入」。
+            mergeAliases.put(plan.sourceRef().mixinClass() + "#" + plan.handler(),
+                    mergePrimaryOf(mergeOutcome, plan, ordered));
+        }
+        Set<String> mergeRefusedLandings = new TreeSet<>();
+        if (!mergeOutcome.incomparable().isEmpty()) {
+            // 算不出来：比较器缺可比数据是我们的边界，既不当等价合并，也不当冲突转给玩家。
+            for (dev.unimute.plan.InjectionMerge.Incomparable incomparable : mergeOutcome.incomparable()) {
+                for (InjectionPlan plan : ordered) {
+                    if (plan.kind() == InjectionKind.REDIRECT
+                            && redirectLandingKey(plan).equals(incomparable.landingKey())) {
+                        ledger.add(refused(plan, Refusals.PLAN_INJECTION_INCOMPARABLE,
+                                "计划期合并算不出来：落点 " + incomparable.landingKey() + " 上 "
+                                        + incomparable.owner() + " 与先到的那条比不出来——" + incomparable.reason()));
+                        break;
+                    }
+                }
+                // 这一落点已经由合并阶段带码停下了：裁定阶段不许再判一次，否则同一事实两枚码。
+                mergeRefusedLandings.add(incomparable.landingKey());
+            }
+        }
+
+        // 落点裁定要在任何改写之前定下来：败者可能正是排序里的第一条，边改边判会让「玩家选的那条」写不进去。
+        Map<String, LandingPayload.Normalized> landingPayloads = new LinkedHashMap<>();
+        java.util.function.Function<InjectionPlan, LandingPayload.Normalized> payloadOf = plan -> {
+            String key = plan.sourceRef().mixinClass() + "#" + plan.handler();
+            return landingPayloads.computeIfAbsent(key, unused ->
+                    LandingPayload.normalize(mixinBytes.get(plan.sourceRef().mixinClass()), plan.handler()));
+        };
+        List<InjectionPlan> toArbitrate = new ArrayList<>();
+        for (InjectionPlan plan : ordered) {
+            if (plan.kind() != InjectionKind.REDIRECT || !mergeRefusedLandings.contains(redirectLandingKey(plan))) {
+                toArbitrate.add(plan);
+            }
+        }
+        List<LandingArbitration.Decision> decisions =
+                LandingArbitration.decide(toArbitrate, payloadOf, landingChoices);
+        landingSink.addAll(decisions);
+        Map<InjectionPlan, LandingArbitration.Decision> landings = LandingArbitration.byPlan(decisions);
+
         byte[] current = host;
         int appliedPlans = 0;
         Map<InjectionPlan, Integer> appliedSites = new LinkedHashMap<>();
@@ -1263,6 +1387,16 @@ public final class InjectionEngine {
                 if (plan.kind() == InjectionKind.ACCESSOR || plan.kind() == InjectionKind.INVOKER) {
                     // 生成式成员的处理器通常就是接口里的抽象声明：它不该被合入宿主（合进去等于多一个
                     // 没有方法体的方法），方法体由 GeneratedMemberTransform 按上游生成。
+                    continue;
+                }
+                if (landings.get(plan) != null
+                        // Alias 现在服务三种情形，不是死代码：① 非 REDIRECT 种类的等价注入（计划期合并
+                        // 只按 @Redirect 的落点键分组）；② 有活调用点的别名——别的计划或模组代码仍按旧名字
+                        // 调它；③ 合并阶段没配对、留到裁定阶段才看出等价的那一类。删了它，这三种就会退回
+                        // 「名字解析不到」或「同一段代码写两份」。
+                        && landings.get(plan).outcome() instanceof LandingArbitration.Alias) {
+                    // 一段代码两个名字：主副本已经搬进宿主，这一份不搬第二遍（搬了就是两份代码、两份状态）。
+                    keptOut.add(plan.handler());
                     continue;
                 }
                 boolean overwrite = plan.kind() == InjectionKind.OVERWRITE;
@@ -1305,11 +1439,48 @@ public final class InjectionEngine {
         // 实参族那条路合进来的处理器同样要进这张表：它的键是「Mixin 类#成员」，
         // 与本类没合过的那些混在一起也不会串（同名成员来自不同 Mixin 类时键不同）。
         mergedHandlers.putAll(preMergedHandlers);
+        // 计划期合并产生的「别名 → 主副本」映射：与收缩同一笔写在这里，所以「清单少一条」不会
+        // 出现「名字解析不到」的半截状态。Alias 分支另有一条路（非 REDIRECT 种类 / 有活调用点的别名），
+        // 两者都往这张表里写，读的人只认「名字 → 宿主成员」这一条事实。
+        Map<String, String> mergeAliasedTo = new LinkedHashMap<>();
+        mergeAliases.forEach((aliasKey, primaryKey) -> {
+            HandlerMethod primary = mergedHandlers.get(primaryKey);
+            String owner = primary == null ? "" : primary.owner() + "." + primary.name() + primary.descriptor();
+            if (primary != null) {
+                mergedHandlers.put(aliasKey, primary);
+            }
+            mergeAliasedTo.put(aliasKey, owner);
+        });
+        for (InjectionPlan plan : droppedByMerge) {
+            String aliasKey = plan.sourceRef().mixinClass() + "#" + plan.handler();
+            String hostMember = mergeAliasedTo.getOrDefault(aliasKey, "");
+            ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                    plan.kind().name(), plan.targetClass(), plan.targetSelector(),
+                    plan.at().map(InjectionPoint::describe).orElse(""),
+                    plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                    Status.SKIPPED, "", hostMember.isEmpty() ? "" : "aliased=" + hostMember,
+                    "计划期合并（先合并后裁定）：本条被合并进同落点的主副本，"
+                            + (hostMember.isEmpty()
+                                    ? "但主副本的宿主成员没找到，名字未能映射——这是缺陷，不是双持"
+                                    : "API 名 " + aliasKey + " 已映射到主副本的宿主成员 " + hostMember
+                                            + "，两个名字指向同一段代码，本条不写第二份字节")));
+        }
+        // 双持：别名的调用点必须指到主副本那个宿主成员上——一份代码、两个 API 名。
+        landings.forEach((plan, decision) -> {
+            if (decision.outcome() instanceof LandingArbitration.Alias alias) {
+                HandlerMethod primary = mergedHandlers.get(alias.primary().planKey());
+                if (primary == null) {
+                    primary = handlers.find(alias.primary().mixinClass(), alias.primary().handler()).orElse(null);
+                }
+                if (primary != null) {
+                    mergedHandlers.put(plan.sourceRef().mixinClass() + "#" + plan.handler(), primary);
+                }
+            }
+        });
         HandlerLookup lookup = mergedHandlers.isEmpty()
                 ? handlers
                 : new MergedHandlerLookup(handlers, mergedHandlers);
         Set<String> replacedMembers = new TreeSet<>();
-        Set<String> redirectLandings = new TreeSet<>();
         Map<String, String> generatedMembers = new TreeMap<>();
         for (InjectionPlan plan : ordered) {
             String[] mergeFailure = mergeFailures.get(plan);
@@ -1363,13 +1534,9 @@ public final class InjectionEngine {
                 continue;
             }
             if (plan.kind() == InjectionKind.REDIRECT) {
-                String landing = redirectLandingKey(plan);
-                if (!redirectLandings.add(landing)) {
-                    ledger.add(refused(plan, LedgerCodes.INJECT_LANDING_CONFLICT,
-                            "落点 " + landing + " 已经被另一个 @Redirect 占过。上游按 @Mixin 优先级处理"
-                                    + "（优先级不高于对方就跳过并打日志、对方落点标了 final 才抛），"
-                                    + "我们暂未承载优先级，所以显式拒绝后来者："
-                                    + "两条都记 APPLIED 而字节码里只剩一份，属「静默少做」"));
+                Optional<LedgerEntry> settled = landingRow(plan, Optional.ofNullable(landings.get(plan)));
+                if (settled.isPresent()) {
+                    ledger.add(settled.get());
                     continue;
                 }
             }
@@ -1681,7 +1848,7 @@ public final class InjectionEngine {
      * <p>为什么不用指令序号：注入是逐条计划顺序改字节的，第二条计划拿到的是第一条改过的指令表，
      * 绝对序号跨计划不可比——用序号比会得出「不同落点」的假结论，比不判更糟。
      */
-    private static String redirectLandingKey(InjectionPlan plan) {
+    static String redirectLandingKey(InjectionPlan plan) {
         String body = plan.targetClass() + "#" + plan.targetSelector();
         InjectionPoint at = plan.at().orElse(null);
         if (at == null) {
@@ -1695,6 +1862,72 @@ public final class InjectionEngine {
                 + "|shift=" + at.shift().map(Enum::name).orElse("NONE")
                 + "|by=" + (at.shiftAmount().isPresent() ? String.valueOf(at.shiftAmount().getAsInt()) : "0")
                 + "|opcode=" + (at.opcode().isPresent() ? String.valueOf(at.opcode().getAsInt()) : "any");
+    }
+
+    /** 某个落点上主副本的计划键：被合并掉的那条要映射到它（{@code mixinClass#handler}）。 */
+    private static String mergePrimaryOf(
+            dev.unimute.plan.InjectionMerge.Outcome mergeOutcome, InjectionPlan dropped, List<InjectionPlan> kept) {
+        String landing = redirectLandingKey(dropped);
+        for (dev.unimute.plan.InjectionMerge.Candidate survivor : mergeOutcome.survivors()) {
+            if (survivor.landingKey().equals(landing)) {
+                return survivor.owner();
+            }
+        }
+        return "";
+    }
+
+    /**
+     * 落点裁定落成台账行：别名（双持）/ 败者（玩家已选）/ 未决（真冲突且还没选）/ 比不出来（加载器缺陷）。
+     *
+     * <p>{@code Single} 返回空——那条计划照常变换，它的落点账由变换自己记。
+     */
+    private Optional<LedgerEntry> landingRow(
+            InjectionPlan plan, Optional<LandingArbitration.Decision> listed) {
+        // 空 = 这个落点只有它一条，照常变换；不是「判不了」，所以用 Optional 表达而不是 null 守卫。
+        return listed
+                .filter(decision -> !(decision.outcome() instanceof LandingArbitration.Single))
+                .map(decision -> landingRow(plan, decision));
+    }
+
+    private LedgerEntry landingRow(InjectionPlan plan, LandingArbitration.Decision decision) {
+        if (decision.outcome() instanceof LandingArbitration.Alias alias) {
+            return new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                    plan.kind().name(), plan.targetClass(), plan.targetSelector(),
+                    plan.at().map(InjectionPoint::describe).orElse(""),
+                    plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                    Status.APPLIED, "", "",
+                    "一份代码两个名字（" + decision.note() + "）：本条处理器与 "
+                            + alias.primary().planKey() + " 的代码相同（" + alias.primary().codeDigest()
+                            + "），只保留主副本那一份方法体，本条不重复写字节；API 名 "
+                            + plan.sourceRef().mixinClass() + "#" + plan.handler() + " 映射到主副本的宿主成员");
+        }
+        if (decision.outcome() instanceof LandingArbitration.Skip skip) {
+            String fingerprint = decision.conflict().map(LandingArbitration.Conflict::fingerprint).orElse("");
+            return new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                    plan.kind().name(), plan.targetClass(), plan.targetSelector(),
+                    plan.at().map(InjectionPoint::describe).orElse(""),
+                    plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                    Status.SKIPPED, LedgerCodes.INJECT_LANDING_PLAYER_CHOSEN,
+                    "kept=" + skip.survivor().planKey() + " fingerprint=" + fingerprint,
+                    tagged(LedgerCodes.INJECT_LANDING_PLAYER_CHOSEN,
+                            "落点 " + LandingArbitration.landingKey(plan) + " 上两条注入的代码不同，玩家选择保留 "
+                                    + skip.survivor().planKey() + "（fingerprint=" + fingerprint + " chose="
+                                    + skip.survivor().planKey() + "，选择已落盘，下次启动不再问同一个问题）；"
+                                    + "本条不写字节——被取代的那一侧如果照写，同一个落点会有两份互斥的注入"));
+        }
+        if (decision.outcome() instanceof LandingArbitration.Undecided undecided) {
+            return refused(plan, LedgerCodes.INJECT_LANDING_CONFLICT,
+                    "落点 " + undecided.conflict().landingKey() + " 上两条注入的代码不同（"
+                            + undecided.conflict().reason() + "），而玩家还没有选择（fingerprint="
+                            + undecided.conflict().fingerprint() + "，两侧 "
+                            + undecided.conflict().first().planKey() + " / "
+                            + undecided.conflict().second().planKey() + "）。加载器不替玩家挑边，"
+                            + "也不允许两份都写：有选择界面时先问玩家，选择落盘后按存活集合重建计划");
+        }
+        LandingArbitration.Uncomputable uncomputable = (LandingArbitration.Uncomputable) decision.outcome();
+        return refused(plan, Refusals.INJECT_LANDING_COMPARISON_FAILED,
+                "落点 " + LandingArbitration.landingKey(plan) + " 上两条注入的代码比不出来：" + uncomputable.reason()
+                        + "。这是加载器这边的判据缺陷（不是模组写错），按「不确定时默认拒绝」停下");
     }
 
     /**

@@ -102,7 +102,9 @@ public final class InjectionWiring {
             int refused,
             int absent,
             List<HostRunner.Gap> gaps,
-            HookStatus bootstrapHook) {
+            HookStatus bootstrapHook,
+            dev.unimute.inject.LandingArbitration.Analysis landing,
+            java.util.Optional<Refusal> refusal) {
 
         public Applied {
             Map<String, byte[]> copy = new LinkedHashMap<>();
@@ -119,6 +121,12 @@ public final class InjectionWiring {
                 throw new IllegalArgumentException(
                         "Applied.bootstrapHook 不得为 null：钩子装没装上必须是显式事实，不能用缺席表达");
             }
+            refusal = refusal == null ? java.util.Optional.empty() : refusal;
+            if (landing == null) {
+                throw new IllegalArgumentException(
+                        "Applied.landing 不得为 null：落点裁定「这次问了没问、谁与谁双持」必须显式给出，"
+                                + "用缺席表达会让装配层分不清「没冲突」与「没算」");
+            }
             if (applied < 0 || located < 0 || refused < 0 || absent < 0) {
                 throw new IllegalStateException("四桶计数不得为负：applied=" + applied + " located=" + located
                         + " refused=" + refused + " absent=" + absent
@@ -133,6 +141,37 @@ public final class InjectionWiring {
                 copy.put(entry.getKey(), entry.getValue().clone());
             }
             return Map.copyOf(copy);
+        }
+
+        /** 注入阶段的带码拒绝事实：码 + 人话。判决行与退出码由 {@code LoaderMain} 一处产出。 */
+        public record Refusal(String code, String why) {
+            public Refusal {
+                if (code == null || code.isBlank() || why == null || why.isBlank()) {
+                    throw new IllegalArgumentException("拒绝事实必须有码与理由");
+                }
+            }
+        }
+
+        /** 带上一条拒绝事实（装配层不再自己打判决行、也不再自造退出码）。 */
+        public Applied withRefusal(String code, String why) {
+            return new Applied(transformedClasses, ledgerLines, absentLines, builtinSites, ledger, applied, located,
+                    refused, absent, gaps, bootstrapHook, landing, java.util.Optional.of(new Refusal(code, why)));
+        }
+
+        /**
+         * 在已有的台账行前面补几行（注入落点选择的玩家面告知）。
+         *
+         * <p>只动 {@code ledgerLines}：计数、缺口、台账本身都不变——那几行是「你上次选过」的告知，
+         * 不是判决，混进四桶计数会让「一件制品注入了几条」变成一个说不清的数。
+         */
+        public Applied withLeadingLines(List<String> leading) {
+            if (leading.isEmpty()) {
+                return this;
+            }
+            List<String> merged = new ArrayList<>(leading);
+            merged.addAll(ledgerLines);
+            return new Applied(transformedClasses, merged, absentLines, builtinSites, ledger, applied, located,
+                    refused, absent, gaps, bootstrapHook, landing, refusal);
         }
 
         /**
@@ -361,6 +400,18 @@ public final class InjectionWiring {
      *
      * @param strict 玩家的 {@code --strict}；{@code false} 是默认（缺口记一行、继续加载，玩家知情）
      */
+    /**
+     * 制品根目录：第一件制品的父目录（绝对路径）。
+     *
+     * <p>与 {@code LoaderMain#arbitrate} 的算法一致——注入级与制品级冲突写同一个 choices 文件，两处各算一遍就会分叉。
+     */
+    private static Path modsRoot(Map<String, Path> jarsByFileName) {
+        return jarsByFileName.values().stream()
+                .findFirst()
+                .map(jar -> jar.toAbsolutePath().getParent())
+                .orElseGet(() -> Path.of(".").toAbsolutePath());
+    }
+
     public static Applied apply(List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, Map<String, byte[]> hostClasses,
             TypeAssignability types, boolean strict) throws IOException {
         Objects.requireNonNull(mods, "mods");
@@ -428,12 +479,30 @@ public final class InjectionWiring {
             }
         }
         // 同一段装配：并表、翻译、引擎调用、台账行全在 applyForBatch 里，这里只把制品读取阶段的缺口并回去。
-        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types, strict);
+        //
+        // 两步：先用落盘的选择跑一遍 → 裁定发现面不干净就交给门（问玩家 / 复用 / 带码拒绝）→
+        // 用门交出来的存活集合**再跑一遍**。第一趟只拿去问玩家，它的字节与台账整体丢弃。
+        Path choicesFile = LandingChoiceGate.choicesFileFor(modsRoot(jarsByFileName));
+        Applied first = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types, strict,
+                LandingChoiceGate.remembered(choicesFile));
+        if (!first.landing().clean()) {
+            // 两阶段：第一趟只拿去问玩家（字节与台账整体丢弃），问完用存活集合重解析一遍。
+            LandingChoiceGate.Resolved resolved = LandingChoiceGate.resolve(
+                    first.landing(), modByMixin, choicesFile, strict, LaunchChoice.installed());
+            if (resolved.blocked()) {
+                // 拒绝事实交回 runHost：判决行与退出码只在那里产出，这里不打行、不自造退出码。
+                return first.withRefusal(resolved.refusalCode().orElse(LaunchChoice.UNAVAILABLE), resolved.refusalWhy())
+                        .withLeadingLines(resolved.lines());
+            }
+            first = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types, strict,
+                    resolved.choices()).withLeadingLines(resolved.lines());
+        }
+        Applied batch = first;
         List<HostRunner.Gap> allGaps = new ArrayList<>(batch.gaps());
         allGaps.addAll(gaps);
         return new Applied(batch.transformedClasses(), batch.ledgerLines(), batch.absentLines(), batch.builtinSites(),
                 batch.ledger(), batch.applied(), batch.located(), batch.refused(), batch.absent(), allGaps,
-                batch.bootstrapHook());
+                batch.bootstrapHook(), batch.landing(), batch.refusal());
     }
 
     /**
@@ -556,12 +625,25 @@ public final class InjectionWiring {
     public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps,
             Map<String, String> modByMixin, TypeAssignability types, boolean strict) throws IOException {
+        return applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types, strict, Map.of());
+    }
+
+    /**
+     * 同上一版，另带玩家已落盘的注入落点选择（冲突指纹 → 存活侧计划键）。
+     *
+     * <p>空表 = 没有任何已存选择：真冲突就带码停下，由 {@code apply} 那一层去问玩家。
+     */
+    public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
+            List<ArtifactClasses> artifacts, Map<String, dev.unimute.convert.RefMap> refMaps,
+            Map<String, String> modByMixin, TypeAssignability types, boolean strict,
+            Map<String, String> landingChoices) throws IOException {
         Objects.requireNonNull(mixins, "mixins");
         Objects.requireNonNull(hostClasses, "hostClasses");
         Objects.requireNonNull(artifacts, "artifacts");
         Objects.requireNonNull(refMaps, "refMaps");
         Objects.requireNonNull(modByMixin, "modByMixin");
         Objects.requireNonNull(types, "types");
+        Objects.requireNonNull(landingChoices, "landingChoices");
         Map<String, byte[]> modClasses = new TreeMap<>();
         List<String> classTableNotes = new ArrayList<>();
         for (ArtifactClasses artifact : artifacts) {
@@ -580,7 +662,7 @@ public final class InjectionWiring {
         }
         all.addAll(mixins);
         return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>(), refMaps,
-                modByMixin, types, strict);
+                modByMixin, types, strict, landingChoices);
     }
 
     /**
@@ -590,7 +672,8 @@ public final class InjectionWiring {
     private static Applied run(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
             Map<String, byte[]> modClasses, List<String> classTableNotes, int artifactsRead,
             List<HostRunner.Gap> gaps, Map<String, dev.unimute.convert.RefMap> refMaps,
-            Map<String, String> modByMixin, TypeAssignability types, boolean strict) {
+            Map<String, String> modByMixin, TypeAssignability types, boolean strict,
+            Map<String, String> landingChoices) {
         // 注入目标名一律过同一套翻译：我们自己的内置钩子写的是 intermediary 名，而 Forge 族的宿主索引是
         // mojmap 名（UNIM-70：5 个钩子在 mojmap 路径上 TARGET_CLASS_ABSENT 25 条）。翻译只在「宿主类表里
         // 有没有这个名字」上判，不改变任何包对模组的可见性。
@@ -602,11 +685,11 @@ public final class InjectionWiring {
         // 严格模式是**玩家的选择**，由调用方一路递到这里，不在这里从任何别的数推。此前引擎把
         // `defaultRequire >= 1` 当成「不许有缺口」，于是模组写一句 require=1 就等于替玩家开了严格模式——
         // 玩家没点头、模组也没这个意思，结局却是整件被拒。现在两个判据分开：下界管计数，strict 管结局。
-        InjectionEngine.Outcome outcome = InjectionEngine.applyPerSource(mixins,
+        InjectionEngine.Outcome outcome = InjectionEngine.applyPerSourceWithChoices(mixins,
                 new InjectionEngine.Targets(hostClasses, modClasses, null)
                         .withTranslation(HostNamespaceTranslation.forHost(hostClasses, refMaps))
                         .withTypeAssignability(types),
-                strict);
+                strict, landingChoices);
         List<String> lines = new ArrayList<>();
         // 自证行：两张表各多少类、读了几件制品。0 也照打——「表没装配上」与「装配了但没类」必须区分得开。
         // 行首必须是 `injection `：台账是**一种语法**的若干行（`injection <kind> <描述>`），报表按这个前缀切分，
@@ -636,6 +719,11 @@ public final class InjectionWiring {
                 // 引擎只报台账（它不认识制品），「算不算债、债归谁」由装配层判——这一行就是那个判断点。
                 gaps.add(argumentTransformGap(entry, modByMixin));
             }
+            if (LedgerCodes.INJECT_LANDING_PLAYER_CHOSEN.equals(entry.code())) {
+                // 玩家面的一行：功能少了却不知道自己选过，等于没告知。它不进三态台账（那行在上面按判决印），
+                // 只说明「这次按你上次的选择保留了哪一边」。
+                lines.add(landingChoiceLine(entry));
+            }
             if (entry.status() != InjectionEngine.Status.SKIPPED) {
                 lines.add("injection " + entry.describe() + " source=MOD");
             }
@@ -653,9 +741,16 @@ public final class InjectionWiring {
         // 计数只数模组那一份：`Applied.summary()` 是走 `declared == carried + refused + absent` 那条对账的
         // 一侧，垫片站点挪走后必须一起挪出去，否则「一件零 mixin 配置的制品 applied=0」这条事实
         // 会在这里被自己的计数推翻。
-        InjectionEngine.Outcome modOutcome = new InjectionEngine.Outcome(outcome.transformedClasses(), modLedger);
+        // P5：宿主类的注入产物也要过成员命名空间（被改的成员可能就声明在这些类里）。
+        Map<String, byte[]> declared = new TreeMap<>();
+        for (Map.Entry<String, byte[]> each : outcome.transformedClasses().entrySet()) {
+            String binaryName = each.getKey().replace('/', '.');
+            declared.put(each.getKey(), MemberNamespace.rewrite(binaryName, each.getValue(),
+                    line -> lines.add("member-namespace " + line + " class=" + each.getKey())));
+        }
+        InjectionEngine.Outcome modOutcome = new InjectionEngine.Outcome(declared, modLedger);
         return new Applied(
-                new TreeMap<>(outcome.transformedClasses()),
+                new TreeMap<>(declared),
                 lines,
                 absentLines,
                 builtinSection(builtinSources),
@@ -667,7 +762,9 @@ public final class InjectionWiring {
                 gaps,
                 // ② 的落地状态读的是**全量**台账：`BootstrapHook` 本来就是内置源，切开之后它只在
                 // `builtinSources` 那一半里——拿 `modLedger` 去问会永远回 NOT_LEDGERED，把「装上了」判成「没进管线」。
-                hookStatusOf(outcome.ledger()));
+                hookStatusOf(outcome.ledger()),
+                outcome.landing(),
+                java.util.Optional.empty());
     }
 
     /** {@code describe()} 开头那个状态词：缺席行要把它摘掉，前缀已经是「缺席」。 */
@@ -679,6 +776,20 @@ public final class InjectionWiring {
      * <p>为什么不能直接改 {@code describe()}：那一行是引擎的通用行形，拒绝条目也走它，而拒绝码**必须**留在
      * {@code code=}（报表与脚本按那个键取拒绝码）。缺席是说明行，同一个值换个键名，两个位置才不打架。
      */
+    /**
+     * 玩家面的一行：「本次按你上次的选择保留了哪一边」。
+     *
+     * <p>为什么必须单独印：玩家看到功能少了却不知道自己选过，那等于没告知。它**不进三态台账**——
+     * 台账那行讲判决（`SKIPPED` + 码），这一行讲「你上次的选择生效了」。
+     *
+     * <p>事实只有一份：`kept=… fingerprint=…` 来自台账行的 `site`（引擎写进去的），这里只补「丢了哪一侧、
+     * 落在哪个宿主成员上」，不另算一遍。
+     */
+    static String landingChoiceLine(InjectionEngine.LedgerEntry entry) {
+        return "landing-choice " + entry.site() + " dropped=" + entry.mixinClass()
+                + " on " + entry.targetClass() + "#" + entry.targetMember();
+    }
+
     private static String reasonKeyed(InjectionEngine.LedgerEntry entry, String described) {
         if (entry.code().isEmpty()) {
             return described;

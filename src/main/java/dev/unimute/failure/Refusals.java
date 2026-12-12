@@ -261,6 +261,33 @@ public final class Refusals {
     public static final String TARGET_VERSION_MISMATCH = "TARGET_VERSION_MISMATCH";
 
     /**
+     * 制品只声明了加载器版本，而那条编号指向一条我们编号表里没有、且比表里最新一代还新的版本线。
+     *
+     * <p>与 {@link #TARGET_VERSION_MISMATCH} 分开的理由：那条能说出「制品要 X、我们是 Y」，归 {@code MOD_DEFECT}；
+     * 这一条只能说「它要的那一代我们不认识」，缺的是我们的表，归 {@code LOADER_DEFECT}。
+     * 两条都拒绝，但玩家要做的动作不同：前者换制品，后者交报告等我们补编号线。
+     * 也正因为归责不同，混成一个码会让「按码聚合」把我们的表缺口算成模组写了坏版本。
+     */
+    public static final String TARGET_VERSION_UNKNOWN_LINE = "TARGET_VERSION_UNKNOWN_LINE";
+
+    /**
+     * 目标 Minecraft 版本没有版本档案：我们根本不知道那一版用哪套命名空间、用哪张映射表。
+     *
+     * <p>与 {@link #TARGET_VERSION_UNKNOWN_LINE} 分开：那条是制品声明的编号线我们不认识，这条是我们自己
+     * 连目标版本都不支持。两者都归 {@code LOADER_DEFECT}，但读者不同——前者写在制品拒绝行里给玩家看，
+     * 后者是装配点自述「这次跑的版本我们没有档案」。
+     */
+    public static final String MAPPING_PROFILE_ABSENT = "MAPPING_PROFILE_ABSENT";
+
+    /**
+     * {@code --version} 要答的五项版本身份文件（{@code contracts/compat.json}）读不到。
+     *
+     * <p>为什么不退化成「只答加载器版本」：那份文件同时承载 UMIR 版本、CLI 契约版本、退出码语义版本、
+     * TSV 列版本与各自 sha256。只答一项会让调用方把「不知道」读成「没变」——契约版本恰恰是不能猜的那一格。
+     */
+    public static final String COMPAT_MANIFEST_ABSENT = "COMPAT_MANIFEST_ABSENT";
+
+    /**
      * 同一制品在**同一个资源领域**里同时用了两族 API，且我们证不出它的运行期分支是互斥的。
      *
      * <p><b>什么情况才算命中</b>（判据写死，不许靠猜）：扫制品字节码的类型引用，
@@ -338,6 +365,27 @@ public final class Refusals {
      * <p>detail 必须同时写出两个数：{@code require=N} 与实测匹配数 {@code M}，缺一个就等于没说差多少。
      */
     public static final String MIXIN_REQUIRE_COUNT_UNMET = "MIXIN_REQUIRE_COUNT_UNMET";
+
+    /**
+     * 同一个注入落点上两条注入的**代码比不出来**：拒绝加载。
+     *
+     * <p>归 {@code LOADER_DEFECT}（我们的判据这边坏了），<b>不是缺口、不是冲突、更不是模组写坏</b>：
+     * 判据是 {@code inject/LandingPayload} 的归一化比较，它拿不到载荷（字节读不出、方法体缺失、
+     * 载荷里有 {@code invokedynamic} 之类真正代码在引导方法里）时就答不出来。
+     * 一条算不出等价的判据，等于这个位置从来没有检查过——按「不确定时默认拒绝」停下，不许继续加载。
+     *
+     * <p>detail 必须写出三样：落点键、哪一侧取不到、我们试过什么。少一样，读报告的人只能猜。
+     */
+    public static final String INJECT_LANDING_COMPARISON_FAILED = "INJECT_LANDING_COMPARISON_FAILED";
+
+    /**
+     * 注入落点的选择文件读不出来（坏 JSON、版本不认识、坏行）：拒绝加载。
+     *
+     * <p>归 {@code LOADER_DEFECT} 的读盘一侧（文件是我们写的、格式是我们定的）：读不出选择就等于替玩家
+     * 猜他上次选了什么，而 {@code ArbitrationChoices.record} 会先读再整份重写——带着坏行继续问会把旧选择
+     * 永久丢掉。所以硬停，不写回。
+     */
+    public static final String LAUNCH_CHOICES_UNREADABLE = "LAUNCH_CHOICES_UNREADABLE";
 
     /**
      * 映射表的内容与发行清单里声明的 sha256 不符：**拒绝加载**。
@@ -729,6 +777,62 @@ public final class Refusals {
     public static final String ENTRYPOINT_INACCESSIBLE = "ENTRYPOINT_INACCESSIBLE";
 
     /**
+     * 计划期同一个注册项 id 存活了两次。
+     *
+     * <p><b>什么情况才算命中</b>：计划期的唯一性合并之后，同一个 {@code namespace:path} 仍然有两份来源各自声称
+     * 要注册它——也就是说合并这一层没把它合并掉。计划期唯一性是加载器自己的产出（A3），不是制品声明面的事实；
+     * 它出错说明加载器的计划阶段有缺陷，所以归 {@code LOADER_DEFECT}，不是模组缺陷。
+     *
+     * <p><b>为什么不用现成的 {@code REGISTRY_IDENTIFIER_DUPLICATE}</b>：那个码的归因是模组一侧
+     * （两个模组要抢同一个注册项），用它会把「加载器计划期漏了去重」记成模组的错，归因方向正好相反。
+     * {@code TRACE_INVALID} 也不行——那个码的语义是我们自己生成的 trace 不自洽，借用属于语义挪用。
+     *
+     * <p>detail 必须给出那个 id、两份声明各自的来源与单元标识，以及合并层对它们的判定（为什么没合并）。
+     */
+    public static final String PLAN_REGISTRATION_ID_TWICE = "PLAN_REGISTRATION_ID_TWICE";
+
+    /**
+     * 成员改名之后，还有字节按**原名**引用被改的成员。
+     *
+     * <p><b>什么情况才算命中</b>：计划期决定把 {@code owner#name+desc} 改成新名，而某一份改写后的字节里
+     * 仍有指令/句柄按原名引用它。这不是模组写错：引用重定向是我们该做的那一步，漏一条是我们没做完。
+     *
+     * <p><b>为什么必须拒而不是记缺口</b>：留着它运行期就是 {@code NoSuchFieldError}/{@code NoSuchMethodError}，
+     * 报错指向模组，而我们本来就知道是哪一个成员没改——知道却不拒，等于把可定位的错误推迟成不可定位的错误。
+     *
+     * <p>detail 必须给出类名、成员、应改成的名字与第一处残留位置。
+     *
+     * <p>产出点：{@code host/MemberNamespace#rewrite}（唯一）。
+     */
+    public static final String MEMBER_NAMESPACE_REFERENCE_STALE = "MEMBER_NAMESPACE_REFERENCE_STALE";
+
+    /**
+     * 计划说要改的成员声明，在改写后的 owner 字节里**找不到新名**。
+     *
+     * <p><b>什么情况才算命中</b>：改名集合里有 {@code owner} 的这一条，而改写后的 {@code owner} 类里没有
+     * 新名声明。说明我们改的不是同一份字节（计划与执行错位），继续下去就是「一半改了、一半没改」。
+     *
+     * <p><b>为什么归加载器缺陷</b>：owner、新名、改写链都是我们的产出；模组只提供它自己的混合类。
+     *
+     * <p>产出点：{@code host/MemberNamespace#rewrite}（同一次遍历的第二条判据，不拆两处）。
+     */
+    public static final String MEMBER_NAMESPACE_DECLARATION_ABSENT = "MEMBER_NAMESPACE_DECLARATION_ABSENT";
+
+    /**
+     * 两处注入落点的等价比较算不出来。
+     *
+     * <p><b>什么情况才算命中</b>：两份注入落在同一个插槽上，而比较器拿不到可比数据（注入方法的指令序列读不出来、
+     * 归一化后无法形成可比较的键）——这是比较能力的边界，不是制品的问题。按既定口径「算不出来＝
+     * {@code LOADER_DEFECT}」，没有第三种结局：既不许当成等价合并，也不许当成冲突转给玩家。
+     *
+     * <p><b>为什么不用现成的 {@code TRACE_INVALID}</b>：那个码说的是「我们自己生成的 trace 不自洽」，
+     * 用在这里属于语义挪用；两个码将来的读取方也不同（一个是 trace 校验，一个是计划期合并）。
+     *
+     * <p>detail 必须给出插槽键、两份声明各自的单元与声明者，以及比较器具体缺了哪一样可比数据。
+     */
+    public static final String PLAN_INJECTION_INCOMPARABLE = "PLAN_INJECTION_INCOMPARABLE";
+
+    /**
      * 本类里声明的全部拒绝码。
      *
      * <p>存在的理由是一处重复了两次的漂移：归因表的键必须「有声明处」，而那条判据原先由用例<b>手抄</b>一份
@@ -741,6 +845,10 @@ public final class Refusals {
     }
 
     private static final java.util.Set<String> DECLARED_CODES = java.util.Set.of(
+            MEMBER_NAMESPACE_DECLARATION_ABSENT,
+            MEMBER_NAMESPACE_REFERENCE_STALE,
+            PLAN_REGISTRATION_ID_TWICE,
+            PLAN_INJECTION_INCOMPARABLE,
             MOD_ID_DUPLICATE,
             MOD_ID_DECLARED_TWICE,
             REGISTRY_IDENTIFIER_DUPLICATE,
@@ -776,6 +884,8 @@ public final class Refusals {
             PROVIDES_IMPERSONATES,
             MIXIN_WILDCARD_NOT_EXPANDED,
             MIXIN_REQUIRE_COUNT_UNMET,
+            INJECT_LANDING_COMPARISON_FAILED,
+            LAUNCH_CHOICES_UNREADABLE,
             DEPENDENCY_CONFLICT,
             DEPENDENCY_MISSING,
             ENTRYPOINT_CLASS_ABSENT,
@@ -814,7 +924,10 @@ public final class Refusals {
             NEOFORGE_MANIFEST_INVALID,
             NEOFORGE_ENTRYPOINT_AMBIGUOUS,
             NEOFORGE_ENTRYPOINT_MOD_ID_MISMATCH,
-            NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE);
+            NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE,
+            TARGET_VERSION_UNKNOWN_LINE,
+            MAPPING_PROFILE_ABSENT,
+            COMPAT_MANIFEST_ABSENT);
 
     private Refusals() {}
 
@@ -889,6 +1002,8 @@ public final class Refusals {
             case MOD_DEFECT -> refuse(new FailureClassifier.Draft(
                     code, subject, clause, detail,
                     new Attribution.SingleModArtifact(subject, invariant, java.util.List.of(subject + " " + detail))));
+            case LOADER_DEFECT -> refuse(new FailureClassifier.Draft(
+                    code, subject, clause, detail, new Attribution.LoaderInternal(component, invariant, true)));
             case MOD_CONFLICT -> throw new IllegalStateException(
                     "码 " + code + " 的归因是冲突：冲突必须带可重算的最小见证，不许从缺陷入口产出");
         };

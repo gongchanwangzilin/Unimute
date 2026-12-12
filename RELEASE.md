@@ -2,6 +2,12 @@
 
 这份文件只写**谁会读、读了能做什么**的事实。发行物自己会说话的地方，这里只给读法，不复述数字。
 
+> **当前 34 件真实制品的实测数（判定面，CI batch，run 48958299930 / head 1ece6617）：**
+> `PASS=2`（判据：判决 PASS 且汇总行 `artifact … gaps=0`）；其中**日志零 `DEBT` 行的只有 1 件**。
+> 两者判据不同、不许合并：有一件汇总写 `gaps=0`，日志里却有 32 条 `DEBT 放弃：…`——这是**汇总 `gaps` 未含注入面欠账**
+> 的判据缺陷（待修），不是模组的问题。详见 `docs/known-gaps.md` 顶部与 `handoffs/acceptance-runbook.md`。
+> 带着缺口加载的每一件都会在启动摘要的「本次加载我们放弃了什么」里逐条点名。
+
 ## 1. 发什么
 
 | 产物 | 由谁产出 | 读法 |
@@ -44,3 +50,19 @@ UNIMUTE_VERSION version=0.1.0-beta1 source=manifest jar=<文件名> property=<�
 
 发布时随产物给出 `SHA256SUMS`；其内容以**发布那一刻盘上的字节**为准，任何人重算都可以复核。
 本文件不复述 sha 值——写死在这里的数第二天就会过期。
+
+## 5. 安装程序（`unimute-installer.jar`）
+
+安装程序把玩家已有的实例变成「能用 Unimute 启动」：`java -jar unimute-installer.jar install --dir "<游戏目录>"`，
+它只新增 `versions/1.20.1-unimute/`、`libraries/dev/unimute/unimute-boot/<ver>/` 与一条官方启动器 profile，
+先备份到 `unimute-backup/<时间戳>/` 再动手；`rollback` 一键还原。码表与每种失败的下一步见
+[`docs/installer-codes.md`](docs/installer-codes.md)。
+
+**已知未验证（发布时必须随发行说明一起对外）**：
+
+> 安装程序**未在真实启动器（官方启动器 / PCL2 / HMCL）上做过端到端验证**。
+> 目前全部判据都在临时目录里的假实例上；「装完在启动器里真的能选到 `1.20.1-unimute` 并启动成功」这一步没有实测。
+> 装完请确认日志里出现 `UNIMUTE_ENTRY passThroughArguments=…` 与 `mod-mappings tables=…` 两行；
+> 失败请把安装输出的 `REFUSED code=…` 行与启动日志一起发给我们。
+
+另：「目录只读」这一条拒绝的反向用例只在类 Unix 上跑过，**未在 Windows 上验过**（Windows 上只读目录的行为不可靠）。

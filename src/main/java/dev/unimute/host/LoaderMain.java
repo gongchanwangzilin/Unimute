@@ -159,6 +159,9 @@ public final class LoaderMain {
         } catch (WrittenBytecodeVerification.WrittenBytecodeInvalid invalid) {
             // 写回校验拒绝：坏字节是我们自己写出来的，这是判定，不是崩溃——走拒绝档并带码。
             return refuseWrittenBytecode(invalid, out);
+        } catch (dev.unimute.preflight.host.MappingProfile.MissingProfile missing) {
+            // 目标版本没有档案：装配点不会退回默认版本（那等于「猜一份」），在这里落成带码拒绝。
+            return refuseMappingProfile(missing, out);
         } catch (IOException | RuntimeException failure) {
             return refuseUncaught(failure, artifactNamesOf(args), err);
         } catch (LinkageError failure) {
@@ -225,6 +228,12 @@ public final class LoaderMain {
         // 新的一次启动从这里开始：同一进程里跑第二件制品、或启动器重开时，上一次的报表与禁用清单
         // 都是别人的事实。清在解析参数之前，任何一条拒绝路径拿到的都是本次的状态。
         dev.unimute.host.LoadReportHandle.startNewSession();
+        // IDE 侧的四个「先别启动、先告诉我」开关在这里分流：它们与启动路径没有一步共用，
+        // 混进下面那串 parse 会让读者无法确认「这四个不会偷偷启动游戏」。
+        java.util.Optional<Integer> cliOnly = dev.unimute.host.cli.CliSurface.dispatch(args, out, err);
+        if (cliOnly.isPresent()) {
+            return cliOnly.get();
+        }
         boolean execute = false;
         Path mappings = null;
         Path mojmap = null;
@@ -574,11 +583,20 @@ public final class LoaderMain {
             }
         }
         LoaderPipeline pipeline = new LoaderPipeline();
+        // P5 的改名裁定落盘在 <游戏目录>/config/unimute/member-namespace.json：
+        // 与 A4 的 conflict-choices.json 同目录、不同文件（那个文件的不变式是「每条都是玩家选过的」）。
+        if (!modJars.isEmpty()) {
+            Path modsParent = modJars.get(0).toAbsolutePath().getParent();
+            if (modsParent != null && modsParent.getParent() != null) {
+                pipeline.useConfigRoot(modsParent.getParent());
+            }
+        }
         // 转换器的目标类名归位表来自同一次宿主投影：Jade 这类制品的 refmap 只有成员键、没有类级映射，
         // renameClass 无从下手，只能由装配层把这张表递进去（{@code TargetProjection.shared()} 在没有属性时恒空）。
         if (hostProjection != null) {
+            // 档案取自装配点解析出的那一份：这里再取一次就会出现「转换器按 A 版、投影按 B 版」。
             pipeline.useTargetProjection(dev.unimute.convert.TargetProjection.of(
-                    hostProjection, dev.unimute.preflight.host.MappingProfile.minecraft1201()));
+                    hostProjection, pipeline.profile()));
         }
         out.println("target-projection present=" + pipeline.hasTargetProjection()
                 + (hostProjection == null
@@ -1034,6 +1052,30 @@ public final class LoaderMain {
         return EXIT_REFUSED;
     }
 
+    /**
+     * 目标版本没有档案：与制品级拒绝同一条出口（{@value #EXIT_REFUSED}），理由由档案类自己给。
+     *
+     * <p>为什么不让它落进 {@code refuseUncaught}：那是 {@value #EXIT_ERROR}（崩溃档）。
+     * 缺档案是「我们没做到、这次不装载」，玩家要的是「换回有档案的版本」或「等我们补」，
+     * 而不是一条崩溃诊断。
+     */
+    private static int refuseMappingProfile(
+            dev.unimute.preflight.host.MappingProfile.MissingProfile missing, PrintStream out) {
+        LoadRefusal refusal = missing.refusal();
+        out.println("REFUSED");
+        out.println("refusal " + refusal);
+        RefusalTally tally = RefusalTally.of(List.of(refusal));
+        Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+        out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
+                + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                + " total=" + tally.total());
+        printTallyByCode(tally, out);
+        return EXIT_REFUSED;
+    }
+
     private static int refuseUnusableJar(HostClassLoader.UnusableJarException unusable, PrintStream out) {
         Path jar = unusable.jar();
         LoadRefusal refusal = Refusals.refuse(new dev.unimute.failure.FailureClassifier.Draft(
@@ -1424,6 +1466,23 @@ public final class LoaderMain {
         // 不在这里折成 defaultRequire：那是模组的声明，与玩家要不要冒险是两件事。
         InjectionWiring.Applied injection = InjectionWiring.apply(
                 mods, jarsByFileName, classTable, HostTypeAssignability.of(hostIndex), strict);
+        if (injection.refusal().isPresent()) {
+            // 注入阶段的拒绝只在这里成型：判决行 + 退出码，与制品级拒绝同一副措辞。
+            InjectionWiring.Applied.Refusal refused = injection.refusal().get();
+            // 归因按码取，不一律 LOADER_DEFECT：注入落点冲突是两件模组撞车（MOD_CONFLICT），
+            // 「问不了玩家」是环境不满足（LOADER_DEFECT 那一档里的环境类），两者对玩家说的话不同。
+            String kind = dev.unimute.failure.LedgerCodes.INJECT_LANDING_CONFLICT.equals(refused.code())
+                    ? dev.unimute.failure.FailureKind.MOD_CONFLICT.name()
+                    : dev.unimute.failure.FailureKind.LOADER_DEFECT.name();
+            String clause = dev.unimute.failure.LedgerCodes.INJECT_LANDING_CONFLICT.equals(refused.code())
+                    ? "CLS-001"
+                    : "CLS-005";
+            out.println("REFUSED");
+            out.println("refusal " + kind + "/" + refused.code()
+                    + " clause=" + clause + " subject=injection detail="
+                    + refused.why().replace(System.lineSeparator(), " "));
+            return EXIT_REFUSED;
+        }
         out.println(injection.summary());
         // 注入点级的跳过数直接取注入台账（`Applied.absent()` 就是台账里 SKIPPED 那一栏），装配层不重算第二份：
         // 两处各数一遍，迟早出现同一次跳过在两个数里各记一次。计划级那个数早已在判决行印出（`skipped.plan=`），

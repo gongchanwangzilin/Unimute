@@ -307,6 +307,21 @@ public final class Refusals {
      */
     public static final String CRITICAL_DEPENDENCY_CONFLICT = "CRITICAL_DEPENDENCY_CONFLICT";
 
+    /**
+     * 玩家在启动选择里禁掉的件，正是另一件的必需依赖。
+     *
+     * <p><b>什么情况才算命中</b>：上一次启动的选择把一个制品移出了 mods 根，而这次要装载的另一件
+     * 声明它必需那个被禁的件。被禁的那件按玩家的话不装载，所以依赖它的这件也进不了运行期。
+     *
+     * <p><b>为什么归 {@code MOD_CONFLICT} 而不是 {@link #DEPENDENCY_UNRESOLVABLE}</b>：依赖声明本身
+     * 完全可读、范围也满足，缺的是「被玩家选掉的那一件」；这与「读不懂范围」（模组缺陷）和
+     * 「我们没实现」（我方债）都不是同一件事，写成那两个会把玩家的选择记成别人的错。
+     *
+     * <p><b>detail 必须带</b>：依赖方的 modId、被要的那件 modId、被禁制品的文件名、以及那次选择的指纹——
+     * 四项齐全，玩家才知道该把哪一件放回去。
+     */
+    public static final String DISABLED_BY_CHOICE_DEPENDENCY_MISSING = "DISABLED_BY_CHOICE_DEPENDENCY_MISSING";
+
     public static final String DEPENDENCY_CYCLE = "DEPENDENCY_CYCLE";
 
     /**
@@ -805,6 +820,7 @@ public final class Refusals {
             DEPENDENCY_CYCLE,
             CROSS_PLATFORM_API_CONFLICT,
             CRITICAL_DEPENDENCY_CONFLICT,
+            DISABLED_BY_CHOICE_DEPENDENCY_MISSING,
             DEPENDENCY_UNRESOLVABLE,
             PROVIDES_IMPERSONATES,
             MIXIN_WILDCARD_NOT_EXPANDED,

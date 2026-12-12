@@ -784,6 +784,11 @@ public final class CodeLabels {
                 "去掉其中一个模组，或换成不再各自独占同一领域的版本；两件制品与领域名见证据段。",
                 "CLS-001"));
         register(map, new Label(
+                Refusals.DISABLED_BY_CHOICE_DEPENDENCY_MISSING, Owner.MOD_CONFLICT,
+                "你要装的这件模组需要另一件，而另一件被你在上次启动的选择里禁掉了；把它放回 mods 目录就能装。",
+                "把被禁的那件放回 mods 目录，或重新选一次让它保留；两件的 mod id 与那次选择的指纹见证据段。",
+                "CLS-001"));
+        register(map, new Label(
                 Refusals.CROSS_PLATFORM_API_CONFLICT, Owner.MOD_CONFLICT,
                 "这个模组同时带了两套互相排斥的平台底层调用，两套互相冲突，无法同时加载；只留其中一套再启动。",
                 "换成只面向一种加载器编译的版本，或去掉其中一族调用；两族代表类见证据段。",

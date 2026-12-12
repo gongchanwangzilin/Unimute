@@ -215,6 +215,17 @@ class PlanSurvivorsTest {
                 "java/lang/Object",
                 new String[] {"net/fabricmc/api/ModInitializer"});
         writer.visitAnnotation("Lnet/minecraftforge/fml/common/Mod;", true).visitEnd();
+        // 一个 public 无参构造器：Forge 侧只在这种形态（或带 FMLJavaModLoadingContext 的那个）下判得出唯一实例来源，
+        // 缺了它 Forge 转换器会按 FORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE 拒绝——那时本用例验的就不是归一并了。
+        org.objectweb.asm.MethodVisitor init =
+                writer.visitMethod(org.objectweb.asm.Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        init.visitCode();
+        init.visitVarInsn(org.objectweb.asm.Opcodes.ALOAD, 0);
+        init.visitMethodInsn(
+                org.objectweb.asm.Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        init.visitInsn(org.objectweb.asm.Opcodes.RETURN);
+        init.visitMaxs(1, 1);
+        init.visitEnd();
         writer.visitEnd();
         return writer.toByteArray();
     }

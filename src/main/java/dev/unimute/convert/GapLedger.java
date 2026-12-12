@@ -477,16 +477,18 @@ public final class GapLedger {
             return new DeclarationSurface(Map.of(), Map.of(), Map.of(), unaccountable);
         }
 
-        /** 启动摘要读这几行：哪一段没被核对、为什么。不可对账的段不许只写在注释里。 */
+        /**
+         * 启动摘要读这几行：哪一段没被核对、为什么。不可对账的段不许只写在注释里。
+         *
+         * <p>每行自带 {@code reconcile-unavailable} 前缀，走**观测**通道（启动摘要里的独立一行），
+         * 不许塞进「本次放弃了什么」那份清单：那一栏的语义是「我们放弃了什么」，
+         * 而「这一段没核对」是我们对报表的说明，不是制品的声明，也不是我们丢下的能力。
+         */
         public List<String> unaccountableLines() {
             List<String> lines = new ArrayList<>();
-            for (Segment segment : Segment.values()) {
-                String reason = unaccountable.get(segment);
-                if (reason == null) {
-                    continue;
-                }
-                lines.add("对账：段 " + segment.label() + " 不可对账（" + reason
-                        + "）：该段本次没有核对，报表里的这一栏只当「代码算出来的值」");
+            for (Map.Entry<Segment, String> entry : unaccountable.entrySet()) {
+                lines.add("reconcile-unavailable 段=" + entry.getKey().label() + " 原因=" + entry.getValue()
+                        + "（该段本次没有核对，报表里的这一栏只当「代码算出来的值」）");
             }
             lines.sort(Comparator.naturalOrder());
             return List.copyOf(lines);

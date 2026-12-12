@@ -669,7 +669,7 @@ public final class NeoForgeConverter {
          *   <li>{@code mixins}：{@code [[mixins]]} 与 manifest 里声明了几条配置（按不同路径数，重复声明直接拒绝），
          *       每一条要么产出一份 {@code MixinConfig}，要么整件拒绝。</li>
          *   <li>{@code dependencies}：<b>不可对账</b>——同一条 {@code [[dependencies.<id>]]} 原文会合法地同时产出
-         *       依赖条目与 {@code side}/{@code ordering} 留痕，原文条数与承载条数不是 1:1。</li>
+         *       依赖条目与侧别/排序字段的留痕，原文条数与承载条数不是 1:1。</li>
          * </ul>
          */
         private GapLedger.DeclarationSurface surface() {
@@ -680,7 +680,7 @@ public final class NeoForgeConverter {
                     java.util.Map.of(),
                     java.util.Map.of(GapLedger.Segment.DEPENDENCIES,
                             "依赖声明经 depend/NeoForgeModsToml 整体产出：同一条 [[dependencies.<id>]] 原文会同时产出"
-                                    + "依赖条目与 side/ordering 留痕，原文条数与承载条数不是 1:1"));
+                                    + "依赖条目与侧别/排序字段的留痕，原文条数与承载条数不是 1:1"));
         }
 
         private void convertMixins() {

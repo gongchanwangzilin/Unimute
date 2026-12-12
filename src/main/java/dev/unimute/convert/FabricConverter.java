@@ -1807,12 +1807,10 @@ public final class FabricConverter {
         private void convertDependencies() {
             // 分母取自原件的 5 个依赖段：对象段按条目数，非对象段整段算 1 条（映射器对整段记一条未映射）。
             for (String sectionKey : DEPENDENCY_SECTION_KEYS) {
-                com.fasterxml.jackson.databind.JsonNode section = root.get(sectionKey);
-                if (section == null) {
-                    continue;
-                }
-                declaredCounts.merge(
-                        GapLedger.Segment.DEPENDENCIES, section.isObject() ? section.size() : 1, Integer::sum);
+                int declaredInSection = java.util.Optional.ofNullable(root.get(sectionKey))
+                        .map(section -> section.isObject() ? section.size() : 1)
+                        .orElse(0);
+                declaredCounts.merge(GapLedger.Segment.DEPENDENCIES, declaredInSection, Integer::sum);
             }
             DependencyMappingResult mapped = new FabricDependencyMapper().map(root);
             for (DependencyMappingResult.Unmapped item : mapped.unmapped()) {

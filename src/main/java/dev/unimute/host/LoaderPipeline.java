@@ -1127,9 +1127,10 @@ public final class LoaderPipeline {
                         + " 声明=" + gap.declaration() + " 位置=" + gap.location() + " 原因=" + gap.reason());
             }
             // 「哪一段没被核对」必须进启动摘要：写在代码注释里没人读，而读报表的人有权知道
-            // 这一栏的数字是不是对过账的。
+            // 这一栏的数字是不是对过账的。但它**不进**「本次放弃了什么」那份清单——那一栏说的是
+            // 「我们放弃了什么」，塞一条观测量进去等于把观测挤进制品声明通道；改走独立观测行。
             for (String line : surface.unaccountableLines()) {
-                unmappedDebts.add(line + " 模组=" + ir.mod().id());
+                formatNotes.add(line + " 模组=" + ir.mod().id());
             }
             mods.add(ir);
             reconciliations.putAll(reconciliationOf(ir, reconciliation));

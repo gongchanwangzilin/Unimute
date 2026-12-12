@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.270",
+  "frozenVersion" : "1.2.271",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结 seq 244：PR #433 新增 src/test/java/dev/unimute/contract/ChainGateTopologyTest.java 并修改 src/main/java/dev/unimute/contract/ContractFreezer.java（本笔同时修改链门禁的实现：filesTouchedBetween 由 rev-list --ancestry-path 逐提交 diff-tree 改为两棵树直差 git diff --name-only --no-renames）；回溯审计口径即门禁自身谓词，从 historyRewrite.atEntrySeq=180 起共 63 段，漏登记 0 条（head=origin/main 203288d8a1d7）；按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 1 项 / 变更 1 项 / 移除 0 项",
-    "added" : [ "src/test/java/dev/unimute/contract/ChainGateTopologyTest.java" ],
-    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（27c4ef5ae1877fd486ffa83306a47443eac0765d2e7591571f3c4d883de11834 → 37ad69618337196a4b1091193ee39be32af8663078035dff18d0bc5a5a972bee）" ],
+    "reason" : "契约冻结 seq 245：补登记 src/test/java/net/minecraftforge/common/loot/LootContextPatchFaceTest.java（新增 1 项 / 变更 0 项 / 移除 0 项）。该文件由 #405 经 #436 带入 main，在旧门禁（ancestry-path）下不可见，新门禁（#433）合入后显形；本笔只补这条认领，不改任何测试内容。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；全区间回溯审计（atEntrySeq=180 起 65 段）显示本笔之前漏登记 1 条，即该文件。",
+    "added" : [ "src/test/java/net/minecraftforge/common/loot/LootContextPatchFaceTest.java" ],
+    "changed" : [ ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1263,6 +1263,11 @@
     "added" : [ "src/test/java/dev/unimute/contract/ChainGateTopologyTest.java" ],
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（27c4ef5ae1877fd486ffa83306a47443eac0765d2e7591571f3c4d883de11834 → 37ad69618337196a4b1091193ee39be32af8663078035dff18d0bc5a5a972bee）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结 seq 245：补登记 src/test/java/net/minecraftforge/common/loot/LootContextPatchFaceTest.java（新增 1 项 / 变更 0 项 / 移除 0 项）。该文件由 #405 经 #436 带入 main，在旧门禁（ancestry-path）下不可见，新门禁（#433）合入后显形；本笔只补这条认领，不改任何测试内容。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；全区间回溯审计（atEntrySeq=180 起 65 段）显示本笔之前漏登记 1 条，即该文件。",
+    "added" : [ "src/test/java/net/minecraftforge/common/loot/LootContextPatchFaceTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1817,6 +1822,7 @@
     "src/test/java/net/minecraftforge/common/ForgeConfigSpecDefineEnumTest.java" : [ "declaredConverterAndTypeAreReadableBack", "enumGetMethodResolvesNamesAndOrdinalsPerItsSpec", "threeArgOverloadReturnsAValueThatCarriesTheDeclaredDefault", "twoArgOverloadDefaultsToNameIgnoreCaseLookup", "unknownValueThrowsInsteadOfReturningNull" ],
     "src/test/java/net/minecraftforge/common/ForgeModAttributesTest.java" : [ "assertAttribute", "blockReachMatchesUpstream", "description", "entityGravityMatchesUpstream", "entityReachMatchesUpstream", "everyAttributeIsSyncable", "nameTagDistanceIsSpelledWithTag", "stepHeightIsSpelledWithoutAddition", "swimSpeedMatchesUpstream", "visitInsn", "visitLdcInsn", "visitMethodInsn" ],
     "src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java" : [ "erased", "extrasAreNotUpstreamMembers", "implSurfaceIsUpstreamMinusWhitelist", "parameters", "providerSurfaceIsUpstreamMinusWhitelistPlusExtras", "simpleName", "whitelistsOnlyNameUpstreamMembers" ],
+    "src/test/java/net/minecraftforge/common/loot/LootContextPatchFaceTest.java" : [ "failsWithThePatchMemberCodeWhenTheClassLacksTheMember", "resolvesTheMemberWhenThePatchFaceIsPresent" ],
     "src/test/java/net/minecraftforge/common/loot/RefusingCodecTest.java" : [ "assertRefusal", "constantsCanBeReadWithoutThrowing", "decodingThroughConditionsCodecNamesTheMissingRegistry", "encodingThroughDirectCodecNamesTheMissingRegistry" ],
     "src/test/java/net/minecraftforge/common/util/MavenVersionStringHelperTest.java" : [ "artifactVersionUsesTheVersionsOwnToString", "rangeHelperAlsoRefuses", "unimplementedMembersRefuseWithTheGapCode" ],
     "src/test/java/net/minecraftforge/common/util/RecipeMatcherTest.java" : [ "ambiguousButSolvableYieldsAValidBijection", "differentSizesYieldNull", "ingredientWithNoCandidateYieldsNull", "uniqueCandidatesAreTakenDirectly" ],
@@ -3674,6 +3680,9 @@
   }, {
     "path" : "src/test/java/net/minecraftforge/common/capabilities/CapabilitySurfaceTest.java",
     "sha256" : "5299f0cbc2241b3fe1768aaecec2983475c53c5febd23d74ec07db845bfbc6c0"
+  }, {
+    "path" : "src/test/java/net/minecraftforge/common/loot/LootContextPatchFaceTest.java",
+    "sha256" : "1a14890678cdb4d4a19a2a642216ccf07b2bfc9e958261b6802670283486c3d1"
   }, {
     "path" : "src/test/java/net/minecraftforge/common/loot/RefusingCodecTest.java",
     "sha256" : "76e3161e20321d57c764784b7286c8b679155da4d0a35502529644b83fc9af59"

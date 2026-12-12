@@ -2544,5 +2544,17 @@
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/contract/ChainGateTopologyTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 244：PR #433 新增 src/test/java/dev/unimute/contract/ChainGateTopologyTest.java 并修改 src/main/java/dev/unimute/contract/ContractFreezer.java（本笔同时修改链门禁的实现：filesTouchedBetween 由 rev-list --ancestry-path 逐提交 diff-tree 改为两棵树直差 git diff --name-only --no-renames）；回溯审计口径即门禁自身谓词，从 historyRewrite.atEntrySeq=180 起共 63 段，漏登记 0 条（head=origin/main 203288d8a1d7）；按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 1 项 / 变更 1 项 / 移除 0 项"
+  }, {
+    "seq" : 245,
+    "version" : "1.2.271",
+    "manifestSha256" : "6057483e457edd8dbb1614ea308e13a0641a69cda2d9e83f5875e62936e01e5b",
+    "anchorSha256" : "cc7cfea5c84ab222de8e08694f74847463ec5678cf52314c5184b89b2f995ebb",
+    "previousEntrySha256" : "cc3c37470c015b095f1a194404d46a6f018e892a0b48ca55303af56706dd7cb9",
+    "commit" : "d0dbf679c9153e343be84c9f96cddd8509f917ef",
+    "parentCommit" : "d1652b26d6b5ca46d769747235f1fecf95aa6c55",
+    "added" : [ "src/test/java/net/minecraftforge/common/loot/LootContextPatchFaceTest.java" ],
+    "changed" : [ "src/test/java/net/minecraftforge/common/loot/LootContextPatchFaceTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 245：补登记 src/test/java/net/minecraftforge/common/loot/LootContextPatchFaceTest.java（新增 1 项 / 变更 0 项 / 移除 0 项）。该文件由 #405 经 #436 带入 main，在旧门禁（ancestry-path）下不可见，新门禁（#433）合入后显形；本笔只补这条认领，不改任何测试内容。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；全区间回溯审计（atEntrySeq=180 起 65 段）显示本笔之前漏登记 1 条，即该文件。"
   } ]
 }

@@ -1601,6 +1601,11 @@ public final class LoaderPipeline {
         MemberNamespace.install(members.renames());
         members.ledger().forEach(line -> formatNotes.add("member-namespace " + line));
         members.risks().forEach(line -> formatNotes.add("member-namespace " + line));
+        // 渲染档风险行：单独一节，带既有码；**只做展示**，不参与 gaps 计数、不改变任何判决。
+        java.util.List<dev.unimute.plan.MemberNamespacePlan.RenderRiskLine> renderRisks =
+                dev.unimute.plan.MemberNamespacePlan.renderRiskLines(memberAdditions);
+        renderRisks.forEach(line -> formatNotes.add("member-namespace-render " + line.code() + " " + line.text()));
+        formatNotes.add("member-namespace-render rows=" + renderRisks.size() + " gaps-source=unchanged");
         formatNotes.add("member-namespace renamed=" + members.renamed() + " facts=" + memberAdditions.size()
                 + " store=" + members.store().map(java.nio.file.Path::toString).orElse("none"));
         if (configRoot == null) {

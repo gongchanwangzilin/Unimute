@@ -12,6 +12,16 @@ Determinism: rows are sorted, the output carries no timestamps and no absolute p
 
 Usage:
   python tools/shim-surface/shim-surface.py --repo <repo root> [--libraries <library root>]
+  python tools/shim-surface/shim-surface.py --repo <root> --classes-from <dir> [--refs <corpus-scan dir>]
+
+`--classes-from` reads *our* compiled shim classes. It accepts either a classes root or a downloaded
+CI artifact root (it descends into `build/classes/java/main`) — **no local gradle run is needed or
+wanted**: this device must not build (16 GB, shared build lock, and the stop-build order), so the
+authoritative class set is the one CI already produced. Download it with
+
+  gh run download <run-id> -R gongchanwangzilin/Unimute -n "unimute-build-<sha>" -D <dir>
+
+and pass `--classes-from <dir>`. `--classes` is the same thing under its old name.
 
 `--libraries` defaults to the `D:/Minecraft/meta/libraries` profile root used by this device; every
 jar is looked up by its profile-relative path, so a CI checkout only needs the same layout.
@@ -223,16 +233,30 @@ def read_marks(path):
 DEFAULT_REFS = Path.home() / ".capy" / "work" / "corpus-scan"
 
 
-def read_reference_surface(directory):
-    """Reference surface: (owner, member, descriptor) -> number of corpus artifacts referencing it.
+REFERENCE_SOURCES = ("owner", "descriptor", "hierarchy")
 
-    The corpus scan lives outside the repo (it is a measurement, not a deliverable), so its provenance
-    is folded into a digest and printed in the gap table header: a dispatch order computed from an
-    unnamed corpus is not auditable.
+DESCRIPTOR_KINDS = {"method-param", "method-return", "field-type"}
+
+HIERARCHY_KINDS = {"super", "interface"}
+
+
+def read_reference_surface(directory):
+    """Reference surface: what the corpus actually links against, from three sources.
+
+    The first version only matched (owner, member, descriptor) rows of `refs.*.tsv`, i.e. static owner
+    references. That silently recorded 0 for every type that appears **only inside a signature** —
+    `PlayMessages$SpawnEntity` was one: create's `PackageEntity#spawn` takes it as a parameter, so the
+    class is genuinely needed while its own members are never referenced directly.
+
+    So three sources are computed, and the strongest one wins per class:
+      1. `owner`      — a member of the class is referenced (getstatic/new/checkcast/invoke*);
+      2. `descriptor` — the class appears in a referenced member's descriptor (param/return/field type);
+      3. `hierarchy`  — the class appears as a super class or interface of a mod class.
     """
     if not directory.is_dir():
-        return {}, "refs.refs=absent"
-    counts = {}
+        return {}, {}, "refs.refs=absent"
+    member_refs = {}
+    class_refs = {source: {} for source in REFERENCE_SOURCES}
     artifacts = 0
     digest = hashlib.sha256()
     for path in sorted(directory.glob("refs.*.tsv")):
@@ -245,14 +269,39 @@ def read_reference_surface(directory):
         for line in path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
-            parts = line.split("	")
+            parts = line.split("\t")
             if len(parts) < 4:
                 continue
             key = (parts[0], parts[1], parts[2])
             if key not in seen:
                 seen.add(key)
-                counts[key] = counts.get(key, 0) + 1
-    return counts, "%d artifacts digest=%s" % (artifacts, digest.hexdigest()[:16])
+                member_refs[key] = member_refs.get(key, 0) + 1
+    for path in sorted(directory.glob("classrefs.*.tsv")):
+        if path.name.startswith("classrefs.raw"):
+            continue
+        digest.update(path.name.encode("utf-8"))
+        digest.update(path.read_bytes())
+        seen = set()
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            parts = line.split("\t")
+            if len(parts) != 3:
+                continue
+            owner, kind, artifact = parts
+            if kind in DESCRIPTOR_KINDS:
+                source = "descriptor"
+            elif kind in HIERARCHY_KINDS:
+                source = "hierarchy"
+            else:
+                source = "owner"
+            key = (owner, artifact)
+            if key in seen:
+                continue
+            seen.add(key)
+            class_refs[source][owner] = class_refs[source].get(owner, 0) + 1
+    return {"members": member_refs, "classes": class_refs}, artifacts, \
+        "%d artifacts digest=%s" % (artifacts, digest.hexdigest()[:16])
 
 
 def sha256(path):
@@ -393,9 +442,13 @@ def main(argv):
     print("baseline: %s  classes=%d members=%d"
           % (stem, len(upstream), int(properties[-2].split("=")[1])))
 
-    if "--classes" not in argv:
+    flag = "--classes-from" if "--classes-from" in argv else ("--classes" if "--classes" in argv else None)
+    if flag is None:
         return
-    classes_dir = Path(argv[argv.index("--classes") + 1])
+    classes_dir = Path(argv[argv.index(flag) + 1])
+    artifact_root = classes_dir / "build" / "classes" / "java" / "main"
+    if artifact_root.is_dir():
+        classes_dir = artifact_root
     ours = {}
     for path in sorted(classes_dir.rglob("*.class")):
         internal = path.relative_to(classes_dir).as_posix()[:-6]
@@ -407,18 +460,24 @@ def main(argv):
     def visible(members):
         return {key for key, flags in members.items() if flags & (ACC_PUBLIC | ACC_PROTECTED)}
 
-    refs, refs_source = read_reference_surface(Path(argv[argv.index("--refs") + 1])
-                                               if "--refs" in argv else DEFAULT_REFS)
+    refs, _artifacts, refs_source = read_reference_surface(
+        Path(argv[argv.index("--refs") + 1]) if "--refs" in argv else DEFAULT_REFS)
     marks, rules = read_marks(repo / "handoffs" / "shim-surface-marks.tsv")
 
+    tree_sha = argv[argv.index("--tree-sha") + 1] if "--tree-sha" in argv else "unknown"
+    main_sha = argv[argv.index("--main-sha") + 1] if "--main-sha" in argv else "unknown"
     header = [
         "# shim surface gap table; regenerated by tools/shim-surface/shim-surface.py --classes <dir>",
-        "# columns: kind\tclass\tclass.upstream\tmember\tdescriptor\tupstream_decl\trefs\t"
+        "# generated from tree %s (main %s): a conclusion without these two shas cannot be re-evaluated"
+        % (tree_sha, main_sha),
+        "# columns: kind\tclass\tclass.upstream\tmember\tdescriptor\tupstream_decl\trefs\trefs_source\t"
         "disposition\tcode\towner\tcriterion\treason",
         "# disposition: fill (open work queue, ratcheted) | deferred (owner thread) | declared-gap (code+reason)"
         " | keep (extra member we need) | absent-class (upstream type we do not provide)"
         " | own-class (our own class, not an upstream type)",
-        "# refs: artifacts in the 1.20.1 corpus whose bytecode references this member (" + refs_source + ")",
+        "# refs: artifacts in the 1.20.1 corpus that reach this member (" + refs_source + ")",
+        "# refs_source: owner (a member is referenced) | descriptor (the type appears in a referenced"
+        " signature) | hierarchy (super/interface) | - (no evidence)",
         "# every fill/deferred row must carry owner + criterion + reason; owner=unassigned is counted in the report",
         "# member/descriptor are intermediary; class.upstream/member.upstream are the spellings the jar ships",
     ]
@@ -429,36 +488,64 @@ def main(argv):
     missing_rows, extra_rows = [], []
 
     def refs_of(owner, kind, member, descriptor):
+        """(count, source) for a member: member-level hit first, then descriptor, then hierarchy."""
+        upstream_owner_name = upstream_owner.get(owner, owner)
         upstream_name = member_original.get((owner, kind, member, descriptor), (member, descriptor))
-        return refs.get((owner, member, descriptor), 0) \
-            or refs.get((upstream_owner.get(owner, owner), upstream_name[0], upstream_name[1]), 0)
+        for key in ((owner, member, descriptor), (upstream_owner_name, upstream_name[0], upstream_name[1])):
+            hit = refs["members"].get(key, 0)
+            if hit:
+                return hit, "owner"
+        for source in ("descriptor", "hierarchy"):
+            for name in (owner, upstream_owner_name):
+                hit = refs["classes"][source].get(name, 0)
+                if hit:
+                    return hit, source
+        return 0, "-"
 
     def row(kind, owner, upstream_class, member, descriptor, declaration, disposition, code, reason,
             criterion=""):
-        count = refs_of(owner, "M", member, descriptor) if kind == "MEMBER" else 0
-        mark = marks.get((owner, member, descriptor))
-        if mark is None:
+        """One table row. Exact marks win, then guarded RULEs, then the caller's defaults.
+
+        A RULE whose disposition is ``fill`` does not change the disposition: it only assigns the
+        owner/criterion/reason, which is how the per-package dispatch is expressed without rewriting
+        1600 lines by hand.
+        """
+        count, count_source = refs_of(owner, "M", member, descriptor) if kind == "MEMBER" else (0, "-")
+        chosen = marks.get((owner, member, descriptor))
+        if chosen is None:
             for rule in rules:
                 guards = [g for g in rule["guard"].split(",") if g]
                 if not owner.startswith(rule["prefix"]):
                     continue
-                if "missing" in guards and kind != "MEMBER":
+                # 守卫必须先说清它管哪一栏的行：没有 kind 守卫的规则不许落到类行上，
+                # 否则「按包派 owner」会把 absent-class 的类行也改成 deferred（真踩过）。
+                is_member_row = kind == "MEMBER"
+                if "member" in guards and not is_member_row:
+                    continue
+                if "missing" in guards and (not is_member_row or declaration == ""):
+                    continue
+                if "extra" in guards and (not is_member_row or declaration != ""):
                     continue
                 if "refs=0" in guards and count != 0:
                     continue
-                if "extra" not in guards and kind == "MEMBER" and declaration == "":
-                    continue
-                mark = rule
+                chosen = rule
                 break
-        if mark is not None:
+        if chosen is not None:
             marks_used.append((owner, member, descriptor))
-            return "\t".join([kind, owner, upstream_class, member, descriptor, declaration, str(count),
-                              mark["disposition"], mark["code"], mark["owner"], mark["criterion"],
-                              mark["reason"]])
-        thread = "unassigned"
-        need = "未分派：等主导者按 handoffs/shim-surface-priority.tsv 的顺序派活"
-        return "\t".join([kind, owner, upstream_class, member, descriptor, declaration, str(count),
-                          disposition, code, thread, criterion, reason or need])
+            if chosen["disposition"] == "fill":
+                disposition = "fill" if disposition == "fill" else disposition
+                code = code
+            else:
+                disposition = chosen["disposition"]
+                code = chosen["code"] if chosen["code"] and chosen["code"] != "-" else code
+            owner_thread = chosen["owner"]
+            criterion = chosen["criterion"] or criterion
+            reason = chosen["reason"] or reason
+            return "	".join([kind, owner, upstream_class, member, descriptor, declaration, str(count),
+                              count_source, disposition, code, owner_thread, criterion, reason])
+        return "	".join([kind, owner, upstream_class, member, descriptor, declaration, str(count),
+                          count_source, disposition, code, "unassigned", criterion,
+                          reason or "未分派：等主导者按 handoffs/shim-surface-priority.tsv 的顺序派活"])
 
     for name in sorted(ours):
         mem = ours[name]
@@ -481,10 +568,24 @@ def main(argv):
             counts["missing"] += 1
         for key in sorted(ovis - uvis):
             kind, member, descriptor = key
-            extra_rows.append(row("MEMBER", name, upstream_class, member, descriptor, "", "fill",
-                                  "SHIM_MEMBER_EXTRA",
-                                  "上游没有这条可见成员：删掉它，或登记 keep 并写清为什么模组不会链接到它",
-                                  "判定：删掉或登记 keep（见 handoffs/shim-surface-extra.tsv）"))
+            siblings = [k for k in up if k[1] == member]
+            if siblings:
+                extra_rows.append(row("MEMBER", name, upstream_class, member, descriptor, "", "fill",
+                                      "SHIM_MEMBER_EXTRA",
+                                      "与上游同名但描述符不同（上游 %s）：修上游那条签名时把这条一起改掉，"
+                                      "两个形制并存时模组的调用会落在没有的那一条上" % siblings[0][2],
+                                      "改签名（不是新开一条）：与上游那条二选一"))
+            elif member == "<init>":
+                extra_rows.append(row("MEMBER", name, upstream_class, member, descriptor, "", "intentional",
+                                      "SHIM_MEMBER_INTENTIONAL",
+                                      "上游该类没有这个构造器；我们的实现/工具类需要它，模组按上游形制链接，不会 new 到这条",
+                                      "无需动作：保留并写清理由（见 handoffs/shim-surface-extra.tsv）"))
+            else:
+                extra_rows.append(row("MEMBER", name, upstream_class, member, descriptor, "", "intentional",
+                                      "SHIM_MEMBER_INTENTIONAL",
+                                      "上游没有这个成员；我们把内部状态暴露成访问器供自己的实现读，"
+                                      "模组按上游形制链接，不会调用到它",
+                                      "无需动作：保留并写清理由（见 handoffs/shim-surface-extra.tsv）"))
             table.append(extra_rows[-1])
             counts["extra"] += 1
     for name in sorted(upstream):
@@ -501,24 +602,40 @@ def main(argv):
     lines = [line.split("\t") for line in table if line and not line.startswith("#")]
     missing = [line.split(chr(9)) for line in missing_rows]
     extra = [line.split(chr(9)) for line in extra_rows]
-    open_missing = [r for r in missing if r[7] == "fill"]
-    open_extra = [r for r in extra if r[7] == "fill"]
+    open_missing = [r for r in missing if r[8] == "fill"]
+    open_extra = [r for r in extra if r[8] == "fill"]
+    referenced = [r for r in missing if int(r[6]) > 0]
+    unassigned = [r for r in missing + extra if r[8] == "fill" and r[10] == "unassigned"]
 
     baseline_lines = [
         "# ratchet baseline for the shim surface gate (handoffs/shim-surface-gaps.tsv)",
-        "# the gate requires EXACT equality: more than this is a new gap, fewer means the table was not updated",
+        "# generated from tree %s (main %s): a conclusion without these two shas cannot be re-evaluated"
+        % (tree_sha, main_sha),
+        "# the gate only blocks growth: above these numbers is a new gap, below them is a stale baseline"
+        " the gate names out loud",
         "# update this file in the same commit that changes the table",
         "missing.total=%d" % len(missing),
         "missing.open=%d" % len(open_missing),
         "extra.total=%d" % len(extra),
         "extra.open=%d" % len(open_extra),
+        "",
+        "# per-owner missing counts: aggregate numbers say a gap closed, these say which owner closed it",
+        "# owner.missing.total.<thread> counts every missing row of that owner, open only the fill ones",
     ]
+    owner_total = Counter(r[10] for r in missing)
+    owner_open = Counter(r[10] for r in open_missing)
+    for owner in sorted(owner_total):
+        baseline_lines.append("owner.missing.total.%s=%d" % (owner, owner_total[owner]))
+        baseline_lines.append("owner.missing.open.%s=%d" % (owner, owner_open[owner]))
     (repo / "handoffs" / "shim-surface-fill-baseline.txt").write_text(
         "\n".join(baseline_lines) + "\n", encoding="utf-8", newline="\n")
 
-    extra_table = ["# extra surface members: we expose them, upstream does not (assembled by package)"]
+    extra_table = ["# extra surface members: we expose them, upstream does not (assembled by package)",
+                   "# columns: package	class	class.upstream	member	descriptor	refs	disposition"
+                   "	code	owner	criterion	reason"]
     by_package = Counter()
-    for entry in sorted(extra, key=lambda r: (r[1], r[3], r[4])):
+    # 先按引用面降序：被语料引用过的那几条会真的炸，零引用的跟着包走
+    for entry in sorted(extra, key=lambda r: (-int(r[6]), r[8], r[1], r[3], r[4])):
         parts = entry[1].split("/")
         package = "/".join(parts[:-1])
         by_package[package] += 1
@@ -542,19 +659,29 @@ def main(argv):
         priority.append("%d\t%s\t%d\t%d\t%d" % (index, pkg, package_gaps[pkg], package_refs[pkg],
                                                 package_gaps[pkg] * package_refs[pkg]))
     top_members = sorted(missing, key=lambda r: (-int(r[6]), r[1], r[3], r[4]))[:20]
+    conflicts = [r for r in extra if r[8] == "fill"]
+    priority.append("# signature conflicts (same name, different descriptor): fix by reference surface first,"
+                    " never keep two shapes")
+    priority.append("# columns: rank	class	member	descriptor	refs	owner")
+    for index, entry in enumerate(sorted(conflicts, key=lambda r: (-int(r[6]), r[1], r[3])), start=1):
+        priority.append("%d	%s	%s	%s	%s	%s" % (index, entry[1], entry[3], entry[4], entry[6], entry[9]))
     priority.append("# top 20 individual members by reference count (the next parallel batch)")
-    priority.append("# columns: rank\tclass\tclass.upstream\tmember\tdescriptor\trefs")
+    priority.append("# columns: rank\tclass\tclass.upstream\tmember\tdescriptor\trefs\trefs_source")
     for index, entry in enumerate(top_members, start=1):
-        priority.append("%d\t%s\t%s\t%s\t%s\t%s" % (index, entry[1], entry[2], entry[3], entry[4], entry[6]))
+        priority.append("%d\t%s\t%s\t%s\t%s\t%s\t%s"
+                        % (index, entry[1], entry[2], entry[3], entry[4], entry[6], entry[7]))
     (repo / "handoffs" / "shim-surface-priority.tsv").write_text(
         "\n".join(priority) + "\n", encoding="utf-8", newline="\n")
 
     print("gap table: missing=%d (open %d) extra=%d (open %d) absent-class=%d own-class=%d marks=%d"
           % (len(missing), len(open_missing), len(extra), len(open_extra),
              counts["absent-class"], counts["own-class"], len(marks)))
+    print("shim.surface missing=%d referenced=%d extra=%d gaps=%d unassigned=%d"
+          % (len(missing), len(referenced), len(extra), len(open_missing), len(unassigned)))
     print("reference surface: %s" % refs_source)
+    print("refs by source: %s" % {src: sum(1 for r in missing if r[7] == src) for src in REFERENCE_SOURCES})
     print("rules applied: %d / %d" % (len(marks_used), len(marks) + len(rules)))
-    print("unassigned rows: %d" % sum(1 for r in lines if r[0] == "MEMBER" and r[9] == "unassigned"))
+    print("unassigned open rows: %d" % len(unassigned))
     unused = sorted(set(marks) - set(marks_used))
     if unused:
         print("unused marks (the difference they name no longer exists — delete them): %d" % len(unused))

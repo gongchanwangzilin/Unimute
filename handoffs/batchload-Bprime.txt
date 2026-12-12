@@ -1,0 +1,50 @@
+# batchload group=Bprime (LoaderMain, no --run: no game, no world, no entrypoint)
+# artifacts=41 loader.jar=825167b9340f4681 build.sha=4647b884
+# host.jar=1.20.1-47.4.28.jar
+# mappings=official-mojmap-intermediary-d725f882.tiny sha256=d725f882fa627d73
+# corpus=corpus-scan (extracted trees, repacked per entry; jar sha256 != published artifact sha256)
+# host-index coverage=HOST_INCOMPLETE libs=99 source=client-jar+libraries provenance=none indexed=35773 declared=141 resolved=99 missing=42 reason=清单里有 42 条没解析成文件，我们没看全，不许据此判「宿主里没有这个类」
+# host-index coverage=INCOMPLETE libs=99 source=client-jar+libraries provenance=present indexed=35773
+# exit=1
+artifact=Steam_Rails-1.7.3+forge-mc1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=create-1.20.1-6.0.8 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=createaddition-fabric+1.20.1-1.3.4 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=True_POWER_of_Maid-1.20.1-1.2.3 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=solmaid-1.1.1-1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=touhoulittlemaid-1.5.3-forge+mc1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=BadOptimizations-3.0.1-1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=Botania-1.20.1-456-FABRIC verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=FarmersDelight-1.20.1-1.3.4 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=Jade-1.20.1-Forge-11.13.3 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=Patchouli-1.20.1-85-FORGE verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=Placebo-1.20.1-8.6.3 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=PuzzlesLib-v8.1.36-1.20.1-Forge verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=appleskin-fabric-mc1.20.1-2.5.2 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=architectury-9.2.14-forge verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=balm-forge-1.20.1-7.3.44 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=c2me-fabric-mc1.20.1-0.2.0+alpha.11.18 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=cloth-config-11.1.136-forge verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=continuity-3.0.0+1.20.1.forge verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=curios-forge-5.14.1+1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=entityculling-forge-1.12.2-mc1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=fabric-api-0.92.12+1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=fabric-language-kotlin-1.14.2+kotlin.2.4.21 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=geckolib-forge-1.20.1-4.8.6 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=indium-1.0.36+mc1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=jei-1.20.1-fabric-15.75.0.243 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=journeymap-forge-1.20.1-6.0.8 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=krypton-0.2.3 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=lithium-fabric-mc1.20.1-0.11.4 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=modernfix-forge-5.28.9+mc1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=modmenu-7.2.2 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=sodium-extra-0.5.9+mc1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=supplementaries-1.20-3.1.45-fabric verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=trinkets-3.7.2 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=waystones-forge-1.20.1-14.1.21 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=xaerominimap-forge-1.20.1-26.6.0 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=yet_another_config_lib_v3-3.6.6+1.20.1-fabric verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=embeddium-0.3.31+mc1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=iris-1.7.6+mc1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=oculus-mc1.20.1-1.8.0 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=sodium-fabric-0.5.13+mc1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+batch group=Bprime artifacts=41 pass=41 refused=0 partial=0 topcodes=-

@@ -38,6 +38,20 @@
   在此之前报表里的缺口数只当「代码算出来的值」，不当对过账的数。
 - `scripts/sandbox-run.sh:160` 把 `exit=1` 直接记 `refused`、不看判决行 → 崩溃与拒绝同形。
   在这条修好之前，批量跑出来的「全部被拒」都要先怀疑脚本。
+- **五档装载顺序的第 1 档（机制修改）在生产路径上恒为假阴性**（`host/LoadOrder`，PR #424 落地）。
+  ① 第 1 档靠三条间接证据判：mixin 目标类属于原版 / 注册进原版注册表 / 制品带 `data/minecraft/**` 覆盖。
+  后两条由 `LoadOrder.Evidence#registersIntoVanillaRegistry` / `#overridesVanillaData` 回答，
+  **生产路径上恒为 `Signal.UNKNOWN`**：原版类索引要到预检阶段才建立（装配层手上只有本次加载的模组类集合
+  `LoadClassSet`），注册点扫描要读模组字节（`RegistrySiteScanner` 在运行期扫描，不在排序期）。
+  ② 后果：机制修改类模组退到第 3 档（普通），只留一行「证据不足，按普通档」。
+  这一档错位的加载期影响**有限但不为零**：同目标上的织入先后由 mixin 优先级（`MixinClass#effectivePriority`）
+  决定，不由档位决定，所以不会因此新造注入顺序错误；影响是「机制类模组失去了相对普通档的提前权」，
+  以及第 1 档在整个报表里恒为 0 件——一个永远不产出的档位看起来像「这批模组都不是机制修改类」，那是假绿。
+  第 5 档不受影响：它的判据是「目标类属于本次加载的另一件制品」，`LoadClassSet` 就能回答，生产上是真判据。
+  ③ 消解条件：把两个证据源接成 `LoaderPipeline` 的入参——原版类集合取预检阶段已有的宿主类索引
+  （`preflight/InjectionTargetRegistry` 一侧的类集合，或装配层传入的 `HostClassIndex`），
+  注册扫描取 `host/RegistrySiteScanner` 在转换后对模组字节的静态预计。接口与落点见
+  `handoffs/a5-evidence-sources.md`。
 
 ## 四、明确不在范围内
 

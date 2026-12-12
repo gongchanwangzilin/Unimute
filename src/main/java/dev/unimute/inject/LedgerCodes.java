@@ -53,17 +53,6 @@ public final class LedgerCodes {
     public static final String INJECT_LANDING_CONFLICT = dev.unimute.failure.LedgerCodes.INJECT_LANDING_CONFLICT;
 
     /**
-     * 同一落点上两条 {@code @Redirect}，而我们的归一化判不出两条载荷是不是同一份注入。
-     *
-     * <p><b>缺口码，不是拒绝码</b>：先到的那份照常生效，这一条不写字节，归我方债——进 gaps 栏、
-     * 判决 {@code PARTIALLY_EFFECTIVE}，不进拒绝分母。判不了的原因是载荷里有 {@code invokedynamic}
-     * 一类我们看不穿的形态（真正执行的代码在引导方法引用的方法体里），既不许当等价合并、
-     * 也不许当不同拒绝。
-     */
-    public static final String MIXIN_LANDING_EQUIVALENCE_UNPROVEN =
-            dev.unimute.failure.LedgerCodes.MIXIN_LANDING_EQUIVALENCE_UNPROVEN;
-
-    /**
      * 成员选择器是 SRG 名，而成员级投影没给出宿主命名空间里的对照。
      *
      * <p>归因在我们这边：投影表没接到注入路径上，不是模组写错了名字。此前这种情形会落到

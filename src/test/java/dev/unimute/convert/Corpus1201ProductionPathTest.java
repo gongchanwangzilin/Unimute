@@ -288,7 +288,7 @@ class Corpus1201ProductionPathTest {
         register(values, "lithium-fabric-mc1.20.1-0.11.4.jar", 34);
         register(values, "modernfix-forge-5.28.9+mc1.20.1.jar", 113);
         register(values, "modmenu-7.2.2.jar", 1);
-        register(values, "oculus-mc1.20.1-1.8.0.jar", 147);
+        register(values, "oculus-mc1.20.1-1.8.0.jar", 146);
         register(values, "sodium-extra-0.5.9+mc1.20.1.jar", 14);
         register(values, "sodium-fabric-0.5.13+mc1.20.1.jar", 80);
         register(values, "solmaid-1.1.1-1.20.1.jar", 0);

@@ -775,6 +775,33 @@ public final class Refusals {
     public static final String PLAN_REGISTRATION_ID_TWICE = "PLAN_REGISTRATION_ID_TWICE";
 
     /**
+     * 成员改名之后，还有字节按**原名**引用被改的成员。
+     *
+     * <p><b>什么情况才算命中</b>：计划期决定把 {@code owner#name+desc} 改成新名，而某一份改写后的字节里
+     * 仍有指令/句柄按原名引用它。这不是模组写错：引用重定向是我们该做的那一步，漏一条是我们没做完。
+     *
+     * <p><b>为什么必须拒而不是记缺口</b>：留着它运行期就是 {@code NoSuchFieldError}/{@code NoSuchMethodError}，
+     * 报错指向模组，而我们本来就知道是哪一个成员没改——知道却不拒，等于把可定位的错误推迟成不可定位的错误。
+     *
+     * <p>detail 必须给出类名、成员、应改成的名字与第一处残留位置。
+     *
+     * <p>产出点：{@code host/MemberNamespace#rewrite}（唯一）。
+     */
+    public static final String MEMBER_NAMESPACE_REFERENCE_STALE = "MEMBER_NAMESPACE_REFERENCE_STALE";
+
+    /**
+     * 计划说要改的成员声明，在改写后的 owner 字节里**找不到新名**。
+     *
+     * <p><b>什么情况才算命中</b>：改名集合里有 {@code owner} 的这一条，而改写后的 {@code owner} 类里没有
+     * 新名声明。说明我们改的不是同一份字节（计划与执行错位），继续下去就是「一半改了、一半没改」。
+     *
+     * <p><b>为什么归加载器缺陷</b>：owner、新名、改写链都是我们的产出；模组只提供它自己的混合类。
+     *
+     * <p>产出点：{@code host/MemberNamespace#rewrite}（同一次遍历的第二条判据，不拆两处）。
+     */
+    public static final String MEMBER_NAMESPACE_DECLARATION_ABSENT = "MEMBER_NAMESPACE_DECLARATION_ABSENT";
+
+    /**
      * 两处注入落点的等价比较算不出来。
      *
      * <p><b>什么情况才算命中</b>：两份注入落在同一个插槽上，而比较器拿不到可比数据（注入方法的指令序列读不出来、
@@ -801,6 +828,8 @@ public final class Refusals {
     }
 
     private static final java.util.Set<String> DECLARED_CODES = java.util.Set.of(
+            MEMBER_NAMESPACE_DECLARATION_ABSENT,
+            MEMBER_NAMESPACE_REFERENCE_STALE,
             PLAN_REGISTRATION_ID_TWICE,
             PLAN_INJECTION_INCOMPARABLE,
             MOD_ID_DUPLICATE,

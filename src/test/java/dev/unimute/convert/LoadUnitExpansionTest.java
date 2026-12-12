@@ -55,7 +55,7 @@ class LoadUnitExpansionTest {
         assertEquals(FABRIC_JSON, unit.descriptor());
         assertEquals("/", unit.pointer());
         assertEquals("fabric.mod.json#/", unit.unitId());
-        assertTrue(unit.substantiated(), "入口点类在制品里，这份声明是被实质化的");
+        assertFalse(unit.stub(), "入口点类在制品里，这份声明是真声明而不是桩");
         assertEquals(UmIr.UnitSharing.EXCLUSIVE, unit.sharing(), "只有一个单元时没有任何人共享这份字节");
     }
 
@@ -86,11 +86,11 @@ class LoadUnitExpansionTest {
         }
         assertEquals(Set.of(FABRIC_JSON, MODS_TOML, NEOFORGE_TOML), descriptors);
         assertEquals(Set.of("FABRIC", "FORGE", "NEOFORGE"), loaders, "归属加载器按来源格式作答");
-        // 未实质化的两份照样展开，但标记为桩：下游据此不把它当成可装载的一份。
+        // 三份都真的声明了这个 modId，所以三份都不是桩；「有没有对应代码」是证据级，不是这一列。
         assertEquals(
-                1,
-                expanded.units().stream().filter(UmIr.LoadUnit::substantiated).count(),
-                () -> "只有 fabric 侧被代码实质化: " + expanded.units());
+                0,
+                expanded.units().stream().filter(UmIr.LoadUnit::stub).count(),
+                () -> "三份都声明了 modId，没有桩: " + expanded.units());
     }
 
     /**
@@ -187,7 +187,7 @@ class LoadUnitExpansionTest {
     /**
      * 桩声明不得否决真声明（journeymap 的真实形态：Fabric 侧那份是给装错加载器的玩家看的报错桩）。
      *
-     * <p>这里把桩的版本写成与真声明<b>不同</b>的值且用同一个 modId，用来钉住「未实质化的声明不参与
+     * <p>这里把桩的版本写成与真声明<b>不同</b>的值且用同一个 modId，用来钉住「桩不参与
      * 版本一致性比较」——拿桩去否定真声明就是误杀；同时钉住「桩照样展开成一个单元」，
      * 因为它确实是一份声明，只是不可装载。
      */
@@ -203,8 +203,7 @@ class LoadUnitExpansionTest {
         LoadUnits.Expanded expanded = expanded(jar);
 
         assertEquals(2, expanded.units().size(), () -> "桩也照样展开，标记为未实质化: " + expanded.units());
-        List<UmIr.LoadUnit> stubs =
-                expanded.units().stream().filter(unit -> !unit.substantiated()).toList();
+        List<UmIr.LoadUnit> stubs = expanded.units().stream().filter(UmIr.LoadUnit::stub).toList();
         assertEquals(1, stubs.size(), () -> "只有 Fabric 那份是桩: " + expanded.units());
         assertEquals("not a fabric mod", stubs.get(0).version(), "桩的版本原文要留着，不许被改写或丢弃");
         assertTrue(

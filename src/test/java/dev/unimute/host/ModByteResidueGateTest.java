@@ -206,7 +206,9 @@ class ModByteResidueGateTest {
     // ---- 夹具 ----
 
     private static HostNameMappings table(String... classRows) {
-        StringBuilder tiny = new StringBuilder("tiny\t2\t0\tmojmap\tintermediary\n");
+        // 三列头：官方名（混淆）在 ns0，mojmap 在 ns1，intermediary 在 ns2。两列头会让 ns0 变成 mojmap，
+        // 于是 pair("mojmap","intermediary") 的键落在行首那一格，投影一个都查不中——夹具写错会伪装成「门不拦」。
+        StringBuilder tiny = new StringBuilder("tiny\t2\t0\tofficial\tmojmap\tintermediary\n");
         for (String row : classRows) {
             tiny.append(row).append('\n');
         }

@@ -57,9 +57,9 @@ class CrashPageTest {
                         "  受影响的对象：sodium.mixins.json → class_1234",
                         "",
                         "二、算谁的",
-                        "  这一条算「我们的」。",
-                        "  这一类叫能力缺口：模组写得没错，是我们还没做到这一块。",
-                        "  四类归属这样读：能力缺口 = 我们的；模组缺陷 = 作者的；冲突 = 两件模组之间；"
+                        "  这一条算「加载器」。",
+                        "  这一类叫能力缺口：模组写得没错，是加载器还没做到这一块。",
+                        "  四类归属这样读：能力缺口 = 加载器的；模组缺陷 = 作者的；冲突 = 两件模组之间；"
                                 + "环境 = 版本或前置对不上。",
                         "",
                         "三、证据（贴给别人时，这一段就是他们需要的）",
@@ -69,7 +69,7 @@ class CrashPageTest {
                         "  · 我们的索引覆盖：33446 个类 / 979 个接口，sha 1a2b3c4d",
                         "",
                         "四、下一步",
-                        "  你不用做任何事。这一条已经登记为我们的债，修好之后这件模组自动恢复。 模组作者无需改动。",
+                        "  你不用做任何事。这一条已经登记为加载器的债，修好之后这件模组自动恢复。 模组作者无需改动。",
                         "",
                         "五、附带的文件（贴给别人时一起给）",
                         "  加载报告：.minecraft/unimute-report.json",
@@ -117,7 +117,7 @@ class CrashPageTest {
         Buckets.Placement placement = page.placement();
         assertEquals(Buckets.Zone.UNCLASSIFIED, placement.zone(), "两张码表都没有时不许猜归属");
         assertFalse(placement.registered(), "未登记必须如实说");
-        assertTrue(page.text().contains("这次失败我们还没能给它归类"), "页面要明说自己没算出来");
+        assertTrue(page.text().contains("加载器还没能给这次失败归类"), "页面要明说自己没算出来");
         assertTrue(page.text().contains("不要去找模组作者"), "未归类时只能求助，不能把玩家指向模组作者");
         assertTrue(page.text().contains("结论：加载器在运行中崩溃了"), "崩溃与拒绝的结论行不同");
     }

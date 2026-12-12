@@ -34,7 +34,7 @@ public final class DependencyHints {
         /** 装了，但版本不落在它要求的范围里。 */
         RANGE_UNSATISFIED("装了，但版本不在它要求的范围里"),
         /** 范围写法合法但我们求值不了。归我方债。 */
-        RANGE_UNPARSEABLE("这个版本范围我们读不了"),
+        RANGE_UNPARSEABLE("加载器读不了这个版本范围"),
         /** 两件模组互相必需依赖，排不出顺序。 */
         CYCLE("这两件模组互相依赖成环");
 
@@ -101,8 +101,8 @@ public final class DependencyHints {
                 case MISSING -> "把 " + missingMod + " 装进 mods 目录（要求 " + requiredRange + "）；"
                         + "没有它这件模组这次不会加载。";
                 case RANGE_UNSATISFIED -> "把 " + missingMod + " 换成 " + requiredRange + " 以内的版本"
-                        + "（我们这边看到的是 " + providedText() + "）。";
-                case RANGE_UNPARSEABLE -> "把这一页交给我们：这个范围的写法我们还没能求值，"
+                        + "（加载器这边看到的是 " + providedText() + "）。";
+                case RANGE_UNPARSEABLE -> "把这一页交给加载器开发者：这个范围的写法加载器还没能求值，"
                         + "不是模组写错，也不是你装错了。";
                 case CYCLE -> "去掉环上任意一条必需依赖再启动（环：" + fromMod + " ↔ " + missingMod + "）。";
             };
@@ -111,7 +111,7 @@ public final class DependencyHints {
         /** 报表里那一行：三样齐全，码在最后。 */
         public String line() {
             return "模组 " + fromMod + " 需要前置 " + missingMod + "（要求 " + requiredRange + "）："
-                    + kind.sentence() + "（我们这边提供的是 " + providedText() + "）。"
+                    + kind.sentence() + "（加载器这边提供的是 " + providedText() + "）。"
                     + "下一步：" + next() + "（码 " + code + "）";
         }
     }

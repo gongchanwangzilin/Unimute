@@ -2,6 +2,10 @@ package dev.unimute.preflight.host;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.failure.Attribution;
+import dev.unimute.failure.FailureClassifier;
+import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.Refusals;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -482,6 +486,55 @@ public record MappingProfile(
     /** 真有档案的版本清单（升序）。消费方拿它做「不支持」的拒绝文案，不许自己另写一份。 */
     public static Set<String> supportedVersions() {
         return java.util.Collections.unmodifiableSet(new java.util.TreeSet<>(BY_VERSION.keySet()));
+    }
+
+    /**
+     * 装配点的唯一取档入口：<b>没有档案就带码拒绝，绝不退回默认版本</b>。
+     *
+     * <p>与 {@link #forVersion(String)} 的分工是刻意的：那个返回 {@link Optional}，供「先问有没有」的调用方用；
+     * 这个是装配路径用的——装配一旦缺档，唯一正确结局是不装载并把「要哪一版、现有哪几版」说出来。
+     * 兜底成 1.20.1 的后果是一整套命名空间套在另一版符号上，而日志里看不出是猜的。
+     *
+     * @param minecraftVersion 本次运行目标 MC 版本
+     * @throws MissingProfile 我们没有这一版的档案（带拒绝码 {@code MAPPING_PROFILE_ABSENT}）
+     */
+    public static MappingProfile requireForVersion(String minecraftVersion) {
+        String key = requireText(minecraftVersion, "minecraftVersion").trim();
+        return forVersion(key).orElseThrow(() -> new MissingProfile(key, supportedVersions()));
+    }
+
+    /**
+     * 我们没有这一版的档案。
+     *
+     * <p>为什么是异常而不是返回 {@link Optional}：缺档发生在装配点，那里没有「拒绝」的返回值可用
+     * （转换器还没建起来），而把空档案传下去一定演化成「静默按某一版处理」。
+     * 归 {@code LOADER_DEFECT}：档案是我们的数据，缺了是我们的债，不是模组坏。
+     */
+    public static final class MissingProfile extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final transient LoadRefusal refusal;
+
+        MissingProfile(String minecraftVersion, Set<String> supported) {
+            super("目标 Minecraft " + minecraftVersion + " 没有版本档案，现有档案 " + supported);
+            this.refusal = Refusals.refuse(new FailureClassifier.Draft(
+                    Refusals.MAPPING_PROFILE_ABSENT,
+                    "preflight/host/MappingProfile",
+                    "CLS-028",
+                    "本加载器没有 Minecraft " + minecraftVersion + " 的版本档案"
+                            + "（现有档案：" + String.join("、", supported) + "）："
+                            + "缺的是我们的档案，不是模组写错了；这次不装载，补上档案后同一个制品可直接再试",
+                    new Attribution.LoaderInternal(
+                            "preflight/host/MappingProfile",
+                            "装配点必须按目标版本取到档案，缺档不许退回默认版本",
+                            true)));
+        }
+
+        /** 带码的拒绝记录：装配层照原样打印，不自己另写一句理由。 */
+        public LoadRefusal refusal() {
+            return refusal;
+        }
     }
 
     /** 1.20.1 的真实档案：制品侧按格式分（Forge／NeoForge 是 mojmap，Fabric 是 intermediary），我们侧 intermediary。 */

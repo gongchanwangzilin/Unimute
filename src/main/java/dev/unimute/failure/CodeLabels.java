@@ -174,6 +174,11 @@ public final class CodeLabels {
                         + "补上那一代编号后同一个制品就能直接再试。",
                 "CLS-028"));
         register(map, new Label(
+                Refusals.MAPPING_PROFILE_ABSENT, Owner.LOADER_DEFECT,
+                "这个游戏版本还没有对应的版本档案，这次没有装载；它不是模组的问题，是加载器的档案还没做到这一版。",
+                "把游戏目录里的启动报告与本次答的版本一并交给加载器维护者；补上这一版的档案后可以直接再试。",
+                "CLS-028"));
+        register(map, new Label(
                 Refusals.NOT_A_FORGE_MOD_ARTIFACT, Owner.MOD_DEFECT,
                 "这个包按 Forge 装载，但里面没有能读的 Forge 描述，因此装不上。",
                 "确认发布的是 Forge 版本的包（mods.toml 在 META-INF 下）。",
@@ -1060,6 +1065,17 @@ public final class CodeLabels {
                 "这个模组包的内嵌分层超出了加载器的展开限额，加载器按限额停下了；限额是加载器设的，不是模组坏了。",
                 "模组作者无需改动；把这次报告交给加载器开发者——层数限额是加载器设的，需要时可以调大。",
                 "CLS-006"));
+
+        register(map, new Label(
+                Refusals.PLAN_REGISTRATION_ID_TWICE, Owner.LOADER_DEFECT,
+                "加载器在装载前编排模组功能时，把同一个注册项算了两遍，因此停下了这次启动；这一处重复出在加载器自己排计划这一步，不是模组写错了。",
+                "模组作者无需改动；把这次报告交给加载器开发者——计划期的唯一性没算出来，属于加载器的计划缺陷。",
+                "CLS-004"));
+        register(map, new Label(
+                Refusals.PLAN_INJECTION_INCOMPARABLE, Owner.LOADER_DEFECT,
+                "加载器判断两处注入是不是同一处时没能算出结果，因此停下了这次启动；比较能力不足的是加载器，不是模组写错了。",
+                "模组作者无需改动；把这次报告交给加载器开发者——注入比较器缺可比数据，属于加载器这一侧的能力不足。",
+                "CLS-004"));
 
         register(map, new Label(
                 Refusals.WRITTEN_BYTECODE_INVALID, Owner.LOADER_DEFECT,

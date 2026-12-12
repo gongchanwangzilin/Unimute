@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.291",
+  "frozenVersion" : "1.2.292",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "#479 对外码表全文改由 CI 产物承载：仓内只留生成器与用例，不再登记 docs/codes-contract.json，也不再带 VERSION/HISTORY。新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/report/CodesContractTest.java，按 CLS-016 登记其内容哈希。",
-    "added" : [ "src/test/java/dev/unimute/report/CodesContractTest.java" ],
+    "reason" : "#469 注入引擎的局部变量捕获三态（fail-soft 跳过、fail-hard 带具体原因拒绝、重建计划保留捕获方式）落进用例：新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java，按 CLS-016 登记其内容哈希。",
+    "added" : [ "src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -1368,6 +1368,11 @@
     "added" : [ "src/test/java/dev/unimute/report/CodesContractTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "#469 注入引擎的局部变量捕获三态（fail-soft 跳过、fail-hard 带具体原因拒绝、重建计划保留捕获方式）落进用例：新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java，按 CLS-016 登记其内容哈希。",
+    "added" : [ "src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1776,6 +1781,7 @@
     "src/test/java/dev/unimute/inject/InvokerFactoryShapeTest.java" : [ "eachCaseSynthesizesItsOwnHost", "handlerReturningSomeOtherTypeIsRefusedWithTheSameCode", "nonStaticHandlerForAConstructorFactoryIsRefusedWithThatExactCode", "wellShapedStaticFactoryIsApplied" ],
     "src/test/java/dev/unimute/inject/LandingTristateTest.java" : [ "chosenSideWinsAndLoserIsRecordedWithTheChoice", "differentCodeWithoutChoiceRefusesAndNamesTheFirstDiff", "falsificationOneOperandApartIsNeverMerged", "handledBy", "handlerMethodsWritten", "sameCodeIsHeldOnceAndBothApiNamesSurvive", "uncomputablePayloadIsALoaderDefectNotAConflict" ],
     "src/test/java/dev/unimute/inject/LedgerDetailFormatTest.java" : [ "everyMappedCodeProducesNoLeadingWhitespace", "taggedCodePrefixesClauseAndKeepsDetailIntact", "untaggedCodeLeavesDetailUntouched" ],
+    "src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java" : [ "failExceptionRefusesWithItsOwnCode", "failHardRefusesWithTheConcreteCause", "failSoftSkipsTheInjectionPointAndTheArtifactIsNotRefused", "rebuildingAPlanKeepsTheCaptureMode" ],
     "src/test/java/dev/unimute/inject/MixinFixture.java" : [ "write", "writeEndpoint", "writeMethod", "writeMixin" ],
     "src/test/java/dev/unimute/inject/ModDeclarationAttributionTest.java" : [ "aDefectiveModDeclarationIsNotOurSlotAlgebraFault" ],
     "src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java" : [ "capturedParameterThatIsNotTheTargetParameterPrefixIsRefused", "classValueReplacesInstanceOfWithTheHandlerCall", "handlerWhoseFirstParameterIsNotTheConstantTypeIsRefused", "intConstantIsReplacedAndTheMethodReallyReturnsTheHandlerResult", "method", "missingConstantElementMatchesByHandlerReturnType", "ordinalOutOfRangeIsSkippedWithItsReasonAndTheOtherHandlersStillLand", "ordinalPicksOnlyTheRequestedOccurrence", "stringConstantIsPassedToTheHandlerAtTheSameSpot", "twoDiscriminatorsInOneConstantAreRefusedLikeUpstream", "unreadableDiscriminatorValueIsRecordedAsAGapNotRefused", "zeroMatchIsToleratedWhenNoRequireIsDeclared" ],
@@ -3388,6 +3394,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/inject/LedgerDetailFormatTest.java",
     "sha256" : "09d24bc99a21975cb4edac6d41f251742dff6dda27a74f6f5a83821c4d4a07c6"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java",
+    "sha256" : "f0f80bc64a688f56120364762fe8daa83580a1523dd97102c3355e23b9858db4"
   }, {
     "path" : "src/test/java/dev/unimute/inject/MixinFixture.java",
     "sha256" : "78367f3077841f77d1a9249872c2b592aded9fcc5a77ef09a5c918aa44f097b6"

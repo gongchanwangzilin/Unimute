@@ -10,13 +10,12 @@
 | 产物 | 内容 | 生产者 |
 | --- | --- | --- |
 | `unimute-boot-<ver>.jar` | 我们的入口 jar，`Main-Class: dev.unimute.boot.UnimuteEntry`，运行时依赖全塞在里面 | 既有 `scripts/entry-jar.sh`（`dist/unimute-boot-<ver>.jar`） |
-| `1.20.1-unimute.json` | 版本别名 json（`inheritsFrom: 1.20.1`，`mainClass` 指我们的入口，`libraries` 只加我们这一条） | 既有 `dev.unimute.boot.launcher.Pcl2VersionJson` 的产出形态，发行包里带一份填好的模板 |
+| `1.20.1-unimute.json` | 版本 json（父 1.20.1 合并后的完整内容，`mainClass` 指我们的入口，`libraries` 含我们这一条） | 合并规则来自既有 `boot/launcher/VersionMerge`；发行包带一份原版 1.20.1 的成品 |
 | `unimute-installer.jar` | 安装/回滚程序（GUI 与 CLI 同一个 main） | 本轮只设计 |
 
 **关键设计决策：不改用户已有的 `versions/1.20.1/<id>.json`，而是新增一个版本目录 `versions/1.20.1-unimute/`。**
-理由：① 原版启动器/PCL2/HMCL 都支持版本继承（`inheritsFrom`），classpath、参数、assets 全由父版本给，
-"按现状保留"因此是继承的语义而不是复制；② 用户仍能用原版 1.20.1 启动（不被我们破坏）；
-③ 回滚 = 删我们新增的那几个路径，逐文件哈希可以做到与安装前完全一致。
+理由：① 用户仍能用原版 1.20.1 启动（不被我们破坏）；② 回滚 = 删我们新增的那几个路径，逐文件哈希可以做到与安装前完全一致；
+③ 新版本 json 的内容是**父版本合并后的完整文档**（见 1.2：我们自己的读取器不解析 `inheritsFrom`，不能只写薄别名）。
 
 ---
 
@@ -28,7 +27,7 @@
 | --- | --- | --- |
 | 1 | 目录不存在 / 不是目录 / 不可写 | 拒绝 `INSTALL_DIR_ABSENT` / `INSTALL_DIR_NOT_WRITABLE` |
 | 2 | `versions/<id>/<id>.json` 一个都没有 | 拒绝 `INSTALL_VERSION_ABSENT`（提示：官方启动器需先启动一次 1.20.1；PCL2/HMCL 需先装过 1.20.1） |
-| 3 | `versions/` 里能读出 `id=1.20.1`（或 `inheritsFrom=1.20.1`）的版本条目 | 目标版本 = 它；**多个**且没给 `--version` → 拒绝 `INSTALL_VERSION_AMBIGUOUS` 并列出候选 id |
+| 3 | `versions/` 里能读出 `id=1.20.1`（或 `inheritsFrom=1.20.1`）的版本条目 | **优先 `inheritsFrom` 为空的原版 `1.20.1`**；找不到原版或有多个候选且没给 `--version-id=` → 拒绝 `INSTALL_VERSION_AMBIGUOUS` 并把并列 id 全部列出；用户显式 `--version-id=<id>` 后才用它 |
 | 4 | 有 `versions/` 但没有任何 1.20.1 系列条目 | 拒绝 `INSTALL_TARGET_VERSION_NOT_1201`（把读到的 id 原样贴出来） |
 | 5 | 启动器类型：`PCL/Setup.ini` 或 `PCL/` 目录存在 → **PCL2**；`hmcl.json` 或根下 `HMCL-*.jar` → **HMCL**；`launcher_profiles.json`（或 `launcher_profiles_microsoft_store.json`）存在且能解析 → **官方** | 定下类型 |
 | 6 | 以上启动器标记都没有 | 拒绝 `INSTALL_LAUNCHER_UNRECOGNISED`，正文列出"我找过的键"，并给出口 `--launcher=official\|pcl2\|hmcl`：用户显式指定后才继续（**显式指定不是猜**） |
@@ -48,6 +47,64 @@ INSTALL_SHAPE launcher=pcl2 targetVersion=1.20.1 modsJars=79 versionsEntries=3
 拒绝纪律：所有码走 stdout 首行 `REFUSED` + 逐条 `code=… subject=… detail=…`；退出码 `1`；
 崩溃与拒绝分开（`3` 只给"我们自己抛异常"）。
 
+### 1.2 继承链到底谁解析：实测结论 = **B（我们的读取器不解析）**
+
+代码事实（只读确认）：
+
+| 位置 | 事实 |
+| --- | --- |
+| `src/main/java/dev/unimute/boot/BootMain.java:145-149` | 只读 `meta/versions/<id>/<id>.json` 这一个文件，`VersionManifest.read(json)`，**没有回溯 `inheritsFrom` 的代码** |
+| `src/main/java/dev/unimute/boot/VersionManifest.java:60-80` | 解析只取 `mainClass` / `arguments.jvm` / `arguments.game` / `javaVersion` / `libraries` / `assetIndex`；缺 `arguments` 或 `javaVersion` 直接 `VERSION_JSON_INVALID`，**不看父版本** |
+| `src/main/java/dev/unimute/boot/launcher/VersionMerge.java` | 合并语义存在，但调用点只有 `AliasAudit`（诊断工具），**启动主路径不调用** |
+
+dry-run（假实例 + 我们的 `BootMain plan`，`exit=0`；父版本 `1.20.1.json` 里放了 `-DPARENT_MARKER=1` 与 `--parentMarker` 作探针）：
+
+```
+… jbr17in\java.exe -Dunimute.hostJar=…ersions.20.1-unimute.20.1-unimute.jar     -Dfile.encoding=UTF-8 … dev.unimute.boot.UnimuteEntry
+标记命中数：PARENT_MARKER=0  --parentMarker=0
+```
+
+父版本的库和参数**一条都没进来**，`mainClass` 用的是子文件里的值 → **我们自己不解析继承链**。
+
+真实游玩时能起来，是因为**启动器**（官方 / PCL2 / HMCL）先合并再把参数透传给我们（`UnimuteEntry` 只做 `LaunchRequest.passThrough(args)`），
+这条路今天成立但不是我们自己的保证。
+
+**决策：B——安装程序落一份「合并后的完整 json」**（`versions/1.20.1-unimute/1.20.1-unimute.json` 里不写 `inheritsFrom`）。
+理由：① 同一份 json 对启动器和我们自己的读取器语义相同，不依赖"哪个启动器会合并"；② 手动路径就是"一个 json + 一个 jar"，可照抄；
+③ 合并规则已有实现（`VersionMerge` 的父子合并语义），安装程序复用它，不需要第二份判据。
+
+合并规则（写死；只允许父版本是**原版** 1.20.1）：
+
+| 字段 | 取法 |
+| --- | --- |
+| `id` | 固定 `1.20.1-unimute` |
+| `mainClass` | 子（我们的入口），覆盖父 |
+| `inheritsFrom` | **不写**（已合并） |
+| `libraries` | 父在前、子在后，按 `name` 去重（子覆盖同名父项）；没有 `downloads.artifact` 的项（installer 数据）丢弃 |
+| `arguments.jvm` / `arguments.game` | **父序列在前、子序列追加**；按「贡献的实参序列」去重（PCL2 合并不去重，重复 `-cp`/`--username` 会让游戏起不来） |
+| `assetIndex` / `assets` / `javaVersion` | 子有就用子，否则用父（两者都没有 → 拒绝 `INSTALL_PARENT_JSON_INCOMPLETE`） |
+| `time` / `releaseTime` / `jar` | **不写**（确定性；`jar` 写了会让父 jar 同时进 classpath 与模块路径） |
+
+父 json 读不出来 / 不是原版 1.20.1 / 缺 `libraries` 或 `arguments` → 拒绝 `INSTALL_PARENT_JSON_UNREADABLE`，**不猜**。
+
+### 1.1 拒绝时给玩家看的话（原文，不许只给码）
+
+`INSTALL_LAUNCHER_UNRECOGNISED` 的正文模板（GUI 里同样逐条显示，不折叠）：
+
+```
+没认出这是哪个启动器的实例目录（code=INSTALL_LAUNCHER_UNRECOGNISED）。
+我在这个目录里找过：
+  - versions/<id>/<id>.json        → 找到 N 个（…）
+  - launcher_profiles.json / launcher_profiles_microsoft_store.json → 没有 / 有但读不出来
+  - PCL/Setup.ini 或 PCL/ 目录     → 没有
+  - hmcl.json 或 HMCL-*.jar        → 没有
+下一步：确认选的是启动器的“游戏目录/实例目录”（里面应有 versions/ 与 mods/），
+或者用 --launcher=official|pcl2|hmcl 明确指定；我不会替你猜。
+```
+
+其余码同理：一行码 + 一句人话 + 一条下一步（`INSTALL_BACKUP_FAILED` → 关掉启动器后重试；
+`ROLLBACK_BACKUP_INCOMPLETE` → 指出第一条坏在哪个备份文件；`ROLLBACK_MODIFIED_BY_USER` → 列出被用户改过的文件，让他自己决定）。
+
 ---
 
 ## 2. 改哪些文件（逐条）/ 一律不碰
@@ -56,13 +113,22 @@ INSTALL_SHAPE launcher=pcl2 targetVersion=1.20.1 modsJars=79 versionsEntries=3
 
 | 路径（相对实例根） | 动作 | 为什么必须 |
 | --- | --- | --- |
-| `versions/1.20.1-unimute/1.20.1-unimute.json` | 新增/替换 | 启动器发现"我们的版本"的唯一入口；`mainClass` 换名就在这里 |
+| `versions/1.20.1-unimute/1.20.1-unimute.json` | 新增/替换 | 启动器发现"我们的版本"的唯一入口；**内容是 1.2 节的合并结果**（无 `inheritsFrom`），`mainClass` 换成我们的入口 |
 | `libraries/dev/unimute/unimute-boot/<ver>/unimute-boot-<ver>.jar` | 新增/替换 | 入口 jar 的约定位置（json 的 `libraries` 按 Maven 坐标引用它，PCL2 与官方都按此路径找文件） |
 | `launcher_profiles.json` | **仅在类型=官方且文件存在时**：追加一条 profile | 官方启动器靠 profile 才能在"启动选项"里列出它；追加不删改既有条目 |
 | `unimute-install.json` | 新增/替换 | 安装台账：本次写了哪些文件、备份目录、每文件 sha256、时间戳、工具版本。回滚靠它 |
 
 `launcher_profiles.json` 如果存在但**解析不了**（非法 JSON）：拒绝 `INSTALL_PROFILES_UNREADABLE`，不重建、不覆盖——
 那可能是用户的启动器正在写它，覆盖一次就丢用户所有 profile。
+`launcher_profiles.json` 与 `launcher_profiles_microsoft_store.json` **同时存在**时拒绝 `INSTALL_PROFILES_AMBIGUOUS`，
+由用户 `--profiles=<路径>` 显式指定目标文件（已拍板：不替他选）。
+
+**幂等**：对已安装实例再跑一次，先读 `unimute-install.json`：`installId` 存在且 `created[]` 里每个文件都在、sha256 与台账一致
+→ 打印 `ALREADY_INSTALLED installId=… version=…` 并以 `1` 退出（`INSTALL_ALREADY_INSTALLED`），**不产生第二份备份、不追加第二条 profile**；
+用户要升级就显式 `--reinstall`（此时走正常备份流程，旧 json/jar 进 `files/`）。
+
+**版本号独立**：`unimute-install.json` 里 `installerVersion`（安装程序版本）与 `bootJarVersion`（入口 jar 版本）分两栏；
+发行时两个 sha256 分开给。安装程序升级不需要重装 jar，反之亦然。
 
 ### 一律不碰（不读、不写、不移动）
 
@@ -140,6 +206,17 @@ mod-mappings tables=<N> classes=<C> … source=<...> cache hits=<h> …    ← �
 第一行证明"启动的是我们的类"，第二行证明"进入了我们的投影/加载阶段"。两行都出现才算装成功；
 只有第一行 = 入口被换了但宿主没起来，按缺陷处理。
 
+**安装完成提示（原文照抄给玩家，不让玩家自己猜）**：
+
+```
+安装完成。
+请启动版本“1.20.1-unimute”，进入游戏后打开日志，确认出现下面两行（顺序不限）：
+  UNIMUTE_ENTRY passThroughArguments=<数字> gameDir=<你的实例路径>
+  mod-mappings tables=<数字> … source=<...>
+两行都在 = 装好了。只有第一行 = 我们的宿主没起来，请把日志发给我们。
+要撤销：运行  java -jar unimute-installer.jar --rollback --dir "<实例目录>"。
+```
+
 ---
 
 ## 6. 手动方法（同一套产物、同样形态）
@@ -149,6 +226,8 @@ mod-mappings tables=<N> classes=<C> … source=<...> cache hits=<h> …    ← �
 1. 关掉启动器。
 2. 建目录 `libraries/dev/unimute/unimute-boot/<ver>/`，把 `unimute-boot-<ver>.jar` 放进去。
 3. 建目录 `versions/1.20.1-unimute/`，把 `1.20.1-unimute.json` 放进去（文件名必须与 json 里的 `id` 相同）。
+   发行包里的这一份是**已合并好的完整 json**（对应原版 1.20.1）；若你的父版本不是原版 1.20.1，
+   用 `java -jar unimute-installer.jar --print-merged-json --dir "<实例>"` 生成同一份内容再照抄。
 4. 官方启动器：把 `README-install.txt` 里的 profile 片段粘进 `launcher_profiles.json` 的 `profiles`（或在启动器里新建一条指向 `1.20.1-unimute`）。
    PCL2 / HMCL：重启启动器，版本列表里会出现 `1.20.1-unimute`。
 5. 启动 `1.20.1-unimute`，日志里找第 5 节的两行。
@@ -165,12 +244,22 @@ mod-mappings tables=<N> classes=<C> … source=<...> cache hits=<h> …    ← �
   **绝不在 `D:/Minecraft/profiles/**` 上读或写任何字节**；
 - 必备用例：判不出形态必须拒绝（正反各一）、备份失败必须一个文件都不写、回滚后逐文件哈希与安装前一致、
   用户手改过的 `created` 文件不允许被删、`launcher_profiles.json` 非法 JSON 必须拒绝；
+- **整实例前后对比**（比单看 `saves/` 更硬）：安装前对假实例做一次「相对路径 → sha256」全量清单，安装后再做一次，
+  **diff 只允许出现「我们声明写入的路径」**（`unimute-install.json`、`versions/1.20.1-unimute/*`、`libraries/dev/unimute/*`、
+  官方形态下的 `launcher_profiles*.json`、`unimute-backup/**`）——它能抓到间接写入（临时文件、锁文件、日志落盘）；
+  同一断言覆盖 `saves/**`、`options.txt`、`mods/*.jar`（内容与 mtime 都不许变）；
+- **手动路径同形态**：另起一个假实例，严格照《安装说明》手工做一遍，两棵树的 `find -type f | sort` 与逐文件 sha256 **必须完全一致**；
+- **幂等**：同一实例连跑两次安装 → 第二次 `INSTALL_ALREADY_INSTALLED`，备份目录数仍为 1、profile 条数不增加；
 - "扰动输入必须不生效"的证伪用例：备份清单里改一条 sha256 → 回滚必须拒绝而不是"尽力还原"。
 
-## 8. 开放问题（需要 Captain/用户拍板）
+## 8. 已拍板（2026-12-12，Captain 定）
 
-1. **实例目录里同时存在多个 1.20.1 变体**（例如 `1.20.1-forge-47.4.28` 与 `1.20.1`）：默认继承哪个？
-   我的倾向：优先 `inheritsFrom` 为空的原版 `1.20.1`；没有则拒绝 `INSTALL_VERSION_AMBIGUOUS` 让用户选。
-2. **是否允许直接改原版版本 json**（"手动替换 mainClass"那条更短的路径）：本设计**不做**，理由是破坏用户原版启动、
-   且回滚需要备份+还原原 json（可以做到，但收益小于风险）。若用户坚持要"就一个 json 的改法"，作为第二形态再评估。
-3. 官方启动器的 `launcher_profiles.json` 有两个叶子文件（`_microsoft_store`），是否两个都写？倾向：只写存在的那个，两个都存在则拒绝让用户选。
+1. **多个 1.20.1 变体**：优先 `inheritsFrom` 为空的原版；找不到原版 → 拒绝 `INSTALL_VERSION_AMBIGUOUS` 并列 id，
+   用户 `--version-id=` 显式指定后才继续。**不确定就拒绝，不猜。**
+2. **不做"直接改原版 json"的第二形态**：只有"新增 `versions/1.20.1-unimute/` + 继承"这一种。可回滚性最好，原版启动不受影响。
+3. **两个 `launcher_profiles*` 都存在时拒绝**（`INSTALL_PROFILES_AMBIGUOUS`），由用户 `--profiles=` 指定目标文件。
+4. **继承链由我们合并（B）**：依据是 1.2 节的代码事实与 dry-run（父版本探针 0 命中）；安装程序写合并后的完整 json。
+
+## 9. 本轮状态
+
+设计定稿，**停在这里**，等 A4 落地后再开工实现。实现只需 `boot/**` 的既有产物（`entry-jar.sh` + `Pcl2VersionJson`），与 A4 无文件冲突。

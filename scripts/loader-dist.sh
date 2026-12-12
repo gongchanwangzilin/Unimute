@@ -65,11 +65,36 @@ else
 fi
 JAR_ARGS=(--create --file "$OUT/unimute-loader.jar" --manifest "$manifest_native")
 JAR_ARGS+=(-C "$CLASSES" .)
+# 1b. 资源面里**只有仓里才有人读**的构建期资产不带进发行物。
+#
+#     `symtab/*.provenance.json` 是符号表的来源证明。运行期读 `/symtab/` 的只有两处：
+#     `VersionLineage.fromClasspath()` 取 `lineage.json`、`SymbolLookup.fromClasspath()` 取谱系里登记的
+#     `*.symtab.gz`；唯一读 `*.provenance.json` 的是仓内 `SymtabLookupTest`，读的是仓目录而不是 jar。
+#     这几份跟着发行件走等于白背，而「带着但没人读」在产物里看不出来。
+#
+#     剔除要出声，一份都没剔到也要自己说 0：空集合不是「没这一步」。
+RESOURCES_STAGE=
+DROPPED_RESOURCES=0
 if [ -d "$RESOURCES" ]; then
-  JAR_ARGS+=(-C "$RESOURCES" .)
+  RESOURCES_STAGE=$(mktemp -d 2>/dev/null) || fail "resources-stage" "建不出资源暂存目录（mktemp -d 失败）"
+  cp -R "$RESOURCES/." "$RESOURCES_STAGE/" || fail "resources-stage" "拷 $RESOURCES 进暂存目录失败"
+  for prov in "$RESOURCES_STAGE"/symtab/*.provenance.json; do
+    [ -e "$prov" ] || continue
+    rm -f "$prov" || fail "resources-drop" "剔不掉 $(basename "$prov")"
+    DROPPED_RESOURCES=$((DROPPED_RESOURCES + 1))
+    echo "LOADER_DIST_RESOURCE dropped=$(basename "$prov") reason=no-runtime-reader only-SymtabLookupTest-reads-it-from-repo-tree"
+  done
+  echo "LOADER_DIST_RESOURCE dropped.count=$DROPPED_RESOURCES rule=symtab-provenance"
+  if command -v cygpath >/dev/null 2>&1; then
+    resources_native=$(cygpath -w "$RESOURCES_STAGE")
+  else
+    resources_native=$RESOURCES_STAGE
+  fi
+  JAR_ARGS+=(-C "$resources_native" .)
 fi
 jar "${JAR_ARGS[@]}" || fail "jar" "jar 打包失败"
 rm -f "$MANIFEST_FILE"
+[ -n "$RESOURCES_STAGE" ] && rm -rf "$RESOURCES_STAGE"
 
 
 # 2. donor 条目：Forge 补丁 donor 的**全部条目按原相对路径**解进上面这只 jar。
@@ -298,6 +323,25 @@ case "$STAMP_BACK" in
 esac
 echo "LOADER_DIST_BUILD sha=$BUILD_SHA time=$BUILD_TIME tree=$BUILD_TREE libs=$copied libs.id=$LIBS_ID"
 
+# 6b. 人读码表：从 `docs/refusal-codes.json` 渲染 `REFUSAL-CODES.md` 并发进发行包根目录。
+#     确定性：渲染器按码排序、不写时间戳与绝对路径，同一份 json 给出同一份字节；
+#     首屏那一行同时给出源 json 的 sha256 与 Implementation-Version（取不到就写「未知」，不省略）。
+REFUSAL_JSON=$REPO/docs/refusal-codes.json
+[ -f "$REFUSAL_JSON" ] || fail "refusal-codes" "$REFUSAL_JSON 不存在（人读码表没有来源，不许跳过）"
+cp "$REFUSAL_JSON" "$OUT/refusal-codes.json" || fail "refusal-codes" "拷 refusal-codes.json 进 $OUT 失败"
+PY_BIN=$(command -v python3 || command -v python || true)
+[ -n "$PY_BIN" ] || fail "refusal-codes" "找不到 python3/python：渲染器跑不起来，发行包里就没有人读码表"
+if command -v cygpath >/dev/null 2>&1; then
+  refusal_json_native=$(cygpath -w "$OUT/refusal-codes.json")
+  refusal_out_native=$(cygpath -w "$OUT/REFUSAL-CODES.md")
+else
+  refusal_json_native=$OUT/refusal-codes.json
+  refusal_out_native=$OUT/REFUSAL-CODES.md
+fi
+REFUSAL_LINE=$("$PY_BIN" "$REPO/scripts/render-refusal-codes.py" --json "$refusal_json_native"     --out "$refusal_out_native" --version "$VERSION") || fail "refusal-codes" "渲染 REFUSAL-CODES.md 失败"
+echo "LOADER_DIST_REFUSAL_CODES $REFUSAL_LINE"
+[ -s "$OUT/REFUSAL-CODES.md" ] || fail "refusal-codes-readback" "渲染后的 REFUSAL-CODES.md 是空的"
+
 # 7b. 自证版本：玩家拿到的 jar 必须能自己说出「我是哪一版、给哪个 MC、哪个加载器」。
 #     版本串来自 build.gradle 那一行（上面已解析），这里只把它写进两处：manifest 与 jar 内
 #     `META-INF/unimute-shim.json`。两处都从同一个 $VERSION 渲染，**不各写一份**。
@@ -345,6 +389,14 @@ map_props=()
 for src in "$MAPS_DIR"/*.tiny "$MAPS_DIR"/*.tsrg; do
   [ -e "$src" ] || continue
   map_name=$(basename "$src")
+  # `official-srg-*.tiny` 承载 official(obf) → srg，而 1.20.1 产品路径里没有 obf 命名空间
+  # （模组字节是 mojmap 类名 + SRG 成员名），全仓零读取点：4 MB 死重量。跳过要出声，不许静默少一份。
+  case "$map_name" in
+    official-srg-*) echo "LOADER_DIST_MAPS skipped=unused-lane file=$map_name reason=no-obf-namespace-in-1.20.1"; continue ;;
+    # `mojmap-intermediary-*` 全仓零运行期读者：成员投影走 `mojmap-srg` + `srg-intermediary` 两表合成链
+    # （`convert/SrgMapping`），唯一提到它的 `host/CompileView` 是构建期 CLI 且读文件系统。6 MB 死重量。
+    mojmap-intermediary-*) echo "LOADER_DIST_MAPS skipped=no-runtime-reader file=$map_name reason=projection-uses-mojmap-srg-and-srg-intermediary"; continue ;;
+  esac
   cp "$src" "$MAP_STAGE/$MAP_RES_DIR/$map_name" || { rm -rf "$MAP_STAGE"; fail "maps-copy" "拷 $map_name 进暂存目录失败"; }
   map_sha=$(sha256sum "$MAP_STAGE/$MAP_RES_DIR/$map_name" | cut -d' ' -f1)
   map_bytes=$(wc -c < "$MAP_STAGE/$MAP_RES_DIR/$map_name" | tr -d ' ')

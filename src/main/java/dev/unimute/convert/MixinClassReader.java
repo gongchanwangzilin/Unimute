@@ -95,6 +95,15 @@ public final class MixinClassReader {
      */
     public static final String MEMBER_UNIQUE_DECLARATION = "mixinMember.unique";
 
+    /**
+     * 未解释端点的原文里，种类词与 {@code @At.target} 之间的分隔符。
+     *
+     * <p>为什么折在同一个槽里：IR 的 {@link UmIr.SliceAt} 只有「种类 + 原文」两格，没有第三格放 target；
+     * 折在一起才让审计看到完整的声明原文。取回种类词的那一侧（{@code MixinSliceEndpoint#kind}）按本常量切，
+     * 两处不许各写一份字面量。
+     */
+    static final String UNRECOGNIZED_TARGET_SEPARATOR = " target=";
+
     private static final String SLICE = "Lorg/spongepowered/asm/mixin/injection/Slice;";
 
     private static final String AT = "Lorg/spongepowered/asm/mixin/injection/At;";
@@ -776,7 +785,7 @@ public final class MixinClassReader {
             // 不认识的种类把原文放进 target：SliceAt 构造器要求 UNRECOGNIZED 必须带原文，
             // 这样「我们没解释哪一种」在审计里可读，而不是一个空壳。
             String carried = mapped == UmIr.SliceAtKind.UNRECOGNIZED
-                    ? (target == null || target.isBlank() ? raw : raw + " target=" + target)
+                    ? (target == null || target.isBlank() ? raw : raw + UNRECOGNIZED_TARGET_SEPARATOR + target)
                     : (target == null ? "" : target);
             sink.accept(new UmIr.SliceAt(mapped, carried, ordinal, args));
         }

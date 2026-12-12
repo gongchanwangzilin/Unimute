@@ -1,8 +1,8 @@
 # NeoForge 能力白名单与失效条件（第四轮）
 
 本文是 `dev.unimute.convert.NeoForgeConverter`、`dev.unimute.depend.NeoForgeModsToml` 与
-`dev.unimute.convert.MixinClassReader` 的**判定依据**：每一条「我们能映射」都写出为什么等价、什么条件下失效；
-每一条「我们拒绝」都写出拒绝的理由形态。执行器是这三个类，证据是 `RealArtifactTest` 里跑的真实制品。
+`dev.unimute.convert.MixinClassReader` 的**判定依据**：每一条「加载器能映射」都写出为什么等价、什么条件下失效；
+每一条「加载器拒绝」都写出拒绝的理由形态。执行器是这三个类，证据是 `RealArtifactTest` 里跑的真实制品。
 
 统计口径声明（AGENTS.md 第 10 条）：下表所有结论来自**真实下载制品**，逐个制品名、sha256 与下载来源都写在
 下面；本文件不含任何「拒绝率」统计，也不把样本统计冒充实测。
@@ -55,11 +55,11 @@
 `UmIr.Slot.INIT` 上：`methodName="<init>"`，`descriptor` = **字节码里实测的那个描述符**（例如
 `(Lnet/neoforged/bus/api/IEventBus;Lnet/neoforged/fml/ModContainer;)V`）。
 
-**为什么记录真实描述符，而不是我们编一个约定**：第三轮要求 `()V`，等于要求真实模组符合一个它们从不遵守的形态。
+**为什么记录真实描述符，而不是编一个约定**：第三轮要求 `()V`，等于要求真实模组符合一个它们从不遵守的形态。
 真实 NeoForge 模组的 `@Mod` 类构造器由 FML 在模组构造阶段注入实参（`IEventBus`、`ModContainer`、`Dist` 等），
 `<init>()V` 只存在于极少数不注入任何东西的模组。若 IR 里写 `()V`：
 
-- 对 5/6 个真实制品，拒绝理由会指向「模组没有无参构造器」——而我们真正缺的是宿主侧的实参来源，
+- 对 5/6 个真实制品，拒绝理由会指向「模组没有无参构造器」——而真正缺的是宿主侧的实参来源，
   归因错在模组身上（违背 AGENTS.md 第 4 条的「缺口与缺陷分开」）；
 - 对真正只有 `()V` 的模组，`()V` 恰好是实测值，不需要「约定」。
 
@@ -143,11 +143,11 @@ IR 是忠实的（记录事实），预检能判定，宿主执行器仍未实�
 | --- | --- | --- |
 | `package` | 必需，映射为 `UmIr.MixinConfig.packageName` | Mixin 类清单的公共包前缀 |
 | `mixins` / `client` / `server` | 三者的取值都是「`package` 内类简单名」数组，**一并映射**进 `MixinConfig.mixins` | v1 宿主是客户端与服务端同进程的整合宿主，客户端专用 Mixin 在该宿主上同样适用；三者语义差别只在单侧可见性（G6） |
-| `required` | 接受，不映射 | 表示「配置缺失即失败」，我们的转换把「配置缺失」直接判为 `MIXIN_CONFIG_ABSENT` |
+| `required` | 接受，不映射 | 表示「配置缺失即失败」，加载器的转换把「配置缺失」直接判为 `MIXIN_CONFIG_ABSENT` |
 | `compatibilityLevel` | **白名单，忽略** | 只声明 Mixin 生成字节码的 Java 目标级别，不改变注入目标集合 |
 | `minVersion` | **白名单，忽略** | Mixin 运行时版本下限；宿主不装 Mixin，该值对注入目标集合无影响 |
-| `refmap` | **白名单，忽略** | 运行期重映射表，由 Mixin 在混淆环境里消费。UMIR 已把解析后的 `targetClass#member` 写成字面量，预检按字面量对着宿主字节码核对；名字对不上就拒绝（fail-closed），因此这里丢掉 refmap 不会让我们悄悄注入到错误成员 |
-| `injectors` | 拒绝（未映射） | 它改变注入点的要求语义（`defaultRequire` 等），忽略会让我们加载一份与模组意图不同的注入集合（G3） |
+| `refmap` | **白名单，忽略** | 运行期重映射表，由 Mixin 在混淆环境里消费。UMIR 已把解析后的 `targetClass#member` 写成字面量，预检按字面量对着宿主字节码核对；名字对不上就拒绝（fail-closed），因此这里丢掉 refmap 不会让加载器悄悄注入到错误成员 |
+| `injectors` | 拒绝（未映射） | 它改变注入点的要求语义（`defaultRequire` 等），忽略会让加载器加载一份与模组意图不同的注入集合（G3） |
 | 其它键 | 拒绝（未映射） | 未知语义 |
 
 失效条件：

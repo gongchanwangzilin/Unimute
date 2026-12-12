@@ -188,7 +188,16 @@ public final class Refusals {
     public static final String REGISTRY_NAMESPACE_RESERVED = "REGISTRY_NAMESPACE_RESERVED";
 
     /** 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。 */
-    public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
+    public static final String MIXIN_SLICE_MALFORMED = "MIXIN_SLICE_MALFORMED";
+
+    /**
+     * 旧名，只为 {@code convert/**} 那三处产出点编译不断而保留；它印出来的码是 {@link #MIXIN_SLICE_MALFORMED}。
+     *
+     * <p>缺口码 {@code MIXIN_SLICE_UNSUPPORTED}（我们不会这种注入范围形态）在 {@link CapabilityGapCodes.Code} 里，
+     * 是另一个名字：同一个字符串不许同时当拒绝码和缺口码，否则报表按码聚合时「我们不肯装的制品」与
+     * 「装了但少了东西」会被算进同一个键。产出点迁到新名之后这个别名由 L2 删掉。
+     */
+    public static final String MIXIN_SLICE_UNSUPPORTED = MIXIN_SLICE_MALFORMED;
 
     /**
      * 同一个宿主插槽被多个模组以排他策略（{@code OVERWRITE}）占用。
@@ -340,6 +349,24 @@ public final class Refusals {
     public static final String MIXIN_REQUIRE_COUNT_UNMET = "MIXIN_REQUIRE_COUNT_UNMET";
 
     /**
+     * 映射表的内容与发行清单里声明的 sha256 不符：**拒绝加载**。
+     *
+     * <p>归 {@code MOD_DEFECT}：清单是发行包的一部分，按表算出来的名字与包里那份不一致，只可能是表被替换或被改坏。
+     * 继续加载的后果比停下糟得多——映射错一处，注入会静默落到同描述符的另一个方法上，看起来「成功」。
+     * detail 必须给出表名、清单声明的 sha256 与实测 sha256 两个值。
+     */
+    public static final String MAPPING_TABLE_SHA_MISMATCH = "MAPPING_TABLE_SHA_MISMATCH";
+
+    /**
+     * 发行包里带了映射表，但发行清单里没有该表的登记行：**拒绝加载**。
+     *
+     * <p>归 {@code MOD_DEFECT}：无法校验的表等于无法追责的输入——我们既证明不了它是对的，也证明不了它没被换过。
+     * 与 {@link #MAPPING_TABLE_SHA_MISMATCH} 分开：那条是「核过了、不符」，这条是「根本没有可核的声明」。
+     * detail 必须给出表名与清单里已登记的键。
+     */
+    public static final String MAPPING_TABLE_UNPINNED = "MAPPING_TABLE_UNPINNED";
+
+    /**
      * 本类里声明的全部拒绝码。
      *
      * <p>存在的理由是一处重复了两次的漂移：归因表的键必须「有声明处」，而那条判据原先由用例<b>手抄</b>一份
@@ -358,6 +385,8 @@ public final class Refusals {
             REGISTRY_IDENTIFIER_REDECLARED,
             UNMAPPED_DECLARATIONS,
             TRACE_INVALID,
+            MAPPING_TABLE_SHA_MISMATCH,
+            MAPPING_TABLE_UNPINNED,
             REGISTRY_DUPLICATE_ENTRY,
             MOD_METADATA_AMBIGUOUS,
             MOD_METADATA_MISSING,
@@ -374,7 +403,7 @@ public final class Refusals {
             EVENT_DUPLICATE_SUBSCRIPTION,
             CLIENT_DUPLICATE_HOOK,
             REGISTRY_NAMESPACE_RESERVED,
-            MIXIN_SLICE_UNSUPPORTED,
+            MIXIN_SLICE_MALFORMED,
             MIXIN_SLOT_EXCLUSIVE_CONFLICT,
             AT_SLICE_ID_UNKNOWN,
             AT_LITERAL_UNKNOWN,

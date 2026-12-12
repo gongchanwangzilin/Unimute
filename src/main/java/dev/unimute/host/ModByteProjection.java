@@ -70,8 +70,27 @@ final class ModByteProjection {
      */
     static final String MOD_MAPPINGS_ABSENT = dev.unimute.failure.CapabilityGapCodes.Code.MOD_MAPPINGS_ABSENT.code();
 
+    /**
+     * 制品字节里带着 SRG 名、而成员名表里没有这一行：**我们的成员表缺口**，不是模组写错。
+     *
+     * <p>它必须出现在台账里而不是只打一行日志——静默保留 SRG 名的后果是运行期
+     * {@code NoSuchFieldError}/{@code NoSuchMethodError}，而报错指向模组。
+     */
+    static final String SRG_PROJECTION_UNAVAILABLE =
+            dev.unimute.failure.CapabilityGapCodes.Code.SRG_PROJECTION_UNAVAILABLE.code();
+
     private static final List<String> MISSING_TABLE_GAPS =
             java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+
+    /** 已记过的「SRG 成员没投过去」缺口：同一个成员跨多个类只占一行，按 owner#name 去重。 */
+    private static final java.util.Set<String> SRG_MISSING_GAPS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** 记一条「SRG 成员没投过去」的缺口；同一成员只记一次（日志会刷屏，台账不该跟着刷）。 */
+    static void recordSrgGap(String memberKey, String line) {
+        if (SRG_MISSING_GAPS.add(memberKey)) {
+            recordHostGap(line);
+        }
+    }
 
     /**
      * 缺表时被放过的那几件，逐条攒起来给启动摘要。
@@ -148,11 +167,24 @@ final class ModByteProjection {
      */
     static void installStartupMappings(Path hostJar, Path mappingsTiny) throws IOException {
         useIndexAliasesFromJar(hostJar);
-        HostNameMappings projection = mappingsTiny == null
-                ? null
-                : HostNameMappings.fromTinyV2AllPairs(mappingsTiny).pair("mojmap", "intermediary").orElse(null);
-        installedTables = projection == null ? List.of() : List.of(projection);
-        installedSource = projection == null ? "host-index" : "tiny";
+        if (mappingsTiny == null) {
+            installedTables = List.of();
+            installedSpelling = null;
+            installedSource = "host-index";
+            loaded = null;
+            return;
+        }
+        // 成套取，不只取启动行给的那一张：Forge 制品是「官方类名 + SRG 成员名」的混合写法，
+        // 只装 mojmap→intermediary 那一半时类名与描述符换过去了、成员名留在 SRG，
+        // 运行期就是 NoSuchFieldError: … 'net.minecraft.class_5321 f_279569_'（一半投影比不投更难查）。
+        dev.unimute.preflight.host.ModProjectionTables.Assembled assembled =
+                dev.unimute.preflight.host.ModProjectionTables.assemble(mappingsTiny);
+        installedTables = assembled.projectionTables();
+        installedSpelling = assembled.spelling().orElse(null);
+        installedSource = "tiny";
+        for (String note : assembled.notes()) {
+            System.out.println("mod-mappings.warn " + note);
+        }
         loaded = null;
     }
 
@@ -163,6 +195,7 @@ final class ModByteProjection {
      */
     static void resetForTest() {
         installedTables = List.of();
+        installedSpelling = null;
         installedSource = "none";
         indexAliases = Map.of();
         loaded = null;
@@ -175,7 +208,19 @@ final class ModByteProjection {
      */
     static void installTableForTest(HostNameMappings projection) {
         installedTables = projection == null ? List.of() : List.of(projection);
+        installedSpelling = null;
         installedSource = projection == null ? "host-index" : "tiny";
+        loaded = null;
+    }
+
+    /**
+     * 只给用例装一整套表（投影表 + 拼写表）：产品装配走 {@link #installStartupMappings}，
+     * 这里让用例能复现「装载哪些表」这一步，而不必伪造一个启动命令行。
+     */
+    static void installTablesForTest(List<HostNameMappings> projections, HostNameMappings spelling) {
+        installedTables = List.copyOf(projections);
+        installedSpelling = spelling;
+        installedSource = projections.isEmpty() ? "host-index" : "tiny";
         loaded = null;
     }
 
@@ -184,6 +229,9 @@ final class ModByteProjection {
 
     /** 这批表从哪儿来：{@code tiny} / {@code host-index} / {@code none}。 */
     private static volatile String installedSource = "none";
+
+    /** 随装配一起装进来的拼写表（{@code mojmap → srg}）：{@code desc-srg} 那一格靠它把描述符翻成 SRG 写法。 */
+    private static volatile HostNameMappings installedSpelling;
 
     /**
      * 启动摘要那一行（格式固定）：{@code mod-mappings tables=<N> classes=<C> methods=<M> fields=<F> source=…}。
@@ -354,6 +402,7 @@ final class ModByteProjection {
         return "tables=" + tables.size() + " classes=" + classes + " members=" + members
                 + " index-aliases=" + indexAliases.size()
                 + " spelling=" + (spellingTable == null ? "none" : "mojmap->srg")
+                + " maps-source=" + dev.unimute.preflight.host.MappingTables.source()
                 + " member-obf=" + (memberObf == null
                         ? "absent"
                         : "classes=" + memberObf.classCount() + " methods=" + memberObf.methodCount()
@@ -374,7 +423,7 @@ final class ModByteProjection {
         ClassWriter writer = new ClassWriter(0);
         reader.accept(
                 new ClassRemapper(writer, new OfficialNames(
-                        tables, srgMethods, srgFields, srgTable, spellingTable, memberObf)),
+                        tables, srgMethods, srgFields, srgTable, spellingTable, memberObf, modId)),
                 0);
         byte[] projectedBytes = writer.toByteArray();
         // 投影之后再问一次「还有没有**本该被换掉**的名字」——判据是查表，不是包名前缀：
@@ -471,6 +520,7 @@ final class ModByteProjection {
         synchronized (ModByteProjection.class) {
             unprojectedGaps = List.of();
             unprojectedKeys.clear();
+            SRG_MISSING_GAPS.clear();
         }
     }
 
@@ -529,8 +579,12 @@ final class ModByteProjection {
                 return new Loaded(Optional.empty(), "系统属性 -D" + SETTING_PROPERTY + " 与环境变量 "
                         + SETTING_ENVIRONMENT + " 都没有给，宿主索引里的别名表也是 0 行", "none");
             }
-            ModByteProjection indexed = new ModByteProjection(installedTables, Map.of(), Map.of(), null, null, null);
+            Members srg = Members.of(installedTables);
+            ModByteProjection indexed = new ModByteProjection(
+                    installedTables, srg.methods(), srg.fields(), srg.table(), installedSpelling, null);
             System.out.println("mod-mappings source=" + indexed.sourceLabel() + " " + indexed.describe());
+            // 映射表指纹自证：核过几张 / 本次共几张 / 清单在不在。只打「核过几张」不算自证。
+            System.out.println(dev.unimute.preflight.host.MappingTables.verificationLine());
             // 摘要行的 source 只回答「哪条路赢了」：装配（assembled）还是属性覆盖（property）。
             // 装配进来的是 tiny 还是索引别名，由上一行的 describe 说清，两个问题不挤在一格。
             return new Loaded(Optional.of(indexed), "", "assembled");
@@ -571,24 +625,7 @@ final class ModByteProjection {
                             + " 投影表到 -D" + SETTING_PROPERTY + " 或环境变量 " + SETTING_ENVIRONMENT
                             + " 后重试"));
         }
-        Map<String, String> srgMethods = new HashMap<>();
-        Map<String, String> srgFields = new HashMap<>();
-        // 产出这些 SRG 成员行的那张表：查值的第二格（描述符按 srg 拼写）要问它取类名的逆映射。
-        HostNameMappings srgTable = null;
-        for (HostNameMappings table : tables) {
-            for (HostNameMappings.MemberEntry entry : table.memberEntries()) {
-                if (isSrgName(entry.name())) {
-                    if (srgTable == null) {
-                        srgTable = table;
-                    }
-                    if (entry.kind() == HostNameMappings.MemberKind.METHOD) {
-                        srgMethods.putIfAbsent(entry.name() + "|" + entry.descriptor(), entry.mappedName());
-                    } else {
-                        srgFields.putIfAbsent(entry.name(), entry.mappedName());
-                    }
-                }
-            }
-        }
+        Members srg = Members.of(tables);
         if (memberObf.size() > 1) {
             // 两张第四跳表 = 这一次启动用的到底是哪一份说不清，而它决定成员解析到哪个混淆名。
             // 猜一份的后果是「一部分成员翻对了、一部分翻到同签名的另一条」，运行期不报错、只走错分支。
@@ -601,11 +638,12 @@ final class ModByteProjection {
                             + " 张，无法确定用哪一张；请只留一张（按内容寻址的那张）；"
                             + "这两张都是我们这一侧产出的，不是模组的错"));
         }
-        ModByteProjection projection = new ModByteProjection(tables, srgMethods, srgFields, srgTable,
+        ModByteProjection projection = new ModByteProjection(tables, srg.methods(), srg.fields(), srg.table(),
                 spelling.isEmpty() ? null : spelling.get(0),
                 memberObf.isEmpty() ? null : memberObf.get(0));
         System.out.println("mod-mappings loaded source=property files=" + sources.size() + " "
                 + projection.describe() + " sources=" + String.join(",", sources));
+        System.out.println(dev.unimute.preflight.host.MappingTables.verificationLine());
         return new Loaded(Optional.of(projection), "", "property");
     }
 
@@ -833,6 +871,42 @@ final class ModByteProjection {
         }
     }
 
+    /**
+     * 一组投影表里的 SRG 成员索引：{@code SRG 名 → intermediary 名}。
+     *
+     * <p><b>方向按「哪一列是 SRG」判，不假设 name 列一定是 SRG</b>：真实装配里既可能拿到
+     * {@code srg → intermediary}（name 是 SRG），也可能拿到 {@code mojmap → srg}（mapped 是 SRG）。
+     * 前者是成员名表，后者是拼写表——把后者当成员名表用，等于把成员名投到 SRG，比不投更糟。
+     */
+    record Members(Map<String, String> methods, Map<String, String> fields, HostNameMappings table) {
+
+        static Members of(List<HostNameMappings> tables) {
+            Map<String, String> methods = new HashMap<>();
+            Map<String, String> fields = new HashMap<>();
+            HostNameMappings srgTable = null;
+            for (HostNameMappings table : tables) {
+                for (HostNameMappings.MemberEntry entry : table.memberEntries()) {
+                    boolean sourceIsSrg = isSrgName(entry.name());
+                    boolean targetIsSrg = isSrgName(entry.mappedName());
+                    if (!sourceIsSrg || targetIsSrg) {
+                        continue;
+                    }
+                    if (srgTable == null) {
+                        srgTable = table;
+                    }
+                    // 同一张表用 pair() 装出来时 methods 与 fields 指向同一份 map，同一行会出现两次；
+                    // 描述符形状是这两类成员的唯一区别（方法带括号），按它落桶才不会互相污染。
+                    if (entry.descriptor().startsWith("(")) {
+                        methods.putIfAbsent(entry.name() + "|" + entry.descriptor(), entry.mappedName());
+                    } else {
+                        fields.putIfAbsent(entry.name(), entry.mappedName());
+                    }
+                }
+            }
+            return new Members(Map.copyOf(methods), Map.copyOf(fields), srgTable);
+        }
+    }
+
     /** 已加载的表可用来解析 AT 时给出索引；本次启动没有表时给空（AT 会据此记缺口，不静默跳过）。 */
     static java.util.Optional<SrgBridge> srgBridge() {
         return loaded().projection().map(projection -> {
@@ -974,6 +1048,9 @@ final class ModByteProjection {
         /** 第四跳表（{@code srg → obf}）：只在前面几跳全都没中时才查，见 mapMethodName 的顺序说明。 */
         private final HostNameMappings memberObf;
 
+        /** 这次投影属于哪个制品：缺口行要能指回制品，否则「谁的成员没投过去」只能靠日志顺序猜。 */
+        private final String modId;
+
         /**
          * 把描述符里的类名换成 srg 拼写的映射器：先按 mojmap→intermediary 表翻一格，再用 srg 表的逆映射翻到 srg。
          * L3 把成员行描述符写回源（srg）命名空间之后，查值必须能到这个命名空间，否则新表上必然 0 命中。
@@ -987,13 +1064,14 @@ final class ModByteProjection {
 
         private OfficialNames(List<HostNameMappings> tables, Map<String, String> srgMethods,
                 Map<String, String> srgFields, HostNameMappings srgTable, HostNameMappings spellingTable,
-                HostNameMappings memberObf) {
+                HostNameMappings memberObf, String modId) {
             this.tables = tables;
             this.srgMethods = srgMethods;
             this.srgFields = srgFields;
             this.srgTable = srgTable;
             this.spellingTable = spellingTable;
             this.memberObf = memberObf;
+            this.modId = modId;
         }
 
         /**
@@ -1135,7 +1213,19 @@ final class ModByteProjection {
                     + " stage=" + missStage(owner, asSrg, sameName)
                     + " blame=" + missBlame(owner, asSrg, sameName)
                     + " hops=4 member-obf=" + (memberObf == null ? "absent" : "miss")
+                    + " tables=" + tables.size()
                     + " table-rows-with-this-name=" + sameName);
+            // 同一件事也要进台账：日志会被刷掉，缺口行会进启动摘要的「本次放弃了什么」。
+            // 只在**归我方**（表里有这个名字的行、或描述符没拼成 srg）时记债；
+            // 上游从未给它起名（coverage-cap）记一行说明即可，不许把它算成我们的债（那是性质翻转）。
+            if (!"coverage-cap".equals(missBlame(owner, asSrg, sameName))) {
+                ModByteProjection.recordSrgGap(owner + "#" + name + descriptor,
+                        "host-gap code=" + SRG_PROJECTION_UNAVAILABLE + " mod=" + modId
+                        + " member=" + owner + "#" + name + descriptor
+                        + " detail=SRG 方法名没翻过去（stage=" + missStage(owner, asSrg, sameName)
+                        + "，同名行 " + sameName + " 条，本次装了 " + tables.size() + " 张投影表）："
+                        + "运行期链接会 NoSuchMethodError —— 这是我们这一侧的成员表/描述符缺口");
+            }
         }
 
         /**
@@ -1181,7 +1271,51 @@ final class ModByteProjection {
                     return mapped.get();
                 }
             }
-            return srgFields.getOrDefault(name, name);
+            String mapped = srgFields.get(name);
+            if (mapped != null) {
+                reportSrgFieldHit(name, owner, descriptor);
+                return mapped;
+            }
+            // 字段此前是**完全静默**的那一半：查不到就把 SRG 名原样留下，链接期才以 NoSuchFieldError 现形，
+            // 报错还指着模组。留下原名的唯一合法前提是「它本来就不是 SRG 名」，所以这里只对这种形态出声。
+            reportSrgFieldMiss(name, owner, descriptor);
+            return name;
+        }
+
+        /** 命中也印一行，并写明是「按名命中」：SRG 名字段在字节码里没有描述符可对，别让人以为是精确匹配。 */
+        private void reportSrgFieldHit(String name, String owner, String descriptor) {
+            if (!srgHitsReported.add("field|" + name)) {
+                return;
+            }
+            System.out.println("srg-member hit kind=field name=" + name + " owner=" + owner
+                    + " desc=" + descriptor + " matched-by=name");
+        }
+
+        /**
+         * SRG 形状的字段名没翻过去：**这一条不许静默**。
+         *
+         * <p>它和方法的 miss 行同一口径：把查表用的键、表里有几行同名、装了几张表原样打出来，
+         * 再记一条宿主缺口进启动摘要——静默保留 SRG 名的直接后果是运行期 {@code NoSuchFieldError}，
+         * 而那个报错指向模组，比拒绝更难查。
+         */
+        private void reportSrgFieldMiss(String name, String owner, String descriptor) {
+            if (!isSrgName(name) || name.startsWith("m_")) {
+                return;
+            }
+            if (!srgMissesReported.add("field|" + name)) {
+                return;
+            }
+            long sameName = srgFields.containsKey(name) ? 1 : 0;
+            System.out.println("srg-member miss kind=field name=" + name + " owner=" + owner
+                    + " desc=" + descriptor + " stage=" + (sameName == 0 ? "member-not-named-upstream" : "ours")
+                    + " blame=" + (sameName == 0 ? "coverage-cap" : "ours")
+                    + " tables=" + tables.size() + " table-rows-with-this-name=" + sameName);
+            ModByteProjection.recordSrgGap(owner + "#" + name + ":" + descriptor,
+                    "host-gap code=" + SRG_PROJECTION_UNAVAILABLE + " mod=" + modId
+                    + " member=" + owner + "#" + name + ":" + descriptor
+                    + " detail=SRG 字段名在成员表里没有对应行，投影后仍是 " + name
+                    + "（运行期链接会 NoSuchFieldError；本次装了 " + tables.size() + " 张投影表）"
+                    + " —— 这是我们这一侧的成员表缺口，不是模组写错");
         }
 
         @Override

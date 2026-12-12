@@ -160,20 +160,6 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     static final List<String> UNSUPPORTED_SHIM_PREFIXES = List.of("org/spongepowered/asm/launch/");
 
     /**
-     * 本次启动的 Access Transformer 表（模组声明的可见性放宽）。
-     *
-     * <p>为什么是静态安装点：AT 作用的是**宿主侧原版类**，而那批类由本加载器定义——表必须在第一个
-     * 原版类被定义之前就位，而「拿到制品清单」这件事发生在装载入口（{@code LoaderMain}），
-     * 与本加载器的构造时机不同。安装一次、只读，不用构造器参数穿三层面包。
-     */
-    private static volatile AccessTransformers accessTransformers;
-
-    /** 装载入口在打开本加载器之前调用。 */
-    static void installAccessTransformers(AccessTransformers transformers) {
-        accessTransformers = transformers;
-    }
-
-    /**
      * 只存在于库 jar 的 {@code com.mojang} 前缀（内部名形态）：启动摘要里逐条报出「归宿主命名空间」的那四个。
      *
      * <p>为什么单独列出来而不是只留 {@code com/mojang/}：客户端 jar 自带 {@code com.mojang.blaze3d}、
@@ -262,10 +248,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         reportHeldBridgeNames(hostJar);
         // 装配自证：无条件打印，`files=0` 也打。没有这一行时「AT 读了 0 个文件」与「装配根本没被调用」
         // 在日志里长得一模一样，而两者的修法完全不同（前者是数据没发出去，后者是接线漏了）。
-        System.out.println(accessTransformers == null
-                ? "access-transformers files=0 classes=0 rules=0 sources=none（本次启动没有装配 AT："
-                        + "所有 AT 声明都不会生效）"
-                : accessTransformers.summary());
+        System.out.println(dev.unimute.inject.at.AccessTransformerEngine.summary());
         // 接口注入的自证行同样无条件打印：`table=absent` 与「表装了但一条没命中」必须能分开。
         System.out.println(InterfaceInjection.line("loading"));
         // 能力存档的已知边界：进启动摘要，不只写在 javadoc 里——数据不落盘是玩家会遇到的事，
@@ -908,16 +891,12 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             byte[] bytes = own.get();
             // AT 只作用在**宿主侧原版类**上：模组自己的类不经过这里（那是「放宽原版的可见性」，
             // 对模组类没有语义）。放在写回校验之前，校验器看到的就是最终会进 JVM 的那份字节。
-            if (accessTransformers != null && game != null && game.covers(internal)
-                    && accessTransformers.needsTransform(internal, bytes)) {
-                byte[] widened = accessTransformers.apply(internal, bytes);
-                // 应用自证：装配打印的是「读了什么」，这一行是「真的改了字节」。一条就够——
-                // 每次启动至少一条这样的行，才能把「表装配了」和「表真的命中并改写」分开。
-                if (widened != bytes) {
-                    accessTransformers.reportApplied(internal);
-                }
-                bytes = widened;
-            }
+            // 与 ClassTransforms 是同一条类变换链上的相邻两步，不是第二套 classloader。
+            bytes = dev.unimute.inject.at.AccessTransformerEngine.apply(internal, bytes);
+            // access 位白名单：Forge 有几处 API 成立的前提是加载期摘掉原版的类级修饰符
+            // （Ingredient 的 FINAL、EnchantmentCategory 的 ABSTRACT）。白名单外一个字节不动，
+            // 命中时逐条打 class-transform 行。放在静态成员补丁之前：补丁那一步可能依赖类已不是 abstract。
+            bytes = ClassTransforms.apply(internal, bytes);
             // 上游给原版类补的静态成员（{@code class_4696#getRenderLayers} 这一类）必须在这里长上去：
             // 模组是直接 {@code invokestatic} 打到原版类上的，类一旦定义字节就定死，这里是最后一次机会。
             // 放在写回校验之前：校验器看到的就是最终会进 JVM 的那份字节。

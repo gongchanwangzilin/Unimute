@@ -944,6 +944,19 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         // 这条的存在理由很具体：一次真实启动里 Forge 模组引用 mojmap 名而宿主是 intermediary 空间，
         // 报出来的只有一句 NoClassDefFoundError——分不清「投影没跑」与「投影跑了但没换掉」。
         // 判据是「请求方由哪个加载器定义」：ModClassLoader ⇒ 投影该跑而过；HostClassLoader/父层 ⇒ 投影根本没跑。
+        // 独占前缀（`net/fabricmc/**` 这类我们自己的垫片包）里，**模组也可以带同名包**：
+        // fabric-api 这个模组自己就带 `net/fabricmc/fabric/impl/**` 与 `net/fabricmc/fabric/api/**`。
+        // 独占规则只排除「父加载器兜底」（同一 package 两种来源会让 JVM 以 signer mismatch 拒整个加载），
+        // **不排除模组装载器**——模组类必须由它自己的加载器定义，否则宿主类里的注入调用点指向它时
+        // 就只剩一句 HOST_CLASS_ABSENT，而那个类其实就在某个嵌套模块里。
+        if (startsWith(internal, EXCLUSIVE_PREFIXES)) {
+            Class<?> fromMod = modClass(name);
+            if (fromMod != null) {
+                System.out.println("exclusive-prefix-from-mod name=" + internal + " definedBy="
+                        + fromMod.getClassLoader().getName());
+                return fromMod;
+            }
+        }
         String requester = requesterOf();
         System.out.println("class-absent name=" + internal + " requester=" + requester);
         // 请求方必须同时进异常消息，不能只打在 stdout：判决行与拒绝记录是从异常消息里取的，

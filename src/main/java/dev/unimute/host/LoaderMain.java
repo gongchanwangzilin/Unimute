@@ -534,7 +534,12 @@ public final class LoaderMain {
             index = mojmapIndex(hostJar, mappings, mojmap,
                     resolved.jars(), resolved.manifest(), out, hostProjection);
         } else if (mappings == null) {
-            index = JarInjectionTargetRegistry.fromHostJar(hostJar);
+            // 索引 jar 这一路的 coverage：产物自报「生成时并了几个库」，版本 json 自报「这个版本声明了几个库」，
+            // 两个证人都齐才敢说 COMPLETE。清单只来自 --version-json 的 libraries 段；--libraries 目录只用来
+            // resolve 路径（本机那份 libraries 目录是 forge/fabric 混装，拿它当清单会先撞 HOST_CLASS_CONFLICT）。
+            ResolvedLibraries resolved = resolveLibraries(versionJson, libraryPaths, out, false);
+            index = JarInjectionTargetRegistry.fromHostJar(hostJar, resolved.manifest().map(
+                    known -> new JarInjectionTargetRegistry.LibraryInventory(known.declared(), known.resolved())));
         } else {
             // 目标空间由命令行指定：两侧都取同一份 Tiny v2 的列，不经 ProGuard 文本。
             // 默认值（intermediary）也建表：Forge 线制品的混入类写的是官方名，没有这张表就换不掉类名，
@@ -1748,6 +1753,12 @@ public final class LoaderMain {
             if (refused) {
                 continue;
             }
+            if (!applicableOnThisPlatform(library)) {
+                // 平台不适用的库不计入声明的分母：版本 json 里 linux/macos 的 natives 在 Windows 上
+                // 本来就不该被加载。把它们算成「声明了但没解析到」会让 coverage 永远 INCOMPLETE——
+                // 而那是把「这一版不需要它」写成「我们缺件」，方向正好反了。
+                continue;
+            }
             String relative = library.path("downloads").path("artifact").path("path").asText("");
             if (relative.isBlank()) {
                 // 有些版本 json（Forge/PCL 产物）不带 downloads 段，只给 group:artifact:version。
@@ -1755,6 +1766,17 @@ public final class LoaderMain {
                 relative = mavenPathOf(name);
             }
             if (relative.isBlank()) {
+                continue;
+            }
+            if (relative.contains("@")) {
+                // Forge 安装器的内嵌载荷写成 `…-BINPATCH-client@lzma.jar`：它长得像 jar、实际是 lzma 数据。
+                // 少数一件不算「我们缺件」——把它算进声明会让 coverage 永远 INCOMPLETE。
+                continue;
+            }
+            if (!relative.endsWith(".jar")) {
+                // 版本 json 里也有非 jar 载荷（Forge 安装器的 `@lzma` 内嵌包、mcp_config 的 zip）：
+                // 它们不是类库。把它们算进「声明」会让 coverage 永远 INCOMPLETE——那是把「这一版不需要它」
+                // 写成「我们缺件」，方向反了。
                 continue;
             }
             declared++;
@@ -1775,6 +1797,16 @@ public final class LoaderMain {
         // 声明数与解析数必须一起交出去：coverage 那一行只能由它算，不能由一个常量顶替。
         return new ResolvedLibraries(
                 List.copyOf(jars), java.util.Optional.of(new LibraryManifest(declared, jsonResolved)));
+    }
+
+    /**
+     * 版本 json 的库规则求值：委托给 {@code preflight/host/LibraryApplicability}。
+     *
+     * <p>规则只有一份实现：生成宿主索引（{@code HostIndexJarMain --library-version-json}）与运行期
+     * （这里）算出来的「声明几条」必须是同一个数，否则 coverage 会因为两处口径不同而永远 INCOMPLETE。
+     */
+    static boolean applicableOnThisPlatform(com.fasterxml.jackson.databind.JsonNode library) {
+        return dev.unimute.preflight.host.LibraryApplicability.appliesOnThisPlatform(library);
     }
 
     /** {@code group:artifact:version[:classifier]} → maven 布局的相对路径；形态不合就返回空串。 */

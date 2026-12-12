@@ -775,6 +775,166 @@ public final class HostIndexJarBuilder {
      * 判定留给调用方。两种「没有」必须分开——「这个 jar 根本没清单」（原始客户端 jar，合法建源）与
      * 「有清单但对不上」（拿过期索引当基准）是两件完全不同的事，混在一个空值里就再也分不出来了。
      */
+    /**
+     * 产物里「本次并进索引的库清单」两格：版本清单声明几条、我们解析成功几条。
+     *
+     * <p><b>为什么这两格必须进产物</b>：读索引的人要回答「这个类本版本确实没有吗」，凭据只能是
+     * 「客户端 jar 与版本声明的全部库都在索引里」。索引 jar 只装宿主类时，那一句就是没有凭据的——
+     * 而缺凭据的否定在归因上必须记我方（{@code …_NOT_PROVEN_ABSENT}），否则就是把自己的视野缺口
+     * 判成模组缺陷。两个数写在产物里，「有没有并库、并全了没有」才跟着内容走，而不是跟着调用者的记性走。
+     *
+     * <p>不写这两格的旧产物保持「不知道」：{@code declared == resolved} 缺席时消费方只能记 INCOMPLETE。
+     */
+    /**
+     * 把「客户端 jar + 版本清单声明的全部库」合成**一个源 jar**，之后走与客户端 jar 完全相同的投影路径。
+     *
+     * <p><b>为什么合成一个源而不是给库另写一条 remap</b>：库 jar 与客户端 jar 是同一个命名空间（官方混淆名），
+     * 必须用同一张 {@link HostNameMappings} 投影。写成两条路径，早晚一条改了另一条不改，症状是库里的
+     * {@code class_} 目标永远命中不了，而日志里一切看起来正常。
+     *
+     * <p><b>同名不同字节必须拒</b>：两份宿主编译成同一个条目却字节不同，说明我们不该在它们之间选一个。
+     * 这里抛 {@link HostClassIndex.ConflictingClassException} 并点名两份来源（与 {@code HostClassIndex.ofSources}
+     * 同一枚异常、同一句话），**不走 overlay 的并成员路径**——那条是给 Forge 补丁面用的，混用会把冲突变成静默覆盖。
+     *
+     * @return 合成后的临时源 jar（调用方负责删除；条目按名字排序，产物与输入顺序无关）
+     */
+    public static Path mergeLibrarySources(Path clientJar, List<Path> libraryJars) throws IOException {
+        Objects.requireNonNull(clientJar, "clientJar");
+        Objects.requireNonNull(libraryJars, "libraryJars");
+        Map<String, byte[]> classes = new TreeMap<>();
+        Map<String, String> origins = new LinkedHashMap<>();
+        // 客户端 jar 的类记成「主源」：库同名的那些只有在事实相同才允许跳过，事实不同必须拒。
+        java.util.Set<String> primary = new java.util.TreeSet<>();
+        addSourceClasses(clientJar, classes, origins, primary);
+        primary.addAll(classes.keySet());
+        for (Path library : libraryJars) {
+            addSourceClasses(requireFile(library, "libraryJar"), classes, origins, primary);
+        }
+        Path merged = Files.createTempFile("host-index-sources-", ".jar");
+        try (ZipOutputStream sink = new ZipOutputStream(Files.newOutputStream(merged))) {
+            for (Map.Entry<String, byte[]> entry : classes.entrySet()) {
+                sink.putNextEntry(new ZipEntry(entry.getKey()));
+                sink.write(entry.getValue());
+                sink.closeEntry();
+            }
+        }
+        return merged;
+    }
+
+    private static void addSourceClasses(
+            Path jar,
+            Map<String, byte[]> classes,
+            Map<String, String> origins,
+            java.util.Set<String> primary)
+            throws IOException {
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            for (ZipEntry entry : java.util.Collections.list(zip.entries())) {
+                if (!entry.getName().endsWith(CLASS_SUFFIX)) {
+                    continue;
+                }
+                // 只并「可索引的类」：`module-info.class`（含多版本 jar 的 `META-INF/versions/N/…`）是打包
+                // 元数据，不是类型；两份库各带一份且字节不同是常态，把它们当冲突会把每次并库都判死。
+                if (entry.getName().endsWith("module-info.class") || entry.getName().startsWith("META-INF/")) {
+                    continue;
+                }
+                byte[] bytes;
+                try (InputStream input = zip.getInputStream(entry)) {
+                    bytes = input.readAllBytes();
+                }
+                String name = entry.getName();
+                byte[] previous = classes.putIfAbsent(name, bytes);
+                if (previous == null) {
+                    origins.put(name, jar.getFileName().toString());
+                    continue;
+                }
+                if (java.util.Arrays.equals(previous, bytes)) {
+                    continue;
+                }
+                // 同名不同字节在真实库集里是常态（fat jar 自带 shade 过的 asm、同一坐标的多份复制）。
+                // 判据与 {HostClassIndex} 一致：比**类的事实**（父类 / 接口 / 字段与方法签名），不比原始字节——
+                // 两次编译同一份源码字节也会不同，比字节会把正常的库集判死。事实相同就留先到的那份并打印，
+                // 事实不同才拒（那才是真的两份不同的类）。
+                if (factsOf(previous).equals(factsOf(bytes))) {
+                    System.out.println("library-list shadowed class=" + name
+                            + " kept=" + origins.get(name) + " dropped=" + jar.getFileName());
+                    continue;
+                }
+                // 宿主自己的类（客户端 jar 的那些）**不许**被库覆盖：那才是这道闸门要防的事
+                // （索引说某个原版类有事实 X、真宿主是 Y，结论会集体指向模组）。
+                if (primary.contains(name) || name.startsWith("net/minecraft/")) {
+                    throw new HostClassIndex.ConflictingClassException(
+                            name, origins.get(name), jar.getFileName().toString());
+                }
+                // 第三方库之间的同名不同事实（asm 9.6 与某个 fat jar 里 shade 的 asm）按 classpath 语义
+                // **先到者胜**，并逐条打印：JVM 解析到的就是先到的那一份，索引必须与它一致。
+                System.out.println("library-list shadowed class=" + name
+                        + " kept=" + origins.get(name) + " dropped=" + jar.getFileName()
+                        + " reason=facts-differ(classpath-first-wins)");
+            }
+        }
+    }
+
+    public static final String LIBRARIES_DECLARED = "source.libraries.declared";
+
+    /** 见 {@link #LIBRARIES_DECLARED}。 */
+    public static final String LIBRARIES_RESOLVED = "source.libraries.resolved";
+
+    /**
+     * 把库清单两格写进**已产出**的索引 jar（同一次生成内调用，产物随即按内容命名）。
+     *
+     * <p>为什么是改产物而不是加一个 {@code project(...)} 参数：{@code project} 有八个重载，
+     * 只为一个可选的账目字段把它们全改一遍，等于让每个调用点都得表态；而这条账目只由「谁并了库」
+     * 那个调用点知道。写在这里仍然是同一份格式的唯一产出方（{@link #PROVENANCE_ENTRY} 只由本类写）。
+     *
+     * @param declared 版本清单声明的库条数
+     * @param resolved 实际并进索引的库条数（{@code 0 <= resolved <= declared}）
+     */
+    public static void writeLibraryInventory(Path jar, int declared, int resolved) throws IOException {
+        Path file = requireFile(jar, "jar");
+        if (declared < 0 || resolved < 0 || resolved > declared) {
+            throw new IllegalArgumentException("库清单数不成立：declared=" + declared + " resolved=" + resolved
+                    + "（要求 0 <= resolved <= declared）；声称并全了必须有据：" + file);
+        }
+        Map<String, String> properties = new LinkedHashMap<>(verifyProvenance(file));
+        properties.put(LIBRARIES_DECLARED, Integer.toString(declared));
+        properties.put(LIBRARIES_RESOLVED, Integer.toString(resolved));
+        StringBuilder text = new StringBuilder();
+        for (Map.Entry<String, String> each : properties.entrySet()) {
+            text.append(each.getKey()).append('=').append(each.getValue()).append('\n');
+        }
+        replaceProvenanceEntry(file, text.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** 重写产物里的 provenance 条目，其余条目原样（字节、顺序、时间戳都不动）。 */
+    private static void replaceProvenanceEntry(Path jar, byte[] content) throws IOException {
+        Path temporary = java.nio.file.Files.createTempFile(jar.getFileName().toString(), ".tmp");
+        try {
+            try (java.util.zip.ZipFile source = new java.util.zip.ZipFile(jar.toFile());
+                    java.util.zip.ZipOutputStream sink = new java.util.zip.ZipOutputStream(
+                            java.nio.file.Files.newOutputStream(temporary))) {
+                for (java.util.Enumeration<? extends ZipEntry> entries = source.entries(); entries.hasMoreElements();) {
+                    ZipEntry entry = entries.nextElement();
+                    byte[] bytes;
+                    try (InputStream raw = source.getInputStream(entry)) {
+                        bytes = PROVENANCE_ENTRY.equals(entry.getName()) ? content : raw.readAllBytes();
+                    }
+                    ZipEntry copy = new ZipEntry(entry.getName());
+                    copy.setTime(entry.getTime());
+                    sink.putNextEntry(copy);
+                    sink.write(bytes);
+                    sink.closeEntry();
+                }
+                if (source.getEntry(PROVENANCE_ENTRY) == null) {
+                    throw new IllegalStateException("产物里没有 " + PROVENANCE_ENTRY + "，无从写库清单: " + jar);
+                }
+            }
+            java.nio.file.Files.move(temporary, jar,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            java.nio.file.Files.deleteIfExists(temporary);
+        }
+    }
+
     public static java.util.Optional<Map<String, String>> provenanceIfPresent(Path jar) throws IOException {
         Path file = requireFile(jar, "jar");
         Map<String, String> properties = new LinkedHashMap<>();
@@ -1870,5 +2030,31 @@ public final class HostIndexJarBuilder {
         List<String> interfaces() {
             return interfaces;
         }
+    }
+
+    /** 一个类文件的事实：父类、接口、字段与方法签名（与 {@link HostClassIndex} 的判据同一形态）。 */
+    private static String factsOf(byte[] bytes) {
+        org.objectweb.asm.ClassReader reader = new org.objectweb.asm.ClassReader(bytes);
+        StringBuilder facts = new StringBuilder();
+        facts.append(reader.getSuperName()).append('|');
+        facts.append(String.join(",", reader.getInterfaces())).append('|');
+        java.util.Set<String> members = new java.util.TreeSet<>();
+        reader.accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+            @Override
+            public org.objectweb.asm.FieldVisitor visitField(
+                    int access, String name, String descriptor, String signature, Object value) {
+                members.add("F " + name + descriptor);
+                return null;
+            }
+
+            @Override
+            public org.objectweb.asm.MethodVisitor visitMethod(
+                    int access, String name, String descriptor, String signature, String[] exceptions) {
+                members.add("M " + name + descriptor);
+                return null;
+            }
+        }, org.objectweb.asm.ClassReader.SKIP_CODE);
+        facts.append(String.join(";", members));
+        return facts.toString();
     }
 }

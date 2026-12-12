@@ -2784,5 +2784,17 @@
     "changed" : [ "src/test/java/dev/unimute/convert/ConverterContractTest.java", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java", "src/test/java/dev/unimute/convert/MetadataKeyClassificationTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/TruncatedMetadataRefusalTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 264：批 5（合并 #465 + #471）。第 26 波冻结。新增 2 项 / 变更 4 项 / 移除 0 项。#465（元数据键归类）：新增 src/test/java/dev/unimute/convert/MetadataKeyClassificationTest.java；变更 src/test/java/dev/unimute/convert/ConverterContractTest.java、src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java、src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（#465 补码，并与 main 侧 P5 五码按「两边都留、不重排」合并）。#471（截断的 fabric.mod.json 走 MOD_METADATA_UNREADABLE）：新增 src/test/java/dev/unimute/host/TruncatedMetadataRefusalTest.java。两笔两两求交为空，合成无冲突（仅 CapabilityGapCodes 追加位按机械冲突合并）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 265,
+    "version" : "1.2.291",
+    "manifestSha256" : "04ff549a1aa50da731ec96136c7adf80d76fcab3696f27edb98a67517bbf0f71",
+    "anchorSha256" : "9b2b5ebc1df79b037fa515ce13c2ef548eb00bd4b45ace9649aeeec58288ece8",
+    "previousEntrySha256" : "e1e7a15f7376fafb6b7909b00f4ebf7e05f2393b226e3d373d6bdd0ce6fdcfe8",
+    "commit" : "206de731f268eb3fd6c90718213dd1ca34464796",
+    "parentCommit" : "d9930321a338faac1f4226eceecfb99c6e8d4423",
+    "added" : [ "src/test/java/dev/unimute/report/CodesContractTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/report/CodesContractTest.java" ],
+    "removed" : [ ],
+    "reason" : "#479 对外码表全文改由 CI 产物承载：仓内只留生成器与用例，不再登记 docs/codes-contract.json，也不再带 VERSION/HISTORY。新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/report/CodesContractTest.java，按 CLS-016 登记其内容哈希。"
   } ]
 }

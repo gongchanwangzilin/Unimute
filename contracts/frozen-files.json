@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.301",
+  "frozenVersion" : "1.2.302",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "#477 的 access widener 应用路径让 architectury-9.2.14-fabric 的真实缺口由 284 降到 30（CI run 49014404635 在 head cb7ec2497 上对 45 件的实测，问题清单里只有这一件），按该用例自身口径「变少也失败并要求同步更新基线」把基线一并改掉：变更 1 / 新增 0 / 移除 0，唯一路径 src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java，其余 44 件一个未动。按 CLS-016 与 CLS-024 记账。",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（7da6ef48208075ef3f466215eccd9113e7212693332331716126162e932e109d → 4a6e98bae8c7f21a0adb69abfc68e213d53537fafa69769b0c5debedb227c223）" ],
+    "reason" : "#501 官方名目标投影：混合命名空间里带官方名的注入目标不再一律判未解析，按映射表有没有 mojmap 列分两路，判不了仍带码拒绝。新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/preflight/host/OfficialNameTargetProjectionTest.java；host/** 不在冻结根内，host/LoaderMain.java 不进账。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/preflight/host/OfficialNameTargetProjectionTest.java" ],
+    "changed" : [ ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1418,6 +1418,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（7da6ef48208075ef3f466215eccd9113e7212693332331716126162e932e109d → 4a6e98bae8c7f21a0adb69abfc68e213d53537fafa69769b0c5debedb227c223）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "#501 官方名目标投影：混合命名空间里带官方名的注入目标不再一律判未解析，按映射表有没有 mojmap 列分两路，判不了仍带码拒绝。新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/preflight/host/OfficialNameTargetProjectionTest.java；host/** 不在冻结根内，host/LoaderMain.java 不进账。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/preflight/host/OfficialNameTargetProjectionTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1969,6 +1974,7 @@
     "src/test/java/dev/unimute/preflight/host/MemberPairRoundTripTest.java" : [ "descriptor", "descriptorRewriteFallbacksAreCountedNotSwallowed", "everyMemberRoundTripsThroughEveryOrderedPair", "name", "spelling" ],
     "src/test/java/dev/unimute/preflight/host/MemberTranslationContractTest.java" : [ "aMemberThatTheHostDoesNotDeclareIsReportedAsUnresolvedNotAsSilence", "fromMappingsGivesATranslatorThatFindsAnIntermediaryMemberOnAMojmapIndexedHost", "namespaceSpellingsGivesTheThreeWaysToNameAClass", "tick" ],
     "src/test/java/dev/unimute/preflight/host/OfficialMojmapIntermediaryTableTest.java" : [ "theTableCarriesClassesAndMembersInThreeNamespaces" ],
+    "src/test/java/dev/unimute/preflight/host/OfficialNameTargetProjectionTest.java" : [ "officialNameTargetIsStillRefusedWhenTheTableCarriesNoMojmapColumn", "officialNameTargetResolvesWhenTheTableHasAMojmapColumn" ],
     "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" : [ "classOf", "corporaShareIndexedVersion", "describe", "isOutsideClientJar", "isVanilla", "missingInputs", "namespaceOf", "realClientJarIsIndexedInBothNamespaces", "realHostIndexClearsClassUnresolvedForRealArtifacts", "requireInputs", "unmappedClassesAreWhyOneIndexServesOneNamespace" ],
     "src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java" : [ "method", "privateMemberIsNotAccessibleWithoutAnyWidener", "sameMemberBecomesWidenedOnceTheWidenerIsInTheRegistry", "unresolvableTargetGetsNoAccessVerdictAtAll" ],
     "src/test/java/dev/unimute/preflight/host/RegistryMemberNamespaceTest.java" : [ "fieldNamespaceResolvesTheFieldOnly", "methodNamespaceResolvesTheMethodAndIgnoresTheField", "sameNameFieldAndMethodIsAmbiguousWithoutANamespace" ],
@@ -3881,6 +3887,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/OfficialMojmapIntermediaryTableTest.java",
     "sha256" : "27ef0b862b39910cdda30db5da24e7edb373f89abd8fc7859616feb284f6cc9b"
+  }, {
+    "path" : "src/test/java/dev/unimute/preflight/host/OfficialNameTargetProjectionTest.java",
+    "sha256" : "a70cf6be0a9be04e13905750b856efb6ce71c55c41767898b4337218e82b9af6"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java",
     "sha256" : "0118d7af5d600416b3ecf86a2ffa83b568d16f0a48cc58c20da25aab6caa256d"

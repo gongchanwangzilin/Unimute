@@ -2916,5 +2916,17 @@
     "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java" ],
     "removed" : [ ],
     "reason" : "#477 的 access widener 应用路径让 architectury-9.2.14-fabric 的真实缺口由 284 降到 30（CI run 49014404635 在 head cb7ec2497 上对 45 件的实测，问题清单里只有这一件），按该用例自身口径「变少也失败并要求同步更新基线」把基线一并改掉：变更 1 / 新增 0 / 移除 0，唯一路径 src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java，其余 44 件一个未动。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 276,
+    "version" : "1.2.302",
+    "manifestSha256" : "58556ff44a931efbc395148d474abaefaef0d90f4b52735671f63308aac654af",
+    "anchorSha256" : "501fd77da3db17073e805c94e4c55608c9b316d764965a3d0dcb18a31483d5cc",
+    "previousEntrySha256" : "3f393f9021b210207990c18102234106d15d9746bd9a5408795d57748ab165f4",
+    "commit" : "1526d78864534a28ebe906263dd36b157752608e",
+    "parentCommit" : "cb9dad6afa8a7f698b5dd8e85c4f8da6d906e489",
+    "added" : [ "src/test/java/dev/unimute/preflight/host/OfficialNameTargetProjectionTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/OfficialNameTargetProjectionTest.java" ],
+    "removed" : [ ],
+    "reason" : "#501 官方名目标投影：混合命名空间里带官方名的注入目标不再一律判未解析，按映射表有没有 mojmap 列分两路，判不了仍带码拒绝。新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/preflight/host/OfficialNameTargetProjectionTest.java；host/** 不在冻结根内，host/LoaderMain.java 不进账。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

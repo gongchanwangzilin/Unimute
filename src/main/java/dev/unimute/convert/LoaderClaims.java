@@ -241,6 +241,22 @@ public final class LoaderClaims {
             claims = List.copyOf(claims);
             notes = List.copyOf(notes);
         }
+
+        /**
+         * 这次判定属于「Forge 线」：我们知道它是 Forge 家族，但**分不清 Forge 还是 NeoForge**。
+         *
+         * <p>1.20.1 的 NeoForge（47.x）是 Forge 47.x 的分叉，两者共用 {@code META-INF/mods.toml}、共用
+         * {@code net.minecraftforge} 包名、依赖里都写 {@code modId="forge"}（逐字段对照见
+         * {@code docs/real-mod-corpus.md}）。所以这个标记**不改变判定结论**——判 {@code forge} 是对的——
+         * 它只把「结论之上还有一层分不清」这件事显式带出来，供身份作答与观测行使用
+         * （{@link dev.unimute.adapt.identity.ForgeLineIdentity}）。
+         *
+         * <p>为什么不用它去推翻判定：换成一个「分不清」的新格式会让 {@code NEOFORGE} 与 {@code FORGE}
+         * 两条转换路径的选择失去依据，而制品本身的字节只支持 Forge 那一套。
+         */
+        public boolean forgeLine() {
+            return format == Format.FORGE;
+        }
     }
 
     /**

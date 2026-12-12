@@ -83,18 +83,20 @@ public final class NativePackage {
     /** 读一个制品；普通 jar 返回 {@link Result.Absent}。IO 问题照常抛（环境问题不折算成拒绝）。 */
     public static Result read(Path jar) throws IOException {
         try (ZipFile zip = new ZipFile(jar.toFile())) {
-            byte[] declareBytes = entryBytes(zip, DECLARE);
-            byte[] lockBytes = entryBytes(zip, LOCK);
-            if (declareBytes == null && lockBytes == null) {
+            java.util.Optional<byte[]> declareBytes = entryBytes(zip, DECLARE);
+            java.util.Optional<byte[]> lockBytes = entryBytes(zip, LOCK);
+            if (declareBytes.isEmpty() && lockBytes.isEmpty()) {
                 return new Result.Absent();
             }
-            if (lockBytes == null) {
+            if (lockBytes.isEmpty()) {
+                reportDefect(NativeCodes.PACKAGE_LOCK_MISMATCH, "lock.json 不在包里（declare.json 在）");
                 return refused(NativeCodes.PACKAGE_LOCK_MISMATCH, "lock.json 不在包里（declare.json 在）");
             }
-            if (declareBytes == null) {
+            if (declareBytes.isEmpty()) {
+                reportDefect(NativeCodes.PACKAGE_LOCK_MISMATCH, "declare.json 不在包里（lock.json 在）");
                 return refused(NativeCodes.PACKAGE_LOCK_MISMATCH, "declare.json 不在包里（lock.json 在）");
             }
-            return verify(jar, zip, declareBytes, lockBytes);
+            return verify(jar, zip, declareBytes.get(), lockBytes.get());
         }
     }
 
@@ -105,6 +107,7 @@ public final class NativePackage {
             lock = JSON.readTree(lockBytes);
             declare = JSON.readTree(declareBytes);
         } catch (IOException unreadable) {
+            reportDefect(NativeCodes.PACKAGE_LOCK_MISMATCH, "lock/declare 不是合法 JSON：" + unreadable.getMessage());
             return refused(NativeCodes.PACKAGE_LOCK_MISMATCH, "lock/declare 不是合法 JSON：" + unreadable.getMessage());
         }
         if (!"1".equals(lock.path("schema").asText(""))) {
@@ -127,9 +130,9 @@ public final class NativePackage {
             return refused(NativeCodes.PACKAGE_LOCK_MISMATCH, "declare.digest 不符：记录=" + expectedDeclare
                     + " 实算=" + declareDigest);
         }
-        byte[] contentBytes = entryBytes(zip, CONTENT);
-        if (contentBytes != null) {
-            String contentDigest = canonicalDigest(List.of(new Item(CONTENT, contentBytes)));
+        java.util.Optional<byte[]> contentBytes = entryBytes(zip, CONTENT);
+        if (contentBytes.isPresent()) {
+            String contentDigest = canonicalDigest(List.of(new Item(CONTENT, contentBytes.get())));
             String expectedContent = lock.path("content").path("digest").asText("");
             if (!expectedContent.isEmpty() && !contentDigest.equals(expectedContent)) {
                 return refused(NativeCodes.PACKAGE_LOCK_MISMATCH, "content.digest 不符：记录=" + expectedContent
@@ -195,14 +198,18 @@ public final class NativePackage {
 
     /** declare 与包内 native 描述符不一致：以 declare 为准，但必须留痕。 */
     private static void declarationConflict(ZipFile zip, JsonNode declare, List<String> notes) throws IOException {
-        byte[] fabric = entryBytes(zip, "fabric.mod.json");
-        if (fabric == null) {
-            return;
+        java.util.Optional<byte[]> fabric = entryBytes(zip, "fabric.mod.json");
+        if (fabric.isPresent()) {
+            conflictAgainstFabric(fabric.get(), declare, notes);
         }
+    }
+
+    private static void conflictAgainstFabric(byte[] fabric, JsonNode declare, List<String> notes) {
         JsonNode descriptor;
         try {
             descriptor = JSON.readTree(fabric);
         } catch (IOException unreadable) {
+            reportDefect(NativeCodes.DECLARATION_CONFLICT, "fabric.mod.json 读不出来：" + unreadable.getMessage());
             notes.add(NativeCodes.DECLARATION_CONFLICT + " detail=fabric.mod.json 读不出来：" + unreadable.getMessage());
             return;
         }
@@ -260,18 +267,23 @@ public final class NativePackage {
         return left.length - right.length;
     }
 
-    private static byte[] entryBytes(ZipFile zip, String name) throws IOException {
+    private static java.util.Optional<byte[]> entryBytes(ZipFile zip, String name) throws IOException {
         ZipEntry entry = zip.getEntry(name);
         if (entry == null || entry.isDirectory()) {
-            return null;
+            return java.util.Optional.empty();
         }
-        return read(zip, entry);
+        return java.util.Optional.of(read(zip, entry));
     }
 
     private static byte[] read(ZipFile zip, ZipEntry entry) throws IOException {
         try (InputStream input = zip.getInputStream(entry)) {
             return input.readAllBytes();
         }
+    }
+
+    /** 唯一的失败汇：一行带码诊断（码 + 证据）。 */
+    private static void reportDefect(String code, String detail) {
+        System.out.println("native " + code + " " + detail);
     }
 
     private static Result refused(String code, String detail) {
@@ -292,12 +304,14 @@ public final class NativePackage {
 
     /** 用例与诊断用：把结论文本化（台账/摘要里那一行）。 */
     public static String describe(Result result) {
-        return switch (result) {
-            case Result.Absent absent -> "native=absent";
-            case Result.Verified verified -> "native=verified payload=" + verified.payloadSha256()
+        if (result instanceof Result.Verified verified) {
+            return "native=verified payload=" + verified.payloadSha256()
                     + " sizeBytes=" + verified.payloadSizeBytes()
                     + (verified.notes().isEmpty() ? "" : " notes=" + verified.notes());
-            case Result.Refused refused -> "native=refused code=" + refused.code() + " detail=" + refused.detail();
-        };
+        }
+        if (result instanceof Result.Refused refused) {
+            return "native=refused code=" + refused.code() + " detail=" + refused.detail();
+        }
+        return "native=absent";
     }
 }

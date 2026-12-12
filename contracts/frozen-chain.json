@@ -2556,5 +2556,17 @@
     "changed" : [ "src/test/java/net/minecraftforge/common/loot/LootContextPatchFaceTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 245：补登记 src/test/java/net/minecraftforge/common/loot/LootContextPatchFaceTest.java（新增 1 项 / 变更 0 项 / 移除 0 项）。该文件由 #405 经 #436 带入 main，在旧门禁（ancestry-path）下不可见，新门禁（#433）合入后显形；本笔只补这条认领，不改任何测试内容。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；全区间回溯审计（atEntrySeq=180 起 65 段）显示本笔之前漏登记 1 条，即该文件。"
+  }, {
+    "seq" : 246,
+    "version" : "1.2.272",
+    "manifestSha256" : "d06655a80906a627e6782eb5a13a581a77775626b92964392c13eb693b514b2b",
+    "anchorSha256" : "f78f66474bca14efc0129100cc1bef4c7496140009e8e3ffbc9900a6c5f98fb0",
+    "previousEntrySha256" : "0a5486c6b4e20813860d87c42270a0f91186e0b6c8629cbac2db3808490f3187",
+    "commit" : "78314bbed2c9259bdcea1e01a8da87137a64a7fb",
+    "parentCommit" : "548b9f31488f7e13c402ef4dd8703301c56b0cb8",
+    "added" : [ "src/test/java/dev/unimute/boot/ui/SplashGapListMatchesCountTest.java", "src/test/java/dev/unimute/failure/PlayerFacingCopyVoiceTest.java", "src/test/java/dev/unimute/host/TraceInvalidMarkerTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/RefusalCodesExport.java", "src/test/java/dev/unimute/boot/ui/SplashGapListMatchesCountTest.java", "src/test/java/dev/unimute/failure/PlayerFacingCopyVoiceTest.java", "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java", "src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java", "src/test/java/dev/unimute/host/TraceInvalidMarkerTest.java", "src/test/java/dev/unimute/report/CrashPageTest.java", "src/test/java/dev/unimute/report/DependencyHintsTest.java", "src/test/java/dev/unimute/report/GapNoticeTest.java", "src/test/java/dev/unimute/report/ModListPageTest.java", "src/test/java/dev/unimute/ui/PlayerFacingCopyVoiceTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 246：本笔合并 3 个 PR（#372 报告文案 / #373 玩家门面第三人称 / #437 TRACE_INVALID 迁事件码表）；#434 已按用户新口径撤出、不在本笔。第 6 波冻结。新增 3 项 / 变更 8 项 / 移除 0 项。新增：src/test/java/dev/unimute/boot/ui/SplashGapListMatchesCountTest.java、src/test/java/dev/unimute/failure/PlayerFacingCopyVoiceTest.java、src/test/java/dev/unimute/host/TraceInvalidMarkerTest.java。变更：src/main/java/dev/unimute/contract/RefusalCodesExport.java、src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java、src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java、src/test/java/dev/unimute/report/CrashPageTest.java、src/test/java/dev/unimute/report/DependencyHintsTest.java、src/test/java/dev/unimute/report/GapNoticeTest.java、src/test/java/dev/unimute/report/ModListPageTest.java、src/test/java/dev/unimute/ui/PlayerFacingCopyVoiceTest.java。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
   } ]
 }

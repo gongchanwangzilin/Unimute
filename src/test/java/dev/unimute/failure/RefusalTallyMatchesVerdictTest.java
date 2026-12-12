@@ -18,15 +18,21 @@ import org.junit.jupiter.api.Test;
  */
 class RefusalTallyMatchesVerdictTest {
 
-    /** 与生产入口同形的 trace 校验拒绝：加载器内部不变量被破坏。 */
-    private static LoadRefusal traceInvalid() {
+    /**
+     * 与生产入口同形的一条「我们自己出错」的拒绝：加载器内部不变量被破坏。
+     *
+     * <p>举例从 {@code TRACE_INVALID} 换成 {@code ENTRYPOINT_NOT_REACHED}：前者已按裁定移进
+     * {@code EventCodes}（装配期崩溃标记，不产出拒绝判决），拿它当拒绝记录本身就不再成立。
+     * 这条用例要钉的东西没变——**桶读归因表、不读 kind**。
+     */
+    private static LoadRefusal ourDefectRefusal() {
         return Refusals.capabilityGap(
                 "loader-main",
                 "放行前必须给出自洽的 trace：trace 不自洽说明装配层已经出错",
                 "CLS-025",
-                "TRACE_INVALID",
+                Refusals.ENTRYPOINT_NOT_REACHED,
                 "[appleskin]",
-                "trace 校验未通过，拒绝放行: inputs 不能为空：放行的 trace 必须能说出加载了哪些制品");
+                "入口点声明了却没跑到：本次启动没有执行到它，原因由同一制品上更具体的那条明细给出");
     }
 
     /**
@@ -38,19 +44,19 @@ class RefusalTallyMatchesVerdictTest {
      */
     @Test
     void tallyBucketReadsAttributionNotKind() {
-        LoadRefusal refusal = traceInvalid();
+        LoadRefusal refusal = ourDefectRefusal();
         RefusalTally tally = RefusalTally.of(List.of(refusal));
 
         assertEquals(FailureKind.LOADER_DEFECT, refusal.kind(), "装配层出错是加载器缺陷");
         assertEquals(
-                AttributionTable.Debt.OUR_DEBT, AttributionTable.of(refusal.code()), "trace 自检失败是我方债");
+                AttributionTable.Debt.OUR_DEBT, AttributionTable.of(refusal.code()), "我们自己漏档是我方债");
         assertEquals(1, tally.total(), "一条拒绝只算一次");
         // 桶与 kind 无关（这一条没变），但「我方债」不再等于「缺口」：
-        // TRACE_INVALID 是我们**写错了**，不是我们**没做到**——它进 LOADER_SELF_DEFECT。
+        // 这一类是我们**写错了**（漏档），不是我们**没做到**——它进 LOADER_SELF_DEFECT。
         // 判据只有一处：CapabilityGapCodes.isCapabilityGap(code) 为假的 OUR_DEBT 就是自缺陷。
         assertFalse(
                 CapabilityGapCodes.isCapabilityGap(refusal.code()),
-                "TRACE_INVALID 不是能力缺口：我们没有「还没实现」它，我们是把它记错了");
+                "这条码不是能力缺口：我们没有「还没实现」它，我们是把它漏掉了");
         assertEquals(
                 1,
                 tally.in(RefusalTally.Bucket.LOADER_SELF_DEFECT).size(),
@@ -74,7 +80,7 @@ class RefusalTallyMatchesVerdictTest {
             AttributionTable.Debt debt = AttributionTable.of(code);
             // 桶只有两个来源，缺一不可：① 缺口码 → 缺口桶（这一档由 CapabilityGapCodes 决定，
             // 不由归因表决定）；② 其余按归因表的债。原先这里把 OUR_DEBT 整个等价成 CAPABILITY_GAP，
-            // 于是「我们做错了」（TRACE_INVALID 这类自缺陷）被印成「我们还没实现」。
+            // 于是「我们做错了」（ENTRYPOINT_NOT_REACHED 这类自缺陷）被印成「我们还没实现」。
             RefusalTally.Bucket expected = CapabilityGapCodes.isCapabilityGap(code)
                     ? RefusalTally.Bucket.CAPABILITY_GAP
                     : switch (debt) {
@@ -118,7 +124,7 @@ class RefusalTallyMatchesVerdictTest {
 
     @Test
     void singleRefusalProducesExactlyOneNonEmptyBucket() {
-        RefusalTally tally = RefusalTally.of(List.of(traceInvalid()));
+        RefusalTally tally = RefusalTally.of(List.of(ourDefectRefusal()));
         long nonEmpty = java.util.Arrays.stream(RefusalTally.Bucket.values())
                 .filter(bucket -> !tally.in(bucket).isEmpty())
                 .count();

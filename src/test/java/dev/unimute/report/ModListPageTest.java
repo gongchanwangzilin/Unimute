@@ -87,7 +87,7 @@ class ModListPageTest {
                 "报告说它进了运行期，那禁用就是没生效——这是我方缺陷，不许当成玩家操作错了");
         String text = ModListPage.text(rows);
         assertTrue(text.contains("共 3 件，启用 2 件，禁用 1 件"), "汇总按禁用清单计数: " + text);
-        assertTrue(text.contains("这是我们的缺陷，不是你的操作错了"), "玩家读到的必须是我们认账");
+        assertTrue(text.contains("这是加载器的缺陷，不是你的操作错了"), "玩家读到的必须是我们认账");
         assertTrue(text.contains("码 " + ModListPage.CODE_DISABLED_BUT_LOADED), "带码，报表按码聚合");
     }
 

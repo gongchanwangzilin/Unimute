@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.294",
+  "frozenVersion" : "1.2.298",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "#482 让 @ModifyConstant 从注入器缺口退账，schema amendment 追加 1 个 InjectionStrategy 枚举值：新增 2 / 变更 4 / 移除 0。新增 src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java、src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java；变更 schema/umir-v1.schema.json（枚举 MODIFY_CONSTANT 进 schema）、contracts/compat.json、src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java、src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随缺口下降下调）。按 CLS-016 与 CLS-024 记账。",
-    "added" : [ "src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java", "src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java" ],
-    "changed" : [ "contracts/compat.json（91f764e2559c0e1e81faafc81eff45b3efddd6fee1f3322b587022ce832d89ad → 68e2d2b64bfedc3f9094a450a072542a34c368d2ca7f1253cd24aecea09cbd60）", "schema/umir-v1.schema.json（7f2701227e63f129816e608b2ddce65be832be6fb051a0cb09f2a02ef4717cd9 → 00d227f90d0e4988565e1111edf86f4d00527d5baeef9d76ee1e854e3382d258）", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（fc268e782f940f3f631b3ddc6c79caaf5bc6b7d34f083982712b69693d27dcc6 → 9d514ccbd07014183d27b416b2cf9ccd20e95e642f7f2fda0c811bfc8993e3db）", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java（13e12afd994d786c07f64d7a606de2a518b781ede911f386c6e36cdb493f3c71 → ffe412302bc07d82d9f56a9da979f437203f09ff01bde9e9f41edc048766e46f）" ],
+    "reason" : "#490 在冻结之后补的一笔（两处永假分支删掉、渲染事实改从 IR 真实目标算）带来的新用例：新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java；plan/** 与 host/** 不在冻结根内，故 plan/RenderTier.java 与 host/LoaderPipeline.java 不进账。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" ],
+    "changed" : [ ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1383,6 +1383,26 @@
     "added" : [ "src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java", "src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java" ],
     "changed" : [ "contracts/compat.json（91f764e2559c0e1e81faafc81eff45b3efddd6fee1f3322b587022ce832d89ad → 68e2d2b64bfedc3f9094a450a072542a34c368d2ca7f1253cd24aecea09cbd60）", "schema/umir-v1.schema.json（7f2701227e63f129816e608b2ddce65be832be6fb051a0cb09f2a02ef4717cd9 → 00d227f90d0e4988565e1111edf86f4d00527d5baeef9d76ee1e854e3382d258）", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（fc268e782f940f3f631b3ddc6c79caaf5bc6b7d34f083982712b69693d27dcc6 → 9d514ccbd07014183d27b416b2cf9ccd20e95e642f7f2fda0c811bfc8993e3db）", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java（13e12afd994d786c07f64d7a606de2a518b781ede911f386c6e36cdb493f3c71 → ffe412302bc07d82d9f56a9da979f437203f09ff01bde9e9f41edc048766e46f）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "#484 把 @Coerce、@Group、@Dynamic 三个元注解从缺口桶挪进观测桶（@Intrinsic 与 @Implements 留原处）：新增 1 / 变更 1 / 移除 0。新增 src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java；变更 src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随观测化下调）。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（9d514ccbd07014183d27b416b2cf9ccd20e95e642f7f2fda0c811bfc8993e3db → 7da6ef48208075ef3f466215eccd9113e7212693332331716126162e932e109d）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "#271 把测试夹具的二进制收进冻结清单：ContractFreezer 的收件范围追加 .jar 与 .sha256 两种扩展名（只收这两类），探针 jar 与它的校验和从此改一个字节就能被看见。新增 5 / 变更 1 / 移除 0。新增 src/test/resources/native-package/probemod-fabric-1.20.1.jar 与其 .sha256、probemod-fabric-1.20.1-no-entrypoint.jar 与其 .sha256、以及 src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar.sha256", "src/test/resources/native-package/probemod-fabric-1.20.1.jar", "src/test/resources/native-package/probemod-fabric-1.20.1.jar.sha256" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（171790462ecf332fb6ab3f532da2a8bdd45dcb856885b25a558725c14c81e5f6 → cb8a4adba018d342b30274aaca5f75961a9e9209c6ad7b189a25dee7c7160f7d）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "#490 P5 渲染档：渲染风险行单独展示、不参与缺口计数也不改判决，并补两份判定来源用例。新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java、src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java；plan/** 不在冻结根内，故 plan/RenderTier.java 不进账。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java", "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
+  }, {
+    "reason" : "#490 在冻结之后补的一笔（两处永假分支删掉、渲染事实改从 IR 真实目标算）带来的新用例：新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java；plan/** 与 host/** 不在冻结根内，故 plan/RenderTier.java 与 host/LoaderPipeline.java 不进账。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1455,6 +1475,7 @@
     "src/test/java/dev/unimute/contract/ContractIntegrityTest.java" : [ "anchorChainReportsABrokenLinkWhenBothFilesAreHandEdited", "anchorProtectsTheRecomputationReason", "chainIsAnchoredToGitHistory", "changedFileReportsOldAndNewHash", "checklistV2ExtendsV1WithoutRewriting", "checklistV3ExtendsV2WithoutRewriting", "checklistV4ExtendsV3WithoutRewriting", "checklistV5ExtendsV4WithTheFrozenFileCheck", "checklistV6ExtendsV5WithTheRecordTamperingCheck", "deletedTestMethodsAreNamedInTheFailure", "deletingATestMethodIsReportedByName", "droppingAManifestEntryIsCaughtByTheAnchor", "existingDecisionRecordsCannotBeRewrittenInPlace", "frozenContractFilesAreUnmodified", "manifestCoversEveryProtectedFile", "manifestIsWellFormedAndCoversBothContractRoots", "manifestItselfIsAnchored", "manifestRecordsWhyItWasRecomputed", "reasonCountsMustMatchTheActualDiff", "reasonValidationRejectsVagueOrUninformativeText", "recordRewritesAreRejectedUnlessAmended", "repositoryRecomputeChainIsLinked", "survivingCase" ],
     "src/test/java/dev/unimute/contract/ContractShippingTest.java" : [ "bothRuntimeContractsAreOnTheClasspath", "clauseRegistryPrefersTheClasspathCopy", "versionIdentityIsReadFromTheClasspathFirst" ],
     "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java" : [ "everyDeliveryDocStatsTableDeclaresItsCorpus", "isStatsTableHeader", "labelledStatsTablePasses", "realCorpusDeclarationPasses", "unlabelledStatsTableIsRejected" ],
+    "src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java" : [ "everyFixtureBinaryIsRegisteredWithItsExactBytes", "oneChangedByteInAFixtureJarChangesItsRecordedHash", "oneChangedByteInAWrittenDigestIsAlsoVisible", "otherBinariesStayOutOfTheManifest", "sha256Hex" ],
     "src/test/java/dev/unimute/contract/FreezerRootsCoverageTest.java" : [ "freezerRootsCoverEveryCoverageRoot", "newContractFileIsHashedButLedgerFilesAreNot" ],
     "src/test/java/dev/unimute/contract/GateSelfProofTest.java" : [ "amendment", "amendmentCannotExemptEvidenceParsing", "chainEntryMayNotSmuggleUndeclaredChanges", "commit", "deletingAProtectedFileNeedsARemovalRecord", "forgedChainEntryIsRejectedBecauseItsCommitIsNotInHistory", "gateImplementationItselfIsFrozen", "git", "hashOfManifestEntry", "reason", "sampleCase", "traceVersionDifferenceIsReportedFirst", "write" ],
     "src/test/java/dev/unimute/contract/MinecraftVersionTableTest.java" : [ "everyRowCarriesAllNineKeysAndSaysWhichVersionItDescribes", "knownVersionsPointAtExactlyTheseRows", "minecraftVersionsOf", "remapAndClientMappingsUseOnlyTheirDeclaredValues", "theBlockSaysItDoesNotTakePartInRangeEvaluation", "theTargetVersionIsMeasuredAndEveryOtherRowSaysUnverified", "theUnobfuscatedVersionDeclaresAbsentMappingsAndIdentityRemap" ],
@@ -1479,6 +1500,7 @@
     "src/test/java/dev/unimute/convert/GapLedgerSegmentReconcileTest.java" : [ "dependencyMissingFromBothSidesThrows", "entrypointMissingFromBothSidesThrows", "equalCountsPassForEverySegment", "gapsAndIgnoredCountTowardTheRightSide", "mixinConfigMissingFromBothSidesThrows", "unaccountableNeedsAReasonAndCountsCannotBeNegative", "unaccountableSegmentIsReportedInsteadOfChecked", "unavailableSurfaceMarksEverySegmentAndNeverPretendsToReconcile" ],
     "src/test/java/dev/unimute/convert/GeneratedAccessorNameCaseTest.java" : [ "allCapsConstantNameKeepsItsCaseInsteadOfBeingMangled", "camelCaseNameStillLosesItsFirstLetter" ],
     "src/test/java/dev/unimute/convert/InjectionSelectorAbsentTest.java" : [ "injectWithMethodSelectorIsCarriedWithoutExtraUnmapped", "injectWithoutMethodSelectorIsRecordedAsUnmapped" ],
+    "src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java" : [ "genuinelyUnimplementedFamiliesKeepTheirGap", "metaAnnotationIsRecordedAsAnObservationAndNotAsAnInjectorGap" ],
     "src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java" : [ "instanceFamilyDecidesWhenBothSidesCarryCode", "instanceFamilyWithoutCodeFallsBackToByteEvidence", "legacyEntryKeepsTheByteEvidenceConclusion", "unknownSourceNeverDecides" ],
     "src/test/java/dev/unimute/convert/LoadUnitExpansionTest.java" : [ "everyDeclarationBecomesItsOwnUnit", "fabricJson", "modsToml", "multiModsTomlSectionsExpandPerSection", "neoforgeToml", "sideDivergenceKeepsEachSideAndIsNotRefused", "singleDeclarationArtifactIsOneExclusiveUnit", "stubDeclarationDoesNotVetoTheRealOne", "twoVersionsUnderOneIdAreRefusedWithBothOriginals", "unitLayerAddsNoFieldToTheArtifactDeclaration" ],
     "src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java" : [ "loserIsNamedNotJustCounted", "singleSubstantiatedCandidateStillEmitsTheStructuredEvidenceLine" ],
@@ -1864,8 +1886,11 @@
     "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java" : [ "blankProvidedModIdIsRejected", "identityJsonShapeMatchesSchemaPropertiesExactly", "identityWithoutProvidesCarriesEmptyArrayNotMissingField", "providesAreSortedByModIdAndSerializeAsObjects" ],
     "src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java" : [ "accessWidenerDeclarationRequiresAllThreeParts", "accessWidenersAreOrderedByEntryAndDeclarationsAreDeduplicated", "blankShadowMemberIsRejectedRatherThanSilentlyDropped", "entrypointWithoutMethodReferenceCarriesNullAndWithItCarriesBothParts", "methodReferenceDescriptorMustCarryAReturnType", "mixinClassWithoutOptionalOrShadowsSaysNothingRatherThanDeclaringEmpty", "shadowMembersAreSortedAndDeduplicated" ],
     "src/test/java/dev/unimute/plan/InjectionMergeTest.java" : [ "differentCodeIsKeptForTheInjectionLayerToSettle", "falsificationOneOperandApartIsNeverMerged", "sameCodeMergesIntoOneEntryAndSaysWhichTwo", "uncomputablePayloadStopsWithItsCodeAndTheFirstReason" ],
+    "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java" : [ "printedRiskLinesCarryTheThreeExistingCodesInFixedOrder", "printedRiskLinesDoNotTouchTheGapCount", "renderOwnerInConflictProducesARiskRowWithoutChangingTheRename", "singleSidedRenderAdditionProducesNoRisk" ],
     "src/test/java/dev/unimute/plan/MemberNamespacePlanTest.java" : [ "conflictRenamesTheLaterUnitOnly", "decisionIsReusedAcrossRunsEvenWhenTheRankFlips", "differentDescriptorIsNotAConflict", "noConflictRenamesNothing", "swappingTheRankSwapsWhoIsRenamed", "threeWayCollisionKeepsExactlyOneOriginalName", "unimutePrefixIsDoubledSoAModCannotImpersonateUs", "unrenamableParticipantBecomesARiskNotARename" ],
     "src/test/java/dev/unimute/plan/PlanUniquenessTest.java" : [ "aDeclarationWithoutNamedClassesIsNotTreatedAsEqualToAnother", "byteIdenticalCodeKeepsOneOwnerAndSaysWhoSharesIt", "differentBytesKeepBothOwners", "differentRegistrationIdsCoexist", "digestOf", "ledgerIsIndependentOfInputOrder", "perturbingOneUnitsBytesPreventsTheMerge", "sameRegistrationIdFromTwoUnitsIsRefusedAsLoaderDefect", "threeDeclarationsOfOneJarCollapseToOneCodeCopy" ],
+    "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" : [ "clinitLandingProducesTheInitOrderRow", "duplicatedLandingKeyIsTheOnlyWayToTheHookOrderRow", "namingTheThreadEntrySuppressesTheAffinityRow" ],
+    "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" : [ "everyCheckSaysWhatItCannotSee", "nonRenderClassesAreNotMisreadAsPrefixHits", "theDeadPackageIsNotAPrefix", "thePrefixListIsTheOneMeasuredInTheHandoffDoc" ],
     "src/test/java/dev/unimute/plan/RenderTierTest.java" : [ "blaze3dPlaintextTargetIsARenderUnit", "coverageLineSaysKnownOnlyWithMeasuredNumbers", "declaredPipelineReplacementIsARenderUnit", "hookOrderIsUndecidedOnlyWhenTwoInjectionsShareALanding", "initializerTouchingMemberIsFlagged", "ordinaryUnitGetsNoRiskLines", "rendererPackageTargetIsARenderUnit", "threadAffinityIsUnprovenWithoutTheEntryReferenceAndDisappearsWithIt" ],
     "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java" : [ "assertUnlistedParameterIsRefused", "constructedArtifactWithoutParametersIsExplicitlyAdmitted", "constructorDescriptorReturningSomethingElseIsRefusedAsMalformed", "descriptorThatIsNotAMethodDescriptorIsRefusedAsMalformed", "entrypointAskingForAnUnlistedTypeIsRefusedNamingTheMissingType", "entrypointTakingAJavaLangStringIsRefusedNamingTheType", "entrypointTakingAnUnknownThirdPartyTypeIsRefusedNamingTheType", "entrypointTakingBusAndContainerIsExplicitlyAdmittedThroughThePipeline", "preflightJudgmentFollowsTheProvidersDeclarationInsteadOfAnInternalList", "singleSideModClassIsNotAnEntrypointAmbiguity", "twoBothSideModClassesStayAnExplicitAmbiguityRefusal" ],
     "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java" : [ "bareMemberNameResolvesWhenUniqueAndMalformedTextIsStillRefused", "classPresenceAloneDoesNotResolveMember", "constructorsAndStaticInitializersAreResolvedFromTheMemberTable", "corruptClassAbortsIndexingInsteadOfBeingSkipped", "emptyHostResolvesNothingAndStillConstructs", "indexIsDeterministicRegardlessOfEntryOrder", "indexesClassesDirectoryAsHost", "preflightAcceptsWhenHostDeclaresTarget", "preflightRefusesWhenHostLacksTarget", "resolved", "resolvesDeclaredMethodInHostJar", "writeClassFiles" ],
@@ -2177,7 +2202,7 @@
     "sha256" : "7223b26464e498c6775131ccab00f1b2574ca667a576402b0cb78c512f720732"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezer.java",
-    "sha256" : "171790462ecf332fb6ab3f532da2a8bdd45dcb856885b25a558725c14c81e5f6"
+    "sha256" : "cb8a4adba018d342b30274aaca5f75961a9e9209c6ad7b189a25dee7c7160f7d"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
     "sha256" : "61bbce3b228a5ae3253ddcb6ae19cc61d45c09b3c5d27c0fadf0a0792780bd6c"
@@ -2401,6 +2426,9 @@
     "path" : "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java",
     "sha256" : "fff7abdb64dfe5752f98bc4328f8d0ea78fa1cb2bea70fac566467ef9bd18f32"
   }, {
+    "path" : "src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java",
+    "sha256" : "6130bf4f9c98b5ff6e8de4f1a739a02265f35e6b11e62dfeb88ff03c9f9eb640"
+  }, {
     "path" : "src/test/java/dev/unimute/contract/FreezerRootsCoverageTest.java",
     "sha256" : "4c23989911af1d6b0fd3100bf79d732f432aeab9b4523ecbd3639b30cb531481"
   }, {
@@ -2429,7 +2457,7 @@
     "sha256" : "48628a51ab262fdca5f5d0076c2d7a6940aed8d630a6130d52b4e980b1cd5add"
   }, {
     "path" : "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java",
-    "sha256" : "9d514ccbd07014183d27b416b2cf9ccd20e95e642f7f2fda0c811bfc8993e3db"
+    "sha256" : "7da6ef48208075ef3f466215eccd9113e7212693332331716126162e932e109d"
   }, {
     "path" : "src/test/java/dev/unimute/convert/DependenciesReconcileRealArtifactTest.java",
     "sha256" : "13add1e7440dee06d80fc3b05e1e9acd252570b536508f0dea08dbcbe5022405"
@@ -2472,6 +2500,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/convert/InjectionSelectorAbsentTest.java",
     "sha256" : "cfdee5a30cbb544ce5e838876cc4f704349427a1cef06852b133991488bdc387"
+  }, {
+    "path" : "src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java",
+    "sha256" : "927201b4fc9324127d5d31106d4d41a58072983a8bbdb79b7f48865a810205a2"
   }, {
     "path" : "src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java",
     "sha256" : "8fbd416e95654b8d534fecada55f4cc7d3447dfba0b80e474a1aa86475e967fd"
@@ -3628,11 +3659,20 @@
     "path" : "src/test/java/dev/unimute/plan/InjectionMergeTest.java",
     "sha256" : "cd49b2f6ca493a4f65d6027e24089770aacaf9c9f8bd38bf1b5e69ccc058eb84"
   }, {
+    "path" : "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java",
+    "sha256" : "5b7caa279132041efa60ba0a6d1f8685de516a89fe942308bb8c050800ee28c2"
+  }, {
     "path" : "src/test/java/dev/unimute/plan/MemberNamespacePlanTest.java",
     "sha256" : "37d1653a115f1e0419368e6e53e9db29fac2520da75853d4a64a7fb68515dae8"
   }, {
     "path" : "src/test/java/dev/unimute/plan/PlanUniquenessTest.java",
     "sha256" : "5411a1c63e60d2e81f37d278f348b74d104b07beaed6f0b95be05149151a9e2b"
+  }, {
+    "path" : "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java",
+    "sha256" : "691514907585869e4dfd14316c156dc6a2c8c7f3052869e35365c4c68d75cf29"
+  }, {
+    "path" : "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java",
+    "sha256" : "f950c0b82e537478d4e4e8959b0ba5903effb9c6fd32bc16d892a186323f2022"
   }, {
     "path" : "src/test/java/dev/unimute/plan/RenderTierTest.java",
     "sha256" : "ae8aceef73a43afecf87e550a834832bbd78772c4dd89e8d7d3569900a624a9a"
@@ -4017,6 +4057,18 @@
   }, {
     "path" : "src/test/java/org/jetbrains/annotations/Nullable.java",
     "sha256" : "7a89477e8ed7dac9f5e0b9f0f7b3b87c23cd891cfbdba80cc2bee238f0bcd5b2"
+  }, {
+    "path" : "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar",
+    "sha256" : "86dac8422af7103bafacccc8b6e6d17c749d3aa2d97e2c65493309ddb0c54e03"
+  }, {
+    "path" : "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar.sha256",
+    "sha256" : "9e198a035f8ccbe332d97b5ede8d6aeaf552e38d29f7042406c665d3b4e3e3b5"
+  }, {
+    "path" : "src/test/resources/native-package/probemod-fabric-1.20.1.jar",
+    "sha256" : "a48f13e3f3a1f33862701db434943bb99756ba495b868d84d4268e2b7c1cdc63"
+  }, {
+    "path" : "src/test/resources/native-package/probemod-fabric-1.20.1.jar.sha256",
+    "sha256" : "50c3977205b5e366d1b5996d69bd1760af08c1e455266ad10d288e5d04775299"
   }, {
     "path" : "src/test/resources/player-surface/launch.json",
     "sha256" : "f69a62f2dff084b625f4fdbef37d2cffc4ce0b4244efea8c6ee349f9f817c723"

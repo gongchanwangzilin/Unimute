@@ -171,6 +171,23 @@ bash scripts/judge-corpus.sh --corpus <dir> --dist dist --libraries <libs> \
 
 报表必须**数量与性质两栏并列**：条数下降但性质变坏（我方债 → 制品级误拒）一律记回归。
 
+### 4.1 计划面与装载面：两列永远同时出现
+
+**同一个制品在两个面上的判决可以不同，而且不同才是常态。** 实据：`cloth-config-11.1.136-forge.jar`
+在计划面是 `PLAN_OK gaps=0`（转换 + 预检 + 静态计划算得出来），在装载面是 `PARTIAL_LOAD`
+（`LoadReport` 里带一条 `INSTANCE_NONE`——进了宿主但有一项没生效）。
+
+规矩：
+
+1. 报任何一批读数时，**计划面与装载面两列同时给**（各有自己的判据与类别词表，见上表与
+   `scripts/load-side-acceptance.sh`）；
+2. 只给一面时，**表格标题必须写明是哪一面**（例：「计划面读数（judge-corpus，只判不装载）」）；
+3. 两个面的数**不许相减、不许合成一个通过率**：它们回答的是「算得出来吗」与「进了宿主且零缺口吗」；
+4. 装载面的 `PASS(load)` 判 `LoadReport.summary().gaps == 0`（有缺口的**件数**），明细条数是另一个数，
+   两个名字分开写（`gap-artifacts` / `gap-lines`）；
+5. 装配走的路与游戏走的路必须是同一段（`HostLauncher.assemble` = `launch` 起游戏之前那一段）；
+   结构上不许分叉由 `scripts/tests/load-side-assembly-single-path.sh` 钉住。
+
 ---
 
 ## 5. 五组（每组独立结论表头，禁止合成一个总通过率）

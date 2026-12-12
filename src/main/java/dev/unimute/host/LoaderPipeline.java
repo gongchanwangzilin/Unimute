@@ -1557,12 +1557,21 @@ public final class LoaderPipeline {
         for (UmIr.Mod ir : mods) {
             java.util.Set<String> targets = new java.util.TreeSet<>();
             java.util.List<String> landings = new java.util.ArrayList<>();
+            boolean threadEntryNamed = false;
+            boolean clinitLanding = false;
             for (UmIr.MixinConfig config : ir.mixins()) {
                 for (UmIr.MixinClass mixin : config.mixins()) {
                     for (UmIr.InjectionTarget target : mixin.injectionTargets()) {
                         String owner = target.targetClass().replace('.', '/');
                         targets.add(owner);
                         landings.add(owner + "#" + target.member());
+                        // 两个事实都从 IR 里的真实目标算出来，不许再传常量：传常量会让
+                        // RENDER_INIT_ORDER_UNPROVEN 永远产不出来（一条从没分类过的判决路径）。
+                        String memberName = target.member();
+                        int paren = memberName.indexOf('(');
+                        String bareName = paren < 0 ? memberName : memberName.substring(0, paren);
+                        threadEntryNamed |= dev.unimute.plan.RenderTier.THREAD_ENTRY_MEMBERS.contains(bareName);
+                        clinitLanding |= bareName.startsWith("<clinit>");
                     }
                 }
             }
@@ -1571,7 +1580,7 @@ public final class LoaderPipeline {
                 provided.add(each.modId());
             }
             subjects.add(new dev.unimute.plan.RenderTier.Subject(
-                    ir.mod().id(), targets, false, provided, false, landings));
+                    ir.mod().id(), targets, threadEntryNamed, provided, clinitLanding, landings));
         }
         int renderUnits = 0;
         for (dev.unimute.plan.RenderTier.Verdict verdict
@@ -1601,6 +1610,11 @@ public final class LoaderPipeline {
         MemberNamespace.install(members.renames());
         members.ledger().forEach(line -> formatNotes.add("member-namespace " + line));
         members.risks().forEach(line -> formatNotes.add("member-namespace " + line));
+        // 渲染档风险行：单独一节，带既有码；**只做展示**，不参与 gaps 计数、不改变任何判决。
+        java.util.List<dev.unimute.plan.MemberNamespacePlan.RenderRiskLine> renderRisks =
+                dev.unimute.plan.MemberNamespacePlan.renderRiskLines(memberAdditions);
+        renderRisks.forEach(line -> formatNotes.add("member-namespace-render " + line.code() + " " + line.text()));
+        formatNotes.add("member-namespace-render rows=" + renderRisks.size() + " gaps-source=unchanged");
         formatNotes.add("member-namespace renamed=" + members.renamed() + " facts=" + memberAdditions.size()
                 + " store=" + members.store().map(java.nio.file.Path::toString).orElse("none"));
         if (configRoot == null) {

@@ -2832,5 +2832,53 @@
     "changed" : [ "contracts/compat.json", "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java", "src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java", "src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java" ],
     "removed" : [ ],
     "reason" : "#482 让 @ModifyConstant 从注入器缺口退账，schema amendment 追加 1 个 InjectionStrategy 枚举值：新增 2 / 变更 4 / 移除 0。新增 src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java、src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java；变更 schema/umir-v1.schema.json（枚举 MODIFY_CONSTANT 进 schema）、contracts/compat.json、src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java、src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随缺口下降下调）。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 269,
+    "version" : "1.2.295",
+    "manifestSha256" : "64304821bf081931bd230cf5a12dce0ae3098eea12abe19f5f9c73a273caa9d1",
+    "anchorSha256" : "10cd39b856842fad4e76a01295633f2dcfc76c4c7213ad05a061fbc54e1c80b3",
+    "previousEntrySha256" : "389c7fe8965eea5307193eae037343799a7695a63e3ab7fae2709e048f1f4135",
+    "commit" : "7ef503f5113c2ee69fbed68e408b2ad4afe800b9",
+    "parentCommit" : "43d54a81ee3587694bd1053425093129cbe82062",
+    "added" : [ "src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java" ],
+    "removed" : [ ],
+    "reason" : "#484 把 @Coerce、@Group、@Dynamic 三个元注解从缺口桶挪进观测桶（@Intrinsic 与 @Implements 留原处）：新增 1 / 变更 1 / 移除 0。新增 src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java；变更 src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随观测化下调）。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 270,
+    "version" : "1.2.296",
+    "manifestSha256" : "4195cf538f2d35cc29e1b61c2d3a4d4df1854aa1b60cc727506e3861977a7ac5",
+    "anchorSha256" : "2fc4f9d6f82a85d3e9f4a7806e117d763e0c2ab20e05d26ca1f8ff4d897b921b",
+    "previousEntrySha256" : "c86351fa5eca6f6d1adc9d8bba9de10f2efd7555878ebc9ad921f0da116a48c4",
+    "commit" : "26dc463d6217e99827efa5d744a33191ac541434",
+    "parentCommit" : "43d54a81ee3587694bd1053425093129cbe82062",
+    "added" : [ "src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar.sha256", "src/test/resources/native-package/probemod-fabric-1.20.1.jar", "src/test/resources/native-package/probemod-fabric-1.20.1.jar.sha256" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java" ],
+    "removed" : [ ],
+    "reason" : "#271 把测试夹具的二进制收进冻结清单：ContractFreezer 的收件范围追加 .jar 与 .sha256 两种扩展名（只收这两类），探针 jar 与它的校验和从此改一个字节就能被看见。新增 5 / 变更 1 / 移除 0。新增 src/test/resources/native-package/probemod-fabric-1.20.1.jar 与其 .sha256、probemod-fabric-1.20.1-no-entrypoint.jar 与其 .sha256、以及 src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 271,
+    "version" : "1.2.297",
+    "manifestSha256" : "5384eb51bb2bb998ae54610e28395ceb40ddca458378f511cf097de4d913aed3",
+    "anchorSha256" : "cbfc2cb38d031fcd15ff777c25017d673f3beac9cc821a88ef8a13c5966658d9",
+    "previousEntrySha256" : "4ae283f922b8162a35705fd5c5181386718824cb09b6742fab17f9f7a65a38e9",
+    "commit" : "bfea2e7f49eca82ac9fff47f44aa88061cda01fd",
+    "parentCommit" : "8da96870579673ff62e4a366fe7d2016ac4050ec",
+    "added" : [ "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java", "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java", "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" ],
+    "removed" : [ ],
+    "reason" : "#490 P5 渲染档：渲染风险行单独展示、不参与缺口计数也不改判决，并补两份判定来源用例。新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java、src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java；plan/** 不在冻结根内，故 plan/RenderTier.java 不进账。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 272,
+    "version" : "1.2.298",
+    "manifestSha256" : "b70831b59d8a9a1cf1f8eedb31cdaf10e253f3cad356ea8501a1f32f4f82af5d",
+    "anchorSha256" : "925f324918c34fd950bde884a924846fbd5adfb27f46929d64722c80cf000cfe",
+    "previousEntrySha256" : "e913971ecf03b4dbd844261c42b2f2ecb584512ecbccc19a3e97eb7a3c3396c9",
+    "commit" : "ecc89a4bc10edf1c38e907cd31504e67acb15f9f",
+    "parentCommit" : "b31d97b774da53777905a44ab355ea0f4f1e0667",
+    "added" : [ "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" ],
+    "removed" : [ ],
+    "reason" : "#490 在冻结之后补的一笔（两处永假分支删掉、渲染事实改从 IR 真实目标算）带来的新用例：新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java；plan/** 与 host/** 不在冻结根内，故 plan/RenderTier.java 与 host/LoaderPipeline.java 不进账。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

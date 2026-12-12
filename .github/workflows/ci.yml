@@ -59,6 +59,12 @@ on:
         description: 'gameTest：true = 跑 src/gameTest 里需要真原版类型的用例（要客户端类型，默认不跑）'
         required: false
         default: ''
+      # 只给 batch-acceptance 用：验收组（all / maid / create / render）。默认 all。
+      # 传一个不存在的组会让 acceptance-run 退出 2、表出不来、作业按设计变红——这就是「表缺失」的反例入口。
+      group:
+        description: 'batch-acceptance：验收组（all / maid / create / render），默认 all'
+        required: false
+        default: 'all'
 
 jobs:
   # `build` 在**所有**事件上跑，`workflow_dispatch` 也是。理由：2026-12-04 那一发只带了
@@ -1253,3 +1259,97 @@ jobs:
 
       - name: Check commit trailers for ${{ steps.range.outputs.label }}
         run: bash scripts/check-commit-trailers.sh '${{ steps.range.outputs.base }}' '${{ steps.range.outputs.head }}'
+  # 发布数字的**唯一合法来源**：45 件真实语料的 batch 验收。
+  #
+  # 为什么它不拦 PR、但**表出不来时必须红**：它是「读数产线」，不是「代码门」——所以它不在必需检查集里、
+  # 也没有任何 job `needs` 它，红不拦合并。但「绿着而没有任何读数」是最坏的结果（比红糟），所以：
+  #   * 表出不来 → 报告步骤 `exit 1` 并打出 run_dir / `ls` / 日志里的 ACCEPTANCE_* 行，作业真的红；
+  #   * 不再用 `continue-on-error` —— 那会让「没出表」伪装成成功，前三次实测已经两次踩到这个形态。
+  #
+  # 为什么只在 dispatch 与 push:main 上跑：45 件逐件判要几十分钟，挂到每个 PR push 上是成本与
+  # 噪声，不是信号。发布数字本来也只在 main 上取。
+  #
+  # 输入从哪儿来（不许在 CI 里跑一份不完整的语料还给出通过率）：
+  #   * 45 件语料：`.github/actions/mc-inputs` → `$UNIMUTE_MC_CORPUS_1_20_1`，按
+  #     `scripts/corpus-1201.tsv` 里钉死的 Modrinth 不可变 URL 取，逐件核 sha512 + sha256 + 字节数；
+  #   * 宿主 client jar 与 mojmap 表：`scripts/fetch-mojang-inputs.sh --require 1.20.1/mojmap`；
+  #   * 加载器发行件：`build` 作业上传的 `loader-dist` artifact（按内容 sha256 自证，见 README.txt）。
+  # 少任何一样，`acceptance-run.sh` 会 `ACCEPTANCE_FAILED kind=input` 退出 3，不产出表格。
+  batch-acceptance:
+    name: batch acceptance (plan face, not a required check)
+    if: always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 与 build / probe 同一个复合 action：语料与库只解析一次、缓存键是内容指纹。
+      - name: CI inputs (Mojang libraries + 1.20.1 corpus)
+        uses: ./.github/actions/mc-inputs
+
+      - name: Mojang inputs (client jar + mapping tables)
+        run: bash scripts/fetch-mojang-inputs.sh --require 1.20.1/mojmap
+
+      # 发行件来自 `build`：`loader-dist.sh` 的 classpath.txt 是相对路径，粘到哪儿都一致，
+      # 所以这里不重编、不重打，直接用 build 已经打过的那一份。
+      - name: Download the loader distribution
+        uses: actions/download-artifact@v4
+        with:
+          name: loader-dist
+          path: build/loader-dist
+
+      # 一批 45 件。`--group all` 就是清单里的全部；分组汇总由下一步从 summary.tsv 折出来，
+      # 不重跑 judge（重跑一次就多一份可能不一致的输入）。
+      # `acceptance-run.sh` 的输出目录带一层时间戳（`<out>/<stamp>/<label>`），所以这里把脚本自己
+      # 打的那行 `ACCEPTANCE_GROUP … out=<RUN_DIR>` 里的路径记下来给下一步用——不要去猜目录名。
+      # `set +e` 是必需的：judge 的退出码要原样保留（非零也要出表），而 `bash -e` 会在那一行中止整步。
+      # `acceptance-run.sh` 的输出目录带一层时间戳（`<out>/<stamp>/<label>`），所以路径从脚本自己打的
+      # `ACCEPTANCE_GROUP … out=<RUN_DIR>` 那行取——不猜目录名。命令一律写成一行：YAML 的 `run: |` 是
+      # 字面块，写 `\` 续行会被原样交给 bash（上一发就是这么坏的：run_dir 取到空、报告整段没出）。
+      # `set +e` 是必需的：judge 的退出码要原样保留（非零也要出表），而 `bash -e` 会在那一行中止整步。
+      - name: Batch acceptance (all 45 artifacts)
+        run: |
+          set +e
+          set -uo pipefail
+          : > build/acceptance.log
+          bash scripts/acceptance-run.sh --group "${{ inputs.group || 'all' }}" --corpus "${UNIMUTE_MC_CORPUS_1_20_1:?mc-inputs did not export the corpus path}" --dist build/loader-dist --libraries "${UNIMUTE_MC_LIBRARIES:?mc-inputs did not export the libraries path}" --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --out build/acceptance 2>&1 | tee build/acceptance.log
+          rc=${PIPESTATUS[0]}
+          grep -m1 '^ACCEPTANCE_GROUP ' build/acceptance.log | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^out=/) { sub(/^out=/, "", $i); print $i; exit } }' > build/acceptance.run-dir
+          echo "judge_exit=$rc run_dir=$(cat build/acceptance.run-dir)"
+          exit 0
+
+      # 表格与汇总**即使上一步红了也要出**：DID_NOT_RUN>0 时那份「没跑起来」的清单才是要读的东西。
+      - name: Roll the release table
+        if: always()
+        run: |
+          set -uo pipefail
+          # 表出不来就让作业红：绿着而没有任何读数，比红更糟（前三次实测里有两次就是这种形态）。
+          # 诊断三样一起打：解析到的 run_dir、acceptance 输出目录的实际内容、日志里出现过的 ACCEPTANCE_* 行。
+          run_dir=$(cat build/acceptance.run-dir 2>/dev/null || true)
+          echo "run_dir=${run_dir:-<none>}"
+          if [ -z "$run_dir" ] || [ ! -d "$run_dir" ]; then
+            echo "REPORT_FAILED kind=input detail=run-dir-unresolved path=${run_dir:-<none>}"
+            echo '--- ls build/acceptance:'; ls -R build/acceptance 2>&1 | head -20
+            echo '--- ACCEPTANCE_* lines in the log:'; grep -E '^ACCEPTANCE_' build/acceptance.log 2>&1 | head -5
+            exit 1
+          fi
+          bash scripts/acceptance-ci-report.sh --run "$run_dir" --manifest scripts/corpus-1201.tsv --out build/acceptance/report.md --title "batch acceptance: 45 real artifacts (group=${{ inputs.group || 'all' }}, plan face)" || { echo 'REPORT_FAILED kind=report detail=roller-exit'; exit 1; }
+          if [ ! -s build/acceptance/report.md ]; then echo 'REPORT_FAILED kind=report detail=empty-report'; exit 1; fi
+          cat build/acceptance/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the batch report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: batch-acceptance-${{ github.sha }}
+          path: |
+            build/acceptance
+          if-no-files-found: warn

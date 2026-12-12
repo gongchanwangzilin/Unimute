@@ -61,16 +61,17 @@ public class MixinProbe {
 }
 JAVA
     "$JAVAC" --release "$RELEASE" -cp "$CP" -d "$CLS" "$SRC/dev/unimute/probe$SIDE/MixinProbe.java" || exit 3
+    # 最小合法形态：只写 required / package / mixins。为跑通**去掉了两个键**（写在报告里，不许当成
+    # 加载器已支持它们）：`client`（我们按缺口判，未承载）与 `injectors.defaultRequire`（同上）。
     cat > "$CLS/$MOD.mixins.json" <<JSON
-{"required": true, "package": "dev.unimute.probe$SIDE", "compatibilityLevel": "JAVA_21",
- "client": ["MixinProbe"], "injectors": {"defaultRequire": 0}}
+{"required": true, "package": "dev.unimute.probe$SIDE", "mixins": ["MixinProbe"]}
 JSON
     cat > "$CLS/fabric.mod.json" <<JSON
 {"schemaVersion": 1, "id": "$MOD", "version": "1.0.0", "name": "$MOD probe",
  "mixins": ["$MOD.mixins.json"], "entrypoints": {}}
 JSON
     ( cd "$CLS" && "$JAR" cf "$OUT/$MOD.jar" . ) || exit 3
-    echo "PROBE jar=$OUT/$MOD.jar sha256=$(sha256sum "$OUT/$MOD.jar" | cut -d' ' -f1)"
+    echo "PROBE jar=$OUT/$MOD.jar sha256=$(sha256sum "$OUT/$MOD.jar" | cut -d' ' -f1) keys-removed=client,injectors.defaultRequire"
 done
 
 if [ "$FAULTY" = "1" ]; then

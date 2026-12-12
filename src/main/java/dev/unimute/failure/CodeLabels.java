@@ -233,7 +233,7 @@ public final class CodeLabels {
         register(map, new Label(
                 Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED, Owner.LOADER_DEBT,
                 "这个模组用了 Fabric 支持的一种入口写法，加载器还没支持；游戏可以继续，这个模组的初始化不会执行。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-004"));
         register(map, new Label(
                 Refusals.MIXIN_SLICE_MALFORMED, Owner.MOD_DEFECT,
@@ -243,17 +243,17 @@ public final class CodeLabels {
         register(map, new Label(
                 Refusals.UNMAPPED_DECLARATIONS, Owner.LOADER_DEBT,
                 "这个模组有一些声明，加载器还没能承接；游戏可以继续，那几项声明不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。逐条缺口的清单见 --dump-unmapped 输出。",
+                "模组作者无需改动。逐条缺口的清单见 --dump-unmapped 输出。",
                 "CLS-006"));
         register(map, new Label(
                 Refusals.ENTRYPOINT_NOT_REACHED, Owner.LOADER_DEBT,
                 "这个模组声明了自己的入口，但这次启动没有执行到，游戏可以继续；原因见同一条的下一行。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。原因由同一制品上更具体的那条明细给出。",
+                "模组作者无需改动。原因由同一制品上更具体的那条明细给出。",
                 "CLS-004"));
         register(map, new Label(
                 Refusals.MIXIN_WILDCARD_NOT_EXPANDED, Owner.LOADER_DEBT,
                 "加载器把一条通配注入送进了只收单值的入口，和模组无关；游戏可以继续，那条注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修法是把调用点改到多值入口。",
+                "模组作者无需改动。修法是把调用点改到多值入口。",
                 "CLS-005"));
         // 归属=我方缺陷（主导者 2026-11-30 裁定）：trace 自身不合法，走 INTERNAL_DEFECT 那条路，整件停下。
         // 不记「我方债」——债是「没做、继续加载」，这条是「我们坏了、停机请人交报告」，两件事。
@@ -278,35 +278,35 @@ public final class CodeLabels {
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组把注入打在构造器或静态初始化上，加载器还不支持这种位置；游戏可以继续，那段代码不会被改写。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 处理器返回类型原文 + 目标类型 + 我们判不了宽度的那一步
         register(map, new Label(
                 CapabilityGapCodes.Code.HANDLER_COERCION_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组的注入处理器要求把返回值转成另一种类型，加载器判断不了该转多宽；游戏可以继续，那一处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 重映射表条目原文 + 我们索引里该类型的键
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组的重映射表里有一条类型引用，加载器解析不出；游戏可以继续，依赖它的那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 目标类名 + 索引类数 + 覆盖来源与指纹
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(), Owner.LOADER_DEBT,
                 "这个模组要改的类不在加载器这次看到的游戏类里；游戏可以继续，相关功能不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 签名原文 + 换算失败的那个类型
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED.code(), Owner.LOADER_DEBT,
                 "这个模组写的成员签名，加载器没能换算到游戏那一侧的名字，所以对不上；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 模组声明的签名 + 宿主同名成员的签名
@@ -330,42 +330,42 @@ public final class CodeLabels {
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(), Owner.LOADER_DEBT,
                 "这个模组的目标方法有多个同名重载而它没写签名，加载器不能替它挑；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 成员的 access 标记 + 放宽规则是否命中
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_NOT_ACCESSIBLE.code(), Owner.LOADER_DEBT,
                 "这个模组要改的成员在游戏里是私有的，加载器没能放开它；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 通配原文 + 我们算出的命中数
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组用带通配符的目标写法，加载器还没有一次打多处的通道；游戏可以继续，那些目标不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 正则原文 + 我们试过的匹配方式
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组用正则表达式挑注入目标，加载器还不解释正则；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 成员名与签名 + 索引覆盖类数 + 查过的父类层数
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(), Owner.LOADER_DEBT,
                 "这个模组要改的成员，在加载器这次看到的游戏类里找不到；游戏可以继续，相关功能不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 已探查的层级 + 父链
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组的目标成员在更上层的父类里，而加载器只查到一层；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 目标原文 + 覆盖结论 + 索引类数
@@ -386,161 +386,161 @@ public final class CodeLabels {
         register(map, new Label(
                 CapabilityGapCodes.Code.CLAUSE_REGISTRY_UNAVAILABLE.code(), Owner.LOADER_DEBT,
                 "加载器自己的条款表没读到，拒绝理由里的条款号可能查不到；游戏可以继续，这是加载器的问题，请向加载器开发者报告。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-010"));
 
         // evidence: 身份三栏里哪几栏缺 + 元数据入口位置
         register(map, new Label(
                 CapabilityGapCodes.Code.MOD_IDENTITY_UNKNOWN.code(), Owner.LOADER_DEBT,
                 "这份制品的身份没读全，游戏可以继续，只是模组列表里那几栏会留空。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 待补证据
         register(map, new Label(
                 CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), Owner.LOADER_DEBT,
                 "窗口标题没能换成加载器的标题，游戏可以继续，你会看到游戏原来的标题。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "-"));
 
         // evidence: 待补证据
         register(map, new Label(
                 CapabilityGapCodes.Code.UI_BRAND_TITLE_THREAD_UNPROVEN.code(), Owner.LOADER_DEBT,
                 "窗口标题的改动没有可验证的证据，游戏可以继续，只是标题可能还是原来的。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "-"));
 
         // evidence: 描述符路径 + 我们查过的三份描述符
         register(map, new Label(
                 CapabilityGapCodes.Code.SOURCE_LOADER_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组用的来源格式，加载器还不认识；游戏可以继续，但它声明的功能不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 入口声明原文 + 参数形态
         register(map, new Label(
                 CapabilityGapCodes.Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组的入口需要一种启动参数，加载器还不支持；游戏可以继续，它的初始化可能拿不到这些参数。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-004"));
 
         // evidence: 注解原文 + 出现次数
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_INJECTOR_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组用了加载器还不支持的注入注解；游戏可以继续，那几处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 配置里要求的次数 + 配置文件路径
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组要求每处注入至少命中若干次，加载器还没有这个计数能力；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 注入点原文 + 我们的词表
         register(map, new Label(
                 CapabilityGapCodes.Code.AT_KIND_UNKNOWN.code(), Owner.LOADER_DEBT,
                 "这个模组用的注入点种类，加载器还不认识；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 平移写法的原文
         register(map, new Label(
                 CapabilityGapCodes.Code.AT_SHIFT_BY_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组要求注入点按指令条数平移，加载器只支持向前和向后两个方向；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 元素原文与它所在的注入点
         register(map, new Label(
                 CapabilityGapCodes.Code.AT_ELEMENT_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组在注入点上写了加载器还不支持的元素；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 区间原文与元素名
         register(map, new Label(
                 CapabilityGapCodes.Code.SLICE_ELEMENT_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组在注入区间上写了加载器还不支持的元素；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 端点原文
         register(map, new Label(
                 CapabilityGapCodes.Code.SLICE_SPECIFIER_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组要求把一整段区间都算进去，加载器只支持收敛到一条指令；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 注解原文 + 元素名
         register(map, new Label(
                 CapabilityGapCodes.Code.ELEMENT_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组用了加载器还不支持的注解元素；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 数组原文 + 目标个数
         register(map, new Label(
                 CapabilityGapCodes.Code.SELECTOR_TARGET_ARRAY_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组用数组形式列出了多个注入目标，加载器还没支持；游戏可以继续，那些目标不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 放宽文件的条目数 + 包内路径
         register(map, new Label(
                 CapabilityGapCodes.Code.ACCESS_WIDENER_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组用放宽文件开放了私有成员，加载器还不处理这种文件；游戏可以继续，依赖它的功能可能出错。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 插件配置原文 + 类名
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_PLUGIN_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组带了会改注入集合的插件，加载器不在流程里执行它；游戏可以继续，实际生效的注入可能和它预期不同。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 嵌套条目名 + 内层描述符
         register(map, new Label(
                 CapabilityGapCodes.Code.NESTED_JAR_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组把依赖打在自己的包里，加载器还没展开这一层；游戏可以继续，内层声明不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 适配器声明原文
         register(map, new Label(
                 CapabilityGapCodes.Code.LANGUAGE_ADAPTER_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组用一种非 Java 语言写的入口，加载器还没有对应的适配层；游戏可以继续，它的初始化不会执行。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 声明条目数 + 包内路径
         register(map, new Label(
                 CapabilityGapCodes.Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组用访问转换声明开放成员，加载器还不处理这种声明；游戏可以继续，依赖它的功能可能出错。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 规则原文 + 断在哪一跳（找类/找成员/认修饰符）
         register(map, new Label(
                 CapabilityGapCodes.Code.ACCESS_TRANSFORMER_UNRESOLVED.code(), Owner.LOADER_DEBT,
                 "这个模组的一条访问转换规则，加载器解析不到目标；游戏可以继续，那条放宽不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 期望的规则条数 vs 实际读到的条数 + 数据路径
         register(map, new Label(
                 CapabilityGapCodes.Code.ACCESS_TRANSFORMER_SOURCE_MISSING.code(), Owner.LOADER_DEBT,
                 "加载器自带的那份访问放宽数据没读到，本次只有模组自己的那几条生效；游戏可以继续，部分功能可能出错。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 规则原文 + 查过的来源（索引 / 别名表 / 本批制品自有类）与各自的命中数
         register(map, new Label(
                 CapabilityGapCodes.Code.ACCESS_TRANSFORMER_TARGET_ABSENT.code(), Owner.LOADER_DEBT,
                 "这个模组的一条访问放宽规则指向的类或成员在游戏里找不到，加载器跳过了那一条；游戏可以继续，依赖这条放宽的功能可能出错。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 声明的配置数 + 实际接到的注入类数
@@ -561,98 +561,98 @@ public final class CodeLabels {
         register(map, new Label(
                 CapabilityGapCodes.Code.REFMAP_DECLARED_BUT_ABSENT.code(), Owner.LOADER_DEBT,
                 "这个模组的重映射表在包里但读不到，加载器按原名继续；游戏可以继续，部分注入可能落空。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 官方类名 + 我们已有的投影来源
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(), Owner.LOADER_DEBT,
                 "这个模组按官方名写了目标类，加载器没有那张类级对照表；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 声明出现的位置与注解原文
         register(map, new Label(
                 CapabilityGapCodes.Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组在类级别上声明了唯一成员，加载器还不支持这种写法；游戏可以继续，那条声明不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 字段或方法级别的私有成员声明（与类级那枚分开记，两条债的修法不同）
         register(map, new Label(
                 CapabilityGapCodes.Code.UNIQUE_MEMBER_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组用了 Mixin 私有成员，加载器暂时不会把它和游戏里的同名成员隔开；模组其余功能照常加载。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 内层库名 + 跳过原因
         register(map, new Label(
                 CapabilityGapCodes.Code.NESTED_LIBRARY_SKIPPED.code(), Owner.LOADER_DEBT,
                 "这个模组内嵌的依赖库被加载器跳过了；游戏可以继续，依赖它的那部分可能有缺失。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 订阅声明原文
         register(map, new Label(
                 CapabilityGapCodes.Code.EVENT_LISTENER_UNRESOLVED.code(), Owner.LOADER_DEBT,
                 "这个模组订阅的事件，加载器认不出落点，回调不会派发；游戏可以继续，相关行为不会发生。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 钩子声明原文
         register(map, new Label(
                 CapabilityGapCodes.Code.CLIENT_HOOK_UNRESOLVED.code(), Owner.LOADER_DEBT,
                 "这个模组的客户端钩子，加载器没找到落点；游戏可以继续，相关画面或输入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 配置条目 + 包内查过的条目数
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_CLASS_BYTES_ABSENT.code(), Owner.LOADER_DEBT,
                 "这个模组的注入配置点名的类在包里不存在；游戏可以继续，那条注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 注册值类型 + 注册表名
         register(map, new Label(
                 CapabilityGapCodes.Code.REGISTRY_VALUE_CLASS_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组注册的东西类型，加载器还不支持；游戏可以继续，那个注册项不会出现。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 注册表标识
         register(map, new Label(
                 CapabilityGapCodes.Code.REGISTRY_SLOT_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组往一个加载器还不认识的注册表里注册东西；游戏可以继续，那个注册项不会出现。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 注册调用原文
         register(map, new Label(
                 CapabilityGapCodes.Code.REGISTRY_UNMAPPED.code(), Owner.LOADER_DEBT,
                 "这个模组注册东西的写法，加载器认得出但没办法映射；游戏可以继续，那个注册项不会出现。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 订阅形态原文 + 条数
         register(map, new Label(
                 CapabilityGapCodes.Code.EVENT_UNMAPPED.code(), Owner.LOADER_DEBT,
                 "这个模组订阅事件的方式，加载器认得出但没办法映射；游戏可以继续，那些回调不会发生。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 调用形态原文
         register(map, new Label(
                 CapabilityGapCodes.Code.CLIENT_UNMAPPED.code(), Owner.LOADER_DEBT,
                 "这个模组用客户端接口的方式，加载器认得出但没办法映射；游戏可以继续，相关画面功能不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 入口类名 + 包内条目
         register(map, new Label(
                 CapabilityGapCodes.Code.MOD_CLASS_UNRESOLVED.code(), Owner.LOADER_DEBT,
                 "这个模组描述里点名的入口类在包里不存在；游戏可以继续，它的初始化不会执行。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
         register(map, new Label(
                 CapabilityGapCodes.Code.MOD_MAPPINGS_ABSENT.code(), Owner.LOADER_DEBT,
@@ -663,21 +663,21 @@ public final class CodeLabels {
         register(map, new Label(
                 CapabilityGapCodes.Code.MAPPING_NAMESPACE_COLUMN_ABSENT.code(), Owner.LOADER_DEBT,
                 "这张映射表里没有需要的那一列名字，这次名字换不过来；游戏可以继续，但换不过去的部分不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 制品名 + SrgMapping.shared() 为空 + 待投影的 SRG 值个数
         register(map, new Label(
                 CapabilityGapCodes.Code.SRG_PROJECTION_UNAVAILABLE.code(), Owner.LOADER_DEBT,
                 "这个模组用的是 SRG 名字，而这次 SRG 映射表没带上，名字换不过来；游戏可以继续，换不过去的部分不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 键名 + 描述符路径
         register(map, new Label(
                 CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组的描述里有加载器还不处理的键；游戏可以继续，只是那几项设置不生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 描述符路径 + 我们找过的键
@@ -691,7 +691,7 @@ public final class CodeLabels {
         register(map, new Label(
                 CapabilityGapCodes.Code.DEPENDENCY_RANGE_UNPARSEABLE.code(), Owner.LOADER_DEBT,
                 "这个模组写的版本区间是合法写法，但加载器的求值器还读不了；游戏可以继续，这条依赖没有被核对。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-002"));
 
         // evidence: 扫描类数 + 格式判定依据（format=… by=…）
@@ -719,63 +719,63 @@ public final class CodeLabels {
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组的注入配置继承自另一个配置，加载器还不合并它；游戏可以继续，继承来的那部分注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 索引类数 + 被查的名字 + 覆盖来源
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(), Owner.LOADER_DEBT,
                 "这个模组要改的名字不在加载器索引覆盖的范围内；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 名字原文 + 我们试过的几套拼写
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code(), Owner.LOADER_DEBT,
                 "这个模组写的名字认得出，但加载器判断不了它属于哪套命名；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 声明的服务文件路径 + 我们缺的那个阶段名
         register(map, new Label(
                 CapabilityGapCodes.Code.LAUNCH_PLUGIN_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组带了启动插件，加载器整段启动插件流程都还没有；游戏可以继续，插件做的改动不会发生。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 期望与实际指纹 + 索引路径 + 类数
         register(map, new Label(
                 CapabilityGapCodes.Code.HOST_INDEX_PROVENANCE_MISMATCH.code(), Owner.LOADER_DEBT,
                 "加载器读到的类索引和当前版本对不上，判断可能基于旧索引；游戏可以继续，但结论可能不准。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 仲裁入口处的计划数 + 仍然为空的选择器
         register(map, new Label(
                 CapabilityGapCodes.Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION.code(), Owner.LOADER_DEBT,
                 "加载器自己的流水线漏回填了一步，这处注入没法继续；游戏可以继续。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 候选列表 + 选择器原文
         register(map, new Label(
                 CapabilityGapCodes.Code.INJECT_TARGET_AMBIGUOUS.code(), Owner.LOADER_DEBT,
                 "这个模组的注入落点有多个同样合法的候选，加载器选不出唯一一个；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         // evidence: 模组 id + 复合名（外层包!/内层包）
         register(map, new Label(
                 CapabilityGapCodes.Code.MOD_ARTIFACT_UNRESOLVED.code(), Owner.LOADER_DEBT,
                 "这个模组的字节，加载器没能定位到（可能在嵌套层里）；游戏可以继续，它的注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-006"));
 
         // evidence: 该注入源的类数与扫描条数
         register(map, new Label(
                 CapabilityGapCodes.Code.INJECTION_NO_PLAN.code(), Owner.LOADER_DEBT,
                 "这个模组的一个注入源一条计划都没生成，加载器没算出原因；游戏可以继续，那段注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
+                "模组作者无需改动。",
                 "CLS-005"));
 
         register(map, new Label(
@@ -792,7 +792,7 @@ public final class CodeLabels {
                 CapabilityGapCodes.Code.LOADER_FAMILY_AMBIGUOUS.code(), Owner.LOADER_DEBT,
                 "这件模组会自己去探 NeoForge 有没有，而 1.20.1 上加载器分不出它装的是 Forge 还是 NeoForge；"
                         + "游戏可以继续，它按 Forge 那条路走。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。1.20.1 的 Forge 与 NeoForge 共用同一套描述符与包名。",
+                "模组作者无需改动。1.20.1 的 Forge 与 NeoForge 共用同一套描述符与包名。",
                 "CLS-001"));
         register(map, new Label(
                 Refusals.CROSS_PLATFORM_API_CONFLICT, Owner.MOD_CONFLICT,
@@ -832,87 +832,87 @@ public final class CodeLabels {
         register(map, new Label(
                 CapabilityGapCodes.Code.ARG_TRANSFORM_UNIMPLEMENTED.code(), Owner.LOADER_DEBT,
                 "这个模组要求改写一处调用参数，加载器还没实现这种改写；游戏可以继续，那处参数保持原样。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-005"));
         register(map, new Label(
                 CapabilityGapCodes.Code.BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "有模组要求阻止一次作物生长，原版那一处给不了这个结果；游戏可以继续，作物照常生长。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-006"));
         register(map, new Label(
                 CapabilityGapCodes.Code.CAPABILITY_DATA_NOT_PERSISTED.code(), Owner.LOADER_DEBT,
                 "挂在物品或方块上的能力数据不会被存档保存，重新读档之后这些数据会归零；游戏可以继续。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-006"));
         register(map, new Label(
                 CapabilityGapCodes.Code.CLIENT_GUI_CUSTOMIZE_UNDISPATCHED.code(), Owner.LOADER_DEBT,
                 "这个模组订阅了自定义界面外观的事件，加载器按裁定不派发这一类；游戏可以继续，外观保持原样。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-006"));
         register(map, new Label(
                 CapabilityGapCodes.Code.ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED.code(), Owner.LOADER_DEBT,
                 "这个模组的入口指向一个方法，类在、写法加载器不认识；游戏可以继续，它的初始化不会执行。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-004"));
         register(map, new Label(
                 CapabilityGapCodes.Code.EVENT_DISPATCH_INCOMPLETE.code(), Owner.LOADER_DEBT,
                 "有一类事件，加载器派发到一半停下了，没有走完；游戏可以继续，订阅它的模组会少收到一部分。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-006"));
         register(map, new Label(
                 CapabilityGapCodes.Code.EVENT_PAYLOAD_UNAVAILABLE.code(), Owner.LOADER_DEBT,
                 "派发时该交给监听器的事件对象，加载器造不出来，这一次派发被跳过；游戏可以继续。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-006"));
         register(map, new Label(
                 CapabilityGapCodes.Code.EVENT_TYPE_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组订阅的事件类型，加载器这边没有对应物，那一条订阅收不到事件；游戏可以继续。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-006"));
         register(map, new Label(
                 CapabilityGapCodes.Code.INTERFACE_INJECTION_REFERENCE_UNREACHED.code(), Owner.LOADER_DEBT,
                 "这个模组引用了原版类上的一个接口，加载器没把那条接口补上；游戏可以继续，相关调用会失败。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-005"));
         register(map, new Label(
                 CapabilityGapCodes.Code.INTERFACE_INJECTION_SUPER_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "有一段注入要把父类换成另一种实体类，字节层面加载器做不到；游戏可以继续，那段代码仍按原版跑。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-005"));
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_SLICE_FORM_UNIMPLEMENTED.code(), Owner.LOADER_DEBT,
                 "这个模组用了合法但加载器还没实现的一种注入范围写法；游戏可以继续，那处注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-005"));
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_SLICE_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组用了一种加载器不解释的注入端点写法；游戏可以继续，依赖那个端点的那段注入不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-005"));
         register(map, new Label(
                 CapabilityGapCodes.Code.NESTED_LIBRARY_UNISOLATED.code(), Owner.LOADER_DEBT,
                 "两个模组各自内嵌了同一个库，加载器识别出来了但运行期隔不开，两份都装了进去；游戏可以继续。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-006"));
         register(map, new Label(
                 CapabilityGapCodes.Code.REGISTRY_VALUE_ABSENT.code(), Owner.LOADER_DEBT,
                 "这个模组要往一个注册槽里取值，而加载器没有那个注册表的实现；游戏可以继续，那一处取不到值。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-006"));
         register(map, new Label(
                 CapabilityGapCodes.Code.RESOURCE_PACK_FORMAT_INCOMPATIBLE.code(), Owner.LOADER_DEBT,
                 "这个模组自带的资源包声明的格式版本，加载器不认；游戏可以继续，只是那几张贴图和声音可能不显示。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-006"));
         register(map, new Label(
                 CapabilityGapCodes.Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code(), Owner.LOADER_DEBT,
                 "这个模组要求往原版类上补一个静态成员，加载器还没做这一步；游戏可以继续，依赖它的那处功能可能不生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-006"));
         register(map, new Label(
                 CapabilityGapCodes.Code.UNREGISTERED_DECLARATION_FORM.code(), Owner.LOADER_DEBT,
                 "这个模组有一条声明用了加载器没登记过的写法；游戏可以继续，那一条不会生效。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。",
+                "模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-006"));
         register(map, new Label(
                 Refusals.MAPPING_TABLE_SHA_MISMATCH, Owner.MOD_DEFECT,
@@ -1106,7 +1106,7 @@ public final class CodeLabels {
         register(map, new Label(
                 CapabilityGapCodes.Code.MOD_CLASS_NOT_PROJECTED.code(), Owner.LOADER_DEBT,
                 "这个模组的类里还有没换到游戏命名空间的名字，那块功能可能对不上；游戏可以继续。",
-                "这是加载器侧的问题，无需你处理；修好后自动恢复。原因是加载器的映射表有类级行、却没把成员换掉。",
+                "模组作者无需改动。原因是加载器的映射表有类级行、却没把成员换掉。",
                 "CLS-006"));
 
         register(map, new Label(

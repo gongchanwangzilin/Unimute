@@ -436,6 +436,10 @@ final class ModByteProjection {
                     + " detail=启动路径没有装进任何 mojmap→intermediary 投影表（tables=0），"
                     + "本类原样输出，运行期引用 mojmap 名会解析不到");
         }
+        // 残留名门：表里明明有映射的名字不许留在输出里（拒，带类名/成员位置/字节位置），
+        // 表里没这一行的记能力缺口继续加载。判据由 {@link #residueNaming()} 提供，与投影器同一张表、同一顺序。
+        ModByteResidueGate.requireNoResidue(binaryName, modId, projectedBytes, residueNaming(),
+                gap -> recordUnprojected(MOD_CLASS_NOT_PROJECTED, modId, binaryName, gap.name(), gap.detail()));
         Optional<String> leftover = firstUnprojected(projectedBytes, tables);
         if (leftover.isPresent()) {
             String key = modId + "|" + leftover.get();
@@ -948,6 +952,58 @@ final class ModByteProjection {
         ClassReader reader = new ClassReader(classBytes);
         reader.accept(new ClassRemapper(new ClassWriter(0), recorder), ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         return recorder.first();
+    }
+
+    /** SRG 类名的前缀：这类名字只有 {@code srg → intermediary} 那张表认识，缺表时只能原样留下。 */
+    private static final String SRG_CLASS_PREFIX = "net/minecraft/src/";
+
+    /**
+     * 模组字节残留门的判据：与 {@link OfficialNames#map} **同一条查找顺序**——先投影表（表序即优先级），
+     * 再索引别名表。
+     *
+     * <p>为什么必须同一份：两处各写一份的后果不对称也不沉默。门说「该换」而投影说「不用换」时，
+     * 每一件正常模组都被拒（误杀）；反过来则是残留从门底下漏过去（假绿）。所以这里不复述判据，
+     * 只是把投影器正在用的那几张表与那个别名表原样交出去。
+     *
+     * <p>三态而不布尔：{@code Mapped} 是表里有那一行（必须换），{@code Uncovered} 是「这一类名字我们的表
+     * 结构上不覆盖，证据随答复带上」（记缺口、继续），{@code Neither} 与投影无关。把后两种折成「没有映射」
+     * 就会把正常名字记成债；折成「有映射」就会误杀。
+     */
+    private ModByteResidueGate.Naming residueNaming() {
+        return new ModByteResidueGate.Naming() {
+
+            @Override
+            public ModByteResidueGate.Standing standingOf(String internalName) {
+                for (HostNameMappings table : tables) {
+                    HostNameMappings.ClassResolution resolution = table.resolveClass(internalName);
+                    if (resolution instanceof HostNameMappings.ClassResolution.Mapped mapped) {
+                        return new ModByteResidueGate.Standing.Mapped(mapped.target());
+                    }
+                    // Identity（表里登记为同名：上游从未混淆）与 Absent（这张表没这一行）都继续问下一张，
+                    // 与投影器的「第一张给出不同名的表说了算」一致。
+                }
+                String aliased = aliasOf(internalName);
+                if (!aliased.equals(internalName)) {
+                    return new ModByteResidueGate.Standing.Mapped(aliased);
+                }
+                if (internalName.startsWith(SRG_CLASS_PREFIX)) {
+                    int classRows = 0;
+                    for (HostNameMappings table : tables) {
+                        classRows += table.classCount();
+                    }
+                    return new ModByteResidueGate.Standing.Uncovered(
+                            "它长得像 SRG 类名（" + SRG_CLASS_PREFIX + "**），而本次 " + tables.size()
+                                    + " 张投影表都没有它的行（合计 " + classRows + " 行），索引别名表 "
+                                    + indexAliases.size() + " 行也没有：srg → intermediary 那张表这次没装上");
+                }
+                return new ModByteResidueGate.Standing.Neither();
+            }
+
+            @Override
+            public String describe() {
+                return ModByteProjection.this.describe();
+            }
+        };
     }
 
     private static Optional<String> firstOfficialName(byte[] classBytes) {

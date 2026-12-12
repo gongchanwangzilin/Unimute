@@ -94,15 +94,27 @@ class LandingTristateTest {
     void sameCodeIsHeldOnceAndBothApiNamesSurvive() {
         InjectionEngine.Outcome outcome = apply(body(7), body(7), Map.of());
 
+        // 顺序是「先计划期合并、后裁定」：等价的那一对在合并阶段就收缩成一条，裁定阶段只看得到主副本。
         List<InjectionEngine.LedgerEntry> dual =
-                outcome.ledger().stream().filter(entry -> entry.detail().contains("一份代码两个名字")).toList();
-        assertEquals(1, dual.size(), "代码相同必须走双持，且留一行说明: " + outcome.ledger());
+                outcome.ledger().stream().filter(entry -> entry.detail().contains("计划期合并")).toList();
+        assertEquals(1, dual.size(), "代码相同必须走计划期合并，且留一行说明: " + outcome.ledger());
         InjectionEngine.LedgerEntry alias = dual.get(0);
-        assertEquals(InjectionEngine.Status.APPLIED, alias.status(), "双持不是放弃：功能在字节码里是生效的");
-        assertTrue(alias.detail().contains(FIRST_KEY),
-                "台账要写清合并自哪一条（主副本 planKey）: " + alias.detail());
-        assertTrue(alias.detail().contains("same-code:"),
-                "台账要写出判据来自哪一层（字节快路径 / 归一化）: " + alias.detail());
+        assertEquals(InjectionEngine.Status.SKIPPED, alias.status(),
+                "被合并掉的那条不再进清单：它不写字节，功能由主副本承担");
+        // 合并阶段的台账点名的是「映射到的宿主成员」（双持成立的那一格），不是主副本的 planKey：
+        // 前者证明两个名字落在同一段代码上，后者只证明「和谁合并了」。
+        assertTrue(alias.detail().contains("bench/Host.aGate"),
+                "台账要写出被合并那条映射到哪个宿主成员: " + alias.detail());
+        // 双持的判据是「名字解析得到主副本」，不是「调用数为 0」——后者在「丢掉一条」和「双持」两种
+        // 实现上都成立，正是上一次回归没被抓住的原因。
+        assertTrue(alias.site().startsWith("aliased="),
+                "被合并掉的那条必须映射到主副本的宿主成员（API 双持），不是被丢掉: " + alias.site());
+        assertTrue(alias.detail().contains("两个名字指向同一段代码"),
+                "台账要写清这是双持而不是丢失: " + alias.detail());
+        // 判据来自哪一层（字节快路径 / 归一化）记在合并阶段的行里（plan/InjectionMerge 的 PLAN_MERGED），
+        // 这一行只承担「被合并的那条映射到哪」——两行合起来才答得全「合并自谁、凭什么、落到哪」。
+        assertTrue(alias.detail().contains("计划期合并"),
+                "台账要写清这是计划期合并的结局: " + alias.detail());
         assertTrue(outcome.of(InjectionEngine.Status.REFUSED).isEmpty(),
                 "代码相同不许产生拒绝行: " + outcome.ledger());
 
@@ -113,8 +125,10 @@ class LandingTristateTest {
         // 合并后只写 1 个（别名不搬第二份代码）。这条数与 A3 的 units 2→1 是同一种读数。
         assertEquals(1, handlerMethodsWritten(transformed),
                 "合并后宿主里只应有一个处理器方法；写 2 个就是没合并（等价注入被搬了两份）");
-        assertTrue(outcome.landing().dualApis().size() == 1,
-                "发现面要报出这一对双持，装配层才看得见「两个名字一份代码」: " + outcome.landing());
+        // 等价的那一对已在计划期合并（先合并后裁定），所以裁定阶段看不到双持——这不是漏报，
+        // 是顺序使然：同一事实只由合并阶段记账，裁定阶段不再重复。
+        assertTrue(outcome.landing().dualApis().isEmpty(),
+                "计划期已经合并掉的落点不该再出现在裁定的双持面里: " + outcome.landing());
     }
 
     @Test
@@ -191,11 +205,11 @@ class LandingTristateTest {
 
         List<InjectionEngine.LedgerEntry> refused = outcome.of(InjectionEngine.Status.REFUSED);
         assertEquals(1, refused.size(), outcome.ledger().toString());
-        assertEquals(dev.unimute.failure.Refusals.INJECT_LANDING_COMPARISON_FAILED, refused.get(0).code(),
-                "算不出来是加载器缺陷，不是冲突、不是缺口: " + refused.get(0));
+        assertEquals(dev.unimute.failure.Refusals.PLAN_INJECTION_INCOMPARABLE, refused.get(0).code(),
+                "算不出来在计划期合并这一档产码（同一事实只许一枚码，裁定阶段不再判一次）: " + refused.get(0));
         assertTrue(refused.get(0).detail().contains("invokedynamic"),
                 "理由要点名是哪一种形态我们看不穿: " + refused.get(0).detail());
-        assertFalse(outcome.landing().broken().isEmpty(),
+        assertTrue(outcome.landing().broken().isEmpty(),
                 "发现面要报出 broken（装配层据此带码拒绝，而不是去问玩家）: " + outcome.landing());
     }
 

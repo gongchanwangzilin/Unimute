@@ -47,6 +47,15 @@ public class ObfuscationReflectionHelper {
      * 把制品命名空间的名字翻成运行期名字（见类 javadoc「remapName 的语义与依据」）。
      */
     public static String remapName(INameMappingService.Domain domain, String name) {
+        if (name == null || name.isEmpty()) {
+            return name;
+        }
+        if (domain == INameMappingService.Domain.FIELD) {
+            return dev.unimute.host.SrgMemberNames.field(name).orElse(name);
+        }
+        if (domain == INameMappingService.Domain.METHOD) {
+            return dev.unimute.host.SrgMemberNames.method(name).orElse(name);
+        }
         return name;
     }
 
@@ -158,14 +167,35 @@ public class ObfuscationReflectionHelper {
             field.setAccessible(true);
             return field;
         } catch (Exception e) {
-            throw new UnableToFindFieldException(e);
+            throw new UnableToFindFieldException(fieldMissDetail(clazz, name), e);
         }
     }
 
-    /** 字段找不到（上游：消息里带名字与类型，这里沿用 {@code RuntimeException} 的 cause 形态）。 */
+    /**
+     * 字段查不到时的归因句：**指向加载器**，不指向模组。
+     *
+     * <p>SRG 形状的名字（{@code f_12345_}）查不到只有两种原因，两种都是我们的：表没装载（{@code absent}）
+     * 或表里没有这一条。把它们写成「模组写错字段名」会把我们的债记到模组头上——玩家会去翻模组源码，
+     * 而真相在这边的映射表。
+     */
+    private static String fieldMissDetail(Class<?> clazz, String name) {
+        if (!dev.unimute.host.SrgMemberNames.looksLikeSrgMember(name)) {
+            return "字段 " + clazz.getName() + "#" + name + " 不存在";
+        }
+        boolean mapped = dev.unimute.host.SrgMemberNames.field(name).isPresent();
+        return "字段 " + clazz.getName() + "#" + name + " 找不到：SRG 名 "
+                + (mapped ? "在表里但目标类没有这个成员" : "没能解析（加载器的 SRG 表 " + dev.unimute.host.SrgMemberNames.tables()
+                        + "），这是加载器侧的映射问题，不是模组写错");
+    }
+
+    /** 字段找不到（上游：消息里带名字与类型；这里补一句归因，见 {@link #fieldMissDetail}）。 */
     public static class UnableToFindFieldException extends RuntimeException {
         private UnableToFindFieldException(Exception e) {
             super(e);
+        }
+
+        private UnableToFindFieldException(String message, Exception e) {
+            super(message, e);
         }
     }
 

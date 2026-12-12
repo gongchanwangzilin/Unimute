@@ -1,12 +1,12 @@
 {
-  "frozenVersion" : "1.2.292",
+  "frozenVersion" : "1.2.293",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "#469 注入引擎的局部变量捕获三态（fail-soft 跳过、fail-hard 带具体原因拒绝、重建计划保留捕获方式）落进用例：新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java，按 CLS-016 登记其内容哈希。",
-    "added" : [ "src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java" ],
+    "reason" : "#474 删除无消费者的 semantic 包与其随包用例：新增 1 / 变更 0 / 移除 1。新增 records/round19/removal-1910.json（本次删除声明）；移除 src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java（清单登记 sha256 a08cbf749d77fcbdd5fa4f48a8fe88219efe63dd97665188b76c95e3567b9122）。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "records/round19/removal-1910.json" ],
     "changed" : [ ],
-    "removed" : [ ]
+    "removed" : [ "src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java" ]
   },
   "changes" : [ {
     "reason" : "CLS-016 归档：新增 9 项、变更 9 项、移除 0 项——新增 records/round6/monitoring-6001.json（第六轮监测记录）与 5 个静态检查样本、3 个测试类（LoaderMainTest / CommandCatalogTest 等），变更 ContractIntegrityTest.java（重算链校验、理由-vs-diff、方法级删除检测）、SealedFailureBranchTest.java、NeoForgeConverterTest.java、EntrypointArgumentPreflightTest.java、RealArtifactTest.java、StaticCheckRulesTest.java、ProductionPathCodesTest.java 与对应样本，全部是本轮门禁硬化与静态规则修复的实测。",
@@ -1373,6 +1373,11 @@
     "added" : [ "src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "#474 删除无消费者的 semantic 包与其随包用例：新增 1 / 变更 0 / 移除 1。新增 records/round19/removal-1910.json（本次删除声明）；移除 src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java（清单登记 sha256 a08cbf749d77fcbdd5fa4f48a8fe88219efe63dd97665188b76c95e3567b9122）。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "records/round19/removal-1910.json" ],
+    "changed" : [ ],
+    "removed" : [ "src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java" ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1943,7 +1948,6 @@
     "src/test/java/dev/unimute/report/PlayerSurfaceReportTest.java" : [ "aMissingFieldIsNamedNotSilentlySkipped", "writesThePageNamedInTheProductList" ],
     "src/test/java/dev/unimute/report/ResourceOverlayTest.java" : [ "aLowerPriorityPlayerPackIsNamedAsTheCoveredSide", "aPackFormatMismatchIsAWarningNeverAGate", "contributionsCountBothRootsPerSource", "everyCollisionIsListedWithWinnerOverriddenAndMergeOrReplace", "onlyPlayerPackCollisionsBecomeAChoice", "tagsAndLanguageMergeEverythingElseReplaces" ],
     "src/test/java/dev/unimute/schema/UmIrSchemaDispatchTest.java" : [ "aDocumentWithoutAVersionIsABadInputNotAnUnsupportedVersion", "aV2NativeDocumentGoesToTheV2SchemaAndStillNeedsAnOrder", "anUnknownVersionIsRefusedWithItsOwnCode", "theExistingV1SampleStillValidatesThroughTheV1Schema" ],
-    "src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java" : [ "aVersionWithoutAShapeFileIsANoAdapterGapNotAnError", "anIdentifierComputedAtRuntimeIsAnUnboundSlotGap", "anUnknownRegistryConstantIsAnUnboundSlotGap", "fabricDirectRegisterYieldsTheIntent", "forgeDeferredRegisterSynthesizesTheIdentifierAcrossTwoCallSites", "land", "neoForgeBlockBuilderYieldsTheSameIntent", "newBlock", "newIdentifier", "registeringTheSameIntentTwiceIsADuplicateNotASecondEntry", "shapeProfileRejectsUnknownKeys", "theSameIntentLandsInTheHostRegistryUnderEachLoader" ],
     "src/test/java/dev/unimute/spec/IrSpecDocTest.java" : [ "addProperties", "fieldTableMatchesSchemaBothWays", "specDeclaresCapabilityBoundaryAndRefusals" ],
     "src/test/java/dev/unimute/symtab/SymtabLookupTest.java" : [ "aTableWhoseFingerprintDoesNotMatchItsContentIsRefused", "absentSymbolAndUncoveredVersionAreTwoDifferentAnswers", "classAndMemberPresenceReadTheTableInsteadOfGuessing", "crossNamespaceOriginIsRefusedInsteadOfGuessed", "earliestKnownVersionDoesNotClaimTheSymbolIsNew", "lineageOrderComesFromTheDeclaredArrayNotFromStringOrder", "originSaysWhetherTheSymbolIsNewInThatVersion", "tableCountsMatchTheProvenanceWrittenBesideIt" ],
     "src/test/java/dev/unimute/testsupport/HostViews.java" : [ ],
@@ -2029,6 +2033,9 @@
   }, {
     "path" : "records/round19/removal-1909.json",
     "sha256" : "cce04f5d5e926528db1313ddfcccf61113481b7ee2f33925a1dc21a435db8276"
+  }, {
+    "path" : "records/round19/removal-1910.json",
+    "sha256" : "8bb6086ab439b9ea0caa1d89755f679b06676d62af9fe680076049165ecff295"
   }, {
     "path" : "records/round2/amendment-2001.json",
     "sha256" : "18c415dc44405074b8f3fd1098ab82280fc7a6615f7f8cb4501356ac838fd69c"
@@ -3880,9 +3887,6 @@
   }, {
     "path" : "src/test/java/dev/unimute/schema/UmIrSchemaDispatchTest.java",
     "sha256" : "24e29baaf14e73c5f8329f1b618d2c28a2d51905c58d55987a8d3b24194f83ba"
-  }, {
-    "path" : "src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java",
-    "sha256" : "a08cbf749d77fcbdd5fa4f48a8fe88219efe63dd97665188b76c95e3567b9122"
   }, {
     "path" : "src/test/java/dev/unimute/spec/IrSpecDocTest.java",
     "sha256" : "d6f52dd7024112e1bfe1bd52f18e300414d916d0161670afc3cd0fe7241e792c"

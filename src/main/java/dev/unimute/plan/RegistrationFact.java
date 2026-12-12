@@ -6,7 +6,8 @@ import java.util.regex.Pattern;
 /**
  * 一条注册事实：**某个装载单元声称要往某张注册表里放 {@code namespace:path}**。
  *
- * <p>它是计划期唯一性的输入，不是判决：形状与 {@code ir.semantic.RegistrationIntent} 同一个身份
+ * <p>它是计划期唯一性的输入，不是判决：形状与 {@code RegistrationIntent}（已删，见
+ * {@code docs/known-gaps.md} 第八节）同一个身份
  * （{@code registryKey} + {@code identifier}），但少了「值是什么」——计划期只关心「同一格被几个单元抢」，
  * 值长什么样是注册落地那一步的事。{@code sourceRef} 是可复查的来处（类#成员或声明指针），
  * 台账里每条合并/拒绝都必须带着它，否则读台账的人只知道「撞了」，不知道撞的是哪两行。

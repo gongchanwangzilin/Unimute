@@ -32,12 +32,13 @@ REPO=$(cd "$HERE/.." && pwd)
 
 RUN=""
 LOAD=""
+ARTIFACT_TSV=""
 MANIFEST="$REPO/scripts/corpus-1201.tsv"
 OUT=""
 TITLE="batch acceptance"
 
 usage() {
-    echo "usage: acceptance-ci-report.sh --run <dir> [--load <summary-load.tsv>] [--manifest m] [--out f] [--title t]" >&2
+    echo "usage: acceptance-ci-report.sh --run <dir> [--load <summary-load.tsv>] [--manifest m] [--out f] [--artifact-tsv f] [--title t]" >&2
     exit 2
 }
 
@@ -47,6 +48,7 @@ while [ $# -gt 0 ]; do
         --load) [ $# -ge 2 ] || usage; LOAD=$2; shift 2 ;;
         --manifest) [ $# -ge 2 ] || usage; MANIFEST=$2; shift 2 ;;
         --out) [ $# -ge 2 ] || usage; OUT=$2; shift 2 ;;
+        --artifact-tsv) [ $# -ge 2 ] || usage; ARTIFACT_TSV=$2; shift 2 ;;
         --title) [ $# -ge 2 ] || usage; TITLE=$2; shift 2 ;;
         *) usage ;;
     esac
@@ -200,6 +202,43 @@ report=$(awk -F'\t' -v manifest="$MANIFEST" -v title="$TITLE" -v loadfile="${LOA
         }
     }
 ' "$SUMMARY")
+
+
+# 逐件 tsv：**给对账用**（合并前后两份 diff 就能给「缺口降了多少」作证）。
+# 列固定 artifact / gaps / verdict / surface；文件名由调用方给成固定值（不带时间戳）。
+# gaps 一栏取 judge 的 summary.tsv 第 6 列——那是产品自己算出来的数（LoaderMain 的 gaps=），本脚本不重算。
+if [ -n "$ARTIFACT_TSV" ]; then
+    mkdir -p "$(dirname "$ARTIFACT_TSV")"
+    # 表符与换行用 sprintf("%c") 拼，行内容先拼成一个字符串再 printf "%s%s"：
+    # 这段程序穿过多层引号，写反斜杠转义或「一个格式符配多个实参」都会在 mawk/gawk 上炸。
+    awk -v manifest="$MANIFEST" '
+        BEGIN {
+            TAB = sprintf("%c", 9); NL = sprintf("%c", 10); FS = TAB
+            while ((getline line < manifest) > 0) {
+                n = split(line, f, TAB)
+                if (n < 2 || f[1] == "group") continue
+                order[++count] = f[2]
+            }
+            close(manifest)
+        }
+        FNR == 1 { next }
+        { klass[$1] = $2; gaps[$1] = $6; seen[$1] = 1 }
+        END {
+            printf "%s%s", "artifact" TAB "gaps" TAB "verdict" TAB "surface", NL
+            for (i = 1; i <= count; i++) {
+                a = order[i]
+                if (a in seen) {
+                    surface = (klass[a] == "NOT_RUN" || klass[a] == "NOT_MEASURED") ? "skipped" : "evaluated"
+                    row = a TAB gaps[a] TAB klass[a] TAB surface
+                } else {
+                    row = a TAB "-" TAB "NOT_MEASURED" TAB "skipped"
+                }
+                printf "%s%s", row, NL
+            }
+        }
+    ' "$SUMMARY" > "$ARTIFACT_TSV"
+    echo "ARTIFACT_TSV path=$ARTIFACT_TSV rows=$(($(wc -l < "$ARTIFACT_TSV") - 1))"
+fi
 
 # 对账闸门：数字自己必须能对上——与「表没出就红」同一条原则。
 if printf '%s' "$report" | grep -q RECONCILE_FAILED; then

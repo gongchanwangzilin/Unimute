@@ -13,9 +13,9 @@ name: ci
 # 拒绝路径原样留着：理由是空白串时任务照拒。
 on:
   push:
-    branches: [main]
+    branches: [main, unimute_and_other_fixes]
   pull_request:
-    branches: [main]
+    branches: [main, unimute_and_other_fixes]
   workflow_dispatch:
     inputs:
       # 只给 probe 用：一条测试的全限定名（可带通配）。留空则跑 freeze。

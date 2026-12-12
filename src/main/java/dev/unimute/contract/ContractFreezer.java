@@ -580,35 +580,36 @@ public final class ContractFreezer {
     }
 
     /**
-     * from..to 之间每个提交改过的文件（--no-renames、逐提交；净变化为零的路径也会出现在这里）。
+     * {@code from} 与 {@code to} 两棵树之间不一样的文件（{@code --no-renames}，净差异）。
      *
-     * <p>范围取<b>祖先链上的那一段</b>（{@code --ancestry-path}），不是 {@code from..to} 的补集全集。
-     * PR 的 CI 跑在 {@code refs/pull/<n>/merge} 上，HEAD 是一个合成合并提交，它的历史里带着 base
-     * （main）在上次冻结之后走过的提交；那些提交<b>不是</b> {@code from} 的后代——它们属于另一条线，
-     * 由它们自己的链条目负责——却会落进 {@code from..HEAD} 里。于是<b>任何落后于 main 的 PR</b> 都会看到
-     * 「改动过的文件没有被任何链条目声明」，而真正的原因只是分母把别人的提交算了进来。
+     * <p><b>为什么问的是「两棵树直差」，不是「谁是我后代」。</b>这里要回答的问题是「这一段改了什么」，
+     * 而 {@code git diff --name-only --no-renames <from> <to>} 正是这句话的定义：与提交拓扑无关，
+     * 只比两个时点的树。旧写法先取 {@code rev-list --ancestry-path from..to} 再逐提交 {@code diff-tree}，
+     * 那是在问「哪些提交同时是我的后代」——一旦分支从<b>更早的基点</b>切出去、之后才把 main 合进来，
+     * 它自己的提交就不是 {@code from} 的后代，整段被过滤掉；合并提交按 {@code diff-tree} 的缺省形态又不输出
+     * 差异。两道口径叠在一起，<b>一个真的改过冻结面的文件可以完全不进门禁视野</b>
+     * （实测形态：PR #428 的 {@code ModByteResidueGateTest.java}，{@code rev-list --ancestry-path} 3 笔
+     * vs {@code rev-list} 22 笔，CI 却是绿的）。
      *
-     * <p>{@code --ancestry-path} 取的正是「这个分段自己走过的提交」，与「{@code merge-base(base, head)..head}」
-     * 在 PR 树上给出同一个集合，但不需要事先知道哪一条是 base：旁支被排除，本分支自己改过的冻结文件一个都不会漏
-     * （它们必然是 {@code from} 的后代）。{@code from} 不是 {@code to} 的祖先时返回空集——那种形态由
-     * {@link #chainGitProblems} 的祖先关系判据单独报，不在这里折成静默。
+     * <p>直差同时保住了旧写法想避免的那件事：旁支上「改出去又改回来」的净零改动，两棵树相同，不会出现。
+     * 因此「落后于 main 的 PR 被旁支净零提交顶红」不会回来——那是 2026-12-04 `#100` 的形态，
+     * 由 {@code ChainSegmentScopeTest} 钉着。
+     *
+     * <p>不用 {@code from...to}（三点）：三点是「{@code merge-base(from,to)..to}」，会把 {@code from}
+     * 之后 main 侧的改动整个排除掉，于是又变成只看得见一条线。
+     *
+     * <p>{@code from} 解析不到时的处理沿用既有：{@link #gitOutput} 见非零退出码就抛，
+     * 不把「命令没跑成」折成空集。{@code from.equals(to)} 直接返回空集。
      */
     static List<String> filesTouchedBetween(Path repositoryRoot, String from, String to) {
         if (from.equals(to)) {
             return List.of();
         }
-        String commitList = gitOutput(repositoryRoot, "rev-list", "--ancestry-path", from + ".." + to);
+        String text = gitOutput(repositoryRoot, "diff", "--name-only", "--no-renames", from, to);
         Set<String> files = new TreeSet<>();
-        for (String commit : commitList.split("\\s+")) {
-            if (commit.isBlank()) {
-                continue;
-            }
-            String text = gitOutput(repositoryRoot, "diff-tree", "--no-commit-id", "--no-renames",
-                    "--name-only", "-r", commit);
-            for (String name : text.split("\\R")) {
-                if (!name.isBlank()) {
-                    files.add(name.trim());
-                }
+        for (String name : text.split("\\R")) {
+            if (!name.isBlank()) {
+                files.add(name.trim());
             }
         }
         return List.copyOf(files);

@@ -761,7 +761,7 @@ public final class FabricConverter {
                         unsupportedMetadataKey(
                                 "entrypoints." + section.getKey(),
                                 MOD_JSON_ENTRY + "#/entrypoints/" + section.getKey(),
-                                "v1 未定义的入口点键，插槽由我们定义：这个钩子不会被调用（我方债），制品照常装载");
+                                "v1 未定义的入口点键，插槽由加载器定义：这个钩子不会被调用（加载器能力缺口），制品照常装载");
                         continue;
                     }
                     declaredCounts.merge(
@@ -803,7 +803,7 @@ public final class FabricConverter {
                                 "entrypoints." + key + "[" + index + "]",
                                 MOD_JSON_ENTRY + "#/entrypoints/" + key + "/" + index,
                                 "入口点声明用了 adapter=\"" + adapter + "\"：v1 只有默认适配器，"
-                                        + "这条钩子不会按该适配器被调用（我方债）");
+                                        + "这条钩子不会按该适配器被调用（加载器能力缺口）");
                         continue;
                     }
                     if (className.isBlank()) {
@@ -1338,7 +1338,7 @@ public final class FabricConverter {
                         "entrypoint.method-reference (" + key + ")",
                         MOD_JSON_ENTRY + "#" + pointer,
                         "入口点 " + reference + " 的方法侧是 \"" + methodName + "\"：本加载器只承载"
-                                + "「类::静态方法名」这一种写法（构造器引用、带参数表的引用尚未实现，我方债），"
+                                + "「类::静态方法名」这一种写法（构造器引用、带参数表的引用尚未实现，加载器能力缺口），"
                                 + "这一类入口点本次不落地，其余入口点照常"));
                 return;
             }
@@ -1573,7 +1573,7 @@ public final class FabricConverter {
                         configEntry + "#/refmap",
                         "制品 " + jar.fileName() + " 的 Mixin 配置 " + configEntry
                                 + " 声明了 refmap \"" + entry + "\"，制品里没有这个文件："
-                                + "选择器会落到没有映射的名字上（我方能力缺口）"));
+                                + "选择器会落到没有映射的名字上（加载器能力缺口）"));
                 return;
             }
             // 先取 SRG 投影表：它读不出来要归加载器缺陷，不能被下面这个「refmap 读不出来 = 制品缺陷」的

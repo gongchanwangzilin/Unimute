@@ -1449,7 +1449,7 @@ public final class InjectionEngine {
                 continue;
             }
             if (plan.kind() == InjectionKind.REDIRECT) {
-                Optional<LedgerEntry> settled = landingRow(plan, landings.get(plan));
+                Optional<LedgerEntry> settled = landingRow(plan, Optional.ofNullable(landings.get(plan)));
                 if (settled.isPresent()) {
                     ledger.add(settled.get());
                     continue;
@@ -1785,12 +1785,16 @@ public final class InjectionEngine {
      * <p>{@code Single} 返回空——那条计划照常变换，它的落点账由变换自己记。
      */
     private Optional<LedgerEntry> landingRow(
-            InjectionPlan plan, LandingArbitration.Decision decision) {
-        if (decision == null || decision.outcome() instanceof LandingArbitration.Single) {
-            return Optional.empty();
-        }
+            InjectionPlan plan, Optional<LandingArbitration.Decision> listed) {
+        // 空 = 这个落点只有它一条，照常变换；不是「判不了」，所以用 Optional 表达而不是 null 守卫。
+        return listed
+                .filter(decision -> !(decision.outcome() instanceof LandingArbitration.Single))
+                .map(decision -> landingRow(plan, decision));
+    }
+
+    private LedgerEntry landingRow(InjectionPlan plan, LandingArbitration.Decision decision) {
         if (decision.outcome() instanceof LandingArbitration.Alias alias) {
-            return Optional.of(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+            return new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                     plan.kind().name(), plan.targetClass(), plan.targetSelector(),
                     plan.at().map(InjectionPoint::describe).orElse(""),
                     plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
@@ -1798,12 +1802,11 @@ public final class InjectionEngine {
                     "一份代码两个名字（" + decision.note() + "）：本条处理器与 "
                             + alias.primary().planKey() + " 的代码相同（" + alias.primary().codeDigest()
                             + "），只保留主副本那一份方法体，本条不重复写字节；API 名 "
-                            + plan.sourceRef().mixinClass() + "#" + plan.handler() + " 映射到主副本的宿主成员"));
+                            + plan.sourceRef().mixinClass() + "#" + plan.handler() + " 映射到主副本的宿主成员");
         }
         if (decision.outcome() instanceof LandingArbitration.Skip skip) {
             String fingerprint = decision.conflict().map(LandingArbitration.Conflict::fingerprint).orElse("");
-            // 「保留了哪一边」放进 site：启动摘要要有一行玩家面的告知（他上次选过），而台账行本身只讲结局。
-            return Optional.of(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+            return new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                     plan.kind().name(), plan.targetClass(), plan.targetSelector(),
                     plan.at().map(InjectionPoint::describe).orElse(""),
                     plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
@@ -1813,21 +1816,21 @@ public final class InjectionEngine {
                             "落点 " + LandingArbitration.landingKey(plan) + " 上两条注入的代码不同，玩家选择保留 "
                                     + skip.survivor().planKey() + "（fingerprint=" + fingerprint + " chose="
                                     + skip.survivor().planKey() + "，选择已落盘，下次启动不再问同一个问题）；"
-                                    + "本条不写字节——被取代的那一侧如果照写，同一个落点会有两份互斥的注入")));
+                                    + "本条不写字节——被取代的那一侧如果照写，同一个落点会有两份互斥的注入"));
         }
         if (decision.outcome() instanceof LandingArbitration.Undecided undecided) {
-            return Optional.of(refused(plan, LedgerCodes.INJECT_LANDING_CONFLICT,
+            return refused(plan, LedgerCodes.INJECT_LANDING_CONFLICT,
                     "落点 " + undecided.conflict().landingKey() + " 上两条注入的代码不同（"
                             + undecided.conflict().reason() + "），而玩家还没有选择（fingerprint="
                             + undecided.conflict().fingerprint() + "，两侧 "
                             + undecided.conflict().first().planKey() + " / "
                             + undecided.conflict().second().planKey() + "）。加载器不替玩家挑边，"
-                            + "也不允许两份都写：有选择界面时先问玩家，选择落盘后按存活集合重建计划"));
+                            + "也不允许两份都写：有选择界面时先问玩家，选择落盘后按存活集合重建计划");
         }
         LandingArbitration.Uncomputable uncomputable = (LandingArbitration.Uncomputable) decision.outcome();
-        return Optional.of(refused(plan, Refusals.INJECT_LANDING_COMPARISON_FAILED,
+        return refused(plan, Refusals.INJECT_LANDING_COMPARISON_FAILED,
                 "落点 " + LandingArbitration.landingKey(plan) + " 上两条注入的代码比不出来：" + uncomputable.reason()
-                        + "。这是加载器这边的判据缺陷（不是模组写错），按「不确定时默认拒绝」停下"));
+                        + "。这是加载器这边的判据缺陷（不是模组写错），按「不确定时默认拒绝」停下");
     }
 
     /**

@@ -2,6 +2,7 @@ package dev.unimute.host;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.failure.Refusals;
@@ -161,21 +162,22 @@ class LandingChoiceGateTest {
         assertEquals(0, screen.asked, "判据坏了的时候不该拿问题去消耗玩家");
     }
 
-    /** 落盘文件坏掉时：按空表处理、逐条留痕，冲突照常问（不许因为读不到就替玩家挑边）。 */
+    /**
+     * 落盘文件坏掉时：**硬停**（既有做法：{@code ArbitrationChoices.load} 对非法 JSON 直接抛）。
+     *
+     * <p>与设计稿里「当作空表」那句不同——实测既有实现是抛，而「不确定时默认拒绝」这条总口径压过前者：
+     * 一个读不出来的选择文件说明现场已经不成立，继续装载等于替玩家猜他上次选了什么。
+     */
     @Test
-    void brokenChoicesFileBecomesAnEmptyTableWithNotes(@TempDir Path dir) throws java.io.IOException {
+    void brokenChoicesFileStopsInsteadOfGuessing(@TempDir Path dir) throws java.io.IOException {
         Path choices = dir.resolve("conflict-choices.json");
         java.nio.file.Files.writeString(choices, "{ this is not json");
         Screen screen = new Screen(0);
 
-        LandingChoiceGate.Resolved resolved = LandingChoiceGate.resolve(
-                analysisWith(conflict("fp-1")), Map.of(), choices, false, Optional.of(screen));
-
-        assertFalse(resolved.blocked(), "读不到旧选择不等于有冲突要拒——冲突本身还能问");
-        assertEquals(1, screen.asked, "读不到旧选择时，冲突照常问玩家");
-        assertTrue(resolved.lines().stream().anyMatch(line -> line.startsWith("landing-choice note")),
-                "读盘问题必须留痕，不许静默当空表: " + resolved.lines());
-        assertEquals(Map.of("fp-1", FIRST), resolved.choices());
+        assertThrows(IllegalStateException.class,
+                () -> LandingChoiceGate.resolve(analysisWith(conflict("fp-1")), Map.of(), choices, false,
+                        Optional.of(screen)),
+                "读不出来的选择文件必须硬停，不许当成「没有已存选择」继续问");
     }
 
     /** 选项文案必须点到模组与计划键——玩家得知道自己选的是谁的哪一条注入。 */

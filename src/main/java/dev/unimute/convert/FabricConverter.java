@@ -783,8 +783,10 @@ public final class FabricConverter {
                 return;
             }
             if (!values.isArray()) {
+                // 与「不认识的插槽」分开命名：那条是 `entrypoints.<slot>`（GapLedger 给它自己的码），
+                // 这条是「插槽认识、但值写法不支持」，仍属元数据键未映射。
                 unsupportedMetadataKey(
-                        "entrypoints." + key,
+                        "entrypoints-shape." + key,
                         MOD_JSON_ENTRY + "#/entrypoints/" + key,
                         "v1 只支持字符串或字符串数组形式的入口点声明");
                 return;

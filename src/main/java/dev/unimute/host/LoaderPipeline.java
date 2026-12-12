@@ -1736,7 +1736,6 @@ public final class LoaderPipeline {
         if (memberNamespace == null) {
             judgeMemberNamespace();
         }
-        }
         MemberNamespace.install(memberNamespace.renames());
         renderTierLines(mods);
         MixinPreflight.Result result = preflight.check(mods, host);

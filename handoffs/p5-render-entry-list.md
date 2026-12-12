@@ -1,3 +1,5 @@
+> **仓内这份是唯一来源**（`handoffs/p5-render-entry-list.md`）：改动只改这里，Drive 里的同名件只是历史交付物、不再更新；`plan/RenderTargets#PREFIXES` 与它的一致性由 `RenderTargetsTest` 断言。
+
 # P5 渲染入口清单（第一版，实测）
 
 > 用途：`handoffs/p5-member-namespace-design.md` §4 的「渲染入口方法」与「渲染目标」两份名单。

@@ -58,6 +58,7 @@ public final class CodeTableReconciliation {
     private static final String refusalsFile = "src/main/java/dev/unimute/failure/Refusals.java";
     private static final String gapCodesFile = "src/main/java/dev/unimute/failure/CapabilityGapCodes.java";
     private static final String eventCodesFile = "src/main/java/dev/unimute/failure/EventCodes.java";
+    private static final String hostCodesFile = "src/main/java/dev/unimute/failure/HostCodes.java";
 
     /** 把码记在表里、但从不抛的文件：出现在这些文件里不算「有产出点」。 */
     private static final Set<String> bookkeeping = Set.of(
@@ -151,6 +152,7 @@ public final class CodeTableReconciliation {
         Map<String, String> refusalValues = constantValues(root.resolve(refusalsFile), "Refusals", report);
         Set<String> gapValues = enumConstants(root.resolve(gapCodesFile), "CapabilityGapCodes.Code", report);
         Map<String, String> eventValues = constantValues(root.resolve(eventCodesFile), "EventCodes", report);
+        Map<String, String> hostValues = constantValues(root.resolve(hostCodesFile), "HostCodes", report);
         report.registeredCodes = registered.size();
         Set<String> refusalCodes = new TreeSet<>(registered);
         refusalCodes.removeAll(report.crashMarked);
@@ -192,7 +194,8 @@ public final class CodeTableReconciliation {
             }
             countReferences(file, mainReferences, null, refusalValues, gapValues);
             collectBareLiterals(file, refusalCodes, declaredValues, constantNameOfValue, gapValues, report);
-            collectUnregisteredEmissions(file, refusalCodes, declaredValues, eventSet, codeConstants, report);
+            collectUnregisteredEmissions(
+                    file, refusalCodes, declaredValues, eventSet, hostValues, codeConstants, report);
         }
         for (SourceFile file : testFiles) {
             countReferences(file, testReferences, firstTestSite, refusalValues, gapValues);
@@ -543,12 +546,14 @@ public final class CodeTableReconciliation {
             Set<String> registered,
             Set<String> declared,
             Set<String> eventValues,
+            Map<String, String> hostValues,
             Map<String, String> codeConstants,
             Report report) {
         Set<String> knownCodes = new TreeSet<>();
         knownCodes.addAll(registered);
         knownCodes.addAll(declared);
         knownCodes.addAll(eventValues);
+        knownCodes.addAll(hostValues.values());
         Set<Integer> seen = new TreeSet<>();
         Matcher matcher = call.matcher(file.masked());
         while (matcher.find()) {

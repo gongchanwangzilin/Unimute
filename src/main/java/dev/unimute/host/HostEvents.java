@@ -233,7 +233,7 @@ public final class HostEvents {
         if (callable == null) {
             return new Result.Rejected(HostFailure.refuseLoaderGap(
                     "host-events",
-                    "EVENT_LISTENER_UNRESOLVED",
+                    dev.unimute.failure.CapabilityGapCodes.Code.EVENT_LISTENER_UNRESOLVED.code(),
                     "CLS-004",
                     modId,
                     "模组 " + modId + " 交给事件的监听器 " + listener.getClass().getName()

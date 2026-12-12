@@ -318,6 +318,21 @@ public final class LoaderClaims {
 
     private LoaderClaims() {}
 
+    /**
+     * 制品里出现的<b>全部描述符声明</b>，不判谁赢——装载单元层展开时读它。
+     *
+     * <p>与 {@link #select} 的区别只有一个：{@code select} 回答「按哪一种格式装载」，这里回答
+     * 「制品一共声明了几份、各是哪一份、各有没有被代码实质化」。一个制品可以同时被三份描述符声明
+     * （真实语料里有），而装载格式只能选一种——把「选哪个」和「一共有几个」混成一个入口，
+     * 第二份声明就会在选完之后从视野里消失。
+     *
+     * <p>顺序固定（{@code fabric.mod.json} → {@code META-INF/neoforge.mods.toml} →
+     * {@code META-INF/mods.toml}），与该格式的枚举顺序无关，保证同一份输入永远给出同一个顺序。
+     */
+    public static List<Claim> allClaims(SourceJar jar) throws IOException {
+        return List.copyOf(claims(jar));
+    }
+
     /** 只读制品自身：没有实例证据时走证据级（第二级）。 */
     public static Selection select(SourceJar jar) throws IOException {
         return select(jar, InstanceEvidence.unknown(), ClassificationCache.empty(), NO_ASKER);
@@ -392,7 +407,7 @@ public final class LoaderClaims {
                     .map(claim -> claim.descriptor() + "(id=" + claim.declaredId() + ")")
                     .toList();
             return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
-                    "MOD_METADATA_AMBIGUOUS",
+                    Refusals.MOD_METADATA_AMBIGUOUS,
                     jar.fileName(),
                     "CLS-006",
                     ambiguous.detail(),
@@ -400,7 +415,7 @@ public final class LoaderClaims {
         }
         if (selection instanceof Unsubstantiated unsubstantiated) {
             return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
-                    "MOD_METADATA_MISSING",
+                    Refusals.MOD_METADATA_MISSING,
                     jar.fileName(),
                     "CLS-006",
                     unsubstantiated.detail() + "（在 " + jar.entryNames().size() + " 个条目里核过 "

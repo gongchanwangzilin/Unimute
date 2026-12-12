@@ -676,7 +676,15 @@ public final class CapabilityGapCodes {
          * <p>不按拒绝处理：这条缺口不影响其余部分的加载，玩家该看到的是「这个模组缺了一处补丁」，
          * 而不是「模组被拒」。按「缺口是债」的口径记逾期，由启动摘要逐条打印。
          */
-        STATIC_MEMBER_PATCH_UNAVAILABLE;
+        STATIC_MEMBER_PATCH_UNAVAILABLE,
+        /**
+         * 模组类里还有没换到宿主命名空间的类型名（我们的映射表有该类的类级行，却没把成员换掉）。
+         *
+         * <p>归<b>我方债</b>：表是我们给的、换是我们做的。此前它只是 {@code host/ModByteProjection} 里的一个
+         * 包内常量，写的是一条缺口行却没进这张表——于是 {@code isCapabilityGap} 答「不是缺口」，
+         * 按缺口聚合的地方看不到它。
+         */
+        MOD_CLASS_NOT_PROJECTED;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -787,7 +795,8 @@ public final class CapabilityGapCodes {
             Code.REGISTRY_VALUE_ABSENT.code(),
             // 2026-12-04：宿主装配阶段补静态成员那一路未接（XKX-83）。产出点 host/HostClassLoader，
             // 点不出制品，默认 scope=host。
-            Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code());
+            Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code(),
+            Code.MOD_CLASS_NOT_PROJECTED.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。
@@ -914,7 +923,7 @@ public final class CapabilityGapCodes {
                 Code.REGISTRY_UNMAPPED,
                 Code.REGISTRY_VALUE_ABSENT,
                 Code.REGISTRY_VALUE_CLASS_UNSUPPORTED);
-        put(map, Family.INDEX_SIDE, Code.HOST_INDEX_PROVENANCE_MISMATCH);
+        put(map, Family.INDEX_SIDE, Code.HOST_INDEX_PROVENANCE_MISMATCH, Code.MOD_CLASS_NOT_PROJECTED);
         put(
                 map,
                 Family.INJECTION_SURFACE,

@@ -59,6 +59,20 @@ import java.util.function.Consumer;
  */
 public final class LoaderMain {
 
+    /**
+     * 装载单元明细行的行首键。<b>这一行是给 A3（计划期唯一性）、A5（五档装载顺序）、A6（Mods 屏多值归属）
+     * 读的稳定接口</b>：键名与键序固定，改一次就是一次破坏性变更。当前形态：
+     *
+     * <pre>unit artifact=&lt;制品文件名&gt; loader=&lt;FABRIC|FORGE|NEOFORGE&gt; id=&lt;modId&gt; version=&lt;声明原文&gt;
+     * side=&lt;CLIENT|SERVER|BOTH&gt; descriptor=&lt;制品内条目名&gt; pointer=&lt;节指针&gt;
+     * stub=&lt;true|false&gt; sharing=&lt;EXCLUSIVE|SHARED&gt;</pre>
+     *
+     * <p>{@code version} 是声明原文：Forge 的 {@code ${file.jarVersion}} 由转换器在 Mod 级代入，这里不替它解析。
+     * {@code stub=true} 表示这份描述符是作者放的桩（占位描述符、或装错加载器时那个只有 {@code preLaunch}
+     * 的报错入口），单元照样列出、但下游不应把它当成可装载的一份。
+     */
+    static final String UNITS_LINE_PREFIX = "unit";
+
     public static final int EXIT_PLANNED = 0;
     public static final int EXIT_REFUSED = 1;
     public static final int EXIT_USAGE = 2;
@@ -597,7 +611,19 @@ public final class LoaderMain {
                             .code(refusal.code()).detail(refusal.detail()).render());
                 }
             } else {
-                out.println("PASS " + outcome.artifact() + " mods=" + String.join(",", outcome.modIds()));
+                out.println("PASS " + outcome.artifact() + " mods=" + String.join(",", outcome.modIds())
+                        + " units=" + outcome.units().size());
+                for (UmIr.LoadUnit unit : outcome.units()) {
+                    out.println(UNITS_LINE_PREFIX + " artifact=" + outcome.artifact()
+                            + " loader=" + unit.loader()
+                            + " id=" + unit.modId()
+                            + " version=" + unit.version()
+                            + " side=" + unit.side()
+                            + " descriptor=" + unit.descriptor()
+                            + " pointer=" + unit.pointer()
+                            + " stub=" + unit.stub()
+                            + " sharing=" + unit.sharing());
+                }
             }
         }
         for (String debt : pipeline.unmappedDebts()) {
@@ -738,6 +764,7 @@ public final class LoaderMain {
             return;
         }
         throw new IllegalStateException(CrashDiagnostic.CODE
+                + " [" + dev.unimute.failure.EventCodes.TRACE_INVALID + "]"
                 + " 放行前 trace 不自洽（这是加载器自身的装配缺陷，不是模组被拒）："
                 + String.join(" | ", problems));
     }

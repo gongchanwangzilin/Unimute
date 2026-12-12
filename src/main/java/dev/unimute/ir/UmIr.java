@@ -792,6 +792,94 @@ public final class UmIr {
         }
     }
 
+    /**
+     * 一个装载单元与同一制品里其它单元之间的字节共享关系。
+     *
+     * <p>这一列回答的是一个事实问题：<b>这个单元与别人共用同一份字节吗</b>。制品只展开出一个单元时没有任何
+     * 他人共享（{@link #EXCLUSIVE}）；展开出两个以上时，那些单元说的是同一个 jar（同一个 {@link Artifact#sha256()}
+     * 、同一批类与资源），所以它们共享（{@link #SHARED}）。
+     *
+     * <p><b>它只描述共享，不裁决共享该怎么办。</b>「共享的字节只装一次」由计划期产生（唯一性由计划保证），
+     * 装载期不开任何去重闸门——这里记下共享关系，正是为了让计划期有据可依。
+     *
+     * @see LoadUnit
+     */
+    public enum UnitSharing {
+        /** 制品只展开出这一个单元：这份字节没有第二个使用者。 */
+        EXCLUSIVE,
+        /** 制品展开出多个单元：它们共用同一份制品字节。 */
+        SHARED
+    }
+
+    /**
+     * 一个装载单元：制品里<b>一份描述符声明</b>所对应的、可独立装载的一份载荷。
+     *
+     * <p><b>为什么它是 {@link Mod} 之外的一层，而不是 Mod 里的一个字段</b>：一个制品可以同时被多份描述符
+     * 声明（真实语料 45 件里 4 件如此；yacl 那件同时带 {@code fabric.mod.json}、{@code META-INF/mods.toml}
+     * 与 {@code META-INF/neoforge.mods.toml}，三份声明同一个 modId），而 {@link Mod#sourceLoader()} 是单值。
+     * 把单元塞进 Mod 会强迫「一个制品只有一个来源加载器」，那正是要拆掉的东西；放在 Mod 之外，
+     * 单声明制品的 {@link Mod} 字节不变，这就是「单声明行为与今天逐字节一致」的结构保证。
+     *
+     * <p><b>这一层只做展开，不做合并、不做去重</b>：两份声明指向同一批字节时两个单元都在，
+     * {@link #sharing()} 把「它们共享同一份制品字节」说出来。唯一性由计划期产生（roadmap A3），
+     * 装载期看到同一份东西被声明两次不是「该去重」，而是计划期的缺陷。
+     *
+     * @param loader       归属加载器，取值与 {@link Origin#loader()} 同一套：{@code FABRIC} / {@code FORGE} /
+     *                     {@code NEOFORGE}（按来源格式作答，不按运行时主导者作答）
+     * @param modId        这份声明自己写的 modId。<b>不是</b> {@link Identity#id()} 的拷贝——同一制品的两份声明
+     *                     可以写不同的 id（真实形态：journeymap 的 Forge 制品里那份 {@code fabric.mod.json}
+     *                     写的是 {@code journeymap-wrongloader}，是给装错加载器的玩家看的报错桩）
+     * @param version      这份声明自己写的版本号<b>原文</b>。Forge 允许 {@code version="${file.jarVersion}"}，
+     *                     代入发生在转换器的 Mod 级解析里；本层保留原文，因此占位符会原样出现在这里，
+     *                     而占位符让版本一致性比较失去可比对象（见 {@code convert/LoadUnits}）
+     * @param side         这份声明自己写的侧别；没有侧别声明时为 {@link Side#BOTH}
+     * @param descriptor   这份声明在制品里的条目名（{@code fabric.mod.json} 等）
+     * @param pointer      这份声明在条目里的节指针：{@code /}（整份 JSON 文档）或 {@code /mods/0}（第几个
+     *                     {@code [[mods]]} 节）。<b>同一描述符的多节必须能分开</b>，否则「哪一节写的」就答不出来
+     * @param stub         这份描述符是不是<b>作者放的桩</b>（{@code false} = 真实声明）。
+     *                     判据只有一处、在 {@code convert/LoaderClaims}：{@code META-INF/mods.toml} /
+     *                     {@code META-INF/neoforge.mods.toml} 的占位描述符（{@code connector:placeholder=true}）
+     *                     与 Fabric 那个只有 {@code preLaunch} 的报错桩都算桩。桩也照样展开成单元，
+     *                     让下游能看见它；但它是<b>不可装载</b>的一份，{@code true} 的单元不参与版本一致性比较、
+     *                     也不该被当成要装载的一份
+     * @param sharing      与同制品其它单元的字节共享关系
+     */
+    public record LoadUnit(
+            String loader,
+            String modId,
+            String version,
+            Side side,
+            String descriptor,
+            String pointer,
+            boolean stub,
+            UnitSharing sharing) {
+
+        /** 三种来源格式的加载器标签：与 {@code Origin.loader} 是同一套取值，不在两处各写一份。 */
+        public static final java.util.Set<String> LOADERS = java.util.Set.of("FABRIC", "FORGE", "NEOFORGE");
+
+        public LoadUnit {
+            requireText(loader, "loadUnit.loader");
+            if (!LOADERS.contains(loader)) {
+                throw new IllegalArgumentException(
+                        "loadUnit.loader 必须是 " + new java.util.TreeSet<>(LOADERS) + " 之一，实际 " + loader);
+            }
+            requireText(modId, "loadUnit.modId");
+            requireText(version, "loadUnit.version");
+            Objects.requireNonNull(side, "loadUnit.side 必须显式给出，不得用 null 表示“未知”");
+            requireText(descriptor, "loadUnit.descriptor");
+            requireText(pointer, "loadUnit.pointer");
+            Objects.requireNonNull(sharing, "loadUnit.sharing");
+        }
+
+        /**
+         * 单元标识：{@code 描述符#/节指针}。同一制品内唯一——同一描述符的两节靠指针分开，
+         * 两份描述符靠条目名分开，所以它不需要一个额外的自增序号（序号会随扫描顺序变，不确定）。
+         */
+        public String unitId() {
+            return descriptor + "#" + pointer;
+        }
+    }
+
     /** JVM 方法描述符：{@code (...)} 之后必须还有返回类型，否则定位不到唯一方法。 */
     private static void requireDescriptor(String value, String field) {
         requireText(value, field);

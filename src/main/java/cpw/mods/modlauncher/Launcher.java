@@ -1,25 +1,53 @@
 package cpw.mods.modlauncher;
 
+import cpw.mods.modlauncher.api.IModuleLayerManager;
+import cpw.mods.modlauncher.api.TypesafeMap;
+import java.util.Optional;
+
 /**
- * 上游 {@code modlauncher} 的 {@code Launcher}：语料里只取它的 {@link #INSTANCE}。
+ * 上游 {@code modlauncher} 的 {@code Launcher}。
  *
- * <h2>对齐情况</h2>
+ * <h2>对齐情况（{@code javap -p} 原文五个公开成员）</h2>
  *
- * <p>语料里 {@code modernfix} 两件制品唯一引用的成员就是静态字段 {@code INSTANCE}
- * （{@code Launcher#INSTANCE:Lcpw/mods/modlauncher/Launcher;}）。其它成员没有被引用，不声明。
+ * <p>{@code INSTANCE}、{@code main(String...)}、{@code blackboard()}、{@code environment()}、
+ * {@code findLayerManager()}。这里声明其中四个：{@link #INSTANCE}、{@link #blackboard()}、
+ * {@link #environment()}、{@link #findLayerManager()}。
  *
- * <h2>为什么只有一个字段</h2>
+ * <p>{@code main(String...)} **不声明**：它的上游语义是「由 modlauncher 自己拉起整个游戏」，
+ * 而本宿主的启动入口不是它（见唯一主导原则：启动入口必须是我们的）。声明一个空体会让调用方
+ * 以为启动成功了，声明一个转发会把启动权交给上游——两条都比 {@code NoSuchMethodError} 更糟。
  *
- * <p>「已加载的 launch plugin 名单」这类查询我们没有可答的东西：本宿主<b>不执行</b> launch plugin
- * 生命周期，一个 plugin 也不会被装载。回答一个空列表看起来无害，但它会让模组以为「问过了、确实没有」，
- * 而事实是「我们根本没有这个阶段」——两件事不许长得一样。所以这里只保留类型与被引用的那个字段，
- * 缺口由宿主侧扫描记成我方债并在启动摘要里逐条打印。
+ * <h2>黑板上放什么</h2>
+ *
+ * <p>{@link #blackboard()} 返回的是**真表**：模组（或我们的适配层）放进去的属性，经
+ * {@link #environment()}{@code .getProperty(...)} 拿得回来。它不是空壳，也不预置任何我们编的值。
+ *
+ * <p>{@link #findLayerManager()} 返回空，因为本宿主没有 modlauncher 的四层模块体系：
+ * 「没有这一层」是事实，不是缺省值。
  */
 public final class Launcher {
 
-    /** 上游的单例。模组只读这个字段，不会调用它的方法。 */
+    /** 上游的单例。上游该字段非 final，这里保持 final——没有任何调用方会写它，而写它本身就该失败。 */
     public static final Launcher INSTANCE = new Launcher();
 
+    private final TypesafeMap blackboard = new TypesafeMap();
+
+    private final Environment environment = new Environment(blackboard);
+
     private Launcher() {
+    }
+
+    /** 上游声明为 {@code final}：同一实例的同一张表。 */
+    public final TypesafeMap blackboard() {
+        return blackboard;
+    }
+
+    public Environment environment() {
+        return environment;
+    }
+
+    /** 本宿主没有模块层，因此没有模块层管理器。 */
+    public Optional<IModuleLayerManager> findLayerManager() {
+        return Optional.empty();
     }
 }

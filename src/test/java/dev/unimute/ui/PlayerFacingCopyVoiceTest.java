@@ -28,9 +28,19 @@ import org.junit.jupiter.api.Test;
  *
  * <h2>扫哪些字面量</h2>
  *
- * <p>{@link #SURFACE_FILES} 是玩家可见面的<b>完整清单</b>：启动摘要（{@code LoaderMain} 的三个产出方法，
+ * <p>{@link #SURFACE_FILES} 是玩家可见面的<b>完整清单</b>：启动摘要（{@code LoaderMain} 的四个产出方法，
  * 按方法体取）、Mods 屏、失败/崩溃页、缺口提示那一行。新增一个上屏类却没加进清单，
  * 这条闸门管不到——所以清单本身就是这份文件的一半内容。
+ *
+ * <h2>界线：玩家门面 vs 证据文本（2026-12-06 主导者裁定）</h2>
+ *
+ * <p>这道闸门只管<b>玩家门面</b>：屏幕上印的字、玩家会截图贴出去的那一页、启动摘要的标题与状态词。
+ * `host/**` 里另有约百处第一人称活<b>证据文本</b>里——缺口明细、异常消息、`--dump-*` 的 reason、
+ * 崩溃记录正文。它们不是门面，是给开发者排障用的原始事实，而且其中若干条被冻结用例直接钉住；
+ * 按口吻规则去改它们，等于拿一份排障证据去迁就一句语气，收益为零、风险是把证据改坏。
+ *
+ * <p>所以判据是<b>「谁会读它」</b>：玩家读 → 进本闸门的清单；开发者读 → 不进，也不许因为本闸门红了
+ * 就顺手把 `host/**` 整包改一遍。要把某个证据文本升格成玩家文案，先把它的落点写进本文件的清单。
  */
 class PlayerFacingCopyVoiceTest {
 
@@ -48,6 +58,11 @@ class PlayerFacingCopyVoiceTest {
             "src/main/java/dev/unimute/host/builtin/ModsButton.java",
             "src/main/java/dev/unimute/host/builtin/SplashStatus.java",
             "src/main/java/dev/unimute/report/GapNotice.java",
+            "src/main/java/dev/unimute/report/Buckets.java",
+            "src/main/java/dev/unimute/report/CrashPage.java",
+            "src/main/java/dev/unimute/report/ModListPage.java",
+            "src/main/java/dev/unimute/report/DependencyHints.java",
+            "src/main/java/dev/unimute/report/ResourceOverlay.java",
             "src/main/java/dev/unimute/boot/ui/SplashText.java",
             "src/main/java/dev/unimute/boot/ui/SplashMods.java",
             "src/main/java/dev/unimute/boot/ui/SplashTerminal.java",

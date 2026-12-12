@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -80,6 +81,10 @@ public final class CodeTableReconciliation {
             "(?:^|[;{}])\\s*(?:public\\s+|private\\s+|protected\\s+)?static\\s+final\\s+String\\s+"
                     + "[A-Za-z_$][A-Za-z0-9_$]*\\s*=\\s*$", Pattern.DOTALL);
     private static final Pattern declarationSuffix = Pattern.compile("^\\s*;");
+    /** 任意类里的码常量声明：值本身就是码名的那一种（{@code LedgerCodes}、{@code SourceJar} 的 CODE_* 都算）。 */
+    private static final Pattern codeConstant = Pattern.compile(
+            "(?:public\\s+|private\\s+|protected\\s+)?static\\s+final\\s+String\\s+"
+                    + "([A-Za-z_$][A-Za-z0-9_$]*)\\s*=\\s*\"([A-Z][A-Z0-9_]*)\"\\s*;");
 
     private CodeTableReconciliation() {
     }
@@ -162,6 +167,18 @@ public final class CodeTableReconciliation {
         report.mainFiles = mainFiles.size();
         report.testFiles = testFiles.size();
 
+        Map<String, Set<String>> codeConstantCandidates = new TreeMap<>();
+        for (SourceFile file : mainFiles) {
+            collectCodeConstants(file, codeConstantCandidates);
+        }
+        // 同名常量在不同类里可以有不同的值：只有「所有声明都指向同一个值」才拿来解析，
+        // 否则按「判不出来」跳过——用一个猜出来的值报差异，比漏报更糟。
+        Map<String, String> codeConstants = new TreeMap<>();
+        codeConstantCandidates.forEach((name, values) -> {
+            if (values.size() == 1) {
+                codeConstants.put(name, values.iterator().next());
+            }
+        });
         Map<String, Integer> mainReferences = new HashMap<>();
         Map<String, Integer> testReferences = new HashMap<>();
         Map<String, String> firstTestSite = new HashMap<>();
@@ -171,7 +188,7 @@ public final class CodeTableReconciliation {
             }
             countReferences(file, mainReferences, null, refusalValues, gapValues);
             collectBareLiterals(file, registered, declaredValues, constantNameOfValue, gapValues, report);
-            collectUnregisteredEmissions(file, registered, declaredValues, eventSet, report);
+            collectUnregisteredEmissions(file, registered, declaredValues, eventSet, codeConstants, report);
         }
         for (SourceFile file : testFiles) {
             countReferences(file, testReferences, firstTestSite, refusalValues, gapValues);
@@ -496,9 +513,28 @@ public final class CodeTableReconciliation {
         }
     }
 
-    /** 三类：拒绝汇实参位置上的码名，既没登记也没常量声明。 */
+    /** 收集「值为码名」的常量声明（{@code static final String X = "SOME_CODE";}）。 */
+    private static void collectCodeConstants(SourceFile file, Map<String, Set<String>> into) {
+        Matcher matcher = codeConstant.matcher(file.raw());
+        while (matcher.find()) {
+            into.computeIfAbsent(matcher.group(1), name -> new TreeSet<>()).add(matcher.group(2));
+        }
+    }
+
+    /**
+     * 三类：拒绝汇实参位置上的码，既没登记也没常量声明。
+     *
+     * <p>两种实参都要看：字面量（{@code refuse(…, "SOME_CODE", …)}）与<b>本地常量</b>
+     * （{@code refuse(…, CODE_ENTRY_PATH_ESCAPES, …)}）。只看字面量会漏掉一整类——{@code convert/SourceJar}
+     * 把五个码写成自己类里的常量，值一个都不在码表里，而白纸黑字上它们是「有声明」的。
+     */
     private static void collectUnregisteredEmissions(
-            SourceFile file, Set<String> registered, Set<String> declared, Set<String> eventValues, Report report) {
+            SourceFile file,
+            Set<String> registered,
+            Set<String> declared,
+            Set<String> eventValues,
+            Map<String, String> codeConstants,
+            Report report) {
         Set<String> knownCodes = new TreeSet<>();
         knownCodes.addAll(registered);
         knownCodes.addAll(declared);
@@ -525,6 +561,20 @@ public final class CodeTableReconciliation {
                         value,
                         file.path() + ":" + file.lineOf(literal.start()),
                         "拒绝汇在抛它，但码表里没有这一条登记（也没有常量声明）",
+                        "补登记到 docs/refusal-codes.json + 在常量类里加常量 + 产出点改引用常量（待裁定）"));
+            }
+            Matcher identifiers = identifier.matcher(file.masked().substring(open, close));
+            while (identifiers.find()) {
+                String name = identifiers.group();
+                String value = codeConstants.get(name);
+                if (value == null || !codeShape.matcher(value).matches()
+                        || knownCodes.contains(value) || !seen.add(open + identifiers.start())) {
+                    continue;
+                }
+                report.unregisteredProduction.add(new Finding(
+                        value,
+                        file.path() + ":" + file.lineOf(open + identifiers.start()),
+                        "拒绝汇在抛常量 " + name + "，而它的值不在码表里（也没有常量声明）",
                         "补登记到 docs/refusal-codes.json + 在常量类里加常量 + 产出点改引用常量（待裁定）"));
             }
         }

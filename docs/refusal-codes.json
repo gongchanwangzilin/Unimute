@@ -28,6 +28,7 @@
     {"code": "CLIENT_GUI_CUSTOMIZE_UNDISPATCHED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-006", "zh_hint": "这个模组订阅了自定义界面外观的事件，加载器按裁定不派发这一类；游戏可以继续，外观保持原样。"},
     {"code": "CLIENT_HOOK_UNRESOLVED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-006", "zh_hint": "这个模组的客户端钩子，加载器没找到落点；游戏可以继续，相关画面或输入不会生效。"},
     {"code": "CLIENT_UNMAPPED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-006", "zh_hint": "这个模组用客户端接口的方式，加载器认得出但没办法映射；游戏可以继续，相关画面功能不会生效。"},
+    {"code": "COMPAT_MANIFEST_ABSENT", "kind": "refusal", "category": "LOADER_DEFECT", "clause": "CLS-028", "zh_hint": "加载器没有读到自己的版本身份文件，这次没有启动；这不是模组的问题，是加载器安装不完整。"},
     {"code": "CRITICAL_DEPENDENCY_CONFLICT", "kind": "refusal", "category": "MOD_CONFLICT", "clause": "CLS-001", "zh_hint": "两个模组都想独占同一类功能的实现，两件互相冲突，无法同时加载；去掉其中一个再启动。"},
     {"code": "CROSS_PLATFORM_API_CONFLICT", "kind": "refusal", "category": "MOD_CONFLICT", "clause": "CLS-001", "zh_hint": "这个模组同时带了两套互相排斥的平台底层调用，两套互相冲突，无法同时加载；只留其中一套再启动。"},
     {"code": "DEPENDENCY_CONFLICT", "kind": "refusal", "category": "MOD_CONFLICT", "clause": "CLS-006", "zh_hint": "有两个模组对同一个依赖提出了互相矛盾的版本要求，加载器没法同时满足；游戏没有启动。"},

@@ -228,6 +228,12 @@ public final class LoaderMain {
         // 新的一次启动从这里开始：同一进程里跑第二件制品、或启动器重开时，上一次的报表与禁用清单
         // 都是别人的事实。清在解析参数之前，任何一条拒绝路径拿到的都是本次的状态。
         dev.unimute.host.LoadReportHandle.startNewSession();
+        // IDE 侧的四个「先别启动、先告诉我」开关在这里分流：它们与启动路径没有一步共用，
+        // 混进下面那串 parse 会让读者无法确认「这四个不会偷偷启动游戏」。
+        java.util.Optional<Integer> cliOnly = dev.unimute.host.cli.CliSurface.dispatch(args, out, err);
+        if (cliOnly.isPresent()) {
+            return cliOnly.get();
+        }
         boolean execute = false;
         Path mappings = null;
         Path mojmap = null;

@@ -179,6 +179,11 @@ public final class CodeLabels {
                 "把游戏目录里的启动报告与本次答的版本一并交给加载器维护者；补上这一版的档案后可以直接再试。",
                 "CLS-028"));
         register(map, new Label(
+                Refusals.COMPAT_MANIFEST_ABSENT, Owner.LOADER_DEFECT,
+                "加载器没有读到自己的版本身份文件，这次没有启动；这不是模组的问题，是加载器安装不完整。",
+                "重新安装完整的加载器发行包（版本身份文件跟着发行包走）；不要只替换单个 jar。",
+                "CLS-028"));
+        register(map, new Label(
                 Refusals.NOT_A_FORGE_MOD_ARTIFACT, Owner.MOD_DEFECT,
                 "这个包按 Forge 装载，但里面没有能读的 Forge 描述，因此装不上。",
                 "确认发布的是 Forge 版本的包（mods.toml 在 META-INF 下）。",

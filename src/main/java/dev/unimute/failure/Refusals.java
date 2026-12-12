@@ -280,6 +280,14 @@ public final class Refusals {
     public static final String MAPPING_PROFILE_ABSENT = "MAPPING_PROFILE_ABSENT";
 
     /**
+     * {@code --version} 要答的五项版本身份文件（{@code contracts/compat.json}）读不到。
+     *
+     * <p>为什么不退化成「只答加载器版本」：那份文件同时承载 UMIR 版本、CLI 契约版本、退出码语义版本、
+     * TSV 列版本与各自 sha256。只答一项会让调用方把「不知道」读成「没变」——契约版本恰恰是不能猜的那一格。
+     */
+    public static final String COMPAT_MANIFEST_ABSENT = "COMPAT_MANIFEST_ABSENT";
+
+    /**
      * 同一制品在**同一个资源领域**里同时用了两族 API，且我们证不出它的运行期分支是互斥的。
      *
      * <p><b>什么情况才算命中</b>（判据写死，不许靠猜）：扫制品字节码的类型引用，
@@ -899,7 +907,8 @@ public final class Refusals {
             NEOFORGE_ENTRYPOINT_MOD_ID_MISMATCH,
             NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE,
             TARGET_VERSION_UNKNOWN_LINE,
-            MAPPING_PROFILE_ABSENT);
+            MAPPING_PROFILE_ABSENT,
+            COMPAT_MANIFEST_ABSENT);
 
     private Refusals() {}
 

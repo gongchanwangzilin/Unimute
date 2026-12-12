@@ -502,8 +502,8 @@ public final class LoaderMain {
         }
         // 映射表能回答「哪几个命名空间两两之间投影得动」——这件事由表自己说，不由我们解析表头去猜。
         // 两种入口共用这一次读：先问它认不认目标空间，再决定要不要建成员投影。
+        dev.unimute.preflight.host.HostNameMappings.NamespaceViews namespaceViews = null;
         if (mappings != null) {
-            dev.unimute.preflight.host.HostNameMappings.NamespaceViews namespaceViews;
             try {
                 namespaceViews = dev.unimute.preflight.host.HostNameMappings.fromTinyV2AllPairs(mappings);
             } catch (IllegalArgumentException unusableTable) {
@@ -537,8 +537,9 @@ public final class LoaderMain {
             index = JarInjectionTargetRegistry.fromHostJar(hostJar);
         } else {
             // 目标空间由命令行指定：两侧都取同一份 Tiny v2 的列，不经 ProGuard 文本。
-            // 默认（intermediary）时这里返回空——宿主自己的空间不需要投影，行为与这个开关出现之前逐字相同。
-            hostProjection = projectionFromTiny(mappings, targetNamespace).orElse(null);
+            // 默认值（intermediary）也建表：Forge 线制品的混入类写的是官方名，没有这张表就换不掉类名，
+            // 只能把「我们没把名字投过去」记在制品账上（见方法注释里的真实制品证据）。
+            hostProjection = projectionFromTiny(mappings, targetNamespace, namespaceViews).orElse(null);
             ResolvedLibraries resolved = resolveLibraries(versionJson, libraryPaths, out, false);
             index = intermediaryIndex(hostJar, mappings,
                     resolved.jars(), resolved.manifest(), out::println, hostProjection);
@@ -2076,18 +2077,38 @@ public final class LoaderMain {
     }
 
     /**
-     * 目标空间由命令行指定时的成员投影：两侧都取同一份 Tiny v2 的列，不经 ProGuard 文本。
+     * 成员投影：两侧都取同一份 Tiny v2 的列，不经 ProGuard 文本。
      *
-     * <p>{@code intermediary} 返回空是<b>结论</b>而不是省略：模组写的名字就是宿主自己的空间时，
-     * 投影无事可做，硬造一个同名两侧的联结只会让下游多一条「已投影」的假证据。
+     * <p><b>{@code intermediary} 目标空间下也要建这张表</b>（改动于 2026-12-13，证据在下面）。原先这里对
+     * intermediary 直接返回空，理由是「模组写的名字就是宿主自己的空间，投影无事可做」。那个理由对 Fabric 线成立，
+     * 对 Forge 线不成立：{@code architectury-9.2.14-forge} 的混入类写的是官方名 ——
+     * {@code @Mixin(value = net.minecraft.world.level.chunk.storage.ChunkSerializer)}、
+     * {@code @Inject(method = "read")}，而宿主索引里的那个类叫 {@code net.minecraft.class_2852}。
+     * 没有这张表，{@code intoIndexNamespace} 换不掉类名，最后只能判成
+     * {@code MIXIN_TARGET_NAME_NOT_PROJECTED}——把「我们没把名字投过去」写在制品账上。
+     *
+     * <p>表里没有官方名列时返回空，但<b>不是静默</b>：调用方会因此把官方名目标判成「名字没投过去」，
+     * 那条拒绝理由点名的正是缺这张表（见 {@code JarInjectionTargetRegistry#refuseClassUnresolved}）。
+     *
+     * @param views 表头自证过的命名空间集合：它决定「这张表能不能建起 mojmap↔intermediary 那一对」，
+     *              不在这里猜列名
      */
     static java.util.Optional<dev.unimute.preflight.host.HostMemberProjection> projectionFromTiny(
-            Path mappings, String targetNamespace) throws IOException {
-        if (dev.unimute.preflight.host.HostMemberProjection.INTERMEDIARY.equals(targetNamespace)) {
+            Path mappings,
+            String targetNamespace,
+            dev.unimute.preflight.host.HostNameMappings.NamespaceViews views) throws IOException {
+        boolean intermediaryTarget =
+                dev.unimute.preflight.host.HostMemberProjection.INTERMEDIARY.equals(targetNamespace);
+        // 目标空间是宿主自己的空间时，翻译的源列取官方名（Forge 线混入类写的就是官方名）；其余目标空间保持原样。
+        String sourceNamespace = intermediaryTarget
+                ? dev.unimute.preflight.host.HostMemberProjection.MOJMAP
+                : targetNamespace;
+        if (intermediaryTarget && !views.knowsNamespace(sourceNamespace)) {
+            // 表里没有官方名列：连翻译的源列都没有，硬建一张空表只会让下游多一条「已投影」的假证据。
             return java.util.Optional.empty();
         }
         return java.util.Optional.of(dev.unimute.preflight.host.HostMemberProjection.join(
-                dev.unimute.preflight.host.HostNameMappings.fromTinyV2(targetNamespace, mappings),
+                dev.unimute.preflight.host.HostNameMappings.fromTinyV2(sourceNamespace, mappings),
                 dev.unimute.preflight.host.HostNameMappings.fromTinyV2(
                         dev.unimute.preflight.host.HostMemberProjection.INTERMEDIARY, mappings)));
     }

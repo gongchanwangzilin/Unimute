@@ -1427,9 +1427,18 @@ public final class LoaderMain {
         if (injection.refusal().isPresent()) {
             // 注入阶段的拒绝只在这里成型：判决行 + 退出码，与制品级拒绝同一副措辞。
             InjectionWiring.Applied.Refusal refused = injection.refusal().get();
+            // 归因按码取，不一律 LOADER_DEFECT：注入落点冲突是两件模组撞车（MOD_CONFLICT），
+            // 「问不了玩家」是环境不满足（LOADER_DEFECT 那一档里的环境类），两者对玩家说的话不同。
+            String kind = dev.unimute.failure.LedgerCodes.INJECT_LANDING_CONFLICT.equals(refused.code())
+                    ? dev.unimute.failure.FailureKind.MOD_CONFLICT.name()
+                    : dev.unimute.failure.FailureKind.LOADER_DEFECT.name();
+            String clause = dev.unimute.failure.LedgerCodes.INJECT_LANDING_CONFLICT.equals(refused.code())
+                    ? "CLS-001"
+                    : "CLS-005";
             out.println("REFUSED");
-            out.println("refusal LOADER_DEFECT/" + refused.code()
-                    + " clause=CLS-005 subject=injection detail=" + refused.why().replace(System.lineSeparator(), " "));
+            out.println("refusal " + kind + "/" + refused.code()
+                    + " clause=" + clause + " subject=injection detail="
+                    + refused.why().replace(System.lineSeparator(), " "));
             return EXIT_REFUSED;
         }
         out.println(injection.summary());

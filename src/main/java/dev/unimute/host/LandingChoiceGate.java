@@ -113,14 +113,27 @@ final class LandingChoiceGate {
             return new Resolved(Map.of(), List.of(), Optional.empty(), "");
         }
         if (strict) {
-            return Resolved.refused(dev.unimute.failure.LedgerCodes.INJECT_LANDING_CONFLICT,
-                    "--strict 不接受任何未决冲突，本次有 " + analysis.conflicts().size()
-                            + " 处注入落点冲突（严格模式不问玩家、也不带着缺口继续）");
+            StringBuilder detail = new StringBuilder("--strict 不接受任何未决冲突，本次有 ")
+                    .append(analysis.conflicts().size())
+                    .append(" 处注入落点冲突（严格模式不问玩家、也不带着缺口继续）：");
+            for (LandingArbitration.Conflict conflict : analysis.conflicts()) {
+                detail.append(" landing=").append(conflict.landingKey())
+                        .append(" first=").append(describe(conflict.first(), modByMixin))
+                        .append(" second=").append(describe(conflict.second(), modByMixin))
+                        .append("；差在 ").append(conflict.reason());
+            }
+            return Resolved.refused(dev.unimute.failure.LedgerCodes.INJECT_LANDING_CONFLICT, detail.toString());
         }
 
         ArbitrationChoices.Loaded stored = ArbitrationChoices.load(choicesFile);
+        if (!stored.problems().isEmpty()) {
+            // 读不出选择就等于替玩家猜他上次选了什么；更糟的是 record() 会先 load 再整份重写，
+            // 带着坏行继续问 = 把旧选择永久丢掉。所以这里硬停，且根本不走到写回那一步。
+            throw new IllegalStateException("注入落点选择文件读不出一部分（" + choicesFile + "）："
+                    + String.join("；", stored.problems())
+                    + "——不写回、也不继续问，避免把旧选择覆盖掉（专用码 LAUNCH_CHOICES_UNREADABLE 待码表批登记）");
+        }
         List<String> lines = new ArrayList<>();
-        stored.problems().forEach(problem -> lines.add("landing-choice note 选择文件：" + problem));
         Map<String, String> remembered = new LinkedHashMap<>();
         for (ArbitrationChoices.Choice choice : stored.choices()) {
             if (KIND.equals(choice.kind())) {

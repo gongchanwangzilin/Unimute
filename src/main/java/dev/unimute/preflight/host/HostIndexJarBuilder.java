@@ -785,6 +785,65 @@ public final class HostIndexJarBuilder {
      *
      * <p>不写这两格的旧产物保持「不知道」：{@code declared == resolved} 缺席时消费方只能记 INCOMPLETE。
      */
+    /**
+     * 把「客户端 jar + 版本清单声明的全部库」合成**一个源 jar**，之后走与客户端 jar 完全相同的投影路径。
+     *
+     * <p><b>为什么合成一个源而不是给库另写一条 remap</b>：库 jar 与客户端 jar 是同一个命名空间（官方混淆名），
+     * 必须用同一张 {@link HostNameMappings} 投影。写成两条路径，早晚一条改了另一条不改，症状是库里的
+     * {@code class_} 目标永远命中不了，而日志里一切看起来正常。
+     *
+     * <p><b>同名不同字节必须拒</b>：两份宿主编译成同一个条目却字节不同，说明我们不该在它们之间选一个。
+     * 这里抛 {@link HostClassIndex.ConflictingClassException} 并点名两份来源（与 {@code HostClassIndex.ofSources}
+     * 同一枚异常、同一句话），**不走 overlay 的并成员路径**——那条是给 Forge 补丁面用的，混用会把冲突变成静默覆盖。
+     *
+     * @return 合成后的临时源 jar（调用方负责删除；条目按名字排序，产物与输入顺序无关）
+     */
+    public static Path mergeLibrarySources(Path clientJar, List<Path> libraryJars) throws IOException {
+        Objects.requireNonNull(clientJar, "clientJar");
+        Objects.requireNonNull(libraryJars, "libraryJars");
+        Map<String, byte[]> classes = new TreeMap<>();
+        Map<String, String> origins = new LinkedHashMap<>();
+        addSourceClasses(clientJar, classes, origins);
+        for (Path library : libraryJars) {
+            addSourceClasses(requireFile(library, "libraryJar"), classes, origins);
+        }
+        Path merged = Files.createTempFile("host-index-sources-", ".jar");
+        try (ZipOutputStream sink = new ZipOutputStream(Files.newOutputStream(merged))) {
+            for (Map.Entry<String, byte[]> entry : classes.entrySet()) {
+                sink.putNextEntry(new ZipEntry(entry.getKey()));
+                sink.write(entry.getValue());
+                sink.closeEntry();
+            }
+        }
+        return merged;
+    }
+
+    private static void addSourceClasses(
+            Path jar, Map<String, byte[]> classes, Map<String, String> origins) throws IOException {
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            for (ZipEntry entry : java.util.Collections.list(zip.entries())) {
+                if (!entry.getName().endsWith(CLASS_SUFFIX)) {
+                    continue;
+                }
+                byte[] bytes;
+                try (InputStream input = zip.getInputStream(entry)) {
+                    bytes = input.readAllBytes();
+                }
+                String name = entry.getName();
+                byte[] previous = classes.putIfAbsent(name, bytes);
+                if (previous == null) {
+                    origins.put(name, jar.getFileName().toString());
+                    continue;
+                }
+                if (java.util.Arrays.equals(previous, bytes)) {
+                    continue;
+                }
+                throw new HostClassIndex.ConflictingClassException(
+                        name, origins.get(name), jar.getFileName().toString());
+            }
+        }
+    }
+
     public static final String LIBRARIES_DECLARED = "source.libraries.declared";
 
     /** 见 {@link #LIBRARIES_DECLARED}。 */

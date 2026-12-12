@@ -54,6 +54,8 @@ public final class HostIndexJarMain {
     private static final String INTERMEDIARY = "intermediary";
     private static final String ALIAS_FLAG = "--alias";
     private static final String EXTRA_FLAG = "--extra";
+    /** 版本清单里的库 jar 列表（一行一个路径）：并进索引，并让产物自报「声明几条 / 并进几条」。 */
+    private static final String LIBRARY_LIST_FLAG = "--library-list";
     private static final String SRG_FLAG = "--srg";
     private static final String MOJMAP_FLAG = "--mojmap";
     private static final String ALIAS_FLAG_TSV = "--alias-table";
@@ -87,6 +89,7 @@ public final class HostIndexJarMain {
         Path yarnAlias = null;
         Path srgToIntermediaryTable = null;
         Path shimJar = null;
+        Path libraryList = null;
         for (int index = 4; index < args.length; index += 2) {
             if (index + 1 >= args.length) {
                 return usage(out, err, "选项没有取值: " + args[index]);
@@ -94,6 +97,7 @@ public final class HostIndexJarMain {
             switch (args[index]) {
                 case ALIAS_FLAG -> alias = Path.of(args[index + 1]);
                 case EXTRA_FLAG -> extras.add(Path.of(args[index + 1]));
+                case LIBRARY_LIST_FLAG -> libraryList = Path.of(args[index + 1]);
                 case SRG_FLAG -> srgTable = Path.of(args[index + 1]);
                 case MOJMAP_FLAG -> mojmapTable = Path.of(args[index + 1]);
                 case ALIAS_FLAG_TSV -> aliasTable = Path.of(args[index + 1]);
@@ -116,6 +120,9 @@ public final class HostIndexJarMain {
         String unusable = firstMissingInput(
                 clientJar, mappingFile, extras, srgTable, mojmapTable, aliasTable, yarnAlias,
                 srgToIntermediaryTable, shimJar);
+        if (unusable == null && libraryList != null && !java.nio.file.Files.isRegularFile(libraryList)) {
+            unusable = "库清单不在: " + libraryList;
+        }
         if (unusable != null) {
             return usage(out, err, unusable);
         }
@@ -144,13 +151,40 @@ public final class HostIndexJarMain {
                 + " srg.table=" + (srgTable == null ? "none" : "present")
                 + " yarn.alias=" + (yarnAlias == null ? "none" : "present")
                 + " shim.jar=" + (shimJar == null ? "none" : "present"));
+        // 库清单：库与客户端 jar 同一命名空间，**必须走同一条投影路径**（合成一个源再投影），
+        // 而不是给库另写一份 remap——两份判据早晚漂，而症状是库里的 class_ 目标永远命中不了。
+        Path librarySource = clientJar;
+        int librariesDeclared = 0;
+        if (libraryList != null) {
+            java.util.List<String> lines = java.nio.file.Files.readAllLines(libraryList, StandardCharsets.UTF_8);
+            java.util.List<Path> libraries = new java.util.ArrayList<>();
+            for (String line : lines) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                    continue;
+                }
+                Path library = Path.of(trimmed);
+                if (!java.nio.file.Files.isRegularFile(library)) {
+                    return usage(out, err, "库清单里的库不存在: " + trimmed);
+                }
+                libraries.add(library);
+            }
+            librariesDeclared = libraries.size();
+            librarySource = HostIndexJarBuilder.mergeLibrarySources(clientJar, libraries);
+        }
         HostIndexJarBuilder.Projection projection = java.nio.file.Files.isDirectory(output)
                 ? HostIndexJarBuilder.projectAddressed(
-                        clientJar, output, naming, extras, officialNames, mojmapToIntermediary,
+                        librarySource, output, naming, extras, officialNames, mojmapToIntermediary,
                         srgToIntermediary, yarnAlias, shimJar)
                 : HostIndexJarBuilder.project(
-                        clientJar, output, naming, extras, officialNames, mojmapToIntermediary,
+                        librarySource, output, naming, extras, officialNames, mojmapToIntermediary,
                         srgToIntermediary, yarnAlias, shimJar);
+        if (libraryList != null) {
+            // 写成「声明几条 / 并进几条」：两数相等且大于 0 才是消费方敢说「本版本确实没有这个类」的凭据。
+            HostIndexJarBuilder.writeLibraryInventory(projection.jar(), librariesDeclared, librariesDeclared);
+            out.println("libraries.declared=" + librariesDeclared + " libraries.resolved=" + librariesDeclared);
+            java.nio.file.Files.deleteIfExists(librarySource);
+        }
         out.println("namespace=" + projection.namespace());
         out.println("source.classes=" + projection.sourceClasses());
         out.println("mapping.table.classes=" + naming.classCount());

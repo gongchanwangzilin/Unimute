@@ -72,7 +72,11 @@ report=$(awk -F'\t' -v manifest="$MANIFEST" -v title="$TITLE" '
     }
     {
         if (FNR == 1) next
+        # 列序是 judge-corpus.sh 定的：artifact / class / verdict / bucket / first-code / gaps / exit / seconds。
+        # **分类在 $2（class）**，$3 是判决行原文（形如 `PASS <artifact> mods=…`）。按 $3 分类会把每一件都
+        # 落进 other——第一次真实运行就是这么错的（实测 45 件全 other）。
         name = $1
+        klass = $2
         verdict = $3
         gaps = $6
         seen[name] = 1
@@ -80,17 +84,17 @@ report=$(awk -F'\t' -v manifest="$MANIFEST" -v title="$TITLE" '
         if (g == "") g = "(not-in-manifest)"
         if (!(g in seen_group)) { seen_group[g] = 1; groups[++group_count] = g; total_of[g] = 0 }
         rows[++row_count] = name
-        row_verdict[name] = verdict
+        row_verdict[name] = klass
         row_gaps[name] = gaps
         row_group[name] = g
-        # 「没测到」既不是判决也不进分母：judge 若已把它写成一行（verdict=NOT_MEASURED），按它的判据统计。
-        if (verdict == "NOT_MEASURED") { notmeasured_direct[g]++; next }
+        # 「没测到」既不是判决也不进分母：judge 若已把它写成一行（class=NOT_MEASURED），按它的判据统计。
+        if (klass == "NOT_MEASURED") { notmeasured_direct[g]++; next }
         measured[g]++
-        if (verdict == "PASS") pass[g]++
-        else if (verdict == "PARTIAL") partial[g]++
-        else if (verdict == "REFUSED_OURS") ours[g]++
-        else if (verdict ~ /^REFUSED_MOD_/) mod[g]++
-        else if (verdict == "NOT_RUN") notrun[g]++
+        if (klass == "PASS") pass[g]++
+        else if (klass == "PARTIAL") partial[g]++
+        else if (klass == "REFUSED_OURS") ours[g]++
+        else if (klass ~ /^REFUSED_MOD_/) mod[g]++
+        else if (klass == "NOT_RUN") notrun[g]++
         else other[g]++
     }
     END {

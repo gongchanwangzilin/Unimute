@@ -213,10 +213,25 @@ public final class LoaderClaims {
             boolean substantiated,
             EvidenceLevel level,
             String evidence,
-            List<String> entrypoints) {
+            List<String> entrypoints,
+            String declaredAccessWidener) {
 
         public Claim {
             entrypoints = List.copyOf(entrypoints);
+            // 旧的四参形态（没有放宽声明）在这里补空串：那条路本来就只服务「没有 AW 可言」的夹具。
+            declaredAccessWidener = declaredAccessWidener == null ? "" : declaredAccessWidener;
+        }
+
+        /** 没有放宽声明的写法：其它格式的描述符与既有夹具都走这一条。 */
+        public Claim(
+                Format format,
+                String descriptor,
+                String declaredId,
+                boolean substantiated,
+                EvidenceLevel level,
+                String evidence,
+                List<String> entrypoints) {
+            this(format, descriptor, declaredId, substantiated, level, evidence, entrypoints, "");
         }
     }
 
@@ -845,6 +860,7 @@ public final class LoaderClaims {
                             + " descriptor=" + other.descriptor() + " reason=" + other.evidence());
                 }
             }
+            singleNotes.addAll(unselectedDeclarationNotes(claims, chosen));
             return new Chosen(chosen.format(), claims, false, singleNotes, decision.by(), decision.basis());
         }
         List<String> hybridNotes = new ArrayList<>();
@@ -854,10 +870,38 @@ public final class LoaderClaims {
                 .toList();
         hybridNotes.add("HYBRID_FORMAT_CHOSEN format=" + chosen.format().label() + " id=" + chosen.declaredId()
                 + " notLoaded=" + notLoaded + " entrypoints=" + chosen.entrypoints());
+        hybridNotes.addAll(unselectedDeclarationNotes(claims, chosen));
         hybridNotes.add(evidenceLine(chosen, claims));
         hybridNotes.addAll(notes.decisions);
         hybridNotes.addAll(notes.contradictions);
         return new Chosen(chosen.format(), claims, true, hybridNotes, decision.by(), decision.basis());
+    }
+
+    /**
+     * **未被选中的描述符**里出现的能力声明，逐条留痕。
+     *
+     * <p>为什么必须有这一行：选型只决定「谁是主描述符」（依赖、入口点、AW 语义以谁为准），
+     * <b>不决定另一份里的声明就看不见</b>。真实制品 {@code BadOptimizations-3.0.1-1.20.1.jar} 同时带
+     * {@code fabric.mod.json}（声明 {@code accessWidener = badoptimizations.accesswidener}）与 Forge 描述符，
+     * 选型选了 forge，于是那份 AW 从来没有进入转换——而日志里只剩一句 {@code notLoaded=[fabric]}，
+     * 读的人看不出「这件制品声明了我们没应用的一处放宽」。
+     *
+     * <p>默认**不应用**：应用哪一份属于选型语义（玩家装的是哪条加载器的制品），我们不做主。
+     * 所以这里只记风险，让它在启动摘要里可读、可追。
+     */
+    private static List<String> unselectedDeclarationNotes(List<Claim> claims, Claim chosen) {
+        List<String> lines = new ArrayList<>();
+        for (Claim claim : claims) {
+            if (claim.equals(chosen) || claim.declaredAccessWidener().isEmpty()) {
+                continue;
+            }
+            lines.add("UNSELECTED_DESCRIPTOR_DECLARATION format=" + claim.format().label()
+                    + " id=" + claim.declaredId()
+                    + " key=accessWidener value=" + claim.declaredAccessWidener()
+                    + " reason=这份描述符没被选型采用（见 notLoaded），它声明的放宽文件因此没有进入转换；"
+                    + "我们按选型语义不擅自应用另一份描述符的声明，但这条声明不能只留一句 notLoaded");
+        }
+        return lines;
     }
 
     /**
@@ -1030,7 +1074,8 @@ public final class LoaderClaims {
                 substantiated,
                 level,
                 String.join("，", evidence),
-                List.copyOf(live));
+                List.copyOf(live),
+                accessWidener);
     }
 
     /**

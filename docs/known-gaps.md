@@ -53,6 +53,26 @@
   注册扫描取 `host/RegistrySiteScanner` 在转换后对模组字节的静态预计。接口与落点见
   `handoffs/a5-evidence-sources.md`。
 
+### 模组字节残留门的结局③（A1 / UNIM-154）：判决路径今天还没分过类
+
+`host/ModByteResidueGate` 的「表里明明有映射、输出里却仍是原名 → `WRITTEN_BYTECODE_INVALID` 拒绝」这一档，
+**目前在真实输入上一次都没分过类**。按「每加一条判决路径必须回答它在哪一次真实输入上分过类」这条口径，
+它今天还只是纸上的分支，不许当成防线计入。
+
+1. **为什么今天不可达**：投影走 `ClassRemapper`，它在每一个类型位置都会被调用（父类、接口、字段与方法描述符及签名、
+   指令里的 owner/描述符、`LDC` 类常量、`invokedynamic` 的引导方法与参数），而门扫描的正是同一批位置。
+   单跳表（`X→Y`）下「该换却没换」不会出现：投影成功时门必然沉默。
+2. **什么条件下变可达**：① **两代映射表拼接**（`X→Y` 与 `Y→Z` 同时在一张表里，投影只做一跳，输出停在 `Y`）；
+   ② **绕过投影器的写字节路径**（任何不经 `ModByteProjection.project` 直接 `defineClass` 的模组字节）；
+   ③ **表退化**（`resolveClass` 说有映射而投影那一次查找没命中）。三类都不需要改门，门会直接拒。
+3. **今天用什么证明证据格式**：`ModByteResidueGateTest#aMappedResidueIsRefusedWithClassMemberAndByteOffset`
+   用两跳表（`ResourceKey→class_5321`、`class_5321→class_9999`）走产品路径 `ModByteProjection.project`
+   构造出结局③，断言码、类名、成员位置、残留名、表里目标名与字节位置都在证据里；
+   `#theGateRefusesAnUnprojectedMappedNameWithEvidence` 另用未投影字节直接对门验同一格式。
+   反例是 `#aResidueTheTableDoesNotCoverIsNeverRefused`：同一处位置把「表里有没有」换成「没有」，结局必须变成缺口而不是拒绝。
+4. **消解条件**：上面第 2 条里任一类真实输入被它拒过一次（附那次输入的制品名与 sha），这一条即从「纸上的分支」
+   变成真实防线，届时从本页删除。
+
 ## 四、明确不在范围内
 
 威胁模型只覆盖①恶意/畸形模组输入（必须显式拒绝 + 有码 + 不崩溃）②正常模组不许误判。

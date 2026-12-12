@@ -2712,5 +2712,17 @@
     "changed" : [ "src/test/java/dev/unimute/host/LandingChoiceGateTest.java", "src/test/java/dev/unimute/inject/LandingTristateTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 258：PR #455（A4 落点冲突三态）。第 19 波冻结。新增 2 项 / 变更 0 项 / 移除 0 项。新增：src/test/java/dev/unimute/inject/LandingTristateTest.java、src/test/java/dev/unimute/host/LandingChoiceGateTest.java。A4 落点冲突三态：等价→只写一份 + API 双持 / 不等价→交玩家选并按存活集合重建 / 算不出→LOADER_DEFECT 拒绝；拒绝行统一在 runHost 产出。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 259,
+    "version" : "1.2.285",
+    "manifestSha256" : "76f136db63cbae5d334d3d765bed16382a93b5af094b7f47dfd7573e7d34801b",
+    "anchorSha256" : "9dcf3f2aa97da9c21b6f43d875ff9e3e29e61d6cc8ee32ba20d986d3784864ac",
+    "previousEntrySha256" : "7b1a82aa88975c6f722386627f5d6a25e726adc4e880ee4981addf771c783fd0",
+    "commit" : "9e948c28137ae76901e633b4de6ccd8c23a7cd9f",
+    "parentCommit" : "6f82ea6fb6ddcebb9e5ea356ce9a671ad1bd9fa9",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/host/LandingChoiceGateTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 259：A4 收尾第二笔：新增 LAUNCH_CHOICES_UNREADABLE（读盘一侧，LOADER_DEFECT）+ strict 逐条列出冲突 + 归因按码取。第 20 波冻结。新增 0 项 / 变更 1 项 / 移除 0 项。变更：src/test/java/dev/unimute/host/LandingChoiceGateTest.java（新增用例 strictRefusalListsEveryConflictWithBothSides，改写 brokenChoicesFileStopsWithItsCode；两处都在同一文件内，34 行改动 +28/-6）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
   } ]
 }

@@ -1,6 +1,7 @@
 package dev.unimute.host.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.testsupport.ModJarBuilder;
@@ -55,6 +56,9 @@ class CliSurfaceTest {
 
         assertEquals(1, result.exit(), result.text());
         assertTrue(result.text().contains("COMPAT_MANIFEST_ABSENT"), result.text());
+        // 显式给了路径却读不到时不许回退到工作目录：工作树里真有 contracts/compat.json 时，
+        // 漏掉这一句断言会让本用例在合成树上变成空转（曾经就是这么错的）。
+        assertFalse(result.text().contains("version id="), "缺件时不许答出任何一项: " + result.text());
     }
 
     /** `--plan-only`：机器可读计划，字段名稳定，且不写任何文件。 */

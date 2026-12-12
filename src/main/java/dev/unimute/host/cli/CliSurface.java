@@ -434,11 +434,12 @@ public final class CliSurface {
      * <p>只认这两处并在文档里写清：把「找不到」说成「读不出来」会让调用方查错方向。
      */
     static Optional<Path> compatManifestPath() {
+        Optional<Path> workingDir = Optional.of(Path.of(COMPAT_MANIFEST_RESOURCE)).filter(CliSurface::isFile);
+        // 显式给了路径就只认它：读不到 = 缺件拒绝，绝不换一个地方猜一份。
         return Optional.ofNullable(System.getProperty(COMPAT_MANIFEST_PROPERTY))
                 .filter(value -> !value.isBlank())
-                .map(Path::of)
-                .filter(CliSurface::isFile)
-                .or(() -> Optional.of(Path.of(COMPAT_MANIFEST_RESOURCE)).filter(CliSurface::isFile));
+                .map(value -> Optional.of(Path.of(value)).filter(CliSurface::isFile))
+                .orElse(workingDir);
     }
 
     private static boolean isFile(Path path) {

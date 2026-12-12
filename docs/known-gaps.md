@@ -101,19 +101,11 @@
 4. **消解条件**：上面第 2 条里任一类真实输入被它拒过一次（附那次输入的制品名与 sha），这一条即从「纸上的分支」
    变成真实防线，届时从本页删除。
 
-### 形状档案（`dev.unimute.semantic`）：当前无运行期消费者，未随包发（L-9）
+### 形状档案已不随发行件发货（L-9；整个 `dev.unimute.semantic` 包按 #474 删除）
 
-`src/main/java/dev/unimute/semantic` 与它的三份数据（`semantic/shape/{1.20.1/fabric,1.20.1/forge,1.21.1/neoforge}.json`）
-在 `src/main` 里**只有测试在调**（`BlockRegistrationAcrossLoadersTest`），运行期没有任何消费者。
-
-- **现状**：三份档案已从运行期资源移到测试资源（`src/test/resources/semantic/shape/**`），
-  **不再随发行件发货**；包与数据在仓里保留，`ShapeCatalog` 的读入口与解析判据一字未改。
-- **后果**：发行件里少背三份没人读的数据；「注册形状识别」这项能力今天**不在运行路径上**，
-  它回答不了任何真实制品的判决，也不进任何「已覆盖」统计。
-- **何时需要何时接**：等到有调用方要在装配期按注册形状认意图（例如把 `RegistrationRecognizer` 接进
-  `LoaderPipeline` 的注册扫描）时，再把档案移回运行期资源并同时接线；在那之前不接、不删。
-- **判据**：`ShapeAssetsAreTestOnlyTest` 钉住「运行期资源里 0 份 + 测试资源里 3 份且仍可解析」；
-  发行件那一侧用 `bash scripts/check-dist-has-no-shape-assets.sh <dist.jar>`（`semantic/shape` 条目数必须为 0）。
+`semantic/shape/*.json` 三份档案此前随发行件发运、运行期零消费者；现已从运行期资源移出（#470），
+整个 `dev.unimute.semantic` 包的删除追踪在 #474。判据：发行件里 `unzip -l <dist.jar> | grep -c semantic/shape` 必须为 0，
+本机可复算：`bash scripts/check-dist-has-no-shape-assets.sh <dist.jar>`。
 
 ### 计划期唯一性：注册 id 那一档今天在生产路径上不可达（A3 / UNIM-162）
 

@@ -31,6 +31,12 @@ OUT="build/judge-reports"; LIMIT=180; BATCH_LIMIT=1800; MODE=both
 
 fail() { echo "JUDGE_CORPUS_FAILED kind=$1 $2" >&2; exit 3; }
 
+# 判定面词表（PLAN_* / REFUSED_* / NOT_*）与它的反例自测：闸门本身每次运行都要被验过一遍。
+JUDGE_CORPUS_LIB=$(cd "$(dirname "$0")/lib" && pwd)
+# shellcheck source=lib/judge-vocabulary.sh
+. "$JUDGE_CORPUS_LIB/judge-vocabulary.sh"
+judge_corpus_vocabulary_self_test || fail vocabulary-self-test "封闭词表的反例自测没通过（表外类别必须被点名拒绝）"
+
 # 逐件跑的时候会 `cd` 进各自的 run 目录：所有输入路径必须先变成绝对路径，否则相对路径在那里解析不到，
 # 症状是 `Could not find or load main class dev.unimute.host.LoaderMain` —— 那读起来像「jar 坏了」，
 # 实际是命令行写错了。这一条踩过一次（45 件全 NOT_RUN、stdout 0 行）。
@@ -436,14 +442,9 @@ done
 # 自查：判定面的类别词表是**封闭**的。`PASS` / `PARTIAL` 是验收（装载 + 零缺口）那一侧的词，
 # 本脚本只判不装载，出现这两个词就说明两套语义又被混在一起了（实测过：同一批生态在
 # judge 侧报 PASS 30、在验收侧报 PASS 1，读者以为都是「通过了」）。这条断言不是判据，是防同词两义再长回来。
-for file in "$OUT/summary.tsv" "$OUT/summary-batch.tsv"; do
-  [ -f "$file" ] || continue
-  bad=$(awk -F'\t' 'NR>1 && $2 !~ /^(PLAN_OK|PLAN_PARTIAL|REFUSED_OURS|REFUSED_MOD_CONFLICT|REFUSED_MOD_DEPENDENCY|REFUSED_MOD_DEFECT|NOT_RUN|NOT_MEASURED)$/ { printf "%s=%s ", $1, $2 }' "$file")
-  if [ -n "$bad" ]; then
-    echo "JUDGE_CORPUS_FAILED kind=class-vocabulary file=$(basename "$file") bad=$bad" >&2
-    echo "  判定面只许出现 PLAN_OK / PLAN_PARTIAL / REFUSED_* / NOT_RUN / NOT_MEASURED；PASS/PARTIAL 属装载阶段。" >&2
-    exit 3
-  fi
-done
+judge_corpus_vocabulary_check "$OUT/summary.tsv" "$OUT/summary-batch.tsv" || {
+  echo "  判定面只许出现 PLAN_OK / PLAN_PARTIAL / REFUSED_* / NOT_RUN / NOT_MEASURED；PASS/PARTIAL 属装载阶段。" >&2
+  exit 3
+}
 
 echo "JUDGE_CORPUS ok artifacts=$COUNT mode=$MODE out=$OUT"

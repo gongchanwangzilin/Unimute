@@ -1343,13 +1343,30 @@ jobs:
           if [ -f "$real_ledger" ]; then echo "real_ledger_present rows=$(($(wc -l < "$real_ledger") - 1))"; else echo "CI_LEDGER_MISSING path=$real_ledger"; fi
           exit 0
 
+      # 装载面要的是**客户端整套库**（按版本 json 的 libraries[] 展开、按平台 rules 过滤），
+      # 不是 fetch-mc-libraries.sh 那 3 条 pin（那是另一道门禁的契约，不动它）。
+      # 缓存键 = 版本 json 的内容 sha256 + 平台：换版本就是换一批，别拿「最新」当键。
+      - name: Cache client libraries (version json content)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/mc-client-libs
+          key: mc-client-libs-${{ runner.os }}-${{ hashFiles('libs/version-json/1.20.1-47.4.28.json') }}
+
+      - name: Fetch client libraries (declared==resolved or red)
+        run: |
+          set -uo pipefail
+          bash scripts/fetch-mc-client-libraries.sh --version-json libs/version-json/1.20.1-47.4.28.json --into "$RUNNER_TEMP/mc-client-libs" 2>&1 | tail -20
+          rc=${PIPESTATUS[0]}
+          echo "client_libs_exit=$rc jars=$(find "$RUNNER_TEMP/mc-client-libs" -maxdepth 1 -name '*.jar' 2>/dev/null | wc -l)"
+          if [ "$rc" != "0" ]; then echo "CI_CLIENT_LIBS_FAILED exit=$rc（declared!=resolved：输入不全不许出读数）"; exit 1; fi
+
       - name: Load side (assemble every artifact, no game start)
         run: |
           set +e
           set -uo pipefail
           : > build/load-side.log
           start=$(date +%s)
-          bash scripts/load-side-acceptance.sh --corpus "${UNIMUTE_MC_CORPUS_1_20_1:?}" --dist build/loader-dist --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --libraries "${UNIMUTE_MC_LIBRARIES:?}" --out build/load-side 2>&1 | tee build/load-side.log
+          bash scripts/load-side-acceptance.sh --corpus "${UNIMUTE_MC_CORPUS_1_20_1:?}" --dist build/loader-dist --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --libraries "$RUNNER_TEMP/mc-client-libs" --out build/load-side 2>&1 | tee build/load-side.log
           rc=${PIPESTATUS[0]}
           echo "$rc" > build/load-side.rc
           echo "load_exit=$rc elapsed_s=$(( $(date +%s) - start ))"

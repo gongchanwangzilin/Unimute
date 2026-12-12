@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "ac100a1da3d4a11d485e98ff5f9b0a93345c1eebd48f972baf43bcf786027ffe",
+  "sha256" : "edcf7fc5cc5754d8b754d24e3947dab804f0f3c49cc034378a100be7f6f6a703",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结 seq 254：PR #450（依赖段三类正面证据）新增 src/test/java/dev/unimute/convert/DependenciesReconcileRealArtifactTest.java。本笔只加真语料证据用例，不改产品代码。第 14 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
-  "chainVersion" : "1.2.280"
+  "lastChangeReason" : "契约冻结 seq 255：PR #449（A3 返工）修改 src/test/java/dev/unimute/plan/PlanUniquenessTest.java 与 src/test/java/dev/unimute/host/PlanSurvivorsTest.java（两个文件已由 seq 252 登记，本笔只改内容：共 153 行新增、0 行删除，无断言被削弱）。RefusalTallyMatchesVerdictTest 的枚举补分支已随 #448 进 main，本笔无差异。第 15 波冻结。新增 0 项 / 变更 2 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+  "chainVersion" : "1.2.281"
 }

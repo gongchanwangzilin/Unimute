@@ -347,7 +347,18 @@ public final class LoaderClaims {
      */
     public static List<String> declaredClasses(SourceJar jar, Format format) throws IOException {
         if (format == Format.FABRIC) {
-            return jar.has(FABRIC_DESCRIPTOR) ? List.copyOf(fabric(jar).entrypoints()) : List.of();
+            if (!jar.has(FABRIC_DESCRIPTOR)) {
+                return List.of();
+            }
+            // {@link Claim#entrypoints()} 里存的是**条目名**（带 {@code .class}）；本方法统一交出内部名，
+            // 与 Forge/NeoForge 那一侧同一形态——两处形态不一致会让调用方拼出 `X.class.class`，然后一声不响地查不到。
+            java.util.TreeSet<String> internal = new java.util.TreeSet<>();
+            for (String entry : fabric(jar).entrypoints()) {
+                internal.add(entry.endsWith(".class")
+                        ? entry.substring(0, entry.length() - ".class".length())
+                        : entry);
+            }
+            return List.copyOf(internal);
         }
         String descriptor = format == Format.NEOFORGE ? NEOFORGE_DESCRIPTOR : FORGE_DESCRIPTOR;
         if (!jar.has(descriptor)) {

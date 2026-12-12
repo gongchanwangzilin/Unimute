@@ -383,6 +383,18 @@ public final class InjectionWiring {
      *
      * @param strict 玩家的 {@code --strict}；{@code false} 是默认（缺口记一行、继续加载，玩家知情）
      */
+    /**
+     * 制品根目录：第一件制品的父目录（绝对路径）。
+     *
+     * <p>与 {@code LoaderMain#arbitrate} 的算法一致——注入级与制品级冲突写同一个 choices 文件，两处各算一遍就会分叉。
+     */
+    private static Path modsRoot(Map<String, Path> jarsByFileName) {
+        return jarsByFileName.values().stream()
+                .findFirst()
+                .map(jar -> jar.toAbsolutePath().getParent())
+                .orElseGet(() -> Path.of(".").toAbsolutePath());
+    }
+
     public static Applied apply(List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, Map<String, byte[]> hostClasses,
             TypeAssignability types, boolean strict) throws IOException {
         Objects.requireNonNull(mods, "mods");
@@ -450,7 +462,12 @@ public final class InjectionWiring {
             }
         }
         // 同一段装配：并表、翻译、引擎调用、台账行全在 applyForBatch 里，这里只把制品读取阶段的缺口并回去。
-        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types, strict);
+        //
+        // 两步：先用落盘的选择跑一遍 → 裁定发现面不干净就交给门（问玩家 / 复用 / 带码拒绝）→
+        // 用门交出来的存活集合**再跑一遍**。第一趟只拿去问玩家，它的字节与台账整体丢弃。
+        Path choicesFile = LandingChoiceGate.choicesFileFor(modsRoot(jarsByFileName));
+        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types, strict,
+                LandingChoiceGate.remembered(choicesFile));
         List<HostRunner.Gap> allGaps = new ArrayList<>(batch.gaps());
         allGaps.addAll(gaps);
         return new Applied(batch.transformedClasses(), batch.ledgerLines(), batch.absentLines(), batch.builtinSites(),

@@ -80,6 +80,22 @@ final class LandingChoiceGate {
      * @param strict     严格模式：不接受任何缺口，冲突直接拒（不问玩家）
      * @param ui         选择界面；空 = 无头/未装
      */
+    /**
+     * 已经落盘的注入级选择：冲突指纹 → 存活侧计划键。
+     *
+     * <p>读盘问题（坏行、版本不认识）由 {@link #resolve} 逐条印出来；这里只交能用的那些，
+     * 读不到就交空表——**空表不是「可以替玩家挑边」的理由**，冲突照常问。
+     */
+    static Map<String, String> remembered(Path choicesFile) {
+        Map<String, String> remembered = new LinkedHashMap<>();
+        for (ArbitrationChoices.Choice choice : ArbitrationChoices.load(choicesFile).choices()) {
+            if (KIND.equals(choice.kind())) {
+                remembered.put(choice.fingerprint(), choice.chose());
+            }
+        }
+        return remembered;
+    }
+
     static Resolved resolve(
             LandingArbitration.Analysis analysis,
             Map<String, String> modByMixin,

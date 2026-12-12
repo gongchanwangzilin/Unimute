@@ -56,6 +56,10 @@ public final class HostIndexJarMain {
     private static final String EXTRA_FLAG = "--extra";
     /** 版本清单里的库 jar 列表（一行一个路径）：并进索引，并让产物自报「声明几条 / 并进几条」。 */
     private static final String LIBRARY_LIST_FLAG = "--library-list";
+    /** 版本 json：库清单从它的 {@code libraries[]} 展开（按平台 rules 过滤），CI 用这一个而不是手写列表。 */
+    private static final String LIBRARY_VERSION_JSON_FLAG = "--library-version-json";
+    /** 库根的查找根（可重复）：版本 json 只给 maven 相对路径，这里提供根目录。 */
+    private static final String LIBRARY_ROOT_FLAG = "--library-root";
     private static final String SRG_FLAG = "--srg";
     private static final String MOJMAP_FLAG = "--mojmap";
     private static final String ALIAS_FLAG_TSV = "--alias-table";
@@ -90,6 +94,8 @@ public final class HostIndexJarMain {
         Path srgToIntermediaryTable = null;
         Path shimJar = null;
         Path libraryList = null;
+        Path libraryVersionJson = null;
+        java.util.List<Path> libraryRoots = new java.util.ArrayList<>();
         for (int index = 4; index < args.length; index += 2) {
             if (index + 1 >= args.length) {
                 return usage(out, err, "选项没有取值: " + args[index]);
@@ -98,6 +104,8 @@ public final class HostIndexJarMain {
                 case ALIAS_FLAG -> alias = Path.of(args[index + 1]);
                 case EXTRA_FLAG -> extras.add(Path.of(args[index + 1]));
                 case LIBRARY_LIST_FLAG -> libraryList = Path.of(args[index + 1]);
+                case LIBRARY_VERSION_JSON_FLAG -> libraryVersionJson = Path.of(args[index + 1]);
+                case LIBRARY_ROOT_FLAG -> libraryRoots.add(Path.of(args[index + 1]));
                 case SRG_FLAG -> srgTable = Path.of(args[index + 1]);
                 case MOJMAP_FLAG -> mojmapTable = Path.of(args[index + 1]);
                 case ALIAS_FLAG_TSV -> aliasTable = Path.of(args[index + 1]);
@@ -155,6 +163,44 @@ public final class HostIndexJarMain {
         // 而不是给库另写一份 remap——两份判据早晚漂，而症状是库里的 class_ 目标永远命中不了。
         Path librarySource = clientJar;
         int librariesDeclared = 0;
+        if (libraryVersionJson != null) {
+            // 版本 json 展开：**规则的唯一实现**在 LibraryApplicability（与 LoaderMain 共用），
+            // 这样「生成索引时算几条」与「运行期算几条」永远是同一个数。
+            java.util.List<Path> listed = new java.util.ArrayList<>();
+            com.fasterxml.jackson.databind.JsonNode root;
+            try (java.io.InputStream input = java.nio.file.Files.newInputStream(libraryVersionJson)) {
+                root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(input);
+            }
+            for (com.fasterxml.jackson.databind.JsonNode library : root.path("libraries")) {
+                if (!LibraryApplicability.appliesOnThisPlatform(library)) {
+                    continue;
+                }
+                String relative = library.path("downloads").path("artifact").path("path").asText("");
+                if (relative.isBlank()) {
+                    relative = mavenPathOf(library.path("name").asText(""));
+                }
+                if (relative.isBlank()) {
+                    continue;
+                }
+                boolean found = false;
+                for (Path root0 : libraryRoots) {
+                    Path candidate = root0.resolve(relative);
+                    if (java.nio.file.Files.isRegularFile(candidate)) {
+                        listed.add(candidate);
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    // 缺件是事实，不是噪声：记一行并让 declared 保持在清单条数上（resolved 会因此小于 declared）。
+                    out.println("library-list missing relative=" + relative);
+                }
+            }
+            libraryList = java.nio.file.Files.createTempFile("unimute-library-list-", ".txt");
+            java.nio.file.Files.write(libraryList,
+                    String.join(System.lineSeparator(), listed.stream().map(Path::toString).toList())
+                            .getBytes(StandardCharsets.UTF_8));
+        }
         if (libraryList != null) {
             java.util.List<String> lines = java.nio.file.Files.readAllLines(libraryList, StandardCharsets.UTF_8);
             java.util.List<Path> libraries = new java.util.ArrayList<>();
@@ -302,5 +348,18 @@ public final class HostIndexJarMain {
     /** 没给这个选项就不进表：这是「选项缺席」，不是「守卫住一个 null 然后静默返回」。 */
     private static void recordInput(java.util.Map<String, Path> inputs, String what, Path path) {
         java.util.Optional.ofNullable(path).ifPresent(present -> inputs.put(what, present));
+    }
+
+    /** {@code group:artifact:version[:classifier]} → maven 布局的相对路径；形态不合就返回空串。 */
+    private static String mavenPathOf(String coordinates) {
+        String[] parts = coordinates.split(":");
+        if (parts.length < 3) {
+            return "";
+        }
+        String group = parts[0].replace('.', '/');
+        String artifact = parts[1];
+        String version = parts[2];
+        String classifier = parts.length > 3 ? "-" + parts[3] : "";
+        return group + "/" + artifact + "/" + version + "/" + artifact + "-" + version + classifier + ".jar";
     }
 }

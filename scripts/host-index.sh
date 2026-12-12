@@ -33,6 +33,8 @@ MAPS=""
 MOJMAP_TEXT="build/mojang-inputs/artifacts/1.20.1/client-mappings.txt"
 ALIAS=""
 OUT="build/host-index"
+LIBRARY_VERSION_JSON=""
+LIBRARY_ROOTS=()
 EXPECT_FORMAT="unimute-host-index/2"
 
 usage() {
@@ -50,6 +52,8 @@ while [ $# -gt 0 ]; do
     --mojmap-text) [ $# -ge 2 ] || usage; MOJMAP_TEXT=$2; shift 2 ;;
     --alias) [ $# -ge 2 ] || usage; ALIAS=$2; shift 2 ;;
     --out) [ $# -ge 2 ] || usage; OUT=$2; shift 2 ;;
+    --library-version-json) [ $# -ge 2 ] || usage; LIBRARY_VERSION_JSON=$2; shift 2 ;;
+    --library-root) [ $# -ge 2 ] || usage; LIBRARY_ROOTS+=("$2"); shift 2 ;;
     -h|--help) usage ;;
     *) echo "不认识的参数: $1" >&2; usage ;;
   esac
@@ -86,6 +90,19 @@ provenance() { # $1 jar $2 key
   unzip -p "$1" META-INF/unimute-host-index.properties 2>/dev/null | sed -n "s/^$2=//p" | head -n1
 }
 
+# 并库：清单只来自版本 json 的 libraries[]（规则求值在 Java 侧，唯一实现 LibraryApplicability），
+# 库根只用来 resolve 路径。不给就不并库（产物 coverage 会停在 INCOMPLETE，这是有意的保守）。
+LIBRARY_ARGS=()
+if [ -n "$LIBRARY_VERSION_JSON" ]; then
+  [ -f "$LIBRARY_VERSION_JSON" ] || fail "meta-absent" "library version json absent: $LIBRARY_VERSION_JSON" 2
+  [ ${#LIBRARY_ROOTS[@]} -gt 0 ] || fail "meta-absent" "--library-version-json needs at least one --library-root" 2
+  LIBRARY_ARGS=(--library-version-json "$LIBRARY_VERSION_JSON")
+  for root in "${LIBRARY_ROOTS[@]}"; do
+    [ -d "$root" ] || fail "meta-absent" "library root is not a directory: $root" 2
+    LIBRARY_ARGS+=(--library-root "$root")
+  done
+fi
+
 generate() { # $1 intermediary|mojmap
   local ns=$1 table log jar sha8
   local -a extra=()
@@ -102,7 +119,7 @@ generate() { # $1 intermediary|mojmap
     dev.unimute.preflight.host.HostIndexJarMain \
     "$CLIENT" "$ns" "$table" "$OUT" \
     --shim "$DIST/unimute-loader.jar" \
-    --alias-table "$ALIAS" > "$log" 2>&1
+    --alias-table "$ALIAS" ${LIBRARY_ARGS[@]+"${LIBRARY_ARGS[@]}"} > "$log" 2>&1
   local rc=$?
   # 生成器自己的自证行（`source.classes`、`source.shim.jars`、`mapped.member.ratio`、
   # `classes.with.zero.mapped.members` …）原样进 CI 日志：这些数是「这一次索引覆盖到哪」的唯一基准，

@@ -423,7 +423,11 @@ jobs:
         if: always() && steps.build.outcome == 'success'
         run: |
           set -uo pipefail
-          bash scripts/host-index.sh --out build/host-index
+          # 并库：清单只来自版本 json 的 libraries[]（平台规则求值在 Java 侧，唯一实现 LibraryApplicability），
+          # 库根只用来 resolve 路径。不并库的索引 coverage 只能停在 INCOMPLETE——那会把正常模组判成我方债。
+          bash scripts/host-index.sh --out build/host-index \
+            --library-version-json libs/version-json/1.20.1-47.4.28.json \
+            --library-root "$RUNNER_TEMP/smoke-libs"
 
       - name: Upload host index
         if: always()

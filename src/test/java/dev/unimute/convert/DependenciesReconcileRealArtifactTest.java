@@ -59,6 +59,14 @@ class DependenciesReconcileRealArtifactTest {
     private static final Path LOCAL_JARS =
             Path.of(System.getProperty("user.home") + "/.capy/work/refm-jars");
 
+    /** 每种格式优先取的那件：名字固定，结果才可复现（挑件顺序不靠目录遍历的巧合）。 */
+    private static final Map<String, String> PREFERRED = Map.of(
+            "fabric", "appleskin-fabric-mc1.20.1-2.5.2.jar",
+            "forge", "create-1.20.1-6.0.8.jar");
+
+    /** NeoForge 的描述符：凑不齐时要点名「语料里哪几件带它、它们的依赖段各是几条」。 */
+    private static final String NEOFORGE_DESCRIPTOR = "META-INF/neoforge.mods.toml";
+
     @TestFactory
     Stream<DynamicTest> dependenciesSegmentReconcilesOnRealArtifacts() throws Exception {
         List<Path> candidates = candidates();
@@ -71,27 +79,49 @@ class DependenciesReconcileRealArtifactTest {
         // 每种格式「转换成功」的件数：凑不齐时用来说明是「语料里没有这种格式」还是「有但依赖段是空的」。
         Map<LoaderClaims.Format, Integer> seen = new EnumMap<>(LoaderClaims.Format.class);
         List<String> skipped = new ArrayList<>();
+        // 带 neoforge.mods.toml 的制品逐个点名：凑不齐时要说清「语料里哪几件带它、依赖段各几条」，
+        // 而不是只留一句「没有 NeoForge 制品」。
+        List<String> neoForgeDescriptorJars = new ArrayList<>();
         for (Path artifact : candidates) {
             if (found.size() == LoaderClaims.Format.values().length) {
                 break;
             }
+            SourceJar jar;
+            switch (SourceJar.read(artifact)) {
+                case SourceJar.Outcome.Opened opened -> jar = opened.jar();
+                case SourceJar.Outcome.Refused refused -> {
+                    skipped.add(artifact.getFileName() + "：制品打不开");
+                    continue;
+                }
+            }
+            boolean carriesNeoForgeDescriptor = jar.has(NEOFORGE_DESCRIPTOR);
             Conversion conversion;
             try {
-                conversion = convert(artifact);
+                conversion = convert(jar, artifact);
             } catch (RuntimeException error) {
                 // 转换期整件拒绝（缺描述符、版本不符…）：不是这一段要证明的东西，换下一件。
                 skipped.add(artifact.getFileName() + "：转换期拒绝 " + error.getClass().getSimpleName());
+                if (carriesNeoForgeDescriptor) {
+                    neoForgeDescriptorJars.add(artifact.getFileName() + "（转换期拒绝，依赖段数不出来）");
+                }
                 continue;
             }
             if (conversion == null) {
                 skipped.add(artifact.getFileName() + "：形态不是「已转换」");
+                if (carriesNeoForgeDescriptor) {
+                    neoForgeDescriptorJars.add(artifact.getFileName() + "（形态不是「已转换」）");
+                }
                 continue;
             }
             seen.merge(conversion.format(), 1, Integer::sum);
+            SegmentCounts counts = conversion.converted().biggestDependenciesSegment();
+            if (carriesNeoForgeDescriptor) {
+                neoForgeDescriptorJars.add(artifact.getFileName() + "（产品判定格式=" + conversion.format().label()
+                        + "，依赖段原文块数=" + counts.declared() + "）");
+            }
             if (found.containsKey(conversion.format())) {
                 continue;
             }
-            SegmentCounts counts = conversion.converted().biggestDependenciesSegment();
             if (counts.declared() == 0) {
                 skipped.add(artifact.getFileName() + "（" + conversion.format().label() + "）：依赖段原文块数为 0");
                 continue;
@@ -104,12 +134,13 @@ class DependenciesReconcileRealArtifactTest {
             Evidence evidence = found.get(format);
             if (evidence == null) {
                 String reason = "格式=" + format.label()
-                        + " 凑不齐：候选里转换成功的件数按格式 " + describe(seen)
-                        + "，该格式里依赖段原文块数 > 0 的 0 件"
+                        + " 凑不齐：语料内无「带依赖段（原文块数 > 0）的 " + format.label() + " 制品」；"
+                        + "带 " + NEOFORGE_DESCRIPTOR + " 的制品逐个点名：" + neoForgeDescriptorJars
+                        + "；候选里转换成功的件数按格式 " + describe(seen)
                         + "（逐件跳过原因：" + skipped + "）；"
                         + "端点边界：1.20.1 的 NeoForge 与 Forge 共用 mods.toml 描述符体系"
-                        + "（见 LoaderClaims.Format#inFamily 的说明），单独的 neoforge.mods.toml 制品"
-                        + "在 1.20.1 语料里可能一件都没有——有这类制品时这一段会自动补上";
+                        + "（见 LoaderClaims.Format#inFamily 的说明），所以带 neoforge.mods.toml 的制品"
+                        + "也可能被产品判定成 forge 或 fabric——上面点名的每一件都写了它被判定成哪一种、依赖段几条";
                 tests.add(dynamicTest(reason, () -> abort(reason)));
                 continue;
             }
@@ -163,14 +194,7 @@ class DependenciesReconcileRealArtifactTest {
     }
 
     /** 走产品的路：制品 → 格式判定（{@link LoaderClaims#select}）→ 对应转换器 → 对账。 */
-    private static Conversion convert(Path artifact) throws IOException {
-        SourceJar jar;
-        switch (SourceJar.read(artifact)) {
-            case SourceJar.Outcome.Opened opened -> jar = opened.jar();
-            case SourceJar.Outcome.Refused refused -> {
-                return null;
-            }
-        }
+    private static Conversion convert(SourceJar jar, Path artifact) throws IOException {
         LoaderClaims.Selection selection = LoaderClaims.select(jar);
         if (!(selection instanceof LoaderClaims.Chosen chosen)) {
             return null;
@@ -234,6 +258,26 @@ class DependenciesReconcileRealArtifactTest {
                         .forEach(candidates::add);
             }
         }
-        return candidates.stream().distinct().toList();
+        // 优先件排在最前：结果可复现，挑件顺序不靠目录遍历的巧合。
+        List<Path> preferred = new ArrayList<>();
+        List<Path> rest = new ArrayList<>();
+        for (Path candidate : candidates.stream().distinct().toList()) {
+            if (PREFERRED.containsValue(candidate.getFileName().toString())) {
+                preferred.add(candidate);
+            } else {
+                rest.add(candidate);
+            }
+        }
+        preferred.sort(Comparator.comparingInt(path -> rank(path.getFileName().toString())));
+        preferred.addAll(rest);
+        return List.copyOf(preferred);
+    }
+
+    /** 优先件之间的固定顺序：fabric 先、forge 后（与 {@link #PREFERRED} 的键顺序一致）。 */
+    private static int rank(String fileName) {
+        if (fileName.equals(PREFERRED.get("fabric"))) {
+            return 0;
+        }
+        return fileName.equals(PREFERRED.get("forge")) ? 1 : 2;
     }
 }

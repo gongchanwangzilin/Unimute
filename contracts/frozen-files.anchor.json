@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "8d642c9fa7a5308168cb5a24ee147db31f30849324de14122eac86874959cb7a",
+  "sha256" : "9affd34151d90d41fb261cb649c7b56c2b8b36e4e73792d1709ea915c5119819",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "#477 让 access widener 的传递维度真正作用到类字节：schema amendment 给 aw 条目加可选 transitive 字段（缺省按不传递处理，旧 IR 读进来语义不变），contracts/compat.json 的 umir 摘要在同一笔重算（declaredSha 由 fcd2bf61 变 257205e0）。新增 2 / 变更 2 / 移除 0。新增 src/test/java/dev/unimute/convert/AccessWidenerTransitiveParseTest.java、src/test/java/dev/unimute/host/AccessWidenerApplicationTest.java；变更 schema/umir-v1.schema.json、contracts/compat.json。按 CLS-016 与 CLS-024 记账。",
-  "chainVersion" : "1.2.300"
+  "lastChangeReason" : "#477 的 access widener 应用路径让 architectury-9.2.14-fabric 的真实缺口由 284 降到 30（CI run 49014404635 在 head cb7ec2497 上对 45 件的实测，问题清单里只有这一件），按该用例自身口径「变少也失败并要求同步更新基线」把基线一并改掉：变更 1 / 新增 0 / 移除 0，唯一路径 src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java，其余 44 件一个未动。按 CLS-016 与 CLS-024 记账。",
+  "chainVersion" : "1.2.301"
 }

@@ -250,6 +250,11 @@ class Corpus1201ProductionPathTest {
      * <p>② 本批两笔改动让缺口分布搬了位：类名归位（`NAME_NOT_PROJECTED` 430 → 2）之后，
      * 成员查询才走得到，缺口从「类那一位」搬到「成员那一位」；逐件总数因此上升，**不是能力退化**。
      * 断言结构（{@code >=}/{@code <=} 与件数、拒绝码）一字未动，只把被记录的数换成当前树上的实测值。
+     *
+     * <p>③ <b>2026-12-13 只改一件</b>：`architectury-9.2.14-fabric.jar` <b>284 → 30</b>。来源是 CI 在
+     * #477 头上（run 49014404635，head `cb7ec2497`）对 45 件的实测——失败原文点名「缺口从基线 284 降到 30」，
+     * 且没有第二件出现在问题清单里。原因是 access widener 的传递维度与应用路径落地，那 254 条不再记缺口；
+     * 其余 44 件一条未动。**本机语料未落盘，这个数不是本机量的**，所以必须在 CI 上复核（同一条用例）。
      */
     private static Map<String, Integer> baseline() {
         Map<String, Integer> values = new LinkedHashMap<>();
@@ -264,7 +269,7 @@ class Corpus1201ProductionPathTest {
         register(values, "Steam_Rails-1.7.3+forge-mc1.20.1.jar", 163);
         register(values, "True_POWER_of_Maid-1.20.1-1.2.3.jar", 3);
         register(values, "appleskin-fabric-mc1.20.1-2.5.2.jar", 3);
-        register(values, "architectury-9.2.14-fabric.jar", 284);
+        register(values, "architectury-9.2.14-fabric.jar", 30);
         register(values, "architectury-9.2.14-forge.jar", 6);
         register(values, "balm-forge-1.20.1-7.3.44.jar", 0);
         register(values, "c2me-fabric-mc1.20.1-0.2.0+alpha.11.18.jar", 0);

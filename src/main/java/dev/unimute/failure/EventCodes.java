@@ -287,6 +287,22 @@ public final class EventCodes {
     public static final String NESTED_MOD_ID_COLLIDES = "NESTED_MOD_ID_COLLIDES";
 
     /**
+     * 一份**没被选型采用**的描述符里声明了能力（目前是 {@code accessWidener}），我们看见了、但没应用。
+     *
+     * <p><b>为什么必须留痕</b>：选型只决定「谁是主描述符」（依赖、入口点、AW 语义以谁为准），
+     * 不决定另一份里的声明就看不见。真实制品 {@code BadOptimizations-3.0.1-1.20.1.jar} 同时带
+     * {@code fabric.mod.json}（{@code accessWidener = badoptimizations.accesswidener}，文件在 jar 里也在）
+     * 与 Forge 描述符；选型选了 forge，那份 AW 从来没进转换，此前日志里只剩一句 {@code notLoaded=[fabric]}——
+     * 读的人看不出「这件制品声明了一处我们没应用的放宽」。
+     *
+     * <p><b>为什么不应用</b>：应用哪一份属于选型语义（玩家装的是哪条加载器的制品），我们不替玩家做主。
+     * 所以这是**事件码**（进启动摘要「我们看见了什么」那一节），**不是**缺口码：
+     * 制品照常加载、判决不变，也不进 {@link RefusalTally} 的四个桶——把它当缺口统计，
+     * 等于用一行观测去扣自己的通过率。
+     */
+    public static final String UNSELECTED_DESCRIPTOR_DECLARATION = "UNSELECTED_DESCRIPTOR_DECLARATION";
+
+    /**
      * 放行前的 trace 自检没过：**装配期崩溃标记**，不是拒绝。
      *
      * <p>它讲的是「我们自己装配出来的 trace 不成立」（inputs 为空、记账记重、阶段序列断了）——全由我们生成，
@@ -329,6 +345,7 @@ public final class EventCodes {
             MANIFEST_HASH_ABSENT,
             MANIFEST_PATH_UNSAFE,
             NESTED_MOD_ID_COLLIDES,
+            UNSELECTED_DESCRIPTOR_DECLARATION,
             TRACE_INVALID);
 
     private EventCodes() {}

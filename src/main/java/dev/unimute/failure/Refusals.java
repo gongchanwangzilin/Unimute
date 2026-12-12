@@ -271,6 +271,15 @@ public final class Refusals {
     public static final String TARGET_VERSION_UNKNOWN_LINE = "TARGET_VERSION_UNKNOWN_LINE";
 
     /**
+     * 目标 Minecraft 版本没有版本档案：我们根本不知道那一版用哪套命名空间、用哪张映射表。
+     *
+     * <p>与 {@link #TARGET_VERSION_UNKNOWN_LINE} 分开：那条是制品声明的编号线我们不认识，这条是我们自己
+     * 连目标版本都不支持。两者都归 {@code LOADER_DEFECT}，但读者不同——前者写在制品拒绝行里给玩家看，
+     * 后者是装配点自述「这次跑的版本我们没有档案」。
+     */
+    public static final String MAPPING_PROFILE_ABSENT = "MAPPING_PROFILE_ABSENT";
+
+    /**
      * 同一制品在**同一个资源领域**里同时用了两族 API，且我们证不出它的运行期分支是互斥的。
      *
      * <p><b>什么情况才算命中</b>（判据写死，不许靠猜）：扫制品字节码的类型引用，
@@ -806,7 +815,8 @@ public final class Refusals {
             NEOFORGE_ENTRYPOINT_AMBIGUOUS,
             NEOFORGE_ENTRYPOINT_MOD_ID_MISMATCH,
             NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE,
-            TARGET_VERSION_UNKNOWN_LINE);
+            TARGET_VERSION_UNKNOWN_LINE,
+            MAPPING_PROFILE_ABSENT);
 
     private Refusals() {}
 

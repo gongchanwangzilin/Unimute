@@ -1309,7 +1309,10 @@ public final class InjectionEngine {
                 ? handlers
                 : new MergedHandlerLookup(handlers, mergedHandlers);
         Set<String> replacedMembers = new TreeSet<>();
-        Set<String> redirectLandings = new TreeSet<>();
+        // 落点 → 先占住它的那条计划。只是一张「谁先到」的表不够：后来的计划要能和先到的那条**比载荷**，
+        // 才知道两条等价该合并、还是不等价该拒绝（见 {@link #landingConflict}）。
+        Map<String, Landing> redirectLandings = new LinkedHashMap<>();
+        Map<String, LandingPayload.Normalized> payloads = new LinkedHashMap<>();
         Map<String, String> generatedMembers = new TreeMap<>();
         for (InjectionPlan plan : ordered) {
             String[] mergeFailure = mergeFailures.get(plan);
@@ -1362,16 +1365,19 @@ public final class InjectionEngine {
                         "GeneratedMemberTransform 写入 " + generated.detail()));
                 continue;
             }
+            Optional<String> landing = Optional.empty();
             if (plan.kind() == InjectionKind.REDIRECT) {
-                String landing = redirectLandingKey(plan);
-                if (!redirectLandings.add(landing)) {
-                    ledger.add(refused(plan, LedgerCodes.INJECT_LANDING_CONFLICT,
-                            "落点 " + landing + " 已经被另一个 @Redirect 占过。上游按 @Mixin 优先级处理"
-                                    + "（优先级不高于对方就跳过并打日志、对方落点标了 final 才抛），"
-                                    + "我们暂未承载优先级，所以显式拒绝后来者："
-                                    + "两条都记 APPLIED 而字节码里只剩一份，属「静默少做」"));
+                landing = Optional.of(redirectLandingKey(plan));
+                Optional<LandingVerdict> settled =
+                        landingConflict(plan, landing.get(), redirectLandings, payloads, mixinBytes);
+                if (settled.isPresent()) {
+                    ledger.add(settled.get().row());
+                    settled.get().appliedSites().ifPresent(sites -> appliedSites.put(plan, sites));
                     continue;
                 }
+                // 占位写在变换**之前**，与今天的口径一致：先到的那条即使没落成，后来的同落点计划也不会
+                // 因为「先到的没写」而悄悄改写同一处——那会让「先到者占位」这件事在失败路径上消失。
+                redirectLandings.put(landing.get(), new Landing(plan, payload(mixinBytes, payloads, plan), false, 0));
             }
             TransformResult result = switch (plan.kind()) {
                 case REDIRECT -> RedirectTransform.apply(current, List.of(plan), lookup, classTable, types);
@@ -1406,6 +1412,11 @@ public final class InjectionEngine {
                 current = transformed.bytes();
                 appliedPlans++;
                 appliedSites.put(plan, transformed.sites().size());
+                if (landing.isPresent()) {
+                    // 这条落点真的写进了字节：后来的同落点计划从此可以和它比载荷，而不是只能被拒。
+                    redirectLandings.put(landing.get(),
+                            new Landing(plan, payload(mixinBytes, payloads, plan), true, transformed.sites().size()));
+                }
             }
         }
         List<LedgerEntry> groupFailure = groupShortfall(ordered, appliedSites);
@@ -1695,6 +1706,116 @@ public final class InjectionEngine {
                 + "|shift=" + at.shift().map(Enum::name).orElse("NONE")
                 + "|by=" + (at.shiftAmount().isPresent() ? String.valueOf(at.shiftAmount().getAsInt()) : "0")
                 + "|opcode=" + (at.opcode().isPresent() ? String.valueOf(at.opcode().getAsInt()) : "any");
+    }
+
+    /**
+     * 一个 {@code @Redirect} 落点已经被谁占住，以及那条到底落成没有。
+     *
+     * <p>{@code landed=false} 是重要状态：先到的那条可能因为处理器缺失、注入点零匹配而没写进字节。
+     * 这时后来者不能因为「和先到的等价」就被记成合并——合并的前提是那一份真的在字节码里。
+     *
+     * @param plan    先占住这个落点的计划
+     * @param payload 它的处理器方法体归一化后的指令序列（判等价用）
+     * @param landed  它到底写进字节没有
+     * @param sites   它落成的处数；{@code landed=false} 时为 0
+     */
+    private record Landing(InjectionPlan plan, LandingPayload.Normalized payload, boolean landed, int sites) {}
+
+    /**
+     * 同落点第二条计划的三态处置结果：一行台账，外加「这条计划其实已经生效」的处数。
+     *
+     * <p>合并态必须带处数：后来那条自己的 {@code require} 仍要拿真实落成的地方去核对，少了这个数，
+     * 一条 {@code require = 1} 的合并注入就永远不会被判成「计数不足」。
+     */
+    private record LandingVerdict(LedgerEntry row, OptionalInt appliedSites) {}
+
+    /**
+     * 同一个落点上的第二条 {@code @Redirect}：等价就合并、不同就拒绝、判不了就写明判不了。
+     *
+     * <p>为什么不能继续用「先到者占位、后来者一律拒绝」：对双加载器来说，同一件模组以两种输入格式进来时，
+     * 两条注入指向同一个宿主指令、载荷是同一份源码的两次编译产物。一律拒绝等于把「同一件事被写了两遍」
+     * 判成「两件事打架」，而玩家看到的是少一处功能。
+     *
+     * <p>为什么不能「按注解签名相同就合并」：两个 {@code @Redirect} 签名可以逐字相同而载荷不同
+     * （一处 {@code return true}、一处 {@code return false}），合起来会让玩家看到其中随便一个。判据只能是
+     * <b>归一化后的指令序列</b>，见 {@link LandingPayload}。
+     *
+     * <p>三条处置各自的人话理由都写进台账行，不靠码去暗示。
+     *
+     * @return 空表示这个落点还没人占，计划照常走变换
+     */
+    private Optional<LandingVerdict> landingConflict(
+            InjectionPlan plan,
+            String landing,
+            Map<String, Landing> landings,
+            Map<String, LandingPayload.Normalized> payloads,
+            Map<String, byte[]> mixinBytes) {
+        return Optional.ofNullable(landings.get(landing))
+                .map(prior -> settle(plan, landing, prior, payload(mixinBytes, payloads, plan)));
+    }
+
+    /** 落点已被 {@code prior} 占住时的处置：等价合并 / 不等价拒绝 / 判不了记缺口，一行一条。 */
+    private LandingVerdict settle(
+            InjectionPlan plan, String landing, Landing prior, LandingPayload.Normalized payload) {
+        String priorSource = prior.plan().sourceRef().mixinClass() + "#" + prior.plan().handler();
+        String thisSource = plan.sourceRef().mixinClass() + "#" + plan.handler();
+        LandingPayload.Verdict verdict = LandingPayload.compare(prior.payload(), payload);
+        if (verdict instanceof LandingPayload.Equivalent same) {
+            if (!prior.landed()) {
+                // 先到的那条没落成：这时「合并」是假的——字节码里一份都没有。按占位口径拒绝后来者，
+                // 理由里点名先到那条自己的台账行，读的人不必猜为什么它没写成。
+                return new LandingVerdict(
+                        refused(plan, LedgerCodes.INJECT_LANDING_CONFLICT,
+                                "落点 " + landing + " 已经被 " + priorSource + " 的 @Redirect 占住，而它没有落成"
+                                        + "（原因在它自己那一行台账上）；这一条与它等价（处理器方法体归一化后 "
+                                        + same.instructions() + " 条指令逐条相同），但先到的那份不在字节码里，"
+                                        + "合并过去等于把两份一起丢掉，所以这一条也不写"),
+                        OptionalInt.empty());
+            }
+            return new LandingVerdict(
+                    new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                            plan.kind().name(), plan.targetClass(), plan.targetSelector(),
+                            plan.at().map(InjectionPoint::describe).orElse(""),
+                            plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                            Status.APPLIED, "", "",
+                            "合并自 " + priorSource + " 与 " + thisSource + "：落点 " + landing
+                                    + " 上两条 @Redirect 的处理器方法体归一化后逐条相同（" + same.instructions()
+                                    + " 条指令，已去掉指令偏移、局部变量槽号、常量池顺序与行号），只保留先到的那一份"
+                                    + "注入调用，本条不重复写字节——同一落点写两份会互相顶掉，而两条都记 APPLIED"
+                                    + "就成了「静默少做」"),
+                    OptionalInt.of(prior.sites()));
+        }
+        if (verdict instanceof LandingPayload.Undecidable undecidable) {
+            // 第三态：判不了。既不许当等价合并（会把两条不同的注入并成一条），也不许当不同拒绝
+            // （会把双加载器上同一处注入误杀）——按能力缺口记债：这一条不写字节、先到的那份照常生效，
+            // 行本身进 gaps 栏与启动摘要「本次加载我们放弃了什么」，判决 PARTIALLY_EFFECTIVE。
+            return new LandingVerdict(
+                    skipped(plan, LedgerCodes.MIXIN_LANDING_EQUIVALENCE_UNPROVEN,
+                            "落点 " + landing + " 上先到的是 " + priorSource + " 的 @Redirect，而这一条（" + thisSource
+                                    + "）与它是否等价**我们判不了**：" + undecidable.reason()
+                                    + "。先到的那份照常生效，这一条不写字节——既不敢按等价合并（可能把两条不同的"
+                                    + "注入并成一条），也不许静默按不同处理。归因是「我方能力缺口」："
+                                    + "修的方向是让归一化看穿这种形态，不在模组那边"),
+                    OptionalInt.empty());
+        }
+        LandingPayload.Different different = (LandingPayload.Different) verdict;
+        return new LandingVerdict(
+                refused(plan, LedgerCodes.INJECT_LANDING_CONFLICT,
+                        "落点 " + landing + " 上先到的是 " + priorSource + " 的 @Redirect，而这一条（" + thisSource
+                                + "）与它**不等价**：" + different.reason() + "。两条都记 APPLIED 而字节码里只剩一份，"
+                                + "属「静默少做」；上游按 @Mixin 优先级处理（优先级不高于对方就跳过并打日志、对方"
+                                + "落点标了 final 才抛），我们暂未承载优先级，所以显式拒绝后来者"),
+                OptionalInt.empty());
+    }
+
+    /** 计划对应处理器方法体的归一化结果；同一 Mixin 类的同一方法在一次变换里只读一次。 */
+    private static LandingPayload.Normalized payload(
+            Map<String, byte[]> mixinBytes,
+            Map<String, LandingPayload.Normalized> payloads,
+            InjectionPlan plan) {
+        String key = plan.sourceRef().mixinClass() + "#" + plan.handler();
+        return payloads.computeIfAbsent(key,
+                unused -> LandingPayload.normalize(mixinBytes.get(plan.sourceRef().mixinClass()), plan.handler()));
     }
 
     /**

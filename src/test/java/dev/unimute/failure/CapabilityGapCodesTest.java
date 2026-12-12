@@ -111,7 +111,9 @@ class CapabilityGapCodesTest {
             "REGISTRY_VALUE_ABSENT",
             // 2026-12-04：宿主装配阶段补静态成员那一路未接（XKX-83）。
             "STATIC_MEMBER_PATCH_UNAVAILABLE",
-            "MOD_CLASS_NOT_PROJECTED");
+            "MOD_CLASS_NOT_PROJECTED",
+            // 2026-12-12：同落点两条 @Redirect、归一化判不出是否等价（注入落点冲突三态第三态）。
+            "MIXIN_LANDING_EQUIVALENCE_UNPROVEN");
 
 
 

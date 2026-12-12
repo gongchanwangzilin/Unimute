@@ -38,8 +38,12 @@ method_body() { # $1 file $2 signature-fragment
 }
 
 assemble_body=$(method_body "$FILE" "public static Assembly assemble(")
-# 起游戏那一版的注释里有「起游戏的完整路径」，用它定位到**那一个** launch（4 个重载里唯一带 seamedRun 的）。
-launch_body=$(awk '/起游戏的完整路径/{seen=1} seen && /^    static void launch\(/{go=1} go{print} go && /^    \}/{exit}' "$FILE")
+# 4 个 launch 重载里，只有「起游戏那一版」体内有 seamedRun 调用；按这个特征挑出它的体（全部 ASCII）。
+launch_body=$(awk '
+  /^    static void launch\(/ { capturing = 1; buf = "" }
+  capturing { buf = buf $0 ORS }
+  capturing && /^    \}/ { if (buf ~ /seamedRun\(/) { printf "%s", buf; exit } capturing = 0 }
+' "$FILE")
 
 # A
 seam_count=$(grep -cE '^[[:space:]]*seamedRun\(' "$FILE")

@@ -107,3 +107,13 @@ abandoned badoptimizations（FORGE）：能力缺口 format=forge id=badoptimiza
 它的 `accessWidener: badoptimizations.accesswidener`（目标 `class_757#field_4002`、`class_746#field_3917`，都是客户端类）
 就在**被判为 notLoaded 的那份 fabric 描述符**里，所以引擎 `declared=0`。
 **这条不是 AW 代码的问题，是「多描述符制品选型后，未选中的那份描述符里的 accessWidener 不生效」** —— 归 L2/UNIM-160 的选型路径。
+
+### 第 5 跑（自打入口 jar，含独占前缀修复）
+
+- 修复生效证据：日志 `exclusive-prefix-from-mod` **1 条** —— `net/fabricmc/fabric/impl/content/registry/FlammableBlockRegistryImpl`
+  现在由**模组加载器**定义并返回（身份不复制），不再是 `HOST_CLASS_ABSENT`。
+- 新的阻断（**另一个缺口，不在嵌套类解析**）：`GAME_MAIN_THREW: java.lang.ExceptionInInitializerError @ class_2358.method_10199`，
+  首帧 `java.lang.RuntimeException: Not a hookable fire block: Block{minecraft:air}` —— 来自 fabric-api 自己的
+  `FlammableBlockRegistryImpl.get(Block)`：它要求方块在 fabric 的「可燃烧注册表」里登记过，而我们的宿主没有跑
+  fabric-api 的注册钩子。**这是 fabric API 行为面缺口（L5 垫片/mixin 语义），不是 AW、也不是嵌套类。**
+- 因此 AW 闸门仍被这条挡住（`atlas=0`，宿主类还没定义到需要放宽的那个）。

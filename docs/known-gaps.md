@@ -101,13 +101,6 @@
 4. **消解条件**：上面第 2 条里任一类真实输入被它拒过一次（附那次输入的制品名与 sha），这一条即从「纸上的分支」
    变成真实防线，届时从本页删除。
 
-### 形状档案此前随发行件发运、运行期零消费者（L-9；整包删除由 #474 承担）
-
-`src/main/resources/semantic/shape/{1.20.1/fabric,1.20.1/forge,1.21.1/neoforge}.json` 在 `src/main` 里只有测试在读，
-而它们随发行件一起发运；`dev.unimute.semantic` 整包的删除追踪在 **#474**。本仓只钉一条产物判据：
-**发行件里 `unzip -l <dist.jar> | grep -c semantic/shape` 必须为 0**，本机可复算：
-`bash scripts/check-dist-has-no-shape-assets.sh <dist.jar>`（缺产物时退出码 2，不把「没跑起来」当通过）。
-
 ### 计划期唯一性：注册 id 那一档今天在生产路径上不可达（A3 / UNIM-162）
 
 `PLAN_REGISTRATION_ID_TWICE`（`plan/PlanUniqueness`，归 `LOADER_DEFECT`）**今天只有用例能触发，生产路径不可达**。
@@ -276,3 +269,12 @@ bash ~/.capy/work/runlog.sh gap8 -- javap -p -c <artifact.jar>  # 处理器返�
 
 **对外口径**：属于「垫片语义边界」，进 `docs/known-gaps.md` 而不是进拒绝码表——它不是「我们判不了」，
 是「我们没实现这一档转换」，而声明了它的模组在别的注入点上仍然正常工作。
+
+## 九、形状档案删除后的反向闸门（#470，L-9）
+
+§八 删掉了包与三份 `semantic/shape/*.json`。删掉之后需要一个**反向闸门**，否则它们将来可能被重新打进发行件而没人发现：
+
+**判据**：发行件里 `semantic/shape` 条目数必须为 0。
+**输入**：打包后的 dist 路径（`<dist.jar>`），不是源码树——单测看不见打包结果。
+**命令**：`bash scripts/check-dist-has-no-shape-assets.sh <dist.jar>`；缺产物时退出码 2（「没跑起来」不算通过），有条目时逐条打印并退出 1。
+**这条不等于「已覆盖」**：它只证明「这次打出来的包没带形状档案」，不证明任何运行期能力存在。

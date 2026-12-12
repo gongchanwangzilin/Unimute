@@ -632,6 +632,29 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * <p>{@code present} 只给「清单里记的生成器指纹与当前生成器一致」这一种；清单里没有指纹或指纹不一致
      * 都是 {@code mismatch}——把「过期索引」印成 {@code none}，会把最危险的那种情形藏进一行看起来正常的归因里。
      */
+    /**
+     * 产物自报的库清单：{@code declared} / {@code resolved} 两格都在才有值。
+     *
+     * <p>缺一格就是「不知道」（旧产物），不许折成 0：那一栏的用途是「凭什么说索引完整」，
+     * 一个没取到的 0 会被读成「一条库都没并」。
+     */
+    private static Optional<LibraryInventory> declaredLibraries(Map<String, String> properties) {
+        return Optional.ofNullable(properties.get(HostIndexJarBuilder.LIBRARIES_DECLARED))
+                .flatMap(declared -> Optional.ofNullable(properties.get(HostIndexJarBuilder.LIBRARIES_RESOLVED))
+                        .map(resolved -> inventory(declared, resolved)));
+    }
+
+    /** 两格都在时的换算：数读不出来只可能是产物格式变了，**不许**当成「没有库」。 */
+    private static LibraryInventory inventory(String declared, String resolved) {
+        try {
+            return new LibraryInventory(Integer.parseInt(declared.trim()), Integer.parseInt(resolved.trim()));
+        } catch (NumberFormatException unreadable) {
+            throw new IllegalStateException("索引 jar 的库清单两格不是整数（"
+                    + HostIndexJarBuilder.LIBRARIES_DECLARED + "=" + declared + "，"
+                    + HostIndexJarBuilder.LIBRARIES_RESOLVED + "=" + resolved + "）", unreadable);
+        }
+    }
+
     private static ProvenanceState provenanceStateOf(Path jar) {
         // 判据只有一份，在产出方那里（HostIndexJarBuilder.provenanceState）。本类只把它翻译成自己的枚举：
         // 两份判断并存时，「有清单但缺必填项」这一形态就会一边算 ABSENT、一边算 MISMATCH，
@@ -749,17 +772,30 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         return new AliasedIndex(outcome.index(), Optional.of(outcome.describe()));
     }
 
+    /**
+     * 用产物自带的索引建注册表。
+     *
+     * <p><b>coverage 由产物自报，不由这条入口硬编码</b>：这一路此前写死 {@link ClassCoverage#INCOMPLETE}，
+     * 于是哪怕索引 jar 把「客户端 jar + 版本声明的全部库」都并进去了、生成器指纹也对得上，
+     * 判据仍然只能说「我们没证」——「目标类不存在」永远落成我方债（sodium 那 15 个
+     * {@code MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT} 就是这么来的）。产物用
+     * {@link HostIndexJarBuilder#LIBRARIES_DECLARED} / {@link HostIndexJarBuilder#LIBRARIES_RESOLVED}
+     * 自报库清单：两数相等且大于 0 才允许 COMPLETE；旧产物没有这两格，仍按 INCOMPLETE（不许静默升级）。
+     */
     public static JarInjectionTargetRegistry fromHostJar(Path jarPath) throws IOException {
         requireVerifiedIndex(jarPath);
         AliasedIndex aliased = aliasedIndex(jarPath);
+        Optional<Map<String, String>> properties = HostIndexJarBuilder.provenanceIfPresent(jarPath);
+        Optional<LibraryInventory> libraries = properties.flatMap(JarInjectionTargetRegistry::declaredLibraries);
+        boolean merged = libraries.filter(each -> each.resolved() > 0 && each.resolved() == each.declared()).isPresent();
         JarInjectionTargetRegistry registry = new JarInjectionTargetRegistry(
                 aliased.index(),
                 Optional.empty(),
                 null,
                 null,
                 AccessWidenerView.empty(),
-                Optional.empty(),
-                ClassCoverage.INCOMPLETE,
+                libraries,
+                merged ? ClassCoverage.COMPLETE : ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.HOST_JAR, provenanceStateOf(jarPath)));
         registry.aliasAudit = aliased.audit();
         return registry;

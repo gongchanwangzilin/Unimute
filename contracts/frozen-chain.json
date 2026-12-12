@@ -2508,5 +2508,17 @@
     "changed" : [ "src/test/java/dev/unimute/host/EventDispatchListenerTypeTest.java", "src/test/java/dev/unimute/host/LoadReportPartialRefusalMergeTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenLayoutTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenSearchModelTest.java" ],
     "removed" : [ ],
     "reason" : "seq 241 补登记：#415 与 #418 带入的 4 个测试文件补进冻结清单（新增 4 变更 0 移除 0），涉及条款 CLS-016。新增：src/test/java/dev/unimute/host/EventDispatchListenerTypeTest.java、src/test/java/dev/unimute/host/LoadReportPartialRefusalMergeTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenLayoutTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenSearchModelTest.java"
+  }, {
+    "seq" : 242,
+    "version" : "1.2.268",
+    "manifestSha256" : "fa7e72feac550df222c4e2b583674d9d9b564b317d9ed006bc5f9cb2468f6945",
+    "anchorSha256" : "a213eef39bc9c555a0b42026c373da82bd13be8c696b45f648d7fe68bf4c02b8",
+    "previousEntrySha256" : "575ae28c938d960607be9c445e13db1014905532d468d0a120e56341e803fb76",
+    "commit" : "888b8b3efbe35081cb51f6646b6820b237a39f1e",
+    "parentCommit" : "879d19d21038b67279b0655e65fa02e9981b6856",
+    "added" : [ "src/test/java/dev/unimute/cache/CacheKeyTest.java", "src/test/java/dev/unimute/cache/LoadCacheTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/cache/CacheKeyTest.java", "src/test/java/dev/unimute/cache/LoadCacheTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 242：PR #427（feat/wp4-load-cache）新增两个测试文件 src/test/java/dev/unimute/cache/CacheKeyTest.java 与 src/test/java/dev/unimute/cache/LoadCacheTest.java，按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 2 项 / 变更 0 项 / 移除 0 项"
   } ]
 }

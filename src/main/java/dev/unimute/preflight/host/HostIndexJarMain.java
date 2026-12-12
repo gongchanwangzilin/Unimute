@@ -170,7 +170,12 @@ public final class HostIndexJarMain {
                 libraries.add(library);
             }
             librariesDeclared = libraries.size();
+            // 规模与耗时进日志：并几百个库 jar 是这条路径的常态，慢了要能一眼看出来。
+            // 不做任何截断——截断会让 resolved 悄悄变小，而「少并了几个库」正是 coverage 判据要抓的东西。
+            long startedAt = System.nanoTime();
             librarySource = HostIndexJarBuilder.mergeLibrarySources(clientJar, libraries);
+            long elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000L;
+            out.println("libraries.merge=" + librariesDeclared + " jars, " + elapsedMillis + " ms");
         }
         HostIndexJarBuilder.Projection projection = java.nio.file.Files.isDirectory(output)
                 ? HostIndexJarBuilder.projectAddressed(

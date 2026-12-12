@@ -81,6 +81,9 @@ public final class LoadCache {
 
     private static final long SECONDS_PER_DAY = 86_400L;
 
+    /** 临时文件（被中断的写入留下的）超过这个年龄才算垃圾：正在写的那一份是刚建的。 */
+    private static final long TEMP_FILE_TTL_SECONDS = 3_600L;
+
     /** 一次查询的结局。{@code HIT} 之外都按未命中处理，但原因分开。 */
     public enum Status {
         /** 命中：载荷是完整且验过哈希的。 */
@@ -97,10 +100,15 @@ public final class LoadCache {
         ARTIFACT_UNREADABLE
     }
 
-    /** 一次查询的结果：状态 + 载荷（只有 {@link Status#HIT} 时非空）。 */
-    public record Lookup(Status status, byte[] payload) {
+    /**
+     * 一次查询的结果：状态 + 对应的码 + 载荷（只有 {@link Status#HIT} 时非空）。
+     *
+     * <p>每个状态都带码：调用方与日志按码聚合时，「查不到」与「读坏了」不会因为都写成「未命中」而混成一种。
+     */
+    public record Lookup(Status status, String code, byte[] payload) {
         public Lookup {
             Objects.requireNonNull(status, "status");
+            Objects.requireNonNull(code, "code");
             Objects.requireNonNull(payload, "payload");
         }
 
@@ -171,12 +179,12 @@ public final class LoadCache {
         return new LoadCache(root, ttlDays * SECONDS_PER_DAY, clockSeconds);
     }
 
-    public Path root() {
+    Path root() {
         return root;
     }
 
     /** 当前 TTL（天）。 */
-    public long ttlDays() {
+    long ttlDays() {
         return ttlSeconds / SECONDS_PER_DAY;
     }
 
@@ -218,18 +226,18 @@ public final class LoadCache {
             misses.incrementAndGet();
             reportDefect(CacheCodes.CACHE_ARTIFACT_CHANGED, key.describe() + " entry=" + entryName
                     + " actual=" + artifactSha256Now + " consequence=按未命中继续，不读也不写记录");
-            return new Lookup(Status.ARTIFACT_CHANGED, NO_PAYLOAD);
+            return new Lookup(Status.ARTIFACT_CHANGED, CacheCodes.CACHE_ARTIFACT_CHANGED, NO_PAYLOAD);
         }
         Path entry = entryFile(key, entryName);
         if (!Files.isRegularFile(entry)) {
             misses.incrementAndGet();
-            return new Lookup(Status.ABSENT, NO_PAYLOAD);
+            return new Lookup(Status.ABSENT, CacheCodes.CACHE_ENTRY_ABSENT, NO_PAYLOAD);
         }
         Read read = read(entry);
         if (read instanceof Read.Bad bad) {
             corrupt.incrementAndGet();
             delete(entry, () -> "reason=" + bad.code() + " detail=" + bad.detail());
-            return new Lookup(Status.CORRUPT, NO_PAYLOAD);
+            return new Lookup(Status.CORRUPT, bad.code(), NO_PAYLOAD);
         }
         ParsedEntry stored = ((Read.Ok) read).entry();
         if (!stored.matches(key, entryName)) {
@@ -238,7 +246,7 @@ public final class LoadCache {
                     "entry=" + entry + " requested=" + key.describe() + " entryName=" + entryName
                             + " stored=" + stored.key.describe());
             delete(entry, () -> "reason=" + CacheCodes.CACHE_ENTRY_KEY_MISMATCH);
-            return new Lookup(Status.CORRUPT, NO_PAYLOAD);
+            return new Lookup(Status.CORRUPT, CacheCodes.CACHE_ENTRY_KEY_MISMATCH, NO_PAYLOAD);
         }
         long age = clockSeconds.getAsLong() - stored.createdEpochSecond;
         if (age > ttlSeconds) {
@@ -246,10 +254,10 @@ public final class LoadCache {
             reportDefect(CacheCodes.CACHE_ENTRY_EXPIRED, "entry=" + entry + " created=" + stored.createdEpochSecond
                     + " ageSeconds=" + age + " ttlDays=" + ttlDays());
             delete(entry, () -> "reason=" + CacheCodes.CACHE_ENTRY_EXPIRED);
-            return new Lookup(Status.EXPIRED, NO_PAYLOAD);
+            return new Lookup(Status.EXPIRED, CacheCodes.CACHE_ENTRY_EXPIRED, NO_PAYLOAD);
         }
         hits.incrementAndGet();
-        return new Lookup(Status.HIT, stored.payload());
+        return new Lookup(Status.HIT, CacheCodes.CACHE_HIT, stored.payload());
     }
 
     /**
@@ -298,7 +306,7 @@ public final class LoadCache {
         }
         files.sort(Comparator.comparing(Path::toString));
         long now = clockSeconds.getAsLong();
-        int cleaned = 0;
+        int cleaned = dropStaleTemporaries(now);
         int kept = 0;
         for (Path file : files) {
             Inspection inspection = inspect(file, now);
@@ -385,47 +393,83 @@ public final class LoadCache {
         try {
             raw = Files.readAllBytes(file);
         } catch (IOException unreadable) {
-            reportDefect(CacheCodes.CACHE_ENTRY_CORRUPT, "entry=" + file + " 读取失败 " + unreadable);
-            return new Read.Bad(CacheCodes.CACHE_ENTRY_CORRUPT, "读取失败 " + unreadable);
+            return failWith(file, CacheCodes.CACHE_ENTRY_UNREADABLE, "读取失败 " + unreadable);
         }
         int separator = headerEnd(raw);
         if (separator < 0) {
-            return new Read.Bad(CacheCodes.CACHE_ENTRY_CORRUPT, "找不到 header 与载荷之间的空行");
+            return failWith(file, CacheCodes.CACHE_ENTRY_CORRUPT, "找不到 header 与载荷之间的空行");
         }
         String[] lines = new String(raw, 0, separator, StandardCharsets.UTF_8).split("\n", -1);
         if (lines.length != 7) {
-            return new Read.Bad(CacheCodes.CACHE_ENTRY_CORRUPT, "header 行数 " + lines.length + "（应为 7）");
+            return failWith(file, CacheCodes.CACHE_ENTRY_CORRUPT, "header 行数 " + lines.length + "（应为 7）");
         }
         if (!MAGIC.equals(lines[0])) {
-            return new Read.Bad(CacheCodes.CACHE_ENTRY_CORRUPT, "magic 是「" + lines[0] + "」");
+            return failWith(file, CacheCodes.CACHE_ENTRY_CORRUPT, "magic 是「" + lines[0] + "」");
         }
         if (!lines[1].matches("[0-9a-f]{64}")) {
-            return new Read.Bad(CacheCodes.CACHE_ENTRY_CORRUPT, "artifact 字段不是 sha256：" + lines[1]);
+            return failWith(file, CacheCodes.CACHE_ENTRY_CORRUPT, "artifact 字段不是 sha256：" + lines[1]);
         }
-        if (lines[2].isBlank() || lines[3].isBlank()) {
-            return new Read.Bad(CacheCodes.CACHE_ENTRY_CORRUPT, "版本字段为空");
+        if (!lines[2].matches("[\\x20-\\x7e]{1,512}") || !lines[3].matches("[\\x20-\\x7e]{1,512}")) {
+            return failWith(file, CacheCodes.CACHE_ENTRY_CORRUPT,
+                    "版本字段不是可打印单行串（空、含控制字符或超长）");
         }
         if (!lines[4].matches("[A-Za-z0-9_-]*") || lines[4].length() % 4 == 1) {
-            return new Read.Bad(CacheCodes.CACHE_ENTRY_CORRUPT, "entry 字段不是 base64url：" + lines[4]);
+            return failWith(file, CacheCodes.CACHE_ENTRY_CORRUPT, "entry 字段不是 base64url：" + lines[4]);
         }
         String entryName = new String(Base64.getUrlDecoder().decode(lines[4]), StandardCharsets.UTF_8);
         if (!lines[5].matches("[0-9a-f]{64}")) {
-            return new Read.Bad(CacheCodes.CACHE_ENTRY_CORRUPT, "payload 哈希字段不是 sha256：" + lines[5]);
+            return failWith(file, CacheCodes.CACHE_ENTRY_CORRUPT, "payload 哈希字段不是 sha256：" + lines[5]);
         }
         if (!lines[6].matches("\\d{1,18}")) {
-            return new Read.Bad(CacheCodes.CACHE_ENTRY_CORRUPT, "created 字段不是秒级时间：" + lines[6]);
+            return failWith(file, CacheCodes.CACHE_ENTRY_CORRUPT, "created 字段不是秒级时间：" + lines[6]);
         }
         byte[] payload = java.util.Arrays.copyOfRange(raw, separator + 2, raw.length);
         if (!CacheKey.sha256Hex(payload).equals(lines[5])) {
-            return new Read.Bad(CacheCodes.CACHE_ENTRY_CORRUPT, "载荷 sha256 与记录里的不一致");
+            return failWith(file, CacheCodes.CACHE_ENTRY_CORRUPT, "载荷 sha256 与记录里的不一致");
         }
-        CacheKey key;
-        try {
-            key = new CacheKey(lines[1], lines[2], lines[3]);
-        } catch (IllegalArgumentException badKey) {
-            return new Read.Bad(CacheCodes.CACHE_ENTRY_CORRUPT, "键分量非法：" + badKey.getMessage());
-        }
+        CacheKey key = new CacheKey(lines[1], lines[2], lines[3]);
         return new Read.Ok(new ParsedEntry(key, entryName, Long.parseLong(lines[6]), payload));
+    }
+
+    /**
+     * 清掉被中断的写入留下的临时文件（{@code entry-*.tmp}）。
+     *
+     * <p>只看年龄（超过 1 小时）；正在写的那一份是刚建的，不会被误删。这里用 mtime 只是判断「谁是我的垃圾」，
+     * 不参与任何缓存寻址——缓存键仍然只由内容决定。
+     */
+    private int dropStaleTemporaries(long now) {
+        List<Path> temporaries = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(root, 3)) {
+            walk.filter(path -> path.getFileName() != null
+                            && path.getFileName().toString().startsWith("entry-")
+                            && path.getFileName().toString().endsWith(".tmp"))
+                    .forEach(temporaries::add);
+        } catch (IOException unreadable) {
+            reportDefect(CacheCodes.CACHE_SWEEP_UNREADABLE,
+                    "root=" + root + " detail=" + unreadable + " consequence=本次不清理临时文件");
+        }
+        int dropped = 0;
+        for (Path temporary : temporaries) {
+            long ageSeconds;
+            try {
+                ageSeconds = now - Files.getLastModifiedTime(temporary).toInstant().getEpochSecond();
+            } catch (IOException unreadable) {
+                reportDefect(CacheCodes.CACHE_SWEEP_UNREADABLE,
+                        "path=" + temporary + " detail=" + unreadable + " consequence=无法判断年龄，保留");
+                continue;
+            }
+            if (ageSeconds > TEMP_FILE_TTL_SECONDS
+                    && delete(temporary, () -> "reason=stale-temporary")) {
+                dropped++;
+            }
+        }
+        return dropped;
+    }
+
+    /** 一条记录读不回来时的唯一出口：印一行带码的诊断，再把失败值交回去（调用方不再重复记）。 */
+    private static Read failWith(Path file, String code, String detail) {
+        reportDefect(code, "entry=" + file + " " + detail);
+        return new Read.Bad(code, detail);
     }
 
     private enum Outcome { VALID, EXPIRED, CORRUPT }

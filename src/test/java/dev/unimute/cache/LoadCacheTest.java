@@ -64,6 +64,9 @@ class LoadCacheTest {
 
     private List<Path> entries(Path root) throws IOException {
         List<Path> files = new ArrayList<>();
+        if (!Files.isDirectory(root)) {
+            return files;
+        }
         try (Stream<Path> walk = Files.walk(root)) {
             walk.filter(path -> path.getFileName().toString().endsWith(".lce")).forEach(files::add);
         }

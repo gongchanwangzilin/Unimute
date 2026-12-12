@@ -21,11 +21,17 @@ package dev.unimute.cache;
  */
 public final class CacheCodes {
 
+    /** 命中：载荷完整且验过哈希。不记逐条日志（一次启动成千上万次命中），计数进 {@code cache hits=…}。 */
+    public static final String CACHE_HIT = "CACHE_HIT";
+
     /** 未命中：缓存里没有这一条。正常形态，按未命中继续，不删任何东西。 */
     public static final String CACHE_ENTRY_ABSENT = "CACHE_ENTRY_ABSENT";
 
     /** 记录读不回来（截断、magic 不符、字段缺失、载荷哈希对不上）：删该条 + 记这一行。 */
     public static final String CACHE_ENTRY_CORRUPT = "CACHE_ENTRY_CORRUPT";
+
+    /** 记录读不出来（文件打不开 / 被占用）：删该条 + 记这一行；与「内容坏了」分开。 */
+    public static final String CACHE_ENTRY_UNREADABLE = "CACHE_ENTRY_UNREADABLE";
 
     /** 记录里的键分量与本次请求的键不一致：删该条 + 记这一行（按内容寻址不该出现，出现就是路径用错）。 */
     public static final String CACHE_ENTRY_KEY_MISMATCH = "CACHE_ENTRY_KEY_MISMATCH";

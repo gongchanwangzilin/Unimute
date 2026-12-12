@@ -351,10 +351,7 @@ final class ModByteProjection {
 
     private static byte[] resourceBytes(String resource) throws IOException {
         ClassLoader loader = ModByteProjection.class.getClassLoader();
-        if (loader == null) {
-            return null;
-        }
-        try (java.io.InputStream input = loader.getResourceAsStream(resource)) {
+        try (java.io.InputStream input = loader == null ? null : loader.getResourceAsStream(resource)) {
             return input == null ? null : input.readAllBytes();
         }
     }

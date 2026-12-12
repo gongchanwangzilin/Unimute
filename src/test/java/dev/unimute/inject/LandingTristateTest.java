@@ -111,8 +111,10 @@ class LandingTristateTest {
                 "被合并掉的那条必须映射到主副本的宿主成员（API 双持），不是被丢掉: " + alias.site());
         assertTrue(alias.detail().contains("两个名字指向同一段代码"),
                 "台账要写清这是双持而不是丢失: " + alias.detail());
-        assertTrue(alias.detail().contains("evidence="),
-                "台账要写出判据来自哪一层（字节快路径 / 归一化）: " + alias.detail());
+        // 判据来自哪一层（字节快路径 / 归一化）记在合并阶段的行里（plan/InjectionMerge 的 PLAN_MERGED），
+        // 这一行只承担「被合并的那条映射到哪」——两行合起来才答得全「合并自谁、凭什么、落到哪」。
+        assertTrue(alias.detail().contains("计划期合并"),
+                "台账要写清这是计划期合并的结局: " + alias.detail());
         assertTrue(outcome.of(InjectionEngine.Status.REFUSED).isEmpty(),
                 "代码相同不许产生拒绝行: " + outcome.ledger());
 

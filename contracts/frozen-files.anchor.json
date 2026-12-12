@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "76f136db63cbae5d334d3d765bed16382a93b5af094b7f47dfd7573e7d34801b",
+  "sha256" : "2f154cb6c5b6cc96a6646a072b5d04dda382b6a9a919a5d3e0fbaa1dd5f8a56a",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结 seq 259：A4 收尾第二笔：新增 LAUNCH_CHOICES_UNREADABLE（读盘一侧，LOADER_DEFECT）+ strict 逐条列出冲突 + 归因按码取。第 20 波冻结。新增 0 项 / 变更 1 项 / 移除 0 项。变更：src/test/java/dev/unimute/host/LandingChoiceGateTest.java（新增用例 strictRefusalListsEveryConflictWithBothSides，改写 brokenChoicesFileStopsWithItsCode；两处都在同一文件内，34 行改动 +28/-6）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
-  "chainVersion" : "1.2.285"
+  "lastChangeReason" : "契约冻结 seq 260：PR #456（P6 跟进笔）。第 21 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。新增：src/test/java/dev/unimute/install/InstallerWritabilityTest.java。P6 跟进：只读目录改「真写一次再删」判定；三处文档登记「未在真实启动器端到端验证」。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+  "chainVersion" : "1.2.286"
 }

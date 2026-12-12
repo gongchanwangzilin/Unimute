@@ -2724,5 +2724,17 @@
     "changed" : [ "src/test/java/dev/unimute/host/LandingChoiceGateTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 259：A4 收尾第二笔：新增 LAUNCH_CHOICES_UNREADABLE（读盘一侧，LOADER_DEFECT）+ strict 逐条列出冲突 + 归因按码取。第 20 波冻结。新增 0 项 / 变更 1 项 / 移除 0 项。变更：src/test/java/dev/unimute/host/LandingChoiceGateTest.java（新增用例 strictRefusalListsEveryConflictWithBothSides，改写 brokenChoicesFileStopsWithItsCode；两处都在同一文件内，34 行改动 +28/-6）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 260,
+    "version" : "1.2.286",
+    "manifestSha256" : "2f154cb6c5b6cc96a6646a072b5d04dda382b6a9a919a5d3e0fbaa1dd5f8a56a",
+    "anchorSha256" : "b66b09933d6d207cde2a106585382255c7664d2d28d549e2d5fa7c6ecc0c75fc",
+    "previousEntrySha256" : "d8696db2a86b4fb46acc7c0a50b7449f0152d8314ad84c142f703da643045c72",
+    "commit" : "2fc6edfd8a83a01c0f99b329fb583996bc0c95d7",
+    "parentCommit" : "54bf857f86139f93552d67347bc61619b7d1862b",
+    "added" : [ "src/test/java/dev/unimute/install/InstallerWritabilityTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/install/InstallerWritabilityTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 260：PR #456（P6 跟进笔）。第 21 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。新增：src/test/java/dev/unimute/install/InstallerWritabilityTest.java。P6 跟进：只读目录改「真写一次再删」判定；三处文档登记「未在真实启动器端到端验证」。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
   } ]
 }

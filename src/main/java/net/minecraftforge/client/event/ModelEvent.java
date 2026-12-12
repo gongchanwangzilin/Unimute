@@ -15,9 +15,10 @@ import net.minecraftforge.fml.event.IModBusEvent;
  * {@code register(ResourceLocation)} 往同一张集合里加（上游语义就是「把 id 交进这张集合」，
  * 我们不做转存，也不去重到另一张表）。
  *
- * <p><b>未实现</b>：{@code BakingCompleted} 只声明类型、不声明成员——它的三个访问器要
- * {@code ModelManager}/{@code ModelBakery}/{@code BakedModel}，这三个名字我们还没核对过；
- * 按项目口径，没核过的类型名不许写进垫片。模组调它们会得到 {@code NoSuchMethodError}，不是假值。
+ * <p><b>本轮补齐</b>：{@code BakingCompleted} 的三个访问器与构造器。类型名两级反查过
+ * （我们的 {@code libs/maps} 表：{@code ModelManager}→{@code net/minecraft/src/C_4535_}→{@code class_1092}、
+ * {@code ModelBakery}→{@code C_4532_}→{@code class_1088}、{@code BakedModel}→{@code C_4528_}→{@code class_1087}），
+ * 语义按上游字节码——三个字段原样存取，构造器不加校验、getter 直接返回字段。
  */
 public abstract class ModelEvent extends Event {
 
@@ -35,8 +36,44 @@ public abstract class ModelEvent extends Event {
         }
     }
 
-    /** 烘焙完成。只提供类型身份（继承链与监听器签名需要它），成员见类注释。 */
-    public static class BakingCompleted extends ModelEvent implements IModBusEvent {}
+    /**
+     * 烘焙完成（烘焙结果已成表）。模组在这一档里读整张模型表做整体替换或统计。
+     *
+     * <p>上游成员与字节码一致：{@code (ModelManager, Map<ResourceLocation, BakedModel>, ModelBakery)} 三个字段
+     * 原样存取；{@code getModels()} 返回**同一张表**（不复制）——复制会让模组在 {@code ModifyBakingResult} 之后
+     * 读到的那份与这里不是同一个对象，而模组正是靠「同一张表」判断自己改没改到。
+     */
+    public static class BakingCompleted extends ModelEvent implements IModBusEvent {
+
+        private final net.minecraft.class_1092 modelManager;
+
+        private final java.util.Map<class_2960, net.minecraft.class_1087> models;
+
+        private final net.minecraft.class_1088 modelBakery;
+
+        public BakingCompleted(net.minecraft.class_1092 modelManager,
+                java.util.Map<class_2960, net.minecraft.class_1087> models,
+                net.minecraft.class_1088 modelBakery) {
+            this.modelManager = modelManager;
+            this.models = models;
+            this.modelBakery = modelBakery;
+        }
+
+        /** 这一次烘焙用的模型管理器（模组从它拿别的模型的烘焙结果）。 */
+        public net.minecraft.class_1092 getModelManager() {
+            return modelManager;
+        }
+
+        /** 烘焙结果表（{@code ResourceLocation} → 烘焙后的模型）。 */
+        public java.util.Map<class_2960, net.minecraft.class_1087> getModels() {
+            return models;
+        }
+
+        /** 这一次的烘焙器。 */
+        public net.minecraft.class_1088 getModelBakery() {
+            return modelBakery;
+        }
+    }
 
     /**
      * 烘焙结果可以改（模组在这里替换自己的模型）。

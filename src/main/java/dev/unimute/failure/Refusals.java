@@ -261,6 +261,16 @@ public final class Refusals {
     public static final String TARGET_VERSION_MISMATCH = "TARGET_VERSION_MISMATCH";
 
     /**
+     * 制品只声明了加载器版本，而那条编号指向一条我们编号表里没有、且比表里最新一代还新的版本线。
+     *
+     * <p>与 {@link #TARGET_VERSION_MISMATCH} 分开的理由：那条能说出「制品要 X、我们是 Y」，归 {@code MOD_DEFECT}；
+     * 这一条只能说「它要的那一代我们不认识」，缺的是我们的表，归 {@code LOADER_DEFECT}。
+     * 两条都拒绝，但玩家要做的动作不同：前者换制品，后者交报告等我们补编号线。
+     * 也正因为归责不同，混成一个码会让「按码聚合」把我们的表缺口算成模组写了坏版本。
+     */
+    public static final String TARGET_VERSION_UNKNOWN_LINE = "TARGET_VERSION_UNKNOWN_LINE";
+
+    /**
      * 同一制品在**同一个资源领域**里同时用了两族 API，且我们证不出它的运行期分支是互斥的。
      *
      * <p><b>什么情况才算命中</b>（判据写死，不许靠猜）：扫制品字节码的类型引用，
@@ -826,7 +836,8 @@ public final class Refusals {
             NEOFORGE_MANIFEST_INVALID,
             NEOFORGE_ENTRYPOINT_AMBIGUOUS,
             NEOFORGE_ENTRYPOINT_MOD_ID_MISMATCH,
-            NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE);
+            NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE,
+            TARGET_VERSION_UNKNOWN_LINE);
 
     private Refusals() {}
 

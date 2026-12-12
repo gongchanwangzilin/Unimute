@@ -22,15 +22,21 @@ import java.util.Set;
  * {@link CapabilityGapCodes} 里**已登记**的码分流，未登记的码不许临时编一个（{@link CapabilityGap} 构造时就会拒），
  * 因此这类声明继续走硬拒绝，宁可拒绝也不编造台账。
  *
- * <h2>两处「会失败」的检查，以及一处不是检查的合计</h2>
+ * <h2>两处「会失败」的检查</h2>
  *
  * <p>① {@link #split(List, Set)} 的桶合计必须等于输入条数：输入是制品侧的原始未承载清单，
  * 三桶是分流结果，两侧独立测量，差一条就抛。这是抓「静默丢弃」的那道闸。
  *
- * <p>② {@link Reconciliation} 只是<b>已登记面合计</b>（承载 + 缺口），它不构成对账：
- * 合计由两项相加得出，所以「两项之和等于合计」恒真。曾经这里把它写成「声明 N 条 / 承载 M 个 /
- * gaps N−M 条」并自称堵住了静默丢失——那是把同一份数拆两栏再互校一遍，校验力为零。
- * 真分母要靠在三个转换器里逐个枚举点独立计数，目前没有，也就不发布。
+ * <p>② {@link #reconcile(UmIr.Mod, List, DeclarationSurface)} 的逐段对账：
+ * **分母来自制品原始清单的计数**（{@link DeclarationSurface}，由转换器读原件时数），
+ * 分子是本次真正落地的承载条数（从 IR 现数）+ 缺口条数 + 留痕条数。
+ *
+ * <p>为什么分母不许由产出侧累加：曾经这里把总数写成 {@code carried + gaps.size()}，
+ * 于是「两边对账」永远相等——那是把同一份数拆两栏再互校一遍，校验力为零，判据从上线起没生效过。
+ * 分母必须从原件里数：一条声明既没承载也没进台账时，只有原件那一侧的数字不动，差值才会露出来。
+ *
+ * <p>做不到独立计数的段**不许装成对过账**：在 {@link DeclarationSurface#unaccountable} 里写明原因，
+ * 由启动摘要逐行打印（{@code unaccountableLines()}），让读报表的人知道这一段没被核对。
  */
 public final class GapLedger {
 
@@ -365,18 +371,13 @@ public final class GapLedger {
     /**
      * 一个制品的<b>已登记面</b>：承载数、缺口数，以及两者之和。
      *
-     * <p><b>这不是「声明总数」，也不构成对账。</b>三项里 {@code declarations} 由另外两项相加得出
-     * （{@link #reconcile(UmIr.Mod, List)} 就是这么算的），因此 {@code carried + gaps == declarations}
-     * 恒真——它抓不到「一条声明在承载与台账两处都没出现」的那种静默丢失。曾经这里把它写成
-     * 「声明 N 条 / 承载 M 个 / 缺口 N−M 条」并自称堵住了静默丢失，那是把同一份数拆成两栏再核对一遍。
+     * <p><b>这一条只给报表一行读，它不是对账。</b>三项里 {@code declarations} 由另外两项相加得出，
+     * 因此 {@code carried + gaps == declarations} 恒真——它能挡住的最多是把合计算错的构造方。
      *
-     * <p>真正能失败的检查只有两处，都不在这里：
-     * <ul>
-     *   <li>{@link #split(List, Set)} 的桶合计必须等于输入条数（制品侧原始清单 vs 分流结果）；</li>
-     *   <li>解析侧要有一个独立数出来的声明总数——那需要在三个转换器里逐个枚举点计数，
-     *       而同一个声明可能合法地映射成多个承载项或零个（配置重复合并、可选材质），
-     *       没有这份枚举就不能凭空造一个分母。</li>
-     * </ul>
+     * <p>真对账在 {@link #reconcile(UmIr.Mod, List, DeclarationSurface)} 的逐段等式里：
+     * 那边比的两侧来自不同来源（原件里数出来的条数 vs IR 里数出来的承载条数 + 台账条数），
+     * 差一条就抛。所以报表里的 {@code registeredMixins} 与缺口数是对过账的，
+     * 而这里这个合计只是那两个数相加。
      *
      * @param declarations 已登记面合计（{@code carried + gaps}）：给报表一行读，不是独立测出来的声明总数
      * @param carried      真正映射进 UMIR 的声明数
@@ -401,12 +402,115 @@ public final class GapLedger {
     }
 
     /**
-     * 按「承载面」统计一个已转换制品：承载面是注入目标 + 入口点 + 依赖 + mixin 配置，
-     * 缺口数取台账条数。合计由两者相加给出，因此这里得到的是<b>已登记面</b>而不是声明总数——
-     * 别把它当成「没有声明被漏掉」的证据（见 {@link Reconciliation} 的说明）。
+     * 一个可以独立对账的声明段。
+     *
+     * <p>段与段的边界是「原件里能数出来的那张清单」与「IR 里能数出来的那张清单」对得上。
+     * 段内明细（例如 mixin 配置里的类与注入点）不单独成段：它们不是 1:1（一个 {@code @Inject(method="a;b")}
+     * 合法地产生两个注入目标），硬凑等式只会把正常制品判成账不平。
      */
-    public static Reconciliation reconcile(UmIr.Mod ir, List<CapabilityGap> gaps) {
+    public enum Segment {
+        ENTRYPOINTS("entrypoints"),
+        DEPENDENCIES("dependencies"),
+        MIXIN_CONFIGS("mixins");
+
+        private final String label;
+
+        Segment(String label) {
+            this.label = label;
+        }
+
+        public String label() {
+            return label;
+        }
+    }
+
+    /**
+     * 制品原始清单的计数：每段的**分母**（读原件时数出来的条数）、本段的缺口条数、留痕条数，
+     * 以及做不到独立对账的段与原因。
+     *
+     * <p>分母由转换器在解析原件的那一处数：它不是「我们产出了什么」的累加，而是「原件里写了什么」的计数。
+     * 两者是不同来源，等式才有校验力。
+     */
+    public record DeclarationSurface(
+            Map<Segment, Integer> declared,
+            Map<Segment, Integer> gaps,
+            Map<Segment, Integer> ignored,
+            Map<Segment, String> unaccountable) {
+
+        public DeclarationSurface {
+            declared = Map.copyOf(new java.util.LinkedHashMap<>(Objects.requireNonNull(declared, "declared")));
+            gaps = Map.copyOf(new java.util.LinkedHashMap<>(Objects.requireNonNull(gaps, "gaps")));
+            ignored = Map.copyOf(new java.util.LinkedHashMap<>(Objects.requireNonNull(ignored, "ignored")));
+            unaccountable =
+                    Map.copyOf(new java.util.LinkedHashMap<>(Objects.requireNonNull(unaccountable, "unaccountable")));
+            for (Map.Entry<Segment, Integer> entry : declared.entrySet()) {
+                requireCount(entry.getValue(), "declared." + entry.getKey().label());
+            }
+            for (Map.Entry<Segment, Integer> entry : gaps.entrySet()) {
+                requireCount(entry.getValue(), "gaps." + entry.getKey().label());
+            }
+            for (Map.Entry<Segment, Integer> entry : ignored.entrySet()) {
+                requireCount(entry.getValue(), "ignored." + entry.getKey().label());
+            }
+            for (Map.Entry<Segment, String> entry : unaccountable.entrySet()) {
+                if (entry.getValue() == null || entry.getValue().isBlank()) {
+                    throw new IllegalArgumentException(
+                            "不可对账必须写明原因（段 " + entry.getKey().label() + "）：空原因等于既不核对也不解释");
+                }
+            }
+        }
+
+        public static DeclarationSurface of(Map<Segment, Integer> declared, Map<Segment, Integer> gaps) {
+            return new DeclarationSurface(declared, gaps, Map.of(), Map.of());
+        }
+
+        /**
+         * 没有原件清单计数时的诚实形态：**每一段都标不可对账**，原因写清。
+         *
+         * <p>不许用它冒充「对过账了」：那正是这条判据从上线起没生效过的那种写法。
+         */
+        public static DeclarationSurface unavailable(String reason) {
+            Map<Segment, String> unaccountable = new java.util.LinkedHashMap<>();
+            for (Segment segment : Segment.values()) {
+                unaccountable.put(segment, reason);
+            }
+            return new DeclarationSurface(Map.of(), Map.of(), Map.of(), unaccountable);
+        }
+
+        /**
+         * 启动摘要读这几行：哪一段没被核对、为什么。不可对账的段不许只写在注释里。
+         *
+         * <p>每行自带 {@code reconcile-unavailable} 前缀，走**观测**通道（启动摘要里的独立一行），
+         * 不许塞进「本次放弃了什么」那份清单：那一栏的语义是「我们放弃了什么」，
+         * 而「这一段没核对」是我们对报表的说明，不是制品的声明，也不是我们丢下的能力。
+         */
+        public List<String> unaccountableLines() {
+            List<String> lines = new ArrayList<>();
+            for (Map.Entry<Segment, String> entry : unaccountable.entrySet()) {
+                lines.add("reconcile-unavailable 段=" + entry.getKey().label() + " 不可对账 原因=" + entry.getValue()
+                        + "（该段本次没有核对，报表里的这一栏只当「代码算出来的值」）");
+            }
+            lines.sort(Comparator.naturalOrder());
+            return List.copyOf(lines);
+        }
+    }
+
+    private static void requireCount(int value, String field) {
+        if (value < 0) {
+            throw new IllegalArgumentException("对账计数不得为负: " + field + " = " + value);
+        }
+    }
+
+    /**
+     * 逐段对账：{@code 原件条数 == 承载条数 + 缺口条数 + 留痕条数}。
+     *
+     * <p>承载条数从 IR 现数（不是转换器自报），缺口条数与留痕条数取本段的分流结果，
+     * 分母取 {@link DeclarationSurface} 里读原件时数出来的条数。差一条就抛，异常信息带段名与四个数。
+     */
+    public static Reconciliation reconcile(UmIr.Mod ir, List<CapabilityGap> gaps, DeclarationSurface surface) {
         Objects.requireNonNull(ir, "ir");
+        Objects.requireNonNull(gaps, "gaps");
+        Objects.requireNonNull(surface, "surface");
         int carried = ir.entrypoints().size()
                 + ir.dependencies().size()
                 + ir.mixins().size()
@@ -415,7 +519,27 @@ public final class GapLedger {
                         .flatMap(config -> config.mixins().stream())
                         .mapToInt(mixin -> mixin.injectionTargets().size())
                         .sum();
+        checkSegment(Segment.ENTRYPOINTS, ir.entrypoints().size(), surface);
+        checkSegment(Segment.DEPENDENCIES, ir.dependencies().size(), surface);
+        checkSegment(Segment.MIXIN_CONFIGS, ir.mixins().size(), surface);
         return new Reconciliation(carried + gaps.size(), carried, gaps.size());
+    }
+
+    private static void checkSegment(Segment segment, int carriedInIr, DeclarationSurface surface) {
+        if (surface.unaccountable().containsKey(segment)) {
+            // 不可对账不是「跳过」，是「没核对」：这一行由启动摘要原样打出来，不在这里换成一个假等式。
+            return;
+        }
+        int declared = surface.declared().getOrDefault(segment, 0);
+        int gapCount = surface.gaps().getOrDefault(segment, 0);
+        int ignoredCount = surface.ignored().getOrDefault(segment, 0);
+        int accounted = carriedInIr + gapCount + ignoredCount;
+        if (declared == accounted) {
+            return;
+        }
+        throw new IllegalStateException("声明面不平：段 " + segment.label()
+                + " 原件 " + declared + " 条，承载 " + carriedInIr + " 条，缺口 " + gapCount + " 条，留痕 "
+                + ignoredCount + " 条，差 " + (declared - accounted) + " 条（这一条既没承载、也没进台账）");
     }
 
     /**

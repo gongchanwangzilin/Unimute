@@ -167,6 +167,13 @@ public final class CodeLabels {
                         + "或换一件为 1.20.1 编译的制品；制品自己写的范围与加载器答的版本见证据段。",
                 "CLS-028"));
         register(map, new Label(
+                Refusals.TARGET_VERSION_UNKNOWN_LINE, Owner.LOADER_DEFECT,
+                "这件模组要的加载器编号属于一代加载器还不认识的版本线，这次没有装载；"
+                        + "它不是模组写错了，是加载器的编号表还没补到那一代。",
+                "把 reports 目录里这次的启动报告交给加载器开发者，附上制品文件名；"
+                        + "补上那一代编号后同一个制品就能直接再试。",
+                "CLS-028"));
+        register(map, new Label(
                 Refusals.NOT_A_FORGE_MOD_ARTIFACT, Owner.MOD_DEFECT,
                 "这个包按 Forge 装载，但里面没有能读的 Forge 描述，因此装不上。",
                 "确认发布的是 Forge 版本的包（mods.toml 在 META-INF 下）。",

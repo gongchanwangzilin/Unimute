@@ -1328,8 +1328,9 @@ jobs:
           set -uo pipefail
           : > build/load-side.log
           start=$(date +%s)
-          bash scripts/load-side-acceptance.sh --corpus "${UNIMUTE_MC_CORPUS_1_20_1:?}" --dist build/loader-dist --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --libraries "${UNIMUTE_MC_LIBRARIES:?}" --version-json libs/version-json/1.20.1-47.4.28.json --out build/load-side 2>&1 | tee build/load-side.log
+          bash scripts/load-side-acceptance.sh --corpus "${UNIMUTE_MC_CORPUS_1_20_1:?}" --dist build/loader-dist --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --libraries "${UNIMUTE_MC_LIBRARIES:?}" --out build/load-side 2>&1 | tee build/load-side.log
           rc=${PIPESTATUS[0]}
+          echo "$rc" > build/load-side.rc
           echo "load_exit=$rc elapsed_s=$(( $(date +%s) - start ))"
           grep -E '^LOAD_SIDE ' build/load-side.log | tail -2
           exit 0
@@ -1342,6 +1343,12 @@ jobs:
           run_dir=$(cat build/acceptance.run-dir 2>/dev/null || true)
           load_summary=build/load-side/summary-load.tsv
           echo "run_dir=${run_dir:-<none>} load_summary=$load_summary"
+          load_rc=$(cat build/load-side.rc 2>/dev/null || echo missing)
+          if [ "$load_rc" != "0" ]; then
+            echo "REPORT_FAILED kind=load-side detail=exit-$load_rc（装载面没跑完，读数不成立）"
+            grep -E '^LOAD_SIDE' build/load-side.log 2>&1 | tail -5
+            exit 1
+          fi
           if [ -z "$run_dir" ] || [ ! -d "$run_dir" ] || [ ! -f "$load_summary" ]; then
             echo 'REPORT_FAILED kind=input detail=plan-or-load-input-absent'
             echo '--- ls build/acceptance / build/load-side:'; ls -R build/acceptance build/load-side 2>&1 | head -30
@@ -1351,6 +1358,8 @@ jobs:
           fi
           bash scripts/acceptance-ci-report.sh --run "$run_dir" --load "$load_summary" --manifest scripts/corpus-1201.tsv --out build/load-side/report.md --title "acceptance: plan face vs load face (45 real artifacts)" || { echo 'REPORT_FAILED kind=report detail=roller-exit'; exit 1; }
           if [ ! -s build/load-side/report.md ]; then echo 'REPORT_FAILED kind=report detail=empty-report'; exit 1; fi
+          if grep -q '装载面分码分布：total=0 ' build/load-side/report.md; then echo 'REPORT_FAILED kind=load-side detail=no-artifact-measured（45 件全 NOT_MEASURED 不是读数）'; exit 1; fi
+          if grep -q '计划面分码分布：measured=0 ' build/load-side/report.md; then echo 'REPORT_FAILED kind=plan-side detail=no-artifact-measured'; exit 1; fi
           cat build/load-side/report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the two-face report

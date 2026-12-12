@@ -2832,5 +2832,17 @@
     "changed" : [ "contracts/compat.json", "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java", "src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java", "src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java" ],
     "removed" : [ ],
     "reason" : "#482 让 @ModifyConstant 从注入器缺口退账，schema amendment 追加 1 个 InjectionStrategy 枚举值：新增 2 / 变更 4 / 移除 0。新增 src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java、src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java；变更 schema/umir-v1.schema.json（枚举 MODIFY_CONSTANT 进 schema）、contracts/compat.json、src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java、src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随缺口下降下调）。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 269,
+    "version" : "1.2.295",
+    "manifestSha256" : "64304821bf081931bd230cf5a12dce0ae3098eea12abe19f5f9c73a273caa9d1",
+    "anchorSha256" : "10cd39b856842fad4e76a01295633f2dcfc76c4c7213ad05a061fbc54e1c80b3",
+    "previousEntrySha256" : "389c7fe8965eea5307193eae037343799a7695a63e3ab7fae2709e048f1f4135",
+    "commit" : "7ef503f5113c2ee69fbed68e408b2ad4afe800b9",
+    "parentCommit" : "43d54a81ee3587694bd1053425093129cbe82062",
+    "added" : [ "src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java" ],
+    "removed" : [ ],
+    "reason" : "#484 把 @Coerce、@Group、@Dynamic 三个元注解从缺口桶挪进观测桶（@Intrinsic 与 @Implements 留原处）：新增 1 / 变更 1 / 移除 0。新增 src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java；变更 src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随观测化下调）。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

@@ -37,6 +37,12 @@ import java.util.TreeSet;
  *
  * <p><b>指纹算法与 {@code host/arbitration/ArbitrationChoices#fingerprintOf} 同形</b>（kind|subject|规则|重叠|身份排序），
  * 哈希都取 sha256 前 16 位；差别只有 kind 名不进它的枚举——那枚举进的是会问玩家的冲突，P5 的裁定不问玩家。
+ *
+ * <h2>存盘只增不删</h2>
+ *
+ * <p>旧键不因为「这一格本次没有冲突」被删掉：键是指纹（kind|槽位|规则|两侧身份），不同批次、不同格子的裁定
+ * 互不相交。曾经按「本次没撞上就删」整理，结果是 45 件单跑共用一份 store 时每件都把上一件的裁定删掉
+ * （末次只剩空表），跨运行稳定随之失效。留着无效键的代价是文件变长，删掉的代价是跨运行稳定。
  */
 public final class MemberNamespacePlan {
 
@@ -162,18 +168,19 @@ public final class MemberNamespacePlan {
         List<String> ledger = new ArrayList<>();
         Map<MemberKey, String> renames = new TreeMap<>(java.util.Comparator.comparing(MemberKey::slot));
         Map<String, StoredDecision> stored = read(gameDir, risks);
-        Map<String, StoredDecision> keep = new LinkedHashMap<>();
+        // 存盘**只增不删**：键是指纹（kind|槽位|规则|两侧身份），不同制品集合、不同冲突格的裁定互不相交。
+        // 曾经按「这一格本次没撞上就删掉」整理，结果是 45 件单跑共用一份 store 时，后一件把前 44 件的裁定
+        // 一起删了（末次只剩空表），跨运行复用随之失效。留着别人的键不会让本次裁定错，删掉会。
+        Map<String, StoredDecision> keep = new LinkedHashMap<>(stored);
         for (Map.Entry<MemberKey, List<MemberAddition>> entry : byKey.entrySet()) {
             if (entry.getValue().size() < 2) {
                 continue;
             }
             decideSlot(entry.getKey(), entry.getValue(), rulesFingerprint, stored, keep, renames, ledger, risks);
         }
-        for (Map.Entry<String, StoredDecision> old : stored.entrySet()) {
-            if (!keep.containsKey(old.getKey())) {
-                ledger.add("MEMBER_NAMESPACE_STORE_STALE fingerprint=" + old.getKey() + " subject=" + old.getValue().subject()
-                        + " —— 上一条改名裁定已不适用（这一格本次没有冲突），已从存盘移除");
-            }
+        if (!stored.isEmpty()) {
+            ledger.add("MEMBER_NAMESPACE_STORE_RETAINED entries=" + stored.size()
+                    + " —— 存盘只增不删（旧键按指纹互不相交，删掉会把别的批次/别的格子的裁定一起删了）");
         }
         Optional<Path> written = write(gameDir, keep.values(), risks);
         return new Decision(renames, ledger, risks, written);
@@ -191,16 +198,28 @@ public final class MemberNamespacePlan {
             List<String> risks) {
         List<MemberAddition> sorted = new ArrayList<>(participants);
         sorted.sort(java.util.Comparator.comparingInt(MemberAddition::rank).thenComparing(MemberAddition::unitId));
-        Set<String> identities = new TreeSet<>();
+        // 改名的粒度是**单元**，不是事实条数：同一个单元自己声明两次（同一混合类在多份配置里、同一成员被两条
+        // 声明各收一次）不是冲突，把它当冲突会得到 `from=krypton to=krypton$field_11651`——两侧同一个单元。
+        List<MemberAddition> units = new ArrayList<>();
+        Set<String> seenUnits = new TreeSet<>();
         for (MemberAddition each : sorted) {
+            if (seenUnits.add(each.unitId())) {
+                units.add(each);
+            }
+        }
+        if (units.size() < 2) {
+            return;
+        }
+        Set<String> identities = new TreeSet<>();
+        for (MemberAddition each : units) {
             identities.add(each.identity());
         }
         String fingerprint = fingerprintOf(key.slot(), rulesFingerprint, identities);
-        MemberAddition keeper = sorted.get(0);
+        MemberAddition keeper = units.get(0);
         Optional<StoredDecision> remembered = Optional.ofNullable(stored.get(fingerprint));
         if (remembered.isPresent()) {
             String chosen = remembered.get().chosen();
-            Optional<MemberAddition> earlier = sorted.stream()
+            Optional<MemberAddition> earlier = units.stream()
                     .filter(each -> each.unitId().equals(chosen))
                     .findFirst();
             if (earlier.isPresent()) {
@@ -215,7 +234,7 @@ public final class MemberNamespacePlan {
                 taken.add(renames.get(each));
             }
         }
-        for (MemberAddition each : sorted) {
+        for (MemberAddition each : units) {
             if (each == keeper) {
                 continue;
             }
@@ -223,6 +242,14 @@ public final class MemberNamespacePlan {
                 risks.add(PlanCodes.MEMBER_NAMESPACE_UNRESOLVABLE + " owner=" + key.owner()
                         + " member=" + key.name() + key.descriptor() + " unit=" + each.unitId()
                         + " source=" + each.sourceRef() + " —— 这一条命中「不许改名」的四类，P5 不解，交给落点裁定");
+                continue;
+            }
+            if (namespaced(key.name())) {
+                // 原名里已经带 `$`：要么是上一次改名的产物，要么是模组自己的命名空间。再套一层前缀不会让它更
+                // 唯一，只会改坏字节（`lithium$foo` → `unimute$lithium$18d82641$foo` 就是这么叠出来的）。
+                risks.add(PlanCodes.MEMBER_NAMESPACE_UNRESOLVABLE + " owner=" + key.owner()
+                        + " member=" + key.name() + key.descriptor() + " unit=" + each.unitId()
+                        + " source=" + each.sourceRef() + " —— 原名已带 `$` 命名空间前缀，P5 不再套一层，交给落点裁定");
                 continue;
             }
             String renamed = escape(each.unitId(), key.name(), taken);
@@ -239,6 +266,16 @@ public final class MemberNamespacePlan {
             // 没有要改的一方（例如唯一可改的那一侧恰好是 keeper）：记录 keeper，防止下次排名变化时改错人。
             keep.put(fingerprint, new StoredDecision(fingerprint, KIND, key.slot(), keeper.unitId(), ""));
         }
+    }
+
+    /**
+     * 名字里已经带 {@code $}：可能是上一次改名的产物，也可能是模组自己的命名空间。
+     *
+     * <p>两种情况都不许再套前缀：叠出来的名字不会更唯一，只会把字节逐层改坏。这一类由裁定记
+     * {@link PlanCodes#MEMBER_NAMESPACE_UNRESOLVABLE} 交出去，不静默。
+     */
+    static boolean namespaced(String name) {
+        return name != null && name.indexOf('$') >= 0;
     }
 
     /**

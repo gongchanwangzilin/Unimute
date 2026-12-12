@@ -17,7 +17,7 @@ class DependencyHintsTest {
         DependencyHints.Hint hint = DependencyHints.hint(new DependencyHints.Request(
                 "create", "flywheel", DependencyHints.Kind.MISSING, "[0.6.9,)", ""));
         assertEquals(
-                "模组 create 需要前置 flywheel（要求 [0.6.9,)）：这个前置没有装（我们这边提供的是 没有这件）。"
+                "模组 create 需要前置 flywheel（要求 [0.6.9,)）：这个前置没有装（加载器这边提供的是 没有这件）。"
                         + "下一步：把 flywheel 装进 mods 目录（要求 [0.6.9,)）；没有它这件模组这次不会加载。"
                         + "（码 DEPENDENCY_MISSING）",
                 hint.line(),
@@ -29,7 +29,7 @@ class DependencyHintsTest {
         DependencyHints.Hint hint = DependencyHints.hint(new DependencyHints.Request(
                 "a", "b", DependencyHints.Kind.RANGE_UNSATISFIED, "[2.0,)", "1.9.0"));
         assertTrue(hint.line().contains("装了，但版本不在它要求的范围里"), hint.line());
-        assertTrue(hint.line().contains("（我们这边提供的是 1.9.0）"), "玩家要知道我们手里是哪个版本");
+        assertTrue(hint.line().contains("（加载器这边提供的是 1.9.0）"), "玩家要知道我们手里是哪个版本");
         assertTrue(hint.line().contains("换成 [2.0,) 以内的版本"), "动作要能直接执行");
     }
 

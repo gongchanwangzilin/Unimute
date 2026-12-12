@@ -28,13 +28,13 @@ public final class Buckets {
      */
     public enum Zone {
         /** 能力缺口：模组没写错，我们没做到。 */
-        OUR_DEBT("我们的",
-                "这一类叫能力缺口：模组写得没错，是我们还没做到这一块。",
-                "你不用做任何事。这一条已经登记为我们的债，修好之后这件模组自动恢复。"),
+        OUR_DEBT("加载器",
+                "这一类叫能力缺口：模组写得没错，是加载器还没做到这一块。",
+                "你不用做任何事。这一条已经登记为加载器的债，修好之后这件模组自动恢复。"),
         /** 加载器自身出错：我们坏了，不是没做。 */
-        OUR_DEFECT("我们的",
+        OUR_DEFECT("加载器",
                 "加载器自己出了错，和这件模组的写法无关。",
-                "把这一页和附带的报告文件交给我们；模组作者无需改动。"),
+                "把这一页和附带的报告文件交给加载器开发者；模组作者无需改动。"),
         /** 模组自身的描述或代码不合规范。 */
         MOD_DEFECT("模组作者",
                 "这个模组的描述或代码不符合平台规范，主流加载器同样会拒绝它。",
@@ -52,9 +52,9 @@ public final class Buckets {
                 "这一条只是记录，不影响加载。",
                 "你不需要做任何事。"),
         /** 两张码表都没有：不许猜。 */
-        UNCLASSIFIED("我们的（暂未归类）",
-                "这次失败的归属我们还没算出来，所以不猜它是不是模组的问题。",
-                "把这一页和附带的报告文件交给我们，不要去找模组作者。");
+        UNCLASSIFIED("加载器的（暂未归类）",
+                "这次失败的归属加载器还没算出来，所以不猜它是不是模组的问题。",
+                "把这一页和附带的报告文件交给加载器开发者，不要去找模组作者。");
 
         private final String blamed;
         private final String meaning;
@@ -121,7 +121,7 @@ public final class Buckets {
         }
         return new Placement(
                 Zone.UNCLASSIFIED,
-                "这次失败我们还没能给它归类，暂时只记下了它发生过。",
+                "加载器还没能给这次失败归类，暂时只记下了它发生过。",
                 Zone.UNCLASSIFIED.action(),
                 "-",
                 false);
@@ -158,11 +158,15 @@ public final class Buckets {
         if (attribution.contains("记录行")) {
             return Zone.OBSERVATION;
         }
-        if (attribution.contains("我方缺陷") || attribution.contains("INTERNAL_DEFECT")) {
+        // 判到这一步时，「环境 / 冲突 / 模组缺陷 / 记录行」都已经返回，所以剩下的「缺陷」只可能是
+        // 加载器自己的、「债」只可能是加载器的债。按这两个中性词判，是为了不再把「我方缺陷 / 我方债」
+        // 这类**表键片段**抄进本类：那些标签正在被重写成第三方口吻（UNIM-131），抄片段等于把本类
+        // 钉在别人的措辞上，改一次表就要回来改一次这里。
+        if (attribution.contains("缺陷") || attribution.contains("INTERNAL_DEFECT")) {
             return Zone.OUR_DEFECT;
         }
         if (attribution.contains("能力缺口")
-                || attribution.contains("我方债")
+                || attribution.contains("债")
                 || attribution.contains("记账")
                 || attribution.contains("报表缺口")
                 || attribution.contains("显示限制")) {

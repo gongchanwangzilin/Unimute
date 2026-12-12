@@ -34,18 +34,25 @@ public final class RefusalCodesExport {
 
     /** 表头说明：IDE 侧靠它判断这份文件的翻译从哪来、边界在哪。 */
     static final String NOTE =
-            "由 CodeLabels 单一来源生成；翻译取 zh_hint，不许在别处另写一套。记账事件码（EventCodes）不进本表。"
-                    + "带 crashMarker 的条目是加载器自身的内部崩溃标记：它不产出拒绝判决，玩家可见文案走崩溃页，"
-                    + "因此不算拒绝码、不进按码聚合的拒绝统计。";
+            "由 CodeLabels 单一来源生成；翻译取 zh_hint，不许在别处另写一套。记账事件码（EventCodes）不进本表。";
 
     /**
-     * 内部崩溃标记码：有登记、有文案，但**从不产出拒绝判决**。
+     * 本表只收**拒绝码**：判据是「这个名字有声明处」（{@code Refusals.declaredCodes()} ∪
+     * {@code CapabilityGapCodes.all()}），可判定、不需要名单。
      *
-     * <p>把它们当拒绝码是分类错误，不是「登记了却没产出」：{@code TRACE_INVALID} 讲的是「我们装配出来的 trace
-     * 自己不成立」，放行前遇到它我们抛 {@code INTERNAL_DEFECT}（退出码 3），而不是拒绝制品——用拒绝码送进
-     * 制品判决，等于用我们的 bug 把正常模组判死（appleskin 事故的裁定）。文案留在标签表里供崩溃页取用。
+     * <p>为什么要有这一道：事件码与装配期崩溃标记**不产出拒绝判决**，它们一旦出现在按码聚合的拒绝表里，
+     * 读的人会把一次崩溃算成一次拒绝——那是「exit=1 与拒绝同形」的第二版。判据写成结构式的（有没有声明处），
+     * 而不是「不许出现某某名字」的黑名单：名单半年后没人敢删，而「有没有声明处」永远查得出来。
+     *
+     * <p>越界即抛：不在两张码表里的名字出现在 {@code CodeLabels} 里，说明有人在表外造了词，本该在登记那一步就炸。
      */
-    static final Set<String> CRASH_CODES = Set.of(dev.unimute.failure.Refusals.TRACE_INVALID);
+    private static void requireRefusalCode(Set<String> refusalCodes, String code) {
+        if (!refusalCodes.contains(code)) {
+            throw new IllegalStateException(
+                    "码表里出现了不属于拒绝码的名字：" + code
+                            + "——本表只导出拒绝码/缺口码（有声明处的那些），事件码与崩溃标记不许进按码聚合的拒绝表");
+        }
+    }
 
     private RefusalCodesExport() {}
 
@@ -56,7 +63,13 @@ public final class RefusalCodesExport {
             gaps.add(code.code());
         }
         List<CodeLabels.Label> labels = new ArrayList<>();
+        Set<String> refusalCodes = new HashSet<>(dev.unimute.failure.Refusals.declaredCodes());
+        // 缺口码的声明处是枚举本身：`all()` 已排除了「不算缺口」的那几个（它们仍是枚举成员、仍有拒绝文案）。
+        for (CapabilityGapCodes.Code code : CapabilityGapCodes.Code.values()) {
+            refusalCodes.add(code.code());
+        }
         for (String code : CodeLabels.all()) {
+            requireRefusalCode(refusalCodes, code);
             labels.add(CodeLabels.require(code));
         }
         labels.sort(Comparator.comparing(CodeLabels.Label::code));
@@ -71,9 +84,6 @@ public final class RefusalCodesExport {
             CodeLabels.Label label = labels.get(index);
             out.append("    {\"code\": ").append(quote(label.code()));
             out.append(", \"kind\": ").append(quote(gaps.contains(label.code()) ? "gap" : "refusal"));
-            if (CRASH_CODES.contains(label.code())) {
-                out.append(", \"crashMarker\": true");
-            }
             out.append(", \"category\": ").append(quote(label.owner().name()));
             out.append(", \"clause\": ").append(quote(label.clause()));
             out.append(", \"zh_hint\": ").append(quote(label.player()));

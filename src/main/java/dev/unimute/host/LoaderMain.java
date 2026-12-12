@@ -721,6 +721,11 @@ public final class LoaderMain {
                 requireSelfConsistentTrace(
                         TraceValidator.problems(trace, !planned.modIds().isEmpty()));
                 printPlanned(planned, out);
+                // 第二层嵌套载荷的缺口：convert 侧已经产出到 pipeline.nestedNotes()，而 CLI 判决路径此前零引用，
+                // 于是三层嵌套的制品判 PASS、内层 jar 静默消失、stdout 一行都没有。这里逐条印出来。
+                for (String line : nestedNoteLines(pipeline.nestedNotes())) {
+                    out.println(line);
+                }
                 for (String note : pipeline.formatNotes()) {
                     out.println("format " + note);
                 }
@@ -1081,6 +1086,23 @@ public final class LoaderMain {
                 + " total=" + tally.total());
         printTallyByCode(tally, out);
         return EXIT_REFUSED;
+    }
+
+    /**
+     * 嵌套载荷缺口的玩家面行：与「放弃清单」同形（{@code abandoned} 前缀），一条一行。
+     *
+     * <p>为什么必须印：{@code convert/NestedModules} 把「这一层里还有内嵌 jar，我们只展开一层」记成
+     * {@code NESTED_JAR_UNSUPPORTED} 并跳过，外层制品照常装载。若 CLI 判决路径不印它，玩家看到的是
+     * 一件 PASS 的制品，而他随包带来的依赖库静默消失——那是「静默少做」。
+     */
+    static java.util.List<String> nestedNoteLines(java.util.Map<String, java.util.List<String>> notes) {
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        new java.util.TreeMap<>(notes).forEach((artifact, artifactNotes) -> {
+            for (String note : artifactNotes) {
+                lines.add("abandoned nested " + artifact + " " + note);
+            }
+        });
+        return java.util.List.copyOf(lines);
     }
 
     private static int refuseUnusableJar(HostClassLoader.UnusableJarException unusable, PrintStream out) {

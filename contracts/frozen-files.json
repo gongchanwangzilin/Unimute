@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.268",
+  "frozenVersion" : "1.2.269",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结 seq 242：PR #427（feat/wp4-load-cache）新增两个测试文件 src/test/java/dev/unimute/cache/CacheKeyTest.java 与 src/test/java/dev/unimute/cache/LoadCacheTest.java，按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 2 项 / 变更 0 项 / 移除 0 项",
-    "added" : [ "src/test/java/dev/unimute/cache/CacheKeyTest.java", "src/test/java/dev/unimute/cache/LoadCacheTest.java" ],
-    "changed" : [ ],
+    "reason" : "契约冻结 seq 243：PR #426 新增两个测试文件 src/test/java/dev/unimute/convert/SourceJarCodeIdentityTest.java 与 src/test/java/dev/unimute/failure/CodeTableReconciliationTest.java，并修改 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java、src/test/java/dev/unimute/host/T1TailsProductionTest.java 及冻结根内的 src/main/java/dev/unimute/contract/RefusalCodesExport.java；按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 2 项 / 变更 3 项 / 移除 0 项",
+    "added" : [ "src/test/java/dev/unimute/convert/SourceJarCodeIdentityTest.java", "src/test/java/dev/unimute/failure/CodeTableReconciliationTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/RefusalCodesExport.java（6ab3fbbae7f19487fe89e9ceb70db3bfab04d1218dd02dda693322a5edc17f30 → 6ea56a6e2d41d1ff3de47ec534bdfc44ae8f2f492f3198ae4e5db2de0bd640f5）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（f614192aad8264263357e0afcd27faea3da0225b079302ce9651e9311c70183b → 33ca3c1c0b8e5406706d8af4ad6239594bb60fa574c1cb898c37326bc2fa70a9）", "src/test/java/dev/unimute/host/T1TailsProductionTest.java（d296eb87ae8042fcd54b32fb1e4eb762362e13a0d1819b393be51d89de111126 → 57cf2b5d5e78f17a8f8bfdc552bdbd255fc4697d56f442df2cd1da2852ac9be3）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1253,6 +1253,11 @@
     "added" : [ "src/test/java/dev/unimute/cache/CacheKeyTest.java", "src/test/java/dev/unimute/cache/LoadCacheTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结 seq 243：PR #426 新增两个测试文件 src/test/java/dev/unimute/convert/SourceJarCodeIdentityTest.java 与 src/test/java/dev/unimute/failure/CodeTableReconciliationTest.java，并修改 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java、src/test/java/dev/unimute/host/T1TailsProductionTest.java 及冻结根内的 src/main/java/dev/unimute/contract/RefusalCodesExport.java；按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 2 项 / 变更 3 项 / 移除 0 项",
+    "added" : [ "src/test/java/dev/unimute/convert/SourceJarCodeIdentityTest.java", "src/test/java/dev/unimute/failure/CodeTableReconciliationTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/RefusalCodesExport.java（6ab3fbbae7f19487fe89e9ceb70db3bfab04d1218dd02dda693322a5edc17f30 → 6ea56a6e2d41d1ff3de47ec534bdfc44ae8f2f492f3198ae4e5db2de0bd640f5）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（f614192aad8264263357e0afcd27faea3da0225b079302ce9651e9311c70183b → 33ca3c1c0b8e5406706d8af4ad6239594bb60fa574c1cb898c37326bc2fa70a9）", "src/test/java/dev/unimute/host/T1TailsProductionTest.java（d296eb87ae8042fcd54b32fb1e4eb762362e13a0d1819b393be51d89de111126 → 57cf2b5d5e78f17a8f8bfdc552bdbd255fc4697d56f442df2cd1da2852ac9be3）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1380,6 +1385,7 @@
     "src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java" : [ "intermediarySelectorIsLeftToTheIndexEitherWay", "namedSelectorOnMinecraftClassWithoutRefmapEntryIsOurDebt", "namedSelectorOnTheModsOwnClassIsTheCorrectShape", "ownerQualifiedSelectorIsParsedIntoOwnerAndMember", "selectorWeStillCannotRecognizeKeepsItsCodedGap", "unrecognizedShapeOnlyCoversTheThirdBucket" ],
     "src/test/java/dev/unimute/convert/SideDeclarationTest.java" : [ "fabricEnvironmentAsteriskAndAbsenceBothMeanBothSides", "fabricEnvironmentClientBecomesAClientSideDeclaration", "fabricEnvironmentOutsideTheThreeDefinedValuesIsStillRefused", "fabricEnvironmentServerBecomesAServerSideDeclaration", "neoForgeModDistBothAndAbsentDistBothMeanBothSides", "neoForgeModDistClientBecomesAClientSideDeclaration", "neoForgeModDistDedicatedServerBecomesAServerSideDeclaration" ],
     "src/test/java/dev/unimute/convert/SliceEndpointDispositionTest.java" : [ "assertGapRecorded", "assertMalformedEndpointRefused", "assertNothingCarried", "fabricConverterRecordsUnimplementedEndpointAsAGap", "fabricConverterRefusesEndpointThatIsNotAKindToken", "forgeConverterRecordsUnimplementedEndpointAsAGap", "forgeConverterRefusesEndpointThatIsNotAKindToken", "neoForgeConverterRecordsUnimplementedEndpointAsAGap", "neoForgeConverterRefusesEndpointThatIsNotAKindToken" ],
+    "src/test/java/dev/unimute/convert/SourceJarCodeIdentityTest.java" : [ "archiveTotalOverLimitIsRefusedUnderItsOwnCode", "assertRefusedUnder", "compressionBombIsRefusedUnderItsOwnCode", "entryCountOverLimitIsRefusedUnderItsOwnCode", "entryTooLargeIsRefusedUnderItsOwnCode", "escapingEntryPathIsRefusedUnderTheRegisteredTraversalCode", "nestedDepthOverLimitIsRefusedUnderItsOwnCode", "normalJarIsOpenedWithoutAnyRefusal", "write", "writeNoise", "writeZeros" ],
     "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java" : [ "acceptsSmallHighlyCompressibleEntryBelowTheRatioThreshold", "lastIndexOfCentralHeader", "opensAWellFormedArtifactAndKeepsDigestAndEntries", "refusesArchiveWhoseActualTotalExceedsTheBudgetAtTheCompressionFloor", "refusesArchiveWithMoreEntriesThanTheBudget", "refusesEntryLargerThanTheSingleEntryBudget", "refusesEntryPathThatCarriesADriveLetter", "refusesEntryPathThatEscapesArtifactRoot", "refusesEntryPathThatIsAbsolute", "refusesEntryWhoseCompressionRatioIsAboveTheLimit", "refusesTruncatedZipAsUnreadableInsteadOfZeroEntries", "refusesWhenTheCentralDirectoryLiesAboutTheEntrySize", "sha256", "treatsNonZipContentAsAnUnreadableArtifact", "write", "writeIntLittleEndian" ],
     "src/test/java/dev/unimute/convert/SrgMappingTest.java" : [ "memberLineBeforeAnyClassIsABrokenTableNotAnEmptyOne", "memberWithoutDeclaringClassCannotBeProjected", "srgMemberIsProjectedToTheOfficialName", "unknownSrgMemberYieldsEmptyInsteadOfAGuess" ],
     "src/test/java/dev/unimute/convert/SrgMappingTinyChainTest.java" : [ "fieldAndMethodProjectIntoTheRuntimeNamespace", "srgNameFromAnotherClassIsNotBorrowed", "tablesWithWrongNamespacesAreRejected", "unknownSrgNameStaysUnknown" ],
@@ -1423,6 +1429,7 @@
     "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" : [ "enumAndRegisteredStringsAgree", "everyCodeComesFromADeclaredGapFamily", "registeredSetMatchesDeclaredCodesExactly", "scopeIsHostOnlyForTheHostLevelFamily", "unknownCodesAreNotTreatedAsCapabilityGaps" ],
     "src/test/java/dev/unimute/failure/CapabilityGapOwnershipTest.java" : [ "aCodeOutsideTheGapTableDoesNotFallIntoTheGapBucket", "everyGapCodeIsCountedInTheCapabilityGapBucket" ],
     "src/test/java/dev/unimute/failure/CapabilityGapTest.java" : [ "blankFieldsAreRefused", "countsAreGroupedByCodeWithoutDroppingEntries", "registeredCodeIsAcceptedAndCarriesItsEvidence", "unregisteredCodeIsRefusedAtConstruction", "vagueReasonsAreRefused" ],
+    "src/test/java/dev/unimute/failure/CodeTableReconciliationTest.java" : [ "code", "detectsAllThreeKindsOfDriftOnAFixtureTree", "emit", "eventCodeInsideRefusalTableIsAViolation", "gap", "refusal", "registeredCodeWithoutConstantIsAViolation", "repositoryTreeKeepsTheThreeTablesInShape", "write" ],
     "src/test/java/dev/unimute/failure/EventCodesTest.java" : [ "eventCodesAreNotCapabilityGaps", "eventCodesAreNotRefusalCodes", "eventCodesAreStableAndListedOnce" ],
     "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java" : [ "conflictClaimWithoutWitnessDegradesToLoaderDefect", "kindIsBoundToOneEvidenceForm", "loaderDefectWhenInjectionTargetIsMissing", "modConflictWhenTwoIndividuallyValidModsClaimSameExclusiveSlot", "modDefectWhenSingleArtifactViolatesPlatformSpec", "refusalRejectsBlankReasonAndUnknownClause", "singleModConflictSetIsNotAConflict", "unprovenAttributionDefaultsToLoaderDefect", "unresolvedAttributionWhenCoverageIsComplete" ],
     "src/test/java/dev/unimute/failure/HostCodesTest.java" : [ "everyRegisteredCodeHasAProducingSite", "noHostSideCodeIsProducedWithoutBeingRegistered", "unknownCodesAreNotGuessed" ],
@@ -1998,7 +2005,7 @@
     "sha256" : "61bbce3b228a5ae3253ddcb6ae19cc61d45c09b3c5d27c0fadf0a0792780bd6c"
   }, {
     "path" : "src/main/java/dev/unimute/contract/RefusalCodesExport.java",
-    "sha256" : "6ab3fbbae7f19487fe89e9ceb70db3bfab04d1218dd02dda693322a5edc17f30"
+    "sha256" : "6ea56a6e2d41d1ff3de47ec534bdfc44ae8f2f492f3198ae4e5db2de0bd640f5"
   }, {
     "path" : "src/main/java/dev/unimute/decision/AmendmentChecks.java",
     "sha256" : "1be2925dcc0d05b47604ae3b16c93ddcb723334c2a07a670d8959c68aa01aa7a"
@@ -2381,6 +2388,9 @@
     "path" : "src/test/java/dev/unimute/convert/SliceEndpointDispositionTest.java",
     "sha256" : "01a3a944efccb2e7b5858987e86aa840f8d82f49487739f75d0acfc85ad16095"
   }, {
+    "path" : "src/test/java/dev/unimute/convert/SourceJarCodeIdentityTest.java",
+    "sha256" : "b42d5742787fa08ed1c9f4816333a78a0f72b335081bbd4e8a393b5685c1fde8"
+  }, {
     "path" : "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java",
     "sha256" : "b02d9f1ccf5e7b2193491e70fc8f19c23030d4988ce6def29a75ed4b3495842c"
   }, {
@@ -2502,13 +2512,16 @@
     "sha256" : "ef489f3a28ca83779445f55454cd634198175e9242236839b0b69816a351c907"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "f614192aad8264263357e0afcd27faea3da0225b079302ce9651e9311c70183b"
+    "sha256" : "33ca3c1c0b8e5406706d8af4ad6239594bb60fa574c1cb898c37326bc2fa70a9"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapOwnershipTest.java",
     "sha256" : "c758e93966b3b34bd0d3e66fff7ad50d1bf98fd8131319155f66a33e3dd1e47f"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"
+  }, {
+    "path" : "src/test/java/dev/unimute/failure/CodeTableReconciliationTest.java",
+    "sha256" : "172b5b965689461b6feb8910ad1f2c9bfe25ef6625b9a79571f91e7bc212e85d"
   }, {
     "path" : "src/test/java/dev/unimute/failure/EventCodesTest.java",
     "sha256" : "7c994279f56fefd217b49f40c60851df2da8fcb31e9a4e6caf001219b71b03e2"
@@ -2943,7 +2956,7 @@
     "sha256" : "a4efff31723a1af1f19209c8c95355761069bd7c3f4290e659e2a246f3dd7157"
   }, {
     "path" : "src/test/java/dev/unimute/host/T1TailsProductionTest.java",
-    "sha256" : "d296eb87ae8042fcd54b32fb1e4eb762362e13a0d1819b393be51d89de111126"
+    "sha256" : "57cf2b5d5e78f17a8f8bfdc552bdbd255fc4697d56f442df2cd1da2852ac9be3"
   }, {
     "path" : "src/test/java/dev/unimute/host/TallyByCodeProductionPathTest.java",
     "sha256" : "586c04ccd968121702f158d0d3733c859986017d5122dbeb01e18c334987eddc"

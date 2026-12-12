@@ -11,23 +11,27 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
  * 对外码表契约（{@code docs/codes-contract.json}）的守门用例。
  *
- * <p>五个方向，缺一个这份表就会静默分叉成第二套词表：
+ * <p>六个方向，缺一个这份表就会静默分叉成第二套词表：
  *
  * <ol>
- *   <li><b>覆盖</b>：{@code CodeLabels} 里每个码都在文件里，一个不少（漏一个，IDE 侧就取不到那句话）;</li>
+ *   <li><b>覆盖</b>：{@code CodeLabels} 里每个码都在文件里，一个不少;</li>
  *   <li><b>四栏齐全</b>：每条都带 code / category / player / fix，空值不算有;</li>
- *   <li><b>字节相等</b>：仓内文件必须与 {@link CodesContractExport#json()} 逐字节相同（改了表不重新生成，这条红）;</li>
+ *   <li><b>字节相等</b>：仓内文件必须与 {@link CodesContractExport#json()} 逐字节相同;</li>
  *   <li><b>版本与内容自洽</b>：history 里本版本的 sha256 必须等于当前内容（改了文案不 bump 版本，这条红）;</li>
- *   <li><b>反向</b>：内容没变却 bump 版本也会被拒（旧版本的 sha 不得等于当前内容）。</li>
+ *   <li><b>反向</b>：内容没变却 bump 版本也会被拒;</li>
+ *   <li><b>下游自证</b>：只按契约里 {@code canonical} 那句描述重算，必须等于文件里的 sha256。</li>
  * </ol>
  */
 class CodesContractTest {
@@ -79,7 +83,7 @@ class CodesContractTest {
      * 反向：改任意一条文案而不 bump 版本 → 必须失败。
      *
      * <p>这是这份契约存在的意义：玩家看到的那句话变了，而 IDE / 文档还按旧版本缓存，两边说的就不是一件事。
-     * 用例故意只改一个字符，证明「只改措辞」也拦得住。
+     * 用例故意只加一个空格，证明「只改措辞」也拦得住。
      */
     @Test
     void changingAnyWordingWithoutBumpingTheVersionIsRejected() throws IOException {
@@ -98,6 +102,38 @@ class CodesContractTest {
         assertFalse(problems.isEmpty(), "只改文案、没 bump 版本，必须被拒（当前实现放过了）");
         assertTrue(problems.stream().anyMatch(problem -> problem.contains("没 bump")),
                 "拒绝理由要说清是「版本没 bump」：" + problems);
+    }
+
+    /**
+     * 6) 下游自证：只按契约里 {@code canonical} 那句描述重算一遍，必须等于文件里的 {@code sha256}。
+     *
+     * <p>这条不读我们的实现——它照文档做，证明「别人拿着这份文件也能验证它自己」。
+     */
+    @Test
+    void canonicalShaMatchesTheDocumentedAlgorithm() throws IOException {
+        JsonNode root = new JsonMapper().readTree(Files.readString(CONTRACT, StandardCharsets.UTF_8));
+        StringBuilder canonical = new StringBuilder();
+        for (JsonNode entry : root.path("entries")) {
+            canonical.append(entry.path("code").asText("")).append('\t')
+                    .append(entry.path("category").asText("")).append('\t')
+                    .append(entry.path("player").asText("")).append('\t')
+                    .append(entry.path("fix").asText("")).append('\n');
+        }
+        assertEquals(root.path("sha256").asText(""), sha256Hex(canonical.toString()),
+                "按 canonical 描述重算的 sha256 与文件里的不同：文件与它自己的说明对不上");
+    }
+
+    private static String sha256Hex(String text) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(hash.length * 2);
+            for (byte value : hash) {
+                hex.append(String.format(Locale.ROOT, "%02x", value));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException missing) {
+            throw new IllegalStateException("JVM 没有 SHA-256", missing);
+        }
     }
 
     private static List<JsonNode> entries() throws IOException {

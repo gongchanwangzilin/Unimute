@@ -34,11 +34,17 @@ public final class CodesContractExport {
     public static final String PATH = "docs/codes-contract.json";
 
     /** 对外契约版本：**内容一改就必须加一**，并把旧的一对追加进 {@link #HISTORY}。 */
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
+
+    /** 内容哈希的规范化算法：下游照这句话就能自己重算，不必读我们的实现。 */
+    public static final String CANONICAL =
+            "entries sorted by code ascending; each line = code\\tcategory\\tplayer\\tfix; "
+                    + "lines joined by \\n with a trailing \\n; UTF-8";
 
     /** 已发布的 (version → 内容 sha256)。只许向后追加；旧条目一条不删也不改。 */
-    public static final List<History> HISTORY = List.of(new History(
-            1, "4811aadcfec33bb5ffb98ad68edaf4d296dd0e252e8864d56e7bc42d7c636806"));
+    public static final List<History> HISTORY = List.of(
+            new History(1, "4811aadcfec33bb5ffb98ad68edaf4d296dd0e252e8864d56e7bc42d7c636806"),
+            new History(2, "0b3fd517e16a0269e0f4a4f2ed92908dc689d97430233428865184a362846869"));
 
     /** 一条历史发布：版本号 + 该版本内容的 sha256。 */
     public record History(int version, String sha256) {
@@ -46,7 +52,7 @@ public final class CodesContractExport {
             if (version <= 0) {
                 throw new IllegalArgumentException("history.version 必须为正: " + version);
             }
-            if (sha256 == null || !sha256.matches("[0-9a-f]{64}")) {
+            if (sha256 == null || !(sha256.matches("[0-9a-f]{64}"))) {
                 throw new IllegalArgumentException("history.sha256 必须是 64 位小写十六进制（初始落地前为 PENDING）");
             }
         }
@@ -64,9 +70,17 @@ public final class CodesContractExport {
         StringBuilder out = new StringBuilder();
         out.append("{\n");
         out.append("  \"reportVersion\": 1,\n");
+        out.append("  \"canonical\": ").append(quote(CANONICAL)).append(",\n");
         out.append("  \"table\": \"dev.unimute.failure.CodeLabels\",\n");
         out.append("  \"note\": ").append(quote("由 CodeLabels 单一来源生成；四栏：code / category / player / fix。"
-                + "改任意一条文案必须同时 bump version 并把旧的一对 (version, sha256) 追加进 history。")).append(",\n");
+                + "字段语义：player=给玩家的一句、fix=给玩家的一句修法、owner/tracking=内部跟进（不面向玩家，IDE 可选择不显示）。"
+                + "version 是人工 bump 的发布意图，sha256 是内容派生——消费方判缓存是否过期只看 sha256，不看 version；"
+                + "改任意一条文案必须 bump version，并把旧的一对 (version, sha256) 追加进 history。"
+                + "本契约只增减字段、不改既有字段形状：将来要写多步修法就加 fixSteps 数组，不改 fix 的形状。"
+                + "net/fabricmc、net/minecraftforge、org/spongepowered 三个原生包码是 provisional：等 P7b 有产出点后才登记，"
+                + "IDE 侧在那之前继续标 provisional=true。"
+                + "本文件不在冻结根：守它的是 CodesContractTest 的 committedFileIsExactlyTheGeneratedText、"
+                + "committedContractMatchesCurrentLabelsAndHistory 与 canonicalShaMatchesTheDocumentedAlgorithm 三条用例。")).append(",\n");
         out.append("  \"version\": ").append(VERSION).append(",\n");
         out.append("  \"sha256\": ").append(quote(contentSha)).append(",\n");
         out.append("  \"history\": [\n");
@@ -84,6 +98,8 @@ public final class CodesContractExport {
             out.append(", \"category\": ").append(quote(label.owner().name()));
             out.append(", \"player\": ").append(quote(label.player()));
             out.append(", \"fix\": ").append(quote(label.fix()));
+            out.append(", \"owner\": ").append(quote(label.owner().name()));
+            out.append(", \"tracking\": ").append(quote(label.clause()));
             out.append('}');
             out.append(index + 1 < labels.size() ? ",\n" : "\n");
         }

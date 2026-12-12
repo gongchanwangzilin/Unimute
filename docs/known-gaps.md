@@ -101,11 +101,12 @@
 4. **消解条件**：上面第 2 条里任一类真实输入被它拒过一次（附那次输入的制品名与 sha），这一条即从「纸上的分支」
    变成真实防线，届时从本页删除。
 
-### 形状档案已不随发行件发货（L-9；整个 `dev.unimute.semantic` 包按 #474 删除）
+### 形状档案此前随发行件发运、运行期零消费者（L-9；整包删除由 #474 承担）
 
-`semantic/shape/*.json` 三份档案此前随发行件发运、运行期零消费者；现已从运行期资源移出（#470），
-整个 `dev.unimute.semantic` 包的删除追踪在 #474。判据：发行件里 `unzip -l <dist.jar> | grep -c semantic/shape` 必须为 0，
-本机可复算：`bash scripts/check-dist-has-no-shape-assets.sh <dist.jar>`。
+`src/main/resources/semantic/shape/{1.20.1/fabric,1.20.1/forge,1.21.1/neoforge}.json` 在 `src/main` 里只有测试在读，
+而它们随发行件一起发运；`dev.unimute.semantic` 整包的删除追踪在 **#474**。本仓只钉一条产物判据：
+**发行件里 `unzip -l <dist.jar> | grep -c semantic/shape` 必须为 0**，本机可复算：
+`bash scripts/check-dist-has-no-shape-assets.sh <dist.jar>`（缺产物时退出码 2，不把「没跑起来」当通过）。
 
 ### 计划期唯一性：注册 id 那一档今天在生产路径上不可达（A3 / UNIM-162）
 

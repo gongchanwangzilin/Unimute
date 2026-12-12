@@ -128,12 +128,25 @@ public final class UmIr {
         }
     }
 
-    /** 一条访问放宽声明：把 {@code target}（全限定类名，或 {@code 类#成员名}）的 {@code modifier} 放宽。 */
-    public record AccessWidenerDeclaration(AccessModifier modifier, AccessTargetKind kind, String target) {
+    /**
+     * 一条访问放宽声明：把 {@code target}（全限定类名，或 {@code 类#成员名}）的 {@code modifier} 放宽。
+     *
+     * @param transitive {@code transitive-*} 声明（AW v2）：上游语义是「这条放宽也传递给依赖方」。
+     *                   它与 {@code modifier} 是两条正交轴——{@code modifier} 说放宽什么，
+     *                   {@code transitive} 说给谁——所以是一个独立字段，而不是三个新枚举值：
+     *                   枚举值会让按 {@code modifier.name()} 建键的查询（{@code AccessWidenerView}）
+     *                   对 {@code TRANSITIVE_ACCESSIBLE} 静默不命中。
+     */
+    public record AccessWidenerDeclaration(AccessModifier modifier, AccessTargetKind kind, String target, boolean transitive) {
         public AccessWidenerDeclaration {
             Objects.requireNonNull(modifier, "accessWidener.declaration.modifier");
             Objects.requireNonNull(kind, "accessWidener.declaration.kind");
             requireText(target, "accessWidener.declaration.target");
+        }
+
+        /** 不带传递声明的便捷构造：{@code transitive=false}。 */
+        public AccessWidenerDeclaration(AccessModifier modifier, AccessTargetKind kind, String target) {
+            this(modifier, kind, target, false);
         }
     }
 
@@ -903,7 +916,10 @@ public final class UmIr {
         java.util.TreeSet<AccessWidenerDeclaration> sorted = new java.util.TreeSet<>(
                 java.util.Comparator.comparing(AccessWidenerDeclaration::kind)
                         .thenComparing(AccessWidenerDeclaration::target)
-                        .thenComparing(AccessWidenerDeclaration::modifier));
+                        .thenComparing(AccessWidenerDeclaration::modifier)
+                        // 传递维必须进排序键：否则「同一目标、同一修饰符、只差 transitive」的两条记录
+                        // 在 TreeSet 里比较结果为 0，后一条被静默丢掉——那是数据丢失，不是去重。
+                        .thenComparing(AccessWidenerDeclaration::transitive));
         sorted.addAll(declarations);
         return List.copyOf(sorted);
     }

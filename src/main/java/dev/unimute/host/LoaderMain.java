@@ -649,8 +649,15 @@ public final class LoaderMain {
             out.println("artifact mod=" + (outcome.modIds().isEmpty() ? "-" : String.join(",", outcome.modIds()))
                     + " gaps=" + outcome.debts().size()
                     + " refused=" + outcome.refusals().size()
+                    + " surface=" + (pipeline.injectionSurfaceEvaluated() ? "evaluated" : "skipped")
                     + " file=" + outcome.artifact());
         }
+        // 欠账的账要能对得上：总数、已归到件上的、没归到任何一件的。这是**观测行**，不是判据——
+        // 判 PASS 只读上面那行 `artifact … gaps=`（同一份记录按 modId 求并，脚本不再自己数 DEBT）。
+        int attributed = pipeline.attributedDebts();
+        out.println("debts total=" + pipeline.unmappedDebts().size()
+                + " attributed=" + attributed
+                + " unattributed=" + (pipeline.unmappedDebts().size() - attributed));
         if (strict && !pipeline.unmappedDebts().isEmpty()) {
             // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
             // 玩家自己决定要不要冒险，但知情权不能省。

@@ -9,10 +9,12 @@
 #
 # 口径（写进产物抬头，不许混）：
 #   这是「**判定面**」——转换 + 预检 + 静态计划，**未注入、未进世界、未启动 MC**。它不是运行分。
-#   PASS        判决 PASS 且 gaps=0（干净件，进分子）
-#   PARTIAL     判决 PASS 但 gaps>0 —— 进了运行期却缺东西：按既定规矩记 **REFUSED（我方债）**，不进分子
-#   REFUSED_*   判决 REFUSED：按拒绝桶分「我方债 / 非我方（冲突、不正常依赖）」
-#   NOT_RUN     stdout 里没有判决行 —— 记「**没跑起来**」，绝不许记成「被拒绝」
+#   **本脚本只判不装载：这里的 PLAN_OK 不可与验收（装载 + 零缺口）的 PASS 比较，两个词不许混用。**
+#   PLAN_OK       判决 PASS 且全量欠账 gaps=0（计划算得出来，进分子）
+#   PLAN_PARTIAL  判决 PASS 但 gaps>0 —— 计划算得出来、却缺东西：按既定规矩记 **REFUSED（我方债）**，不进分子
+#   REFUSED_*     判决 REFUSED：按拒绝桶分「我方债 / 非我方（冲突、不正常依赖）」
+#   NOT_RUN       stdout 里没有判决行 —— 记「**没跑起来**」，绝不许记成「被拒绝」
+#   NOT_MEASURED  判决 PASS 但注入面没评估（整批更早阶段被拒）：全量欠账没算过，不进分子
 #
 # 用法：
 #   bash scripts/judge-corpus.sh --corpus <语料目录> --dist <dist 目录> --libraries <库根>
@@ -156,12 +158,18 @@ artifact_namespace() { # $1 jar
 }
 
 # 拒绝桶与码：`refusal BUCKET/CODE …` 优先，其次判决行上的 `code=…`；空码按 class 单列，不并格。
-classify() { # $1 verdict-line(或空) $2 bucket $3 code $4 gaps
-  local verdict=$1 bucket=$2 code=$3 gaps=$4
+#
+# 第五个入参是逐件行上的 `surface=`：整批在依赖/转换阶段就被拒时预检一次都没跑，注入面欠账一条都没记，
+# 那一行的 `gaps=0` 说的是「我们没评过」而不是「它没有债」。判 PASS 的口径是**全量欠账 = 0**，
+# 全量没算过就不成立，所以这种行记 `NOT_MEASURED`（既不进分子，也不并进 NOT_RUN——那是「没判决行」）。
+classify() { # $1 verdict-line(或空) $2 bucket $3 code $4 gaps $5 surface
+  local verdict=$1 bucket=$2 code=$3 gaps=$4 surface=${5:-evaluated}
   case "$verdict" in
     "") printf 'NOT_RUN' ;;
     PASS*)
-      if [ "${gaps:-0}" -gt 0 ] 2>/dev/null; then printf 'PARTIAL'; else printf 'PASS'; fi ;;
+      if [ "${gaps:-0}" -gt 0 ] 2>/dev/null; then printf 'PLAN_PARTIAL'
+      elif [ "$surface" = "skipped" ]; then printf 'NOT_MEASURED'
+      else printf 'PLAN_OK'; fi ;;
     *)
       case "$bucket" in
         MOD_CONFLICT) printf 'REFUSED_MOD_CONFLICT' ;;
@@ -176,14 +184,21 @@ classify() { # $1 verdict-line(或空) $2 bucket $3 code $4 gaps
   esac
 }
 
-# 一个日志里的「缺口条数」：`DEBT ` 每行一条（单件跑法没有 `artifact … gaps=N` 汇总行，只有这个）。
+# 一件制品的缺口条数：**只读产品自己那行 `artifact … gaps=N`**。
+#
+# 那一个数是产品按制品从同一份欠账记录求并出来的（`LoaderPipeline.recordDebt` + `artifactOutcomes()`），
+# 脚本不再数 `DEBT` 行：两种数法就是两条事实。2026-12-12 之前 batch 侧按 `模组=` 字段把 DEBT 行归件，
+# 而注入面那几轮的欠账行没有这个字段，于是带 32 条债的制品在逐件行上写 `gaps=0` 被判成 PASS。
+# 没有 `artifact` 行时返回空（判决行也没有的话由 classify 记 NOT_RUN，不许拿 0 冒充「干净」）。
 gaps_of_log() {
-  local file=$1 summary debts
-  summary=$(grep -m1 '^artifact ' "$file" 2>/dev/null | sed -n 's/.*gaps=\([0-9]\+\).*/\1/p')
-  debts=$(grep -c '^DEBT ' "$file" 2>/dev/null || true)
-  [ -n "${debts:-}" ] || debts=0
-  [ -n "${summary:-}" ] || summary=0
-  if [ "$summary" -gt "$debts" ] 2>/dev/null; then printf '%s' "$summary"; else printf '%s' "$debts"; fi
+  grep -m1 '^artifact ' "$1" 2>/dev/null | sed -n 's/.*gaps=\([0-9]\+\).*/\1/p' | head -1
+}
+
+# 同一行的 `surface=evaluated|skipped`：本次加载有没有真正评估过注入面。
+surface_of_log() {
+  local value
+  value=$(grep -m1 '^artifact ' "$1" 2>/dev/null | sed -n 's/.*surface=\([a-z]*\).*/\1/p' | head -1)
+  printf '%s' "${value:-evaluated}"
 }
 
 first_code_of_log() {
@@ -203,26 +218,29 @@ summarize() { # $1 summary.tsv $2 标题
   awk -F'\t' -v title="$title" 'NR>1 { total++; klass[$2]++ }
     END {
       printf "%s\n", title
-      printf "口径：PASS 只给 gaps=0 的干净件；PARTIAL（gaps>0）记 REFUSED（我方债），不进分子；\n"
+      printf "口径：**只判不装载**（plan 阶段），PLAN_OK 不可与验收（装载）的 PASS 比较；\n"
+      printf "      PLAN_OK 只给全量欠账 gaps=0 的干净件（注入面没评估过的行记 NOT_MEASURED）；\n"
+      printf "      PLAN_PARTIAL（gaps>0）记 REFUSED（我方债），不进分子；\n"
       printf "      REFUSED_MOD_* = 四类非我方问题（模组冲突 / 重名 / 重复模组 / 不正常依赖）；\n"
-      printf "      NOT_RUN = stdout 里没有判决行，记「没跑起来」，不是「被拒绝」。\n"
+      printf "      NOT_RUN = stdout 里没有判决行，记「没跑起来」，不是「被拒绝」；\n"
+      printf "      NOT_MEASURED = 判决 PASS 但注入面没评估（整批更早阶段被拒）：全量欠账没算过，不进分子。\n"
       printf "total=%d\n", total
-      split("PASS PARTIAL REFUSED_OURS REFUSED_MOD_CONFLICT REFUSED_MOD_DEPENDENCY REFUSED_MOD_DEFECT NOT_RUN", order, " ")
+      split("PLAN_OK PLAN_PARTIAL REFUSED_OURS REFUSED_MOD_CONFLICT REFUSED_MOD_DEPENDENCY REFUSED_MOD_DEFECT NOT_RUN NOT_MEASURED", order, " ")
       for (i in order) printf "  %-24s %d\n", order[i], klass[order[i]]
     }' "$summary"
 }
 
-# 干净件的**名字**要单列：只看「PASS 3」，没人能回答「哪三件」。判据是 gaps=0，
+# 干净件的**名字**要单列：只看「PLAN_OK 3」，没人能回答「哪三件」。判据是 gaps=0，
 # 而 gaps 是会随喂表口径变化的（喂了目标命名空间之后，有的件才第一次被看出带债），
 # 所以名单必须逐发可见，别让「件数」替人做判断。
-pass_names() { # $1 summary.tsv $2 标签
+plan_ok_names() { # $1 summary.tsv $2 标签
   local summary=$1 label=$2 count
-  count=$(awk -F'\t' 'NR>1 && $2=="PASS"' "$summary" | wc -l | tr -d ' ')
-  echo "PASS 件（$label，$count 件，判据 gaps=0）："
+  count=$(awk -F'\t' 'NR>1 && $2=="PLAN_OK"' "$summary" | wc -l | tr -d ' ')
+  echo "PLAN_OK 件（$label，$count 件，判据 gaps=0，仅计划阶段）："
   if [ "$count" = 0 ]; then
-    echo "  （0 件：本次这一栏没有干净件）"
+    echo "  （0 件：本次这一栏没有零缺口件）"
   else
-    awk -F'\t' 'NR>1 && $2=="PASS" { printf "  %s\n", $1 }' "$summary"
+    awk -F'\t' 'NR>1 && $2=="PLAN_OK" { printf "  %s\n", $1 }' "$summary"
   fi
 }
 
@@ -259,7 +277,7 @@ if [ "$MODE" = single ] || [ "$MODE" = both ]; then
       bucket=$(first_bucket_of_log "$log"); code=$(first_code_of_log "$log")
       if [ -z "$code" ]; then code=$(printf '%s' "$verdict" | sed -n 's/.*code=\([A-Za-z0-9_]*\).*/\1/p'); fi
     fi
-    klass=$(classify "$verdict" "$bucket" "$code" "$gaps")
+    klass=$(classify "$verdict" "$bucket" "$code" "$gaps" "$(surface_of_log "$log")")
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
       "$name" "$klass" "${verdict:-<none>}" "${bucket:-}" "${code:-}" "$gaps" "$rc" "$seconds" >> "$SUMMARY"
     echo "[single $judged/$COUNT] artifact=$name class=$klass gaps=$gaps rc=$rc first=${code:-none}"
@@ -268,7 +286,7 @@ if [ "$MODE" = single ] || [ "$MODE" = both ]; then
   summarize "$SUMMARY" "判定面读数（single：逐件独立进程；转化 + 预检 + 静态计划，未注入、未进世界）" > "$OUT/table.txt"
   awk -F'\t' 'NR>1 { printf "%-58s %-24s %-34s gaps=%s exit=%s\n", $1, $2, $5, $6, $7 }' "$SUMMARY" >> "$OUT/table.txt"
   aggregate_codes "$SUMMARY" "$OUT/codes.tsv"
-  pass_names "$SUMMARY" single >> "$OUT/table.txt"
+  plan_ok_names "$SUMMARY" single >> "$OUT/table.txt"
 fi
 
 # ---------- batch：整批一次装载（依赖闭包也在集合里，通过率只认这一份） ----------
@@ -303,16 +321,19 @@ if [ "$MODE" = batch ] || [ "$MODE" = both ]; then
   # （编一张就会漏掉 `MOD_ID_DUPLICATE` 这种，把它算成我方债——它明明属于四类非我方里的「模组重名」）。
   CODE2BUCKET="$OUT/logs/batch.codes"
   sed -n 's/^refusal \([A-Z_]*\)\/\([A-Za-z0-9_]*\).*/\2	\1/p' "$blog" | sort -u > "$CODE2BUCKET"
-  # 模组 id → 制品文件：`artifact mod=a,b file=F`；缺口按 `DEBT … 模组=x` 归件。
-  MOD2FILE="$OUT/logs/batch.mods"
-  awk '/^artifact /{ f=""; for (i=1;i<=NF;i++) if ($i ~ /^file=/) { sub(/^file=/,"",$i); f=$i } if (f=="") next;
-        for (i=1;i<=NF;i++) if ($i ~ /^mod=/ && $i !~ /^mod=-$/) { sub(/^mod=/,"",$i); n=split($i,ids,","); for (j=1;j<=n;j++) print ids[j] "\t" f } }' \
-    "$blog" | sort -u > "$MOD2FILE"
-  # 每件的缺口条数：一个制品可能带多个 mod，取它名下所有 mod 的 DEBT 之和。
-  DEBTCOUNT="$OUT/logs/batch.debts"
-  awk -v mapfile="$MOD2FILE" 'BEGIN { while ((getline line < mapfile) > 0) { split(line, p, "\t"); m2f[p[1]] = p[2] } }
-    /^DEBT /{ for (i=1;i<=NF;i++) if ($i ~ /^模组=/) { sub(/^模组=/,"",$i); if ($i in m2f) c[m2f[$i]]++ } }
-    END { for (f in c) printf "%s\t%s\n", f, c[f] }' "$blog" | sort > "$DEBTCOUNT"
+  # 每件的缺口条数只读产品那行 `artifact … gaps=N`（`LoaderPipeline.recordDebt` 一处记账、按 modId 求并）。
+  # 这里**不再**从 `DEBT` 行按 `模组=` 归件重算一遍：两种数法就是两条事实，而注入面那几轮的欠账行没有
+  # `模组=` 字段，重算的那一份会把带 32 条债的制品数成 0（2026-12-12 之前的 PASS 判据缺陷）。
+  ARTIFACT_GAPS="$OUT/logs/batch.artifact-gaps"
+  awk '/^artifact /{ f=""; g=""; s="evaluated"; for (i=1;i<=NF;i++) { if ($i ~ /^gaps=/) { sub(/^gaps=/,"",$i); g=$i } if ($i ~ /^surface=/) { sub(/^surface=/,"",$i); s=$i } if ($i ~ /^file=/) { sub(/^file=/,"",$i); f=$i } } if (f!="" && g!="") printf "%s\t%s\t%s\n", f, g, s }' \
+    "$blog" | sort > "$ARTIFACT_GAPS"
+  # 观测行：`DEBT` 行数与逐件 gaps 之和的差额。差额非零说明有一批欠账没归到任何一件上（组级事实），
+  # 它在启动摘要里逐条可见，但**不参与判 PASS**——判据只有逐件那一列。
+  debts_total=$(grep -c '^DEBT ' "$blog" 2>/dev/null || true)
+  [ -n "${debts_total:-}" ] || debts_total=0
+  gaps_sum=$(awk -F'\t' '{ s+=$2 } END { print s+0 }' "$ARTIFACT_GAPS")
+  surface_state=$(awk -F'\t' '{ st[$3]=1 } END { if (st["skipped"] && st["evaluated"]) print "mixed"; else if (st["skipped"]) print "skipped"; else print "evaluated" }' "$ARTIFACT_GAPS")
+  echo "batch debts total=$debts_total attributed=$gaps_sum unattributed=$((debts_total - gaps_sum)) surface=$surface_state" | tee -a "$OUT/logs/batch.gaps"
 
   while IFS= read -r file; do
     [ -n "$file" ] || continue
@@ -324,11 +345,11 @@ if [ "$MODE" = batch ] || [ "$MODE" = both ]; then
     [ -n "$verdict" ] && code=$(printf '%s' "$verdict" | sed -n 's/.*code=\([A-Za-z0-9_]*\).*/\1/p')
     bucket=""
     if [ -n "$code" ]; then bucket=$(awk -F'\t' -v want="$code" '$1==want {print $2; exit}' "$CODE2BUCKET"); fi
-    gaps=$(awk -F'\t' -v want="$file" '$1==want {print $2; exit}' "$DEBTCOUNT")
+    gaps=$(awk -F'\t' -v want="$file" '$1==want {print $2; exit}' "$ARTIFACT_GAPS")
     [ -n "${gaps:-}" ] || gaps=0
-    from_summary=$(awk -v want="$file" '/^artifact /{ f=""; g="-1"; for (i=1;i<=NF;i++) { if ($i ~ /^gaps=/) { sub(/^gaps=/,"",$i); g=$i } if ($i ~ /^file=/) { sub(/^file=/,"",$i); f=$i } } if (f==want && g>=0) print g }' "$blog" | tail -n1)
-    if [ -n "${from_summary:-}" ] && [ "$from_summary" -gt "$gaps" ] 2>/dev/null; then gaps=$from_summary; fi
-    klass=$(classify "$verdict" "$bucket" "$code" "$gaps")
+    surface=$(awk -F'\t' -v want="$file" '$1==want {print $3; exit}' "$ARTIFACT_GAPS")
+    [ -n "${surface:-}" ] || surface=evaluated
+    klass=$(classify "$verdict" "$bucket" "$code" "$gaps" "$surface")
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
       "$file" "$klass" "${verdict:-<none>}" "${bucket:-}" "${code:-}" "$gaps" "$brc" "$bseconds" >> "$BSUMMARY"
   done < <(awk '/^PASS /{print $2} /^REFUSED [^ ]+ /{ if ($2 !~ /^code=/) print $2 }' "$blog" | sort -u)
@@ -345,7 +366,7 @@ if [ "$MODE" = batch ] || [ "$MODE" = both ]; then
   summarize "$BSUMMARY" "判定面读数（batch：整批一次装载，依赖闭包在集合里；未注入、未进世界）" > "$OUT/table-batch.txt"
   awk -F'\t' 'NR>1 { printf "%-58s %-24s %-34s gaps=%s\n", $1, $2, $5, $6 }' "$BSUMMARY" >> "$OUT/table-batch.txt"
   aggregate_codes "$BSUMMARY" "$OUT/codes-batch.tsv"
-  pass_names "$BSUMMARY" batch >> "$OUT/table-batch.txt"
+  plan_ok_names "$BSUMMARY" batch >> "$OUT/table-batch.txt"
 fi
 
 # 两栏并列：同一件制品在两种跑法下的判决并排放。单看一栏都不够——batch 是通过率的口径，
@@ -374,9 +395,11 @@ done
 
 {
   echo "判定面读数：对真实制品跑 LoaderMain（只判不装载）。这不是运行分。"
-  echo "口径：PASS = 判决 PASS 且 gaps=0；PARTIAL（gaps>0）记 REFUSED（我方债）不进分子；"
+  echo "口径：本脚本**只判不装载**——PLAN_OK 不可与验收（装载 + 零缺口）的 PASS 比较，两个词不许混用；"
+  echo "      PLAN_OK = 判决 PASS 且全量欠账 gaps=0；PLAN_PARTIAL（gaps>0）记 REFUSED（我方债）不进分子；"
   echo "      REFUSED_MOD_* = 四类非我方问题（模组冲突 / 重名 / 重复模组 / 不正常依赖）；"
-  echo "      NOT_RUN = stdout 里没有判决行，记「没跑起来」，不是「被拒绝」。"
+  echo "      NOT_RUN = stdout 里没有判决行，记「没跑起来」，不是「被拒绝」；"
+  echo "      NOT_MEASURED = 判决 PASS 但注入面没评估（批内更早阶段被拒），全量欠账没算过，不进分子。"
   echo "single = 逐件独立集合；batch = 整批一次装载（依赖闭包在内，通过率只认这一份）。"
   echo "corpus=$CORPUS"
   echo "dist.jar=$(sha256sum "$DIST/unimute-loader.jar" | cut -d' ' -f1)"
@@ -395,7 +418,7 @@ done
   for pair in "single:$OUT/summary.tsv" "batch:$OUT/summary-batch.tsv"; do
     label=${pair%%:*}; file=${pair#*:}
     [ -f "$file" ] || continue
-    echo "pass.$label=$(awk -F'	' 'NR>1 && $2=="PASS"' "$file" | wc -l | tr -d ' ')/$(( $(wc -l < "$file") - 1 ))"
+    echo "plan.ok.$label=$(awk -F'	' 'NR>1 && $2=="PLAN_OK"' "$file" | wc -l | tr -d ' ')/$(( $(wc -l < "$file") - 1 ))"
   done
   # 垫片需求面：加载器自己印的那一行，**原样抄**，不重算、不折算、也不预留空格子。
   # 分母是「本次加载被点名过的 distinct 垫片类」，不是库存总量——库存另印（`shim.face.classes`），
@@ -409,5 +432,18 @@ done
   if [ -n "$shim_batch" ]; then echo "$shim_batch"; fi
   echo "shim.demand.single.artifacts=$(grep -lE '^shim\.demand ' "$OUT"/logs/*.stdout 2>/dev/null | grep -vc 'batch\.stdout$' || true)/$COUNT"
 } > "$OUT/README.txt"
+
+# 自查：判定面的类别词表是**封闭**的。`PASS` / `PARTIAL` 是验收（装载 + 零缺口）那一侧的词，
+# 本脚本只判不装载，出现这两个词就说明两套语义又被混在一起了（实测过：同一批生态在
+# judge 侧报 PASS 30、在验收侧报 PASS 1，读者以为都是「通过了」）。这条断言不是判据，是防同词两义再长回来。
+for file in "$OUT/summary.tsv" "$OUT/summary-batch.tsv"; do
+  [ -f "$file" ] || continue
+  bad=$(awk -F'\t' 'NR>1 && $2 !~ /^(PLAN_OK|PLAN_PARTIAL|REFUSED_OURS|REFUSED_MOD_CONFLICT|REFUSED_MOD_DEPENDENCY|REFUSED_MOD_DEFECT|NOT_RUN|NOT_MEASURED)$/ { printf "%s=%s ", $1, $2 }' "$file")
+  if [ -n "$bad" ]; then
+    echo "JUDGE_CORPUS_FAILED kind=class-vocabulary file=$(basename "$file") bad=$bad" >&2
+    echo "  判定面只许出现 PLAN_OK / PLAN_PARTIAL / REFUSED_* / NOT_RUN / NOT_MEASURED；PASS/PARTIAL 属装载阶段。" >&2
+    exit 3
+  fi
+done
 
 echo "JUDGE_CORPUS ok artifacts=$COUNT mode=$MODE out=$OUT"

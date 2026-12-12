@@ -153,15 +153,21 @@ bash scripts/judge-corpus.sh --corpus <dir> --dist dist --libraries <libs> \
 **没有判决行 = 没跑起来（`DID_NOT_RUN`），不是「被拒绝」。** 真实教训：classpath 写成相对路径时 13 件全部
 `exit=1` 且零 `refusal` 行，那个分布与「13 件全部被拒」一模一样。任何报表见到 `exit=1` 必须先找判决行。
 
-判定分类（`judge-corpus.sh` 的 `classify()`，本节只复述，不另立一套）：
+判定分类（`judge-corpus.sh` 的 `classify()`，本节只复述，不另立一套）。
 
-| 分类 | 含义 | 通过率 |
+> **同词两义（2026-12-12 起分开写）**：`judge-corpus.sh` **只判不装载**（转换 + 预检 + 静态计划），
+> 它给的 `PLAN_OK` 说的是「计划算得出来且零欠账」，**不是**「装上了」。验收侧（真装载）的 `PASS` 是另一件事，
+> 两个词不许互相比较、也不许合成一个通过率。脚本自身有一条封闭词表断言：判定面出现 `PASS` / `PARTIAL`
+> 直接 `JUDGE_CORPUS_FAILED kind=class-vocabulary`。
+
+| 分类（判定面） | 含义 | 通过率 |
 | --- | --- | --- |
-| `PASS` | 判决 PASS 且 `gaps=0` | 进分子 |
-| `PARTIAL` | 判决 PASS 但 `gaps>0`：进了运行期却缺东西 | **记 REFUSED（我方债），不进分子** |
+| `PLAN_OK` | 判决 PASS 且全量欠账 `gaps=0` | 进分子 |
+| `PLAN_PARTIAL` | 判决 PASS 但 `gaps>0`：计划算得出来、却缺东西 | **记 REFUSED（我方债），不进分子** |
 | `REFUSED_OURS` | 拒绝，归因在我方（能力缺口 / 加载器缺陷） | 不进分子 |
 | `REFUSED_MOD_DEFECT` / `REFUSED_MOD_DEPENDENCY` / `REFUSED_MOD_CONFLICT` | 四类非我方问题（模组缺陷 / 不正常依赖 / 冲突 / 重名） | 进分子，但必须写明「哪个制品、和谁冲突、冲突的 id 或依赖」 |
 | `NOT_RUN` | stdout 里没有判决行 | 既不进分子也不是拒绝：**记「没跑起来」并查命令行** |
+| `NOT_MEASURED` | 判决 PASS 但注入面没评估（批内更早阶段被拒） | 全量欠账没算过：**不进分子，也不并进 `NOT_RUN`** |
 
 报表必须**数量与性质两栏并列**：条数下降但性质变坏（我方债 → 制品级误拒）一律记回归。
 
@@ -236,9 +242,14 @@ run=3 ...
 | MSYS 路径形态 | 「模组 jar 不存在或不是普通文件」、`Error: could not open ...args`，**像制品坏了** | `java` 是原生程序，不认 `/c/...`；`cygpath -w` 的反斜杠在 `@argfile` 里被当转义 | 一律 `cygpath -m`（正斜杠混合形态） |
 | `--libraries` 给了整棵树 | `LOADER_DEFECT/HOST_CLASS_CONFLICT clause=CLS-022`，**最容易被当成产品缺陷** | 树里躺着多个加载器族的同名类（如 mixinextras 的 forge 版与 fabric-loader 自带版） | 用 CI `mc-inputs` 的单版本库集；**判据对、输入错** |
 
+**本机 `:classInitProbe` 缺省跳过**（缺 `PacketByteBufs` / `ForgeMod` / `LootTableIdCondition` 依赖）；云端的 `probe` job 是 skipping、`build` 不受它影响——**本机这三条红不是环境坏了，也不是产品红。**
+
 ## 7. 最近一次正式读数（CI batch，作范例；不是本机替身输入）
 
 来源：main 的 `build` 作业产物 `judge-reports`（run `48958299930` / head `1ece6617`），取 `summary-batch.tsv` 与 `codes-batch.tsv`。
+
+> **这两行是 2026-12-12 判据改之前的读数，只作历史范例**：当时的 `gaps=` 不含注入面欠账，`PASS=2` 里有一件
+> （`balm-forge-1.20.1-7.3.44.jar`）按现在的定义是 `gaps=27/32`、不成立。新判据下的读法见 `docs/known-gaps.md` 顶部。
 
 **两版分母各自一栏，不许合并**（同一次 CI batch，同一份 `summary-batch.tsv`）：
 

@@ -137,6 +137,21 @@ public final class LoaderPipeline {
     /** 能力缺口造成的欠账（{@code UNMAPPED_DECLARATIONS} 一族）：默认继续加载，进启动摘要逐条写。 */
     private final List<String> unmappedDebts = new ArrayList<>();
 
+    /**
+     * 同一批欠账按**制品**归档：逐件判决行的 {@code gaps=} 就是从这里数出来的。
+     *
+     * <p>为什么按制品而不是按模组：一个模组 id 可以被两份制品同时声明（fabric/forge 同 id 那一类），
+     * 按模组归档会把同一条欠账算到两件制品头上——本地 45 件整批就出现过 `attributed=3320 > total=2747`。
+     * 制品就是判决行的单位，归档键跟着它走。欠账只有一处产生（{@link #recordDebt}），不解析任何文字。
+     */
+    private final Map<String, List<String>> debtsByArtifact = new LinkedHashMap<>();
+
+    /**
+     * 本次转换成功的全部模组 id：预检一族的拒绝记录把模组 id 写在 {@code subject} 里（结构化字段，
+     * 不是从 detail 文字里猜），这个集合用来确认「subject 确实是个模组 id」再据它归件。
+     */
+    private final java.util.Set<String> knownModIds = new java.util.LinkedHashSet<>();
+
     /** 同一批欠账的结构化形态：{@link #unmappedDebts()} 的那一行由它生成，两者不会各说一套。 */
     private final List<ConversionGap> conversionGaps = new ArrayList<>();
 
@@ -159,6 +174,20 @@ public final class LoaderPipeline {
 
     /** 归不到具体模组的能力缺口：留着给入口打印，不因此拒绝整组。 */
     private final List<LoadRefusal> misplacedGaps = new ArrayList<>();
+
+    /**
+     * 本次加载有没有真正评估过注入面（预检跑过没有）。
+     *
+     * <p>为什么它要进逐件判决行：整批在依赖/转换阶段就被拒时，预检一次都没跑，注入面欠账自然一条都没记——
+     * 这时 `gaps=0` 说的是「我们没评过」，不是「它没有债」。判 PASS 的「全量欠账 = 0」，
+     * 全量没算过就不成立，入口把这一格印出来，报表据此记「没跑」而不是 PASS。
+     */
+    private boolean injectionSurfaceEvaluated;
+
+    /** 本次加载是否评估过注入面（假 = 预检没跑，逐件行的 `gaps=` 不含注入面欠账）。 */
+    public boolean injectionSurfaceEvaluated() {
+        return injectionSurfaceEvaluated;
+    }
 
     /**
      * 能力缺口逐轮摘注入的上限（兜底，不是证明）。
@@ -204,7 +233,22 @@ public final class LoaderPipeline {
 
     /** 本次转换的逐件判决，按制品文件名排序（与 {@link #ordered(List)} 同一顺序）。 */
     public List<ArtifactOutcome> artifactOutcomes() {
-        return List.copyOf(artifactOutcomes);
+        // 「这件制品背了几条债」只在这里算一次：按制品名从同一份记录取，
+        // 不解析欠账文字，也不让任何调用方自己再数一遍（两处各数一次就是两条事实）。
+        List<ArtifactOutcome> joined = new ArrayList<>(artifactOutcomes.size());
+        for (ArtifactOutcome outcome : artifactOutcomes) {
+            List<String> debts = debtsByArtifact.getOrDefault(outcome.artifact(), List.of());
+            joined.add(debts.equals(outcome.debts())
+                    ? outcome
+                    : new ArtifactOutcome(
+                            outcome.artifact(), outcome.modIds(), outcome.refusals(), debts, outcome.units()));
+        }
+        return List.copyOf(joined);
+    }
+
+    /** 归到某件制品名下的欠账条数（{@link #unmappedDebts()} 里已按制品归进去的那部分）。 */
+    public int attributedDebts() {
+        return debtsByArtifact.values().stream().mapToInt(List::size).sum();
     }
 
     /**
@@ -864,6 +908,7 @@ public final class LoaderPipeline {
                 List<String> debts = new ArrayList<>();
                 for (UmIr.Mod mod : converted.mods()) {
                     modIds.add(mod.mod().id());
+                    knownModIds.add(mod.mod().id());
                     debts.addAll(debtLinesOf(mod, debtLines));
                 }
                 units.addAll(converted.units());
@@ -1357,7 +1402,7 @@ public final class LoaderPipeline {
         void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation,
                 List<dev.unimute.failure.CapabilityGap> gaps, GapLedger.DeclarationSurface surface) {
             for (dev.unimute.failure.CapabilityGap gap : gaps) {
-                unmappedDebts.add("放弃：" + gap.code() + " 模组=" + ir.mod().id()
+                recordDebt(java.util.Optional.of(jar.fileName()), "放弃：" + gap.code() + " 模组=" + ir.mod().id()
                         + " 声明=" + gap.declaration() + " 位置=" + gap.location() + " 原因=" + gap.reason());
             }
             // 「哪一段没被核对」必须进启动摘要：写在代码注释里没人读，而读报表的人有权知道
@@ -1544,6 +1589,8 @@ public final class LoaderPipeline {
 
     /** PREFLIGHT 阶段：入口点参数 → 注入目标 → 冲突。顺序固定，任一步拒绝即整体拒绝。 */
     public Stage preflight(List<UmIr.Mod> mods, InjectionTargetRegistry host) {
+        // 注入面从这里起就算评估过：哪怕本次结论是拒绝，欠账也已经逐条记过了。
+        injectionSurfaceEvaluated = true;
         EntrypointArgumentPreflight.Result arguments = entrypointArguments.check(mods, entrypointArgumentProvider);
         if (arguments instanceof EntrypointArgumentPreflight.Result.Refused refused) {
             return new Stage.Refused(refused.refusals());
@@ -1645,17 +1692,18 @@ public final class LoaderPipeline {
             }
             java.util.Set<String> blamed = new java.util.TreeSet<>();
             for (LoadRefusal gap : gaps) {
-                blamedModOf(gap).ifPresent(blamed::add);
-                unmappedDebts.add("放弃：" + gap.code() + " " + dev.unimute.failure.RefusalLine.fields()
-                        .clause(gap.clause()).subject(gap.subject()).detail(gap.detail()).render());
+                String line = "放弃：" + gap.code() + " " + dev.unimute.failure.RefusalLine.fields()
+                        .clause(gap.clause()).subject(gap.subject()).detail(gap.detail()).render();
+                java.util.Optional<String> blamee = debtOwnerOf(gap);
+                if (blamee.isPresent()) {
+                    blamed.add(blamee.get());
+                }
+                // 归得到模组的按那一件记，归不到的是组级事实：两种都只记一次。
+                recordDebt(blamee.flatMap(this::artifactOf), line);
             }
             if (blamed.isEmpty()) {
                 // 归不到具体模组：说明拒绝来自注入面之外（或我们算不出归属）。最后一招是把所有模组的
                 // 注入声明一起摘掉再判一次——游戏能起来、缺口逐条在账上，比整组拒绝强。
-                for (LoadRefusal gap : gaps) {
-                    unmappedDebts.add("放弃：" + gap.code() + " " + dev.unimute.failure.RefusalLine.fields()
-                            .clause(gap.clause()).subject(gap.subject()).detail(gap.detail()).render());
-                }
                 survivors.replaceAll(LoaderPipeline::withoutMixins);
                 planned = preflight(survivors, host);
                 continue;
@@ -1842,6 +1890,53 @@ public final class LoaderPipeline {
         }
     }
 
+    /**
+     * 一条欠账属于哪个模组：先看归因证据（单制品 / 冲突见证），再看预检一族写在 {@code subject} 里的模组 id。
+     *
+     * <p>为什么要第二条：注入面那几轮的拒绝记录挂的是 {@code Attribution.LoaderInternal}（「我们的视野不全」），
+     * 这种证据形态按设计不带模组 id，而它们恰恰是「这件制品背了几条债」的主体。预检把模组 id 写进了
+     * {@code subject}，这是记录里的结构化字段，据此归件不是从 detail 文字里猜。
+     * 两条都取不到就返回空——归不到任何一件是**允许**的结局，它会计进观测行的 `unattributed`，
+     * 绝不许就近塞给某一件制品来把那个数抹平。
+     */
+    private java.util.Optional<String> debtOwnerOf(LoadRefusal gap) {
+        java.util.Optional<String> byEvidence = blamedModOf(gap);
+        if (byEvidence.isPresent()) {
+            return byEvidence;
+        }
+        return knownModIds.contains(gap.subject()) ? java.util.Optional.of(gap.subject()) : java.util.Optional.empty();
+    }
+
+    /**
+     * 欠账的唯一入口：一行同时进「本次放弃了什么」与它所属制品的账。
+     *
+     * <p>逐件判决行的 {@code gaps=} 由 {@link #artifactOutcomes()} 从这份账按制品名取。
+     * 归不到具体制品的只进全局清单——那是组级事实，不许就近塞给某一件。
+     */
+    private void recordDebt(java.util.Optional<String> artifact, String line) {
+        unmappedDebts.add(line);
+        artifact.filter(name -> !name.isBlank())
+                .ifPresent(name -> debtsByArtifact.computeIfAbsent(name, key -> new ArrayList<>()).add(line));
+    }
+
+    /**
+     * 模组 id → 制品文件名。两份制品声明同一个 id 时返回空（归不到唯一一件）——
+     * 那种情况下按 id 归件会把同一条欠账算两次，宁可记成组级观测。
+     */
+    private java.util.Optional<String> artifactOf(String modId) {
+        String found = null;
+        for (ArtifactOutcome outcome : artifactOutcomes) {
+            if (!outcome.modIds().contains(modId)) {
+                continue;
+            }
+            if (found != null && !found.equals(outcome.artifact())) {
+                return java.util.Optional.empty();
+            }
+            found = outcome.artifact();
+        }
+        return java.util.Optional.ofNullable(found);
+    }
+
     /** 一件制品的能力缺口行：逐条写「哪个模组的哪个声明没承载」，进启动摘要。 */
     private List<String> debtLinesOf(UmIr.Mod mod, List<String> sink) {
         List<String> lines = new ArrayList<>();
@@ -1855,9 +1950,11 @@ public final class LoaderPipeline {
             conversionGaps.add(gap);
             String line = gap.line();
             lines.add(line);
-            sink.add(line);
         }
-        unmappedDebts.addAll(lines);
+        for (String line : lines) {
+            sink.add(line);
+            recordDebt(java.util.Optional.of(mod.artifact().fileName()), line);
+        }
         return lines;
     }
 

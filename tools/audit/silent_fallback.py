@@ -29,7 +29,7 @@ import subprocess
 import sys
 import tempfile
 
-TOOL_VERSION = "1.0.0"
+TOOL_VERSION = "1.1.0"
 
 FAILNAME = re.compile(
     r"\b(?:[a-z][\w$]*)?(refuse|deny|reject|verify|require|load|parse|resolve|read|scan|check|validate|accept)"
@@ -101,6 +101,22 @@ def method_body(code: str, index: int, limit: int = 4000) -> str:
     return code[brace: i]
 
 
+def _is_lookahead_skip(body: str, index: int) -> bool:
+    """判「跳过的是被消费的选项值」而不是「丢掉算出来的结果」。
+
+    形态：continue 紧邻的前文里同时出现 `if (<flag>)` 与 `<flag> = true|false;`。
+    应用侧例子：`CliSurface.parseMode` 的 `skipNext`（跳过 `--gaps`/`--out-dir` 的取值实参）、
+    `LoaderMain` 的同类前瞻。判据窄到「同名布尔变量的置位 + 同一分支内的 continue」，
+    不去猜别的东西。
+    """
+    window = body[max(0, index - 260): index]
+    flags = set(re.findall(r"\b([A-Za-z_$][\w$]*)\s*=\s*(?:true|false)\s*;", window))
+    for flag in flags:
+        if re.search(r"if\s*\(\s*" + re.escape(flag) + r"\s*\)", window):
+            return True
+    return False
+
+
 def scan(root: str):
     base = os.path.join(root, "src", "main", "java")
     hits = []
@@ -159,6 +175,11 @@ def scan(root: str):
                 # 3) continue 跳过且方法体内没有任何记账
                 for m in CONTINUE.finditer(body):
                     ln = line0 + body[: m.start()].count("\n")
+                    if _is_lookahead_skip(body, m.start()):
+                        # 「前瞻跳过」不是丢结果：典型形态是
+                        #   if (skipNext) { skipNext = false; continue; }
+                        # 它跳过的是上一个开关自己的取值实参，值已被 valueOf() 取走，没有数据被丢。
+                        continue
                     if not ACCOUNTING.search(body):
                         hits.append({"file": rel, "line": ln, "kind": "continue-without-ledger",
                                      "method": name, "sev": "MED",

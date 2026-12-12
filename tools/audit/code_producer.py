@@ -90,6 +90,7 @@ def scan(root: str):
     codes = [e["code"] for e in doc["entries"]]
     files = collect(root)
     producers = {c: [] for c in codes}
+    bare = {c: [] for c in codes}
     unregistered = []
     code_re = {c: (re.compile(r"\bCode\." + re.escape(c) + r"\b"), '"' + c + '"') for c in codes}
     for rel, text in files.items():
@@ -98,6 +99,8 @@ def scan(root: str):
         for c, (const_re, lit) in code_re.items():
             if const_re.search(text) or lit in text:
                 producers[c].append(rel)
+            if lit in text:
+                bare[c].append((rel, text[: text.index(lit)].count("\n") + 1))
         # 未登记：形如 new Draft("XXX_CODE"...) / refuse("...")
         for m in re.finditer(r'"(?:[A-Z][A-Z0-9_]{5,})"', text):
             value = m.group(0)[1:-1]
@@ -107,7 +110,9 @@ def scan(root: str):
                 line = text[: m.start()].count("\n") + 1
                 unregistered.append({"code": value, "file": rel, "line": line})
     registered_only = [c for c, spots in producers.items() if not spots]
-    return registered_only, unregistered, len(codes)
+    # 第三栏：码已登记，但产出点写的是同值字符串字面量（SC009 的形态：登记与产出分处两地）
+    bare_literal = {c: spots for c, spots in bare.items() if spots}
+    return registered_only, unregistered, len(codes), bare_literal
 
 
 def self_test() -> int:
@@ -126,7 +131,7 @@ def self_test() -> int:
         fh.write('class CodeLabels { Object a = Code.TABLE_ONLY; }\n')
     with open(os.path.join(tmp, "src/main/java/fx/Orphan.java"), "w", encoding="utf-8") as fh:
         fh.write('class Orphan { String s = "SOMETHING_UNSUPPORTED"; }\n')
-    reg_only, unreg, total = scan(tmp)
+    reg_only, unreg, total, _bare = scan(tmp)
     ok = True
     if set(reg_only) != {"ONLY_COMMENTED", "TABLE_ONLY"}:
         print(f"[FAIL] 登记无产出集合不对：{reg_only}")
@@ -149,8 +154,12 @@ def main(argv=None) -> int:
     if args.self_test:
         return self_test()
 
-    reg_only, unreg, total = scan(args.root)
-    print(f"codes={total} registered_without_producer={len(reg_only)} unregistered_literals={len(unreg)}")
+    reg_only, unreg, total, bare_literal = scan(args.root)
+    print(f"codes={total} registered_without_producer={len(reg_only)} unregistered_literals={len(unreg)}"
+          f" registered_written_as_bare_literal={len(bare_literal)}"
+          f" sites={sum(len(v) for v in bare_literal.values())}")
+    for c, spots in sorted(bare_literal.items(), key=lambda kv: -len(kv[1]))[:5]:
+        print(f"  BARE-LITERAL {c}: {len(spots)} 处，首处 {spots[0][0]}:{spots[0][1]}")
     for c in reg_only:
         print("  REGISTERED-ONLY " + c)
     for u in unreg:

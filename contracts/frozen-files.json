@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.296",
+  "frozenVersion" : "1.2.297",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "#271 把测试夹具的二进制收进冻结清单：ContractFreezer 的收件范围追加 .jar 与 .sha256 两种扩展名（只收这两类），探针 jar 与它的校验和从此改一个字节就能被看见。新增 5 / 变更 1 / 移除 0。新增 src/test/resources/native-package/probemod-fabric-1.20.1.jar 与其 .sha256、probemod-fabric-1.20.1-no-entrypoint.jar 与其 .sha256、以及 src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java。按 CLS-016 与 CLS-024 记账。",
-    "added" : [ "src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar.sha256", "src/test/resources/native-package/probemod-fabric-1.20.1.jar", "src/test/resources/native-package/probemod-fabric-1.20.1.jar.sha256" ],
-    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（171790462ecf332fb6ab3f532da2a8bdd45dcb856885b25a558725c14c81e5f6 → cb8a4adba018d342b30274aaca5f75961a9e9209c6ad7b189a25dee7c7160f7d）" ],
+    "reason" : "#490 P5 渲染档：渲染风险行单独展示、不参与缺口计数也不改判决，并补两份判定来源用例。新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java、src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java；plan/** 不在冻结根内，故 plan/RenderTier.java 不进账。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java", "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" ],
+    "changed" : [ ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1393,6 +1393,11 @@
     "added" : [ "src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar.sha256", "src/test/resources/native-package/probemod-fabric-1.20.1.jar", "src/test/resources/native-package/probemod-fabric-1.20.1.jar.sha256" ],
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（171790462ecf332fb6ab3f532da2a8bdd45dcb856885b25a558725c14c81e5f6 → cb8a4adba018d342b30274aaca5f75961a9e9209c6ad7b189a25dee7c7160f7d）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "#490 P5 渲染档：渲染风险行单独展示、不参与缺口计数也不改判决，并补两份判定来源用例。新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java、src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java；plan/** 不在冻结根内，故 plan/RenderTier.java 不进账。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java", "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1876,8 +1881,10 @@
     "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java" : [ "blankProvidedModIdIsRejected", "identityJsonShapeMatchesSchemaPropertiesExactly", "identityWithoutProvidesCarriesEmptyArrayNotMissingField", "providesAreSortedByModIdAndSerializeAsObjects" ],
     "src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java" : [ "accessWidenerDeclarationRequiresAllThreeParts", "accessWidenersAreOrderedByEntryAndDeclarationsAreDeduplicated", "blankShadowMemberIsRejectedRatherThanSilentlyDropped", "entrypointWithoutMethodReferenceCarriesNullAndWithItCarriesBothParts", "methodReferenceDescriptorMustCarryAReturnType", "mixinClassWithoutOptionalOrShadowsSaysNothingRatherThanDeclaringEmpty", "shadowMembersAreSortedAndDeduplicated" ],
     "src/test/java/dev/unimute/plan/InjectionMergeTest.java" : [ "differentCodeIsKeptForTheInjectionLayerToSettle", "falsificationOneOperandApartIsNeverMerged", "sameCodeMergesIntoOneEntryAndSaysWhichTwo", "uncomputablePayloadStopsWithItsCodeAndTheFirstReason" ],
+    "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java" : [ "printedRiskLinesCarryTheThreeExistingCodesInFixedOrder", "printedRiskLinesDoNotTouchTheGapCount", "renderOwnerInConflictProducesARiskRowWithoutChangingTheRename", "singleSidedRenderAdditionProducesNoRisk" ],
     "src/test/java/dev/unimute/plan/MemberNamespacePlanTest.java" : [ "conflictRenamesTheLaterUnitOnly", "decisionIsReusedAcrossRunsEvenWhenTheRankFlips", "differentDescriptorIsNotAConflict", "noConflictRenamesNothing", "swappingTheRankSwapsWhoIsRenamed", "threeWayCollisionKeepsExactlyOneOriginalName", "unimutePrefixIsDoubledSoAModCannotImpersonateUs", "unrenamableParticipantBecomesARiskNotARename" ],
     "src/test/java/dev/unimute/plan/PlanUniquenessTest.java" : [ "aDeclarationWithoutNamedClassesIsNotTreatedAsEqualToAnother", "byteIdenticalCodeKeepsOneOwnerAndSaysWhoSharesIt", "differentBytesKeepBothOwners", "differentRegistrationIdsCoexist", "digestOf", "ledgerIsIndependentOfInputOrder", "perturbingOneUnitsBytesPreventsTheMerge", "sameRegistrationIdFromTwoUnitsIsRefusedAsLoaderDefect", "threeDeclarationsOfOneJarCollapseToOneCodeCopy" ],
+    "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" : [ "everyCheckSaysWhatItCannotSee", "nonRenderClassesAreNotMisreadAsPrefixHits", "theDeadPackageIsNotAPrefix", "thePrefixListIsTheOneMeasuredInTheHandoffDoc" ],
     "src/test/java/dev/unimute/plan/RenderTierTest.java" : [ "blaze3dPlaintextTargetIsARenderUnit", "coverageLineSaysKnownOnlyWithMeasuredNumbers", "declaredPipelineReplacementIsARenderUnit", "hookOrderIsUndecidedOnlyWhenTwoInjectionsShareALanding", "initializerTouchingMemberIsFlagged", "ordinaryUnitGetsNoRiskLines", "rendererPackageTargetIsARenderUnit", "threadAffinityIsUnprovenWithoutTheEntryReferenceAndDisappearsWithIt" ],
     "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java" : [ "assertUnlistedParameterIsRefused", "constructedArtifactWithoutParametersIsExplicitlyAdmitted", "constructorDescriptorReturningSomethingElseIsRefusedAsMalformed", "descriptorThatIsNotAMethodDescriptorIsRefusedAsMalformed", "entrypointAskingForAnUnlistedTypeIsRefusedNamingTheMissingType", "entrypointTakingAJavaLangStringIsRefusedNamingTheType", "entrypointTakingAnUnknownThirdPartyTypeIsRefusedNamingTheType", "entrypointTakingBusAndContainerIsExplicitlyAdmittedThroughThePipeline", "preflightJudgmentFollowsTheProvidersDeclarationInsteadOfAnInternalList", "singleSideModClassIsNotAnEntrypointAmbiguity", "twoBothSideModClassesStayAnExplicitAmbiguityRefusal" ],
     "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java" : [ "bareMemberNameResolvesWhenUniqueAndMalformedTextIsStillRefused", "classPresenceAloneDoesNotResolveMember", "constructorsAndStaticInitializersAreResolvedFromTheMemberTable", "corruptClassAbortsIndexingInsteadOfBeingSkipped", "emptyHostResolvesNothingAndStillConstructs", "indexIsDeterministicRegardlessOfEntryOrder", "indexesClassesDirectoryAsHost", "preflightAcceptsWhenHostDeclaresTarget", "preflightRefusesWhenHostLacksTarget", "resolved", "resolvesDeclaredMethodInHostJar", "writeClassFiles" ],
@@ -3646,11 +3653,17 @@
     "path" : "src/test/java/dev/unimute/plan/InjectionMergeTest.java",
     "sha256" : "cd49b2f6ca493a4f65d6027e24089770aacaf9c9f8bd38bf1b5e69ccc058eb84"
   }, {
+    "path" : "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java",
+    "sha256" : "5b7caa279132041efa60ba0a6d1f8685de516a89fe942308bb8c050800ee28c2"
+  }, {
     "path" : "src/test/java/dev/unimute/plan/MemberNamespacePlanTest.java",
     "sha256" : "37d1653a115f1e0419368e6e53e9db29fac2520da75853d4a64a7fb68515dae8"
   }, {
     "path" : "src/test/java/dev/unimute/plan/PlanUniquenessTest.java",
     "sha256" : "5411a1c63e60d2e81f37d278f348b74d104b07beaed6f0b95be05149151a9e2b"
+  }, {
+    "path" : "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java",
+    "sha256" : "f950c0b82e537478d4e4e8959b0ba5903effb9c6fd32bc16d892a186323f2022"
   }, {
     "path" : "src/test/java/dev/unimute/plan/RenderTierTest.java",
     "sha256" : "ae8aceef73a43afecf87e550a834832bbd78772c4dd89e8d7d3569900a624a9a"

@@ -2856,5 +2856,17 @@
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java" ],
     "removed" : [ ],
     "reason" : "#271 把测试夹具的二进制收进冻结清单：ContractFreezer 的收件范围追加 .jar 与 .sha256 两种扩展名（只收这两类），探针 jar 与它的校验和从此改一个字节就能被看见。新增 5 / 变更 1 / 移除 0。新增 src/test/resources/native-package/probemod-fabric-1.20.1.jar 与其 .sha256、probemod-fabric-1.20.1-no-entrypoint.jar 与其 .sha256、以及 src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 271,
+    "version" : "1.2.297",
+    "manifestSha256" : "5384eb51bb2bb998ae54610e28395ceb40ddca458378f511cf097de4d913aed3",
+    "anchorSha256" : "cbfc2cb38d031fcd15ff777c25017d673f3beac9cc821a88ef8a13c5966658d9",
+    "previousEntrySha256" : "4ae283f922b8162a35705fd5c5181386718824cb09b6742fab17f9f7a65a38e9",
+    "commit" : "bfea2e7f49eca82ac9fff47f44aa88061cda01fd",
+    "parentCommit" : "8da96870579673ff62e4a366fe7d2016ac4050ec",
+    "added" : [ "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java", "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java", "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" ],
+    "removed" : [ ],
+    "reason" : "#490 P5 渲染档：渲染风险行单独展示、不参与缺口计数也不改判决，并补两份判定来源用例。新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java、src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java；plan/** 不在冻结根内，故 plan/RenderTier.java 不进账。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

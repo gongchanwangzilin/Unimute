@@ -107,9 +107,17 @@ bash scripts/judge-corpus.sh --corpus <dir> --dist dist --libraries <libs> \
 判决会是 `MOD_DEFECT/DEPENDENCY_UNRESOLVABLE`（`CLS-006`）。**通过率只认 batch**；single 只用来定位
 「哪一件单独就不行」。本条实测过一次（appleskin 单件 → `subject=appleskin -> fabric-api`）。
 
-**由此得一条禁令**：single 模式下出现的 `REFUSED_OURS` / `REFUSED_MOD_DEPENDENCY` **不得**被引用成
-「我们不支持这件模组」的证据——同伴不在集合里，是集合的问题，不是能力的问题。要用这类结论，必须换 batch
-（整批装载）重跑，并在报告里写清模式。
+**由此得一段禁令（比"不能当证据"更严）**：single 模式下的**一切判决只用于验证产线**（分组、产物路径、
+每批一行这三件事通不通），**不进任何对外数字，连内部趋势都不拿它比较**——single 与 batch 的分母、同伴集合、
+模式全不同，两种读数放一起看只会得出反向结论（实测：同一批 34 件，本机 single 替身输入是
+`REFUSED_OURS=12`，CI batch 是 `REFUSED_OURS=0 / PARTIAL=26`）。
+
+**正式数只有一个来源**：CI 的 batch 读数（当次 `loader-dist` + `mc-inputs` 单版本库集）。其中
+`PASS(clean)` 是唯一进分子的东西；`PARTIAL` 是债；`REFUSED_MOD_*` 只有在写明「哪个制品、和谁冲突」时才算非我方问题。
+
+**码分布是判「瓶颈」的唯一依据**：拿 `codes-batch.tsv`（拒绝码）与每件日志里的 `DEBT <码> …`（缺口码）按
+`码 → 件数` 聚合，看是不是集中在 2–3 类。**只报总数（如「12 件我方债」）不足以支撑「瓶颈在能力缺口」这种结论**——
+总数既可能是某一类集中，也可能是十几类零散。
 
 ---
 
@@ -228,7 +236,37 @@ run=3 ...
 | MSYS 路径形态 | 「模组 jar 不存在或不是普通文件」、`Error: could not open ...args`，**像制品坏了** | `java` 是原生程序，不认 `/c/...`；`cygpath -w` 的反斜杠在 `@argfile` 里被当转义 | 一律 `cygpath -m`（正斜杠混合形态） |
 | `--libraries` 给了整棵树 | `LOADER_DEFECT/HOST_CLASS_CONFLICT clause=CLS-022`，**最容易被当成产品缺陷** | 树里躺着多个加载器族的同名类（如 mixinextras 的 forge 版与 fabric-loader 自带版） | 用 CI `mc-inputs` 的单版本库集；**判据对、输入错** |
 
-## 7. 不碰的东西
+## 7. 最近一次正式读数（CI batch，作范例；不是本机替身输入）
+
+来源：main 的 `build` 作业产物 `judge-reports`（run `48958299930` / head `1ece6617`），取 `summary-batch.tsv` 与 `codes-batch.tsv`。
+
+`overall`（34 件）：
+
+```
+ACCEPTANCE_BATCH group=overall total=34 PASS=2 PARTIAL=26 REFUSED_OURS=0 REFUSED_MOD_CONFLICT=6 DID_NOT_RUN=0 pass_rate=0.0588
+```
+
+- 6 件 `REFUSED_MOD_CONFLICT` 全部是 `MOD_ID_DUPLICATE`：语料里同一模组的 forge 与 fabric 两个变体被**同时**装进一批，
+  id 撞车是**批的组成**造成的（属于「重复模组」那一类非我方问题），不是单个制品写坏。
+- 26 件 `PARTIAL` 的缺口码分布（`码 → 件数`，同一件可命中多码）：
+
+| 码 | 件数 | 出现条数 |
+| --- | --- | --- |
+| `UNIQUE_MEMBER_UNSUPPORTED` | 20 | 386 |
+| `METADATA_KEY_UNSUPPORTED` | 19 | 170 |
+| `MIXIN_INJECTOR_UNSUPPORTED` | 16 | 193 |
+| `MIXIN_PLUGIN_UNSUPPORTED` | 13 | 40 |
+| `MIXIN_TARGET_MEMBER_UNRESOLVED` | 11 | 52 |
+| `MIXIN_REQUIRE_COUNT_UNSUPPORTED` | 8 | 51 |
+| `MIXIN_TARGET_WILDCARD_UNSUPPORTED` | 5 | 59 |
+| `MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT` | 4 | 130 |
+| `MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN` | 3 | 14 |
+| `ACCESS_WIDENER_UNSUPPORTED` | 2 | 828 |
+| 其余 5 个码各 1 件 | 1 each | — |
+
+读法：34 件里只有 1 件零缺口；缺口**集中在头部三码**（20/19/16 件），这就是「瓶颈在能力缺口」这句话唯一站得住的形态。
+
+## 8. 不碰的东西
 
 - `D:/Minecraft/profiles/**`（用户 79 个 Forge 模组 + 存档）：**一字节不读写、不启动、不当语料**。
 - `D:/Minecraft/meta/**`：只读引用（client jar、libraries、java、assets）。

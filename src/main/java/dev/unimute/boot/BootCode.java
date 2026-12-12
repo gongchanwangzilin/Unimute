@@ -77,6 +77,13 @@ public enum BootCode {
     MAPPINGS_UNREADABLE,
 
     /**
+     * 运行期必需的第三方普通库（{@link PinnedLibraries}）缺失或内容不符。
+     * 判据是坐标 + 版本 + 字节数 + sha256：只报「少了个 jar」没法让人判断装的是不是对的那一版，
+     * 而版本错的症状是运行期 {@code AbstractMethodError}，比缺件难查得多。
+     */
+    PINNED_LIBRARY_INVALID,
+
+    /**
      * 接缝打不开某个库 jar：{@code HostLauncher.launch} 声明的那条 {@code IOException} 由这一层折成这个码
      * （宿主那一栏的 javadoc 也点名由调用方按它处理）。
      */

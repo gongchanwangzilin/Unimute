@@ -176,6 +176,12 @@ public final class RegistryBridge {
     private static Summary lastSummary;
     private static Map<Long, Object> landedValues = new HashMap<>();
 
+    /**
+     * 本次运行的缺口首因账：同一条首因只展开一次（{@code #N} / {@code （同 #N）}），并在汇总里按首因分组计数。
+     * 与 {@code pendings} 同寿命——一次运行一份，{@link #install()} 与 {@link #reset()} 都清空。
+     */
+    private static RootCauses rootCauses = new RootCauses();
+
     /** 「键 → 注册表实例」索引与产出它的加载器：同一个判断只算一次，换加载器才重算。 */
     private static volatile Map<String, Object> vanillaIndex;
 
@@ -480,6 +486,7 @@ public final class RegistryBridge {
             lastSummary = null;
             afterEntrypoints = null;
             nextHandle = 1L;
+            rootCauses = new RootCauses();
         }
     }
 
@@ -494,6 +501,7 @@ public final class RegistryBridge {
             lastSummary = null;
             afterEntrypoints = null;
             nextHandle = 1L;
+            rootCauses = new RootCauses();
         }
     }
 
@@ -572,6 +580,72 @@ public final class RegistryBridge {
                     declaration,
                     "延迟项要等事件总线派发 RegisterEvent 才落地，我们的事件总线还没接进启动路径；"
                             + "这些项由注册桥直接落地并单独记账"));
+        }
+    }
+
+    /**
+     * 可选标签的默认成员落地时刻（由 {@code DeferredRegister#register(IEventBus)} 调用）。
+     *
+     * <p>与延迟项同一处缺口、同一个码：这批默认值要等标签加载时才用得上，而我们没有那条路径。
+     * 单独记一行，是因为「有 N 条延迟项」与「另有 M 条标签默认值」是两件事实——并进一行之后，
+     * 读日志的人会以为标签默认值已经处理过了。
+     */
+    public static void deferredOptionalTags(String namespace, int tags, int members) {
+        Objects.requireNonNull(namespace, "namespace");
+        synchronized (LOCK) {
+            requireInstalled();
+            String modId = modIdOf(namespace);
+            String declaration = "DeferredRegister@" + modId + " 的可选标签默认值 " + tags + " 个标签 / "
+                    + members + " 条成员（" + namespace + "）";
+            recordedGaps.add(gap(
+                    UNMAPPED_GAP_CODE,
+                    modId,
+                    declaration,
+                    declaration,
+                    "可选标签的默认成员要在标签加载时并入，我们还没有标签加载这条路径；"
+                            + "这批默认值当前只记账、不落地"));
+        }
+    }
+
+    /**
+     * 某个垫片成员被调用、而我们实现不了它（缺口码 {@link HostFailure#SHIM_MEMBER_UNIMPLEMENTED}）。
+     *
+     * <p>记一行再抛：抛出点给的是「这一次调用失败了」，台账给的是「本次启动放弃了哪些能力」。
+     * 只抛不记，玩家看到的是一行异常；只记不抛，模组会拿着假值继续走。
+     */
+    public static void shimMemberUnimplemented(String namespace, String member, String capability) {
+        Objects.requireNonNull(namespace, "namespace");
+        Objects.requireNonNull(member, "member");
+        synchronized (LOCK) {
+            requireInstalled();
+            String modId = modIdOf(namespace);
+            String declaration = member + "@" + modId;
+            recordedGaps.add(gap(
+                    HostFailure.SHIM_MEMBER_UNIMPLEMENTED,
+                    modId,
+                    declaration,
+                    declaration,
+                    "这个成员已在垫片上声明（链接得过），但它需要 " + capability + "，我们还没有这一块；"
+                            + "调用处按同一码抛 UnsupportedOperationException，不返回假值"));
+        }
+    }
+
+    /**
+     * 只给用例读：本次运行记下的缺口行。
+     *
+     * <p><b>产品路径不调</b>——产品读的是 {@link #survey} / {@link #summaryLine} 那一份，
+     * 两者都由同一个 {@code recordedGaps} 派生，不会出现两份事实。
+     */
+    static List<HostRunner.Gap> gapsForTest() {
+        synchronized (LOCK) {
+            return List.copyOf(recordedGaps);
+        }
+    }
+
+    /** 只给用例读：已落地的句柄 → 值。产品路径不调（产品走 {@link #landedValue}）。 */
+    static Map<Long, Object> landedValuesForTest() {
+        synchronized (LOCK) {
+            return Map.copyOf(landedValues);
         }
     }
 
@@ -1031,19 +1105,40 @@ public final class RegistryBridge {
             refuseLanding(gaps, pending, absent.code, absent.detail);
         } catch (InvocationTargetException thrown) {
             refuseLanding(gaps, pending, LANDING_GAP_CODE,
-                    "原版注册入口 " + REGISTER_METHOD + " 抛了异常: " + thrown.getCause());
+                    "原版注册入口 " + REGISTER_METHOD + " 抛了异常；首因 " + rootCause(thrown.getCause(), thrown));
         } catch (IllegalAccessException denied) {
-            refuseLanding(gaps, pending, LANDING_GAP_CODE, "原版注册入口不可访问: " + denied);
+            refuseLanding(gaps, pending, LANDING_GAP_CODE,
+                    "原版注册入口不可访问；首因 " + rootCause(denied, denied));
         } catch (FactoryFailed failed) {
             // 模组自己的工厂失败：折成这条注册的缺口，其余条目继续落，绝不穿到 Main.main。
-            refuseLanding(gaps, pending, LANDING_GAP_CODE, failed.getMessage());
+            refuseLanding(gaps, pending, LANDING_GAP_CODE, failed.getMessage()
+                    + (failed.getCause() == null ? "" : "；首因 " + rootCause(failed.getCause(), failed)));
         } catch (LinkageError broken) {
-            refuseLanding(gaps, pending, LANDING_GAP_CODE,
-                    "落地时链接失败: " + broken.getClass().getName() + ": " + broken.getMessage());
+            refuseLanding(gaps, pending, LANDING_GAP_CODE, "落地时链接失败；首因 " + rootCause(broken, broken));
         } catch (RuntimeException broken) {
             refuseLanding(gaps, pending, LANDING_GAP_CODE,
-                    "这条注册在取值或落地时抛了异常: " + broken);
+                    "这条注册在取值或落地时抛了异常；首因 " + rootCause(broken, broken));
         }
+    }
+
+    /**
+     * 一条缺口行的首因片段：{@code #N <最内层类: 消息 @ 前 3 帧>}，同一首因第二次起写 {@code （同 #N）}。
+     *
+     * <p>{@code fallback} 只在原始异常为空时用（{@code InvocationTargetException} 没有 cause 这种形态）：
+     * 那说明失败发生在反射层本身，原因就是这条包装异常，不许把「没有首因」写成空串。
+     */
+    private static String rootCause(Throwable thrown, Throwable fallback) {
+        return rootCauses.describe(thrown == null ? fallback : thrown);
+    }
+
+    /**
+     * 本次运行「按首因分组」的计数行，供启动输出在缺口之后打印一行。
+     *
+     * <p>为什么不逐行给：209 行各带一份完整首因会淹掉日志，而逐行只写「（同 #3）」又读不出有几族——
+     * 分组计数是唯一能同时回答「一共几族」「每族几条」的那一行。
+     */
+    static List<String> rootCauseSummary() {
+        return rootCauses.summary();
     }
 
     /**
@@ -1065,23 +1160,30 @@ public final class RegistryBridge {
         try {
             value = pending.factory().get();
         } catch (LinkageError broken) {
-            throw new FactoryFailed("模组自己的工厂在链接期失败（" + broken.getClass().getName() + ": "
-                    + broken.getMessage() + "）；这条注册没有落地，但不再是加载器崩溃");
+            throw new FactoryFailed("模组自己的工厂在链接期失败（" + broken.getClass().getName() + "）；"
+                    + "这条注册没有落地，但不再是加载器崩溃", broken);
         } catch (RuntimeException broken) {
-            throw new FactoryFailed("模组自己的工厂抛了异常（" + broken + "）；这条注册没有落地，但不再是加载器崩溃");
+            throw new FactoryFailed("模组自己的工厂抛了异常（" + broken.getClass().getName() + "）；"
+                    + "这条注册没有落地，但不再是加载器崩溃", broken);
         }
         if (value == null) {
-            throw new FactoryFailed("模组自己的工厂返回了 null：没有值可落，这条注册没有落地");
+            throw new FactoryFailed("模组自己的工厂返回了 null：没有值可落，这条注册没有落地", null);
         }
         return value;
     }
 
-    /** 「这条延迟项的值取不到」：只为把异常路径换成一条带证据的缺口，不出本类。 */
+    /**
+     * 「这条延迟项的值取不到」：只为把异常路径换成一条带证据的缺口，不出本类。
+     *
+     * <p><b>原始异常必须带上</b>：缺口的可读性全在首因链上——r31 的 209 条缺口里有 200 多条只写着
+     * {@code ExceptionInInitializerError: null}，因为这一层当初把 cause 丢掉了，{@code getException()} 里
+     * 那个真正的类再也读不回来。
+     */
     private static final class FactoryFailed extends RuntimeException {
         private static final long serialVersionUID = 1L;
 
-        FactoryFailed(String detail) {
-            super(detail, null, false, false);
+        FactoryFailed(String detail, Throwable cause) {
+            super(detail, cause, false, false);
         }
     }
 

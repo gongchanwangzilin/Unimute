@@ -61,7 +61,7 @@ Exception in thread "main" java.lang.NoClassDefFoundError: com/fasterxml/jackson
 
 ## 二、模组转换/装载侧
 
-- **45 件真实语料里 44 件转换零缺口**；剩 1 件（`touhoulittlemaid-1.5.3-forge+mc1.20.1.jar`）有 10 条缺口：1 条 `MIXIN_PLUGIN_UNSUPPORTED` + 9 条 SRG 命名空间的成员选择器。按本项目口径，缺口件记 **REFUSED（我方债）**，不算通过。
+- **45 件真实语料里 44 件转换零缺口**；剩 1 件（`touhoulittlemaid-1.5.3-forge+mc1.20.1.jar`）有 10 条缺口：1 条 `MIXIN_PLUGIN_UNSUPPORTED` + 9 条 SRG 命名空间的成员选择器。按本项目口径，缺口件记 **REFUSED**（加载器自身的债），不算通过。
 - **入口点执行未证明**：启动日志里只有 `entrypoints deferred pending=1`，没有 `entrypoints failed mod=… code=…`，也没有 `entrypoint reached`。也就是说「模组入口点被调用了」这件事在当前发行件上**没有正面证据**。
 - **渲染类模组（Sodium / Iris / Embeddium / Oculus）完全未验证**，不声称可用。
 - **`net.fabricmc` / `net.minecraftforge` / `org.spongepowered` 兼容垫片只覆盖到语料引用到的成员面**，未引用的上游成员按上游语义补齐但未逐一实测。
@@ -74,7 +74,7 @@ Exception in thread "main" java.lang.NoClassDefFoundError: com/fasterxml/jackson
 
 ## 四、不在范围内（写清边界，不修）
 
-需要修改我们本地 `.jar`、伪造内部构建环境、或删除校验器调用才能触发的形态，一律不在威胁模型内，只在此处登记边界。
+需要修改加载器本地 `.jar`、伪造内部构建环境、或删除校验器调用才能触发的形态，一律不在威胁模型内，只在此处登记边界。
 
 ## 五、跨层期望漂移台账（2026-11-29，三棵树实测，非自述）
 
@@ -86,7 +86,7 @@ Exception in thread "main" java.lang.NoClassDefFoundError: com/fasterxml/jackson
 | 合批中（L5/L6/L3/L4 已入、冻结前） | `20d53d0d` | 1306 tests / **154 failed** |
 | 整合头（含 L5 预编译屏 + 新编译桩 + 闸门清洁） | `a8abfd09` | 待重跑（本表在下一批更新） |
 
-两栏读法（本仓库规矩）：**条数下降但性质变坏记回归**；同一形态从「我方债」翻成「模组缺陷」是最贵的一种。
+两栏读法（本仓库规矩）：**条数下降但性质变坏记回归**；同一形态从「加载器自身的债」翻成「模组缺陷」是最贵的一种。
 
 差集 95 条按簇归属：
 
@@ -97,7 +97,7 @@ Exception in thread "main" java.lang.NoClassDefFoundError: com/fasterxml/jackson
 | 注入计划/变换 | 15（`InjectionPlanParserTest` 5、`InjectTransformTest` 3、`CoerceUnprovenHierarchyTest` 3、`InjectionEngineTest`、`CoerceReceiverTest`、`MergedReceiverTypeTest`、`SliceEndpoint*`、`Redirect*`） | 能力红（跨层） | L4 | 注入层改了 `@ModifyArg` 索引/`@At` shift/ordinal 越界与接收者类型强转的判据，旧断言仍按上一版拒绝码与「一律拒绝」的形状写 |
 | 注册/事件/入口点 | 9（`RegistryBridgeWiringTest` 5、`RegistryAccountingTest` 2、`HostAdapterBindingTest` 2） | 能力红（跨层） | L5 | 注册桥接线与「认不出就记缺口」的判据变了；其中部分与上栏句柄泄漏同因 |
 | 真实制品与索引 | 9（`RealArtifactTraceTest` 4、`RealHostIndexTest` 2、`ClassCoverageTest` 2、`HostIndexJarBuilderTest` 2 等，部分与基线共享） | 混合 | L2/L3 | 索引命名空间别名从 0 涨到 14824、构造器目标承载，改变了 trace 与覆盖度的期望值 |
-| 码表与归因 | `CapabilityGapCodesTest` 2、`MixinRefusalCodesTest` 1（签名不一致档） | 我方改动 | `主` | 描述符归因拆两档、L1 四个码补登记后清单要跟着改（已修） |
+| 码表与归因 | `CapabilityGapCodesTest` 2、`MixinRefusalCodesTest` 1（签名不一致档） | 加载器一侧的改动 | `主` | 描述符归因拆两档、L1 四个码补登记后清单要跟着改（已修） |
 | 其它零星 | `IrSpecDocTest`、`UnsupportedShimBoundaryTest`、`LoadReportHandleTest`、`ModsButtonFailureTest`、`UpstreamMixinPresenceTest` 等各 1 | 待判定 | 逐条判 | 未到「能说清是哪层改动导致」的程度，按规矩记「未验证」，不写进能力缺口 |
 
 规矩（沿用）：**「编译红」不许进本表**；能力红不许借本表长期豁免；每条要么在下一批被改断言钉住新行为，要么由归属层修产品，要么退回主导者重新派。
@@ -106,9 +106,9 @@ Exception in thread "main" java.lang.NoClassDefFoundError: com/fasterxml/jackson
 
 | 项 | 形态 | 归谁 | 消解条件 |
 | --- | --- | --- | --- |
-| `MIXIN_WILDCARD_NOT_EXPANDED` **已登记、暂无产出点** | 审计器会记 `registered-only` | 登记在 `主`，产出点归 L3 | L3 把通配方向翻成「全部命中都注入」那一批，把 `JarInjectionTargetRegistry:812` 现在记的能力缺口换成这个码（那条现在是「我们没做多值入口」，翻方向后是「调用方走错入口」）。过期未落即按能力红处理 |
+| `MIXIN_WILDCARD_NOT_EXPANDED` **已登记、暂无产出点** | 审计器会记 `registered-only` | 登记在 `主`，产出点归 L3 | L3 把通配方向翻成「全部命中都注入」那一批，把 `JarInjectionTargetRegistry:812` 现在记的能力缺口换成这个码（那条现在是「加载器没做多值入口」，翻方向后是「调用方走错入口」）。过期未落即按能力红处理 |
 | `InstanceEvidence` 两套契约在抢（**阻塞 `classification/sources` 合并**） | L2 版四级出处 + 判不出用 `UNKNOWN`；`6c621b1b` 版 `family` 可空 + 「只筛不造」 | UNIM-59 rebase，L2 对齐消费点 | 裁决已下：`family` 用 `Optional<LoaderClaims.Format>`（`null` 与「忘了填」在字节上分不开），保留四级 `Source`，「只筛不造」照旧；任何消费点不许 `orElse(FABRIC)`／`orElse(FORGE)`，缺席必须走「证据不足」明确路径 |
-| 裸名选择器两条冻结断言待翻 | `InjectionPlanParserTest#injectSelectorWithoutDescriptorIsRejected` 与 `JarInjectionTargetBareNameTest#bareNameWithTwoOverloadsIsRefusedListingEveryCandidate` | L4 改解析层，`主` 冻结 | 上游 `findRootTargets` 命中数到 `maxCount` 就 `break`、`Quantifier` 把 `max<0` 夹成 `1`、`MemberInfo` javadoc「无修饰选择器可匹配 {0,1}」——**无描述符多候选 = 取第一条、不报错**，我们的「一律拒」是误杀面。两条并进同一次冻结，决策记录一起写 |
+| 裸名选择器两条冻结断言待翻 | `InjectionPlanParserTest#injectSelectorWithoutDescriptorIsRejected` 与 `JarInjectionTargetBareNameTest#bareNameWithTwoOverloadsIsRefusedListingEveryCandidate` | L4 改解析层，`主` 冻结 | 上游 `findRootTargets` 命中数到 `maxCount` 就 `break`、`Quantifier` 把 `max<0` 夹成 `1`、`MemberInfo` javadoc「无修饰选择器可匹配 {0,1}」——**无描述符多候选 = 取第一条、不报错**，加载器的「一律拒」是误杀面。两条并进同一次冻结，决策记录一起写 |
 
 ### 五之三、`FailureTrichotomyTest#loaderDefectWhenInjectionTargetIsMissing`（head `7d6d14ba` 上仍红）
 

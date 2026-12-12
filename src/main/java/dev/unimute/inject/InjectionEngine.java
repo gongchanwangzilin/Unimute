@@ -588,14 +588,18 @@ public final class InjectionEngine {
             }
             defaultRequireByMixin.putIfAbsent(mixin.className(), bound);
         }
-        java.util.function.ToIntFunction<InjectionPlan> defaultRequireOf = plan -> {
-            Integer bound = defaultRequireByMixin.get(plan.sourceRef().mixinClass());
+        // 下界按 **mixin 类** 查，不按计划种类查：注入点族与实参族的配置级下界是同一个 `injectors.defaultRequire`，
+        // 两族各查一份就会漂成「一族认配置、另一族只认注解」。查不到一律抛，不许折成 0。
+        java.util.function.ToIntFunction<String> boundOf = mixinClass -> {
+            Integer bound = defaultRequireByMixin.get(mixinClass);
             if (bound == null) {
-                throw new IllegalStateException("计划来自未登记的 mixin 类 " + plan.sourceRef().mixinClass()
+                throw new IllegalStateException("计划来自未登记的 mixin 类 " + mixinClass
                         + "：下界查不到时不许当 0 用（0 是「不要求」，与「不知道」是两件事）");
             }
             return bound;
         };
+        java.util.function.ToIntFunction<InjectionPlan> defaultRequireOf =
+                plan -> boundOf.applyAsInt(plan.sourceRef().mixinClass());
         if (sink != null) {
             sink.onHostLoader(targets.hostLoader());
         }
@@ -668,15 +672,33 @@ public final class InjectionEngine {
         for (Map.Entry<String, List<PlannedArg>> entry : argByDeclaring.entrySet()) {
             ArgMerge merge = argMerges.get(entry.getKey());
             byte[] working = merge == null ? hosts.get(entry.getKey()) : merge.bytes();
+            List<LedgerEntry> classLedger = new ArrayList<>();
             boolean rewritten = false;
             for (PlannedArg planned : entry.getValue()) {
-                ClassTransform applied = applyArgPlan(planned, working, argLookup, hosts);
-                ledger.addAll(applied.ledger());
+                ClassTransform applied = applyArgPlan(planned, working, argLookup, hosts,
+                        boundOf.applyAsInt(planned.mixinClass()));
+                classLedger.addAll(applied.ledger());
                 if (applied.bytes() != null) {
                     working = applied.bytes();
                     rewritten = true;
                 }
             }
+            Optional<String> countRefused = classLedger.stream()
+                    .filter(classEntry -> classEntry.status() == Status.REFUSED
+                            && COUNT_REFUSAL_CODES.contains(classEntry.code()))
+                    .map(LedgerEntry::code)
+                    .findFirst();
+            if (countRefused.isPresent()) {
+                // 与注入点族同一条处置：计数要求是上游的硬失败，本类这次一条都不写入。
+                // 已写的 APPLIED 行必须撤回——字节丢掉了而台账还写着「已落地」，下一个人会拿它当证据。
+                for (LedgerEntry classEntry : classLedger) {
+                    ledger.add(classEntry.status() == Status.APPLIED
+                            ? withdrawnEntry(classEntry, countRefused.get())
+                            : classEntry);
+                }
+                continue;
+            }
+            ledger.addAll(classLedger);
             if (!rewritten) {
                 continue;
             }
@@ -1534,22 +1556,25 @@ public final class InjectionEngine {
 
     private static int[] countBounds(
             OptionalInt require, OptionalInt expect, OptionalInt allow, int defaultRequire) {
-        int least = require.isPresent() ? require.getAsInt() : !expect.isEmpty() ? expect.getAsInt() : defaultRequire;
-        int most;
-        if (!allow.isEmpty() && allow.getAsInt() >= 0) {
-            most = allow.getAsInt();
-        } else if (require.isEmpty() && !expect.isEmpty() && expect.getAsInt() >= 0) {
-            most = expect.getAsInt();
-        } else {
-            most = -1;
-        }
-        return new int[] {least, most};
+        return dev.unimute.inject.arg.CountRequirement.bounds(require, expect, allow, defaultRequire);
     }
 
     /**
      * 越界时该报哪个码：下界不足且写了 {@code require} → {@code REQUIRE_COUNT_UNMET}；上界超出且写了
      * {@code allow} → {@code ALLOW_COUNT_EXCEEDED}；其余都是 {@code expect} 断言的落差 → {@code EXPECT_COUNT_MISMATCH}。
      */
+    /**
+     * 计数不符的三种结局码：下界不足（注解的 {@code require}，或配置的 {@code defaultRequire}）、
+     * 上界超出（{@code allow}）、{@code expect} 断言的落差。
+     *
+     * <p>实参族要按这三个码判「这次是不是计数不符」，才能照注入点族那条规矩整类回退：计数是上游的硬失败，
+     * 本类一条都不许写出去。判据本身仍是 {@link #countCode}，这里只是它的三种取值，不另立语义。
+     */
+    private static final java.util.Set<String> COUNT_REFUSAL_CODES = java.util.Set.of(
+            dev.unimute.failure.Refusals.MIXIN_REQUIRE_COUNT_UNMET,
+            LedgerCodes.INJECTION_ALLOW_COUNT_EXCEEDED,
+            LedgerCodes.INJECTION_EXPECT_COUNT_MISMATCH);
+
     private static String countCode(
             boolean below, OptionalInt require, OptionalInt expect, OptionalInt allow) {
         if (below) {
@@ -1585,7 +1610,36 @@ public final class InjectionEngine {
      */
     private static Optional<LedgerEntry> countViolation(
             InjectionPlan plan, int landed, int defaultRequire, String mechanism) {
-        int[] bounds = countBounds(plan.require(), plan.expect(), plan.allow(), defaultRequire);
+        return countViolation(
+                new CountSubject(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                        plan.kind().name(), plan.targetClass(), plan.targetSelector(),
+                        plan.at().map(InjectionPoint::describe).orElse(""),
+                        plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                        plan.require(), plan.expect(), plan.allow()),
+                landed, defaultRequire, mechanism);
+    }
+
+    /**
+     * 实参族取<b>同一份</b>判决：{@code @ModifyArg} 一族的配置级下界（{@code injectors.defaultRequire}）
+     * 此前没有任何一处读过——注解级的 {@code require}/{@code expect} 由 {@code ArgPointResolver} 判，
+     * 而配置级下界只有装配层知道，于是「配置要求 2 处、只落 1 处」被记成 APPLIED。
+     *
+     * <p>不另写判据：上下界算法、越界码、理由文字全在 {@link #countViolation(CountSubject, int, int, String)}
+     * 一处。两族各写一份，报表上就会出现「同一个 defaultRequire 在两个注解上结论不同」，那是最难查的一种漂移。
+     */
+    private static Optional<LedgerEntry> countViolation(
+            PlannedArg planned, int landed, int defaultRequire, String mechanism) {
+        ArgPlan plan = planned.plan();
+        return countViolation(
+                new CountSubject(planned.mixinClass(), plan.annotation(), plan.kind().name(),
+                        plan.targetClass(), plan.targetSelector(), plan.at().describe(), sliceOf(plan),
+                        plan.require(), plan.expect(), plan.allow()),
+                landed, defaultRequire, mechanism);
+    }
+
+    private static Optional<LedgerEntry> countViolation(
+            CountSubject subject, int landed, int defaultRequire, String mechanism) {
+        int[] bounds = countBounds(subject.require(), subject.expect(), subject.allow(), defaultRequire);
         int least = bounds[0];
         int most = bounds[1];
         boolean below = landed < least;
@@ -1593,20 +1647,20 @@ public final class InjectionEngine {
         if (!below && !above) {
             return Optional.empty();
         }
-        String code = countCode(below, plan.require(), plan.expect(), plan.allow());
+        String code = countCode(below, subject.require(), subject.expect(), subject.allow());
         String bound = below ? "至少 " + least + " 处" : "至多 " + most + " 处";
         // 作者要的处数与实际落到的处数都要以「原文形态」进这一行：只写「数量不符」时，读日志的人
         // 得回头去数目标方法里有几条指令才能知道差多少，而那条路径正是他打不开的地方。
         String counts = below
                 ? "（require=" + least + " matched=" + landed + " source="
-                        + boundSource(plan.require(), plan.expect(), defaultRequire) + "）"
+                        + boundSource(subject.require(), subject.expect(), defaultRequire) + "）"
                 : "";
-        return Optional.of(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
-                plan.kind().name(), plan.targetClass(), plan.targetSelector(),
-                plan.at().map(InjectionPoint::describe).orElse(""),
-                plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+        return Optional.of(new LedgerEntry(subject.mixinClass(), subject.annotation(),
+                subject.kind(), subject.targetClass(), subject.selector(),
+                subject.at(),
+                subject.slice(),
                 Status.REFUSED, code, landed + "/" + (below ? least : most),
-                plan.sourceRef().annotation() + " 要求" + bound + "匹配，实际落到 " + landed
+                subject.annotation() + " 要求" + bound + "匹配，实际落到 " + landed
                         + " 处" + counts + "；上游对计数不符是硬失败，本类这次一条都没有写入"
                         + (mechanism.isEmpty() ? "" : "；" + mechanism)));
     }
@@ -1858,7 +1912,8 @@ public final class InjectionEngine {
      * 一类，处理器形状不对是 {@code ARG_HANDLER_DESCRIPTOR_MISMATCH} 一类，两者混成一个码就查不出方向。
      */
     private ClassTransform applyArgPlan(
-            PlannedArg planned, byte[] host, HandlerLookup handlers, Map<String, byte[]> classTable) {
+            PlannedArg planned, byte[] host, HandlerLookup handlers, Map<String, byte[]> classTable,
+            int defaultRequire) {
         ArgPlan plan = planned.plan();
         if (isIndexSkeleton(host)) {
             return new ClassTransform(null, List.of(new LedgerEntry(planned.mixinClass(), plan.annotation(),
@@ -1893,9 +1948,12 @@ public final class InjectionEngine {
         List<ArgPoint> points = ((ArgResolveResult.Resolved) resolved).points();
         TransformResult result = ArgTransform.apply(host, plan, points, handler.get(), classTable);
         if (result instanceof TransformResult.Transformed transformed) {
-            Optional<LedgerEntry> violation = argAllowExceeded(planned, points.size());
-            if (violation.isPresent()) {
-                return new ClassTransform(null, List.of(violation.get()));
+            // 落地的最后一道闸是**两族共用**的计数判决：注解上的 require/expect、配置级的 defaultRequire、
+            // 以及 allow 上限，全部走 countViolation 那一份 countBounds。此前这里只核 allow，
+            // 于是「配置要求 2 处、只落 1 处」被记成 APPLIED——模组少了功能，台账写着做完了。
+            Optional<LedgerEntry> countRefusal = countViolation(planned, points.size(), defaultRequire, "");
+            if (countRefusal.isPresent()) {
+                return new ClassTransform(null, List.of(countRefusal.get()));
             }
             return new ClassTransform(transformed.bytes(), List.of(new LedgerEntry(
                     planned.mixinClass(), plan.annotation(), plan.kind().name(), plan.targetClass(),
@@ -1907,28 +1965,6 @@ public final class InjectionEngine {
         return new ClassTransform(null, List.of(new LedgerEntry(planned.mixinClass(), plan.annotation(),
                 plan.kind().name(), plan.targetClass(), plan.targetSelector(), plan.at().describe(),
                 sliceOf(plan), Status.REFUSED, first.code().name(), "", first.reason())));
-    }
-
-    /**
-     * 实参族的<b>上界</b>核对：{@code allow} 是「至多几处」，而 {@code ArgPointResolver} 只看下界
-     * （{@code require} 与 {@code expect}），没有谁读 {@code allow}——作者写 {@code allow = 1} 而我们在同一个
-     * 方法里落 3 处，台账仍是一条 APPLIED。上游对超出上限同样是硬失败。
-     *
-     * <p>下界与 {@code expect} 不在这里重复判：那是 {@code ArgPointResolver}（{@code POINT_REQUIRE_UNMET} /
-     * {@code AT_*_EXPECT_MISMATCH}）的职责。两处各判一次，同一个越界会给出两个码，报表按码聚合就分不清。
-     */
-    private static Optional<LedgerEntry> argAllowExceeded(PlannedArg planned, int landed) {
-        ArgPlan plan = planned.plan();
-        int allowed = plan.allow().isEmpty() ? -1 : plan.allow().getAsInt();
-        // 写成值而不是「守卫分支直接返回」：没写 allow（或写了负数）等价于不限，那是判据的一部分，
-        // 不是「查不到就当正常」（SC006）。
-        return allowed >= 0 && landed > allowed
-                ? Optional.of(new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(),
-                        plan.targetClass(), plan.targetSelector(), plan.at().describe(), sliceOf(plan),
-                        Status.REFUSED, LedgerCodes.INJECTION_ALLOW_COUNT_EXCEEDED, landed + "/" + allowed,
-                        "@" + plan.annotation() + " 要求至多 " + allowed + " 处匹配，实际解析出 " + landed
-                                + " 个注入点；上游对超出上限是硬失败，这条声明不写入"))
-                : Optional.empty();
     }
 
     private LedgerEntry resolveArgPlan(PlannedArg planned, byte[] host) {
@@ -2338,6 +2374,15 @@ public final class InjectionEngine {
         String name = cut < 0 ? rest : rest.substring(0, cut);
         return name.matches("[A-Za-z][A-Za-z0-9]*") ? name : "";
     }
+
+    /**
+     * 一条被核计数的声明。两族的计划类型不同（{@code InjectionPlan} / {@code ArgPlan}），但判决只看这几项，
+     * 所以在这里对齐一次：{@link #countViolation(CountSubject, int, int, String)} 因此只有一份。
+     */
+    private record CountSubject(
+            String mixinClass, String annotation, String kind, String targetClass, String selector,
+            String at, String slice,
+            java.util.OptionalInt require, java.util.OptionalInt expect, java.util.OptionalInt allow) {}
 
     private record PlannedArg(ArgPlan plan, String mixinClass) {}
 

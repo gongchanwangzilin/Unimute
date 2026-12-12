@@ -639,8 +639,7 @@ public final class InjectionWiring {
             if (LedgerCodes.INJECT_LANDING_PLAYER_CHOSEN.equals(entry.code())) {
                 // 玩家面的一行：功能少了却不知道自己选过，等于没告知。它不进三态台账（那行在上面按判决印），
                 // 只说明「这次按你上次的选择保留了哪一边」。
-                lines.add("landing-choice kept=" + entry.site() + " dropped=" + entry.mixinClass() + " on "
-                        + entry.targetClass() + "#" + entry.targetMember());
+                lines.add(landingChoiceLine(entry));
             }
             if (entry.status() != InjectionEngine.Status.SKIPPED) {
                 lines.add("injection " + entry.describe() + " source=MOD");
@@ -685,6 +684,20 @@ public final class InjectionWiring {
      * <p>为什么不能直接改 {@code describe()}：那一行是引擎的通用行形，拒绝条目也走它，而拒绝码**必须**留在
      * {@code code=}（报表与脚本按那个键取拒绝码）。缺席是说明行，同一个值换个键名，两个位置才不打架。
      */
+    /**
+     * 玩家面的一行：「本次按你上次的选择保留了哪一边」。
+     *
+     * <p>为什么必须单独印：玩家看到功能少了却不知道自己选过，那等于没告知。它**不进三态台账**——
+     * 台账那行讲判决（`SKIPPED` + 码），这一行讲「你上次的选择生效了」。
+     *
+     * <p>事实只有一份：`kept=… fingerprint=…` 来自台账行的 `site`（引擎写进去的），这里只补「丢了哪一侧、
+     * 落在哪个宿主成员上」，不另算一遍。
+     */
+    static String landingChoiceLine(InjectionEngine.LedgerEntry entry) {
+        return "landing-choice " + entry.site() + " dropped=" + entry.mixinClass()
+                + " on " + entry.targetClass() + "#" + entry.targetMember();
+    }
+
     private static String reasonKeyed(InjectionEngine.LedgerEntry entry, String described) {
         if (entry.code().isEmpty()) {
             return described;

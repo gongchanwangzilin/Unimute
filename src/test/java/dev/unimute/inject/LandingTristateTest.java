@@ -60,6 +60,26 @@ class LandingTristateTest {
         };
     }
 
+    /**
+     * 宿主类里「载入了几个处理器方法」——按方法名判断，合入时可能带 {@code unimute$…$} 前缀。
+     *
+     * <p>这是「装载真的变了」的读数：同一份夹具、同一个落点，合并前写 2 个、合并后写 1 个。
+     */
+    private static int handlerMethodsWritten(byte[] hostBytes) {
+        int[] count = {0};
+        new org.objectweb.asm.ClassReader(hostBytes).accept(new org.objectweb.asm.ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public org.objectweb.asm.MethodVisitor visitMethod(
+                    int access, String name, String descriptor, String signature, String[] exceptions) {
+                if (name.contains("aGate") || name.contains("zGate")) {
+                    count[0]++;
+                }
+                return null;
+            }
+        }, org.objectweb.asm.ClassReader.SKIP_CODE);
+        return count[0];
+    }
+
     private static long handledBy(byte[] bytes, String handler) {
         return TransformFixtures.steps(bytes, "run()V").stream()
                 .filter(step -> step.startsWith("call "))
@@ -89,6 +109,10 @@ class LandingTristateTest {
         byte[] transformed = outcome.transformedClasses().get(HOST.replace('.', '/'));
         assertEquals(1, handledBy(transformed, "aGate"), "主副本那份必须真的写进字节");
         assertEquals(0, handledBy(transformed, "zGate"), "同一段代码不许写第二份");
+        // 「装载真的变了」的读数：合并前这份夹具会把两个处理器都搬进宿主（写 2 个方法），
+        // 合并后只写 1 个（别名不搬第二份代码）。这条数与 A3 的 units 2→1 是同一种读数。
+        assertEquals(1, handlerMethodsWritten(transformed),
+                "合并后宿主里只应有一个处理器方法；写 2 个就是没合并（等价注入被搬了两份）");
         assertTrue(outcome.landing().dualApis().size() == 1,
                 "发现面要报出这一对双持，装配层才看得见「两个名字一份代码」: " + outcome.landing());
     }

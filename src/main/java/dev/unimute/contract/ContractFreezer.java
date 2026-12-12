@@ -42,9 +42,10 @@ public final class ContractFreezer {
      */
     public static final List<String> ROOTS = List.of(
             "schema",
-            "contracts/clauses.json",
-            "contracts/verification-commands.json",
-            "contracts/version-identity.json",
+            // 整目录而不是逐个文件：覆盖测试（ContractIntegrityTest#manifestCoversEveryProtectedFile）
+            // 的根就是 contracts 全目录，两处口径不一致时新增的契约文件可以绕过冻结门禁。
+            // 三个账本文件在 hashTree 里显式排除（自指：清单不能把自己算进自己）。
+            "contracts",
             "build.gradle",
             "src/main/java/dev/unimute/contract",
             "src/main/java/dev/unimute/decision/AmendmentChecks.java",
@@ -915,12 +916,18 @@ public final class ContractFreezer {
         return buffer.toByteArray();
     }
 
-    private static Map<String, String> hashTree(Path repositoryRoot) throws IOException {
+    /** 账本自身：清单、锚文件、重算链都不进清单，否则会自指（清单把自己算进自己）。 */
+    public static final Set<String> LEDGER_PATHS = Set.of(MANIFEST_PATH, ANCHOR_PATH, CHAIN_PATH);
+
+    static Map<String, String> hashTree(Path repositoryRoot) throws IOException {
         Map<String, String> hashes = new TreeMap<>();
         for (String root : ROOTS) {
             Path absolute = repositoryRoot.resolve(root);
             for (Path file : filesUnder(absolute)) {
                 String relative = repositoryRoot.relativize(file).toString().replace('\\', '/');
+                if (LEDGER_PATHS.contains(relative)) {
+                    continue;
+                }
                 hashes.put(relative, sha256Hex(Files.readAllBytes(file)));
             }
         }

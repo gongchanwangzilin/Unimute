@@ -50,3 +50,19 @@ UNIMUTE_VERSION version=0.1.0-beta1 source=manifest jar=<文件名> property=<�
 
 发布时随产物给出 `SHA256SUMS`；其内容以**发布那一刻盘上的字节**为准，任何人重算都可以复核。
 本文件不复述 sha 值——写死在这里的数第二天就会过期。
+
+## 5. 安装程序（`unimute-installer.jar`）
+
+安装程序把玩家已有的实例变成「能用 Unimute 启动」：`java -jar unimute-installer.jar install --dir "<游戏目录>"`，
+它只新增 `versions/1.20.1-unimute/`、`libraries/dev/unimute/unimute-boot/<ver>/` 与一条官方启动器 profile，
+先备份到 `unimute-backup/<时间戳>/` 再动手；`rollback` 一键还原。码表与每种失败的下一步见
+[`docs/installer-codes.md`](docs/installer-codes.md)。
+
+**已知未验证（发布时必须随发行说明一起对外）**：
+
+> 安装程序**未在真实启动器（官方启动器 / PCL2 / HMCL）上做过端到端验证**。
+> 目前全部判据都在临时目录里的假实例上；「装完在启动器里真的能选到 `1.20.1-unimute` 并启动成功」这一步没有实测。
+> 装完请确认日志里出现 `UNIMUTE_ENTRY passThroughArguments=…` 与 `mod-mappings tables=…` 两行；
+> 失败请把安装输出的 `REFUSED code=…` 行与启动日志一起发给我们。
+
+另：「目录只读」这一条拒绝的反向用例只在类 Unix 上跑过，**未在 Windows 上验过**（Windows 上只读目录的行为不可靠）。

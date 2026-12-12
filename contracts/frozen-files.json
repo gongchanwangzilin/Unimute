@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.285",
+  "frozenVersion" : "1.2.287",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
-  "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
+  "roots" : [ "schema", "contracts", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结 seq 259：A4 收尾第二笔：新增 LAUNCH_CHOICES_UNREADABLE（读盘一侧，LOADER_DEFECT）+ strict 逐条列出冲突 + 归因按码取。第 20 波冻结。新增 0 项 / 变更 1 项 / 移除 0 项。变更：src/test/java/dev/unimute/host/LandingChoiceGateTest.java（新增用例 strictRefusalListsEveryConflictWithBothSides，改写 brokenChoicesFileStopsWithItsCode；两处都在同一文件内，34 行改动 +28/-6）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/host/LandingChoiceGateTest.java（d57a5280e43b48b808298a551c6ce0fbf13a47ada32560a3958fe48b92663dd3 → a10206b00afca83c6530dd1a6e1a8e890358839fe5214e73090023e17e3d93b5）" ],
+    "reason" : "契约冻结 seq 261：批 2（合并 #456 + #459 + #463）。第 22 波冻结。新增 5 项 / 变更 2 项 / 移除 0 项。新增：contracts/compat.json（#459）、schema/native-package-v1.schema.json（#463）、src/test/java/dev/unimute/compat/CompatContractTest.java（#459）、src/test/java/dev/unimute/contract/FreezerRootsCoverageTest.java（本笔工具口径修正的证明用例）、src/test/java/dev/unimute/convert/nativepackage/NativePackageTest.java（#463）。变更：src/main/java/dev/unimute/contract/ContractFreezer.java（ROOTS 的 contracts 三条改为整目录，并新增 LEDGER_PATHS 在 hashTree 中排除三个账本文件，防自指）、src/test/java/dev/unimute/contract/ContractIntegrityTest.java（COVERAGE_ROOTS 放宽为包内可见，供口径一致性用例引用；未改任何断言）。性质：冻结工具 ROOTS 缺 contracts 整目录，与 ContractIntegrityTest#manifestCoversEveryProtectedFile 的覆盖根不一致；本笔修正工具口径（非放宽），并登记 contracts/compat.json 与 schema/native-package-v1.schema.json。#456 的 InstallerWritabilityTest 已由 seq 260 登记；#463 的 src/test/resources/native-package 四个夹具（jar 与 sha256）按 isFreezable 扩展名白名单不入清单。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+    "added" : [ "contracts/compat.json", "schema/native-package-v1.schema.json", "src/test/java/dev/unimute/compat/CompatContractTest.java", "src/test/java/dev/unimute/contract/FreezerRootsCoverageTest.java", "src/test/java/dev/unimute/convert/nativepackage/NativePackageTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（37ad69618337196a4b1091193ee39be32af8663078035dff18d0bc5a5a972bee → 171790462ecf332fb6ab3f532da2a8bdd45dcb856885b25a558725c14c81e5f6）", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java（5190286301986e0ab246723af27fb5db788fd3fe71da7eeca7f42007c8e7837e → 89e965d9c717a49a45cfc7791dd2b50b4d14c9bb40f4b8f59d6bb5c53fe1f28b）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1338,6 +1338,16 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/host/LandingChoiceGateTest.java（d57a5280e43b48b808298a551c6ce0fbf13a47ada32560a3958fe48b92663dd3 → a10206b00afca83c6530dd1a6e1a8e890358839fe5214e73090023e17e3d93b5）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结 seq 260：PR #456（P6 跟进笔）。第 21 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。新增：src/test/java/dev/unimute/install/InstallerWritabilityTest.java。P6 跟进：只读目录改「真写一次再删」判定；三处文档登记「未在真实启动器端到端验证」。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+    "added" : [ "src/test/java/dev/unimute/install/InstallerWritabilityTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
+  }, {
+    "reason" : "契约冻结 seq 261：批 2（合并 #456 + #459 + #463）。第 22 波冻结。新增 5 项 / 变更 2 项 / 移除 0 项。新增：contracts/compat.json（#459）、schema/native-package-v1.schema.json（#463）、src/test/java/dev/unimute/compat/CompatContractTest.java（#459）、src/test/java/dev/unimute/contract/FreezerRootsCoverageTest.java（本笔工具口径修正的证明用例）、src/test/java/dev/unimute/convert/nativepackage/NativePackageTest.java（#463）。变更：src/main/java/dev/unimute/contract/ContractFreezer.java（ROOTS 的 contracts 三条改为整目录，并新增 LEDGER_PATHS 在 hashTree 中排除三个账本文件，防自指）、src/test/java/dev/unimute/contract/ContractIntegrityTest.java（COVERAGE_ROOTS 放宽为包内可见，供口径一致性用例引用；未改任何断言）。性质：冻结工具 ROOTS 缺 contracts 整目录，与 ContractIntegrityTest#manifestCoversEveryProtectedFile 的覆盖根不一致；本笔修正工具口径（非放宽），并登记 contracts/compat.json 与 schema/native-package-v1.schema.json。#456 的 InstallerWritabilityTest 已由 seq 260 登记；#463 的 src/test/resources/native-package 四个夹具（jar 与 sha256）按 isFreezable 扩展名白名单不入清单。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+    "added" : [ "contracts/compat.json", "schema/native-package-v1.schema.json", "src/test/java/dev/unimute/compat/CompatContractTest.java", "src/test/java/dev/unimute/contract/FreezerRootsCoverageTest.java", "src/test/java/dev/unimute/convert/nativepackage/NativePackageTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（37ad69618337196a4b1091193ee39be32af8663078035dff18d0bc5a5a972bee → 171790462ecf332fb6ab3f532da2a8bdd45dcb856885b25a558725c14c81e5f6）", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java（5190286301986e0ab246723af27fb5db788fd3fe71da7eeca7f42007c8e7837e → 89e965d9c717a49a45cfc7791dd2b50b4d14c9bb40f4b8f59d6bb5c53fe1f28b）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1399,6 +1409,7 @@
     "src/test/java/dev/unimute/check/SealedQualifiedLabelTest.java" : [ "count", "droppingOneQualifiedBranchStillTripsAndNamesTheDroppedType", "first", "judge", "qualifiedNestedLabelsCoveringEveryBranchAreClean", "second" ],
     "src/test/java/dev/unimute/check/StaticCheckRulesTest.java" : [ "abstainAnnotationMustCiteExistingClause", "abstainAnnotationSilencesRules", "cleanFixtureProducesNoFindings", "emptyInputIsNotAPass", "emptyRefusalSinkDeclarationsDoNotCountAsReporting", "mainSourcesProduceZeroFindings", "ruleFixturesProduceExpectedFindings", "ruleIdsAreUniqueAndBoundToClauses", "rulesAreDocumented", "sourceLine", "unparsableSourceFailsInsteadOfBeingSkipped", "x" ],
     "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java" : [ "aNormalMethodThatPrintsIsNotASink", "printUsage", "reportDefect", "reportFailure", "secondSinkImplementationUnderAnotherNameIsReported", "theOneRecognizedSinkNameIsNotReported" ],
+    "src/test/java/dev/unimute/compat/CompatContractTest.java" : [ "changingACoveredFileWithoutBumpingTheVersionIsDrift", "checkedInManifestMatchesTheTree", "fieldsAreTheNamesTheLauncherVersionFlagReads", "writeRecomputesDigestsAndRestoresConsistency" ],
     "src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java" : [ "anchorRefCarriesNamespaceAndDescriptorAndForbidsUnknownKeys", "everyD7CodeIsRegisteredWithAPlayerFacingSentence", "phaseVocabularyIsExactlyTheFourBoundaryAndCallPhases", "registryWindowCarriesOpenCloseAndLateRegister", "selectorIsRequiredForCallPhasesAndForbiddenForBoundaryPhases", "stableCodesAreLabelledAsRecordsNotDefects", "topLevelRequiredFieldsAreExactlyTheSpecifiedSix", "upstreamDeclaredPhaseRequiresEvidence" ],
     "src/test/java/dev/unimute/contract/ChainGateTopologyTest.java" : [ "aBranchCutFromAnOlderBaseStillContributesItsFiles", "commit", "git", "write" ],
     "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" : [ "boundaryLineage", "boundaryOnlyExemptsTheEntriesBeforeItAndExplainsWhy", "realChainHasNoProblemsLeftAfterTheBoundary" ],
@@ -1409,6 +1420,7 @@
     "src/test/java/dev/unimute/contract/ContractIntegrityTest.java" : [ "anchorChainReportsABrokenLinkWhenBothFilesAreHandEdited", "anchorProtectsTheRecomputationReason", "chainIsAnchoredToGitHistory", "changedFileReportsOldAndNewHash", "checklistV2ExtendsV1WithoutRewriting", "checklistV3ExtendsV2WithoutRewriting", "checklistV4ExtendsV3WithoutRewriting", "checklistV5ExtendsV4WithTheFrozenFileCheck", "checklistV6ExtendsV5WithTheRecordTamperingCheck", "deletedTestMethodsAreNamedInTheFailure", "deletingATestMethodIsReportedByName", "droppingAManifestEntryIsCaughtByTheAnchor", "existingDecisionRecordsCannotBeRewrittenInPlace", "frozenContractFilesAreUnmodified", "manifestCoversEveryProtectedFile", "manifestIsWellFormedAndCoversBothContractRoots", "manifestItselfIsAnchored", "manifestRecordsWhyItWasRecomputed", "reasonCountsMustMatchTheActualDiff", "reasonValidationRejectsVagueOrUninformativeText", "recordRewritesAreRejectedUnlessAmended", "repositoryRecomputeChainIsLinked", "survivingCase" ],
     "src/test/java/dev/unimute/contract/ContractShippingTest.java" : [ "bothRuntimeContractsAreOnTheClasspath", "clauseRegistryPrefersTheClasspathCopy", "versionIdentityIsReadFromTheClasspathFirst" ],
     "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java" : [ "everyDeliveryDocStatsTableDeclaresItsCorpus", "isStatsTableHeader", "labelledStatsTablePasses", "realCorpusDeclarationPasses", "unlabelledStatsTableIsRejected" ],
+    "src/test/java/dev/unimute/contract/FreezerRootsCoverageTest.java" : [ "freezerRootsCoverEveryCoverageRoot", "newContractFileIsHashedButLedgerFilesAreNot" ],
     "src/test/java/dev/unimute/contract/GateSelfProofTest.java" : [ "amendment", "amendmentCannotExemptEvidenceParsing", "chainEntryMayNotSmuggleUndeclaredChanges", "commit", "deletingAProtectedFileNeedsARemovalRecord", "forgedChainEntryIsRejectedBecauseItsCommitIsNotInHistory", "gateImplementationItselfIsFrozen", "git", "hashOfManifestEntry", "reason", "sampleCase", "traceVersionDifferenceIsReportedFirst", "write" ],
     "src/test/java/dev/unimute/contract/MinecraftVersionTableTest.java" : [ "everyRowCarriesAllNineKeysAndSaysWhichVersionItDescribes", "knownVersionsPointAtExactlyTheseRows", "minecraftVersionsOf", "remapAndClientMappingsUseOnlyTheirDeclaredValues", "theBlockSaysItDoesNotTakePartInRangeEvaluation", "theTargetVersionIsMeasuredAndEveryOtherRowSaysUnverified", "theUnobfuscatedVersionDeclaresAbsentMappingsAndIdentityRemap" ],
     "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java" : [ "appendingANewRecordIsStillAllowed", "assertArrayEqualsBytes", "buildRepository", "git", "reason", "rewritingAHistoryRecordAndAppendingAnAmendmentInstructionIsRejected", "rewritingWithoutAnyInstructionIsRejectedToo", "sampleCase" ],
@@ -1496,6 +1508,7 @@
     "src/test/java/dev/unimute/convert/member/MemberAnnotationCarriedFactTest.java" : [ "carriedMemberFactsAreNotRecordedAsUnmappedDeclarations", "memberLevelUniqueStaysAGapAndNeverRefusesTheArtifact" ],
     "src/test/java/dev/unimute/convert/member/MemberAnnotationsTest.java" : [ "declareMixinTarget", "descriptorlessSelectorIsCarriedInsteadOfRecordedInTheConverter", "field", "foreignMemberAnnotationIsTracedButNeverRefused", "memberAnnotatedArtifactConvertsAndSpellsTheUncarriedMemberOut", "method", "methodWithElement", "methodWithValue", "recordsTheSixMemberAnnotationsWithMemberDescriptorAndOrigin", "unimplementedMixinMemberAnnotationBecomesAGapInsteadOfRefusingTheArtifact" ],
     "src/test/java/dev/unimute/convert/member/MemberHostClaimTest.java" : [ "onlyHostOwnedMembersAreClaimedAndInAParseableForm" ],
+    "src/test/java/dev/unimute/convert/nativepackage/NativePackageTest.java" : [ "abJarWithoutTheThreeFilesIsAPlainJar", "goldenPackageVerifiesAndPayloadDigestMatchesTheContract", "missingSidecarIsRefusedAsUnknownRatherThanAccepted", "noEntrypointVariantAlsoVerifies", "rewrite", "shaOf", "tamperingContentJsonIsRefused" ],
     "src/test/java/dev/unimute/decision/AmendmentRecordTest.java" : [ "amendmentThatTouchesAVerdictIsRefused", "amendmentWhoseTargetHashIsNotTheFrozenOneIsRefused", "digestOf", "legitimateAmendmentsAreReadableAsOriginalPlusStatement", "realAmendmentsValidate", "sha256Of" ],
     "src/test/java/dev/unimute/decision/ChecklistVersionTest.java" : [ "everyMonitoringRecordInRecordsDeclaresAKnownVersion", "unknownChecklistVersionFailsLoudly", "v1RecordsKeepWorkingUnderTheV2CapableValidator", "v2ChecklistAddsExactlyOneMandatoryItem", "v2RecordClaimingV1ChecklistIsRejected", "v2RecordWithoutTheNewItemIsRejected" ],
     "src/test/java/dev/unimute/decision/CommandCatalogTest.java" : [ "everyCatalogCommandRunsAGradleInvocableTask", "everyCatalogTaskIsRegisteredInTheBuild" ],
@@ -1798,6 +1811,7 @@
     "src/test/java/dev/unimute/inject/upstream/UpstreamMixinPresenceTest.java" : [ "upstreamTransformerTypesAreOnTheClasspath", "versionIsTheOneWePinned" ],
     "src/test/java/dev/unimute/install/InstallerRoundTripTest.java" : [ "countDirectories", "everyCodeIsDocumented", "failedInstallLeavesNoTemporaryFilesBehind", "installThenRollbackRestoresEveryFileByteForByte", "printedMergedJsonIsByteIdenticalToWhatIsWritten", "run", "secondRunIsRefusedAndDoesNotAddBackupsOrProfiles" ],
     "src/test/java/dev/unimute/install/InstallerShapeTest.java" : [ "aDirectoryWithoutVersionsIsRefused", "aFileInsteadOfDirectoryIsRefused", "manualPathProducesTheSameFilesAsTheInstaller", "officialPcl2AndHmclAreAllRecognised", "run", "unknownLauncherIsRefusedAndListsWhatWasSearched" ],
+    "src/test/java/dev/unimute/install/InstallerWritabilityTest.java" : [ "probeLeavesNoTemporaryFileBehind", "readOnlyDirectoryIsRefusedWithCode" ],
     "src/test/java/dev/unimute/install/TestInstance.java" : [ "common", "parent" ],
     "src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java" : [ "legacyConstructorsKeepTheDefaultsTheSchemaPromises", "negativeCountIsRefusedBecauseUpstreamUsesItToMeanUseTheDefault", "requiredCountAndCarriedDeclarationsSurviveAWriteAndRead", "zeroMeansNoCountRequirementAndSurvivesRoundTrip" ],
     "src/test/java/dev/unimute/ir/InjectionTargetRequireSlotTest.java" : [ "anInjectionPointThatSaysZeroIsNotOneThatSaysNothing", "theTwoStayApartAcrossTheReportJsonSoTheLedgerCanNameTheSource" ],
@@ -1942,6 +1956,9 @@
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "ad4cf39470532ec94bdc815bf8721e4fa4559738e1bd9bc0eeea469af5631182"
+  }, {
+    "path" : "contracts/compat.json",
+    "sha256" : "27b27b52d00dbacf414107f5f46dd90f70e0117ecd5527b0ead15df5e2a2d741"
   }, {
     "path" : "contracts/verification-commands.json",
     "sha256" : "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"
@@ -2093,6 +2110,9 @@
     "path" : "schema/decision/removal.schema.json",
     "sha256" : "8b45d197e3246c64776dec217bdf2c19e4fe9d91b12fb36a6aa1c5a9349b3eea"
   }, {
+    "path" : "schema/native-package-v1.schema.json",
+    "sha256" : "e70d7b56f06378d63050f1b2004ecbee07d08dd5313cdbab38d864875514b713"
+  }, {
     "path" : "schema/runtime-trace-v1.schema.json",
     "sha256" : "6d27715bbdce8bf665883445bde7a0f35a10a0f74baf9a63b4bbb3f4f26b7ebd"
   }, {
@@ -2109,7 +2129,7 @@
     "sha256" : "7223b26464e498c6775131ccab00f1b2574ca667a576402b0cb78c512f720732"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezer.java",
-    "sha256" : "37ad69618337196a4b1091193ee39be32af8663078035dff18d0bc5a5a972bee"
+    "sha256" : "171790462ecf332fb6ab3f532da2a8bdd45dcb856885b25a558725c14c81e5f6"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
     "sha256" : "61bbce3b228a5ae3253ddcb6ae19cc61d45c09b3c5d27c0fadf0a0792780bd6c"
@@ -2300,6 +2320,9 @@
     "path" : "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java",
     "sha256" : "aef12162b9e0a1c324b87e9c436121f6862916b08223cd200a7a228f1c3c6991"
   }, {
+    "path" : "src/test/java/dev/unimute/compat/CompatContractTest.java",
+    "sha256" : "4728f79723a7bdcf7e6126e1f2af1143d5e5b13f6b4004c361547f9d69291e3e"
+  }, {
     "path" : "src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java",
     "sha256" : "a67d236af26d3a1988b349825e342fd6f347e9277031f82ee04a625a058b2a07"
   }, {
@@ -2322,13 +2345,16 @@
     "sha256" : "9d720050498aaa7518496de6c8abb20fd371fb932afc3ea8e9f05f54590d5b9d"
   }, {
     "path" : "src/test/java/dev/unimute/contract/ContractIntegrityTest.java",
-    "sha256" : "5190286301986e0ab246723af27fb5db788fd3fe71da7eeca7f42007c8e7837e"
+    "sha256" : "89e965d9c717a49a45cfc7791dd2b50b4d14c9bb40f4b8f59d6bb5c53fe1f28b"
   }, {
     "path" : "src/test/java/dev/unimute/contract/ContractShippingTest.java",
     "sha256" : "f8f79cbe34af6941e9d049442324daa7f7328e64623fa0c992c78050f45966a2"
   }, {
     "path" : "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java",
     "sha256" : "fff7abdb64dfe5752f98bc4328f8d0ea78fa1cb2bea70fac566467ef9bd18f32"
+  }, {
+    "path" : "src/test/java/dev/unimute/contract/FreezerRootsCoverageTest.java",
+    "sha256" : "4c23989911af1d6b0fd3100bf79d732f432aeab9b4523ecbd3639b30cb531481"
   }, {
     "path" : "src/test/java/dev/unimute/contract/GateSelfProofTest.java",
     "sha256" : "98ac430864bc4ec50ac0456b64d4ae20c8191cb51b444488e80293279844b335"
@@ -2590,6 +2616,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/convert/member/MemberHostClaimTest.java",
     "sha256" : "613c953100081dc1e2984007d2a1ee9dacbce3b5385a9e2573552044cfc7e19f"
+  }, {
+    "path" : "src/test/java/dev/unimute/convert/nativepackage/NativePackageTest.java",
+    "sha256" : "ea2a8a7f4a3f1450234b18e898d90bb385e468016e1e5fe286ed6b3fe4e2ab40"
   }, {
     "path" : "src/test/java/dev/unimute/decision/AmendmentRecordTest.java",
     "sha256" : "5e5e5964925493948394f22c6a315695d19977a654d5d1533479155e5aa3198f"
@@ -3496,6 +3525,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/install/InstallerShapeTest.java",
     "sha256" : "f1ab76c84569e79461c34d3e6bdf32ee20e05466320ab398da6070759c6ced7e"
+  }, {
+    "path" : "src/test/java/dev/unimute/install/InstallerWritabilityTest.java",
+    "sha256" : "69a9cef3bb32a4c46d4d5e3694d9efa304ba4dc2207e3ad098b1827c51471c0f"
   }, {
     "path" : "src/test/java/dev/unimute/install/TestInstance.java",
     "sha256" : "f0f19f989aa628dbef56fc280422021577b41578e83df630b7abf2f695c0e139"

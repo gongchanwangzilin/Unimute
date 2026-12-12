@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unimute.dev/schema/native-package-v1.schema.json",
+  "title": "原生包 v1（IDE 注入产物里的三份文件 + jar 旁 sidecar）",
+  "description": "加载器侧读取契约。三份文件在 META-INF/unimute/ 下；jar 旁另有 <jar 名>.sha256。本 schema 由加载器（读的一端）维护，不照抄 IDE 实现细节。\n\n【说明一】sidecar（<jar>.sha256）覆盖的是**注入完成后磁盘上那个 jar 的全部字节**，不是 payload 摘要、不是剥壳前的字节；内容形如 `<64 位小写 hex><两个空格><jar 文件名>\\n`（sha256sum 格式）。**sidecar 缺失 = 不知道这一份是什么，不是「没问题」**——对外措辞与台账都不许写成已验证。\n\n【说明二】lock 的自证链是**一套算法、三种输入**：输入 = [(name, bytes)]；name **按 UTF-8 字节序升序**（不是 UTF-16 字符串序）；每项拼 `name 的 UTF-8 字节 + 0x00 + 8 字节大端无符号长度 + 内容`；**逐项拼完一次性 sha256**（不是先各自哈希再哈希列表）。artifact.payload.sha256 的条目集 = zip 中心目录**全部条目减去名字以 META-INF/unimute/ 开头的条目**（文件与目录都减）；**目录条目必须参与**（空内容、长度 0、名字保留结尾 /）——跳过目录会让两套实现算出不同 digest。payload.sizeBytes 是参与 digest 的条目**未压缩字节之和**，不是 jar 文件大小。\n\n【说明三】校验优先级：lock 通过 → declare 权威，包内 native 描述符不参与判定；lock 不符 → PACKAGE_LOCK_MISMATCH；declare 与 native 描述符不一致 → 以 declare 为准但**必须记一行 declaration.conflict**，不静默。content.json 三份之一但**加载器整个不读**（只供 IDE 与溯源，完整性由 lock 的 content.digest 兜住）——**「不读」是有意的，别让后来人以为漏了**。",
+  "oneOf": [
+    { "$ref": "#/$defs/declare" },
+    { "$ref": "#/$defs/content" },
+    { "$ref": "#/$defs/lock" }
+  ],
+  "$defs": {
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "64 位小写十六进制；大写或带前缀的一律不认。"
+    },
+    "origin": {
+      "type": "object",
+      "required": ["loader", "path", "pointer"],
+      "additionalProperties": false,
+      "properties": {
+        "loader": { "enum": ["FABRIC", "FORGE", "NEOFORGE"] },
+        "path": { "type": "string" },
+        "pointer": { "type": "string" }
+      }
+    },
+    "declare": {
+      "title": "declare.json（UMIR 1.0.0 文档，加载器权威来源）",
+      "type": "object",
+      "required": ["umirVersion", "sourceLoader", "artifact", "mod", "entrypoints", "dependencies", "unmappedDeclarations", "carriedDeclarations"],
+      "properties": {
+        "umirVersion": { "const": "1.0.0", "description": "只认 1.0.0；别的版本给 DECLARE_SCHEMA_UNSUPPORTED，不猜。" },
+        "sourceLoader": { "enum": ["FABRIC", "FORGE", "NEOFORGE"], "description": "制品原本来自哪家。**没有 UNIMUTE 值**：我们不自造来源。" },
+        "artifact": {
+          "type": "object",
+          "required": ["payload"],
+          "properties": {
+            "fileName": { "type": "string", "description": "只用于显示，不参与判定。" },
+            "payload": {
+              "type": "object",
+              "required": ["sha256", "sizeBytes"],
+              "properties": {
+                "sha256": { "$ref": "#/$defs/sha256Hex", "description": "canonical payload digest，算法见顶层说明二。" },
+                "sizeBytes": { "type": "integer", "minimum": 0, "description": "参与 digest 的条目未压缩字节之和（不是 jar 文件大小）。" }
+              }
+            }
+          }
+        },
+        "mod": {
+          "type": "object",
+          "required": ["id", "version"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "version": { "type": "string" }
+          }
+        },
+        "entrypoints": {
+          "type": "array",
+          "description": "空数组**且** entrypointsNote 缺失 = 可能是忘了生成：加载器按告警处理，不静默接受。",
+          "items": {
+            "type": "object",
+            "required": ["slot", "className"],
+            "properties": {
+              "slot": { "enum": ["PRE_LAUNCH", "INIT", "CLIENT_INIT", "SERVER_INIT"] },
+              "className": { "type": "string" },
+              "methodName": { "type": "string" },
+              "descriptor": { "type": "string" },
+              "classEntry": { "type": "string", "description": "类在包内的条目名；不在包内 → 拒绝。" },
+              "origin": { "$ref": "#/$defs/origin" }
+            }
+          }
+        },
+        "entrypointsNote": { "type": "string", "description": "入口点缺失时的显式说明，与空数组互斥语义。" },
+        "mixins": {
+          "type": "array",
+          "description": "声明了但文件不在包里 → 拒绝。",
+          "items": { "type": "object" }
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["modId", "kind"],
+            "properties": {
+              "modId": { "type": "string" },
+              "kind": { "enum": ["REQUIRED", "RECOMMENDS", "SUGGESTS", "BREAKS", "CONFLICTS"] },
+              "versionRange": { "type": "string" },
+              "origin": { "$ref": "#/$defs/origin" }
+            }
+          }
+        },
+        "unmappedDeclarations": {
+          "type": "array",
+          "maxItems": 0,
+          "description": "**恒为空数组**；非空即拒。转换不了一律进 carriedDeclarations 且判决必须 REFUSED。"
+        },
+        "carriedDeclarations": {
+          "type": "array",
+          "description": "转换不了的声明（带原因）。非空 → 判决 REFUSED，不静默。",
+          "items": { "type": "object" }
+        }
+      }
+    },
+    "content": {
+      "title": "content.json（加载器不读，只供 IDE 与溯源）",
+      "type": "object",
+      "required": ["modId"],
+      "description": "内容清单。加载器整个不读；它被改动由 lock.content.digest 兜住（摘要不符 → PACKAGE_LOCK_MISMATCH）。",
+      "properties": {
+        "modId": { "type": "string" },
+        "items": { "type": "array" },
+        "blocks": { "type": "array" },
+        "blockEntities": { "type": "array" },
+        "entities": { "type": "array" },
+        "recipes": { "type": "array" },
+        "tags": { "type": "array" },
+        "loot": { "type": "array" },
+        "advancements": { "type": "array" },
+        "dimensions": { "type": "array" },
+        "guiPages": { "type": "array" },
+        "assets": { "type": "array" }
+      }
+    },
+    "lock": {
+      "title": "lock.json（自证链，加载器必读）",
+      "type": "object",
+      "required": ["schema", "umirVersion", "declare", "content", "artifact", "inputs"],
+      "properties": {
+        "schema": { "const": "1" },
+        "umirVersion": { "const": "1.0.0", "description": "必须与 declare 里的一致。" },
+        "declare": {
+          "type": "object",
+          "required": ["digest"],
+          "properties": {
+            "digest": { "$ref": "#/$defs/sha256Hex", "description": "对 jar 内 META-INF/unimute/declare.json 的**原始字节**按说明二算。" }
+          }
+        },
+        "content": {
+          "type": "object",
+          "required": ["digest"],
+          "properties": {
+            "digest": { "$ref": "#/$defs/sha256Hex", "description": "对 jar 内 META-INF/unimute/content.json 的原始字节按说明二算。" }
+          }
+        },
+        "artifact": {
+          "type": "object",
+          "required": ["payload"],
+          "properties": {
+            "payload": {
+              "type": "object",
+              "required": ["sha256"],
+              "properties": {
+                "sha256": { "$ref": "#/$defs/sha256Hex", "description": "canonical payload digest（说明二的条目集规则）。" },
+                "sizeBytes": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "packageSizeBytes": { "type": "integer", "minimum": 0, "description": "写在包里的值描述「重写前」的包；校验以磁盘实际大小为准。" }
+          }
+        },
+        "inputs": {
+          "type": "object",
+          "properties": {
+            "mcVersion": { "type": "string" },
+            "loader": { "type": "string" },
+            "tableSha256": { "$ref": "#/$defs/sha256Hex", "description": "生成时用的 UMIR schema 的 sha256；用来判「生成时的表与你现在校验用的表是不是同一张」。" }
+          }
+        },
+        "entries": {
+          "type": "array",
+          "description": "可选：逐条目 sha256，报错时用来点名「哪个条目变了」。",
+          "items": {
+            "type": "object",
+            "required": ["name", "sha256"],
+            "properties": {
+              "name": { "type": "string" },
+              "sha256": { "$ref": "#/$defs/sha256Hex" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

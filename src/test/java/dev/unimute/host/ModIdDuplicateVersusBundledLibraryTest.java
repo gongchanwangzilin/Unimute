@@ -26,9 +26,9 @@ import org.junit.jupiter.api.io.TempDir;
  *   <tr><th>形态</th><th>结局</th><th>为什么</th></tr>
  *   <tr><td>两件顶层制品声明同一 id</td><td>带码拒绝 {@code MOD_ID_DUPLICATE}</td>
  *       <td>重复模组：主流加载器也一样崩在 id 重名上，玩家必须自己移走一件</td></tr>
- *   <tr><td>同一件制品的两层声明同一 id</td><td>带码拒绝 {@code MOD_ID_DECLARED_TWICE}</td>
- *       <td>那一件自己的元数据把同一个名字写了两遍，同样是重复模组；码不同是因为归因不同
- *       （{@code MOD_DEFECT}，不是两件制品撞车）</td></tr>
+ *   <tr><td>同一件制品的两层声明同一 id</td><td><b>本笔不断言</b></td>
+ *       <td>结局按 payload 是否逐字节相同分档（相同→去重继续，不同→{@code MOD_ID_DECLARED_TWICE}），
+ *       落点在 {@code convert/NestedModules}，由 L2 改；在本文件里断言旧口径（一律拒）等于把待改的行为钉成规格</td></tr>
  *   <tr><td>两件父制品各带一份同一个库（{@code META-INF/jars/}）</td><td>继续加载</td>
  *       <td>{@code NESTED_LIBRARY_UNISOLATED} 隔离缺口（我方债），不是冲突</td></tr>
  * </table>
@@ -55,25 +55,6 @@ class ModIdDuplicateVersusBundledLibraryTest {
         assertTrue(refused.refusals().get(0).detail().contains("alpha.jar")
                         && refused.refusals().get(0).detail().contains("beta.jar"),
                 "拒绝理由要点名两件制品: " + refused.refusals().get(0).detail());
-    }
-
-    /** 形态二：同一件制品里两层声明同一 id → 同样带码拒绝（那是它自己的元数据写了两遍）。 */
-    @Test
-    void oneArtifactDeclaringTheSameModIdTwiceIsStillRefused(@TempDir Path directory) throws IOException {
-        Map<String, byte[]> entries = entries("parent", "com.example.other.OtherMod");
-        entries.put("META-INF/jars/" + SHARED_ID + "-a.jar", nestedLibrary(directory, "a"));
-        entries.put("META-INF/jars/" + SHARED_ID + "-b.jar", nestedLibrary(directory, "b"));
-        Path parent = ModJarBuilder.write(directory.resolve("parent"), "parent.jar", entries);
-
-        LoaderPipeline.Stage stage = new LoaderPipeline().convert(LoaderPipeline.ordered(List.of(parent)));
-
-        LoaderPipeline.Stage.Refused refused = assertInstanceOf(LoaderPipeline.Stage.Refused.class, stage,
-                "同一件制品里同一个 id 声明两遍必须带码拒绝: " + stage);
-        assertEquals(Refusals.MOD_ID_DECLARED_TWICE, refused.refusals().get(0).code(),
-                "同一制品内部重名走「自己的元数据写了两遍」那一档（MOD_DEFECT），不是两件制品撞车: "
-                        + refused.refusals());
-        assertTrue(refused.refusals().get(0).detail().contains("parent.jar"),
-                "要点名是哪一件制品: " + refused.refusals().get(0).detail());
     }
 
     /** 形态三：两件父制品各带一份同一个库 → 继续加载，两件单元各自留在装载集合里。 */

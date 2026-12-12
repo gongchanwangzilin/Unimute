@@ -2628,5 +2628,17 @@
     "changed" : [ "src/test/java/dev/unimute/preflight/host/MappingProfileAbsentTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 251：PR #440（WP5 批 2）新增 src/test/java/dev/unimute/preflight/host/MappingProfileAbsentTest.java。本笔依赖已合入的 #431（在泳道 B 中）；刷基点 = b5fb56ec17ce9dee51b0e8151ec53e82e94246ad。第 11 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 252,
+    "version" : "1.2.278",
+    "manifestSha256" : "e45eb4dc4da98d16c4690028b864c693f14f4233aa65c9708689fd90f76c10d5",
+    "anchorSha256" : "3ab92d0acebdf93de2714d4de6168905da14928fb2290739b5d1323481238fd9",
+    "previousEntrySha256" : "4db596ceef032667cc58db4d0dedc765814bb1375bf8c0bc0a86818b16c48e24",
+    "commit" : "8a59bcbcddd744effe00382fb8076b89b89ac1e6",
+    "parentCommit" : "e276433f38bf3cb48e360ec77f276113b2ae7c92",
+    "added" : [ "src/test/java/dev/unimute/host/PlanSurvivorsTest.java", "src/test/java/dev/unimute/plan/PlanUniquenessTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java", "src/test/java/dev/unimute/host/PlanSurvivorsTest.java", "src/test/java/dev/unimute/plan/PlanUniquenessTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 252：PR #448（A3 第一笔：字节归一 + 注册 id 判定期合并 + 出口守卫）。第 12 波冻结。新增 2 项 / 变更 1 项 / 移除 0 项。新增：src/test/java/dev/unimute/plan/PlanUniquenessTest.java、src/test/java/dev/unimute/host/PlanSurvivorsTest.java。变更：src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java（AttributionTable.Debt 新增 LOADER_DEFECT，导致既有穷尽 switch 补一分支；补偿编译期穷尽性，非改断言）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
   } ]
 }

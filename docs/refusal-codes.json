@@ -140,6 +140,8 @@
     {"code": "NESTED_LIBRARY_UNISOLATED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-006", "zh_hint": "两个模组各自内嵌了同一个库，加载器识别出来了但运行期隔不开，两份都装了进去；游戏可以继续。"},
     {"code": "NOT_A_FORGE_MOD_ARTIFACT", "kind": "refusal", "category": "MOD_DEFECT", "clause": "CLS-006", "zh_hint": "这个包按 Forge 装载，但里面没有能读的 Forge 描述，因此装不上。"},
     {"code": "NOT_A_NEOFORGE_MOD_ARTIFACT", "kind": "refusal", "category": "MOD_DEFECT", "clause": "CLS-006", "zh_hint": "这个包按 NeoForge 装载，但里面没有能读的 NeoForge 描述，因此装不上。"},
+    {"code": "PLAN_INJECTION_INCOMPARABLE", "kind": "refusal", "category": "LOADER_DEFECT", "clause": "CLS-004", "zh_hint": "加载器判断两处注入是不是同一处时没能算出结果，因此停下了这次启动；比较能力不足的是加载器，不是模组写错了。"},
+    {"code": "PLAN_REGISTRATION_ID_TWICE", "kind": "refusal", "category": "LOADER_DEFECT", "clause": "CLS-004", "zh_hint": "加载器在装载前编排模组功能时，把同一个注册项算了两遍，因此停下了这次启动；这一处重复出在加载器自己排计划这一步，不是模组写错了。"},
     {"code": "PROVIDES_IMPERSONATES", "kind": "refusal", "category": "MOD_CONFLICT", "clause": "CLS-001", "zh_hint": "这个模组声称自己是另一个模组，会和真正的那个冲突。去掉其中一个再启动。"},
     {"code": "REFMAP_DECLARED_BUT_ABSENT", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-005", "zh_hint": "这个模组的重映射表在包里但读不到，加载器按原名继续；游戏可以继续，部分注入可能落空。"},
     {"code": "REGISTRY_DUPLICATE", "kind": "refusal", "category": "MOD_CONFLICT", "clause": "CLS-001", "zh_hint": "同一件制品把一个注册项声明了两遍，加载器按冲突处理拒绝加载，游戏没有启动。"},

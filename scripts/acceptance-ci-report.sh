@@ -83,6 +83,8 @@ report=$(awk -F'\t' -v manifest="$MANIFEST" -v title="$TITLE" '
         row_verdict[name] = verdict
         row_gaps[name] = gaps
         row_group[name] = g
+        # 「没测到」既不是判决也不进分母：judge 若已把它写成一行（verdict=NOT_MEASURED），按它的判据统计。
+        if (verdict == "NOT_MEASURED") { notmeasured_direct[g]++; next }
         measured[g]++
         if (verdict == "PASS") pass[g]++
         else if (verdict == "PARTIAL") partial[g]++
@@ -101,7 +103,7 @@ report=$(awk -F'\t' -v manifest="$MANIFEST" -v title="$TITLE" '
             g = group_of[name]
             if (name in seen) {
                 v = row_verdict[name]
-                surface = (v == "NOT_RUN") ? "skipped" : "evaluated"
+                surface = (v == "NOT_RUN" || v == "NOT_MEASURED") ? "skipped" : "evaluated"
                 printf "| %s | %s | %s | %s | %s |\n", name, g, row_gaps[name], v, surface
             } else {
                 printf "| %s | %s | - | NOT_MEASURED | skipped |\n", name, g
@@ -116,32 +118,30 @@ report=$(awk -F'\t' -v manifest="$MANIFEST" -v title="$TITLE" '
         # 分组汇总：PASS / PARTIAL(我方债) / REFUSED_MOD / DID_NOT_RUN / NOT_MEASURED 分列。
         printf "\n| group | measured | PASS | PARTIAL(ours) | REFUSED_MOD | DID_NOT_RUN | NOT_MEASURED | pass_rate |\n"
         printf "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        tm = 0; tp = 0; tpa = 0; tmo = 0; tn = 0; tx = 0; tt = 0; tnm = 0
         for (i = 1; i <= group_count; i++) {
             g = groups[i]
-            notmeasured = total_of[g] - measured[g]
-            if (notmeasured < 0) notmeasured = 0
-            if (notrun[g] == "" ) notrun[g] = 0
-            if (other[g] == "" ) other[g] = 0
-            if (notrun[g] + notmeasured + other[g] == 0 && measured[g] > 0)
+            # 两种来源同一个口径：judge 明写 NOT_MEASURED 的行 + 清单有而 summary 没有的件；都不进分母。
+            # 清单件数 - 已测 = 没测到的件数。judge 明写 NOT_MEASURED 的行同样不计入 measured，
+            # 所以这一条式子已经包含它们；再加一次就是同一件数两遍。
+            tnm_g = total_of[g] - measured[g]
+            if (tnm_g < 0) tnm_g = 0
+            if (notrun[g] == "") notrun[g] = 0
+            if (other[g] == "") other[g] = 0
+            if (notrun[g] + tnm_g + other[g] == 0 && measured[g] > 0)
                 rate = sprintf("%.4f", pass[g] / measured[g])
             else
-                rate = sprintf("NOT_APPLICABLE(denominator-invalid: DID_NOT_RUN=%d NOT_MEASURED=%d other=%d)", notrun[g], notmeasured, other[g])
+                rate = sprintf("NOT_APPLICABLE(denominator-invalid: DID_NOT_RUN=%d NOT_MEASURED=%d other=%d)", notrun[g], tnm_g, other[g])
             printf "| %s | %d | %d | %d | %d | %d | %d | %s |\n", g, measured[g], pass[g] + 0, partial[g] + 0,
-                   mod[g] + 0, notrun[g], notmeasured, rate
-        }
-
-        # 整体：manifest 全部件；口径与上面每一行相同，不另算一份。
-        tm = 0; tp = 0; tpa = 0; tmo = 0; tn = 0; tx = 0; tt = 0
-        for (i = 1; i <= group_count; i++) {
-            g = groups[i]
+                   mod[g] + 0, notrun[g], tnm_g, rate
             tm += measured[g]; tp += pass[g] + 0; tpa += partial[g] + 0; tmo += mod[g] + 0
-            tn += notrun[g] + 0; tx += other[g] + 0; tt += total_of[g]
+            tn += notrun[g] + 0; tx += other[g] + 0; tt += total_of[g]; tnm += tnm_g
         }
         printf "\n整体：manifest=%d measured=%d PASS=%d PARTIAL=%d REFUSED_MOD=%d DID_NOT_RUN=%d NOT_MEASURED=%d",
-               tt, tm, tp, tpa, tmo, tn, tt - tm
-        if (tn + (tt - tm) + tx == 0 && tm > 0) printf " pass_rate=%.4f\n", tp / tm
+               tt, tm, tp, tpa, tmo, tn, tnm
+        if (tn + tnm + tx == 0 && tm > 0) printf " pass_rate=%.4f\n", tp / tm
         else printf " pass_rate=NOT_APPLICABLE(denominator-invalid)\n"
-        if (tn + (tt - tm) + tx > 0)
+        if (tn + tnm + tx > 0)
             printf "\n**本批分母不成立**：DID_NOT_RUN 与 NOT_MEASURED 不是判决，既不算通过也不算拒绝。先修输入与命令行，再谈通过率。\n"
     }
 ' "$SUMMARY")

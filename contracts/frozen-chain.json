@@ -2652,5 +2652,17 @@
     "changed" : [ "src/test/java/dev/unimute/convert/GapLedgerDependenciesReconcileTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 253：PR #447（dependencies 段可对账）新增 src/test/java/dev/unimute/convert/GapLedgerDependenciesReconcileTest.java。本笔把 dependencies 段从不可对账变成可对账，等式为 块数 == 承载 + 缺口（side/ordering 为同行子字段留痕，不进分子分母）。第 13 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 254,
+    "version" : "1.2.280",
+    "manifestSha256" : "ac100a1da3d4a11d485e98ff5f9b0a93345c1eebd48f972baf43bcf786027ffe",
+    "anchorSha256" : "f988ce81afbf4dd5aaec83e0d5a2d078af0e8670e78519b2dcf701d5508a4889",
+    "previousEntrySha256" : "b3c91984819f98ba2908436427bd9d22b64bff65d8d1dfb6779866a4824e2271",
+    "commit" : "bfa96a6fddcf10099d04e79df5cd587681a8ed1f",
+    "parentCommit" : "540b56ea9d2ad57ea582f39047063245e2a456da",
+    "added" : [ "src/test/java/dev/unimute/convert/DependenciesReconcileRealArtifactTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/DependenciesReconcileRealArtifactTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 254：PR #450（依赖段三类正面证据）新增 src/test/java/dev/unimute/convert/DependenciesReconcileRealArtifactTest.java。本笔只加真语料证据用例，不改产品代码。第 14 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
   } ]
 }

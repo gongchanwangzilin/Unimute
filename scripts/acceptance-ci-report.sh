@@ -147,15 +147,31 @@ report=$(awk -F'\t' -v manifest="$MANIFEST" -v title="$TITLE" '
             tm += measured[g]; tp += pass[g] + 0; tpa += partial[g] + 0; tmo += mod[g] + 0
             tn += notrun[g] + 0; tx += other[g] + 0; tt += total_of[g]; tnm += tnm_g
         }
+        # 对账：分组表的 measured 合计必须等于整体 measured，且整体 measured + NOT_MEASURED 必须等于清单件数。
+        # 对不上就是这张表自己算错了——数字必须能对账（与「表没出就红」是同一条原则）。
+        grp_measured = 0; for (j = 1; j <= group_count; j++) grp_measured += measured[groups[j]]
+        printf "\n对账：分组 measured 合计=%d，整体 measured=%d，清单件数=%d", grp_measured, tm, tt
+        if (grp_measured == tm && tm + tnm == tt) printf " -> RECONCILED\n"
+        else printf " -> RECONCILE_FAILED（分组合计 / 整体 / 清单三者对不上）\n"
         printf "\n整体：manifest=%d measured=%d PLAN_OK=%d PLAN_PARTIAL=%d REFUSED_MOD=%d DID_NOT_RUN=%d NOT_MEASURED=%d",
                tt, tm, tp, tpa, tmo, tn, tnm
         if (tn + tnm + tx == 0 && tm > 0) printf " plan_rate=%.4f\n", tp / tm
         else printf " plan_rate=NOT_APPLICABLE(denominator-invalid)\n"
         printf "逐件表的 verdict 一栏是 judge 的原词（PASS / PARTIAL / REFUSED_* / NOT_RUN），不在这里改写。\n"
+        printf "\n注：`overall` 是清单里的一个**分组名**（不属于 maid/create/render 的那批件），不是「全部」；全部件数见「整体」那行。 "
         if (tn + tnm + tx > 0)
             printf "\n**本批分母不成立**：DID_NOT_RUN 与 NOT_MEASURED 不是判决，既不算通过也不算拒绝。先修输入与命令行，再谈通过率。\n"
     }
 ' "$SUMMARY")
+
+# 数字必须能自己对账：分组 measured 合计 = 整体 measured，且整体 measured + NOT_MEASURED = 清单件数。
+# 对不上就是这张表算错了——与「表没出就红」同一条原则：宁可红，不许给一份自相矛盾的读数。
+if printf '%s' "$report" | grep -q RECONCILE_FAILED; then
+    printf '%s
+' "$report" >&2
+    echo "REPORT_FAILED kind=reconcile detail=group-sum-mismatch-or-count-drift" >&2
+    exit 3
+fi
 
 printf '%s\n' "$report"
 if [ -n "$OUT" ]; then

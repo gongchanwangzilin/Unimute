@@ -24,6 +24,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$DIST" ] && [ -n "$OUT" ] || { echo "usage: $0 --dist <dir> --out <dir> [--faulty]" >&2; exit 2; }
+# Windows 上的 javac/jar 是原生程序，不认 /c/... 形式的路径：统一转成 C:/...
+command -v cygpath >/dev/null && { DIST=$(cygpath -m "$DIST"); OUT=$(cygpath -m "$OUT"); }
 CP="$DIST/unimute-loader.jar"
 [ -f "$CP" ] || { echo "missing $CP" >&2; exit 2; }
 
@@ -72,25 +74,9 @@ JSON
 done
 
 if [ "$FAULTY" = "1" ]; then
-    # 反例：B 里把字段名写成**另一个名字**（probeRenamed），处理器仍引用 probe——若引用重定向真的生效，
-    # 载入期就该被 MEMBER_NAMESPACE_REFERENCE_STALE 拒；这条用来证明闸门不是摆设。
-    MOD=mixinprobfaulty
-    SRC="$OUT/src/$MOD"; CLS="$OUT/classes/$MOD"
-    rm -rf "$SRC" "$CLS"; mkdir -p "$SRC/dev/unimute/probefaulty" "$CLS"
-    sed -e 's/private int probe;/private int probeRenamed;/' \
-        -e "s#package dev.unimute.probez;#package dev.unimute.probefaulty;#" \
-        "$OUT/src/mixinprobez/dev/unimute/probez/MixinProbe.java" \
-        > "$SRC/dev/unimute/probefaulty/MixinProbe.java"
-    "$JAVAC" --release "$RELEASE" -cp "$CP" -d "$CLS" "$SRC/dev/unimute/probefaulty/MixinProbe.java" || exit 3
-    cat > "$CLS/$MOD.mixins.json" <<JSON
-{"required": true, "package": "dev.unimute.probefaulty", "compatibilityLevel": "JAVA_21",
- "client": ["MixinProbe"], "injectors": {"defaultRequire": 0}}
-JSON
-    cp "$CLS/../mixinprobez/fabric.mod.json" "$CLS/fabric.mod.json" 2>/dev/null || \
-      cat > "$CLS/fabric.mod.json" <<JSON
-{"schemaVersion": 1, "id": "$MOD", "version": "1.0.0", "name": "$MOD probe",
- "mixins": ["$MOD.mixins.json"], "entrypoints": {}}
-JSON
-    ( cd "$CLS" && "$JAR" cf "$OUT/$MOD.jar" . ) || exit 3
-    echo "PROBE faulty jar=$OUT/$MOD.jar sha256=$(sha256sum "$OUT/$MOD.jar" | cut -d' ' -f1)"
+    # 反例（尚未实现）：不能靠「源码里把字段改名、处理器仍写旧名」造——javac 直接编译不过
+    # （`this.probe` 找不到符号）。真实的「引用没跟着重定向」只能由字节码侧把**字段声明**改名、
+    # 处理器里的引用保持旧名来造，即用 dist 自带的 ASM 做一次字段改名重写。未实现前显式报错，不产假反例。
+    echo "FAULTY_NOT_IMPLEMENTED: 反例需字节码侧字段改名（ASM），源码层造不出来" >&2
+    exit 4
 fi

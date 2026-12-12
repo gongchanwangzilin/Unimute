@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "67b8079736d57977628ba169a59400935c981372100a25c0c9aa96a253f04bdf",
+  "sha256" : "728dc21621fc78802d8d1cc39af7731c4b003b439f6fd6b92aca4713cea3f103",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结 seq 256：PR #452（身份笔）。第 17 波冻结。新增 3 项 / 变更 1 项 / 移除 0 项。新增：src/test/java/dev/unimute/adapt/identity/ForgeLineIdentityTest.java、src/test/java/dev/unimute/convert/ForgeLineGapTest.java、src/test/java/dev/unimute/convert/NeoForgeIdentityReferencesTest.java。变更：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（新码补进镜像清单，旧哈希 33ca3c1c）。LOADER_FAMILY_AMBIGUOUS 为能力债（我方），产出点 = Forge 线装载且真引用 net/neoforged。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
-  "chainVersion" : "1.2.282"
+  "lastChangeReason" : "契约冻结 seq 257：PR #454（P6 安装程序首笔，含 VersionMerge.merge 唯一合并实现，resolve 未改）。第 18 波冻结。新增 4 项 / 变更 0 项 / 移除 0 项。新增：src/test/java/dev/unimute/boot/launcher/VersionMergeDocumentTest.java、src/test/java/dev/unimute/install/InstallerRoundTripTest.java、src/test/java/dev/unimute/install/InstallerShapeTest.java、src/test/java/dev/unimute/install/TestInstance.java。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+  "chainVersion" : "1.2.283"
 }

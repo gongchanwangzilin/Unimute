@@ -1,6 +1,9 @@
 package dev.unimute.boot.launcher;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.unimute.boot.LaunchTarget;
 import dev.unimute.boot.VersionManifest;
 import java.nio.file.Files;
@@ -140,6 +143,176 @@ public final class VersionMerge {
         }
         return new Resolution(mainClass, classpath, missing, merged, game, unresolved);
     }
+
+    /**
+     * 文档级合并：父版本 + 子版本 → 一份**自足**的版本 json（{@code inheritsFrom} 不写）。
+     *
+     * <p>为什么需要它：我们自己的读取器（{@code VersionManifest} / {@code BootMain}）**不回溯父版本**
+     * （见 {@code BootMain} 只读单个 json），所以安装程序不能只交付一份薄别名——那份文档到了
+     * 不合并的读取器眼里就是空的。合并结果对启动器与我们自己语义相同。
+     *
+     * <p>规则（与 {@link #resolve} 共用"父在前、子在后"的次序判断，但**不共用去重**：
+     * {@code resolve} 产的是命令行，重复参数由 JVM 后写者生效；这里产的是文档，必须自己去重）：
+     *
+     * <ul>
+     *   <li>{@code mainClass} / {@code id} / {@code type} / {@code assets} / {@code assetIndex} / {@code javaVersion}：子优先，否则父；</li>
+     *   <li>{@code libraries}：父在前、子在后，按 {@code name} 去重（同名的子在父的位置替换）；没有 {@code downloads.artifact} 的项丢弃；</li>
+     *   <li>{@code arguments.jvm|game}：按"项"去重，项的键 = 选项名（见 {@link #argumentKey}）；子同键在父的位置替换；</li>
+     *   <li>{@code -cp} / {@code -classpath} / {@code --class-path} 两边都丢弃：类路径由 {@code libraries} 重建。</li>
+     * </ul>
+     *
+     * <p>确定性：不写 {@code time} / {@code releaseTime} / {@code jar}，输出只由两份输入决定。
+     */
+    public static ObjectNode merge(JsonNode parent, JsonNode child) {
+        ObjectNode out = JsonNodeFactory.instance.objectNode();
+        out.put("id", text(child, "id", parent));
+        out.put("mainClass", text(child, "mainClass", parent));
+        copyValue(out, "type", child, parent);
+        copyValue(out, "assets", child, parent);
+        copyValue(out, "assetIndex", child, parent);
+        copyValue(out, "javaVersion", child, parent);
+        out.set("libraries", mergedLibraries(parent, child));
+        ObjectNode arguments = out.putObject("arguments");
+        arguments.set("jvm", mergedArguments(parent, child, "jvm"));
+        arguments.set("game", mergedArguments(parent, child, "game"));
+        return out;
+    }
+
+    private static String text(JsonNode child, String field, JsonNode parent) {
+        String value = child.path(field).asText("");
+        return value.isEmpty() ? parent.path(field).asText("") : value;
+    }
+
+    private static void copyValue(ObjectNode target, String field, JsonNode child, JsonNode parent) {
+        JsonNode value = child.path(field);
+        if (value.isMissingNode() || value.isNull()) {
+            value = parent.path(field);
+        }
+        if (!value.isMissingNode() && !value.isNull()) {
+            target.set(field, value.deepCopy());
+        }
+    }
+
+    /** 父在前、子在后，同名按 {@code name} 由子覆盖父；无制品路径的库（installer 数据）丢弃。 */
+    static ArrayNode mergedLibraries(JsonNode parent, JsonNode child) {
+        List<JsonNode> ordered = new ArrayList<>();
+        Map<String, Integer> byName = new LinkedHashMap<>();
+        for (JsonNode library : appendLibraries(parent, child)) {
+            if (library.path("downloads").path("artifact").isMissingNode()) {
+                continue;
+            }
+            String name = library.path("name").asText("");
+            Integer existing = byName.get(name);
+            if (existing == null) {
+                byName.put(name, ordered.size());
+                ordered.add(library.deepCopy());
+            } else {
+                ordered.set(existing, library.deepCopy());
+            }
+        }
+        ArrayNode out = JsonNodeFactory.instance.arrayNode();
+        ordered.forEach(out::add);
+        return out;
+    }
+
+    /** 库的次序判断：父在前、子在后（{@link #resolve} 与 {@link #mergedLibraries} 共用这一处）。 */
+    static List<JsonNode> appendLibraries(JsonNode parent, JsonNode child) {
+        List<JsonNode> libraries = new ArrayList<>();
+        parent.path("libraries").forEach(libraries::add);
+        child.path("libraries").forEach(libraries::add);
+        return libraries;
+    }
+
+    /**
+     * 把参数数组折成「项」再合并。项 = 一个以 {@code -} 开头的 token（两段式写法带着它后面那一枚值），
+     * 或一个单独的值 token。键见 {@link #argumentKey}；同键子覆盖父，位置不变。
+     */
+    private static ArrayNode mergedArguments(JsonNode parent, JsonNode child, String section) {
+        List<List<JsonNode>> ordered = new ArrayList<>();
+        Map<String, Integer> byKey = new LinkedHashMap<>();
+        List<List<JsonNode>> items = new ArrayList<>(argumentItems(parent, section));
+        items.addAll(argumentItems(child, section));
+        for (List<JsonNode> item : items) {
+            List<String> tokens = collect(arrayOf(item), Os.windowsX64());
+            if (!tokens.isEmpty() && isClasspathOption(tokens.get(0))) {
+                continue;
+            }
+            String key = tokens.isEmpty() ? "" : argumentKey(tokens.get(0));
+            Integer existing = key.isEmpty() ? null : byKey.get(key);
+            if (existing == null) {
+                if (!key.isEmpty()) {
+                    byKey.put(key, ordered.size());
+                }
+                ordered.add(item);
+            } else {
+                ordered.set(existing, item);
+            }
+        }
+        ArrayNode out = JsonNodeFactory.instance.arrayNode();
+        for (List<JsonNode> item : ordered) {
+            item.forEach(element -> out.add(element.deepCopy()));
+        }
+        return out;
+    }
+
+    private static ArrayNode arrayOf(List<JsonNode> elements) {
+        ArrayNode array = JsonNodeFactory.instance.arrayNode();
+        elements.forEach(array::add);
+        return array;
+    }
+
+    /**
+     * 一份 json 的参数数组 → 项。两段式写法（{@code "--username"} 紧跟一枚不以 {@code -} 开头的值）
+     * 折成同一项，否则值的键会与选项的键不同名，去重就失效了。
+     */
+    private static List<List<JsonNode>> argumentItems(JsonNode side, String section) {
+        List<JsonNode> elements = new ArrayList<>();
+        side.path("arguments").path(section).forEach(elements::add);
+        List<List<JsonNode>> items = new ArrayList<>();
+        for (int index = 0; index < elements.size(); index++) {
+            JsonNode element = elements.get(index);
+            List<JsonNode> item = new ArrayList<>();
+            item.add(element);
+            boolean optionLike = element.isTextual() && element.asText().startsWith("-");
+            if (optionLike && index + 1 < elements.size()) {
+                JsonNode next = elements.get(index + 1);
+                if (next.isTextual() && !next.asText().startsWith("-")) {
+                    item.add(next);
+                    index++;
+                }
+            }
+            items.add(item);
+        }
+        return items;
+    }
+
+    /** 类路径选项：两边都不许进合并文档（类路径由 {@code libraries} 重建）。 */
+    static boolean isClasspathOption(String token) {
+        return "-cp".equals(token) || "-classpath".equals(token) || "--class-path".equals(token);
+    }
+
+    /**
+     * 参数项的键：{@code =} 之前的选项名（{@code -Xmx4G} → {@code -Xmx}、{@code -Dk=v} → {@code -Dk}、
+     * {@code --add-opens=a/b=c} → {@code --add-opens}）；不含 {@code =} 的 token 自身就是键。
+     */
+    static String argumentKey(String token) {
+        if (!token.startsWith("-")) {
+            return token;
+        }
+        int equals = token.indexOf('=');
+        if (equals >= 0) {
+            return token.substring(0, equals);
+        }
+        java.util.regex.Matcher memory = JVM_MEMORY.matcher(token);
+        if (memory.matches()) {
+            return memory.group(1);
+        }
+        return token;
+    }
+
+    /** 单横线、值直接粘在后面的 JVM 选项：{@code -Xmx4G} / {@code -Xms512m} / {@code -Xss1m}。 */
+    private static final java.util.regex.Pattern JVM_MEMORY =
+            java.util.regex.Pattern.compile("^(-X(?:mx|ms|ss))[0-9].*$");
 
     /**
      * {@code rules} 求值：没有 rules 就是放行；有就交给 {@link VersionManifest#allows} 那一份实现。

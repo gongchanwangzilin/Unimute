@@ -95,6 +95,9 @@ report=$(awk -F'\t' -v manifest="$MANIFEST" -v title="$TITLE" '
     }
     END {
         printf "### %s\n\n", title
+        # 面必须写在标题上：这张表是**计划面**（转换 + 预检，不装载）。运行期「装载 + 零缺口」的
+        # PLAN_OK 只存在于 LoadReport 那条线，脚本侧没有——把两者混成一个数就是拿计划面冒充装载面。
+        printf "面：**计划面（转换 + 预检，不装载）**。本表不含运行期装载的判定；装载面见 LoadReport 那条线。\n\n"
 
         # 逐件表：清单顺序，缺行补 NOT_MEASURED——缺一件就少一个分母，不许悄悄消失。
         printf "| artifact | group | gaps | verdict | surface |\n| --- | --- | --- | --- | --- |\n"
@@ -116,8 +119,11 @@ report=$(awk -F'\t' -v manifest="$MANIFEST" -v title="$TITLE" '
         }
 
         # 分组汇总：PASS / PARTIAL(我方债) / REFUSED_MOD / DID_NOT_RUN / NOT_MEASURED 分列。
-        printf "\n| group | measured | PASS | PARTIAL(ours) | REFUSED_MOD | DID_NOT_RUN | NOT_MEASURED | pass_rate |\n"
-        printf "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        # 列名走计划面词表：PLAN_OK / PLAN_PARTIAL / REFUSED_* / NOT_MEASURED。judge 现在打的 verdict 是
+        # PASS / PARTIAL / REFUSED_* / NOT_RUN，这里只做**显示层的一一映射**，不定义第二套语义；
+        # UNIM-156 的 judge-corpus.sh 新列名合入后，这一层映射整段删掉、直接印它的列。
+        printf "\n| group | measured | PLAN_OK | PLAN_PARTIAL | REFUSED_OURS | REFUSED_MOD | DID_NOT_RUN | NOT_MEASURED | plan_rate |\n"
+        printf "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
         tm = 0; tp = 0; tpa = 0; tmo = 0; tn = 0; tx = 0; tt = 0; tnm = 0
         for (i = 1; i <= group_count; i++) {
             g = groups[i]
@@ -132,15 +138,16 @@ report=$(awk -F'\t' -v manifest="$MANIFEST" -v title="$TITLE" '
                 rate = sprintf("%.4f", pass[g] / measured[g])
             else
                 rate = sprintf("NOT_APPLICABLE(denominator-invalid: DID_NOT_RUN=%d NOT_MEASURED=%d other=%d)", notrun[g], tnm_g, other[g])
-            printf "| %s | %d | %d | %d | %d | %d | %d | %s |\n", g, measured[g], pass[g] + 0, partial[g] + 0,
-                   mod[g] + 0, notrun[g], tnm_g, rate
+            printf "| %s | %d | %d | %d | %d | %d | %d | %d | %s |\n", g, measured[g], pass[g] + 0,
+                   partial[g] + 0, ours[g] + 0, mod[g] + 0, notrun[g], tnm_g, rate
             tm += measured[g]; tp += pass[g] + 0; tpa += partial[g] + 0; tmo += mod[g] + 0
             tn += notrun[g] + 0; tx += other[g] + 0; tt += total_of[g]; tnm += tnm_g
         }
-        printf "\n整体：manifest=%d measured=%d PASS=%d PARTIAL=%d REFUSED_MOD=%d DID_NOT_RUN=%d NOT_MEASURED=%d",
+        printf "\n整体：manifest=%d measured=%d PLAN_OK=%d PLAN_PARTIAL=%d REFUSED_MOD=%d DID_NOT_RUN=%d NOT_MEASURED=%d",
                tt, tm, tp, tpa, tmo, tn, tnm
-        if (tn + tnm + tx == 0 && tm > 0) printf " pass_rate=%.4f\n", tp / tm
-        else printf " pass_rate=NOT_APPLICABLE(denominator-invalid)\n"
+        if (tn + tnm + tx == 0 && tm > 0) printf " plan_rate=%.4f\n", tp / tm
+        else printf " plan_rate=NOT_APPLICABLE(denominator-invalid)\n"
+        printf "逐件表的 verdict 一栏是 judge 的原词（PASS / PARTIAL / REFUSED_* / NOT_RUN），不在这里改写。\n"
         if (tn + tnm + tx > 0)
             printf "\n**本批分母不成立**：DID_NOT_RUN 与 NOT_MEASURED 不是判决，既不算通过也不算拒绝。先修输入与命令行，再谈通过率。\n"
     }

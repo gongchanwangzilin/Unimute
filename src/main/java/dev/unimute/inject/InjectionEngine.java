@@ -575,6 +575,29 @@ public final class InjectionEngine {
     }
 
     /**
+     * 同 {@link #applyPerSource(List, Targets, boolean)}，另带玩家已落盘的落点选择。
+     *
+     * <p>{@code landingChoices} 是「冲突指纹 → 玩家留下的那一侧计划键」。有它就按存活集合重建计划
+     * （败者记 {@code INJECT_LANDING_PLAYER_CHOSEN} 不写字节）；没有它就真冲突时带码停下，
+     * 由装配层去问玩家——引擎自己不弹窗。
+     */
+    public static Outcome applyPerSourceWithChoices(
+            List<MixinSource> mixins, Targets targets, boolean strict, Map<String, String> landingChoices) {
+        Objects.requireNonNull(mixins, "mixins");
+        Objects.requireNonNull(targets, "targets");
+        Objects.requireNonNull(landingChoices, "landingChoices");
+        return SHARED.run(mixins, targets, null, mixin -> {
+            if (!mixin.boundDeclared()) {
+                throw new IllegalArgumentException("mixin " + mixin.className()
+                        + " 没有给出下界（defaultRequire）：下界缺失与下界为 0 是两个事实——前者是我们的接线错，"
+                        + "后者是上游语义「这条配置不要求任何注入点」。把前者当后者，就是静默少做。"
+                        + "逐份入口要求每份配置显式给出，缺了就在这里停下");
+            }
+            return mixin.defaultRequire();
+        }, strict, landingChoices);
+    }
+
+    /**
      * 带宿主 loader 交付的入口：{@code sink} 在解析任何计划之前先收到 {@link Targets#hostLoader()}。
      *
      * <p><b>兼容/测试镜像入口</b>：仓内产品装配点（{@code host/InjectionWiring}）只调 {@code applyPerSource}
@@ -1778,15 +1801,20 @@ public final class InjectionEngine {
                             + plan.sourceRef().mixinClass() + "#" + plan.handler() + " 映射到主副本的宿主成员"));
         }
         if (decision.outcome() instanceof LandingArbitration.Skip skip) {
+            String fingerprint = decision.conflict().map(LandingArbitration.Conflict::fingerprint).orElse("");
             return Optional.of(skipped(plan, LedgerCodes.INJECT_LANDING_PLAYER_CHOSEN,
-                    "落点 " + LandingArbitration.landingKey(plan) + " 上两条注入的代码不同，而玩家选择保留 "
-                            + skip.survivor().planKey() + "（选择已落盘，下次启动不再问同一个问题）；"
+                    "落点 " + LandingArbitration.landingKey(plan) + " 上两条注入的代码不同，玩家选择保留 "
+                            + skip.survivor().planKey() + "（fingerprint=" + fingerprint + " chose="
+                            + skip.survivor().planKey() + "，选择已落盘，下次启动不再问同一个问题）；"
                             + "本条不写字节——被取代的那一侧如果照写，同一个落点会有两份互斥的注入"));
         }
         if (decision.outcome() instanceof LandingArbitration.Undecided undecided) {
             return Optional.of(refused(plan, LedgerCodes.INJECT_LANDING_CONFLICT,
                     "落点 " + undecided.conflict().landingKey() + " 上两条注入的代码不同（"
-                            + undecided.conflict().reason() + "），而玩家还没有选择。加载器不替玩家挑边，"
+                            + undecided.conflict().reason() + "），而玩家还没有选择（fingerprint="
+                            + undecided.conflict().fingerprint() + "，两侧 "
+                            + undecided.conflict().first().planKey() + " / "
+                            + undecided.conflict().second().planKey() + "）。加载器不替玩家挑边，"
                             + "也不允许两份都写：有选择界面时先问玩家，选择落盘后按存活集合重建计划"));
         }
         LandingArbitration.Uncomputable uncomputable = (LandingArbitration.Uncomputable) decision.outcome();

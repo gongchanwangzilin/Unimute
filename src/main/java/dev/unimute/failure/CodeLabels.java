@@ -752,6 +752,13 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-005"));
 
+        // evidence: 落点 + 先到那条的 mixin/方法 + 后到那条的 mixin/方法 + 判不出的原因
+        register(map, new Label(
+                CapabilityGapCodes.Code.MIXIN_LANDING_EQUIVALENCE_UNPROVEN.code(), Owner.LOADER_DEBT,
+                "两处注入打在同一条指令上，加载器还判不出它们是不是同一件事；游戏可以继续，其中一处不会生效。",
+                "debt=<待分配>；模组作者无需改动。",
+                "CLS-005"));
+
         // evidence: 模组 id + 复合名（外层包!/内层包）
         register(map, new Label(
                 CapabilityGapCodes.Code.MOD_ARTIFACT_UNRESOLVED.code(), Owner.LOADER_DEBT,

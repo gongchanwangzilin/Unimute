@@ -676,7 +676,21 @@ public final class CapabilityGapCodes {
          * <p>不按拒绝处理：这条缺口不影响其余部分的加载，玩家该看到的是「这个模组缺了一处补丁」，
          * 而不是「模组被拒」。按「缺口是债」的口径记逾期，由启动摘要逐条打印。
          */
-        STATIC_MEMBER_PATCH_UNAVAILABLE;
+        STATIC_MEMBER_PATCH_UNAVAILABLE,
+        /**
+         * 同一个注入落点上两条 {@code @Redirect}，而<b>我们判不出它们的载荷是不是同一份注入</b>。
+         *
+         * <p>归<b>我方债</b>：等价判据比的是归一化后的处理器方法体（{@code inject/LandingPayload}），
+         * 而载荷里有 {@code invokedynamic}、方法句柄或动态常量时，真正会执行的代码在引导方法引用的那个
+         * 方法体里，归一化看不到。两条不同的 lambda 会因此长得一模一样——按「等价」合并会把两份注入并成
+         * 一份，按「不同」拒绝会把双加载器上的同一份注入误杀。两种猜法都错，所以它必须有自己的码，
+         * 结局是记债 + 继续加载 + 启动摘要逐条打印。
+         *
+         * <p>处置：这一条不注入（先到的那份照常生效），判决 {@code PARTIALLY_EFFECTIVE}，
+         * {@code --strict} 才中止。与 {@link #INJECT_TARGET_AMBIGUOUS} 分开：那个是「落点有多个候选」，
+         * 这个是「落点是同一个、但两条载荷是不是同一件事我们证不出来」。
+         */
+        MIXIN_LANDING_EQUIVALENCE_UNPROVEN;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -787,7 +801,10 @@ public final class CapabilityGapCodes {
             Code.REGISTRY_VALUE_ABSENT.code(),
             // 2026-12-04：宿主装配阶段补静态成员那一路未接（XKX-83）。产出点 host/HostClassLoader，
             // 点不出制品，默认 scope=host。
-            Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code());
+            Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code(),
+            // 2026-12-12：同落点两条 @Redirect 判不出是否等价（注入落点冲突三态的第三态）。
+            // 产出点唯一：inject/InjectionEngine#landingConflict。
+            Code.MIXIN_LANDING_EQUIVALENCE_UNPROVEN.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。
@@ -939,7 +956,12 @@ public final class CapabilityGapCodes {
         put(map, Family.NESTED_JAR, Code.NESTED_JAR_UNSUPPORTED);
         put(map, Family.REQUIRE_COUNT, Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED);
         put(map, Family.RESOURCE_SIDE, Code.RESOURCE_PACK_FORMAT_INCOMPATIBLE);
-        put(map, Family.SELECTOR_ARBITRATION, Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION, Code.INJECT_TARGET_AMBIGUOUS);
+        put(
+                map,
+                Family.SELECTOR_ARBITRATION,
+                Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION,
+                Code.INJECT_TARGET_AMBIGUOUS,
+                Code.MIXIN_LANDING_EQUIVALENCE_UNPROVEN);
         put(map, Family.SLICE_FORM, Code.MIXIN_SLICE_FORM_UNIMPLEMENTED, Code.MIXIN_SLICE_UNSUPPORTED);
         put(
                 map,

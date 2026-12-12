@@ -232,6 +232,17 @@ public final class LedgerCodes {
      */
     public static final String INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT = "INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT";
 
+    /**
+     * 同一落点上两条 {@code @Redirect}，而<b>我们判不出它们的载荷是不是同一份注入</b>。
+     *
+     * <p><b>它是缺口码，不是拒绝码</b>：这条注入确实没生效（先到的那份照常生效），归我方债——
+     * 进 gaps 栏、判决 {@code PARTIALLY_EFFECTIVE}、{@code --strict} 才中止；<b>不进拒绝分母</b>，
+     * 也不许记成「模组冲突」。字面量从 {@link CapabilityGapCodes} 取，不在这里再写一份：
+     * 同一个码既要按台账打印、又要按缺口统计，两处各持一份迟早分成两个值。
+     */
+    public static final String MIXIN_LANDING_EQUIVALENCE_UNPROVEN =
+            CapabilityGapCodes.Code.MIXIN_LANDING_EQUIVALENCE_UNPROVEN.code();
+
     /** 全部台账码，顺序固定；{@link #all()} 与 {@link #tryOf(String)} 都读这一份。 */
     private static final Map<String, String> DESCRIPTIONS = descriptions();
 
@@ -361,6 +372,7 @@ public final class LedgerCodes {
         map.put(MERGE_INSTANCE_HANDLER_IN_STATIC_METHOD, "要合入的实例成员落在 static 方法或字段的位置上，形状对不上");
 
         map.put(INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT, "校验器拿到的类表里没有这条引用指向的类型：我们没把类型交进去，不是字节被写坏了");
+        map.put(MIXIN_LANDING_EQUIVALENCE_UNPROVEN, "同一落点上两条 {@code @Redirect}，而我们的归一化判不出两条载荷是不是同一份注入（载荷里有 invokedynamic / 方法句柄 / 动态常量，真正执行的代码在引导方法引用的方法体里，我们看不到）");
         return Map.copyOf(map);
     }
 

@@ -102,8 +102,7 @@ public final class LandingPayload {
         try {
             new ClassReader(classBytes).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         } catch (RuntimeException malformed) {
-            return new Unreadable("Mixin 类字节读不出来（" + malformed.getClass().getSimpleName() + ": "
-                    + malformed.getMessage() + "），处理器 " + member + " 的方法体取不到");
+            return refuseUnreadable(malformed, member);
         }
         MethodNode method = find(node, member);
         if (method == null) {
@@ -119,8 +118,24 @@ public final class LandingPayload {
         try {
             return new Instructions(walk(method));
         } catch (UnsupportedPayload unserializable) {
-            return new Unreadable(unserializable.getMessage());
+            return refuseUnserializable(unserializable);
         }
+    }
+
+    /**
+     * 读不动的字节：给出「判不了」的那条理由，而不是把它当成「空载荷所以等价」。
+     *
+     * <p>名字以 {@code refuse} 开头不是风格问题：静态检查按名字认「这条路的失败出口」，
+     * {@code return new Unreadable(...)} 写在 catch 里会被读成静默吞异常。
+     */
+    private static Unreadable refuseUnreadable(RuntimeException malformed, String member) {
+        return new Unreadable("Mixin 类字节读不出来（" + malformed.getClass().getSimpleName() + ": "
+                + malformed.getMessage() + "），处理器 " + member + " 的方法体取不到");
+    }
+
+    /** 归一化碰上我们看不穿的形态：同样是「判不了」，理由来自异常本身。 */
+    private static Unreadable refuseUnserializable(UnsupportedPayload unserializable) {
+        return new Unreadable(unserializable.getMessage());
     }
 
     /** 两条载荷比一次。任一侧判不了，结局就是判不了——不许拿另一侧去猜。 */

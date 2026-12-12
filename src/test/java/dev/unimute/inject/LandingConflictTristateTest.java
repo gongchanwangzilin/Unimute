@@ -1,7 +1,6 @@
 package dev.unimute.inject;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.inject.injectAt.TransformFixtures;
@@ -53,8 +52,28 @@ class LandingConflictTristateTest {
                         Map.of("bench/FirstMixin", firstBytes, "bench/SecondMixin", secondBytes)));
     }
 
+    /** 两条等价载荷共用的方法体：NOP 之后直接返回。 */
     private static Consumer<MethodVisitor> empty() {
-        return method -> method.visitInsn(Opcodes.RETURN);
+        return method -> {
+            method.visitInsn(Opcodes.NOP);
+            method.visitInsn(Opcodes.RETURN);
+        };
+    }
+
+    /**
+     * 一个方法体里调用了 {@code handlerName} 的次数。
+     *
+     * <p>不按「Mixin 类 + 原方法名」数：处理器会被合入宿主（{@code MixinMerge}），调用点压在宿主上、
+     * 方法名也可能被改名。数的是「这段宿主方法里到底调用了几次这个处理器」，那才是「注入生效几次」。
+     */
+    private static long handledBy(byte[] bytes, String member, String handlerName) {
+        return TransformFixtures.steps(bytes, member).stream()
+                .filter(step -> step.startsWith("call "))
+                .filter(step -> {
+                    String[] parts = step.split(" ");
+                    return parts.length >= 3 && parts[2].startsWith(handlerName);
+                })
+                .count();
     }
 
     @Test
@@ -76,9 +95,10 @@ class LandingConflictTristateTest {
                 "等价的两条不许有拒绝行——那正是双加载器被误杀的那条路: " + outcome.ledger());
 
         byte[] transformed = outcome.transformedClasses().get(HOST.replace('.', '/'));
-        assertEquals(1, TransformFixtures.calls(transformed, "run()V", "bench/FirstMixin", "aGate", "()V"),
-                "先到的那一份必须真的写进字节");
-        assertEquals(0, TransformFixtures.calls(transformed, "run()V", "bench/SecondMixin", "zGate", "()V"),
+        assertEquals(0, TransformFixtures.calls(transformed, "run()V", SINK, "mix", "()V"), "原调用必须被换掉");
+        assertEquals(1, handledBy(transformed, "run()V", "aGate"),
+                "先到的那一份必须真的写进字节，而且只写一次：合并后注入只生效一次");
+        assertEquals(0, handledBy(transformed, "run()V", "zGate"),
                 "合并之后不许写第二份调用：同一落点写两份会互相顶掉，而两条账都记 APPLIED");
     }
 
@@ -86,6 +106,7 @@ class LandingConflictTristateTest {
     void differentPayloadsRefuseTheLaterOneWithBothSourcesAndTheDifference() {
         // 唯一变量：第二条载荷多一条指令（语义不同）。
         Consumer<MethodVisitor> different = method -> {
+            method.visitInsn(Opcodes.NOP);
             method.visitInsn(Opcodes.ICONST_1);
             method.visitInsn(Opcodes.POP);
             method.visitInsn(Opcodes.RETURN);
@@ -100,12 +121,12 @@ class LandingConflictTristateTest {
         assertEquals(SECOND, row.mixinClass(), "被拒的是后来者，不是先到的那条");
         assertTrue(row.detail().contains(FIRST + "#" + FIRST_HANDLER),
                 "理由要写清和谁冲突（Mixin 类 + 方法）: " + row.detail());
-        assertTrue(row.detail().contains("不等价") && row.detail().contains("指令条数不同"),
-                "理由要写清差在哪，而不是只说「冲突」: " + row.detail());
+        assertTrue(row.detail().contains("不等价") && row.detail().contains("第 2 条指令不同"),
+                "理由要写清差在哪一条指令上，而不是只说「冲突」: " + row.detail());
 
         byte[] transformed = outcome.transformedClasses().get(HOST.replace('.', '/'));
-        assertEquals(1, TransformFixtures.calls(transformed, "run()V", "bench/FirstMixin", "aGate", "()V"), "先到的照常落地");
-        assertEquals(0, TransformFixtures.calls(transformed, "run()V", "bench/SecondMixin", "zGate", "()V"), "后来者不写");
+        assertEquals(1, handledBy(transformed, "run()V", "aGate"), "先到的照常落地");
+        assertEquals(0, handledBy(transformed, "run()V", "zGate"), "后来者不写");
     }
 
     @Test
@@ -129,21 +150,37 @@ class LandingConflictTristateTest {
 
         InjectionEngine.Outcome outcome = apply(empty(), lambda);
 
-        List<InjectionEngine.LedgerEntry> rows = outcome.of(InjectionEngine.Status.REFUSED);
-        assertEquals(1, rows.size(), "判不了时这一条不写字节，但要留一行: " + outcome.ledger());
-        InjectionEngine.LedgerEntry row = rows.get(0);
+        // 第三态是缺口，不是拒绝：不许出现 INJECT_LANDING_CONFLICT 那条拒绝分支。
+        assertTrue(outcome.of(InjectionEngine.Status.REFUSED).isEmpty(),
+                "判不了不许走拒绝分支——那会把我们的债记成模组冲突: " + outcome.ledger());
+        List<InjectionEngine.LedgerEntry> skipped = outcome.of(InjectionEngine.Status.SKIPPED);
+        assertEquals(1, skipped.size(), "判不了时这一条不写字节，但要留一行缺口: " + outcome.ledger());
+        InjectionEngine.LedgerEntry row = skipped.get(0);
+        assertEquals(LedgerCodes.MIXIN_LANDING_EQUIVALENCE_UNPROVEN, row.code(),
+                "缺口行必须带自己的缺口码，否则报表按码聚合时它会落进「其它」: " + row);
         assertTrue(row.detail().contains("判不了"),
                 "判不了必须写在台账上，不许静默按「相等」或「不同」处理: " + row.detail());
         assertTrue(row.detail().contains("invokedynamic"),
                 "理由要点名是哪一种形态我们看不见: " + row.detail());
         assertTrue(row.detail().contains("能力缺口"),
                 "判不了的归因必须写清是**我们**的缺口，不是模组写坏了: " + row.detail());
-        assertFalse(row.detail().contains("模组冲突"),
-                "判不了一律不许记成模组冲突——那会把我们的债记到模组头上: " + row.detail());
 
         byte[] transformed = outcome.transformedClasses().get(HOST.replace('.', '/'));
-        assertEquals(1, TransformFixtures.calls(transformed, "run()V", "bench/FirstMixin", "aGate", "()V"),
-                "先到的那份照常生效");
+        assertEquals(1, handledBy(transformed, "run()V", "aGate"), "先到的那份照常生效");
+
+        // 判决面：缺口件记部分生效，不进 PASS。
+        List<dev.unimute.failure.LoadReport.Detail> details = InjectionDetails.of(outcome);
+        assertEquals(dev.unimute.failure.LoadReport.Verdict.PARTIALLY_EFFECTIVE,
+                dev.unimute.failure.LoadReport.Artifact.deriveVerdict(details),
+                "判不了的那一条是债：整件不许记满效，也不许记成被拒");
+        String abandoned = String.join(System.lineSeparator(), new dev.unimute.failure.LoadReport(List.of(
+                        new dev.unimute.failure.LoadReport.Artifact("lambdamod.jar",
+                                dev.unimute.failure.LoadReport.Loader.FABRIC,
+                                dev.unimute.failure.LoadReport.Artifact.deriveVerdict(details),
+                                details)))
+                .abandonedLines());
+        assertTrue(abandoned.contains(LedgerCodes.MIXIN_LANDING_EQUIVALENCE_UNPROVEN),
+                "启动摘要「本次加载我们放弃了什么」里必须出现这条缺口: " + abandoned);
     }
 
     /**

@@ -125,7 +125,20 @@ class LandingPayloadTest {
 
         LandingPayload.Different different = assertInstanceOf(LandingPayload.Different.class,
                 LandingPayload.compare(shortOne, MEMBER, longer, MEMBER), "多一条指令就不是等价");
-        assertTrue(different.reason().contains("指令条数不同"), "理由要写清是条数不同: " + different.reason());
+        assertTrue(different.reason().contains("归一化后分别是 5 / 6 条指令"),
+                "理由要把两边的长度都贴出来，读的人不必自己数: " + different.reason());
+    }
+
+    @Test
+    void strictPrefixCountsAsDifferentLengths() {
+        // 纯长度差（一方是另一方的严格前缀）：分歧点不在共同前缀里，走的是条数那一支。
+        LandingPayload.Verdict verdict = LandingPayload.compare(
+                new LandingPayload.Instructions(List.of("RETURN")),
+                new LandingPayload.Instructions(List.of("RETURN", "NOP")));
+
+        LandingPayload.Different different = assertInstanceOf(LandingPayload.Different.class, verdict,
+                "条数不同就是不同，哪怕共同前缀一模一样");
+        assertTrue(different.reason().contains("指令条数不同"), "这一支要写清是条数不同: " + different.reason());
     }
 
     @Test
@@ -145,13 +158,17 @@ class LandingPayloadTest {
     void missingHandlerBodyIsUndecidable() {
         byte[] bytes = payload(0, "alpha", 1, returns());
 
-        LandingPayload.Undecidable absent = assertInstanceOf(LandingPayload.Undecidable.class,
+        LandingPayload.Unreadable absent = assertInstanceOf(LandingPayload.Unreadable.class,
                 LandingPayload.normalize(bytes, "absent(L" + SINK + ";)V"), "类里没有这个方法时不许当成空载荷");
         assertTrue(absent.reason().contains("没有方法"), absent.reason());
 
-        LandingPayload.Undecidable noClass = assertInstanceOf(LandingPayload.Undecidable.class,
+        LandingPayload.Unreadable noClass = assertInstanceOf(LandingPayload.Unreadable.class,
                 LandingPayload.normalize(null, MEMBER), "没有字节码时不许当成空载荷");
         assertTrue(noClass.reason().contains("没有这个 Mixin 类的字节码"), noClass.reason());
+
+        // 比一次的时候，这一侧取不到就折成「判不了」，不许拿另一侧去猜等价。
+        assertInstanceOf(LandingPayload.Undecidable.class, LandingPayload.compare(absent, LandingPayload.normalize(bytes, MEMBER)),
+                "一侧取不到时结局只能是判不了");
     }
 
     @Test

@@ -59,6 +59,7 @@
     {"code": "MIXIN_CONFIG_PARENT_UNSUPPORTED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-005", "zh_hint": "这个模组的注入配置继承自另一个配置，我们还不合并它；游戏可以继续，继承来的那部分注入不会生效。"},
     {"code": "MIXIN_DECLARATION_MISSING", "kind": "refusal", "category": "MOD_DEFECT", "clause": "CLS-005", "zh_hint": "这个模组声明了注入配置，包里却没有对应的注入类；这件模组这次没有加载。"},
     {"code": "MIXIN_INJECTOR_UNSUPPORTED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-005", "zh_hint": "这个模组用了我们还不支持的注入注解；游戏可以继续，那几处注入不会生效。"},
+    {"code": "MIXIN_LANDING_EQUIVALENCE_UNPROVEN", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-005", "zh_hint": "两处注入打在同一条指令上，加载器还判不出它们是不是同一件事；游戏可以继续，其中一处不会生效。"},
     {"code": "MIXIN_PLUGIN_UNSUPPORTED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-005", "zh_hint": "这个模组带了会改注入集合的插件，我们不在流程里执行它；游戏可以继续，实际生效的注入可能和它预期不同。"},
     {"code": "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT", "kind": "gap", "category": "MOD_DEFECT", "clause": "CLS-005", "zh_hint": "这个模组声明为必须的目标我们没找到，而视野也没法证明它一定不在；这件模组这次没有加载。"},
     {"code": "MIXIN_REQUIRED_TARGET_UNRESOLVED", "kind": "gap", "category": "MOD_DEFECT", "clause": "CLS-005", "zh_hint": "这个模组要求必须注入的目标解析不到，位置写错了；这件模组这次没有加载。"},

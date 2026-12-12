@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.304",
+  "frozenVersion" : "1.2.305",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "#480 成员命名空间裁定只做一次（缺口轮次重判不再叠加），并补两处判定来源用例：新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java、src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java；host/** 与 plan/** 不在冻结根内，host/LoaderPipeline.java 与 plan/MemberNamespacePlan.java 不进账。渲染风险展示已随裁定搬进同一处判定，每次加载只打一遍。按 CLS-016 与 CLS-024 记账。",
-    "added" : [ "src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java", "src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java" ],
+    "reason" : "#457 码身份落在宿主侧：入口点不可达与私有构造入口点两条归属改由码与证据判定，并补两处判定来源用例。新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/EntrypointInaccessibleAttributionTest.java、src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java；failure/**、host/** 与 docs/** 不在冻结根内，归属表与码表四份改动不进账。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/host/EntrypointInaccessibleAttributionTest.java", "src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -1433,6 +1433,11 @@
     "added" : [ "src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java", "src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "#457 码身份落在宿主侧：入口点不可达与私有构造入口点两条归属改由码与证据判定，并补两处判定来源用例。新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/EntrypointInaccessibleAttributionTest.java、src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java；failure/**、host/** 与 docs/** 不在冻结根内，归属表与码表四份改动不进账。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/host/EntrypointInaccessibleAttributionTest.java", "src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1664,6 +1669,7 @@
     "src/test/java/dev/unimute/host/EntrypointArrayParameterShapeTest.java" : [ "dimensionsComeFromDescriptorNotFromElementType", "nonArrayDimensionIsRejected", "oneDimensionalArrayStillWorks", "threeDimensionalDoubleArrayKeepsAllDimensions", "twoDimensionalIntArrayKeepsBothDimensions", "twoDimensionalObjectArrayKeepsBothDimensions" ],
     "src/test/java/dev/unimute/host/EntrypointAttributionOrderTest.java" : [ "failingStaticInitializerGetsItsOwnCodeNotALinkFailure", "noArgBody", "unsupportedArgumentsAreBlamedOnTheHostEvenWhenTheMethodIsAlsoAbsent" ],
     "src/test/java/dev/unimute/host/EntrypointContextLoaderTest.java" : [ "clearProbeProperties", "theModSeesItsOwnLoaderAndItsOwnResourcesWhileItsEntrypointRuns" ],
+    "src/test/java/dev/unimute/host/EntrypointInaccessibleAttributionTest.java" : [ "bucketsFollowTheDebtors", "theCrashPageTextIsNotSharedWithTheseCodes", "theTwoCodesHaveDifferentDebtors" ],
     "src/test/java/dev/unimute/host/EntrypointLedgerConsistencyTest.java" : [ "afterASuccessfulDispatchTheSummaryStopsNamingTheEntrypointAsNotReached" ],
     "src/test/java/dev/unimute/host/EntrypointLedgerExitTest.java" : [ "deferredLedgerGoesToTheSuppliedConsumer" ],
     "src/test/java/dev/unimute/host/EntrypointOnlyProbeModTest.java" : [ "sha256Of", "theProbeShapeIsConvertedIntoTheInitSlotWithTheArtifactHashOfTheSameBytes", "theSameProbeJarReachesPlannedTwiceWithNoInjectionSlots" ],
@@ -1738,6 +1744,7 @@
     "src/test/java/dev/unimute/host/NestedModuleDependencyTest.java" : [ "genuinelyMissingDependencyIsStillRefusedAndNamed", "getCommonSuperClass", "nestedModuleSatisfiesTheOuterModsDependency" ],
     "src/test/java/dev/unimute/host/NothingAssembledReportTest.java" : [ "aReportCannotClaimBothNothingAssembledAndArtifactRows", "emptyRefusalSetIsNotABatchRefusal", "nothingAssembledCarriesCodeAndReasonAndNoArtifactRows", "nothingAssembledSurvivesTheJsonRoundTrip" ],
     "src/test/java/dev/unimute/host/PlanSurvivorsTest.java" : [ "duplicateModIdAmongSurvivorsIsRefusedByTheGuard", "mergedUnitIsNotHandedToTheLoadPath", "nestedModuleInsideAnInputArtifactPassesTheGuard", "survivorFromAnArtifactThatWasNotAnInputIsRefusedByTheGuard", "survivorsCorrespondOneToOneWithTheInputArtifacts", "uniquenessLedgerNeverEntersTheDeclarationChannel" ],
+    "src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java" : [ "aPrivateConstructorIsCurrentlyAccessibleSoTheBranchIsUnproven" ],
     "src/test/java/dev/unimute/host/ProcessExitWithinSecondsTest.java" : [ "main", "theLoaderProcessExitsEvenWithANonDaemonThreadAlive" ],
     "src/test/java/dev/unimute/host/ProjectionCacheWarmColdTest.java" : [ "changedArtifactShaIsAMissNotAStaleHit", "installTable", "metric", "redirectCacheRoot", "restore", "secondStartupReusesTheSameBytesAndCountsAsAHit" ],
     "src/test/java/dev/unimute/host/ProjectionSemanticVersionTest.java" : [ "aNewClassInEitherSemanticPackageChangesTheVersion", "changedClassBytesChangeTheVersion", "identicalTreesGiveIdenticalVersionsAndMissingPackagesDisableIt" ],
@@ -2941,6 +2948,9 @@
     "path" : "src/test/java/dev/unimute/host/EntrypointContextLoaderTest.java",
     "sha256" : "4b9532d71288210ffd4ed55f477c1f998f415043790f07d0a4b40db0cb21ea46"
   }, {
+    "path" : "src/test/java/dev/unimute/host/EntrypointInaccessibleAttributionTest.java",
+    "sha256" : "ca13315b8dc3565230d2a82b29df1ab88e3df458ec60c197597372c1884a4981"
+  }, {
     "path" : "src/test/java/dev/unimute/host/EntrypointLedgerConsistencyTest.java",
     "sha256" : "c8d4630f7e849e6f41b2590d6ddeafa8e23775c1ddfe97b48e3917700cc2680c"
   }, {
@@ -3162,6 +3172,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/PlanSurvivorsTest.java",
     "sha256" : "c72201754498faebf7031dae434d9f579eb6bf95422e2e809b4e508279a06706"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java",
+    "sha256" : "406ea33e16957e8a29df3a43470b1d316339a982074e08c62abc3597bce3b592"
   }, {
     "path" : "src/test/java/dev/unimute/host/ProcessExitWithinSecondsTest.java",
     "sha256" : "b05fa37769f12e51d32384c9efd15c24169285c4bfe74b2bab478e591233875a"

@@ -117,6 +117,9 @@ public final class AttributionTable {
         table.put(Refusals.REGISTRY_DUPLICATE_ENTRY, Debt.OUR_DEBT);
         // 依赖与入口点/注入类的声明缺失：声明是制品写的，归模组（冲突那条按见证归冲突档）。
         table.put(Refusals.DEPENDENCY_CONFLICT, Debt.MOD_CONFLICT);
+        table.put(Refusals.ENTRYPOINT_CONSTRUCTOR_ABSENT, Debt.MOD_DEFECT);
+        // 不可访问是我们没做 setAccessible：记我方债，不记模组。
+        table.put(Refusals.ENTRYPOINT_INACCESSIBLE, Debt.OUR_DEBT);
         table.put(Refusals.DEPENDENCY_MISSING, Debt.MOD_DEFECT);
         table.put(Refusals.ENTRYPOINT_CLASS_ABSENT, Debt.MOD_DEFECT);
         table.put(Refusals.MIXIN_CLASS_ABSENT, Debt.MOD_DEFECT);

@@ -2880,5 +2880,89 @@
     "changed" : [ "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" ],
     "removed" : [ ],
     "reason" : "#490 在冻结之后补的一笔（两处永假分支删掉、渲染事实改从 IR 真实目标算）带来的新用例：新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java；plan/** 与 host/** 不在冻结根内，故 plan/RenderTier.java 与 host/LoaderPipeline.java 不进账。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 273,
+    "version" : "1.2.299",
+    "manifestSha256" : "f85dcd732ff232c1f1090289a4507e0f59003289b25bc8fb3d4e756b95cb664e",
+    "anchorSha256" : "7bdae94f7580b0458133ee6afdccb0de69d44fead7d3365b86dea3beca1a6a41",
+    "previousEntrySha256" : "49462fa8d90259d42bed1ccbf08a225294746fc265fa83a9aa0221f3e50a5306",
+    "commit" : "699f90336e1ad6e722b21d53e2bd2b61a00e3fc1",
+    "parentCommit" : "c1891b440e5a99baaf19a0d79c027e22928fb34f",
+    "added" : [ "src/test/java/dev/unimute/host/LoaderNestedNotesTest.java", "src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/host/LoaderNestedNotesTest.java", "src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java" ],
+    "removed" : [ ],
+    "reason" : "#476 L-3 的 SRG 成员名桥与 L-4 的嵌套提示补上一组判定来源用例：新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java、src/test/java/dev/unimute/host/LoaderNestedNotesTest.java；host/** 与 net/minecraftforge/** 不在冻结根内，故 host/SrgMemberNames.java、host/ModByteProjection.java、host/LoaderMain.java 与 ObfuscationReflectionHelper.java 不进账。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 274,
+    "version" : "1.2.300",
+    "manifestSha256" : "8d642c9fa7a5308168cb5a24ee147db31f30849324de14122eac86874959cb7a",
+    "anchorSha256" : "7a74863d6ede64f11d1911831801dcbd1f86c4ee6071fd1358fc91f55741f7a5",
+    "previousEntrySha256" : "e5e098c3f2f73d0ebc92ca972f4fbac4d78b69385fc4deed639d5e1a803f2307",
+    "commit" : "be5f2c1d14ca0bad7b481bd81ba511f92df14e62",
+    "parentCommit" : "7b613e3fc71e12dbdddcef18bd22d4e92980c135",
+    "added" : [ "src/test/java/dev/unimute/convert/AccessWidenerTransitiveParseTest.java", "src/test/java/dev/unimute/host/AccessWidenerApplicationTest.java" ],
+    "changed" : [ "contracts/compat.json", "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/AccessWidenerTransitiveParseTest.java", "src/test/java/dev/unimute/host/AccessWidenerApplicationTest.java" ],
+    "removed" : [ ],
+    "reason" : "#477 让 access widener 的传递维度真正作用到类字节：schema amendment 给 aw 条目加可选 transitive 字段（缺省按不传递处理，旧 IR 读进来语义不变），contracts/compat.json 的 umir 摘要在同一笔重算（declaredSha 由 fcd2bf61 变 257205e0）。新增 2 / 变更 2 / 移除 0。新增 src/test/java/dev/unimute/convert/AccessWidenerTransitiveParseTest.java、src/test/java/dev/unimute/host/AccessWidenerApplicationTest.java；变更 schema/umir-v1.schema.json、contracts/compat.json。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 275,
+    "version" : "1.2.301",
+    "manifestSha256" : "9affd34151d90d41fb261cb649c7b56c2b8b36e4e73792d1709ea915c5119819",
+    "anchorSha256" : "d8c95aaa4e00c185db067bffdb4da009db2e4f67ab47f0281a8637d978b53f90",
+    "previousEntrySha256" : "48a8ab161a6697facfc24308a8db470216787a0bec0aa4d33cf3572933b08953",
+    "commit" : "cb7ec24976230e68d6016ba4bb40f2c0ee337b12",
+    "parentCommit" : "be5f2c1d14ca0bad7b481bd81ba511f92df14e62",
+    "added" : [ ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java" ],
+    "removed" : [ ],
+    "reason" : "#477 的 access widener 应用路径让 architectury-9.2.14-fabric 的真实缺口由 284 降到 30（CI run 49014404635 在 head cb7ec2497 上对 45 件的实测，问题清单里只有这一件），按该用例自身口径「变少也失败并要求同步更新基线」把基线一并改掉：变更 1 / 新增 0 / 移除 0，唯一路径 src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java，其余 44 件一个未动。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 276,
+    "version" : "1.2.302",
+    "manifestSha256" : "58556ff44a931efbc395148d474abaefaef0d90f4b52735671f63308aac654af",
+    "anchorSha256" : "501fd77da3db17073e805c94e4c55608c9b316d764965a3d0dcb18a31483d5cc",
+    "previousEntrySha256" : "3f393f9021b210207990c18102234106d15d9746bd9a5408795d57748ab165f4",
+    "commit" : "1526d78864534a28ebe906263dd36b157752608e",
+    "parentCommit" : "cb9dad6afa8a7f698b5dd8e85c4f8da6d906e489",
+    "added" : [ "src/test/java/dev/unimute/preflight/host/OfficialNameTargetProjectionTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/OfficialNameTargetProjectionTest.java" ],
+    "removed" : [ ],
+    "reason" : "#501 官方名目标投影：混合命名空间里带官方名的注入目标不再一律判未解析，按映射表有没有 mojmap 列分两路，判不了仍带码拒绝。新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/preflight/host/OfficialNameTargetProjectionTest.java；host/** 不在冻结根内，host/LoaderMain.java 不进账。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 277,
+    "version" : "1.2.303",
+    "manifestSha256" : "f70723e277cfc3691fe20e95fbbde8fc28b87d0e2cddfa565de48a9ccb68d0d2",
+    "anchorSha256" : "61afefccfadd8022ba561be99cf47c698a565f1446126c4d41ef97b90df48e4f",
+    "previousEntrySha256" : "6c2c4aa9f16b3ff0caa9629135b2ba898d55c34c268f0829f554c2f30ddd2df6",
+    "commit" : "a353fde0e3bac00a52b42dc318f2aa4d304bad84",
+    "parentCommit" : "67c179a9307f5f1408b1bc63c77d91412fdb414d",
+    "added" : [ "src/test/java/dev/unimute/convert/NestedModIdSamePayloadDedupeTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/convert/NestedModIdSamePayloadDedupeTest.java" ],
+    "removed" : [ ],
+    "reason" : "#502 同一 mod id 且内嵌载荷字节相同才去重：两件不同父制品各自打包同一内嵌库时保留一份，同 id 不同载荷仍按重复模组拒绝。新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/convert/NestedModIdSamePayloadDedupeTest.java；convert/** 不在冻结根内，convert/NestedModules.java 不进账。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 278,
+    "version" : "1.2.304",
+    "manifestSha256" : "c0acdcb14afb107337538575929c1e6c49f3ba62465f0882a5585c6b931e0cb9",
+    "anchorSha256" : "3d85bf099a0f70696bf2147195d0810153b587b966def18d8018bb414f849fe5",
+    "previousEntrySha256" : "84dcdcbb1c46de5c6592d8edc13fe07c00ff52af9be2857ee21dc859c251ac21",
+    "commit" : "65e96e07be5ee38a4c9c12430185db65e63d44ab",
+    "parentCommit" : "4f42d63bdda2794029a2c081d6de65d4125afac3",
+    "added" : [ "src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java", "src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java", "src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java" ],
+    "removed" : [ ],
+    "reason" : "#480 成员命名空间裁定只做一次（缺口轮次重判不再叠加），并补两处判定来源用例：新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java、src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java；host/** 与 plan/** 不在冻结根内，host/LoaderPipeline.java 与 plan/MemberNamespacePlan.java 不进账。渲染风险展示已随裁定搬进同一处判定，每次加载只打一遍。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 279,
+    "version" : "1.2.305",
+    "manifestSha256" : "92dc542a26d8c1d10f7896482cedadc6b5657d64ee5251cceddcaca3c9aaf7e2",
+    "anchorSha256" : "37a8e34bb7179b9226797ea9f20d781d22947b37a4d7f97400d5cf28411c88b7",
+    "previousEntrySha256" : "833ec13ae75d06bec1d6c254093e7c812ee454fa48810aeaac35f06897844778",
+    "commit" : "fc47a94c8c9f72a2f993062244a34f49167728b6",
+    "parentCommit" : "ea9e61d2b6a22331311f8024d583c3d6f9366d85",
+    "added" : [ "src/test/java/dev/unimute/host/EntrypointInaccessibleAttributionTest.java", "src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/host/EntrypointInaccessibleAttributionTest.java", "src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java" ],
+    "removed" : [ ],
+    "reason" : "#457 码身份落在宿主侧：入口点不可达与私有构造入口点两条归属改由码与证据判定，并补两处判定来源用例。新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/EntrypointInaccessibleAttributionTest.java、src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java；failure/**、host/** 与 docs/** 不在冻结根内，归属表与码表四份改动不进账。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

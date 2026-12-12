@@ -86,9 +86,9 @@ public record HostFailure(String code, String subject, String clause, String det
     /** 入口点方法在声明类及其父类里都不存在（name+descriptor 精确匹配）。 */
     public static final String ENTRYPOINT_METHOD_ABSENT = "ENTRYPOINT_METHOD_ABSENT";
     /** 实例入口点没有可用的无参构造器，无法实例化。 */
-    public static final String ENTRYPOINT_CONSTRUCTOR_ABSENT = "ENTRYPOINT_CONSTRUCTOR_ABSENT";
+    public static final String ENTRYPOINT_CONSTRUCTOR_ABSENT = dev.unimute.failure.Refusals.ENTRYPOINT_CONSTRUCTOR_ABSENT;
     /** 入口点的类或方法存在但不可访问（private、隐藏类等）。 */
-    public static final String ENTRYPOINT_INACCESSIBLE = "ENTRYPOINT_INACCESSIBLE";
+    public static final String ENTRYPOINT_INACCESSIBLE = dev.unimute.failure.Refusals.ENTRYPOINT_INACCESSIBLE;
     /** 入口点自身抛了异常。 */
     public static final String ENTRYPOINT_INVOCATION_FAILED = "ENTRYPOINT_INVOCATION_FAILED";
     /** 入口点描述符不是合法方法描述符，或把 {@code <clinit>} 当入口点。 */

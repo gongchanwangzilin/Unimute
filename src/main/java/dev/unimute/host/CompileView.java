@@ -334,6 +334,13 @@ public final class CompileView {
                             written = transformed;
                         }
                     }
+                    // AW 与 AT 同一条链上的相邻两步：编译视图里也必须落地，否则「编译期能过、运行期不能过」。
+                    // 同一条不变式（只许访问位变化）对这一步同样成立，所以在写回之前再校验一次。
+                    byte[] awWidenedBytes = AccessWidenerEngine.apply(internalNameOf(bytes), written);
+                    if (awWidenedBytes != written) {
+                        requireOnlyAccessDiffers(entry.getName(), written, awWidenedBytes);
+                        written = awWidenedBytes;
+                    }
                 }
                 ZipEntry copy = new ZipEntry(entry.getName());
                 copy.setTime(0L);

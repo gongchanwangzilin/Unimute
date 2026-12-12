@@ -12,6 +12,7 @@ import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.MappingProfile;
+import java.util.Comparator;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -333,6 +334,9 @@ public final class NestedModules {
         if (declaredTwice.isPresent()) {
             return new Result.Refused(declaredTwice.get());
         }
+        // 判决没拒（含「同 id 同 payload」那一档）之后再去重：留下的那一份进装配，
+        // 丢掉的来源已经写在 collisionNotes 的 kept/dropped 行里，不静默。
+        entries = dropDuplicatedPayloads(grouped);
         if (entries.isEmpty()) {
             // 「零条目 + 零说明」是静默少算：调用方拿到空清单时无法区分「这件不是模组」和
             // 「我们把它丢了」。外层与内嵌都没有描述符时必须有这一行，且在条数上自证扫过哪几层。
@@ -373,10 +377,32 @@ public final class NestedModules {
             for (Entry entry : same) {
                 origins.add(origin(entry.outerArtifact(), entry.innerPath()));
             }
+            List<String> payloads = payloadHashes(same);
+            if (payloads.size() == 1) {
+                // 同一份载荷被打了两遍（同一个内嵌库出现在两个来源里）：不是冲突，去重即可。
+                // kept 写留下来的那一处来源、dropped 写被丢掉的来源，玩家据此能看出我们做过选择。
+                String keptOrigin = origin(keepOrder(same).get(0).outerArtifact(),
+                        keepOrder(same).get(0).innerPath());
+                List<String> dropped = new ArrayList<>();
+                for (String candidate : origins) {
+                    if (!candidate.equals(keptOrigin)) {
+                        dropped.add(candidate);
+                    }
+                }
+                lines.add(EventCodes.NESTED_MOD_ID_COLLIDES + " artifact=" + same.get(0).outerArtifact()
+                        + " id=" + group.getKey()
+                        + " kept=" + keptOrigin
+                        + " dropped=" + String.join(",", dropped)
+                        + " payload=" + payloads.get(0)
+                        + " reason=同 id 同 payload（逐字节相同的那一份），已去重只装一份；"
+                        + "这不是冲突，拒掉它等于把同一个库打了两次的制品判死");
+                continue;
+            }
             lines.add(EventCodes.NESTED_MOD_ID_COLLIDES + " artifact=" + same.get(0).outerArtifact()
                     + " id=" + group.getKey()
                     + " sources=" + String.join(",", origins)
-                    + " reason=同一个制品里两处声明了同一个 mod id，运行期只能装一份；"
+                    + " payloads=" + String.join(",", payloads)
+                    + " reason=同一个制品里两处声明了同一个 mod id 且 payload 不同，运行期只能装一份；"
                     + "这是冲突不是能力缺口，判决按冲突规则显式拒绝而不是先到者胜");
         }
         return lines;
@@ -420,8 +446,15 @@ public final class NestedModules {
             if (origins.size() < 2) {
                 continue;
             }
+            List<String> payloads = payloadHashes(same);
+            if (payloads.size() == 1) {
+                // 同 id 同 payload：不是两份声明，是同一份载荷被打了两遍。去重在 collect 里做，
+                // 这里不拒——拒掉等于把「同一个库随包带了两次」判成制品缺陷。
+                continue;
+            }
             String detail = "制品 " + jar.fileName() + " 把模组 id \"" + group.getKey() + "\" 声明了 "
                     + same.size() + " 次：" + String.join(" 与 ", origins)
+                    + "，两份载荷逐字节不同（sha256=" + String.join(" / ", payloads) + "）"
                     + "。同一个制品里同一个 id 只能装一份，这是制品自己写重了——不是两个模组撞车，"
                     + "也不是我们没有承载；按既定口径显式拒绝，不做先到者胜，也不静默丢掉其中一份";
             return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
@@ -432,6 +465,49 @@ public final class NestedModules {
                     new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, origins))));
         }
         return Optional.empty();
+    }
+
+    /**
+     * 一组同 id 条目各自的载荷 sha256（去重后，按出现序）。
+     *
+     * <p>载荷身份取 {@code UmIr.Artifact#sha256()}：它就是这一层容器的内容摘要（外层制品或内嵌 jar），
+     * 现成的，不为这条判据多读一次盘。<b>用它区分「同一份库打了两遍」与「两份不同的载荷」</b>——
+     * 前者是我们该去重的读法重复，后者才是制品写重了。
+     */
+    private static List<String> payloadHashes(List<Entry> same) {
+        List<String> hashes = new ArrayList<>();
+        for (Entry entry : same) {
+            String sha = entry.ir().artifact().sha256();
+            if (!hashes.contains(sha)) {
+                hashes.add(sha);
+            }
+        }
+        return hashes;
+    }
+
+    /** 同组条目的固定顺序：按来源串排序，与枚举顺序无关（去重留哪一份不能靠枚举的运气）。 */
+    private static List<Entry> keepOrder(List<Entry> same) {
+        List<Entry> ordered = new ArrayList<>(same);
+        ordered.sort(Comparator.comparing(entry -> origin(entry.outerArtifact(), entry.innerPath())));
+        return ordered;
+    }
+
+    /**
+     * 同一 id 下 payload 逐字节相同的条目只留一份（其余来源已在观测行里点名）。
+     *
+     * <p>为什么不在这里也处理「payload 不同」：那种已经由 {@link #collisionRefusal} 整件拒绝，
+     * 能走到这一步的分组要么只有一个条目，要么全是同一份载荷。
+     */
+    private static List<Entry> dropDuplicatedPayloads(Map<String, List<Entry>> grouped) {
+        List<Entry> kept = new ArrayList<>();
+        for (List<Entry> same : grouped.values()) {
+            if (same.size() < 2 || payloadHashes(same).size() > 1) {
+                kept.addAll(same);
+                continue;
+            }
+            kept.add(keepOrder(same).get(0));
+        }
+        return kept;
     }
 
     /** 按 mod id 归组，插入序即条目序（外层在前、内嵌按路径字典序），判决因此与排序无关。 */

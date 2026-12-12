@@ -249,6 +249,9 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         // 装配自证：无条件打印，`files=0` 也打。没有这一行时「AT 读了 0 个文件」与「装配根本没被调用」
         // 在日志里长得一模一样，而两者的修法完全不同（前者是数据没发出去，后者是接线漏了）。
         System.out.println(dev.unimute.inject.at.AccessTransformerEngine.summary());
+        // access widener 的自证行同样无条件打印：`declared=0` 与「装了但只命中 0 条」是两个事实，
+        // 而两者的修法完全不同（前者是制品没声明，后者是我们的目标名/命名空间对不上）。
+        System.out.println(AccessWidenerEngine.summary());
         // 接口注入的自证行同样无条件打印：`table=absent` 与「表装了但一条没命中」必须能分开。
         System.out.println(InterfaceInjection.line("loading"));
         // 能力存档的已知边界：进启动摘要，不只写在 javadoc 里——数据不落盘是玩家会遇到的事，
@@ -893,6 +896,8 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             // 对模组类没有语义）。放在写回校验之前，校验器看到的就是最终会进 JVM 的那份字节。
             // 与 ClassTransforms 是同一条类变换链上的相邻两步，不是第二套 classloader。
             bytes = dev.unimute.inject.at.AccessTransformerEngine.apply(internal, bytes);
+            // access widener 与 AT 是同一条链上的相邻两步，判据不同、位置相同：都必须在字节进 JVM 之前落地。
+            bytes = AccessWidenerEngine.apply(internal, bytes);
             // access 位白名单：Forge 有几处 API 成立的前提是加载期摘掉原版的类级修饰符
             // （Ingredient 的 FINAL、EnchantmentCategory 的 ABSTRACT）。白名单外一个字节不动，
             // 命中时逐条打 class-transform 行。放在静态成员补丁之前：补丁那一步可能依赖类已不是 abstract。

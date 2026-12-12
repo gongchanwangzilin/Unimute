@@ -51,6 +51,16 @@
   在这 25 个类名被贴出并查明之前，任何「这个类不存在」的结论都要打折扣。消解条件：这 25 个类各自
   有类事实 + 成员表 + 索引键三样证据。
 
+### P5 命名空间：已修（2026-12-12）
+
+**P5 命名空间：已修（合入 head `ea9e61d2b`，PR #480；判定面对 lithium / krypton / sodium 三件各跑一次，`renamed=0` 三件全中，`MEMBER_RENAMED` 与引用陈旧拒绝均 0 行）。** 修法：`@Shadow`/`@Overwrite`/`@Accessor`/`@Invoker` 记为宿主已有成员的重述、不计新增；事实按 `unit|owner#name+desc` 去重；裁定粒度改为单元且名字已带 `$` 不再套前缀；`preflight` 只裁定一次；存盘只增不删。
+
+补充事实（测量口径）：`@Shadow` 被计入「新增成员」的原因是 `LoaderPipeline#collectMemberAdditions` 只跳过
+`<init>` 与 `lambda$`；同一 `(unit, owner, member, kind)` 会按 `config × mixin × member × target` 重复入账；
+`decide()` 在缺口轮次里会被重复调用，已安装的 `unimute$…` 名再套一层前缀。
+上面那组 `renamed>0` 是**修前读数**（PR #460 合入的代码）；修法与三件 `renamed=0` 的读数见本节首段（PR #480，head `ea9e61d2b`）。
+合入 ≠ 验收通过：本条就是把「合入」与「验收」分开记的那一格。
+
 ## 二·五、A4 注入落点：两笔待做（2026-12-12）
 
 - **方法体 `Code` 字节的直接比较需要一个自写的 class 读取器**：用户口径的主判据是「先比方法体字节的 sha256」，
@@ -176,6 +186,24 @@
    让普通三类修饰符真正生效；② `transitive-*` 解析成基础修饰符 + 传递维（IR 维度随应用路径一起提 amendment，
    **没有消费者之前不进 `schema/`**）；③ 两类都生效后再谈按依赖方传递。落地判据 = 一件真实依赖 AW 的制品
    在接上前后有可对照的状态变化（`docs/known-gaps.md` 与 `records/` 各留一份证据）。
+4. **已落地的那一半（2026-12-12，AW 应用路径第一批）**：`host/AccessWidenerEngine` 在
+   `HostClassLoader`（定义原版类之前）与 `CompileView`（编译视图）两处按声明改写 access 位，
+   `convert/AccessWidenerFile#modifierOf` 认 `transitive-` 前缀，IR `AccessWidenerDeclaration` 带 `transitive` 维
+   （`schema/umir-v1.schema.json` 同步加 optional 字段）。**仍未接线的一半**：判定档
+   （`JarInjectionTargetRegistry#accessOf` → `AccessVerdict.WIDENED`）没有变，仍然从未产出过——
+   **字节已放宽、判定档未接线，这两句必须一起看**，否则会误以为 `WIDENED` 生效了。
+5. **字节级对照已完成、游戏内未验（发布前必验项）**：AW 应用路径已落地并完成字节级对照——
+   `libs/maps/official-mojmap-intermediary-d725f882.tiny`（sha256 `d725f882…`）把 38 个类级目标 remap 成
+   intermediary 后，接上后 `changed=36/38`、`declared=700 applied=39 transitive-applied=22`，同一输入两次逐字节相等
+   （`net/minecraft/class_1959$class_5482` access `0x30 → 0x31`）。**「游戏内 `IllegalAccessError` / `NoSuchMethodError`
+   消失」这一层未验证，属发布前必验项**——它不能被「单测 + 字节证据」替代。
+6. **已知盲区：判定档 `WIDENED` 仍未接线（不是漏做）**：现状 = **字节已放宽、判定档未接线**；后果 = **报表与预检看不到
+   放宽状态**（`JarInjectionTargetRegistry#accessOf` 的 `AccessVerdict.WIDENED` 仍从未产出）。这是有意留给下一笔的接线，
+   在它落地之前，任何「本次放宽了几条」只能从启动摘要的 `access-widener declared/applied/missed` 那一行读。
+7. **代价（全局放宽，必须明说）**：我们只有一个宿主类空间，所以 `transitive-*` 与普通声明在字节层面同效。
+   全局放宽意味着「**不依赖它的模组也可能拿到放宽**」，方向是**更宽松而不是更严**，**不会误杀**正常模组，
+   但可能让某些模组走到上游不会走的路径。启动摘要里有一行 `access-widener: N 条 transitive 已全局放宽
+   （上游只对依赖方生效）`，`docs/known-gaps.md` 这一节与 PR 正文同时留档。
 
 ## 四、明确不在范围内
 
@@ -289,3 +317,10 @@ bash ~/.capy/work/runlog.sh gap8 -- javap -p -c <artifact.jar>  # 处理器返�
 **输入**：打包后的 dist 路径（`<dist.jar>`），不是源码树——单测看不见打包结果。
 **命令**：`bash scripts/check-dist-has-no-shape-assets.sh <dist.jar>`；缺产物时退出码 2（「没跑起来」不算通过），有条目时逐条打印并退出 1。
 **这条不等于「已覆盖」**：它只证明「这次打出来的包没带形状档案」，不证明任何运行期能力存在。
+
+## 九、当前运行形态下不可达的判决分支
+
+- **`ENTRYPOINT_INACCESSIBLE`（LOADER_DEFECT）**：入口构造器/方法存在但不可访问时使用。实测：`Constructor#trySetAccessible()` 对**未命名模块**里的类**返回 true**，所以 private 构造器的普通模组类照常实例化，该分支触发不了。
+  - 证据用例：`src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java`（断言 `Outcome.Ran`；它变红即说明运行形态变了、该分支第一次被真实触发，届时改为断言该码）。
+  - **机械触发条件**：`Constructor#trySetAccessible()`（或 `Method#trySetAccessible()`）对入口类返回 `false`；等价形态是入口类落在**具名模块**或**隐藏类**里。
+  - 按项目口径：本笔的产出点在当前形态下**未分过类**，不算验过。

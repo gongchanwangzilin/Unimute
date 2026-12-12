@@ -163,8 +163,26 @@ public final class LoaderPipeline {
      */
     private final List<dev.unimute.plan.MemberAddition> memberAdditions = new ArrayList<>();
 
+    /**
+     * P5 事实的去重键：{@code unit|owner#name descriptor}。
+     *
+     * <p>同一个混合类可能在多份配置里被列两次、同一个成员也可能被同一单元的两条声明各收一次；
+     * 不去重就会让「同一单元的两条事实」在裁定里被当成冲突，于是出现
+     * {@code from=krypton to=krypton$field_11651}（两侧同一个单元）这种误改名——主验收实测。
+     */
+    private final java.util.Set<String> memberAdditionKeys = new java.util.HashSet<>();
+
     /** 单元 → 本轮确定性排序位次（转换顺序 = 输入制品的确定性顺序；落盘保证跨运行稳定）。 */
     private final Map<String, Integer> memberNamespaceRanks = new LinkedHashMap<>();
+
+    /**
+     * P5 的裁定结果，**一次装载只算一次**。
+     *
+     * <p>缺口轮次会重复调 {@link #preflight}（摘掉注入声明再判一次），裁定若每轮重算，就会把
+     * 已经套上前缀的名字再套一层（{@code lithium$…} → {@code unimute$lithium$18d82641$…}），
+     * 那不是「多算一遍」，那是改坏字节。
+     */
+    private dev.unimute.plan.MemberNamespacePlan.Decision memberNamespace;
 
     /**
      * 改名裁定的落盘根（游戏目录）。{@code null} = 这次不落盘（用例与无游戏目录的路径），
@@ -874,6 +892,21 @@ public final class LoaderPipeline {
         };
     }
 
+    /**
+     * 把本次装载的 access widener 声明装进应用点（定义期放宽）。
+     *
+     * <p>范围取 {@code survivors} 而不是 {@code convertedMods}：被依赖判决摘掉的制品不进运行期，
+     * 给它们放宽等于让一件没加载的制品影响了别人的字节。声明本身在 `Identity#accessWideners()` 上，
+     * 与 IR 同源，不重新解析文件。
+     */
+    private static void installAccessWideners(List<UmIr.Mod> survivors) {
+        List<UmIr.AccessWidener> wideners = new ArrayList<>();
+        for (UmIr.Mod mod : survivors) {
+            wideners.addAll(mod.mod().accessWideners());
+        }
+        AccessWidenerEngine.install(wideners);
+    }
+
     /** CONVERT 阶段：制品 → UMIR。任一份制品被拒绝即整体拒绝（CLS-006）。 */
     public Stage convert(List<Path> ordered) throws IOException {
         List<UmIr.Mod> mods = new ArrayList<>();
@@ -1463,6 +1496,7 @@ public final class LoaderPipeline {
                 + (sha == null || sha.length() < 12 ? sha : sha.substring(0, 12));
         boolean overrideCheckNoted = false;
         boolean uniqueOnlyNoted = false;
+        int reboundMembers = 0;
         for (UmIr.MixinConfig config : ir.mixins()) {
             for (UmIr.MixinClass mixin : config.mixins()) {
                 java.util.Set<String> targets = new java.util.TreeSet<>();
@@ -1490,46 +1524,112 @@ public final class LoaderPipeline {
                             + "覆写/接口实现这类「不许改名」的判据在事实收集这一步不生效（撞上时由落点裁定暴露）");
                 }
                 for (DeclaredMember member : declaredMembers(jar.requireEntry(entry))) {
+                    if (!member.additive()) {
+                        reboundMembers++;
+                        continue;
+                    }
                     for (String target : targets) {
+                        dev.unimute.plan.MemberKey key = new dev.unimute.plan.MemberKey(
+                                target, member.name(), member.descriptor(), member.kind());
+                        if (!memberAdditionKeys.add(unitId + "|" + key.slot())) {
+                            continue;
+                        }
                         memberAdditions.add(new dev.unimute.plan.MemberAddition(
                                 unitId,
                                 ir.artifact().fileName(),
                                 identity,
                                 rank,
-                                new dev.unimute.plan.MemberKey(
-                                        target, member.name(), member.descriptor(), member.kind()),
+                                key,
                                 mixin.className() + "#" + member.name() + member.descriptor(),
                                 true));
                     }
                 }
             }
         }
+        if (reboundMembers > 0) {
+            formatNotes.add("member-namespace fact-note 制品=" + ir.artifact().fileName()
+                    + " rebound-members=" + reboundMembers
+                    + " —— @Shadow/@Overwrite/@Accessor/@Invoker 的声明是宿主已有成员的重述，不计「新增」"
+                    + "（把它们当新增就会给真实模组误改名）");
+        }
     }
 
-    /** 一条「名字 + 描述符 + 种类」的声明事实：owner 由调用方按 target 填，不在这里造空 owner 的键。 */
-    private record DeclaredMember(String name, String descriptor, dev.unimute.plan.MemberKey.Kind kind) {}
+    /**
+     * 一条「名字 + 描述符 + 种类」的声明事实：owner 由调用方按 target 填，不在这里造空 owner 的键。
+     *
+     * @param additive 这条声明是不是「往宿主类上新增一个成员」。{@code false} = 它重述或替换宿主已有成员
+     *                 （{@code @Shadow}/{@code @Overwrite}/{@code @Accessor}/{@code @Invoker}），不能当新增
+     */
+    record DeclaredMember(
+            String name, String descriptor, dev.unimute.plan.MemberKey.Kind kind, boolean additive) {}
 
-    /** 一个混合类自己声明的字段与方法（去掉 {@code <init>}/{@code <clinit>} 与合成 lambda 体）。 */
-    private static java.util.List<DeclaredMember> declaredMembers(byte[] bytes) {
+    /**
+     * 一条成员的注解只看这一个问题：它是不是宿主已有成员的再声明。
+     *
+     * <p>{@code @Shadow} 是空声明（目标成员已经在宿主类里）、{@code @Overwrite} 是替换、{@code @Accessor}/
+     * {@code @Invoker} 生成的桥也指向已有成员。四类都不是新增——把它们记成新增，就会在「两个单元撞同一个
+     * 新成员」这条判据上把只读的影子和真实的新增混在一起，结果是给正常模组改名（主验收实测）。
+     */
+    private static final java.util.Set<String> REBOUND_ANNOTATIONS = java.util.Set.of(
+            "Lorg/spongepowered/asm/mixin/Shadow;",
+            "Lorg/spongepowered/asm/mixin/Overwrite;",
+            "Lorg/spongepowered/asm/mixin/gen/Accessor;",
+            "Lorg/spongepowered/asm/mixin/gen/Invoker;");
+
+    /**
+     * 一个混合类自己声明的字段与方法（去掉 {@code <init>}/{@code <clinit>} 与合成 lambda 体）。
+     *
+     * <p>包内可读：{@code @Shadow} 那一类被判成「重述」还是「新增」，只能用同一份字节加/不加注解各验一次，
+     * 从制品那一头造不出这条对照。
+     */
+    static java.util.List<DeclaredMember> declaredMembers(byte[] bytes) {
         java.util.List<DeclaredMember> declared = new java.util.ArrayList<>();
         new org.objectweb.asm.ClassReader(bytes)
                 .accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
                     @Override
                     public org.objectweb.asm.FieldVisitor visitField(
                             int access, String name, String descriptor, String signature, Object value) {
-                        if (renamableMemberName(name)) {
-                            declared.add(new DeclaredMember(name, descriptor, dev.unimute.plan.MemberKey.Kind.FIELD));
-                        }
-                        return null;
+                        return new org.objectweb.asm.FieldVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                            private boolean rebound;
+
+                            @Override
+                            public org.objectweb.asm.AnnotationVisitor visitAnnotation(
+                                    String annotationDescriptor, boolean visible) {
+                                rebound |= REBOUND_ANNOTATIONS.contains(annotationDescriptor);
+                                return null;
+                            }
+
+                            @Override
+                            public void visitEnd() {
+                                if (renamableMemberName(name)) {
+                                    declared.add(new DeclaredMember(name, descriptor,
+                                            dev.unimute.plan.MemberKey.Kind.FIELD, !rebound));
+                                }
+                            }
+                        };
                     }
 
                     @Override
                     public org.objectweb.asm.MethodVisitor visitMethod(
                             int access, String name, String descriptor, String signature, String[] exceptions) {
-                        if (renamableMemberName(name)) {
-                            declared.add(new DeclaredMember(name, descriptor, dev.unimute.plan.MemberKey.Kind.METHOD));
-                        }
-                        return null;
+                        return new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                            private boolean rebound;
+
+                            @Override
+                            public org.objectweb.asm.AnnotationVisitor visitAnnotation(
+                                    String annotationDescriptor, boolean visible) {
+                                rebound |= REBOUND_ANNOTATIONS.contains(annotationDescriptor);
+                                return null;
+                            }
+
+                            @Override
+                            public void visitEnd() {
+                                if (renamableMemberName(name)) {
+                                    declared.add(new DeclaredMember(name, descriptor,
+                                            dev.unimute.plan.MemberKey.Kind.METHOD, !rebound));
+                                }
+                            }
+                        };
                     }
                 }, org.objectweb.asm.ClassReader.SKIP_CODE | org.objectweb.asm.ClassReader.SKIP_DEBUG
                         | org.objectweb.asm.ClassReader.SKIP_FRAMES);
@@ -1549,6 +1649,32 @@ public final class LoaderPipeline {
             }
         }
         return modId;
+    }
+
+    /**
+     * P5 的裁定与它那几行摘要：**一次装载只做一次**，结果留在 {@link #memberNamespace}。
+     *
+     * <p>为什么单独一个方法而不是写在 {@code preflight} 里：{@code preflight} 会被缺口轮次重复调用，
+     * 而这里必须只有第一次到达。
+     */
+    private void judgeMemberNamespace() {
+        dev.unimute.plan.MemberNamespacePlan.Decision members =
+                dev.unimute.plan.MemberNamespacePlan.decide(MEMBER_NAMESPACE_RULES, memberAdditions, configRoot);
+        members.ledger().forEach(line -> formatNotes.add("member-namespace " + line));
+        members.risks().forEach(line -> formatNotes.add("member-namespace " + line));
+        // 渲染档风险行：单独一节，带既有码；**只做展示**，不参与 gaps 计数、不改变任何判决。
+        // 与 decide() 同处一次判定，所以每次加载只打一遍（重判不重复打印）。
+        java.util.List<dev.unimute.plan.MemberNamespacePlan.RenderRiskLine> renderRisks =
+                dev.unimute.plan.MemberNamespacePlan.renderRiskLines(memberAdditions);
+        renderRisks.forEach(line -> formatNotes.add("member-namespace-render " + line.code() + " " + line.text()));
+        formatNotes.add("member-namespace-render rows=" + renderRisks.size() + " gaps-source=unchanged");
+        formatNotes.add("member-namespace renamed=" + members.renamed() + " facts=" + memberAdditions.size()
+                + " store=" + members.store().map(java.nio.file.Path::toString).orElse("none"));
+        if (configRoot == null) {
+            formatNotes.add("member-namespace store=none —— 本次没有游戏目录，改谁不落盘，"
+                    + "下次启动可能改另一个人（这是事实，不是警告）");
+        }
+        memberNamespace = members;
     }
 
     /** 渲染档：known-only 覆盖 + 三查，结论全部进摘要（不拒；是否在 strict 下转拒绝由调用方决定）。 */
@@ -1605,22 +1731,12 @@ public final class LoaderPipeline {
             return new Stage.Refused(refused.refusals());
         }
         // P5：成员命名空间的裁定必须在任何字节被改写之前做完，结果装进字节层（ModByteProjection / InjectionWiring）。
-        dev.unimute.plan.MemberNamespacePlan.Decision members =
-                dev.unimute.plan.MemberNamespacePlan.decide(MEMBER_NAMESPACE_RULES, memberAdditions, configRoot);
-        MemberNamespace.install(members.renames());
-        members.ledger().forEach(line -> formatNotes.add("member-namespace " + line));
-        members.risks().forEach(line -> formatNotes.add("member-namespace " + line));
-        // 渲染档风险行：单独一节，带既有码；**只做展示**，不参与 gaps 计数、不改变任何判决。
-        java.util.List<dev.unimute.plan.MemberNamespacePlan.RenderRiskLine> renderRisks =
-                dev.unimute.plan.MemberNamespacePlan.renderRiskLines(memberAdditions);
-        renderRisks.forEach(line -> formatNotes.add("member-namespace-render " + line.code() + " " + line.text()));
-        formatNotes.add("member-namespace-render rows=" + renderRisks.size() + " gaps-source=unchanged");
-        formatNotes.add("member-namespace renamed=" + members.renamed() + " facts=" + memberAdditions.size()
-                + " store=" + members.store().map(java.nio.file.Path::toString).orElse("none"));
-        if (configRoot == null) {
-            formatNotes.add("member-namespace store=none —— 本次没有游戏目录，改谁不落盘，"
-                    + "下次启动可能改另一个人（这是事实，不是警告）");
+        // 只做一次：本方法在缺口轮次里会被再调（摘掉注入声明再判一次），重算会把同一批事实再裁定一遍，
+        // 而字节层已经按上一轮的结论改过名——两层前缀就是这么叠出来的。事实在转换期已经收齐，不会因再判而变。
+        if (memberNamespace == null) {
+            judgeMemberNamespace();
         }
+        MemberNamespace.install(memberNamespace.renames());
         renderTierLines(mods);
         MixinPreflight.Result result = preflight.check(mods, host);
         if (result instanceof MixinPreflight.Result.Refused refused) {
@@ -1681,6 +1797,10 @@ public final class LoaderPipeline {
         for (String line : loadOrder.report()) {
             System.out.println("load-order " + line);
         }
+        // access widener 在这里装：声明由本类自己带（`Identity#accessWideners()`），字节的落地在
+        // `HostClassLoader` 定义原版类之前。装进来的范围就是「本次真的进运行期的那些单元」——
+        // 被依赖判决摘掉的制品不再放宽（否则是给一件没加载的制品放宽）。
+        installAccessWideners(survivors);
         // 零模组不是拒绝：没有制品，就没有可拒的东西。只有「带着拒绝记录」才是拒绝（全部制品被拒），
         // 否则空装载集合是一次合法的零模组启动，由 preflight 给出空计划继续往下走。
         if (survivors.isEmpty() && !preflightRefusals.isEmpty()) {

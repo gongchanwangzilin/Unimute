@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "b70831b59d8a9a1cf1f8eedb31cdaf10e253f3cad356ea8501a1f32f4f82af5d",
+  "sha256" : "92dc542a26d8c1d10f7896482cedadc6b5657d64ee5251cceddcaca3c9aaf7e2",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "#490 在冻结之后补的一笔（两处永假分支删掉、渲染事实改从 IR 真实目标算）带来的新用例：新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java；plan/** 与 host/** 不在冻结根内，故 plan/RenderTier.java 与 host/LoaderPipeline.java 不进账。按 CLS-016 与 CLS-024 记账。",
-  "chainVersion" : "1.2.298"
+  "lastChangeReason" : "#457 码身份落在宿主侧：入口点不可达与私有构造入口点两条归属改由码与证据判定，并补两处判定来源用例。新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/EntrypointInaccessibleAttributionTest.java、src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java；failure/**、host/** 与 docs/** 不在冻结根内，归属表与码表四份改动不进账。按 CLS-016 与 CLS-024 记账。",
+  "chainVersion" : "1.2.305"
 }

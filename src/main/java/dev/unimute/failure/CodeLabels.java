@@ -240,11 +240,6 @@ public final class CodeLabels {
                 "CLS-005"));
         // 归属=我方缺陷（主导者 2026-11-30 裁定）：trace 自身不合法，走 INTERNAL_DEFECT 那条路，整件停下。
         // 不记「我方债」——债是「没做、继续加载」，这条是「我们坏了、停机请人交报告」，两件事。
-        register(map, new Label(
-                Refusals.TRACE_INVALID, Owner.LOADER_DEFECT,
-                "加载器自己的记录没通过自检，这次启动停了，和模组无关；把游戏目录里的报告交给我们。",
-                "debt=<待分配>；模组作者无需改动。请附 crash-reports 下的记录。",
-                "CLS-004"));
         // 归属=冲突（主导者 2026-11-30 裁定）：注册项重名，整件拒绝是对的，改的是归因不是行为。
         // 待 L1 把 AttributionTable 那一栏同步改成 MOD_CONFLICT；该码目前还没有产出点（附录 D）。
         register(map, new Label(

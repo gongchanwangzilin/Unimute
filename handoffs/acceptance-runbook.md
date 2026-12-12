@@ -276,7 +276,14 @@ ACCEPTANCE_BATCH group=overall-family-dedup total=31 PASS=2 PARTIAL=26 REFUSED_O
 | `ACCESS_WIDENER_UNSUPPORTED` | 2 | 828 |
 | 其余 5 个码各 1 件 | 1 each | — |
 
-读法：34 件里只有 1 件零缺口；缺口**集中在头部三码**（20/19/16 件），这就是「瓶颈在能力缺口」这句话唯一站得住的形态。
+读法（**两个数判据不同，别合并**）：
+
+- `PASS=2`（判据：判决 PASS 且汇总行 `artifact … gaps=0`）：`balm-forge-1.20.1-7.3.44.jar`、`cloth-config-11.1.136-forge.jar`。
+- **日志零 `DEBT` 行的只有 1 件**（`cloth-config-11.1.136-forge.jar`）：`balm-forge` 汇总写 `gaps=0`，日志里却有 32 条
+  `DEBT 放弃：…`。**这是汇总 `gaps` 只计转换期缺口、没把注入面欠账并进去的判据缺陷**（待修），不是同一批次的转述混用，
+  也不是模组的问题。修好之前对外只并列这两个数、各带定义。
+- 上表的**码分布来自 single 逐件日志（诊断用途，不进对外数字）**：batch 只给逐件拒绝码（`codes-batch.tsv`）与逐件转换缺口数，
+  注入面欠账在 batch 的汇总列里没有归属。要用它支撑「瓶颈在能力缺口」，必须把这条数据来源写清。
 
 ## 8. 不碰的东西
 

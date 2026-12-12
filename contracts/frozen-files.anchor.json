@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "64304821bf081931bd230cf5a12dce0ae3098eea12abe19f5f9c73a273caa9d1",
+  "sha256" : "4195cf538f2d35cc29e1b61c2d3a4d4df1854aa1b60cc727506e3861977a7ac5",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "#484 把 @Coerce、@Group、@Dynamic 三个元注解从缺口桶挪进观测桶（@Intrinsic 与 @Implements 留原处）：新增 1 / 变更 1 / 移除 0。新增 src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java；变更 src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随观测化下调）。按 CLS-016 与 CLS-024 记账。",
-  "chainVersion" : "1.2.295"
+  "lastChangeReason" : "#271 把测试夹具的二进制收进冻结清单：ContractFreezer 的收件范围追加 .jar 与 .sha256 两种扩展名（只收这两类），探针 jar 与它的校验和从此改一个字节就能被看见。新增 5 / 变更 1 / 移除 0。新增 src/test/resources/native-package/probemod-fabric-1.20.1.jar 与其 .sha256、probemod-fabric-1.20.1-no-entrypoint.jar 与其 .sha256、以及 src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java。按 CLS-016 与 CLS-024 记账。",
+  "chainVersion" : "1.2.296"
 }

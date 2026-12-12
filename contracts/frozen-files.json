@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.295",
+  "frozenVersion" : "1.2.296",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "#484 把 @Coerce、@Group、@Dynamic 三个元注解从缺口桶挪进观测桶（@Intrinsic 与 @Implements 留原处）：新增 1 / 变更 1 / 移除 0。新增 src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java；变更 src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随观测化下调）。按 CLS-016 与 CLS-024 记账。",
-    "added" : [ "src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（9d514ccbd07014183d27b416b2cf9ccd20e95e642f7f2fda0c811bfc8993e3db → 7da6ef48208075ef3f466215eccd9113e7212693332331716126162e932e109d）" ],
+    "reason" : "#271 把测试夹具的二进制收进冻结清单：ContractFreezer 的收件范围追加 .jar 与 .sha256 两种扩展名（只收这两类），探针 jar 与它的校验和从此改一个字节就能被看见。新增 5 / 变更 1 / 移除 0。新增 src/test/resources/native-package/probemod-fabric-1.20.1.jar 与其 .sha256、probemod-fabric-1.20.1-no-entrypoint.jar 与其 .sha256、以及 src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar.sha256", "src/test/resources/native-package/probemod-fabric-1.20.1.jar", "src/test/resources/native-package/probemod-fabric-1.20.1.jar.sha256" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（171790462ecf332fb6ab3f532da2a8bdd45dcb856885b25a558725c14c81e5f6 → cb8a4adba018d342b30274aaca5f75961a9e9209c6ad7b189a25dee7c7160f7d）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1388,6 +1388,11 @@
     "added" : [ "src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（9d514ccbd07014183d27b416b2cf9ccd20e95e642f7f2fda0c811bfc8993e3db → 7da6ef48208075ef3f466215eccd9113e7212693332331716126162e932e109d）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "#271 把测试夹具的二进制收进冻结清单：ContractFreezer 的收件范围追加 .jar 与 .sha256 两种扩展名（只收这两类），探针 jar 与它的校验和从此改一个字节就能被看见。新增 5 / 变更 1 / 移除 0。新增 src/test/resources/native-package/probemod-fabric-1.20.1.jar 与其 .sha256、probemod-fabric-1.20.1-no-entrypoint.jar 与其 .sha256、以及 src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar.sha256", "src/test/resources/native-package/probemod-fabric-1.20.1.jar", "src/test/resources/native-package/probemod-fabric-1.20.1.jar.sha256" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（171790462ecf332fb6ab3f532da2a8bdd45dcb856885b25a558725c14c81e5f6 → cb8a4adba018d342b30274aaca5f75961a9e9209c6ad7b189a25dee7c7160f7d）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1460,6 +1465,7 @@
     "src/test/java/dev/unimute/contract/ContractIntegrityTest.java" : [ "anchorChainReportsABrokenLinkWhenBothFilesAreHandEdited", "anchorProtectsTheRecomputationReason", "chainIsAnchoredToGitHistory", "changedFileReportsOldAndNewHash", "checklistV2ExtendsV1WithoutRewriting", "checklistV3ExtendsV2WithoutRewriting", "checklistV4ExtendsV3WithoutRewriting", "checklistV5ExtendsV4WithTheFrozenFileCheck", "checklistV6ExtendsV5WithTheRecordTamperingCheck", "deletedTestMethodsAreNamedInTheFailure", "deletingATestMethodIsReportedByName", "droppingAManifestEntryIsCaughtByTheAnchor", "existingDecisionRecordsCannotBeRewrittenInPlace", "frozenContractFilesAreUnmodified", "manifestCoversEveryProtectedFile", "manifestIsWellFormedAndCoversBothContractRoots", "manifestItselfIsAnchored", "manifestRecordsWhyItWasRecomputed", "reasonCountsMustMatchTheActualDiff", "reasonValidationRejectsVagueOrUninformativeText", "recordRewritesAreRejectedUnlessAmended", "repositoryRecomputeChainIsLinked", "survivingCase" ],
     "src/test/java/dev/unimute/contract/ContractShippingTest.java" : [ "bothRuntimeContractsAreOnTheClasspath", "clauseRegistryPrefersTheClasspathCopy", "versionIdentityIsReadFromTheClasspathFirst" ],
     "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java" : [ "everyDeliveryDocStatsTableDeclaresItsCorpus", "isStatsTableHeader", "labelledStatsTablePasses", "realCorpusDeclarationPasses", "unlabelledStatsTableIsRejected" ],
+    "src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java" : [ "everyFixtureBinaryIsRegisteredWithItsExactBytes", "oneChangedByteInAFixtureJarChangesItsRecordedHash", "oneChangedByteInAWrittenDigestIsAlsoVisible", "otherBinariesStayOutOfTheManifest", "sha256Hex" ],
     "src/test/java/dev/unimute/contract/FreezerRootsCoverageTest.java" : [ "freezerRootsCoverEveryCoverageRoot", "newContractFileIsHashedButLedgerFilesAreNot" ],
     "src/test/java/dev/unimute/contract/GateSelfProofTest.java" : [ "amendment", "amendmentCannotExemptEvidenceParsing", "chainEntryMayNotSmuggleUndeclaredChanges", "commit", "deletingAProtectedFileNeedsARemovalRecord", "forgedChainEntryIsRejectedBecauseItsCommitIsNotInHistory", "gateImplementationItselfIsFrozen", "git", "hashOfManifestEntry", "reason", "sampleCase", "traceVersionDifferenceIsReportedFirst", "write" ],
     "src/test/java/dev/unimute/contract/MinecraftVersionTableTest.java" : [ "everyRowCarriesAllNineKeysAndSaysWhichVersionItDescribes", "knownVersionsPointAtExactlyTheseRows", "minecraftVersionsOf", "remapAndClientMappingsUseOnlyTheirDeclaredValues", "theBlockSaysItDoesNotTakePartInRangeEvaluation", "theTargetVersionIsMeasuredAndEveryOtherRowSaysUnverified", "theUnobfuscatedVersionDeclaresAbsentMappingsAndIdentityRemap" ],
@@ -2183,7 +2189,7 @@
     "sha256" : "7223b26464e498c6775131ccab00f1b2574ca667a576402b0cb78c512f720732"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezer.java",
-    "sha256" : "171790462ecf332fb6ab3f532da2a8bdd45dcb856885b25a558725c14c81e5f6"
+    "sha256" : "cb8a4adba018d342b30274aaca5f75961a9e9209c6ad7b189a25dee7c7160f7d"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
     "sha256" : "61bbce3b228a5ae3253ddcb6ae19cc61d45c09b3c5d27c0fadf0a0792780bd6c"
@@ -2406,6 +2412,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java",
     "sha256" : "fff7abdb64dfe5752f98bc4328f8d0ea78fa1cb2bea70fac566467ef9bd18f32"
+  }, {
+    "path" : "src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java",
+    "sha256" : "6130bf4f9c98b5ff6e8de4f1a739a02265f35e6b11e62dfeb88ff03c9f9eb640"
   }, {
     "path" : "src/test/java/dev/unimute/contract/FreezerRootsCoverageTest.java",
     "sha256" : "4c23989911af1d6b0fd3100bf79d732f432aeab9b4523ecbd3639b30cb531481"
@@ -4026,6 +4035,18 @@
   }, {
     "path" : "src/test/java/org/jetbrains/annotations/Nullable.java",
     "sha256" : "7a89477e8ed7dac9f5e0b9f0f7b3b87c23cd891cfbdba80cc2bee238f0bcd5b2"
+  }, {
+    "path" : "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar",
+    "sha256" : "86dac8422af7103bafacccc8b6e6d17c749d3aa2d97e2c65493309ddb0c54e03"
+  }, {
+    "path" : "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar.sha256",
+    "sha256" : "9e198a035f8ccbe332d97b5ede8d6aeaf552e38d29f7042406c665d3b4e3e3b5"
+  }, {
+    "path" : "src/test/resources/native-package/probemod-fabric-1.20.1.jar",
+    "sha256" : "a48f13e3f3a1f33862701db434943bb99756ba495b868d84d4268e2b7c1cdc63"
+  }, {
+    "path" : "src/test/resources/native-package/probemod-fabric-1.20.1.jar.sha256",
+    "sha256" : "50c3977205b5e366d1b5996d69bd1760af08c1e455266ad10d288e5d04775299"
   }, {
     "path" : "src/test/resources/player-surface/launch.json",
     "sha256" : "f69a62f2dff084b625f4fdbef37d2cffc4ce0b4244efea8c6ee349f9f817c723"

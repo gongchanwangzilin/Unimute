@@ -1189,7 +1189,7 @@ public final class InjectionEngine {
         return new InjectionPlan(declaringInternal.replace('/', '.'), name,
                 descriptor, plan.kind(), plan.handler(), plan.at(), plan.slice(), plan.sourceRef(),
                 plan.cancellable(), plan.selector(), Optional.of(declaringInternal), plan.require(), plan.expect(),
-                plan.constant(), plan.allow(), plan.group());
+                plan.constant(), plan.allow(), plan.group(), plan.locals());
     }
 
     /**
@@ -1229,11 +1229,10 @@ public final class InjectionEngine {
 
     /** 同一份计划换到声明者身上：目标类改成声明者，成员与注入点原样保留。 */
     private static InjectionPlan retarget(InjectionPlan plan, String declaringInternal) {
-        return new InjectionPlan(plan.targetClass().equals(declaringInternal.replace('/', '.')) ? plan.targetClass()
-                : declaringInternal.replace('/', '.'), plan.targetMethod(), plan.declaredDescriptor(), plan.kind(),
-                plan.handler(), plan.at(), plan.slice(), plan.sourceRef(), plan.cancellable(), plan.selector(),
-                Optional.of(declaringInternal), plan.require(), plan.expect(), plan.constant(), plan.allow(),
-                plan.group());
+        // 走 withDeclaring 而不是在这里拼一个新的：拼的时候漏掉的每一维都是静默的。这一处曾经漏掉
+        // locals——归位之后捕获模式变成 NO_CAPTURE，处理器少收一组局部变量而字节码照样生成，
+        // 只有台账和现象（功能不对）能看出来。
+        return plan.withDeclaring(declaringInternal);
     }
 
     /**
@@ -2015,11 +2014,17 @@ public final class InjectionEngine {
                 out.add(refused(plan, first.code().name(),
                         "改写期拒绝了这条计划（明细未带 member+handler）：" + first.reason()));
             } else {
+                // CAPTURE_FAILSOFT 的模组明说「签名对不上就跳过」（上游打印警告、继续加载）。把它记成
+                // REFUSED 等于把照上游写对的模组判死，所以这一档在台账上是 SKIPPED——行还是一条，
+                // 理由里仍写着哪一处对不上，只是不把整件制品算进拒绝。
+                Status status = plan.locals() == LocalsCapture.CAPTURE_FAILSOFT
+                        ? Status.SKIPPED
+                        : Status.REFUSED;
                 out.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
                         plan.at().map(InjectionPoint::describe).orElse(""),
                         plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
-                        Status.REFUSED, match.code().name(), "", match.reason()));
+                        status, match.code().name(), "", match.reason()));
             }
         }
         return out;

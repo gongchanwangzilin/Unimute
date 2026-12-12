@@ -4,6 +4,7 @@ import dev.unimute.inject.AtKind;
 import dev.unimute.inject.InjectionKind;
 import dev.unimute.inject.InjectionPlan;
 import dev.unimute.inject.InjectionPoint;
+import dev.unimute.inject.LocalsCapture;
 import dev.unimute.inject.arg.ArgAt;
 import dev.unimute.inject.arg.Slice;
 import java.util.ArrayDeque;
@@ -674,11 +675,10 @@ public final class InjectTransform {
             return Optional.of(java.util.List.of());
         }
         if (!facts.hasLocalVariableTable()) {
-            sink.add(refuse(plan, TransformRejectionCode.INJECT_LOCALS_WITHOUT_LVT,
+            return captureFailure(plan, TransformRejectionCode.INJECT_LOCALS_WITHOUT_LVT,
                     "计划声明 locals=" + plan.locals() + "，而方法 " + plan.targetSelector()
-                            + " 没有局部变量表：制品编译多半没带 -g，这是我们读不到调试信息，不是模组写错了；"
-                            + "上游在这种情形下同样无从捕获，CAPTURE_FAILSOFT 会跳过该注入点"));
-            return Optional.empty();
+                            + " 没有局部变量表：制品编译多半没带 -g，这是我们读不到调试信息，不是模组写错了",
+                    sink);
         }
         Type[] args = Type.getArgumentTypes(plan.targetDescriptor());
         int frameSize = facts.isStatic() ? 0 : 1;
@@ -694,19 +694,18 @@ public final class InjectTransform {
             return Optional.empty();
         }
         if (frame.isEmpty()) {
-            sink.add(refuse(plan, TransformRejectionCode.INJECT_LOCALS_EMPTY_FRAME,
+            return captureFailure(plan, TransformRejectionCode.INJECT_LOCALS_EMPTY_FRAME,
                     "计划声明 locals=" + plan.locals() + "，而方法 " + plan.targetSelector() + " 的第 "
-                            + frameSize + " 个槽之后、第 " + landing + " 条指令处没有任何在作用域内的局部变量"));
-            return Optional.empty();
+                            + frameSize + " 个槽之后、第 " + landing + " 条指令处没有任何在作用域内的局部变量",
+                    sink);
         }
         Type[] declared = Type.getArgumentTypes(handler.descriptor());
         int tail = declared.length - args.length - 1;
         if (tail > frame.size()) {
-            sink.add(refuse(plan, TransformRejectionCode.INJECT_LOCALS_SIGNATURE_UNMATCHED,
+            return captureFailure(plan, TransformRejectionCode.INJECT_LOCALS_SIGNATURE_UNMATCHED,
                     "处理器 " + plan.handler() + " 在 CallbackInfo 之后还要 " + tail + " 个局部变量，而落点第 "
-                            + landing + " 条处帧里只有 " + frame.size() + " 个：" + frameText(frame)
-                            + "；上游 CAPTURE_FAILHARD 在这里直接报错，CAPTURE_FAILSOFT 会跳过该注入点"));
-            return Optional.empty();
+                            + landing + " 条处帧里只有 " + frame.size() + " 个：" + frameText(frame),
+                    sink);
         }
         java.util.List<CapturedLocal> captured = new ArrayList<>();
         for (int i = 0; i < tail; i++) {
@@ -948,6 +947,42 @@ public final class InjectTransform {
                             + "；不猜父类，宁可拒绝"));
         }
         return new TransformResult.Rejected(rejections);
+    }
+
+    /**
+     * 捕获失败按 {@code locals} 的三档分派结局（上游 {@code CallbackInjector.java:470-500}）。
+     *
+     * <p>折成一个布尔曾是这里的错：{@code CAPTURE_FAILSOFT} 的模组按上游写法声明「签名对不上就跳过」，
+     * 我们却一律拒绝整条注入，把写对的模组判死。三档现在各有各的去处：
+     *
+     * <ul>
+     *   <li>{@code CAPTURE_FAILSOFT} → 仍然记一条台账行（跳过不是静默），但状态是 SKIPPED，
+     *       不把整件制品判成 REFUSED；</li>
+     *   <li>{@code CAPTURE_FAILHARD} → 拒绝，带上具体原因码（缺 LVT / 空帧 / 形参不符）；</li>
+     *   <li>{@code CAPTURE_FAILEXCEPTION} → 拒绝，用专属码 {@code INJECT_LOCALS_FAIL_EXCEPTION}：
+     *       上游在这一档生成必抛桩，我们把失败提到变换期并点名。</li>
+     * </ul>
+     *
+     * <p>三种模式在台账上因此是三种可分辨的结局（状态或码不同），不是一个布尔的两个分支。
+     */
+    private static Optional<java.util.List<CapturedLocal>> captureFailure(
+            InjectionPlan plan,
+            TransformRejectionCode cause,
+            String reason,
+            List<TransformRejection> sink) {
+        String note =
+                switch (plan.locals()) {
+                    case CAPTURE_FAILSOFT -> "；CAPTURE_FAILSOFT 的语义是「打印警告并跳过该注入点」"
+                            + "（CallbackInjector.java:470-500）：本条按跳过记账，不拒绝整件制品";
+                    case CAPTURE_FAILEXCEPTION -> "；CAPTURE_FAILEXCEPTION 的语义是「生成必抛 InjectionError 的桩」，"
+                            + "把失败推迟到调用那一刻；我们在变换期就停下，免得它变成运行期崩溃";
+                    default -> "；CAPTURE_FAILHARD：上游硬失败，这里同样拒绝";
+                };
+        TransformRejectionCode code = plan.locals() == LocalsCapture.CAPTURE_FAILEXCEPTION
+                ? TransformRejectionCode.INJECT_LOCALS_FAIL_EXCEPTION
+                : cause;
+        sink.add(refuse(plan, code, reason + note));
+        return Optional.empty();
     }
 
     private static TransformRejection refuse(

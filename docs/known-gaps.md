@@ -207,3 +207,65 @@
 
 **对外口径**：`docs/installer-codes.md` 的「未验证」小节与 `RELEASE.md` 的安装程序一节写的是同一句话，
 玩家第一次接触我们的东西时必须看得到它，不许只留在内部文档里。
+
+## 八、`dev.unimute.semantic` 包与随包 shape JSON 已删（2026-12-12 记，UNIM-148）
+
+**事实**：`src/main/java/dev/unimute/semantic/**`（`GapKind`、`Recognition`、`RegistrationAdapter`、
+`RegistrationRecognizer`、`ShapeCatalog`、`ShapeProfile`）、`src/main/java/dev/unimute/ir/semantic/RegistrationIntent.java`
+与 `src/main/resources/semantic/shape/{1.20.1/fabric,1.20.1/forge,1.21.1/neoforge}.json` **曾随包发运**，
+但运行期与预检里**没有任何消费者**：
+
+- `grep -rn "import dev.unimute.semantic" src/main/java` → 0 条；
+- 运行期的注册链路是 `HostRunner → RegistrySiteScanner.scan(classBytes) → RegistryBridge.deferred/registerNow`，
+  `RegistrationRecognizer` / `ShapeCatalog` / `RegistrationAdapter` 一个都不在链上；
+- 全仓唯一读 `semantic/shape/*.json` 的是 `ShapeCatalog.load`（`getResourceAsStream`），
+  而它唯一的调用方是测试 `BlockRegistrationAcrossLoadersTest`；
+- `ir.semantic.RegistrationIntent` 同样零生产消费者，唯一提及是 `plan/RegistrationFact.java:9` 的一句 javadoc 类比。
+
+**为什么删**：无消费者的残留会持续被审计器计成 `[unconsumed]`，也让人误以为形状知识已在链上生效——
+报表里「我们认得注册形状」与实际能力不符。删的是**无消费者的残留，不是放弃形状知识**：
+形状知识若将来要用，按需求重造，并带一条「谁在读」的用例（先有消费者，再有档案与识别器）。
+
+**清掉的是什么，没清的是什么**：本次只删 `src/main` 的 7 个类与 3 份 JSON。
+该测试也在本 PR 中一并删除：`src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java`，
+它的 12 条冻结方法随之消失。它登记在 `contracts/frozen-files.json` 的 `testMethods` 与 `changes[204].added` 里，
+所以这一笔由 `主` 的 `freezeContract` 记账：链条目 seq 267 记 **移除 1 / 新增 0 / 变更 0**，
+删除声明见 `records/round19/removal-1905.json`（原始 sha256 `a08cbf749d77fcbdd5fa4f48a8fe88219efe63dd97665188b76c95e3567b9122`）。
+**触发条件（重新造形状知识的唯一理由）**：出现一条**运行期**消费者需求——
+例如宿主注册链路要在不执行字节码的前提下判定「这条注册语句产出的 intent 是什么」，
+且该判定要有产品侧的调用点与用例；届时补齐 `intent` 记录 + 识别器 + 档案，并在同一次交付里给出消费点。
+## 九、返回值强转（`coerceReturnType`）不生效（2026-12-12 记，审计 HIGH L-6）
+
+**事实**：`org/spongepowered/asm/mixin/injection/code/Injector.InjectorData` 里 `coerceReturnType` /
+`captureTargetArgs` 两个字段**没有任何读者**（`grep` 全仓只有声明与赋值）。上游的读者是注入器的字节码生成：
+`@Redirect` / `@ModifyArg` 的处理器返回值按 `coerceReturnType` 强转、按 `captureTargetArgs` 截取实参。
+所以声明了 `coerceReturnType=true` 的处理器，我们**不会**把返回值按它的签名强转。
+
+**后果（这是最恶劣的一档失败形态）**：不报错、不缺功能、静默按错的类型走——校验器可能在改写后才炸，
+也可能一路跑到调用方拿到一个类型不对的值。
+
+**为什么不现在做**：接上它要在注入引擎的调用点生成 `CHECKCAST`/`I2J` 一类转换，并配「处理器返回类型 ≠ 被替换
+指令返回类型」的真实制品用例；本批只有审计报告，没有一件真实制品被确认踩到这一条。
+**此前这里挂过一个拟码 `INJECT_RETURN_UNCOERCED`，码表里并不存在——已删，不许再留这种承诺。**
+
+**触发条件（可机械判定，只此一条即成立）**：存在一件参评真实制品，其中有一条 `@Redirect` / `@ModifyArg`
+处理器满足
+
+```
+Type.getReturnType(handler.descriptor()) != Type.getReturnType(calledDescriptor)
+```
+
+——即「处理器声明的返回类型」与「被它替换的那条调用的返回类型」不同。这一条本身就是「我们静默按错类型走」的
+充分条件，**不需要**再等一次崩溃或功能失效的观测；观测到失败只是把它从「债」提级为「优先债」。
+
+判法（对每件制品、每个含上述注解的 Mixin 类各跑一次，输出即证据）：
+
+```bash
+# 列出所有 @Redirect/@ModifyArg 处理器及其返回类型；与目标调用返回类型的人工比对表放本轮报告里
+bash ~/.capy/work/runlog.sh gap8 -- javap -p -c <artifact.jar>  # 处理器返回类型 = 描述符里 ) 之后那一段
+```
+
+命中之后在引擎的 `@Redirect`/`@ModifyArg` 调用点接 `coerce`，同批登记码，并在本文件这一节写「已消解 + 制品名 + sha」。
+
+**对外口径**：属于「垫片语义边界」，进 `docs/known-gaps.md` 而不是进拒绝码表——它不是「我们判不了」，
+是「我们没实现这一档转换」，而声明了它的模组在别的注入点上仍然正常工作。

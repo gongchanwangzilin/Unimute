@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "f8c273ad8f396c3b58589c630c3e6fa25da075b5a0ba19dd5d9107577d7f5e6b",
+  "sha256" : "f0fe1879ec2bdfab0ef2eb83c9f6f4dc7674485c01c7c6b7e18b37db783eb39f",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结 seq 264：批 5（合并 #465 + #471）。第 26 波冻结。新增 2 项 / 变更 4 项 / 移除 0 项。#465（元数据键归类）：新增 src/test/java/dev/unimute/convert/MetadataKeyClassificationTest.java；变更 src/test/java/dev/unimute/convert/ConverterContractTest.java、src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java、src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（#465 补码，并与 main 侧 P5 五码按「两边都留、不重排」合并）。#471（截断的 fabric.mod.json 走 MOD_METADATA_UNREADABLE）：新增 src/test/java/dev/unimute/host/TruncatedMetadataRefusalTest.java。两笔两两求交为空，合成无冲突（仅 CapabilityGapCodes 追加位按机械冲突合并）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
-  "chainVersion" : "1.2.290"
+  "lastChangeReason" : "#482 让 @ModifyConstant 从注入器缺口退账，schema amendment 追加 1 个 InjectionStrategy 枚举值：新增 2 / 变更 4 / 移除 0。新增 src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java、src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java；变更 schema/umir-v1.schema.json（枚举 MODIFY_CONSTANT 进 schema）、contracts/compat.json、src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java、src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随缺口下降下调）。按 CLS-016 与 CLS-024 记账。",
+  "chainVersion" : "1.2.294"
 }

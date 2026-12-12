@@ -73,8 +73,12 @@ public abstract class Injector {
      * {@code coerceReturnType} 强转、按 {@code captureTargetArgs} 截取实参），那部分在我们仓里归注入引擎
      * （{@code inject/**}），不在本垫片。所以 {@code coerceReturnType=true} 目前**不会让注入真的强转**，
      * 失败形态是最恶劣的一种：不报错、不缺功能、静默按错的类型走。
-     * 这条已作为债登记（拟码 {@code INJECT_RETURN_UNCOERCED}），修法在注入引擎一侧接上读点，
-     * 不是在本类里补一个 getter 假装它有用。
+     * <b>这是已知边界，不是待办</b>（`docs/known-gaps.md` 第八节）：读者在注入引擎一侧，本类补 getter
+     * 也补不出行为。重新评估的触发条件**可机械判定**，只此一条即成立——存在一件参评真实制品，其中一条
+     * {@code @Redirect}/{@code @ModifyArg} 处理器满足
+     * {@code Type.getReturnType(handler.descriptor()) != Type.getReturnType(calledDescriptor)}。
+     * 那一刻即「我们静默按错类型走」的充分条件，不必等崩溃观测；命中才在引擎的调用点接 coerce 并配真实制品用例。
+     * 在此之前不许在这里挂一个不存在的码当承诺（这里曾经挂着 {@code INJECT_RETURN_UNCOERCED}，码表里没有它）。
      */
     protected static class InjectorData {
 

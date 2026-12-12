@@ -1,0 +1,12 @@
+{
+  "recordType": "REMOVAL",
+  "recordId": "REM-1910",
+  "round": 19,
+  "removed": [
+    {
+      "path": "src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java",
+      "sha256": "a08cbf749d77fcbdd5fa4f48a8fe88219efe63dd97665188b76c95e3567b9122",
+      "reason": "被测对象整体删除：清理笔删掉 semantic 包的 GapKind、Recognition、RegistrationAdapter、RegistrationRecognizer、ShapeCatalog、ShapeProfile 六类，连同 ir/semantic/RegistrationIntent 与三份 semantic/shape/*.json，运行期与预检里零消费者（注册链路走 HostRunner → RegistrySiteScanner → RegistryBridge，识别器不在链上）。该用例 import 的正是这些类，留着无法编译；它覆盖的「按形状识别注册」目前也没有产品消费点。形状知识若将来重造，按 docs/known-gaps.md 第八节给出的触发条件执行：先在产品侧出现消费者与调用点，再补档案与识别器，同一次交付里带上用例。"
+    }
+  ]
+}

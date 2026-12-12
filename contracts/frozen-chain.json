@@ -2784,5 +2784,53 @@
     "changed" : [ "src/test/java/dev/unimute/convert/ConverterContractTest.java", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java", "src/test/java/dev/unimute/convert/MetadataKeyClassificationTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/TruncatedMetadataRefusalTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 264：批 5（合并 #465 + #471）。第 26 波冻结。新增 2 项 / 变更 4 项 / 移除 0 项。#465（元数据键归类）：新增 src/test/java/dev/unimute/convert/MetadataKeyClassificationTest.java；变更 src/test/java/dev/unimute/convert/ConverterContractTest.java、src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java、src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（#465 补码，并与 main 侧 P5 五码按「两边都留、不重排」合并）。#471（截断的 fabric.mod.json 走 MOD_METADATA_UNREADABLE）：新增 src/test/java/dev/unimute/host/TruncatedMetadataRefusalTest.java。两笔两两求交为空，合成无冲突（仅 CapabilityGapCodes 追加位按机械冲突合并）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 265,
+    "version" : "1.2.291",
+    "manifestSha256" : "04ff549a1aa50da731ec96136c7adf80d76fcab3696f27edb98a67517bbf0f71",
+    "anchorSha256" : "9b2b5ebc1df79b037fa515ce13c2ef548eb00bd4b45ace9649aeeec58288ece8",
+    "previousEntrySha256" : "e1e7a15f7376fafb6b7909b00f4ebf7e05f2393b226e3d373d6bdd0ce6fdcfe8",
+    "commit" : "206de731f268eb3fd6c90718213dd1ca34464796",
+    "parentCommit" : "d9930321a338faac1f4226eceecfb99c6e8d4423",
+    "added" : [ "src/test/java/dev/unimute/report/CodesContractTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/report/CodesContractTest.java" ],
+    "removed" : [ ],
+    "reason" : "#479 对外码表全文改由 CI 产物承载：仓内只留生成器与用例，不再登记 docs/codes-contract.json，也不再带 VERSION/HISTORY。新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/report/CodesContractTest.java，按 CLS-016 登记其内容哈希。"
+  }, {
+    "seq" : 266,
+    "version" : "1.2.292",
+    "manifestSha256" : "2847a4d526953e4e0712aebbbcf3485815f865c211070f5e23ac39241dfc9023",
+    "anchorSha256" : "381c17bf2d054dea0f9cf50674567beb7bbdb859207302a1ac53b9c9754b466c",
+    "previousEntrySha256" : "7982ffaa1363851c44f4a2a72bf1a68c8661bd402baf08578c7a12240248a172",
+    "commit" : "62aa57d7e72ae0b81b4e1be090bb6424108a1898",
+    "parentCommit" : "f0337ff17e19bab0ade04b5c985de9b1e0d6a59e",
+    "added" : [ "src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java" ],
+    "removed" : [ ],
+    "reason" : "#469 注入引擎的局部变量捕获三态（fail-soft 跳过、fail-hard 带具体原因拒绝、重建计划保留捕获方式）落进用例：新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java，按 CLS-016 登记其内容哈希。"
+  }, {
+    "seq" : 267,
+    "version" : "1.2.293",
+    "manifestSha256" : "f03aea4f67e27fccb004337286f6c0c0713910c8659f1f34f533157b394f3ced",
+    "anchorSha256" : "8d6e06859a3fc54058eda90adaaed8d7eb9bf34447262b411b4577a3fba12ff2",
+    "previousEntrySha256" : "42615316a83cbb650ef26f271266b6d52713bae732b7598bb78771391cd8831e",
+    "commit" : "ca3d606ddc71fe7b6878d2af449d45f8e63a7cf1",
+    "parentCommit" : "4f2f2a2dfdd8540483a2fab19b20d3d9bf7b609b",
+    "added" : [ "records/round19/removal-1910.json" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java" ],
+    "removed" : [ "src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java" ],
+    "reason" : "#474 删除无消费者的 semantic 包与其随包用例：新增 1 / 变更 0 / 移除 1。新增 records/round19/removal-1910.json（本次删除声明）；移除 src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java（清单登记 sha256 a08cbf749d77fcbdd5fa4f48a8fe88219efe63dd97665188b76c95e3567b9122）。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 268,
+    "version" : "1.2.294",
+    "manifestSha256" : "f0fe1879ec2bdfab0ef2eb83c9f6f4dc7674485c01c7c6b7e18b37db783eb39f",
+    "anchorSha256" : "f3de695fcaf0196ff3085754d2d0b3174edf562b00f83df0db1d0a6bb67b31f4",
+    "previousEntrySha256" : "009bc483f3edf3612c1e8fd941f1b0198dd566f280b04d47a7cbc187ee684b5d",
+    "commit" : "75d19539d030f916a2f0bd9310cc4ac52c4154e8",
+    "parentCommit" : "108f1846fd2a1788b7a7cc352e0bd02672f8bafa",
+    "added" : [ "src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java", "src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java" ],
+    "changed" : [ "contracts/compat.json", "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java", "src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java", "src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java" ],
+    "removed" : [ ],
+    "reason" : "#482 让 @ModifyConstant 从注入器缺口退账，schema amendment 追加 1 个 InjectionStrategy 枚举值：新增 2 / 变更 4 / 移除 0。新增 src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java、src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java；变更 schema/umir-v1.schema.json（枚举 MODIFY_CONSTANT 进 schema）、contracts/compat.json、src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java、src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随缺口下降下调）。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

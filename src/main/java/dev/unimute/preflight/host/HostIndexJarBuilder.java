@@ -775,6 +775,77 @@ public final class HostIndexJarBuilder {
      * 判定留给调用方。两种「没有」必须分开——「这个 jar 根本没清单」（原始客户端 jar，合法建源）与
      * 「有清单但对不上」（拿过期索引当基准）是两件完全不同的事，混在一个空值里就再也分不出来了。
      */
+    /**
+     * 产物里「本次并进索引的库清单」两格：版本清单声明几条、我们解析成功几条。
+     *
+     * <p><b>为什么这两格必须进产物</b>：读索引的人要回答「这个类本版本确实没有吗」，凭据只能是
+     * 「客户端 jar 与版本声明的全部库都在索引里」。索引 jar 只装宿主类时，那一句就是没有凭据的——
+     * 而缺凭据的否定在归因上必须记我方（{@code …_NOT_PROVEN_ABSENT}），否则就是把自己的视野缺口
+     * 判成模组缺陷。两个数写在产物里，「有没有并库、并全了没有」才跟着内容走，而不是跟着调用者的记性走。
+     *
+     * <p>不写这两格的旧产物保持「不知道」：{@code declared == resolved} 缺席时消费方只能记 INCOMPLETE。
+     */
+    public static final String LIBRARIES_DECLARED = "source.libraries.declared";
+
+    /** 见 {@link #LIBRARIES_DECLARED}。 */
+    public static final String LIBRARIES_RESOLVED = "source.libraries.resolved";
+
+    /**
+     * 把库清单两格写进**已产出**的索引 jar（同一次生成内调用，产物随即按内容命名）。
+     *
+     * <p>为什么是改产物而不是加一个 {@code project(...)} 参数：{@code project} 有八个重载，
+     * 只为一个可选的账目字段把它们全改一遍，等于让每个调用点都得表态；而这条账目只由「谁并了库」
+     * 那个调用点知道。写在这里仍然是同一份格式的唯一产出方（{@link #PROVENANCE_ENTRY} 只由本类写）。
+     *
+     * @param declared 版本清单声明的库条数
+     * @param resolved 实际并进索引的库条数（{@code 0 <= resolved <= declared}）
+     */
+    public static void writeLibraryInventory(Path jar, int declared, int resolved) throws IOException {
+        Path file = requireFile(jar, "jar");
+        if (declared < 0 || resolved < 0 || resolved > declared) {
+            throw new IllegalArgumentException("库清单数不成立：declared=" + declared + " resolved=" + resolved
+                    + "（要求 0 <= resolved <= declared）；声称并全了必须有据：" + file);
+        }
+        Map<String, String> properties = new LinkedHashMap<>(verifyProvenance(file));
+        properties.put(LIBRARIES_DECLARED, Integer.toString(declared));
+        properties.put(LIBRARIES_RESOLVED, Integer.toString(resolved));
+        StringBuilder text = new StringBuilder();
+        for (Map.Entry<String, String> each : properties.entrySet()) {
+            text.append(each.getKey()).append('=').append(each.getValue()).append('\n');
+        }
+        replaceProvenanceEntry(file, text.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** 重写产物里的 provenance 条目，其余条目原样（字节、顺序、时间戳都不动）。 */
+    private static void replaceProvenanceEntry(Path jar, byte[] content) throws IOException {
+        Path temporary = java.nio.file.Files.createTempFile(jar.getFileName().toString(), ".tmp");
+        try {
+            try (java.util.zip.ZipFile source = new java.util.zip.ZipFile(jar.toFile());
+                    java.util.zip.ZipOutputStream sink = new java.util.zip.ZipOutputStream(
+                            java.nio.file.Files.newOutputStream(temporary))) {
+                for (java.util.Enumeration<? extends ZipEntry> entries = source.entries(); entries.hasMoreElements();) {
+                    ZipEntry entry = entries.nextElement();
+                    byte[] bytes;
+                    try (InputStream raw = source.getInputStream(entry)) {
+                        bytes = PROVENANCE_ENTRY.equals(entry.getName()) ? content : raw.readAllBytes();
+                    }
+                    ZipEntry copy = new ZipEntry(entry.getName());
+                    copy.setTime(entry.getTime());
+                    sink.putNextEntry(copy);
+                    sink.write(bytes);
+                    sink.closeEntry();
+                }
+                if (source.getEntry(PROVENANCE_ENTRY) == null) {
+                    throw new IllegalStateException("产物里没有 " + PROVENANCE_ENTRY + "，无从写库清单: " + jar);
+                }
+            }
+            java.nio.file.Files.move(temporary, jar,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            java.nio.file.Files.deleteIfExists(temporary);
+        }
+    }
+
     public static java.util.Optional<Map<String, String>> provenanceIfPresent(Path jar) throws IOException {
         Path file = requireFile(jar, "jar");
         Map<String, String> properties = new LinkedHashMap<>();

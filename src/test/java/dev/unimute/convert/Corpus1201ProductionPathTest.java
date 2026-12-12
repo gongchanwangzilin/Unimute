@@ -254,7 +254,7 @@ class Corpus1201ProductionPathTest {
     private static Map<String, Integer> baseline() {
         Map<String, Integer> values = new LinkedHashMap<>();
         register(values, "BadOptimizations-3.0.1-1.20.1.jar", 5);
-        register(values, "Botania-1.20.1-456-FABRIC.jar", 30);
+        register(values, "Botania-1.20.1-456-FABRIC.jar", 29);
         register(values, "FarmersDelight-1.20.1-1.3.4.jar", 2);
         register(values, "Jade-1.20.1-Forge-11.13.3.jar", 2);
         register(values, "Patchouli-1.20.1-85-FABRIC.jar", 1);
@@ -264,14 +264,14 @@ class Corpus1201ProductionPathTest {
         register(values, "Steam_Rails-1.7.3+forge-mc1.20.1.jar", 163);
         register(values, "True_POWER_of_Maid-1.20.1-1.2.3.jar", 3);
         register(values, "appleskin-fabric-mc1.20.1-2.5.2.jar", 3);
-        register(values, "architectury-9.2.14-fabric.jar", 288);
+        register(values, "architectury-9.2.14-fabric.jar", 287);
         register(values, "architectury-9.2.14-forge.jar", 6);
         register(values, "balm-forge-1.20.1-7.3.44.jar", 0);
-        register(values, "c2me-fabric-mc1.20.1-0.2.0+alpha.11.18.jar", 1);
+        register(values, "c2me-fabric-mc1.20.1-0.2.0+alpha.11.18.jar", 0);
         register(values, "cloth-config-11.1.136-forge.jar", 0);
-        register(values, "continuity-3.0.0+1.20.1.forge.jar", 7);
+        register(values, "continuity-3.0.0+1.20.1.forge.jar", 6);
         register(values, "create-1.20.1-6.0.8.jar", 30);
-        register(values, "create-fabric-6.0.8.1+build.1744-mc1.20.1.jar", 46);
+        register(values, "create-fabric-6.0.8.1+build.1744-mc1.20.1.jar", 45);
         register(values, "createaddition-fabric+1.20.1-1.3.4.jar", 3);
         register(values, "curios-forge-5.14.1+1.20.1.jar", 3);
         register(values, "embeddium-0.3.31+mc1.20.1.jar", 3);
@@ -280,24 +280,24 @@ class Corpus1201ProductionPathTest {
         register(values, "fabric-language-kotlin-1.14.2+kotlin.2.4.21.jar", 1);
         register(values, "geckolib-fabric-1.20.1-4.8.6.jar", 18);
         register(values, "geckolib-forge-1.20.1-4.8.6.jar", 1);
-        register(values, "indium-1.0.36+mc1.20.1.jar", 5);
-        register(values, "iris-1.7.6+mc1.20.1.jar", 131);
+        register(values, "indium-1.0.36+mc1.20.1.jar", 4);
+        register(values, "iris-1.7.6+mc1.20.1.jar", 130);
         register(values, "jei-1.20.1-fabric-15.75.0.243.jar", 7);
         register(values, "journeymap-forge-1.20.1-6.0.8.jar", 8);
-        register(values, "krypton-0.2.3.jar", 5);
+        register(values, "krypton-0.2.3.jar", 4);
         register(values, "lithium-fabric-mc1.20.1-0.11.4.jar", 34);
         register(values, "modernfix-forge-5.28.9+mc1.20.1.jar", 113);
-        register(values, "modmenu-7.2.2.jar", 2);
+        register(values, "modmenu-7.2.2.jar", 1);
         register(values, "oculus-mc1.20.1-1.8.0.jar", 147);
-        register(values, "sodium-extra-0.5.9+mc1.20.1.jar", 15);
-        register(values, "sodium-fabric-0.5.13+mc1.20.1.jar", 81);
+        register(values, "sodium-extra-0.5.9+mc1.20.1.jar", 14);
+        register(values, "sodium-fabric-0.5.13+mc1.20.1.jar", 80);
         register(values, "solmaid-1.1.1-1.20.1.jar", 0);
-        register(values, "supplementaries-1.20-3.1.45-fabric.jar", 84);
+        register(values, "supplementaries-1.20-3.1.45-fabric.jar", 83);
         register(values, "touhoulittlemaid-1.5.3-forge+mc1.20.1.jar", 11);
-        register(values, "trinkets-3.7.2.jar", 22);
+        register(values, "trinkets-3.7.2.jar", 21);
         register(values, "waystones-forge-1.20.1-14.1.21.jar", 2);
         register(values, "xaerominimap-forge-1.20.1-26.6.0.jar", 4);
-        register(values, "yet_another_config_lib_v3-3.6.6+1.20.1-fabric.jar", 1);
+        register(values, "yet_another_config_lib_v3-3.6.6+1.20.1-fabric.jar", 0);
         return Map.copyOf(values);
     }
 

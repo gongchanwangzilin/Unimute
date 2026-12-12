@@ -124,7 +124,7 @@ public final class Positives {
     "src/main/java/fx/Code.java": '''package fx;
 
 /** 枚举常量里有一个从来没人用。 */
-enum Code {
+public enum Code {
     USED,
     NEVER_USED // EXPECT: unconsumed/HIGH
 }
@@ -509,13 +509,30 @@ class FakeGreenTest {
 import java.util.List;
 
 /** 反证样本：码只登记进表，没有任何 throw / switch 用到它。 */
-enum Code {
+public enum Code {
     NEVER_THROWN, // EXPECT: registered-only/HIGH
-    THROWN_BY_STRING; // EXPECT: registered-only/MED
+    THROWN_BY_STRING, // EXPECT: registered-only/MED
+    COMPARED,     // EXPECT: none
+    IN_SWITCH,    // EXPECT: none
+    THROWN,       // EXPECT: none
+    SAME_FILE_SWITCH; // EXPECT: internal-only/MED
 
     static final List<Code> REGISTERED = List.of(
             NEVER_THROWN,
-            THROWN_BY_STRING);
+            THROWN_BY_STRING,
+            COMPARED,
+            IN_SWITCH,
+            THROWN,
+            SAME_FILE_SWITCH);
+
+    static boolean isFatal(Code code) {
+        switch (code) {
+            case SAME_FILE_SWITCH:
+                return true;
+            default:
+                return false;
+        }
+    }
 }
 ''',
     "src/main/java/fx5/StringProducer.java": '''package fx5;
@@ -524,6 +541,67 @@ enum Code {
 public final class StringProducer {
 
     static final String CODE = "THROWN_BY_STRING";
+}
+''',
+    # 反方向：真被产品路径消费的码，一条都不许报 registered-only。
+    # 三种消费形态各一条：同文件内比较、switch case 分支、别的文件里抛出。
+    "src/main/java/fx5/CodeConsumer.java": '''package fx5;
+
+/** 正例：这三个码在产品路径里真被比较 / 分支 / 抛出，consumer 判据必须认出它们。 */
+public final class CodeConsumer {
+
+    static void reject(Code code) {
+        if (code == Code.COMPARED) {
+            throw new IllegalStateException("compared");
+        }
+        switch (code) {
+            case IN_SWITCH:
+                throw new IllegalStateException("switched");
+            default:
+                break;
+        }
+    }
+
+    static void fail() {
+        throw new IllegalStateException(Code.THROWN.name());
+    }
+}
+''',
+    # 反方向二：外层类型不对外可见时，「可见性过宽 / 外部接线缺失」这句话不成立，
+    # 常量只在本文件里被 switch 到也不许报（private 嵌套枚举 / 包私有枚举各一条）。
+    "src/main/java/fx5/HiddenScopes.java": '''package fx5;
+
+/** 这两个枚举都不对外可见：里面的常量即便只在本文件出现，也没有「可见性过宽」可言。 */
+public final class HiddenScopes {
+
+    private enum Placement {
+        BEFORE,
+        LOCAL; // EXPECT: none
+    }
+
+    static String describe(Placement placement) {
+        switch (placement) {
+            case LOCAL:
+                return "local";
+            default:
+                return "before";
+        }
+    }
+}
+''',
+    "src/main/java/fx5/PkgScopes.java": '''package fx5;
+
+import java.util.List;
+
+/** 包私有枚举：常量只登记进表，没有任何 throw / switch 用到它。
+ *  不对外可见不是免责理由——registered-only 讲的是「码登记了却没人产出」，与可见性无关。 */
+enum PkgCode {
+    NEVER_THROWN_PKG, // EXPECT: registered-only/HIGH
+    REGISTERED_PKG;   // EXPECT: registered-only/HIGH
+
+    static final List<PkgCode> REGISTERED = List.of(
+            NEVER_THROWN_PKG,
+            REGISTERED_PKG);
 }
 ''',
     "src/main/java/fx5/Orphan.java": '''package fx5;

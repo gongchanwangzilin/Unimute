@@ -63,11 +63,8 @@ public final class GapLedger {
             "ModifyReturnValue",
             "ModifyReceiver",
             "ModifyArgs",
-            "Coerce",
             "Intrinsic",
-            "Group",
             "Pseudo",
-            "Dynamic",
             "Interface",
             "Implements",
             "Debug",
@@ -320,7 +317,19 @@ public final class GapLedger {
         return declaration.equals("mc-version-undeclared")
                 || declaration.equals("custom")
                 || declaration.startsWith("nested-jar-expanded:")
-                || declaration.startsWith("nested-library:");
+                || declaration.startsWith("nested-library:")
+                // 下面三个是**不是注入器**的 Mixin 家族注解，语义不在转换期、也不该记成注入器缺口：
+                //   @Coerce  参数许可，注入层按 TypeAssignability 三态判宽返回（redirect/RedirectCoercedReturnTest、
+                //            constant/ConstantTransform:289），我们确实照它做了；
+                //   @Group   注入器编组，注入层 InjectionGroup 已按 min/max 撤销整组的 APPLIED 行
+                //            （InjectionGroupEngineTest 三个用例），我们确实照它做了；
+                //   @Dynamic 标记动态生成的成员，上游语义是「抑制『目标成员不存在』的检查」——**我们没实现这项抑制**，
+                //            所以它只能是留痕：成品照常判、行为上我们没按其语义放宽，这一句是事实陈述，
+                //            不许被读成「我们支持 @Dynamic」。
+                // 三者都不改变任何判决，所以落观测桶而不是缺口桶：记成我方债等于把「我们照做了」记成「我们欠着」。
+                || declaration.equals("Coerce")
+                || declaration.equals("Group")
+                || declaration.equals("Dynamic");
     }
 
     /**

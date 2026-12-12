@@ -207,7 +207,7 @@ class LoadUnitExpansionTest {
         assertEquals(1, stubs.size(), () -> "只有 Fabric 那份是桩: " + expanded.units());
         assertEquals("not a fabric mod", stubs.get(0).version(), "桩的版本原文要留着，不许被改写或丢弃");
         assertTrue(
-                expanded.notes().stream().anyMatch(note -> note.contains("桩形态")),
+                expanded.notes().stream().anyMatch(note -> note.contains("不参与版本一致性比较")),
                 () -> "桩不参与比较这件事必须留一行: " + expanded.notes());
     }
 

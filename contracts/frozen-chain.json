@@ -2952,5 +2952,17 @@
     "changed" : [ "src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java", "src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java" ],
     "removed" : [ ],
     "reason" : "#480 成员命名空间裁定只做一次（缺口轮次重判不再叠加），并补两处判定来源用例：新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java、src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java；host/** 与 plan/** 不在冻结根内，host/LoaderPipeline.java 与 plan/MemberNamespacePlan.java 不进账。渲染风险展示已随裁定搬进同一处判定，每次加载只打一遍。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 279,
+    "version" : "1.2.305",
+    "manifestSha256" : "92dc542a26d8c1d10f7896482cedadc6b5657d64ee5251cceddcaca3c9aaf7e2",
+    "anchorSha256" : "37a8e34bb7179b9226797ea9f20d781d22947b37a4d7f97400d5cf28411c88b7",
+    "previousEntrySha256" : "833ec13ae75d06bec1d6c254093e7c812ee454fa48810aeaac35f06897844778",
+    "commit" : "fc47a94c8c9f72a2f993062244a34f49167728b6",
+    "parentCommit" : "ea9e61d2b6a22331311f8024d583c3d6f9366d85",
+    "added" : [ "src/test/java/dev/unimute/host/EntrypointInaccessibleAttributionTest.java", "src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/host/EntrypointInaccessibleAttributionTest.java", "src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java" ],
+    "removed" : [ ],
+    "reason" : "#457 码身份落在宿主侧：入口点不可达与私有构造入口点两条归属改由码与证据判定，并补两处判定来源用例。新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/EntrypointInaccessibleAttributionTest.java、src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java；failure/**、host/** 与 docs/** 不在冻结根内，归属表与码表四份改动不进账。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

@@ -110,7 +110,8 @@ class CapabilityGapCodesTest {
             "EVENT_DISPATCH_INCOMPLETE",
             "REGISTRY_VALUE_ABSENT",
             // 2026-12-04：宿主装配阶段补静态成员那一路未接（XKX-83）。
-            "STATIC_MEMBER_PATCH_UNAVAILABLE");
+            "STATIC_MEMBER_PATCH_UNAVAILABLE",
+            "MOD_CLASS_NOT_PROJECTED");
 
 
 

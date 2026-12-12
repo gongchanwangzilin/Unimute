@@ -677,6 +677,18 @@ public final class Refusals {
     public static final String ARTIFACT_NESTED_TOO_DEEP = "ARTIFACT_NESTED_TOO_DEEP";
 
     /**
+     * 我们自己写出来的字节（重映射产物 / 注入产物）在 {@code defineClass} 之前没过数据流校验。
+     *
+     * <p><b>归 {@code LOADER_DEFECT}，不是模组缺陷</b>：字节是我们写的，模组在这一步没有参与。
+     * 这条码原先只活在 {@code host/HostFailure} 的自有常量表里，于是它产出的拒绝没有玩家文案——
+     * {@code report/Buckets.place} 只能把它落进「未归类」。登记在这里之后 {@code HostFailure} 那个常量
+     * 改成了指向本常量的别名，值只有一个来源。
+     *
+     * <p>detail 必须给出 {@code 类#方法} 与第一处失败的行（{@code 块@偏移}），只写「字节不合法」不算证据。
+     */
+    public static final String WRITTEN_BYTECODE_INVALID = "WRITTEN_BYTECODE_INVALID";
+
+    /**
      * 本类里声明的全部拒绝码。
      *
      * <p>存在的理由是一处重复了两次的漂移：归因表的键必须「有声明处」，而那条判据原先由用例<b>手抄</b>一份
@@ -732,6 +744,7 @@ public final class Refusals {
             ARTIFACT_ARCHIVE_LIMIT_EXCEEDED,
             ARTIFACT_COMPRESSION_RATIO_EXCEEDED,
             ARTIFACT_NESTED_TOO_DEEP,
+            WRITTEN_BYTECODE_INVALID,
             MOD_METADATA_INVALID,
             MIXIN_CONFIG_INVALID,
             MIXIN_CONFIG_UNREADABLE,

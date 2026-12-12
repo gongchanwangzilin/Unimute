@@ -1059,6 +1059,17 @@ public final class CodeLabels {
                 "模组作者无需改动；把这次报告交给我们——层数限额是本加载器设的，需要时可以调大。",
                 "CLS-006"));
 
+        register(map, new Label(
+                Refusals.WRITTEN_BYTECODE_INVALID, Owner.LOADER_DEFECT,
+                "加载器改写游戏字节时写坏了，这句话没法替我们掩饰：这次启动停在这里，和你的模组无关。",
+                "模组作者无需改动；请把这次报告交给我们，证据里有出错的类与方法。",
+                "CLS-022"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.MOD_CLASS_NOT_PROJECTED.code(), Owner.LOADER_DEBT,
+                "这个模组的类里还有没换到游戏命名空间的名字，那块功能可能对不上；游戏可以继续。",
+                "debt=<待分配>；模组作者无需改动。原因是我们的映射表有类级行、却没把成员换掉。",
+                "CLS-006"));
+
         return Collections.unmodifiableMap(map);
     }
 

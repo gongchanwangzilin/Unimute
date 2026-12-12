@@ -122,7 +122,8 @@ final class ModByteProjection {
      * 没有这一行，它会在运行期表现成 {@code NoClassDefFoundError: net/minecraft/…}，
      * 报错指向模组，而手机上（玩家眼里）就是「这个模组坏了」。
      */
-    static final String MOD_CLASS_NOT_PROJECTED = "MOD_CLASS_NOT_PROJECTED";
+    static final String MOD_CLASS_NOT_PROJECTED =
+            dev.unimute.failure.CapabilityGapCodes.Code.MOD_CLASS_NOT_PROJECTED.code();
 
     /** 映射表位置：系统属性优先，其次环境变量（L6 两条都通）。两个都没给就当作「本次启动不带表」。 */
     static final String SETTING_PROPERTY = "unimute.modMappings";

@@ -784,6 +784,11 @@ public final class CodeLabels {
                 "去掉其中一个模组，或换成不再各自独占同一领域的版本；两件制品与领域名见证据段。",
                 "CLS-001"));
         register(map, new Label(
+                CapabilityGapCodes.Code.ENTRYPOINT_SLOT_UNKNOWN.code(), Owner.LOADER_DEBT,
+                "这件模组给一个加载器不认识的入口点插槽注册了东西；游戏可以继续，但那个插槽里的入口不会执行。",
+                "debt=<待分配>；模组作者无需改动。插槽名与那一行的原文见证据段。",
+                "CLS-004"));
+        register(map, new Label(
                 CapabilityGapCodes.Code.LOADER_FAMILY_AMBIGUOUS.code(), Owner.LOADER_DEBT,
                 "这件模组会自己去探 NeoForge 有没有，而 1.20.1 上加载器分不出它装的是 Forge 还是 NeoForge；"
                         + "游戏可以继续，它按 Forge 那条路走。",

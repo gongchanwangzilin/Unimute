@@ -259,6 +259,10 @@ public final class GapLedger {
             // 但注入引擎还没读它，按配置值执行是能力缺口。
             return CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code();
         }
+        if (declaration.startsWith("entrypoints.")) {
+            // 插槽名由加载器定义，不认识的插槽是「这个插槽里的入口点不会执行」，与「元数据键没映射」两回事。
+            return CapabilityGapCodes.Code.ENTRYPOINT_SLOT_UNKNOWN.code();
+        }
         if (metadataKeys.contains(declaration)) {
             return CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code();
         }
@@ -297,7 +301,11 @@ public final class GapLedger {
         // 判在 codeOf 之前：命中这里的声明只留痕、不进缺口桶，所以 codeOf 里**不许**再有它们的分支。
         // 曾经 `mc-version-undeclared` 在 codeOf 里留了一条 `MC_VERSION_UNDECLARED` 的分支，
         // 而这条声明永远先在这里被拦下，那段代码一次都没执行过——留着它就等于留一条假判据。
+        // `custom` 是 fabric.mod.json 顶层的自由格式区（上游规范：给"其它工具/加载器"放的自由数据，
+        // 加载器可以不理解它）。把它记成我方债，等于把「规范允许我们忽略」写成「我们欠了东西」——
+        // 实测 161 条、压在 19 件里的大多数上，是这一栏里最贵的一笔假缺口。
         return declaration.equals("mc-version-undeclared")
+                || declaration.equals("custom")
                 || declaration.startsWith("nested-jar-expanded:")
                 || declaration.startsWith("nested-library:");
     }

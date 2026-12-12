@@ -1055,6 +1055,17 @@ public final class CodeLabels {
                 "CLS-006"));
 
         register(map, new Label(
+                Refusals.PLAN_REGISTRATION_ID_TWICE, Owner.LOADER_DEFECT,
+                "加载器在装载前编排模组功能时，把同一个注册项算了两遍，因此停下了这次启动；这一处重复出在加载器自己排计划这一步，不是模组写错了。",
+                "模组作者无需改动；把这次报告交给加载器开发者——计划期的唯一性没算出来，属于加载器的计划缺陷。",
+                "CLS-004"));
+        register(map, new Label(
+                Refusals.PLAN_INJECTION_INCOMPARABLE, Owner.LOADER_DEFECT,
+                "加载器判断两处注入是不是同一处时没能算出结果，因此停下了这次启动；比较能力不足的是加载器，不是模组写错了。",
+                "模组作者无需改动；把这次报告交给加载器开发者——注入比较器缺可比数据，属于加载器这一侧的能力不足。",
+                "CLS-004"));
+
+        register(map, new Label(
                 Refusals.WRITTEN_BYTECODE_INVALID, Owner.LOADER_DEFECT,
                 "加载器改写游戏字节时写坏了，这句话没法替加载器掩饰：这次启动停在这里，和你的模组无关。",
                 "模组作者无需改动；请把这次报告交给加载器开发者，证据里有出错的类与方法。",

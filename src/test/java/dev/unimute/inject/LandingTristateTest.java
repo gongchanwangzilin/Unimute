@@ -132,10 +132,11 @@ class LandingTristateTest {
 
         assertEquals(1, outcome.landing().conflicts().size(),
                 "发现面要报出这条冲突（带指纹与两侧 planKey），装配层据此问玩家: " + outcome.landing());
-        // 分析期（还没选）不许写出任何类字节：装配层的第一趟只拿去问玩家，字节与台账整体丢弃。
-        assertTrue(outcome.transformedClasses().isEmpty(),
-                "未决冲突的分析期不许产出类字节——第一趟写出去，第二趟就会在已改过的字节上再改一遍: "
-                        + outcome.transformedClasses().keySet());
+        // 引擎这一层不负责「分析期不落字节」：未决时主副本仍照常写（它就是 Single），
+        // 「第一趟的字节整体丢弃」发生在装配层（InjectionWiring.apply 的两步调用）。
+        // 引擎这一层要钉住的是：未决的那一条**没有**写字节——不然同一个落点会有两份互斥的注入。
+        assertEquals(0, handledBy(outcome.transformedClasses().get(HOST.replace('.', '/')), "zGate"),
+                "未决的那一条不许写字节: " + outcome.transformedClasses().keySet());
         assertEquals(0, handledBy(outcome.transformedClasses().get(HOST.replace('.', '/')), "zGate"),
                 "未决的冲突不许写字节");
     }

@@ -1395,7 +1395,7 @@ public final class LoaderPipeline {
         void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation,
                 List<dev.unimute.failure.CapabilityGap> gaps, GapLedger.DeclarationSurface surface) {
             for (dev.unimute.failure.CapabilityGap gap : gaps) {
-                recordDebt(jar.fileName(), "放弃：" + gap.code() + " 模组=" + ir.mod().id()
+                recordDebt(java.util.Optional.of(jar.fileName()), "放弃：" + gap.code() + " 模组=" + ir.mod().id()
                         + " 声明=" + gap.declaration() + " 位置=" + gap.location() + " 原因=" + gap.reason());
             }
             // 「哪一段没被核对」必须进启动摘要：写在代码注释里没人读，而读报表的人有权知道
@@ -1692,7 +1692,7 @@ public final class LoaderPipeline {
                     blamed.add(blamee.get());
                 }
                 // 归得到模组的按那一件记，归不到的是组级事实：两种都只记一次。
-                recordDebt(blamee.flatMap(this::artifactOf).orElse(""), line);
+                recordDebt(blamee.flatMap(this::artifactOf), line);
             }
             if (blamed.isEmpty()) {
                 // 归不到具体模组：说明拒绝来自注入面之外（或我们算不出归属）。最后一招是把所有模组的
@@ -1906,12 +1906,10 @@ public final class LoaderPipeline {
      * <p>逐件判决行的 {@code gaps=} 由 {@link #artifactOutcomes()} 从这份账按制品名取。
      * 归不到具体制品的只进全局清单——那是组级事实，不许就近塞给某一件。
      */
-    private void recordDebt(String artifact, String line) {
+    private void recordDebt(java.util.Optional<String> artifact, String line) {
         unmappedDebts.add(line);
-        if (artifact == null || artifact.isBlank()) {
-            return;
-        }
-        debtsByArtifact.computeIfAbsent(artifact, name -> new ArrayList<>()).add(line);
+        artifact.filter(name -> !name.isBlank())
+                .ifPresent(name -> debtsByArtifact.computeIfAbsent(name, key -> new ArrayList<>()).add(line));
     }
 
     /**
@@ -1948,7 +1946,7 @@ public final class LoaderPipeline {
         }
         for (String line : lines) {
             sink.add(line);
-            recordDebt(mod.artifact().fileName(), line);
+            recordDebt(java.util.Optional.of(mod.artifact().fileName()), line);
         }
         return lines;
     }

@@ -1067,7 +1067,7 @@ public final class CodeLabels {
 
         register(map, new Label(
                 Refusals.DEPENDENCY_CONFLICT, Owner.MOD_CONFLICT,
-                "有两个模组对同一个依赖提出了互相矛盾的版本要求，我们没法同时满足；游戏没有启动。",
+                "有两个模组对同一个依赖提出了互相矛盾的版本要求，加载器没法同时满足；游戏没有启动。",
                 "去掉其中一个模组，或换成对同一版本都满足的版本；两个制品与冲突的最小集见证据段。",
                 "CLS-006"));
         register(map, new Label(

@@ -1,0 +1,77 @@
+# Baseline for CMD-NON-ASCII (tools/lint/scan.py). One line per file:
+#
+#     <path> <budget> <reason>
+#
+# The rule reports only the findings beyond <budget>, so a file that already contains this many
+# sites stays green while any new prose in a command word fails the gate. A cleanup that lowers
+# a count may lower its budget in the same commit (no ceremony needed); raising a budget is a
+# decision, and the reason column is where that decision is written down.
+#
+# These are pre-existing sites: prose inside `echo "..."` bodies, mostly usage/error strings.
+# They are baselines, not exemptions -- the target is zero, and each cleanup should drop the
+# corresponding line here. Generated from a full run on 2026-12-12 (914 sites over 64 files).
+
+scripts/api-index.sh 2 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/boot-acceptance.sh 11 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/boot-verdict.sh 2 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/build-gate.sh 9 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/button-verify.sh 9 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/capture-window.sh 6 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/consecutive-starts.sh 12 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/entry-jar-libs-check.sh 7 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/entry-jar.sh 19 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/failure-page-check.sh 24 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/fetch-asset-objects.sh 1 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/fetch-loader-libs.sh 1 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/fetch-mappings.sh 1 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/fetch-mc-corpus.sh 1 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/fetch-mc-libraries.sh 1 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/fetch-mojang-inputs.sh 1 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/fetch-vanilla-profile.sh 1 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/gradle-with-retry.sh 3 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/host-index.sh 22 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/judge-compare.sh 17 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/judge-corpus.sh 27 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/judge-ratchet.sh 14 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/lib/platform.sh 1 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/lib/verdict.sh 8 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/loader-dist.sh 56 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/pcl2-alias.sh 9 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/pcl2-launch.sh 1 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/probe-mod.sh 12 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/reconcile-code-tables.sh 2 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/runtime-libs.sh 7 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/sandbox-evidence.sh 23 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/sandbox-run.sh 33 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/smoke.sh 8 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/brand-leaks-scope.sh 20 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/check-commit-trailers.sh 65 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/early-ui-ascii.sh 11 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/entry-jar-build-gate.sh 20 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/entry-jar-libs-check.sh 12 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/entry-jar-pack.sh 9 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/entry-jar-required.sh 24 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/entry-jar-resources.sh 21 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/entrypoint-probe.sh 17 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/exit-within-limit.sh 16 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/extra-jvm-args-route.sh 24 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/fetch-asset-objects.sh 11 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/fetch-mappings.sh 8 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/fetch-mc-corpus.sh 29 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/fetch-mc-libraries.sh 17 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/fetch-vanilla-profile.sh 12 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/headless-version.sh 28 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/launch-choice-window.sh 20 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/mod-mappings-route.sh 32 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/platform-helper.sh 12 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/runtime-libs.sh 19 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/sandbox-evidence-spawn.sh 14 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/sandbox-verdict.sh 28 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/splash-arbitration.sh 2 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/splash-report-origin.sh 16 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/tests/watchdog-selftest.sh 23 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+scripts/worldgen.sh 7 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+tools/audit/corpus-run.sh 25 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+tools/audit/run.sh 5 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+tools/completeness/run.sh 12 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned
+tools/host-stub/remap-minecraft.sh 4 pre-existing prose in echo bodies; cleanup scheduled, lower this budget when the file is cleaned

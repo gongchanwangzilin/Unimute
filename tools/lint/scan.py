@@ -38,7 +38,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
+from typing import Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
 # --------------------------------------------------------------------------------------
 # Lexer
@@ -1125,19 +1125,32 @@ class Rule:
     title: str
     prevents: str
     correct_fix: str
-    check: Callable[[JavaFile], Iterator["Finding"]]
+    check: Callable[[object], Iterator["Finding"]]
+    # Which pass runs this rule: "java" (src/**/*.java) or "script" (scripts/**, tools/**/*.sh|.ps1|.bat).
+    # A rule is invoked only from its own pass, so one registry can hold both without a rule being
+    # handed a file type its predicate cannot read.
+    applies_to: str = "java"
 
 
 RULES: List[Rule] = []
 
 
-def rule(rule_id: str, severity: str, title: str, prevents: str, correct_fix: str):
+def rule(
+    rule_id: str,
+    severity: str,
+    title: str,
+    prevents: str,
+    correct_fix: str,
+    applies_to: str = "java",
+):
     """Register one rule. Adding a rule is this decorator plus one function."""
 
-    def register(check: Callable[[JavaFile], Iterator["Finding"]]):
+    def register(check: Callable[[object], Iterator["Finding"]]):
         if any(existing.rule_id == rule_id for existing in RULES):
             raise ScanError(f"duplicate rule id {rule_id}")
-        RULES.append(Rule(rule_id, severity, title, prevents, correct_fix, check))
+        RULES.append(
+            Rule(rule_id, severity, title, prevents, correct_fix, check, applies_to)
+        )
         return check
 
     return register
@@ -1924,6 +1937,258 @@ SHIM_EXEMPT_RULES = {"SWALLOWED-CATCH", "DEFAULT-AFTER-CATCH", "NULL-GUARD-DEFAU
 
 
 # --------------------------------------------------------------------------------------
+# Script pass: command lines must be ASCII
+# --------------------------------------------------------------------------------------
+
+SCRIPT_SUFFIXES = {".sh", ".ps1", ".bat"}
+
+# Verbs whose *body* may carry prose: the body is an argument, not a word the shell resolves as a
+# command name. Only a single-quoted body qualifies. `echo "..."` does not, because the payload is
+# spliced into a word the shell evaluates -- that is exactly how a Chinese prose sentence once ran
+# as a command name ("... is not recognized as an internal or external command").
+PROSE_VERBS = {"printf", "echo", "write-host", "write-output"}
+
+# Baseline for CMD-NON-ASCII, one line per file: `<path> <budget> <reason>`. `budget` is the number
+# of pre-existing sites in that file; only findings beyond it are reported, so a file with a budget
+# of 5 that grows to 7 fails with 2 findings. The reason is required -- a budget without one is an
+# unexplained hole, and this file is the only exemption route for this rule.
+SCRIPT_WHITELIST = Path(__file__).with_name("ascii-whitelist.txt")
+
+
+@dataclass(frozen=True)
+class ScriptFile:
+    path: str
+    text: str
+
+    @property
+    def suffix(self) -> str:
+        return Path(self.path).suffix.lower()
+
+    @property
+    def lines(self) -> List[str]:
+        return self.text.split("\n")
+
+
+def script_comment_start(line: str, suffix: str) -> int:
+    """Index where the shell/PS/batch parser stops reading this line (len(line) = nothing stripped).
+
+    A '#' inside quotes is data, not a comment; '#' preceded by a non-space is part of a word
+    (``${#arr[@]}``). Batch comments are whole lines only, so they carry no trailing form here.
+    """
+    stripped = line.lstrip()
+    if suffix == ".bat":
+        lowered = stripped.lower()
+        if lowered.startswith("rem ") or lowered.startswith("::"):
+            return 0
+        return len(line)
+    quote = ""
+    index = 0
+    while index < len(line):
+        ch = line[index]
+        if quote:
+            if ch == "\\" and quote == '"':
+                index += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch == "#" and (index == 0 or line[index - 1] in " \t"):
+            return index
+        index += 1
+    return len(line)
+
+
+def word_before(code: str, index: int) -> str:
+    """The last bare word before `index`, lowercased (recognises printf / echo / Write-Host)."""
+    end = index
+    while end > 0 and code[end - 1] in " \t":
+        end -= 1
+    start = end
+    while start > 0 and (code[start - 1].isalnum() or code[start - 1] in "-_."):
+        start -= 1
+    return code[start:end].lower()
+
+
+def non_ascii_in_command(code: str) -> Iterator[Tuple[int, str]]:
+    """Yield (column, char) for non-ASCII characters that are not a prose argument.
+
+    Exempt: non-ASCII inside a single-quoted string whose verb is in PROSE_VERBS. Everything else
+    is a command word -- including a double-quoted echo body, because that payload is still
+    word-split by the shell.
+    """
+    quote = ""
+    quote_start = -1
+    index = 0
+    while index < len(code):
+        ch = code[index]
+        if ord(ch) < 128:
+            if quote:
+                if ch == "\\" and quote == '"':
+                    index += 2
+                    continue
+                if ch == quote:
+                    quote = ""
+            elif ch in ("'", '"'):
+                quote = ch
+                quote_start = index
+            index += 1
+            continue
+        if not (quote == "'" and word_before(code, quote_start) in PROSE_VERBS):
+            yield index + 1, ch
+        index += 1
+
+
+@rule(
+    "CMD-NON-ASCII",
+    "error",
+    "A command line carrying non-ASCII outside a single-quoted prose argument.",
+    prevents=(
+        "Prose spliced into a command word becomes a command the shell tries to resolve. "
+        "Twice today a Chinese sentence was handed to cmd.exe as a command name and failed with "
+        "'is not recognized as an internal or external command', which reads like a loader failure "
+        "and costs a debugging round; spoken discipline did not stop it."
+    ),
+    correct_fix=(
+        "Move the prose into a single-quoted argument of printf / Write-Host / echo "
+        "(printf '...'), or write it to a file and pass the path (git commit -F <file>). "
+        "Keep the command itself ASCII."
+    ),
+    applies_to="script",
+)
+def check_non_ascii_command(script: ScriptFile) -> Iterator[Finding]:
+    """CMD-NON-ASCII.
+
+    Scope: every `.sh/.ps1/.bat` under the script roots. Comment text is not a command word and is
+    skipped (a '#' that starts a word outside quotes, or a whole-line ``rem``/``::`` in batch).
+    Non-ASCII inside a single-quoted argument of printf / echo / Write-Host / Write-Output is
+    allowed: that is prose data. A double-quoted body is *not* allowed -- the shell still word-splits
+    it, and `echo "` followed by prose is the exact shape that ran as a command. One finding per
+    line, at the first offending character, quoting the whole line so the fix is unambiguous.
+
+    Heredoc bodies are data, not commands, so they are skipped -- many scripts here embed Python
+    or JSON that way, and a Python string literal is not a shell command word. The exception is a
+    heredoc fed straight to a shell (`bash <<'EOF'`): those bodies are still scanned, because the
+    shell does parse them. This is the one place the rule deliberately looks past a line, and it is
+    stated here rather than left to be discovered.
+    """
+    terminator: Optional[str] = None
+    scan_body = True
+    for number, line in enumerate(script.lines, start=1):
+        if terminator is not None:
+            if line.strip() == terminator:
+                terminator = None
+                continue
+            if not scan_body:
+                continue
+        limit = script_comment_start(line, script.suffix)
+        code = line[:limit]
+        opens = heredoc_start(code, script.suffix)
+        if opens is not None:
+            terminator, scan_body = opens
+        for column, ch in non_ascii_in_command(code):
+            yield Finding(
+                script.path,
+                number,
+                column,
+                "CMD-NON-ASCII",
+                "error",
+                "non-ASCII {hex} in a command word: {text!r} -- move the prose into a single-quoted "
+                "printf/Write-Host argument, or a file read with -F".format(
+                    hex=hex(ord(ch)), text=line.strip()
+                ),
+            )
+            break
+
+
+HEREDOC = re.compile("<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_.-]*)")
+SHELL_HEREDOC_VERBS = {"bash", "sh", "zsh", "dash", "ksh"}
+
+
+def heredoc_start(code: str, suffix: str) -> Optional[Tuple[str, bool]]:
+    """(terminator, scan_body) when this line opens a heredoc, else None.
+
+    scan_body is true only when the heredoc is fed to a shell, so the body is still shell source;
+    every other body (python, json, sql) is data and is skipped.
+    """
+    if suffix == ".bat":
+        return None
+    match = HEREDOC.search(code)
+    if match is None:
+        return None
+    verb = word_before(code, match.start())
+    return match.group(1), verb in SHELL_HEREDOC_VERBS
+
+
+def collect_scripts(roots: Sequence[Path]) -> List[Path]:
+    files: List[Path] = []
+    for root in roots:
+        if root.is_file():
+            if root.suffix.lower() in SCRIPT_SUFFIXES:
+                files.append(root)
+            continue
+        if not root.is_dir():
+            continue
+        files.extend(
+            sorted(
+                path
+                for path in root.rglob("*")
+                if path.is_file() and path.suffix.lower() in SCRIPT_SUFFIXES
+            )
+        )
+    return files
+
+
+def load_script_whitelist() -> Tuple[Dict[str, int], List[str]]:
+    """Per-file finding budgets with their reasons, plus the entries that lacked a usable reason."""
+    entries: Dict[str, int] = {}
+    unreasoned: List[str] = []
+    if not SCRIPT_WHITELIST.is_file():
+        return entries, unreasoned
+    for raw in SCRIPT_WHITELIST.read_text(encoding="utf-8").split("\n"):
+        text = raw.strip()
+        if not text or text.startswith("#"):
+            continue
+        parts = text.split(None, 2)
+        if len(parts) < 3 or not parts[2].strip():
+            unreasoned.append(parts[0])
+            continue
+        try:
+            entries[parts[0]] = int(parts[1])
+        except ValueError:
+            unreasoned.append(parts[0])
+    return entries, unreasoned
+
+
+def scan_scripts(roots: Sequence[Path]) -> Tuple[List[Finding], int, Dict[str, int], List[str]]:
+    budgets, unreasoned = load_script_whitelist()
+    findings: List[Finding] = []
+    scanned = 0
+    for path in collect_scripts(roots):
+        name = display(path)
+        scanned += 1
+        raw = path.read_bytes()
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            # Not UTF-8 (a legacy batch file). latin-1 maps every byte to a character, so the
+            # non-ASCII bytes stay visible instead of aborting the pass; nothing is dropped.
+            text = raw.decode("latin-1")
+        script = ScriptFile(name, text)
+        local: List[Finding] = []
+        for registered in RULES:
+            if registered.applies_to != "script":
+                continue
+            local.extend(registered.check(script))
+        # The budget consumes the pre-existing sites (lowest line first), so a file may not grow past
+        # its baseline. Going under is silent: a cleanup needs no ceremony, growth needs a reason.
+        local.sort(key=lambda item: (item.line, item.column, item.rule_id))
+        findings.extend(local[budgets.get(name, 0):])
+    findings.sort(key=lambda item: (item.path, item.line, item.column, item.rule_id))
+    return findings, scanned, budgets, unreasoned
+
+
+# --------------------------------------------------------------------------------------
 # Driver
 # --------------------------------------------------------------------------------------
 
@@ -1991,6 +2256,8 @@ def scan(files: Sequence[Path], clause_ids: Optional[Set[str]] = None) -> Tuple[
         for kind, (_keywords, nodes) in java.structure.items():
             totals[kind] += nodes
         for registered in RULES:
+            if registered.applies_to != "java":
+                continue
             if registered.rule_id in SHIM_EXEMPT_RULES and is_shim(name):
                 continue
             findings.extend(registered.check(java))
@@ -2005,6 +2272,8 @@ def summarize(
     strict_hints: bool,
     advisory: bool = False,
     clauses_verified: bool = True,
+    scripts: int = 0,
+    whitelisted: int = 0,
 ) -> Tuple[str, int]:
     counted = [item for item in findings if not item.abstained]
     abstained = [item for item in findings if item.abstained]
@@ -2028,6 +2297,7 @@ def summarize(
             f"({', '.join(registered.rule_id for registered in RULES)})"
         )
         lines.append(f"structures scanned: {structures}")
+        lines.append(f"scripts scanned: {scripts} (whitelisted: {whitelisted})")
         lines.extend(registry_note)
         if abstained:
             lines.append(abstain_note(abstained, len(counted)))
@@ -2038,6 +2308,7 @@ def summarize(
         f"-- {len(RULES)} rules over {files} files"
     )
     lines.append(f"structures scanned: {structures}")
+    lines.append(f"scripts scanned: {scripts} (whitelisted: {whitelisted})")
     lines.extend(registry_note)
     width = max(len(registered.rule_id) for registered in RULES)
     for registered in RULES:
@@ -2691,6 +2962,55 @@ class A {
 ]
 
 
+
+# Script-pass cases: (rule id, label, file text, expect a finding). Same contract as
+# SELF_TEST_CASES -- one case proves the rule fires on the shape that caused the incident,
+# the other proves a legitimate form stays quiet. A rule with only the firing case would
+# be a rule that never proved it can be quiet.
+SCRIPT_SELF_TEST_CASES: List[Tuple[str, str, str, bool]] = [
+    (
+        "CMD-NON-ASCII",
+        'prose-in-trailing-comment.sh',
+        'rm -rf "$TMP" # 删除临时目录\n',
+        False,
+    ),
+    (
+        "CMD-NON-ASCII",
+        'prose-in-printf-payload.sh',
+        "printf '删除完成\\n'\n",
+        False,
+    ),
+    (
+        "CMD-NON-ASCII",
+        'prose-in-batch-comment.bat',
+        'rem 删除完成\n',
+        False,
+    ),
+    (
+        "CMD-NON-ASCII",
+        'prose-in-write-host-payload.ps1',
+        "Write-Host '中文完成'\n",
+        False,
+    ),
+    (
+        "CMD-NON-ASCII",
+        'prose-in-echo-body.sh',
+        'rm -rf "$X" && echo "准备清理（今天是大量小文件）"\n',
+        True,
+    ),
+    (
+        "CMD-NON-ASCII",
+        'prose-as-command-word.sh',
+        'ls 目录\n',
+        True,
+    ),
+    (
+        "CMD-NON-ASCII",
+        'short-prose-in-echo-body.sh',
+        'echo "完成"\n',
+        True,
+    ),
+]
 def self_test() -> int:
     failures: List[str] = []
     # The real registry, so a fixture cannot pass by citing a clause that does not exist.
@@ -2716,7 +3036,16 @@ def self_test() -> int:
                 f"{rule_id} [{label}]: expected {'a finding' if expect else 'no finding'}, "
                 f"got {len(hits)}"
             )
+    for rule_id, label, text, expect in SCRIPT_SELF_TEST_CASES:
+        script = ScriptFile(f"<self-test:{rule_id}>/{label}", text)
+        hits = list(next(rule for rule in RULES if rule.rule_id == rule_id).check(script))
+        if bool(hits) != expect:
+            failures.append(
+                f"{rule_id} [{label}]: expected {'a finding' if expect else 'no finding'}, "
+                f"got {len(hits)}"
+            )
     covered = {rule_id for rule_id, _, _, _ in SELF_TEST_CASES}
+    covered |= {rule_id for rule_id, _, _, _ in SCRIPT_SELF_TEST_CASES}
     for registered in RULES:
         if registered.rule_id not in covered:
             failures.append(f"{registered.rule_id}: no self-test case — a rule nobody tests can be dead")
@@ -2724,7 +3053,10 @@ def self_test() -> int:
         for failure in failures:
             print(f"SELFTEST FAIL: {failure}")
         return 1
-    print(f"SELFTEST OK: {len(SELF_TEST_CASES)} cases over {len(RULES)} rules")
+    print(
+        f"SELFTEST OK: {len(SELF_TEST_CASES) + len(SCRIPT_SELF_TEST_CASES)} cases "
+        f"over {len(RULES)} rules"
+    )
     return 0
 
 
@@ -2748,6 +3080,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         action="store_true",
         help="print findings and 'lint findings: N (advisory until zero)' but always exit 0",
     )
+    parser.add_argument(
+        "--no-scripts",
+        action="store_true",
+        help="skip the script pass (scripts/**, tools/**/*.sh|.ps1|.bat)",
+    )
+    parser.add_argument(
+        "--script-root",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="root for the script pass (default: scripts tools); repeatable",
+    )
     args = parser.parse_args(argv)
 
     if args.self_test:
@@ -2763,6 +3107,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             raise ScanError(f"refusing to pass on an empty input: no .java files under {roots}")
         clause_ids = load_clause_registry(roots)
         findings, totals = scan(files, clause_ids)
+        script_roots = (
+            []
+            if args.no_scripts
+            else [Path(item) for item in args.script_root] or [Path("scripts"), Path("tools")]
+        )
+        script_findings, script_files, script_whitelist, unreasoned = scan_scripts(script_roots)
+        for name in unreasoned:
+            raise ScanError(f"whitelist entry without a reason: {name} (tools/lint/ascii-whitelist.txt)")
+        findings.extend(script_findings)
+        findings.sort(key=lambda item: (item.path, item.line, item.column, item.rule_id))
     except ScanError as error:
         print(f"SCAN ERROR: {error}", file=sys.stderr)
         return 2
@@ -2774,6 +3128,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             counts[item.rule_id] += 1
         payload = {
             "files": len(files),
+            "scripts": script_files,
+            "scriptsWhitelisted": len(script_whitelist),
             "advisory": args.advisory,
             "counted": len(counted),
             "abstained": len(findings) - len(counted),
@@ -2812,7 +3168,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     for item in findings:
         print(f"{item.path}:{item.line} {item.rule_id} {item.message}")
     summary, exit_code = summarize(
-        len(files), findings, totals, args.strict_hints, args.advisory, clause_ids is not None
+        len(files),
+        findings,
+        totals,
+        args.strict_hints,
+        args.advisory,
+        clause_ids is not None,
+        script_files,
+        len(script_whitelist),
     )
     print(summary)
     return exit_code

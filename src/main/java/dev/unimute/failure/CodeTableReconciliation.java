@@ -100,6 +100,8 @@ public final class CodeTableReconciliation {
     /** 一次对账的全部结果。 */
     public static final class Report {
         public final List<String> violations = new ArrayList<>();
+        /** 不算违规、但必须让人看见的情况（例如某张码表在仓库里根本不存在）。 */
+        public final List<String> notes = new ArrayList<>();
         /** 登记成「内部崩溃标记」的码：不产出拒绝判决，因此不参与三类拒绝码的核对。 */
         public final Set<String> crashMarked = new TreeSet<>();
         public final List<Finding> noProductionPoint = new ArrayList<>();
@@ -152,7 +154,10 @@ public final class CodeTableReconciliation {
         Map<String, String> refusalValues = constantValues(root.resolve(refusalsFile), "Refusals", report);
         Set<String> gapValues = enumConstants(root.resolve(gapCodesFile), "CapabilityGapCodes.Code", report);
         Map<String, String> eventValues = constantValues(root.resolve(eventCodesFile), "EventCodes", report);
-        Map<String, String> hostValues = constantValues(root.resolve(hostCodesFile), "HostCodes", report);
+        // 宿主诊断码表是第四张表：有它就把里面的值算「已登记」，没有就把这件事写出来，不许假装这张表不存在。
+        Map<String, String> hostValues = Files.isRegularFile(root.resolve(hostCodesFile))
+                ? constantValues(root.resolve(hostCodesFile), "HostCodes", report)
+                : absentHostCodes(report);
         report.registeredCodes = registered.size();
         Set<String> refusalCodes = new TreeSet<>(registered);
         refusalCodes.removeAll(report.crashMarked);
@@ -250,6 +255,18 @@ public final class CodeTableReconciliation {
             report.violations.add(registrationFile + " 缺 entries 字段：码表形态变了，先修读取再谈对账");
         }
         return codes;
+    }
+
+    /**
+     * 仓库里没有 {@code HostCodes}（第四张表）时：**说一句「这张表不在」，然后按空表继续**。
+     *
+     * <p>为什么不直接跳过：跳过的话，少了整张表这件事在输出里看不出来，读的人会以为「三类为零 = 一切都对」。
+     * 也不记成违规：一个确实没有这张表的仓库（例如夹具树）不该被判成坏的；违规只留给「有表但对不上」。
+     */
+    private static Map<String, String> absentHostCodes(Report report) {
+        report.notes.add(hostCodesFile + " 不在仓库里：本次按「没有宿主诊断表」对账，"
+                + "那张表里的码若在产出点出现，会被算成三类（不是漏报，是这张表读不到）");
+        return Map.of();
     }
 
     /** 常量声明：{@code public static final String NAME = "NAME";}，别名 {@code = OTHER;} 递归解析。 */
@@ -651,6 +668,10 @@ public final class CodeTableReconciliation {
         out.println();
         out.println("内部崩溃标记 " + report.crashMarked.size() + " 条（不算拒绝码，不参与下列三类）："
                 + String.join(" ", report.crashMarked));
+        out.println();
+        for (String note : report.notes) {
+            out.println("[说明] " + note);
+        }
         out.println();
         out.println("[违规] " + report.violations.size() + " 条");
         report.violations.forEach(violation -> out.println("  " + violation));

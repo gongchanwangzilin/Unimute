@@ -56,8 +56,8 @@ public final class LandingPayload {
      * 同一段代码。
      *
      * @param codeDigest 这段代码的身份；同一段代码的两个名字共用它（双持就靠它认亲）
-     * @param evidence   判据来自哪一层：{@code normalized}（归一化后逐条相同）。字节层待补，见
-     *                   {@link #compare(byte[], String, byte[], String)} 的说明
+     * @param evidence   判据来自哪一层：{@code class-bytes}（类字节与成员键都相同，即同一个方法）
+     *                   或 {@code normalized}（归一化后逐条相同）
      */
     public record Same(String codeDigest, String evidence) implements Verdict {}
 
@@ -126,13 +126,24 @@ public final class LandingPayload {
     }
 
     /**
-     * 两级判定的第一层<b>暂缺</b>：本仓 ASM 9.11.1 的 {@code ClassReader} 没有
-     * {@code readBytecode(MethodNode)}，读不到 {@code Code} 属性的原始字节（{@code javap} 只列出
-     * {@code readBytecodeInstructionOffset}）。要按用户的「先比字节 sha」口径落地，得自带一个 class-file
-     * 读取器取 Code 字节——那是独立的一笔，已记进 {@code docs/known-gaps.md}，不在这里用假摘要凑数
-     * （假摘要会给不同的操作数算出同一个身份，那比没做更糟）。
+     * 快路径 + 慢路径：先比类文件的 sha256，字节不同才归一化再比。
+     *
+     * <p><b>快路径的边界（不能说大）</b>：类文件逐字节相同<b>只对「同一个成员」</b>证明方法体相同。
+     * 同一个类里两个不同处理器的类文件当然相同，方法体可以完全不同（一处 {@code return true}、
+     * 一处 {@code return false}）——把「类字节相同」当成「这两段代码相同」，等于把两个不同的注入合成一个。
+     * 所以快路径要求<b>类字节相同且成员键相同</b>（此时两者就是同一个方法），其余一律走慢路径。
+     *
+     * <p>用户的原始口径是「先比方法体 {@code Code} 字节」，那要自写一个 class-file 读取器从
+     * {@code methods[]} 里取 {@code Code} 属性——本仓 ASM 9.11.1 没有 {@code readBytecode(MethodNode)}
+     * （{@code javap} 只列出 {@code readBytecodeInstructionOffset}）。这一笔没做，记在
+     * {@code docs/known-gaps.md}；今天的形态在语义上与它等价（慢路径逐条比指令与操作数），
+     * 只是双加载器上两份字节不同类的常见形态仍要走慢路径。
      */
     public static Verdict compare(byte[] firstClass, String firstMember, byte[] secondClass, String secondMember) {
+        if (firstClass != null && secondClass != null && firstMember.equals(secondMember)
+                && java.util.Arrays.equals(firstClass, secondClass)) {
+            return new Same(sha256(java.util.Base64.getEncoder().encodeToString(firstClass)), "class-bytes");
+        }
         return compare(normalize(firstClass, firstMember), normalize(secondClass, secondMember));
     }
 

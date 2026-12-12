@@ -103,7 +103,8 @@ public final class InjectionWiring {
             int absent,
             List<HostRunner.Gap> gaps,
             HookStatus bootstrapHook,
-            dev.unimute.inject.LandingArbitration.Analysis landing) {
+            dev.unimute.inject.LandingArbitration.Analysis landing,
+            java.util.Optional<Refusal> refusal) {
 
         public Applied {
             Map<String, byte[]> copy = new LinkedHashMap<>();
@@ -120,6 +121,7 @@ public final class InjectionWiring {
                 throw new IllegalArgumentException(
                         "Applied.bootstrapHook 不得为 null：钩子装没装上必须是显式事实，不能用缺席表达");
             }
+            refusal = refusal == null ? java.util.Optional.empty() : refusal;
             if (landing == null) {
                 throw new IllegalArgumentException(
                         "Applied.landing 不得为 null：落点裁定「这次问了没问、谁与谁双持」必须显式给出，"
@@ -141,6 +143,21 @@ public final class InjectionWiring {
             return Map.copyOf(copy);
         }
 
+        /** 注入阶段的带码拒绝事实：码 + 人话。判决行与退出码由 {@code LoaderMain} 一处产出。 */
+        public record Refusal(String code, String why) {
+            public Refusal {
+                if (code == null || code.isBlank() || why == null || why.isBlank()) {
+                    throw new IllegalArgumentException("拒绝事实必须有码与理由");
+                }
+            }
+        }
+
+        /** 带上一条拒绝事实（装配层不再自己打判决行、也不再自造退出码）。 */
+        public Applied withRefusal(String code, String why) {
+            return new Applied(transformedClasses, ledgerLines, absentLines, builtinSites, ledger, applied, located,
+                    refused, absent, gaps, bootstrapHook, landing, java.util.Optional.of(new Refusal(code, why)));
+        }
+
         /**
          * 在已有的台账行前面补几行（注入落点选择的玩家面告知）。
          *
@@ -154,7 +171,7 @@ public final class InjectionWiring {
             List<String> merged = new ArrayList<>(leading);
             merged.addAll(ledgerLines);
             return new Applied(transformedClasses, merged, absentLines, builtinSites, ledger, applied, located,
-                    refused, absent, gaps, bootstrapHook, landing);
+                    refused, absent, gaps, bootstrapHook, landing, refusal);
         }
 
         /**
@@ -466,13 +483,26 @@ public final class InjectionWiring {
         // 两步：先用落盘的选择跑一遍 → 裁定发现面不干净就交给门（问玩家 / 复用 / 带码拒绝）→
         // 用门交出来的存活集合**再跑一遍**。第一趟只拿去问玩家，它的字节与台账整体丢弃。
         Path choicesFile = LandingChoiceGate.choicesFileFor(modsRoot(jarsByFileName));
-        Applied batch = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types, strict,
+        Applied first = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types, strict,
                 LandingChoiceGate.remembered(choicesFile));
+        if (!first.landing().clean()) {
+            // 两阶段：第一趟只拿去问玩家（字节与台账整体丢弃），问完用存活集合重解析一遍。
+            LandingChoiceGate.Resolved resolved = LandingChoiceGate.resolve(
+                    first.landing(), modByMixin, choicesFile, strict, LaunchChoice.installed());
+            if (resolved.blocked()) {
+                // 拒绝事实交回 runHost：判决行与退出码只在那里产出，这里不打行、不自造退出码。
+                return first.withRefusal(resolved.refusalCode().orElse(LaunchChoice.UNAVAILABLE), resolved.refusalWhy())
+                        .withLeadingLines(resolved.lines());
+            }
+            first = applyForBatch(mixins, hostClasses, artifacts, refMaps, modByMixin, types, strict,
+                    resolved.choices()).withLeadingLines(resolved.lines());
+        }
+        Applied batch = first;
         List<HostRunner.Gap> allGaps = new ArrayList<>(batch.gaps());
         allGaps.addAll(gaps);
         return new Applied(batch.transformedClasses(), batch.ledgerLines(), batch.absentLines(), batch.builtinSites(),
                 batch.ledger(), batch.applied(), batch.located(), batch.refused(), batch.absent(), allGaps,
-                batch.bootstrapHook(), batch.landing());
+                batch.bootstrapHook(), batch.landing(), batch.refusal());
     }
 
     /**
@@ -726,7 +756,8 @@ public final class InjectionWiring {
                 // ② 的落地状态读的是**全量**台账：`BootstrapHook` 本来就是内置源，切开之后它只在
                 // `builtinSources` 那一半里——拿 `modLedger` 去问会永远回 NOT_LEDGERED，把「装上了」判成「没进管线」。
                 hookStatusOf(outcome.ledger()),
-                outcome.landing());
+                outcome.landing(),
+                java.util.Optional.empty());
     }
 
     /** {@code describe()} 开头那个状态词：缺席行要把它摘掉，前缀已经是「缺席」。 */

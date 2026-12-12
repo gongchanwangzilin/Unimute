@@ -198,6 +198,13 @@ dependencies {
     // 用仓里同一份 jar（sha256 9578bf2a…，与上面 compileOnly 那一行同源）。
     testImplementation files('libs/fastutil-8.5.9.jar')
 
+    // night-config：主源里是 `compileOnly`（运行期由入口 jar 的 bundled 坐标提供，
+    // 见上面 `com.electronwill.night-config:core:3.6.4` 那一行）。现在 `ForgeConfigSpec`
+    // 按上游 `extends UnmodifiableConfigWrapper<UnmodifiableConfig>`，**加载这个类本身就要有父类**：
+    // 测试运行期缺它时报的是 `NoClassDefFoundError: com/electronwill/nightconfig/core/utils/UnmodifiableConfigWrapper`，
+    // 被测的根本不是缺口行为而是类加载失败。坐标与版本跟主源那一行完全一致，不引入新版本。
+    testImplementation 'com.electronwill.night-config:core:3.6.4'
+
 }
 
 java {

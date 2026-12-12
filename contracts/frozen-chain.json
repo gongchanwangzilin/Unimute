@@ -2820,5 +2820,17 @@
     "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java" ],
     "removed" : [ "src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java" ],
     "reason" : "#474 删除无消费者的 semantic 包与其随包用例：新增 1 / 变更 0 / 移除 1。新增 records/round19/removal-1910.json（本次删除声明）；移除 src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java（清单登记 sha256 a08cbf749d77fcbdd5fa4f48a8fe88219efe63dd97665188b76c95e3567b9122）。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 268,
+    "version" : "1.2.294",
+    "manifestSha256" : "f0fe1879ec2bdfab0ef2eb83c9f6f4dc7674485c01c7c6b7e18b37db783eb39f",
+    "anchorSha256" : "f3de695fcaf0196ff3085754d2d0b3174edf562b00f83df0db1d0a6bb67b31f4",
+    "previousEntrySha256" : "009bc483f3edf3612c1e8fd941f1b0198dd566f280b04d47a7cbc187ee684b5d",
+    "commit" : "75d19539d030f916a2f0bd9310cc4ac52c4154e8",
+    "parentCommit" : "108f1846fd2a1788b7a7cc352e0bd02672f8bafa",
+    "added" : [ "src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java", "src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java" ],
+    "changed" : [ "contracts/compat.json", "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java", "src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java", "src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java" ],
+    "removed" : [ ],
+    "reason" : "#482 让 @ModifyConstant 从注入器缺口退账，schema amendment 追加 1 个 InjectionStrategy 枚举值：新增 2 / 变更 4 / 移除 0。新增 src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java、src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java；变更 schema/umir-v1.schema.json（枚举 MODIFY_CONSTANT 进 schema）、contracts/compat.json、src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java、src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随缺口下降下调）。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

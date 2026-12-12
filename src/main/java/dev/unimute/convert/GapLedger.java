@@ -40,7 +40,20 @@ import java.util.Set;
  */
 public final class GapLedger {
 
-    /** 已实现五类原版注入注解的对照表：落在 Mixin 家族但 v1 没实现，统一归注入器缺口。 */
+    /**
+     * 落在 Mixin 家族、我们还没实现的注解：统一归注入器缺口。
+     *
+     * <p><b>{@code @ModifyConstant} 不在名单里</b>，因为它已经落地了：注入层的
+     * {@code ModifyConstantParser} 解析、{@code constant/ConstantTransform} 改写字节，
+     * 台账记 {@code APPLIED}（{@code host/ModifyConstantThroughWiringTest} 把这条钉在产品入口
+     * {@code InjectionWiring#apply} 上：IR 一条注入都不携带时它照样改写了宿主字节、返回值从 1+41 变成 1+82）。
+     * 名单里留着它会让同一处注入在账上记「没承载」、在运行期又真的改了字节——那件制品被按我方债
+     * 记 PARTIAL 的原因就是这条重复记账。
+     *
+     * <p>每个名字都必须能回答「注入层到底做到哪一步」：{@code @ModifyArgs} 留在名单里是因为它只到
+     * {@code LOCATED}（台账码 {@code ARG_TRANSFORM_UNIMPLEMENTED}，见 {@code arg/ModifyArgsLedgerRowTest}），
+     * 那条变换确实不存在。
+     */
     private static final Set<String> INJECTOR_ANNOTATIONS = Set.of(
             "WrapOperation",
             "WrapMethod",
@@ -50,7 +63,6 @@ public final class GapLedger {
             "ModifyReturnValue",
             "ModifyReceiver",
             "ModifyArgs",
-            "ModifyConstant",
             "Coerce",
             "Intrinsic",
             "Group",

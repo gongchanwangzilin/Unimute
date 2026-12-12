@@ -409,6 +409,7 @@
             "REDIRECT",
             "MODIFY_ARG",
             "MODIFY_VARIABLE",
+            "MODIFY_CONSTANT",
             "ACCESSOR",
             "INVOKER"
           ]

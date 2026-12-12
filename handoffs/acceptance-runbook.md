@@ -310,3 +310,36 @@ ACCEPTANCE_BATCH group=overall-family-dedup total=31 PASS=2 PARTIAL=26 REFUSED_O
 - 单件链路在本机用 `dist-*`（历史构建产物）+ `refm-jars` 里的一件真实制品验证过，**loader jar 的 sha256 记在产物 README**；
   CI 上要用当次 `scripts/loader-dist.sh` 的产物重跑一遍才算发布证据。
 - 组 1-4 的全量跑批**必须在 CI**（本机 16 GB，跑批与沙箱/构建不能同机并行）；本机只做单件自检。
+
+## 7. 两面读数与「比率不许单独出现」（2026-12-12 项目经理定）
+
+**一面一个判据，两面不许合成一个通过率。**
+
+| 面 | 由谁判 | 类别 | PASS 的判据 |
+| --- | --- | --- | --- |
+| 计划面（转换 + 预检，不装载） | `scripts/judge-corpus.sh`（`acceptance-run.sh` 是薄驱动） | `PLAN_OK` / `PLAN_PARTIAL` / `REFUSED_OURS` / `REFUSED_MOD_*` / `DID_NOT_RUN` / `NOT_MEASURED` | `gaps==0` 的干净件 |
+| 装载面（真装配，不启动游戏） | `scripts/load-side-acceptance.sh`（`HostLauncher.assemble` + `LoadReport`） | `LOAD_OK` / `PARTIAL_LOAD` / `REFUSED` / `DID_NOT_RUN` / `NOT_MEASURED` | `LoadReport.summary().gaps==0` |
+
+`scripts/acceptance-ci-report.sh --run <plan> --load <summary-load.tsv>` 把两面并进同一张表（逐件 `plan` /
+`load` 两列 + 两个分组汇总），CI 作业 `load-side-acceptance` 跑它。
+
+### 7.1 `plan_rate` / `load_rate` 不许单独出现
+
+任何引用比率的行，**同屏必须给出该面的分码分布**（`PLAN_OK / PLAN_PARTIAL / REFUSED_* / DID_NOT_RUN / NOT_MEASURED`）。
+理由：现在的计划面 `plan_rate` 是 **0.0222**，单看会读成「我们只能跑 2%」；真实含义是 45 件里只有 1 件
+`gaps==0`、25 件是**我方债**（`PLAN_PARTIAL`）、17 件是模组侧拒绝。**比率是结果，分布才是内容。**
+
+### 7.2 `RECONCILE_FAILED`：这张表可信的唯一理由
+
+每份报告都带一行对账：
+
+```
+对账：分组 measured 合计=45，整体 measured=45，清单件数=45 -> RECONCILED
+```
+
+等式是 **分组 measured 合计 = 整体 measured**，且 **整体 measured + NOT_MEASURED = 清单件数**。
+对不上时打印 `RECONCILE_FAILED` 并让脚本 exit 3、**作业随之红**——与「表出不来就红」同一条原则：
+**宁可红，不许给一份自相矛盾的读数。**
+
+> 读表时注意：`overall` 是 `scripts/corpus-1201.tsv` 里的**分组名**（不属于 maid/create/render 的那批件，
+> 34 件），不是「全部」；全部件数看「整体」那行。45 = 3(maid) + 4(create) + 4(render) + 34(overall)。

@@ -1271,6 +1271,101 @@ jobs:
   #   * 宿主 client jar 与 mojmap 表：`scripts/fetch-mojang-inputs.sh --require 1.20.1/mojmap`；
   #   * 加载器发行件：`build` 作业上传的 `loader-dist` artifact（按内容 sha256 自证，见 README.txt）。
   # 少任何一样，`acceptance-run.sh` 会 `ACCEPTANCE_FAILED kind=input` 退出 3，不产出表格。
+  # 装载面验收：制品真的交给 `HostLauncher.assemble`（与 launch 起游戏之前同一段装配），判 `LoadReport.gaps==0`。
+  #
+  # 与 `batch-acceptance` 的分工：那条只判计划面（转换 + 预检，不装载），这条判装载面；**两面并列输出、
+  # 不许合成一个通过率**（同一次运行里两面的表放在同一份 job summary 里）。
+  #
+  # 输入：与计划面同一批（mc-inputs 的 45 件 + 这一版库集、fetch-mojang-inputs 的 client jar、
+  # `libs/version-json/1.20.1-47.4.28.json`、`build` 作业的 loader-dist）。版本 json 在仓库里，
+  # `--libraries` 用 mc-inputs 落的那一份**单版本**库集（整棵 meta 树会撞同名类，判成 HOST_CLASS_CONFLICT）。
+  #
+  # 非必需检查：不在必需检查集里、没有 job needs 它；但表出不来 / 对账不过就红（同 batch 的硬要求）。
+  load-side-acceptance:
+    name: load-side acceptance (assemble, not a required check)
+    if: always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: CI inputs (Mojang libraries + 1.20.1 corpus)
+        uses: ./.github/actions/mc-inputs
+
+      - name: Mojang inputs (client jar + mapping tables)
+        run: bash scripts/fetch-mojang-inputs.sh --require 1.20.1/mojmap
+
+      - name: Download the loader distribution
+        uses: actions/download-artifact@v4
+        with:
+          name: loader-dist
+          path: build/loader-dist
+
+      # 计划面先跑一遍（只为同一张表的 plan 列；约 2.5 分钟），再跑装载面。两步命令都单行，
+      # 理由与 batch 作业里写的同一条：`run: |` 是字面块，结尾的反斜杠会被原样交给 bash。
+      - name: Plan side (for the same table)
+        run: |
+          set +e
+          set -uo pipefail
+          : > build/acceptance.log
+          bash scripts/acceptance-run.sh --group all --corpus "${UNIMUTE_MC_CORPUS_1_20_1:?mc-inputs did not export the corpus path}" --dist build/loader-dist --libraries "${UNIMUTE_MC_LIBRARIES:?mc-inputs did not export the libraries path}" --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --out build/acceptance 2>&1 | tee build/acceptance.log
+          rc=${PIPESTATUS[0]}
+          grep -m1 '^ACCEPTANCE_GROUP ' build/acceptance.log | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^out=/) { sub(/^out=/, "", $i); print $i; exit } }' > build/acceptance.run-dir
+          echo "plan_exit=$rc run_dir=$(cat build/acceptance.run-dir)"
+          exit 0
+
+      - name: Load side (assemble every artifact, no game start)
+        run: |
+          set +e
+          set -uo pipefail
+          : > build/load-side.log
+          start=$(date +%s)
+          bash scripts/load-side-acceptance.sh --corpus "${UNIMUTE_MC_CORPUS_1_20_1:?}" --dist build/loader-dist --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --libraries "${UNIMUTE_MC_LIBRARIES:?}" --version-json libs/version-json/1.20.1-47.4.28.json --out build/load-side 2>&1 | tee build/load-side.log
+          rc=${PIPESTATUS[0]}
+          echo "load_exit=$rc elapsed_s=$(( $(date +%s) - start ))"
+          grep -E '^LOAD_SIDE ' build/load-side.log | tail -2
+          exit 0
+
+      # 两面并列表 + 对账；表出不来或对账不过 -> exit 1（与 batch 同一条硬要求）。
+      - name: Roll the two-face table
+        if: always()
+        run: |
+          set -uo pipefail
+          run_dir=$(cat build/acceptance.run-dir 2>/dev/null || true)
+          load_summary=build/load-side/summary-load.tsv
+          echo "run_dir=${run_dir:-<none>} load_summary=$load_summary"
+          if [ -z "$run_dir" ] || [ ! -d "$run_dir" ] || [ ! -f "$load_summary" ]; then
+            echo 'REPORT_FAILED kind=input detail=plan-or-load-input-absent'
+            echo '--- ls build/acceptance / build/load-side:'; ls -R build/acceptance build/load-side 2>&1 | head -30
+            echo '--- ACCEPTANCE_* lines:'; grep -E '^ACCEPTANCE_' build/acceptance.log 2>&1 | head -5
+            echo '--- LOAD_SIDE lines:'; grep -E '^LOAD_SIDE' build/load-side.log 2>&1 | head -5
+            exit 1
+          fi
+          bash scripts/acceptance-ci-report.sh --run "$run_dir" --load "$load_summary" --manifest scripts/corpus-1201.tsv --out build/load-side/report.md --title "acceptance: plan face vs load face (45 real artifacts)" || { echo 'REPORT_FAILED kind=report detail=roller-exit'; exit 1; }
+          if [ ! -s build/load-side/report.md ]; then echo 'REPORT_FAILED kind=report detail=empty-report'; exit 1; fi
+          cat build/load-side/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the two-face report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-side-acceptance-${{ github.sha }}
+          path: |
+            build/load-side/report.md
+            build/load-side/summary-load.tsv
+            build/load-side/README.txt
+            build/load-side/not-run.txt
+          if-no-files-found: warn
+
+
   batch-acceptance:
     name: batch acceptance (plan face, not a required check)
     if: always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))

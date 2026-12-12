@@ -86,6 +86,8 @@
    这一档在真实制品上今天等于没检查。**`SAME_BYTES` 那一档不受影响**：字节归一用的是这次读到的类条目字节，
    在 `planUniqueness` 里是真判据，`PlanUniquenessTest#threeDeclarationsOfOneJarCollapseToOneCodeCopy` 与
    `#byteIdenticalCodeKeepsOneOwnerAndSaysWhoSharesIt` 走的就是产品那条路。
+   **同一个空事实表也让注入等价那一档（`PLAN_INJECTION_INCOMPARABLE`）保持「纸上的分支」**：它的产出点在 A4 的
+   注入一致性判定那一笔，本笔只登记、不产出，也不进任何「已覆盖」统计。
 3. **消解条件**：把「注册事实 → 单元」的归属判据接上（谁认领哪个注册项：按承载注册的那个类属于哪个单元的载荷清单，
    或按声明指针指向哪份描述符），然后以**一条真实或构造制品**让 `PLAN_REGISTRATION_ID_TWICE` 在生产路径
    （`LoaderPipeline.convert` → `planUniqueness`）真的产出一次，附上制品名与台账原文——这是「纸上的分支」

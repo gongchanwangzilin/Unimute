@@ -2664,5 +2664,17 @@
     "changed" : [ "src/test/java/dev/unimute/convert/DependenciesReconcileRealArtifactTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 254：PR #450（依赖段三类正面证据）新增 src/test/java/dev/unimute/convert/DependenciesReconcileRealArtifactTest.java。本笔只加真语料证据用例，不改产品代码。第 14 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 255,
+    "version" : "1.2.281",
+    "manifestSha256" : "edcf7fc5cc5754d8b754d24e3947dab804f0f3c49cc034378a100be7f6f6a703",
+    "anchorSha256" : "d1b005e6bc0ef6d6041d122d1cb64bf6a4ad238ad30c5590449dcd65ddb91040",
+    "previousEntrySha256" : "3621d01849c8d96b0e20340b7bf4af4e322d2483c7a2883854742dc4166e11a5",
+    "commit" : "ae0fc90bfe7b55f2d61e7284973b2adf1a305e2a",
+    "parentCommit" : "263ed8cf97633504632b31dc128cc90b1eaf176c",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/host/PlanSurvivorsTest.java", "src/test/java/dev/unimute/plan/PlanUniquenessTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 255：PR #449（A3 返工）修改 src/test/java/dev/unimute/plan/PlanUniquenessTest.java 与 src/test/java/dev/unimute/host/PlanSurvivorsTest.java（两个文件已由 seq 252 登记，本笔只改内容：共 153 行新增、0 行删除，无断言被削弱）。RefusalTallyMatchesVerdictTest 的枚举补分支已随 #448 进 main，本笔无差异。第 15 波冻结。新增 0 项 / 变更 2 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
   } ]
 }

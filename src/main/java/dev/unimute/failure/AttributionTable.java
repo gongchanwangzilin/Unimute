@@ -100,6 +100,11 @@ public final class AttributionTable {
         // 「有声明我们没承载」是我们没接住合法声明，不是模组写错。
         table.put(Refusals.UNMAPPED_DECLARATIONS, Debt.OUR_DEBT);
         table.put(Refusals.REGISTRY_DUPLICATE_ENTRY, Debt.OUR_DEBT);
+        // 依赖与入口点/注入类的声明缺失：声明是制品写的，归模组（冲突那条按见证归冲突档）。
+        table.put(Refusals.DEPENDENCY_CONFLICT, Debt.MOD_CONFLICT);
+        table.put(Refusals.DEPENDENCY_MISSING, Debt.MOD_DEFECT);
+        table.put(Refusals.ENTRYPOINT_CLASS_ABSENT, Debt.MOD_DEFECT);
+        table.put(Refusals.MIXIN_CLASS_ABSENT, Debt.MOD_DEFECT);
         // 我们自己写坏了字节：加载器缺陷，进 LOADER_SELF_DEFECT（与「我们设的限额」不同桶）。
         table.put(Refusals.WRITTEN_BYTECODE_INVALID, Debt.OUR_DEBT);
         // 通配送进单值入口：已有入口却走错，是我方接线错，归加载器缺陷（与「还没做多值入口」不是同一件事）。

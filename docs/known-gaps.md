@@ -93,6 +93,30 @@
    （`LoaderPipeline.convert` → `planUniqueness`）真的产出一次，附上制品名与台账原文——这是「纸上的分支」
    变成真实防线的唯一凭据，届时从本页删除。
 
+### 1.20.1 的 Forge 系身份分不清 Forge 与 NeoForge（UNIM-160 调查，2026-12-12）
+
+1. **事实（逐字段原文见 `docs/real-mod-corpus.md` 同名小节）**：1.20.1 的 NeoForge（47.x）是 Forge 47.x 的分叉，
+   两者共用 `META-INF/mods.toml`、共用 `net.minecraftforge` 包名、依赖里写的都是 `modId="forge"`。
+   三条候选判据全部落空：
+   - 依赖 modId 是 `neoforge`：**45 件语料 + 候选件 0 命中**（连 geckolib 的 neoforge 构建也写 `forge`）；
+   - `loaderVersion` 区间：geckolib 的 neoforge 与 forge 构建都是 `"[47,)"`，其余件取 `*`/`[28,)`/`[32,)`/`[41,)`/`[46,)`/`[47,)`，与格式无关；
+   - `net/neoforged/**`：**条目 0 个、常量池引用 0 个类**（45 件语料 + 候选件 46 个制品全扫）。
+   唯一区分物是分发渠道标签（Modrinth/CurseForge、文件名里的 `neoforge`），属站外元数据，不能当字节证据。
+2. **后果（为什么算债）**：唯一主导原则要求「加载器身份查询由我们按模组来源格式作答」。今天一件真实 NeoForge 1.20.1
+   制品会被判成 `forge`（`LoaderClaims.select` → `format=forge by=evidence(E3)`），而**制品里确实没有任何字节能推翻这个判定**。
+   危险不在于这个判定错，而在于它是**静默的**：如果将来某件真 NeoForge 件在运行期问 `isNeoForge()`，
+   我们会答 false 而日志里没有任何痕迹说明「这条身份是推定的」。
+3. **身份答复取法（本次结论，待实现）**：
+   - `isForge()` → **true**；`isNeoForge()` → **false**，并在启动摘要里留一行
+     「身份推定 family=forge-line（依据：描述符 mods.toml + 依赖 modId=forge；1.20.1 无 net.neoforged 判据）」。
+   - **不答「两位都 true」**：1.20.1 的 NeoForge 件里没有一个类引用 `net.neoforged`（46 个制品实测），
+     答 true 只会把模组推进一条我们没实现的 API 面，而且那正是模组会按它分支的地方。
+   - 判据留给将来：若某件 1.20.1 制品**真的**引用了 `net/neoforged/**` 或声明 `modId="neoforge"`，那它超出本行；
+     按能力缺口记债（我们的垫片没有 `net.neoforged` 面），不靠猜身份掩盖。
+4. **消解条件**：`主` 在 `failure/CapabilityGapCodes` 登记一个「Forge 系身份不可分辨」的码（本包只做调查，
+   不新增码、不改 `convert/**`/`adapt/**`）；随后 `LoaderClaims` 的判定结果带上「推定」标记，身份垫片按第 3 条作答，
+   并由一条用例钉住「同一制品的 `select` 结果与身份答复一致」。
+
 ## 四、明确不在范围内
 
 威胁模型只覆盖①恶意/畸形模组输入（必须显式拒绝 + 有码 + 不崩溃）②正常模组不许误判。

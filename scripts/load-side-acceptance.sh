@@ -100,7 +100,11 @@ for jar in "$LIB_SPEC"/*.jar; do
   [ -f "$jar" ] || continue
   printf '%s\n' "$(cygpath -m "$jar" 2>/dev/null || echo "$jar")" >> "$CP_FILE"
 done
-CP=$(paste -sd';' "$CP_FILE")
+# classpath 分隔符按平台取：Windows（msys/cygwin）是 `;`，POSIX 是 `:`。
+# 上一版写死 `;`，在 Linux runner 上整条 classpath 被读成一个不存在的路径 —— 探针连编译都过不去、
+# JVM 直接 exit 1，45 件全记成 NOT_MEASURED。这一行以后还会有人碰，所以不写单边硬编码。
+if command -v cygpath >/dev/null 2>&1; then SEP=';'; else SEP=':'; fi
+CP=$(paste -sd"$SEP" "$CP_FILE")
 PROBE=$(cygpath -m "$REPO/scripts/load-side/HostAssembleProbe.java")
 
 "$JAVA_BIN" --class-path "$CP" "$PROBE" >/dev/null 2>&1

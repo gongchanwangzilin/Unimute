@@ -440,6 +440,17 @@ for map_i in "${!map_names[@]}"; do
 done
 map_props_back=$(unzip -p "$OUT/unimute-loader.jar" META-INF/unimute-maps.properties 2>/dev/null | grep -c '^map\.')
 [ "$map_props_back" = "${#map_names[@]}" ] || { rm -rf "$MAP_STAGE"; fail "maps-readback" "jar 里的 META-INF/unimute-maps.properties 有 $map_props_back 行 map. 条目，应为 ${#map_names[@]}"; }
+# 收尾自证：从成品 jar 读回清单本身，把 dir / count / total.bytes 与刚才算出的对照，并印一行——
+# 「表在、几份、多大」以后由 dist 自己回答，不用回看构建日志，也不用猜。
+manifest_props=$(unzip -p "$OUT/unimute-loader.jar" META-INF/unimute-maps.properties 2>/dev/null)
+manifest_dir=$(printf '%s\n' "$manifest_props" | awk -F= '$1 == "dir" {print $2}')
+manifest_count=$(printf '%s\n' "$manifest_props" | awk -F= '$1 == "count" {print $2}')
+manifest_bytes=$(printf '%s\n' "$manifest_props" | awk -F= '$1 == "total.bytes" {print $2}')
+[ "$manifest_count" = "${#map_names[@]}" ] || { rm -rf "$MAP_STAGE"; fail "maps-manifest" "jar 内清单 count=${manifest_count:-<空>}，实际打进 ${#map_names[@]} 份"; }
+[ "$manifest_bytes" = "$map_total" ] || { rm -rf "$MAP_STAGE"; fail "maps-manifest" "jar 内清单 total.bytes=${manifest_bytes:-<空>}，实际 $map_total"; }
+[ "$manifest_dir" = "$MAP_RES_DIR/" ] || { rm -rf "$MAP_STAGE"; fail "maps-manifest" "jar 内清单 dir=${manifest_dir:-<空>}，约定是 $MAP_RES_DIR/"; }
+echo "LOADER_DIST_MAPS_MANIFEST dir=$manifest_dir count=$manifest_count total.bytes=$manifest_bytes files=$(unzip -l "$OUT/unimute-loader.jar" 2>/dev/null | grep -c "$MAP_RES_DIR/")"
+
 echo "LOADER_DIST_MAPS_BUNDLE dir=$MAP_RES_DIR/ count=${#map_names[@]} bytes=$map_total"
 
 echo "LOADER_DIST ok out=$OUT jar=$(sha256sum "$OUT/unimute-loader.jar" | cut -d' ' -f1) deps=$copied skipped_dirs=$skipped_dirs mappings=$MAP_NAME mappings.sha256=$MAP_SHA classpath.entries=$((copied + 1))"

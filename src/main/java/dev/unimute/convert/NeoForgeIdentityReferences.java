@@ -154,12 +154,9 @@ public final class NeoForgeIdentityReferences {
             }
 
             private void noteType(String internalName) {
-                if (internalName == null) {
-                    return;
-                }
-                if (internalName.startsWith(NEOFORGED_PREFIX)) {
-                    found.add(internalName);
-                }
+                java.util.Optional.ofNullable(internalName)
+                        .filter(name -> name.startsWith(NEOFORGED_PREFIX))
+                        .ifPresent(found::add);
             }
 
             private void noteDotted(String text) {
@@ -170,9 +167,10 @@ public final class NeoForgeIdentityReferences {
             }
 
             private void noteDescriptor(String descriptor) {
-                if (descriptor == null) {
-                    return;
-                }
+                java.util.Optional.ofNullable(descriptor).ifPresent(this::collectDescriptorTypes);
+            }
+
+            private void collectDescriptorTypes(String descriptor) {
                 int at = descriptor.indexOf("L" + NEOFORGED_PREFIX);
                 while (at >= 0) {
                     int end = descriptor.indexOf(';', at);

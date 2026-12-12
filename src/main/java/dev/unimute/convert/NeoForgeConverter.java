@@ -300,6 +300,9 @@ public final class NeoForgeConverter {
         private final Scan scan;
         private final List<UmIr.MixinConfig> mixins = new ArrayList<>();
         private final List<UmIr.Dependency> dependencies = new ArrayList<>();
+        /** 依赖映射结果：对账要读它的 {@code declaredPoints}（读原件时数出来的块数）。 */
+        private DependencyMappingResult dependencyMapping =
+                new DependencyMappingResult("neoforge-converter", METADATA_SPEC, List.of(), List.of());
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
         /**
          * 逐段「原件里写了多少条」——对账的分母。只在读原件的那一处数（{@code [[mods]]} 表、{@code [[mixins]]}
@@ -674,19 +677,17 @@ public final class NeoForgeConverter {
          *       {@code readEntrypoint} 里整件拒绝，所以段等式只有「1 对 1」这一种成立形态。</li>
          *   <li>{@code mixins}：{@code [[mixins]]} 与 manifest 里声明了几条配置（按不同路径数，重复声明直接拒绝），
          *       每一条要么产出一份 {@code MixinConfig}，要么整件拒绝。</li>
-         *   <li>{@code dependencies}：<b>不可对账</b>——同一条 {@code [[dependencies.<id>]]} 原文会合法地同时产出
-         *       依赖条目与侧别/排序字段的留痕，原文条数与承载条数不是 1:1。</li>
+         *   <li>{@code dependencies}：{@code [[dependencies.<modid>]]} 的<b>块数</b>。一个块在原文里就是一个
+         *       依赖点，映射成一条依赖或一条未映射；{@code side}/{@code ordering} 是同一个块的子字段留痕，
+         *       不是独立的声明点，因此既不进分母也不进分子。</li>
          * </ul>
          */
         private GapLedger.DeclarationSurface surface() {
             declaredCounts.putIfAbsent(GapLedger.Segment.ENTRYPOINTS, scan.modTables().size());
+            declaredCounts.putIfAbsent(
+                    GapLedger.Segment.DEPENDENCIES, dependencyMapping.declaredPoints());
             return new GapLedger.DeclarationSurface(
-                    java.util.Map.copyOf(declaredCounts),
-                    java.util.Map.of(),
-                    java.util.Map.of(),
-                    java.util.Map.of(GapLedger.Segment.DEPENDENCIES,
-                            "依赖声明经 depend/NeoForgeModsToml 整体产出：同一条 [[dependencies.<id>]] 原文会同时产出"
-                                    + "依赖条目与侧别/排序字段的留痕，原文条数与承载条数不是 1:1"));
+                    java.util.Map.copyOf(declaredCounts), java.util.Map.of(), java.util.Map.of(), java.util.Map.of());
         }
 
         private void convertMixins() {
@@ -1341,6 +1342,7 @@ public final class NeoForgeConverter {
          */
         private void convertDependencies() {
             DependencyMappingResult mapped = new NeoForgeModsToml().parse(scan.dependencyView());
+            dependencyMapping = mapped;
             for (DependencyMappingResult.Unmapped item : mapped.unmapped()) {
                 String detail = item.declaration() + " @ " + item.pointer() + ": " + item.reason();
                 if (item.kind() == FailureKind.MOD_DEFECT) {

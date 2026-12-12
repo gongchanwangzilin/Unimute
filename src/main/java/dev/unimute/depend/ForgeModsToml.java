@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * Forge 1.20.1 {@code META-INF/mods.toml} 的依赖声明子集 → 与加载器无关的依赖声明。
@@ -169,6 +170,9 @@ public final class ForgeModsToml {
         List<Unmapped> unmapped = new ArrayList<>();
         List<Ignored> ignored = new ArrayList<>();
         List<SideDeclaration> sideDeclarations = new ArrayList<>();
+        // 分母：每个 [[dependencies.<modid>]] 块在原文里就是一个依赖点，按表头（声明方）分组。
+        // 在打开块的那一处数，所以「块被打开、却没落进任何桶」会当场差出来。
+        Map<String, Integer> declaredPointsByOwner = new TreeMap<>();
         Zone zone = Zone.OTHER;
         Block block = null;
         int nextIndex = 0;
@@ -189,6 +193,10 @@ public final class ForgeModsToml {
                         nextIndex++;
                         block = openBlock(table, nextIndex, unmapped);
                         zone = block == null ? Zone.UNSUPPORTED : Zone.DEPENDENCIES;
+                        if (!CONVERTER_TABLES.contains(table.name())) {
+                            declaredPointsByOwner.merge(
+                                    block == null ? DependencyMappingResult.UNOWNED : block.header, 1, Integer::sum);
+                        }
                     } else {
                         zone = Zone.UNSUPPORTED;
                         unmapped.add(new Unmapped(
@@ -212,7 +220,16 @@ public final class ForgeModsToml {
         if (block != null) {
             flushBlock(block, mapped, unmapped, ignored, sideDeclarations);
         }
-        return new DependencyMappingResult(COMPONENT, PLATFORM_SPEC, mapped, unmapped, ignored, sideDeclarations);
+        int declaredPoints = declaredPointsByOwner.values().stream().mapToInt(Integer::intValue).sum();
+        return new DependencyMappingResult(
+                COMPONENT,
+                PLATFORM_SPEC,
+                mapped,
+                unmapped,
+                ignored,
+                sideDeclarations,
+                declaredPoints,
+                declaredPointsByOwner);
     }
 
     /** 当前所处的文档区域。 */

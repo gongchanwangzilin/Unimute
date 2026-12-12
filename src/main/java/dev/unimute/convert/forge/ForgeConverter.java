@@ -448,13 +448,21 @@ public final class ForgeConverter {
                 return new Outcome.Refused(refusal, Optional.of(audit), List.copyOf(ignored));
             }
             List<UmIr.Mod> mods = assembleMods(identities, entrypoints);
+            Set<String> declaredIds = identities.stream()
+                    .map(UmIr.Identity::id)
+                    .collect(java.util.stream.Collectors.toCollection(TreeSet::new));
+            String carrierModId = mods.stream()
+                    .filter(mod -> !mod.entrypoints().isEmpty())
+                    .map(mod -> mod.mod().id())
+                    .findFirst()
+                    .orElse(mods.get(0).mod().id());
             return new Outcome.Converted(
                     mods,
                     split.gaps(),
                     split.notes(),
                     List.copyOf(ignored),
                     "FRESH",
-                    surfacesFor(mods));
+                    surfacesFor(mods, declaredIds, carrierModId));
         }
 
         /** 每个 {@code [[mods]]} 表一条身份；同一个 modId 在同一制品里出现两次是元数据缺陷（身份不唯一）。 */
@@ -518,11 +526,33 @@ public final class ForgeConverter {
          *       与 IR 里的 {@code entrypoints} 条数比。</li>
          *   <li>{@code mixins}：{@code [[mixins]]} 与 manifest 里声明了几条配置。mixin 配置是**制品级**的：
          *       只有承接制品作用域的那一份 IR 带着它们，所以其余模组这一栏的分母是 0。</li>
-         *   <li>{@code dependencies}：<b>不可对账</b>——同一条 {@code [[dependencies.<id>]]} 原文会合法地
-         *       同时产出依赖条目与侧别/排序字段的留痕，原文条数与承载条数不是 1:1。</li>
+         *   <li>{@code dependencies}：{@code [[dependencies.<modid>]]} 的<b>块数</b>，按表头（声明方）归到各模组。
+         *       表头写的是本制品之外的 modId、或表头判不出来的块，与承载口径一致地归给承接制品作用域的那个模组。
+         *       一个块就是一个依赖点；{@code side}/{@code ordering} 是它的子字段留痕，不进分子分母。</li>
          * </ul>
          */
-        private Map<String, GapLedger.DeclarationSurface> surfacesFor(List<UmIr.Mod> mods) {
+        /**
+         * 这个模组在原件里声明了几个依赖点（{@code [[dependencies.<modid>]]} 块）。
+         *
+         * <p>归属规则与 {@link #dependenciesFor} 完全一致：表头写着这个 modId 的算它自己的；表头写了本制品之外的
+         * modId（真实制品 xaerominimap 就这样）、或表头判不出来的块（{@link DependencyMappingResult#UNOWNED}），
+         * 由承接制品作用域的那一份 IR 认领。规则只写一份，分母与分子才不会各说一套。
+         */
+        private int declaredDependencyPoints(String modId, Set<String> declaredIds, boolean carrier) {
+            int own = 0;
+            int unattributed = 0;
+            for (Map.Entry<String, Integer> entry : dependencyMapping.declaredPointsByOwner().entrySet()) {
+                if (modId.equals(entry.getKey())) {
+                    own += entry.getValue();
+                } else if (!declaredIds.contains(entry.getKey())) {
+                    unattributed += entry.getValue();
+                }
+            }
+            return own + (carrier ? unattributed : 0);
+        }
+
+        private Map<String, GapLedger.DeclarationSurface> surfacesFor(
+                List<UmIr.Mod> mods, Set<String> declaredIds, String carrierModId) {
             int declaredMixins = declaredCounts.getOrDefault(GapLedger.Segment.MIXIN_CONFIGS, 0);
             Map<String, GapLedger.DeclarationSurface> surfaces = new TreeMap<>();
             for (UmIr.Mod mod : mods) {
@@ -530,6 +560,7 @@ public final class ForgeConverter {
                 int declaredEntrypointCount =
                         declaredEntrypointsByMod.getOrDefault(modId, mod.entrypoints().size());
                 int declaredMixinCount = mod.mixins().isEmpty() ? 0 : declaredMixins;
+                boolean carrier = modId.equals(carrierModId);
                 surfaces.put(
                         modId,
                         new GapLedger.DeclarationSurface(
@@ -537,13 +568,12 @@ public final class ForgeConverter {
                                         GapLedger.Segment.ENTRYPOINTS,
                                         declaredEntrypointCount,
                                         GapLedger.Segment.MIXIN_CONFIGS,
-                                        declaredMixinCount),
-                                Map.of(),
-                                Map.of(),
-                                Map.of(
+                                        declaredMixinCount,
                                         GapLedger.Segment.DEPENDENCIES,
-                                        "依赖声明经 depend/ForgeModsToml 整体产出：同一条 [[dependencies.<id>]] 原文会同时"
-                                                + "产出依赖条目与侧别/排序字段的留痕，原文条数与承载条数不是 1:1")));
+                                        declaredDependencyPoints(modId, declaredIds, carrier)),
+                                Map.of(),
+                                Map.of(),
+                                Map.of()));
             }
             return Map.copyOf(surfaces);
         }

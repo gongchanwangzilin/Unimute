@@ -9,6 +9,7 @@ import dev.unimute.ir.UmIr;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -120,12 +121,17 @@ public final class DependencyMappingResult {
         }
     }
 
+    /** 声明方判不出来的依赖块（表名不是 {@code [[dependencies.<modid>]]} 形态）：在这种制品里它会先变成未映射。 */
+    public static final String UNOWNED = "";
+
     private final String component;
     private final String platformSpec;
     private final List<DependencyDeclaration> mapped;
     private final List<Unmapped> unmapped;
     private final List<Ignored> ignored;
     private final List<SideDeclaration> sideDeclarations;
+    private final int declaredPoints;
+    private final Map<String, Integer> declaredPointsByOwner;
 
     /**
      * 只带映射/未映射两栏的结果（没有需要留痕的字段时使用）。
@@ -158,6 +164,32 @@ public final class DependencyMappingResult {
             List<Unmapped> unmapped,
             List<Ignored> ignored,
             List<SideDeclaration> sideDeclarations) {
+        this(component, platformSpec, mapped, unmapped, ignored, sideDeclarations, 0, Map.of());
+    }
+
+    /**
+     * @param component             加载器组件名
+     * @param platformSpec          被违反（或说是被超出）的平台规范标识
+     * @param mapped                成功映射的声明
+     * @param unmapped              无法映射的声明
+     * @param ignored               已识别但不承载、也不拒绝的字段声明（side / ordering 这类）
+     * @param sideDeclarations      依赖块里的 side 声明
+     * @param declaredPoints        <b>原件里数出来的依赖声明点数</b>：解析原文时逐个点数，不从产出侧累加。
+     *                              它是 {@code GapLedger} 逐段对账的<b>分母</b>——一条声明在承载与台账两处
+     *                              都没出现时，只有这个数不动，差值才露出来
+     * @param declaredPointsByOwner 按 {@code [[dependencies.<modid>]] 表头}（声明方）分的声明点数；
+     *                              Forge 的多模组制品据此把分母分给各自的 IR。表头判不出来的块记在
+     *                              {@link #UNOWNED} 下
+     */
+    public DependencyMappingResult(
+            String component,
+            String platformSpec,
+            List<DependencyDeclaration> mapped,
+            List<Unmapped> unmapped,
+            List<Ignored> ignored,
+            List<SideDeclaration> sideDeclarations,
+            int declaredPoints,
+            Map<String, Integer> declaredPointsByOwner) {
         requireText(component, "result.component");
         requireText(platformSpec, "result.platformSpec");
         List<DependencyDeclaration> sortedMapped = new ArrayList<>(List.copyOf(mapped));
@@ -174,6 +206,12 @@ public final class DependencyMappingResult {
         this.unmapped = List.copyOf(sortedUnmapped);
         this.ignored = List.copyOf(sortedIgnored);
         this.sideDeclarations = List.copyOf(sortedSides);
+        if (declaredPoints < 0) {
+            throw new IllegalArgumentException("依赖声明点数不得为负: " + declaredPoints);
+        }
+        this.declaredPoints = declaredPoints;
+        this.declaredPointsByOwner = Map.copyOf(
+                new java.util.LinkedHashMap<>(java.util.Objects.requireNonNull(declaredPointsByOwner, "declaredPointsByOwner")));
     }
 
     public String component() {
@@ -200,6 +238,22 @@ public final class DependencyMappingResult {
     /** 依赖块里的 side 声明：转换器据此判定模组侧别，并把每一条都留痕。 */
     public List<SideDeclaration> sideDeclarations() {
         return sideDeclarations;
+    }
+
+    /**
+     * 原件里数出来的依赖声明点数——逐段对账的<b>分母</b>。
+     *
+     * <p>数的位置是「读原文那一步」：{@code fabric.mod.json} 的每个依赖段条目算一个点；
+     * {@code mods.toml} 的每个 {@code [[dependencies.<modid>]]} 块算一个点。**不从产出侧累加**：
+     * 从产出侧加起来的分母与分子必然相等，那条对账等于没做。
+     */
+    public int declaredPoints() {
+        return declaredPoints;
+    }
+
+    /** 按声明方（{@code [[dependencies.<modid>]]} 的表头）分的点数；表头判不出来的块记在 {@link #UNOWNED}。 */
+    public Map<String, Integer> declaredPointsByOwner() {
+        return declaredPointsByOwner;
     }
 
     /** 只有在没有任何未映射声明时才算完整转换；不完整即不可加载（CLS-006）。 */

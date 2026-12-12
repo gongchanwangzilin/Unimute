@@ -1324,6 +1324,8 @@ jobs:
 
       # 诊断步（临时）：把探针单独跑一次、**不吞输出**。脚本里那一发是 `>/dev/null 2>&1`，
       # 只报 `probe-usage-exit exit=1`，看不到原因。这一步只为把原因打出来，读数仍以下一步为准。
+      # 诊断步（临时）：把手拼 classpath 的探针跑一次（已证明 exit=2，探针本身没问题），
+      # 再用 bash -x 把脚本**真正那条 java 命令**与报错打出来——脚本里那一发是 `>/dev/null 2>&1`。
       - name: Diagnose the load-side probe
         run: |
           set +e
@@ -1331,8 +1333,9 @@ jobs:
           for j in build/loader-dist/lib/*.jar; do CP="$CP:$j"; done
           for j in "$UNIMUTE_MC_LIBRARIES"/*.jar; do CP="$CP:$j"; done
           echo "cp_len=${#CP}"
-          ls -1 build/loader-dist | head -5
-          java --class-path "$CP" scripts/load-side/HostAssembleProbe.java 2>&1 | tail -25; echo "probe_exit=${PIPESTATUS[0]}"
+          java --class-path "$CP" scripts/load-side/HostAssembleProbe.java 2>&1 | tail -3; echo "probe_exit=${PIPESTATUS[0]}"
+          echo '--- script under bash -x (java line + its error):'
+          bash -x scripts/load-side-acceptance.sh --corpus "$UNIMUTE_MC_CORPUS_1_20_1" --dist build/loader-dist --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --libraries "$UNIMUTE_MC_LIBRARIES" --out build/load-side-diag 2>&1 | grep -E 'JAVA_BIN=|--class-path|LOAD_SIDE_FAILED|Error|error:' | head -12
           exit 0
 
       - name: Load side (assemble every artifact, no game start)

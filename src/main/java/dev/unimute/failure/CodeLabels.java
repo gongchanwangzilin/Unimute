@@ -961,7 +961,7 @@ public final class CodeLabels {
                 "CLS-006"));
         register(map, new Label(
                 Refusals.FORGE_MOD_VERSION_PLACEHOLDER_UNSUPPORTED, Owner.MOD_DEFECT,
-                "这个 Forge 模组的版本号用了加载器没有定义的占位符，我们判不出它要什么版本；这件模组这次没有加载。",
+                "这个 Forge 模组的版本号用了未定义的占位符，加载器判不出它要什么版本；这件模组这次没有加载。",
                 "把 version 换成真实版本号，或删掉那个未定义的占位符。",
                 "CLS-006"));
         register(map, new Label(
@@ -981,7 +981,7 @@ public final class CodeLabels {
                 "CLS-005"));
         register(map, new Label(
                 Refusals.FORGE_ENTRYPOINT_AMBIGUOUS, Owner.MOD_DEFECT,
-                "这个 Forge 包里有不止一个可能的主类，我们定不了该用哪个；这件模组这次没有加载。",
+                "这个 Forge 包里有不止一个可能的主类，加载器定不了该用哪个；这件模组这次没有加载。",
                 "删掉多余的主类，或在描述里明确指定一个；候选见证据段。",
                 "CLS-006"));
         register(map, new Label(
@@ -991,7 +991,7 @@ public final class CodeLabels {
                 "CLS-006"));
         register(map, new Label(
                 Refusals.FORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE, Owner.MOD_DEFECT,
-                "这个 Forge 主类有不止一个可用的构造器，我们定不了该调哪个；这件模组这次没有加载。",
+                "这个 Forge 主类有不止一个可用的构造器，加载器定不了该调哪个；这件模组这次没有加载。",
                 "只保留一个 public 无参构造器；实测的构造器清单见证据段。",
                 "CLS-006"));
         register(map, new Label(
@@ -1011,7 +1011,7 @@ public final class CodeLabels {
                 "CLS-006"));
         register(map, new Label(
                 Refusals.NEOFORGE_MOD_VERSION_PLACEHOLDER_UNSUPPORTED, Owner.MOD_DEFECT,
-                "这个 NeoForge 模组的版本号用了加载器没有定义的占位符，我们判不出它要什么版本；这件模组这次没有加载。",
+                "这个 NeoForge 模组的版本号用了未定义的占位符，加载器判不出它要什么版本；这件模组这次没有加载。",
                 "把 version 换成真实版本号，或删掉那个未定义的占位符。",
                 "CLS-006"));
         register(map, new Label(
@@ -1021,7 +1021,7 @@ public final class CodeLabels {
                 "CLS-006"));
         register(map, new Label(
                 Refusals.NEOFORGE_ENTRYPOINT_AMBIGUOUS, Owner.MOD_DEFECT,
-                "这个 NeoForge 包里有不止一个可能的主类，我们定不了该用哪个；这件模组这次没有加载。",
+                "这个 NeoForge 包里有不止一个可能的主类，加载器定不了该用哪个；这件模组这次没有加载。",
                 "删掉多余的主类，或在描述里明确指定一个；候选见证据段。",
                 "CLS-006"));
         register(map, new Label(
@@ -1031,45 +1031,45 @@ public final class CodeLabels {
                 "CLS-006"));
         register(map, new Label(
                 Refusals.NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE, Owner.MOD_DEFECT,
-                "这个 NeoForge 主类有不止一个可用的构造器，我们定不了该调哪个；这件模组这次没有加载。",
+                "这个 NeoForge 主类有不止一个可用的构造器，加载器定不了该调哪个；这件模组这次没有加载。",
                 "只保留一个 public 无参构造器；实测的构造器清单见证据段。",
                 "CLS-006"));
 
         register(map, new Label(
                 Refusals.ARTIFACT_ENTRY_COUNT_EXCEEDED, Owner.LOADER_DEFECT,
-                "这个模组包里的文件数量超出了本加载器的展开限额，我们按限额拒绝了它；这是限额设的，不是模组坏了。",
-                "模组作者无需改动；把这次报告交给我们——限额是本加载器设的，需要时可以调大。",
+                "这个模组包里的文件数量超出了加载器的展开限额，加载器按限额拒绝了它；限额是加载器设的，不是模组坏了。",
+                "模组作者无需改动；把这次报告交给加载器开发者——限额是加载器设的，需要时可以调大。",
                 "CLS-006"));
         register(map, new Label(
                 Refusals.ARTIFACT_ENTRY_TOO_LARGE, Owner.LOADER_DEFECT,
-                "这个模组包里有单个文件超出本加载器的展开限额，我们按限额拒绝了它；这是限额设的，不是模组坏了。",
-                "模组作者无需改动；把这次报告交给我们——限额是本加载器设的，需要时可以调大。",
+                "这个模组包里有单个文件超出加载器的展开限额，加载器按限额拒绝了它；限额是加载器设的，不是模组坏了。",
+                "模组作者无需改动；把这次报告交给加载器开发者——限额是加载器设的，需要时可以调大。",
                 "CLS-006"));
         register(map, new Label(
                 Refusals.ARTIFACT_ARCHIVE_LIMIT_EXCEEDED, Owner.LOADER_DEFECT,
-                "这个模组包解压后的总量超出本加载器的展开限额，我们按限额拒绝了它；这是限额设的，不是模组坏了。",
-                "模组作者无需改动；把这次报告交给我们——限额是本加载器设的，需要时可以调大。",
+                "这个模组包解压后的总量超出加载器的展开限额，加载器按限额拒绝了它；限额是加载器设的，不是模组坏了。",
+                "模组作者无需改动；把这次报告交给加载器开发者——限额是加载器设的，需要时可以调大。",
                 "CLS-006"));
         register(map, new Label(
                 Refusals.ARTIFACT_COMPRESSION_RATIO_EXCEEDED, Owner.LOADER_DEFECT,
-                "这个模组包里有文件压缩得过狠、解压后会膨胀很多，超出本加载器的限额，我们拒绝了它；这不是模组坏了。",
-                "模组作者无需改动；把这次报告交给我们——限额是本加载器设的，压缩炸弹形态本来就该拦。",
+                "这个模组包里有文件压缩得过狠、解压后会膨胀很多，超出加载器的限额，加载器拒绝了它；这不是模组坏了。",
+                "模组作者无需改动；把这次报告交给加载器开发者——限额是加载器设的，压缩炸弹形态本来就该拦。",
                 "CLS-006"));
         register(map, new Label(
                 Refusals.ARTIFACT_NESTED_TOO_DEEP, Owner.LOADER_DEFECT,
-                "这个模组包的内嵌分层超出了本加载器的展开限额，我们按限额停下了；这是限额设的，不是模组坏了。",
-                "模组作者无需改动；把这次报告交给我们——层数限额是本加载器设的，需要时可以调大。",
+                "这个模组包的内嵌分层超出了加载器的展开限额，加载器按限额停下了；限额是加载器设的，不是模组坏了。",
+                "模组作者无需改动；把这次报告交给加载器开发者——层数限额是加载器设的，需要时可以调大。",
                 "CLS-006"));
 
         register(map, new Label(
                 Refusals.WRITTEN_BYTECODE_INVALID, Owner.LOADER_DEFECT,
-                "加载器改写游戏字节时写坏了，这句话没法替我们掩饰：这次启动停在这里，和你的模组无关。",
-                "模组作者无需改动；请把这次报告交给我们，证据里有出错的类与方法。",
+                "加载器改写游戏字节时写坏了，这句话没法替加载器掩饰：这次启动停在这里，和你的模组无关。",
+                "模组作者无需改动；请把这次报告交给加载器开发者，证据里有出错的类与方法。",
                 "CLS-022"));
         register(map, new Label(
                 CapabilityGapCodes.Code.MOD_CLASS_NOT_PROJECTED.code(), Owner.LOADER_DEBT,
                 "这个模组的类里还有没换到游戏命名空间的名字，那块功能可能对不上；游戏可以继续。",
-                "debt=<待分配>；模组作者无需改动。原因是我们的映射表有类级行、却没把成员换掉。",
+                "debt=<待分配>；模组作者无需改动。原因是加载器的映射表有类级行、却没把成员换掉。",
                 "CLS-006"));
 
         return Collections.unmodifiableMap(map);

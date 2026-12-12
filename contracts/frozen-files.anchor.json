@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "d06655a80906a627e6782eb5a13a581a77775626b92964392c13eb693b514b2b",
+  "sha256" : "ee01a54f5e60118e01444c8d4cbd7b0cf3f361e94ff087704f7e1e97d70ee4b4",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结 seq 246：本笔合并 3 个 PR（#372 报告文案 / #373 玩家门面第三人称 / #437 TRACE_INVALID 迁事件码表）；#434 已按用户新口径撤出、不在本笔。第 6 波冻结。新增 3 项 / 变更 8 项 / 移除 0 项。新增：src/test/java/dev/unimute/boot/ui/SplashGapListMatchesCountTest.java、src/test/java/dev/unimute/failure/PlayerFacingCopyVoiceTest.java、src/test/java/dev/unimute/host/TraceInvalidMarkerTest.java。变更：src/main/java/dev/unimute/contract/RefusalCodesExport.java、src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java、src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java、src/test/java/dev/unimute/report/CrashPageTest.java、src/test/java/dev/unimute/report/DependencyHintsTest.java、src/test/java/dev/unimute/report/GapNoticeTest.java、src/test/java/dev/unimute/report/ModListPageTest.java、src/test/java/dev/unimute/ui/PlayerFacingCopyVoiceTest.java。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
-  "chainVersion" : "1.2.272"
+  "lastChangeReason" : "契约冻结 seq 247：PR #445（A1 残留门重切）新增 src/test/java/dev/unimute/host/ModByteResidueGateTest.java。第 7 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+  "chainVersion" : "1.2.273"
 }

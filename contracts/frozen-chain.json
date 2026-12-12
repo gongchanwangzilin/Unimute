@@ -2568,5 +2568,17 @@
     "changed" : [ "src/main/java/dev/unimute/contract/RefusalCodesExport.java", "src/test/java/dev/unimute/boot/ui/SplashGapListMatchesCountTest.java", "src/test/java/dev/unimute/failure/PlayerFacingCopyVoiceTest.java", "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java", "src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java", "src/test/java/dev/unimute/host/TraceInvalidMarkerTest.java", "src/test/java/dev/unimute/report/CrashPageTest.java", "src/test/java/dev/unimute/report/DependencyHintsTest.java", "src/test/java/dev/unimute/report/GapNoticeTest.java", "src/test/java/dev/unimute/report/ModListPageTest.java", "src/test/java/dev/unimute/ui/PlayerFacingCopyVoiceTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 246：本笔合并 3 个 PR（#372 报告文案 / #373 玩家门面第三人称 / #437 TRACE_INVALID 迁事件码表）；#434 已按用户新口径撤出、不在本笔。第 6 波冻结。新增 3 项 / 变更 8 项 / 移除 0 项。新增：src/test/java/dev/unimute/boot/ui/SplashGapListMatchesCountTest.java、src/test/java/dev/unimute/failure/PlayerFacingCopyVoiceTest.java、src/test/java/dev/unimute/host/TraceInvalidMarkerTest.java。变更：src/main/java/dev/unimute/contract/RefusalCodesExport.java、src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java、src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java、src/test/java/dev/unimute/report/CrashPageTest.java、src/test/java/dev/unimute/report/DependencyHintsTest.java、src/test/java/dev/unimute/report/GapNoticeTest.java、src/test/java/dev/unimute/report/ModListPageTest.java、src/test/java/dev/unimute/ui/PlayerFacingCopyVoiceTest.java。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 247,
+    "version" : "1.2.273",
+    "manifestSha256" : "ee01a54f5e60118e01444c8d4cbd7b0cf3f361e94ff087704f7e1e97d70ee4b4",
+    "anchorSha256" : "075f7c7cf1407597b6b12244fe1039864e8426403b3f6cf4390cf3a8cb9202c7",
+    "previousEntrySha256" : "3aec9ce852dd6bfcefe74ee19264b60adff82920aa8c5990fa759d71a538e88b",
+    "commit" : "a784b68fd05084940a9d32787cae85c47136dd38",
+    "parentCommit" : "58b29a0727e8887ce65ba0d3cb74d99acf00c6ac",
+    "added" : [ "src/test/java/dev/unimute/host/ModByteResidueGateTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/ModByteResidueGateTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 247：PR #445（A1 残留门重切）新增 src/test/java/dev/unimute/host/ModByteResidueGateTest.java。第 7 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
   } ]
 }

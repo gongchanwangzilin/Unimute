@@ -784,6 +784,12 @@ public final class CodeLabels {
                 "去掉其中一个模组，或换成不再各自独占同一领域的版本；两件制品与领域名见证据段。",
                 "CLS-001"));
         register(map, new Label(
+                CapabilityGapCodes.Code.LOADER_FAMILY_AMBIGUOUS.code(), Owner.LOADER_DEBT,
+                "这件模组会自己去探 NeoForge 有没有，而 1.20.1 上加载器分不出它装的是 Forge 还是 NeoForge；"
+                        + "游戏可以继续，它按 Forge 那条路走。",
+                "debt=<待分配>；模组作者无需改动。1.20.1 的 Forge 与 NeoForge 共用同一套描述符与包名。",
+                "CLS-001"));
+        register(map, new Label(
                 Refusals.CROSS_PLATFORM_API_CONFLICT, Owner.MOD_CONFLICT,
                 "这个模组同时带了两套互相排斥的平台底层调用，两套互相冲突，无法同时加载；只留其中一套再启动。",
                 "换成只面向一种加载器编译的版本，或去掉其中一族调用；两族代表类见证据段。",

@@ -509,6 +509,9 @@ public final class NestedModules {
         }
         LoaderClaims.Chosen chosen = (LoaderClaims.Chosen) selection;
         notes.addAll(chosen.notes());
+        // Forge 线身份分不清这件债：只有当制品真的引用了 net/neoforged 面时才记（见 ForgeLineGap 的说明）。
+        ForgeLineGap.lineFor(chosen, NeoForgeIdentityReferences.scan(jar), origin(outerArtifact, innerPath))
+                .ifPresent(notes::add);
         LayerOutcome outcome =
                 switch (chosen.format()) {
                     case FABRIC -> converted(new FabricConverter(profile, targetProjection).convert(jar));

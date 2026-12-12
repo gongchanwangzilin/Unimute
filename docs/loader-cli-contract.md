@@ -6,7 +6,7 @@
 
 | 项 | 值 | 从哪来 |
 | --- | --- | --- |
-| 码表版本（`refusal-codes.json` 的 sha256） | `a61585bd796e5c5525d83889160c92097bdb6da1e28a240730cb389133fdcd96` | `docs/refusal-codes.json` 的字节；码表变了它就变 |
+| 码表版本（`refusal-codes.json` 的 sha256） | `8415f5015520377b1e8ff05e245ce28f455230463d2e2a91c89c9436f7c3a382` | `docs/refusal-codes.json` 的字节；码表变了它就变 |
 | `Implementation-Version` | 产物 MANIFEST 主节，形如 `unimute <版本号>` | release 打包时写入（`scripts/loader-dist.sh`）；运行期由 `boot/BuildStamp` 读回自报 |
 
 只显示 jar 版本不够：**码表换了、界面还在用旧文案**，用户看到的是错的中文。两个值都要显示，码表 sha 取不到时明写「码表未知」，不要静默省略。
@@ -50,6 +50,11 @@ java -cp <按 classpath.txt 拼> dev.unimute.host.LoaderMain [选项...] <hostJa
 | `--diff-trace <path>` | 无 | 不做对照 | 跑完把现场 trace 与这份比对，打一行 `trace-diff`：相同，或第一处分叉在哪一节第几条。读不出来 → 退出码 `2` |
 | `--strict` | 宽松 | 任何「加载器自身的债」按默认口径**继续加载并把放弃的逐条说出来** | 严格模式：出现加载器自身的债就直接拒绝并停止（退出码 `1`） |
 | `--restore-disabled` | 不做 | 不恢复 | 从启停清单把上次被移到 `.disabled` 的模组恢复，打印条数后**退出**（不与加载同时进行） |
+| `--convert-only` | 关闭 | 不走这条面 | 只转换、不启动，把 UMIR 与计划写到 `--out-dir`（缺省 `unimute-out`）；字段见 §7.1/§7.2 |
+| `--plan-only` / `--dry-run` | 关闭 | 不走这条面 | 只把「会发生什么」打成机器可读计划（§7.2），不写文件、不启动；两个写法等价 |
+| `--gaps <jar>` | 无 | 不走这条面 | 对单个制品回答「它缺什么」：`code/clause/subject/detail`（§7.3） |
+| `--version` | 无 | 不走这条面 | 五项版本身份 + 各自 sha256，取自 `contracts/compat.json`（§7.4）；读不到 → 退出码 `1` + `COMPAT_MANIFEST_ABSENT` |
+| `--out-dir <dir>` | `unimute-out` | 只影响 `--convert-only` 的落盘位置 | `--convert-only` 的产物根 |
 
 行为约定：
 
@@ -188,3 +193,52 @@ dump-unmapped entries=<N> artifact=<制品名> clauses=<CLS-006,CLS-005> [path=<
 2. `refusal-codes.json` 只许从 `CodeLabels` 重新生成，不许手改（`RefusalCodesExportTest` 会红）；
 3. 新增码的合法顺序是：先在 `CodeLabels` 登记（归属 / 人话 / 指路 / 条款），再加产出点；只登记不产出、或只产出不登记，同样算缺陷；
 4. 退出码、码名、report 字段名这三样不许在同一笔里既改行为又改名字——分开改，让读的人能分辨。
+
+
+---
+
+## 7. IDE 四个开关（机器可读输出）
+
+这四个开关共用一条规则：**每一行都是 `key=value`，字段名与顺序固定，不含时间戳与绝对路径**。
+它们都**不启动游戏**；与 `--run` / `--mappings` 等启动期开关同时出现 → 退出码 `2`（互斥，混着给说明调用方不清楚要哪个）。
+
+### 7.1 `--convert-only` 的产物
+
+| 路径 | 内容 |
+| --- | --- |
+| `<outDir>/plan.txt` | 与 §7.2 同一份计划正文 |
+| `<outDir>/umir/<modId>.json` | 每个放行制品一份：Jackson 直出 `UmIr.Mod` 的全部字段（含 `umirVersion` / `sourceLoader` / `side` / `artifact` / `mod` / `entrypoints` / `mixins` / `dependencies` / `unmappedDeclarations` / `carriedDeclarations`）。**这是投影，不是 schema 校验过的 UMIR 文档**——权威 schema 仍是 `schema/umir-v1.schema.json` |
+
+stdout 只多出 `wrote <path>` 行；判决行仍是 §3.1 那套。
+
+### 7.2 计划正文（`--plan-only` / `--dry-run` 直接打印，`--convert-only` 写进 `plan.txt`）
+
+| 行 | 说明 |
+| --- | --- |
+| `plan contract=<N>` | CLI 契约版本（本文件与 `CliSurface.CONTRACT_VERSION` 同源） |
+| `plan target.minecraft=<版本>` | 目标 MC 版本 |
+| `plan target.namespace=<ns>` | 运行期命名空间（取自目标版本档案） |
+| `plan mod.count=<N>` | 放行制品数 |
+| `plan mod.<i>.id` / `.version` / `.loader` / `.side` / `.artifact` | 第 i 件的身份（i 从 0 起，顺序 = 转换顺序） |
+| `plan mod.<i>.entrypoints` / `.mixins` / `.dependencies` / `.unmapped` | 四个计数 |
+| `plan mod.<i>.entrypoint=<slot>:<class>#<method>` | 一个入口点一行，`<slot>` 取枚举名（如 `INIT`） |
+| `plan mod.<i>.mixin=<configId>@<configEntry>` | 一份 mixin 配置一行 |
+| `plan gap.count=<N>` | 转换期缺口条数（明细用 `--gaps` 取） |
+| `plan outcome=PLANNED` | 末行；被拒时改印 `plan outcome=REFUSED` + `plan refusal code=… clause=… subject=…`，退出码 `1` |
+
+### 7.3 `--gaps <jar>` 的字段
+
+每行 `gap code=<码> clause=<条款> subject=<模组 id> detail=<声明> :: <理由>`；被拒时改印逐条
+`gap code=… clause=… subject=… detail=…` 加一行 `refusal <原样拒绝记录>`，退出码 `1`。
+无缺口时末行 `PASS gaps=0 mods=<N>`。
+
+### 7.4 `--version` 的字段
+
+| 行 | 说明 |
+| --- | --- |
+| `version contract=<N> fields=<逗号分隔的五个键>` | 首行，说明下面会有哪五项 |
+| `version <field>=<值> sha256=<hex\|absent>` | 五项各一行，顺序固定：`loaderVersion`、`umirVersion`、`cliContractVersion`、`exitCodeContractVersion`、`tsvColumnsVersion` |
+
+**字段名是占位**：等 `contracts/compat.json`（UNIM-158）定名后，本表与 `CliSurface.COMPAT_FIELDS` 同一笔改；
+值缺失时写 `sha256=absent`，**不许省略整行**。清单整体读不到 → `REFUSED` + `code=COMPAT_MANIFEST_ABSENT`，退出码 `1`，
+**不许退化成只输出加载器版本**。

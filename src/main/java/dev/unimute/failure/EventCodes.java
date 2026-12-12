@@ -286,6 +286,18 @@ public final class EventCodes {
      */
     public static final String NESTED_MOD_ID_COLLIDES = "NESTED_MOD_ID_COLLIDES";
 
+    /**
+     * 放行前的 trace 自检没过：**装配期崩溃标记**，不是拒绝。
+     *
+     * <p>它讲的是「我们自己装配出来的 trace 不成立」（inputs 为空、记账记重、阶段序列断了）——全由我们生成，
+     * 与任何模组的声明无关。所以遇到它我们抛 {@code INTERNAL_DEFECT}（退出码 3），**不产出拒绝判决**：
+     * 用拒绝码送进制品判决，等于用我们的 bug 把正常模组判死（appleskin 事故的裁定）。
+     *
+     * <p>它进本表而**不进拒绝码表**，因此不进 {@code RefusalTally} 的任何桶、不进按码聚合的拒绝分母；
+     * {@code RefusalTally} 在入口处对事件码直接抛，这条界线是结构上的，不靠人记得。
+     */
+    public static final String TRACE_INVALID = "TRACE_INVALID";
+
     /** 全部事件码，供摘要与审计遍历；顺序固定。 */
     private static final List<String> ALL = List.of(
             METADATA_STUB_IGNORED,
@@ -316,7 +328,8 @@ public final class EventCodes {
             MANIFEST_FILE_UNIDENTIFIED,
             MANIFEST_HASH_ABSENT,
             MANIFEST_PATH_UNSAFE,
-            NESTED_MOD_ID_COLLIDES);
+            NESTED_MOD_ID_COLLIDES,
+            TRACE_INVALID);
 
     private EventCodes() {}
 

@@ -140,7 +140,7 @@ class ConverterContractTest {
                         "fabric.mod.json",
                         (ModJarBuilder.MINIMAL_METADATA.replace(
                                         "\"schemaVersion\": 1,",
-                                        "\"schemaVersion\": 1,\n  \"custom\": {\"note\": \"free metadata\"},"))
+                                        "\"schemaVersion\": 1,\n  \"metadata-key-probe\": {\"note\": \"free metadata\"},"))
                                 .getBytes(java.nio.charset.StandardCharsets.UTF_8),
                         "examplemod.mixins.json",
                         ModJarBuilder.MINIMAL_MIXIN_CONFIG.getBytes(java.nio.charset.StandardCharsets.UTF_8),

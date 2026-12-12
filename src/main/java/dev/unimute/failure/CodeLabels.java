@@ -1086,6 +1086,17 @@ public final class CodeLabels {
                 "把那个注入类打进包里，或从配置里删掉它。",
                 "CLS-005"));
 
+        register(map, new Label(
+                Refusals.ENTRYPOINT_CONSTRUCTOR_ABSENT, Owner.MOD_DEFECT,
+                "这个模组的入口类里没有可用的构造器，宿主没法实例化它；这件模组这次没有加载。",
+                "给入口类补一个无参构造器（或与描述符一致的构造器）；缺的是哪一个见证据段。",
+                "CLS-022"));
+        register(map, new Label(
+                Refusals.ENTRYPOINT_INACCESSIBLE, Owner.LOADER_DEBT,
+                "这个模组的入口构造器或方法存在但不可访问，加载器没能开放它；游戏可以继续，这个入口不会执行。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-022"));
+
         return Collections.unmodifiableMap(map);
     }
 

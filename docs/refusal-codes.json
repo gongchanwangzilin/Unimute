@@ -39,6 +39,8 @@
     {"code": "ELEMENT_UNSUPPORTED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-005", "zh_hint": "这个模组用了加载器还不支持的注解元素；游戏可以继续，那处注入不会生效。"},
     {"code": "ENTRYPOINT_ARGUMENT_UNSUPPORTED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-004", "zh_hint": "这个模组的入口需要一种启动参数，加载器还不支持；游戏可以继续，它的初始化可能拿不到这些参数。"},
     {"code": "ENTRYPOINT_CLASS_ABSENT", "kind": "refusal", "category": "MOD_DEFECT", "clause": "CLS-006", "zh_hint": "这个模组的描述里写了一个入口类，但包里没有这个类；这件模组这次没有加载。"},
+    {"code": "ENTRYPOINT_CONSTRUCTOR_ABSENT", "kind": "refusal", "category": "MOD_DEFECT", "clause": "CLS-022", "zh_hint": "这个模组的入口类里没有可用的构造器，宿主没法实例化它；这件模组这次没有加载。"},
+    {"code": "ENTRYPOINT_INACCESSIBLE", "kind": "refusal", "category": "LOADER_DEBT", "clause": "CLS-022", "zh_hint": "这个模组的入口构造器或方法存在但不可访问，加载器没能开放它；游戏可以继续，这个入口不会执行。"},
     {"code": "ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-004", "zh_hint": "这个模组的入口指向一个方法，类在、写法加载器不认识；游戏可以继续，它的初始化不会执行。"},
     {"code": "ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED", "kind": "refusal", "category": "LOADER_DEBT", "clause": "CLS-004", "zh_hint": "这个模组用了 Fabric 支持的一种入口写法，加载器还没支持；游戏可以继续，这个模组的初始化不会执行。"},
     {"code": "ENTRYPOINT_NOT_REACHED", "kind": "refusal", "category": "LOADER_DEBT", "clause": "CLS-004", "zh_hint": "这个模组声明了自己的入口，但这次启动没有执行到，游戏可以继续；原因见同一条的下一行。"},

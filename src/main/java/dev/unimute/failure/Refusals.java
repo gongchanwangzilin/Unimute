@@ -712,6 +712,23 @@ public final class Refusals {
     public static final String MIXIN_CLASS_ABSENT = "MIXIN_CLASS_ABSENT";
 
     /**
+     * 模组声明的主类里没有可用的构造器（无参/指定参数都不在）。
+     *
+     * <p>归 {@code MOD_DEFECT}：入口点类与它的构造形态都是模组自己写的。
+     * detail 必须给出类名、声明的描述符与两处位置（类条目 + 声明指针）。
+     */
+    public static final String ENTRYPOINT_CONSTRUCTOR_ABSENT = "ENTRYPOINT_CONSTRUCTOR_ABSENT";
+
+    /**
+     * 构造器或入口方法存在，但**不可访问**（private / 包私有，或被模块系统挡住），我们没能拿到访问权。
+     *
+     * <p>归 {@code LOADER_DEFECT}：主流加载器在这里做 {@code setAccessible}，我们没做到——这是我们的债，
+     * 不是模组写错。此前它与 {@code ENTRYPOINT_CONSTRUCTOR_ABSENT} 都按 {@code MOD_DEFECT} 产出，
+     * 等于把自己的限制记在模组头上；两码从此按「不存在 / 不可访问」分开，互不兜底。
+     */
+    public static final String ENTRYPOINT_INACCESSIBLE = "ENTRYPOINT_INACCESSIBLE";
+
+    /**
      * 本类里声明的全部拒绝码。
      *
      * <p>存在的理由是一处重复了两次的漂移：归因表的键必须「有声明处」，而那条判据原先由用例<b>手抄</b>一份
@@ -763,6 +780,8 @@ public final class Refusals {
             DEPENDENCY_MISSING,
             ENTRYPOINT_CLASS_ABSENT,
             MIXIN_CLASS_ABSENT,
+            ENTRYPOINT_CONSTRUCTOR_ABSENT,
+            ENTRYPOINT_INACCESSIBLE,
             ENTRYPOINT_NOT_REACHED,
             TARGET_VERSION_MISMATCH,
             ARTIFACT_ENTRY_COUNT_EXCEEDED,

@@ -122,7 +122,8 @@ final class ModByteProjection {
      * 没有这一行，它会在运行期表现成 {@code NoClassDefFoundError: net/minecraft/…}，
      * 报错指向模组，而手机上（玩家眼里）就是「这个模组坏了」。
      */
-    static final String MOD_CLASS_NOT_PROJECTED = "MOD_CLASS_NOT_PROJECTED";
+    static final String MOD_CLASS_NOT_PROJECTED =
+            dev.unimute.failure.CapabilityGapCodes.Code.MOD_CLASS_NOT_PROJECTED.code();
 
     /** 映射表位置：系统属性优先，其次环境变量（L6 两条都通）。两个都没给就当作「本次启动不带表」。 */
     static final String SETTING_PROPERTY = "unimute.modMappings";
@@ -140,6 +141,21 @@ final class ModByteProjection {
      * {@link #MOD_MAPPINGS_ABSENT}，但理由里要写清「索引里也没有这个名字」，而不是「玩家没配」。
      */
     private static volatile Map<String, String> indexAliases = Map.of();
+
+    /**
+     * 持久化加载缓存（{@code dev.unimute.cache.LoadCache}）：跳过「同一制品、同一套表下再投影一遍」。
+     *
+     * <p>键是三要素：制品内容 sha256 + 转换器版本（本类及其内部类的字节指纹）+ 映射版本
+     * （别名表、启动给的映射表、映射清单三者的指纹）。三者任一变了就是另一个键，互不覆盖。
+     * 缓存未命中、记录损坏、过期、制品变了，一律走正常路径——缓存只复用确定性产物，不参与任何判决。
+     */
+    private static volatile dev.unimute.cache.LoadCache projectionCache;
+
+    /** 映射版本的指纹（{@link #installStartupMappings} 里算一次）；空串表示算不出来，缓存停用。 */
+    private static volatile String mappingFingerprint = "";
+
+    /** 转换器版本的指纹（本类及其内部类的字节哈希，懒算一次）；空串表示算不出来，缓存停用。 */
+    private static volatile String converterDigest = "";
 
     /** 装配层把宿主索引里的别名表装进来：官方名 → 规范键（intermediary）。 */
     static void useIndexAliases(Map<String, String> aliases) {
@@ -167,6 +183,7 @@ final class ModByteProjection {
      */
     static void installStartupMappings(Path hostJar, Path mappingsTiny) throws IOException {
         useIndexAliasesFromJar(hostJar);
+        installLoadCache(mappingsTiny);
         if (mappingsTiny == null) {
             installedTables = List.of();
             installedSpelling = null;
@@ -199,6 +216,9 @@ final class ModByteProjection {
         installedSource = "none";
         indexAliases = Map.of();
         loaded = null;
+        projectionCache = null;
+        mappingFingerprint = "";
+        converterDigest = "";
     }
 
     /**
@@ -253,8 +273,10 @@ final class ModByteProjection {
             methods += table.methodCount();
             fields += table.fieldCount();
         }
-        return "mod-mappings tables=" + projection.tables.size() + " classes=" + classes
+        String summary = "mod-mappings tables=" + projection.tables.size() + " classes=" + classes
                 + " methods=" + methods + " fields=" + fields + " source=" + loaded().source();
+        dev.unimute.cache.LoadCache cache = projectionCache;
+        return cache == null ? summary : summary + " " + cache.statsLine();
     }
 
     static void useIndexAliasesFromJar(Path indexJar) throws IOException {
@@ -263,6 +285,203 @@ final class ModByteProjection {
         Map<String, String> merged = new java.util.LinkedHashMap<>(aliases.mojmap());
         merged.putAll(aliases.nameIndex());
         useIndexAliases(merged);
+    }
+
+    /**
+     * 装持久化缓存并算映射版本指纹，然后清一次过期记录（{@code CACHE_SWEEP cleaned=… kept=…} 那一行）。
+     *
+     * <p>指纹算不出来时缓存停用并带码记一行——停用是显式事实，不是静默降级：没有可靠的映射版本，
+     * 命中就是拿「另一套表算出来的字节」当本次产物。
+     */
+    static void installLoadCache(Path mappingsTiny) {
+        try {
+            mappingFingerprint = mappingFingerprint(mappingsTiny);
+        } catch (IOException unreadable) {
+            mappingFingerprint = "";
+            dev.unimute.cache.LoadCache.reportDefect(dev.unimute.cache.CacheCodes.CACHE_DISABLED,
+                    "mappings=" + mappingsTiny + " detail=" + unreadable
+                            + " consequence=映射版本算不出来，投影缓存停用（加载本身不受影响）");
+        }
+        dev.unimute.cache.LoadCache cache = dev.unimute.cache.LoadCache.open();
+        projectionCache = cache;
+        if (cache.overriddenRoot()) {
+            // 覆盖根是调用方（测试 / 调试）自己的目录：谁配的谁清。测试一律指到临时目录，
+            // 这里自动清理只会去删别人刚写下的东西，且让「测试不动用户家目录」这条说不清。
+            dev.unimute.cache.LoadCache.reportDefect(dev.unimute.cache.CacheCodes.CACHE_SWEEP_DEFERRED,
+                    "root=" + cache.root() + " property=" + dev.unimute.cache.LoadCache.ROOT_PROPERTY
+                            + " consequence=覆盖根不自动清理（显式调用 sweep 才清）");
+            return;
+        }
+        cache.sweep();
+    }
+
+    /**
+     * 映射版本：别名表（索引 jar 里的类别名）+ 启动给的映射表文件 + 映射清单，三者的 sha256。
+     *
+     * <p>为什么三样都要：投影结果同时取决于类别名表、成员名映射表与拼写表。只按其中一样做键，
+     * 换掉另一样就会命中「上一套表算出来的字节」——那种错不会在启动时报出来，只会让一部分成员翻错。
+     * 清单（{@code META-INF/unimute-maps.properties}）逐行钉住每张表文件的 sha256，把它一起哈希，
+     * 就等于覆盖了清单里登记的所有表。
+     */
+    private static String mappingFingerprint(Path mappingsTiny) throws IOException {
+        java.security.MessageDigest digest;
+        try {
+            digest = java.security.MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException absent) {
+            throw new IllegalStateException("运行环境没有 SHA-256：无法给加载缓存做内容寻址", absent);
+        }
+        StringBuilder aliases = new StringBuilder("aliases/1\n");
+        new java.util.TreeMap<>(indexAliases)
+                .forEach((from, to) -> aliases.append(from).append('=').append(to).append('\n'));
+        digest.update(aliases.toString().getBytes(StandardCharsets.UTF_8));
+        digest.update("mappings-file\n".getBytes(StandardCharsets.UTF_8));
+        if (mappingsTiny == null) {
+            digest.update("absent\n".getBytes(StandardCharsets.UTF_8));
+        } else {
+            updateFromFile(digest, mappingsTiny);
+            digest.update("\n".getBytes(StandardCharsets.UTF_8));
+        }
+        digest.update("maps-manifest\n".getBytes(StandardCharsets.UTF_8));
+        byte[] manifest = resourceBytes(dev.unimute.preflight.host.MappingTables.MANIFEST_RESOURCE);
+        digest.update(manifest == null ? "absent\n".getBytes(StandardCharsets.UTF_8) : manifest);
+        return java.util.HexFormat.of().formatHex(digest.digest());
+    }
+
+    private static void updateFromFile(java.security.MessageDigest digest, Path file) throws IOException {
+        byte[] buffer = new byte[8192];
+        try (java.io.InputStream input = Files.newInputStream(file)) {
+            int read = input.read(buffer);
+            while (read >= 0) {
+                digest.update(buffer, 0, read);
+                read = input.read(buffer);
+            }
+        }
+    }
+
+    private static byte[] resourceBytes(String resource) throws IOException {
+        ClassLoader loader = ModByteProjection.class.getClassLoader();
+        try (java.io.InputStream input = loader == null ? null : loader.getResourceAsStream(resource)) {
+            return input == null ? null : input.readAllBytes();
+        }
+    }
+
+    /**
+     * 转换器版本：本类代码的字节指纹。代码变了，同一份制品字节的投影结果就可能变，
+     * 所以「转换器版本」必须是代码自己的内容，而不是一个人手工维护的号（那种号迟早忘记改）。
+     *
+     * <p>从目录运行（构建目录）时只哈希 {@code dev/unimute/host} 下以 {@code ModByteProjection} 开头的 class 文件，
+     * 连匿名内部类一起覆盖；从 jar 运行时哈希整个 jar（宁可少命中，不许把旧产物当新产物）。
+     * 取不到代码来源就返回空串：缓存停用并带码记一行。
+     */
+    private static String converterVersion() {
+        String known = converterDigest;
+        if (!known.isEmpty()) {
+            return known;
+        }
+        String computed = computeConverterDigest();
+        converterDigest = computed;
+        return computed;
+    }
+
+    /**
+     * 参与投影语义的包（相对类根）。**按包扫描，不写类清单**：清单会落草，漏一个类就会
+     * 「改了代码还命中旧产物」，而那种错在启动时不报错，只让一部分成员翻错。
+     *
+     * <p>方向写死：宁可多失效（多扫到几个不相关的类导致 miss），绝不允许改了类还命中旧值。
+     */
+    private static final List<String> SEMANTIC_PACKAGES = List.of("dev/unimute/host", "dev/unimute/preflight/host");
+
+    private static String computeConverterDigest() {
+        try {
+            java.security.CodeSource codeSource =
+                    ModByteProjection.class.getProtectionDomain().getCodeSource();
+            if (codeSource == null || codeSource.getLocation() == null) {
+                dev.unimute.cache.LoadCache.reportDefect(dev.unimute.cache.CacheCodes.CACHE_DISABLED,
+                        "detail=类的代码来源取不到，转换器版本算不出来，投影缓存停用");
+                return "";
+            }
+            Path codePath = Path.of(codeSource.getLocation().toURI());
+            if (Files.isDirectory(codePath)) {
+                String fingerprint = semanticFingerprint(codePath);
+                if (fingerprint.isEmpty()) {
+                    dev.unimute.cache.LoadCache.reportDefect(dev.unimute.cache.CacheCodes.CACHE_DISABLED,
+                            "classRoot=" + codePath + " detail=语义包一个 class 也没扫到，转换器版本算不出来，投影缓存停用");
+                }
+                return fingerprint;
+            }
+            if (codePath.getFileName() != null && codePath.getFileName().toString().endsWith(".jar")) {
+                // 从 jar 运行时整只 jar 一起哈希：任何代码变化都会换键（宁可少命中，不许旧产物）。
+                java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                digest.update(Files.readAllBytes(codePath));
+                return java.util.HexFormat.of().formatHex(digest.digest());
+            }
+            dev.unimute.cache.LoadCache.reportDefect(dev.unimute.cache.CacheCodes.CACHE_DISABLED,
+                    "codeSource=" + codePath + " detail=既不是目录也不是 jar，转换器版本算不出来，投影缓存停用");
+            return "";
+        } catch (IOException | java.net.URISyntaxException | java.security.NoSuchAlgorithmException unavailable) {
+            dev.unimute.cache.LoadCache.reportDefect(dev.unimute.cache.CacheCodes.CACHE_DISABLED,
+                    "detail=转换器版本算不出来（" + unavailable + "），投影缓存停用");
+            return "";
+        }
+    }
+
+    /**
+     * 目录模式下「投影语义」的字节指纹：扫描 {@link #SEMANTIC_PACKAGES} 下实际的 {@code .class}，
+     * 按相对路径排序后逐个喂进 sha256。
+     *
+     * <p>缺任何一个语义包都返回空串（缓存停用）：一个包整个消失说明这次运行看到的类根不是产品形态，
+     * 拿它算出来的版本没有意义。
+     *
+     * @param classRoot 含 {@code dev/unimute/...} 的类根（构建目录）
+     */
+    static String semanticFingerprint(Path classRoot) {
+        try {
+            List<Path> classes = new ArrayList<>();
+            for (String packageName : SEMANTIC_PACKAGES) {
+                Path packageDirectory = classRoot.resolve(packageName);
+                if (!Files.isDirectory(packageDirectory)) {
+                    return "";
+                }
+                try (java.util.stream.Stream<Path> walk = Files.walk(packageDirectory)) {
+                    walk.filter(candidate -> candidate.getFileName().toString().endsWith(".class"))
+                            .forEach(classes::add);
+                }
+            }
+            if (classes.isEmpty()) {
+                return "";
+            }
+            classes.sort(java.util.Comparator.comparing(candidate -> classRoot.relativize(candidate).toString()));
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            for (Path classFile : classes) {
+                digest.update(classRoot.relativize(classFile).toString().replace('\\', '/')
+                        .getBytes(StandardCharsets.UTF_8));
+                digest.update("\n".getBytes(StandardCharsets.UTF_8));
+                digest.update(Files.readAllBytes(classFile));
+            }
+            return java.util.HexFormat.of().formatHex(digest.digest());
+        } catch (IOException unreadable) {
+            dev.unimute.cache.LoadCache.reportDefect(dev.unimute.cache.CacheCodes.CACHE_DISABLED,
+                    "classRoot=" + classRoot + " detail=" + unreadable + " consequence=语义指纹算不出来，投影缓存停用");
+            return "";
+        } catch (java.security.NoSuchAlgorithmException absent) {
+            dev.unimute.cache.LoadCache.reportDefect(dev.unimute.cache.CacheCodes.CACHE_DISABLED,
+                    "detail=运行环境没有 SHA-256，投影缓存停用：" + absent);
+            return "";
+        }
+    }
+
+    /**
+     * 用例专用：丢掉已加载的表实例（内存里的投影结果随之清空），**持久化缓存不动**。
+     * 冷热一致性用例靠它把「第二次」变成真正的第二次启动。
+     */
+    static void reloadProjectionForTest() {
+        loaded = null;
+    }
+
+    /** 用例专用：当前装的缓存根（只读，产品路径不调）。 */
+    static java.util.Optional<Path> cacheRootForTest() {
+        dev.unimute.cache.LoadCache cache = projectionCache;
+        return cache == null ? java.util.Optional.empty() : java.util.Optional.of(cache.root());
     }
 
     /** 索引别名表认识这个源名，并且它确实要变成另一个名字（同名 = 未混淆，属于投影完成）。 */
@@ -363,6 +582,16 @@ final class ModByteProjection {
      * @return 可以直接 {@code defineClass} 的字节；不需要投影的类原样返回（同一个数组）
      */
     static byte[] project(byte[] classBytes, String binaryName, String modId) {
+        return project(classBytes, binaryName, modId, null);
+    }
+
+    /**
+     * 带制品路径的投影：给了 {@code artifact} 才会碰持久化缓存，不给就只走内存缓存。
+     *
+     * <p>「没有投影表」这一支原样保留在这里，不走缓存：那时 {@code project} 原样返回，
+     * 缓存里存「原样字节」没有任何收益。
+     */
+    static byte[] project(byte[] classBytes, String binaryName, String modId, Path artifact) {
         Loaded current = loaded();
         Optional<ModByteProjection> ready = current.projection();
         if (ready.isEmpty()) {
@@ -374,12 +603,10 @@ final class ModByteProjection {
                         + " class=" + binaryName + " official=" + official.get()
                         + " detail=" + current.detail()
                         + " consequence=按官方名硬加载，运行期走到那处引用会 NoClassDefFoundError");
-                return classBytes;
             }
             return classBytes;
         }
-        ModByteProjection projection = ready.get();
-        return projection.projectCached(classBytes, binaryName, modId);
+        return ready.get().projectCached(classBytes, binaryName, modId, artifact);
     }
 
     /** 原版包前缀：翻译层用它区分「我们的视野没覆盖」与「这不是原版类」。 */
@@ -414,8 +641,48 @@ final class ModByteProjection {
         return tables.isEmpty() ? "host-index" : installedSource;
     }
 
-    private byte[] projectCached(byte[] classBytes, String binaryName, String modId) {
-        return projected.computeIfAbsent(binaryName, name -> projectBytes(classBytes, binaryName, modId));
+    private byte[] projectCached(byte[] classBytes, String binaryName, String modId, Path artifact) {
+        byte[] inMemory = projected.get(binaryName);
+        if (inMemory != null) {
+            return inMemory;
+        }
+        byte[] computed = fromPersistentCacheOrProject(classBytes, binaryName, modId, artifact);
+        projected.put(binaryName, computed);
+        return computed;
+    }
+
+    /**
+     * 持久化缓存这一跳：键是三要素（见 {@link #projectionCache}），条目名再带上「类名 + 该类字节的 sha256」——
+     * 制品的 sha 相同不代表每个类都相同（同名嵌套容器、重打包都可能让同一制品里出现两份同名类），
+     * 条目身份必须再落到类字节上。
+     *
+     * <p>命中时**照常**跑一遍投影后的诊断（残留名判据与 dump 开关）：诊断按类计，跳过它们等于
+     * 用缓存把「本次放弃了什么」抹掉——那比慢一点糟得多。
+     */
+    private byte[] fromPersistentCacheOrProject(
+            byte[] classBytes, String binaryName, String modId, Path artifact) {
+        dev.unimute.cache.LoadCache cache = projectionCache;
+        Optional<String> artifactSha =
+                cache == null || artifact == null ? Optional.empty() : cache.artifactSha256(artifact);
+        if (cache == null || artifactSha.isEmpty()) {
+            return projectBytes(classBytes, binaryName, modId);
+        }
+        String converter = converterVersion();
+        String mappings = mappingFingerprint;
+        if (converter.isEmpty() || mappings.isEmpty()) {
+            return projectBytes(classBytes, binaryName, modId);
+        }
+        dev.unimute.cache.CacheKey key = new dev.unimute.cache.CacheKey(artifactSha.get(), converter, mappings);
+        String entry = binaryName + "|" + dev.unimute.cache.CacheKey.sha256Hex(classBytes);
+        dev.unimute.cache.LoadCache.Lookup hit = cache.fetch(key, artifactSha.get(), entry);
+        if (hit.hit()) {
+            recordProjectionDiagnostics(hit.payload(), binaryName, modId);
+            dumpProjected(binaryName, modId, hit.payload());
+            return hit.payload();
+        }
+        byte[] computed = projectBytes(classBytes, binaryName, modId);
+        cache.store(key, artifactSha.get(), entry, computed);
+        return computed;
     }
 
     private byte[] projectBytes(byte[] classBytes, String binaryName, String modId) {
@@ -426,16 +693,30 @@ final class ModByteProjection {
                         tables, srgMethods, srgFields, srgTable, spellingTable, memberObf, modId)),
                 0);
         byte[] projectedBytes = writer.toByteArray();
-        // 投影之后再问一次「还有没有**本该被换掉**的名字」——判据是查表，不是包名前缀：
-        // 表里没有类级行的名字（例如 net/minecraft/server/MinecraftServer）本来就该保留原名，
-        // 把它算成「未投影」会凭空造出几百条假债；而 com/mojang/blaze3d/** 这类
-        // 「被 intermediary 搬进 net/minecraft/」的名字按前缀筛又会漏。两头都靠查表才分得清。
+        recordProjectionDiagnostics(projectedBytes, binaryName, modId);
+        dumpProjected(binaryName, modId, projectedBytes);
+        return projectedBytes;
+    }
+
+    /**
+     * 投影之后的诊断判据（残留名 + 缺表）。命中持久化缓存时也照常跑这一遍，
+     * 「本次放弃了什么」不因命中而少一条。
+     *
+     * <p>判据是查表，不是包名前缀：表里没有类级行的名字（例如 {@code net/minecraft/server/MinecraftServer}）
+     * 本来就该保留原名，把它算成「未投影」会凭空造出几百条假债；而 {@code com/mojang/blaze3d/**} 这类
+     * 「被 intermediary 搬进 net/minecraft/」的名字按前缀筛又会漏。两头都靠查表才分得清。
+     */
+    private void recordProjectionDiagnostics(byte[] projectedBytes, String binaryName, String modId) {
         if (tables.isEmpty() && aliasMapsOursIsEmpty()) {
             // 「没有表」是明确事实，不该表现为「所有名字都是源名」：那会让这道闸永远静默。
             recordHostGap("host-gap code=" + MOD_MAPPINGS_ABSENT + " mod=" + modId + " class=" + binaryName
                     + " detail=启动路径没有装进任何 mojmap→intermediary 投影表（tables=0），"
                     + "本类原样输出，运行期引用 mojmap 名会解析不到");
         }
+        // 残留名门：表里明明有映射的名字不许留在输出里（拒，带类名/成员位置/字节位置），
+        // 表里没这一行的记能力缺口继续加载。判据由 {@link #residueNaming()} 提供，与投影器同一张表、同一顺序。
+        ModByteResidueGate.requireNoResidue(binaryName, modId, projectedBytes, residueNaming(),
+                gap -> recordUnprojected(MOD_CLASS_NOT_PROJECTED, modId, binaryName, gap.name(), gap.detail()));
         Optional<String> leftover = firstUnprojected(projectedBytes, tables);
         if (leftover.isPresent()) {
             String key = modId + "|" + leftover.get();
@@ -445,8 +726,6 @@ final class ModByteProjection {
                                 + " 仍在源命名空间（表里有它的类级行，却没被换掉）；本条按「制品+类」聚合，只报一次");
             }
         }
-        dumpProjected(binaryName, modId, projectedBytes);
-        return projectedBytes;
     }
 
     /**
@@ -948,6 +1227,58 @@ final class ModByteProjection {
         ClassReader reader = new ClassReader(classBytes);
         reader.accept(new ClassRemapper(new ClassWriter(0), recorder), ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         return recorder.first();
+    }
+
+    /** SRG 类名的前缀：这类名字只有 {@code srg → intermediary} 那张表认识，缺表时只能原样留下。 */
+    private static final String SRG_CLASS_PREFIX = "net/minecraft/src/";
+
+    /**
+     * 模组字节残留门的判据：与 {@link OfficialNames#map} **同一条查找顺序**——先投影表（表序即优先级），
+     * 再索引别名表。
+     *
+     * <p>为什么必须同一份：两处各写一份的后果不对称也不沉默。门说「该换」而投影说「不用换」时，
+     * 每一件正常模组都被拒（误杀）；反过来则是残留从门底下漏过去（假绿）。所以这里不复述判据，
+     * 只是把投影器正在用的那几张表与那个别名表原样交出去。
+     *
+     * <p>三态而不布尔：{@code Mapped} 是表里有那一行（必须换），{@code Uncovered} 是「这一类名字我们的表
+     * 结构上不覆盖，证据随答复带上」（记缺口、继续），{@code Neither} 与投影无关。把后两种折成「没有映射」
+     * 就会把正常名字记成债；折成「有映射」就会误杀。
+     */
+    private ModByteResidueGate.Naming residueNaming() {
+        return new ModByteResidueGate.Naming() {
+
+            @Override
+            public ModByteResidueGate.Standing standingOf(String internalName) {
+                for (HostNameMappings table : tables) {
+                    HostNameMappings.ClassResolution resolution = table.resolveClass(internalName);
+                    if (resolution instanceof HostNameMappings.ClassResolution.Mapped mapped) {
+                        return new ModByteResidueGate.Standing.Mapped(mapped.target());
+                    }
+                    // Identity（表里登记为同名：上游从未混淆）与 Absent（这张表没这一行）都继续问下一张，
+                    // 与投影器的「第一张给出不同名的表说了算」一致。
+                }
+                String aliased = aliasOf(internalName);
+                if (!aliased.equals(internalName)) {
+                    return new ModByteResidueGate.Standing.Mapped(aliased);
+                }
+                if (internalName.startsWith(SRG_CLASS_PREFIX)) {
+                    int classRows = 0;
+                    for (HostNameMappings table : tables) {
+                        classRows += table.classCount();
+                    }
+                    return new ModByteResidueGate.Standing.Uncovered(
+                            "它长得像 SRG 类名（" + SRG_CLASS_PREFIX + "**），而本次 " + tables.size()
+                                    + " 张投影表都没有它的行（合计 " + classRows + " 行），索引别名表 "
+                                    + indexAliases.size() + " 行也没有：srg → intermediary 那张表这次没装上");
+                }
+                return new ModByteResidueGate.Standing.Neither();
+            }
+
+            @Override
+            public String describe() {
+                return ModByteProjection.this.describe();
+            }
+        };
     }
 
     private static Optional<String> firstOfficialName(byte[] classBytes) {

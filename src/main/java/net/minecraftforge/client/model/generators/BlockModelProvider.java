@@ -27,6 +27,6 @@ public abstract class BlockModelProvider extends ModelProvider<BlockModelBuilder
 
     /** 引用一个已存在的模型文件（不检查存在性：我们还没有资源枚举，检查不了就不假装检查过）。 */
     public ModelFile.ExistingModelFile getExistingFile(class_2960 location) {
-        return new ModelFile.ExistingModelFile(Objects.requireNonNull(location, "location"));
+        return new ModelFile.ExistingModelFile(Objects.requireNonNull(location, "location"), existingFileHelper);
     }
 }

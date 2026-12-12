@@ -31,7 +31,18 @@ public final class AttributionTable {
         /** 模组自己的事：文本不成形、声明了不兼容的版本、同一制品重复注册。 */
         MOD_DEFECT,
         /** 两个模组撞车：注册项重名、模组 id 重名（不同制品）。 */
-        MOD_CONFLICT
+        MOD_CONFLICT,
+        /**
+         * 加载器自身没算出 / 撑不住，且这不是「欠着的功能」（{@link #OUR_DEBT}）而是「这一步我们做不出来」。
+         *
+         * <p>与 {@link #OUR_DEBT} 的区别在桶：那一档进 {@code LOADER_SELF_DEFECT}（功能做了但做错了，是 bug），
+         * 这一档进 {@code LOADER_DEFECT}（这一步的前提不成立，本次加载停下）。两者对玩家说的话不同，
+         * 所以在表里就分开，不靠 {@code kind()} 的默认分支兜。
+         *
+         * <p>只登记「计划期自身判据」这一类码（计划期唯一性、计划期比较器）。制品展开限额那五条
+         * 仍然按原样不进表——它们是策略上限，不是做不出来。
+         */
+        LOADER_DEFECT
     }
 
     /**
@@ -96,15 +107,56 @@ public final class AttributionTable {
         // 跨平台双开与关键依赖冲突：都是「两个东西撞车」，归冲突档；取证要求见各自 javadoc 的命中判据。
         table.put(Refusals.CROSS_PLATFORM_API_CONFLICT, Debt.MOD_CONFLICT);
         table.put(Refusals.CRITICAL_DEPENDENCY_CONFLICT, Debt.MOD_CONFLICT);
-        // 我们自己记的东西出错：trace 自检未通过、注入台账记重。两者都是加载器缺陷。
-        table.put(Refusals.TRACE_INVALID, Debt.OUR_DEBT);
+        // 我们自己记的东西出错：注入台账记重这类，是加载器缺陷。
         // 「有声明我们没承载」是我们没接住合法声明，不是模组写错。
         table.put(Refusals.UNMAPPED_DECLARATIONS, Debt.OUR_DEBT);
         table.put(Refusals.REGISTRY_DUPLICATE_ENTRY, Debt.OUR_DEBT);
+        // 依赖与入口点/注入类的声明缺失：声明是制品写的，归模组（冲突那条按见证归冲突档）。
+        table.put(Refusals.DEPENDENCY_CONFLICT, Debt.MOD_CONFLICT);
+        table.put(Refusals.DEPENDENCY_MISSING, Debt.MOD_DEFECT);
+        table.put(Refusals.ENTRYPOINT_CLASS_ABSENT, Debt.MOD_DEFECT);
+        table.put(Refusals.MIXIN_CLASS_ABSENT, Debt.MOD_DEFECT);
+        // 我们自己写坏了字节：加载器缺陷，进 LOADER_SELF_DEFECT（与「我们设的限额」不同桶）。
+        table.put(Refusals.WRITTEN_BYTECODE_INVALID, Debt.OUR_DEBT);
         // 通配送进单值入口：已有入口却走错，是我方接线错，归加载器缺陷（与「还没做多值入口」不是同一件事）。
         table.put(Refusals.MIXIN_WILDCARD_NOT_EXPANDED, Debt.OUR_DEBT);
         // 入口点声明了却没跑到：可能是我们的调度，也可能是制品自身链接失败，先记我方债，具体原因由更细的明细说。
         table.put(Refusals.ENTRYPOINT_NOT_REACHED, Debt.OUR_DEBT);
+        // 计划期自身判据出错：我们没在计划期算出唯一性 / 算不出两条注入是否等价。
+        // 明确登记为 LOADER_DEFECT，不落默认桶——落默认桶意味着「换个 kind 推导就换一个桶」，
+        // 而这两条的归因本身就是它们存在的理由。
+        table.put(Refusals.PLAN_REGISTRATION_ID_TWICE, Debt.LOADER_DEFECT);
+        table.put(Refusals.PLAN_INJECTION_INCOMPARABLE, Debt.LOADER_DEFECT);
+        // 制品展开限额（ARTIFACT_* 五条）**故意不登记在这张表里**：它们是我们的策略上限，不是「我们做错了」。
+        // 不进表时 {@link RefusalTally#bucketOf} 按拒绝 kind 落 LOADER_DEFECT；登记成 OUR_DEBT 会落
+        // LOADER_SELF_DEFECT，而那一栏的语义是「功能做了但做错了」（bug）。这一条与 T1 的桶断言一致：
+        // 配额拒绝进 LOADER_DEFECT、不进 LOADER_SELF_DEFECT。
+        // 元数据 / 注入配置 / 入口点的形态错误：声明是模组写的，归模组。
+        table.put(Refusals.MOD_METADATA_INVALID, Debt.MOD_DEFECT);
+        table.put(Refusals.MIXIN_CONFIG_INVALID, Debt.MOD_DEFECT);
+        table.put(Refusals.MIXIN_CONFIG_UNREADABLE, Debt.MOD_DEFECT);
+        table.put(Refusals.MIXIN_CONFIG_MISSING_FIELD, Debt.MOD_DEFECT);
+        table.put(Refusals.MIXIN_CONFIG_ABSENT, Debt.MOD_DEFECT);
+        table.put(Refusals.MIXIN_CONFIG_ROOT_NOT_OBJECT, Debt.MOD_DEFECT);
+        table.put(Refusals.ACCESS_WIDENER_INVALID, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_MOD_METADATA_INVALID, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_MOD_METADATA_MISSING_FIELD, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_MOD_VERSION_PLACEHOLDER_UNSUPPORTED, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_MOD_CLASS_UNREADABLE, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_MANIFEST_MALFORMED, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_MANIFEST_MIXIN_CONFIGS_INVALID, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_ENTRYPOINT_AMBIGUOUS, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_ENTRYPOINT_MOD_ID_MISMATCH, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_MOD_METADATA_INVALID, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_MOD_METADATA_MISSING_FIELD, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_MOD_VERSION_PLACEHOLDER_UNSUPPORTED, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_MANIFEST_INVALID, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_ENTRYPOINT_AMBIGUOUS, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_ENTRYPOINT_MOD_ID_MISMATCH, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE, Debt.MOD_DEFECT);
         // 归因表的每一个键都必须有「声明处」：拒绝码在 Refusals 里声明，缺口码在 CapabilityGapCodes 里声明。
         // 这条校验原先只由用例比对一份手抄清单，于是产品里没人读 — 一个拼错的码串会安静地留在表里，
         // 而报表按码聚合时它既不算拒绝也不算缺口。写在静态初始化里：错了当场炸，且是生产路径上炸。

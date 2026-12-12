@@ -36,6 +36,24 @@ public final class RefusalCodesExport {
     static final String NOTE =
             "由 CodeLabels 单一来源生成；翻译取 zh_hint，不许在别处另写一套。记账事件码（EventCodes）不进本表。";
 
+    /**
+     * 本表只收**拒绝码**：判据是「这个名字有声明处」（{@code Refusals.declaredCodes()} ∪
+     * {@code CapabilityGapCodes.all()}），可判定、不需要名单。
+     *
+     * <p>为什么要有这一道：事件码与装配期崩溃标记**不产出拒绝判决**，它们一旦出现在按码聚合的拒绝表里，
+     * 读的人会把一次崩溃算成一次拒绝——那是「exit=1 与拒绝同形」的第二版。判据写成结构式的（有没有声明处），
+     * 而不是「不许出现某某名字」的黑名单：名单半年后没人敢删，而「有没有声明处」永远查得出来。
+     *
+     * <p>越界即抛：不在两张码表里的名字出现在 {@code CodeLabels} 里，说明有人在表外造了词，本该在登记那一步就炸。
+     */
+    private static void requireRefusalCode(Set<String> refusalCodes, String code) {
+        if (!refusalCodes.contains(code)) {
+            throw new IllegalStateException(
+                    "码表里出现了不属于拒绝码的名字：" + code
+                            + "——本表只导出拒绝码/缺口码（有声明处的那些），事件码与崩溃标记不许进按码聚合的拒绝表");
+        }
+    }
+
     private RefusalCodesExport() {}
 
     /** 生成整份 JSON 文本（UTF-8 文本，LF 换行，末尾带一个换行）。 */
@@ -45,7 +63,13 @@ public final class RefusalCodesExport {
             gaps.add(code.code());
         }
         List<CodeLabels.Label> labels = new ArrayList<>();
+        Set<String> refusalCodes = new HashSet<>(dev.unimute.failure.Refusals.declaredCodes());
+        // 缺口码的声明处是枚举本身：`all()` 已排除了「不算缺口」的那几个（它们仍是枚举成员、仍有拒绝文案）。
+        for (CapabilityGapCodes.Code code : CapabilityGapCodes.Code.values()) {
+            refusalCodes.add(code.code());
+        }
         for (String code : CodeLabels.all()) {
+            requireRefusalCode(refusalCodes, code);
             labels.add(CodeLabels.require(code));
         }
         labels.sort(Comparator.comparing(CodeLabels.Label::code));

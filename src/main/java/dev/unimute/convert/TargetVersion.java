@@ -64,6 +64,22 @@ public sealed interface TargetVersion {
     }
 
     /**
+     * 制品只声明了加载器版本，而那条编号指向<b>我们编号表里没有、且比表里最新一代还新</b>的版本线。
+     *
+     * <p>与 {@link Undeclared} 的区别就是「我们认不出这个编号线」与「制品什么都没声明」：
+     * 前者是制品<b>给了</b>正面证据、证据指向一代我们没有的编号，按「不确定默认拒绝」拒绝；
+     * 后者是制品没提要求，没有任何可违反的东西，记一行观察放行。
+     * 与 {@link Mismatch} 的区别是证据强度：{@code Mismatch} 能说出「它要 X、我们是 Y」，
+     * 这一档只能说「它要的那一代我们不认识」——所以 detail 必须贴原文与已知的编号线，别替作者翻译成 MC 版本。
+     *
+     * <p>只在制品<b>没有</b>声明 MC 版本区间时产生：声明了区间就以区间为准（区间满足即放行，
+     * 由 {@link #decide(List, String, List, String)} 的两道闸门保证），不许拿编号线去否决一条已经满足的区间声明。
+     *
+     * @param detail 证据位置 + 原文 + 已知编号线，玩家与复查者据此判断是换制品还是等我们补表
+     */
+    record UnknownLine(String detail) implements TargetVersion {}
+
+    /**
      * 一条加载器版本证据：{@code source} 写明它出自描述符的哪一处，{@code range} 是原文。
      *
      * <p><b>为什么要多条</b>：NeoForge 的顶层 {@code loaderVersion} 常写成 {@code "[1,)"}——它恒真，
@@ -183,14 +199,27 @@ public sealed interface TargetVersion {
     private static TargetVersion fromLoader(
             String loaderName, List<LoaderVersion> loaderVersions, String descriptor) {
         String loader = loaderName == null ? "" : loaderName.toLowerCase(Locale.ROOT);
-        return loaderVersions.stream()
+        Optional<TargetVersion> inferred = loaderVersions.stream()
                 .map(entry -> inference(loader, entry))
                 .flatMap(Optional::stream)
                 .findFirst()
-                .map(inferred -> verdictOf(inferred, loader))
-                .orElseGet(() -> new Undeclared(descriptor + " 里 " + loader + " 的加载器版本证据（"
-                        + described(loaderVersions) + "）都反推不出 MC 版本线（不在已知编号表里）："
-                        + "判不了就记观察，不许猜一个版本号拒绝"));
+                .map(inferredLine -> verdictOf(inferredLine, loader));
+        if (inferred.isPresent()) {
+            return inferred.get();
+        }
+        // 反推不出来有两种性质，必须分开：编号指向表里没有、还比最新一代更新的线 ⇒ 我们认不出，拒；
+        // 其余（家族认识只是次版本没见过、下限比已知都老、只写恒真下限）⇒ 记观察放行。
+        for (LoaderVersion entry : loaderVersions) {
+            if (LoaderVersionLine.declaresUnrecognizedNewerLine(loader, entry.range())) {
+                return new UnknownLine(entry.source() + " 的 " + loader + " 版本 \"" + entry.range()
+                        + "\" 指向一条我们没有的编号线（已知编号只到 " + LoaderVersionLine.knownLines(loader)
+                        + "）：认不出这一代，按「不确定默认拒绝」不进运行期；"
+                        + "本加载器只服务 " + TARGET_MINECRAFT);
+            }
+        }
+        return new Undeclared(descriptor + " 里 " + loader + " 的加载器版本证据（"
+                + described(loaderVersions) + "）都反推不出 MC 版本线（不在已知编号表里）："
+                + "判不了就记观察，不许猜一个版本号拒绝");
     }
 
     /** 一条证据能反推出什么：反推不出就是空，由调用方接着看下一条。 */
@@ -262,6 +291,7 @@ public sealed interface TargetVersion {
             case Mismatch mismatch -> "目标版本不匹配：" + mismatch.detail();
             case Undeclared undeclared -> "目标版本未声明：" + undeclared.detail();
             case Unparseable unparseable -> "MC 版本范围语法不合法：" + unparseable.raw();
+            case UnknownLine unknown -> "加载器编号线不认识（拒绝）：" + unknown.detail();
             // 不许补 default：穷尽性由编译器守，sealed 加子类型时这里必须编译失败。
             // SC007 目前把接口里的 LoaderVersion/Inferred（非子类型的嵌套 record）当成叶子，
             // 是本判据的假阳性，由主在检查器侧按真实子类型枚举修；这里不为过闸拆掉保护。
@@ -270,6 +300,6 @@ public sealed interface TargetVersion {
 
     /** 供调用方遍历的结论种类名，避免用 instanceof 串起长链。 */
     static List<String> kinds() {
-        return List.of("accept", "mismatch", "undeclared", "unparseable");
+        return List.of("accept", "mismatch", "undeclared", "unparseable", "unknown-line");
     }
 }

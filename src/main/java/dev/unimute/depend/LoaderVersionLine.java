@@ -67,6 +67,96 @@ public final class LoaderVersionLine {
         });
     }
 
+    /**
+     * 这条加载器编号是不是指向一条我们<b>完全不认识、而且比已知表里最新的那条还新</b>的编号线。
+     *
+     * <p>它回答的是「不是因为模组写错、而是我们的编号表缺了这一代」。三种形态必须分开，混起来就会误杀：
+     *
+     * <ol>
+     *   <li>下限落在已知的主版本家族里、只是次版本没见过（{@code neoforge "[47,)"}）→ <b>不是</b>新线：
+     *       家族认识，判不了具体次版本，由调用方记观察；</li>
+     *   <li>下限比已知最早的线还老（{@code neoforge "[1,)"}）→ <b>不是</b>新线：那是作者写的恒真下限，
+     *       同样记观察；</li>
+     *   <li>下限既不落在任何已知家族里、又比表里最新的那一代还大（{@code forge "[62,)"}、
+     *       {@code neoforge "[26.0,)"}）→ <b>是</b>新线：我们认不出这一代，按「不确定默认拒绝」拒。</li>
+     * </ol>
+     *
+     * <p>「最新」由表自己算（MC 版本号最大的那一条），不在代码里写数字——表一加行，判据自动跟上。
+     * Fabric loader 的编号不含 MC 线（见 {@link #mcVersionOf}），对它恒 false，不许拿它拒任何 Fabric 制品。
+     *
+     * @param loader 来源加载器（{@code forge} / {@code neoforge}）
+     * @param range  制品声明的加载器版本范围原文
+     */
+    public static boolean declaresUnrecognizedNewerLine(String loader, String range) {
+        String name = loader == null ? "" : loader.toLowerCase(Locale.ROOT);
+        List<Mapping> table = switch (name) {
+            case "forge" -> FORGE;
+            case "neoforge" -> NEOFORGE;
+            default -> List.of();
+        };
+        if (table.isEmpty()) {
+            return false;
+        }
+        int newestMajor = majorOfNewestLine(table);
+        return lowerBound(range)
+                .filter(lower -> table.stream().noneMatch(mapping -> mapping.major() == lower.major()))
+                .filter(lower -> lower.major() > newestMajor)
+                .isPresent();
+    }
+
+    /**
+     * 我们认得的那几代编号，写成一行给人读（拒绝理由用）。
+     *
+     * <p>同一张表生成，不许在文案里另抄一份：抄的那份过期之后，拒绝理由会指着一代我们其实已经不在用的编号。
+     */
+    public static String knownLines(String loader) {
+        String name = loader == null ? "" : loader.toLowerCase(Locale.ROOT);
+        List<Mapping> table = switch (name) {
+            case "forge" -> FORGE;
+            case "neoforge" -> NEOFORGE;
+            default -> List.of();
+        };
+        if (table.isEmpty()) {
+            return "（" + name + " 的编号不编码 MC 版本，没有编号线可列）";
+        }
+        StringBuilder out = new StringBuilder(name).append(' ');
+        for (int index = 0; index < table.size(); index++) {
+            Mapping mapping = table.get(index);
+            if (index > 0) {
+                out.append('、');
+            }
+            out.append(mapping.major());
+            if (mapping.minor() != 0) {
+                out.append('.').append(mapping.minor());
+            }
+        }
+        return out.toString();
+    }
+
+    /** 表里 MC 版本最大的那一条的主版本号——「最新一代」的编号（不在代码里写数字）。 */
+    private static int majorOfNewestLine(List<Mapping> table) {
+        Mapping newest = null;
+        for (Mapping mapping : table) {
+            if (newest == null
+                    || compareSegments(segments(mapping.mcVersion()), segments(newest.mcVersion())) > 0) {
+                newest = mapping;
+            }
+        }
+        return newest.major();
+    }
+
+    private static int compareSegments(List<Integer> left, List<Integer> right) {
+        int length = Math.max(left.size(), right.size());
+        for (int index = 0; index < length; index++) {
+            int l = index < left.size() ? left.get(index) : 0;
+            int r = index < right.size() ? right.get(index) : 0;
+            if (l != r) {
+                return Integer.compare(l, r);
+            }
+        }
+        return 0;
+    }
+
     /** 一条范围的下限：主版本 + 次版本（次版本缺省为 0）。 */
     private record Lower(int major, int minor) {}
 

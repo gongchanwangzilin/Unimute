@@ -27,6 +27,24 @@ public class ConfiguredModel {
         this.uvLock = uvLock;
     }
 
+    /**
+     * 绕 Y 轴四个朝向（0/90/180/270）各来一个模型，权重取上游 {@code DEFAULT_WEIGHT = 1}。
+     *
+     * <p>上游三参版本是四参 {@code allYRotations(model, rotationX, uvLock, 1)} 的转发（字节码
+     * {@code iconst_1} + {@code invokestatic}）；我们没有 {@code weight} 字段（零引用成员），
+     * 所以直接按四个朝向造出来——产出的四个模型与上游逐字段相同：同一个 {@code model}、
+     * 同一个 {@code rotationX}、{@code rotationY} 依次 0/90/180/270、同一个 {@code uvLock}。
+     */
+    public static ConfiguredModel[] allYRotations(ModelFile model, int rotationX, boolean uvLock) {
+        Objects.requireNonNull(model, "model");
+        return new ConfiguredModel[] {
+            new ConfiguredModel(model, rotationX, 0, uvLock),
+            new ConfiguredModel(model, rotationX, 90, uvLock),
+            new ConfiguredModel(model, rotationX, 180, uvLock),
+            new ConfiguredModel(model, rotationX, 270, uvLock)
+        };
+    }
+
     public static Builder builder() {
         return new Builder();
     }

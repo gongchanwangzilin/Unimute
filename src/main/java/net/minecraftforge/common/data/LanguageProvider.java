@@ -37,9 +37,13 @@ import net.minecraft.class_7784;
  *   <li>落盘走 {@code class_2405.method_10320}（上游 {@code DataProvider.saveStable}），由它负责哈希与缓存。</li>
  *   <li>输出目录用 {@code class_7784.method_45971}（上游 {@code PackOutput#getOutputFolder()}，取根输出目录）
  *       再接 {@code assets}，等价于上游的 {@code getOutputFolder(PackOutput.Target.RESOURCE_PACK)}：
- *       {@code PackOutput.Target} 那个嵌套枚举在编译类路径上取不到（CI 报 {@code cannot find symbol:
- *       class class_7784$class_7490}），而 {@code RESOURCE_PACK} 的目标目录名就是 {@code assets}，
- *       所以改写这一处，**目录结果与上游逐字节相同**。</li>
+ *       而 {@code RESOURCE_PACK} 的目标目录名就是 {@code assets}，所以改写这一处，**目录结果与上游逐字节相同**。
+ *       <b>为什么不直接写上游那条路径</b>：编译类路径上排在最前的是加宽视图
+ *       （{@code build.gradle:66-69}，{@code atViewJarFile} 先于 {@code libs/} 索引 jar），
+ *       那份 `class_7784` 副本里没有嵌套类型 {@code class_7784$class_7490}，于是 CI 报
+ *       {@code cannot find symbol: class class_7784$class_7490}——**不是 jar 里没有这个类**
+ *       （{@code libs/} 那份里 `class_7784$class_7490.class` 是在的），是编译器看不到落到的那一份。
+ *       加宽视图丢成员/丢嵌套类是独立缺陷，已登记在 `handoffs/patch-view-blockers.md` 第六节。</li>
  * </ul>
  *
  * <p><b>未实现</b>：无。上游该类的 6 个 {@code add(Supplier, String)} 便捷重载、6 个 {@code add(实体, String)}

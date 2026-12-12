@@ -205,6 +205,15 @@ public final class LandingArbitration {
         return new Analysis(sorted, dualApis, broken);
     }
 
+    /** 逐计划的索引，变换期按计划查处置用。 */
+    public static Map<InjectionPlan, Decision> byPlan(List<Decision> decisions) {
+        Map<InjectionPlan, Decision> byPlan = new java.util.LinkedHashMap<>();
+        for (Decision decision : decisions) {
+            byPlan.put(decision.plan(), decision);
+        }
+        return byPlan;
+    }
+
     /** 落点身份：与变换期的落点键同一个函数，两处不许各算一份。 */
     static String landingKey(InjectionPlan plan) {
         return InjectionEngine.redirectLandingKey(plan);

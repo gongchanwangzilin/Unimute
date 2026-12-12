@@ -340,6 +340,18 @@ public final class Refusals {
     public static final String MIXIN_REQUIRE_COUNT_UNMET = "MIXIN_REQUIRE_COUNT_UNMET";
 
     /**
+     * 同一个注入落点上两条注入的**代码比不出来**：拒绝加载。
+     *
+     * <p>归 {@code LOADER_DEFECT}（我们的判据这边坏了），<b>不是缺口、不是冲突、更不是模组写坏</b>：
+     * 判据是 {@code inject/LandingPayload} 的归一化比较，它拿不到载荷（字节读不出、方法体缺失、
+     * 载荷里有 {@code invokedynamic} 之类真正代码在引导方法里）时就答不出来。
+     * 一条算不出等价的判据，等于这个位置从来没有检查过——按「不确定时默认拒绝」停下，不许继续加载。
+     *
+     * <p>detail 必须写出三样：落点键、哪一侧取不到、我们试过什么。少一样，读报告的人只能猜。
+     */
+    public static final String INJECT_LANDING_COMPARISON_FAILED = "INJECT_LANDING_COMPARISON_FAILED";
+
+    /**
      * 映射表的内容与发行清单里声明的 sha256 不符：**拒绝加载**。
      *
      * <p>归 {@code MOD_DEFECT}：清单是发行包的一部分，按表算出来的名字与包里那份不一致，只可能是表被替换或被改坏。
@@ -759,6 +771,7 @@ public final class Refusals {
             PROVIDES_IMPERSONATES,
             MIXIN_WILDCARD_NOT_EXPANDED,
             MIXIN_REQUIRE_COUNT_UNMET,
+            INJECT_LANDING_COMPARISON_FAILED,
             DEPENDENCY_CONFLICT,
             DEPENDENCY_MISSING,
             ENTRYPOINT_CLASS_ABSENT,

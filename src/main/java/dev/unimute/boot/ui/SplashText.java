@@ -63,7 +63,7 @@ public final class SplashText {
         ZH.put("unwritten", "未写出");
         ZH.put("notYet", "（尚未生成，加载未到落盘阶段）");
         ZH.put("notes", "本次启动说明");
-        ZH.put("notesNone", "宿主没有写说明");
+        ZH.put("notesNone", "加载器没有写入状态");
         ZH.put("notesEmpty", "说明是空的（写方缺陷）");
         ZH.put("notesUnreadable", "说明读不出来");
         ZH.put("notesFile", "文件");
@@ -100,7 +100,7 @@ public final class SplashText {
         EN.put("unwritten", "not written");
         EN.put("notYet", " (not generated yet: loading never reached the point that writes it)");
         EN.put("notes", "startup notes");
-        EN.put("notesNone", "host wrote none");
+        EN.put("notesNone", "loader wrote no status");
         EN.put("notesEmpty", "empty (writer defect)");
         EN.put("notesUnreadable", "unreadable");
         EN.put("notesFile", "file");

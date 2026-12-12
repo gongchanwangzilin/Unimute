@@ -29,12 +29,18 @@ public abstract class InjectionPoint {
         this("", Specifier.DEFAULT, "");
     }
 
+    /**
+     * Mixin <b>0.8.7</b> 的形制：`javap -p -s` 原文
+     * {@code public InjectionPoint(java.lang.String, org.spongepowered.asm.mixin.injection.InjectionPoint$Specifier, java.lang.String)}
+     * （同一份里还有四参与五参重载）。
+     *
+     * <p>0.8.5 的对应形制是 {@code (String, InjectionPoint$Selector, String)}，两者**必须都在**：
+     * 0.8.7 编的模组按 {@code Specifier} 链接（语料里真有），0.8.5 编的按 {@code Selector} 链接。
+     * 只答一个，另一版编出来的自定义注入点会在运行期 {@code NoSuchMethodError}——所以这一条在
+     * {@code handoffs/shim-surface-gaps.tsv} 里登记为 {@code intentional-dual}（上游有两个形制、我们都答），
+     * 不是「多写的成员」。
+     */
     protected InjectionPoint(String slice, Specifier specifier, String id) {
-        this.slice = slice;
-        this.id = id;
-    }
-
-    protected InjectionPoint(String slice, String specifier, String id) {
         this.slice = slice;
         this.id = id;
     }

@@ -1,0 +1,13 @@
+# batchload group=A (LoaderMain, no --run: no game, no world, no entrypoint)
+# artifacts=3 loader.jar=825167b9340f4681 build.sha=4647b884
+# host.jar=1.20.1-47.4.28.jar
+# mappings=official-mojmap-intermediary-d725f882.tiny sha256=d725f882fa627d73
+# corpus=corpus-scan (extracted trees, repacked per entry; jar sha256 != published artifact sha256)
+# host-index coverage=HOST_INCOMPLETE libs=99 source=client-jar+libraries provenance=none indexed=35773 declared=141 resolved=99 missing=42 reason=清单里有 42 条没解析成文件，我们没看全，不许据此判「宿主里没有这个类」
+# host-index coverage=INCOMPLETE libs=99 source=client-jar+libraries provenance=present indexed=35773
+# exit=1
+artifact=solmaid-1.1.1-1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=touhoulittlemaid-1.5.3-forge+mc1.20.1 verdict=PASS refusal=- unmapped=0 gaps=0
+artifact=True_POWER_of_Maid-1.20.1-1.2.3 verdict=REFUSED refusal=DEPENDENCY_MISSING unmapped=0 gaps=0
+#   detail: 模组 true_power_of_maid 声明必需依赖 sbr_core，但本次加载集合里没有任何制品提供 sbr_core（安装侧：它必须和这个模组装进同一个加载集合），声明范围 "[1.4.1,)"
+batch group=A artifacts=3 pass=2 refused=1 partial=0 topcodes=DEPENDENCY_MISSING:1

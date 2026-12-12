@@ -104,12 +104,20 @@ public final class AccessTransformerProgram {
 
     private final Set<String> reportedGaps = Collections.synchronizedSet(new LinkedHashSet<>());
 
-    private final java.util.concurrent.atomic.AtomicInteger applied = new java.util.concurrent.atomic.AtomicInteger();
-
     private final java.util.concurrent.atomic.AtomicInteger alreadyWider =
             new java.util.concurrent.atomic.AtomicInteger();
 
     private final java.util.concurrent.atomic.AtomicInteger innerEntries =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * 已经打出去的 {@code access-transform} 自证行数。
+     *
+     * <p>这个数必须与日志里 {@code access-transform target=} 的行数<b>逐条相等</b>——它是「摘要里的 applied
+     * 到底对应多少行证据」的唯一判据。内嵌类那条只计数不打印，所以另记 {@link #innerEntries}，
+     * 两者相加才是真正改写的处数。
+     */
+    private final java.util.concurrent.atomic.AtomicInteger witnessed =
             new java.util.concurrent.atomic.AtomicInteger();
 
     private volatile boolean appliedReported;
@@ -136,12 +144,18 @@ public final class AccessTransformerProgram {
         return byTarget.values().stream().mapToInt(List::size).sum();
     }
 
+    /** 这个类（intermediary）有几条规则；0 表示它不归 AT 管。 */
+    public int ruleCount(String target) {
+        return byTarget.getOrDefault(target, List.of()).size();
+    }
+
     public int classCount() {
         return byTarget.size();
     }
 
+    /** 已打出的 {@code access-transform target=} 行数；摘要里的 {@code applied=} 就是它。 */
     public int appliedCount() {
-        return applied.get();
+        return witnessed.get();
     }
 
     /** 这个类的字节要不要过 {@link #apply}：自己有规则，或它的常量池点到了某个被放宽的嵌套类。 */
@@ -181,7 +195,6 @@ public final class AccessTransformerProgram {
             visitor.reportUnmatched();
             return bytes;
         }
-        applied.addAndGet(visitor.hits);
         if (!appliedReported) {
             appliedReported = true;
             System.out.println("access-transformers applied class=" + internalName + " rules=" + rules.size()
@@ -196,9 +209,11 @@ public final class AccessTransformerProgram {
      * 「装配点根本没被调用」在日志里是两件事。
      */
     public String summary() {
-        return "access-transformers program classes=" + classCount() + " rules=" + ruleCount()
-                + " applied=" + applied.get() + " already-wider=" + alreadyWider.get()
-                + " inner-entries=" + innerEntries.get() + " gaps=" + gaps.size();
+        return "access-transformers applied sites=" + appliedCount() + " classes=" + classCount()
+                + " rules=" + ruleCount() + " inner-entries=" + innerEntries.get()
+                + " already-wider=" + alreadyWider.get() + " gaps=" + gaps.size()
+                + "（applied 必须等于日志里 access-transform target= 的行数；"
+                + "inner-entries 只改引用方 InnerClasses 表、不逐条打印）";
     }
 
     /** 两条规则要不同的可见性时，把「取更宽的那个」这件事说出来（上游行为，但必须可见）。 */
@@ -371,6 +386,7 @@ public final class AccessTransformerProgram {
             changed = true;
             hits++;
             if (witness) {
+                witnessed.incrementAndGet();
                 System.out.println("access-transform target=" + internalName + " member=" + member + " from="
                         + AccessTransformerRule.AccessLevel.of(access).word() + " to="
                         + AccessTransformerRule.AccessLevel.of(widened).word()

@@ -132,6 +132,7 @@ public final class HostBridge {
         // tick 自证行的节流状态与钩子表同一时机清掉：下一次派发要重新打一次「首次」行，
         // 否则第二次启动的日志里一行派发证据都没有，而「没打过」与「没派发」在日志上长得一样。
         dev.unimute.host.builtin.ClientTickDispatch.resetEvidence();
+        dev.unimute.host.EntrypointInvoker.resetEvidence();
         CURRENT_MOD.remove();
     }
 

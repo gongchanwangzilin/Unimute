@@ -50,6 +50,8 @@ class CapabilityGapCodesTest {
             "ACCESS_TRANSFORMER_UNSUPPORTED",
             "ACCESS_TRANSFORMER_UNRESOLVED",
             "ACCESS_TRANSFORMER_SOURCE_MISSING",
+            // 2026-12-06：查遍全部来源仍然找不到目标的那一档，与「断在某一跳」的 UNRESOLVED 分开。
+            "ACCESS_TRANSFORMER_TARGET_ABSENT",
             "EVENT_LISTENER_UNRESOLVED",
             "CLIENT_HOOK_UNRESOLVED",
             "ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED",

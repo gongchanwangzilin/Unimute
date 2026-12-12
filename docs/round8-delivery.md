@@ -38,11 +38,11 @@
 | 制品 | SHA-256（前 16 位） | 走到哪个阶段 | 结果 | 归类 | 证据形态 |
 | --- | --- | --- | --- | --- | --- |
 | `cloth-config-15.0.140-neoforge.jar` | `65e722e0d98431a0` | 全部 9 个阶段 | 放行（`registry=0`，无 Mixin 声明） | — | trace 全阶段 + `ticks` 两条摘要 |
-| `ferritecore-7.0.3-fabric.jar` | `98c3ab1d5aab8f14` | DISCOVER → CONVERT | 拒绝 | **`LOADER_DEFECT`**（我们的转换器未覆盖 95 条声明，例如 `fabric.mod.json#/environment`） | `UNMAPPED_DECLARATIONS` + CLS-006 + 逐条 pointer |
+| `ferritecore-7.0.3-fabric.jar` | `98c3ab1d5aab8f14` | DISCOVER → CONVERT | 拒绝 | **`LOADER_DEFECT`**（加载器的转换器未覆盖 95 条声明，例如 `fabric.mod.json#/environment`） | `UNMAPPED_DECLARATIONS` + CLS-006 + 逐条 pointer |
 | `Jade-1.21.1-NeoForge-15.10.6.jar` | `276f1f65a20d04f5` | DISCOVER → CONVERT | 拒绝 | **`LOADER_DEFECT`**（22 条未覆盖声明，含 Mixin 字段级注解） | `UNMAPPED_DECLARATIONS` + CLS-006 |
 | `ForgeConfigAPIPort-v21.1.6-1.21.1-Forge.jar` | `c83919bbb24e6aeb` | DISCOVER → CONVERT | 拒绝 | **`SOURCE_LOADER_UNSUPPORTED`**（能力缺口桶，kind 仍为 `LOADER_DEFECT`） | 制品带 `META-INF/mods.toml`，v1 无 Forge 转换器 |
 
-四条都是加载器侧结论，没有一条判成 `MOD_DEFECT` 或 `MOD_CONFLICT`——**这不代表这些模组没问题，而是说明我们还没有能力判它们的问题**。
+四条都是加载器侧结论，没有一条判成 `MOD_DEFECT` 或 `MOD_CONFLICT`——**这不代表这些模组没问题，而是说明加载器还没有能力判它们的问题**。
 缺口码 `SOURCE_LOADER_UNSUPPORTED` 进 `CAPABILITY_GAP` 桶（`CapabilityGapCodes` 登记），不并入 `LOADER_DEFECT` 桶；
 `UNMAPPED_DECLARATIONS` 目前**不在**缺口码表里，按 `LOADER_DEFECT` 计数——这一条本轮如实记录，是否升格为缺口码留到下轮决定
 （升格会改变历史统计口径，需要单独的决策记录）。
@@ -50,7 +50,7 @@
 ## 五、已知边界
 
 1. **不启动真实 Minecraft**：宿主 jar 只有 `MinecraftClient` 测试桩类，所以没有任何真实制品的注入目标能解析；
-   cloth-config 能走完全程是因为它**没有 Mixin 声明**，不是因为我们解析了真实游戏类。
+   cloth-config 能走完全程是因为它**没有 Mixin 声明**，不是因为加载器解析了真实游戏类。
 2. **trace 只记契约相关事实**：制品名、模组标识、入口点、注册表、tick 摘要。描述、作者、图标这类字段进不了 trace，
    所以改它们 trace 不变（这正是「不把整个 jar 塞进 trace」的证据）。
 3. **契约相关字段的改动方式是等长替换**：把模组标识同时改在 `neoforge.mods.toml` 与 class 常量池里，

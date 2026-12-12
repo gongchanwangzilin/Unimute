@@ -1,0 +1,12 @@
+{
+  "recordType": "REMOVAL",
+  "recordId": "REM-20002",
+  "round": 20,
+  "removed": [
+    {
+      "path": "src/test/java/dev/unimute/preflight/host/HostMemberReferenceTest.java",
+      "sha256": "33a3b16aaf5ee36a8172314750cf48a03b320ea5f82984167099c1b2478daff0",
+      "reason": "退役一条没有产品消费点的定位 API，连同它唯一那份用例。被删文件是 src/test/java/dev/unimute/preflight/host/HostMemberReferenceTest.java（清单登记哈希 33a3b16a…），它断言的是 HostMemberProjection#locateReference 与嵌套的 Reference 密封接口；在 origin/main 上这两个符号的全部出现处就是定义本身与该测试的两条断言（git grep locateReference 只命中 HostMemberProjection.java 的定义行与本文件 :30/:51），产品路径走的是 HostMemberProjection#join 加 preflight 的选择器解析，从来没有调用过它。留着这份测试只会钉住一段死码：删掉 API 之后它引用的类型不复存在，编译即失败；保留 API 只为让它绿，则是让闸门替死码作保。归属：我方（L1 契约与诊断），主导者 2026-12-05 授权在冻结批次内一并处理，不涉及任何产品行为的覆盖减损。若将来确实需要「按名字+描述符定位一条成员引用」这个能力，按 CLS-004/CLS-005 重新登记能力并同时给正例与反例两条用例，而不是恢复这份只对假夹具成立的测试。"
+    }
+  ]
+}

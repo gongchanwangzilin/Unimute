@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.AnnotationVisitor;
@@ -85,6 +87,32 @@ class LocalsCaptureTristateTest {
                 "理由要保留「要 2 个、帧里只有 1 个」这处具体原因: " + refused.get(0).detail());
     }
 
+    /**
+     * 重建计划时捕获模式必须跟着走——这是归位（{@code retarget}）曾经丢掉的那一维。
+     *
+     * <p>为什么在记录层测而不是走一遍归位：归位要先把目标成员解析到真实声明者，而解析期不推断继承
+     * （{@code TARGET_MEMBER_UNRESOLVED}，那是另一条判据的事），用例会被挡在归位之前。引擎里的
+     * {@code retarget} 现在只有一行——委派给 {@link InjectionPlan#withDeclaring}，所以守住
+     * {@code withDeclaring} 与 {@code withGroup} 这两条重建路径，就守住了归位这一维。
+     */
+    @Test
+    void rebuildingAPlanKeepsTheCaptureMode() {
+        InjectionPlan plan = new InjectionPlan(
+                HOST, "run", Optional.of("()V"), InjectionKind.INJECT, "onHead(" + HANDLER_DESCRIPTOR.substring(1),
+                Optional.of(new InjectionPoint(AtKind.HEAD, Optional.empty(), OptionalInt.empty())),
+                Optional.empty(),
+                new SourceRef("bench.CaptureMixin", "@Inject", "onHead" + HANDLER_DESCRIPTOR),
+                false, "run()V", Optional.empty(), OptionalInt.empty(), OptionalInt.empty(), Optional.empty(),
+                OptionalInt.empty(), Optional.empty(), LocalsCapture.CAPTURE_FAILSOFT);
+
+        assertEquals(LocalsCapture.CAPTURE_FAILSOFT,
+                plan.withDeclaring("bench/Base").locals(),
+                "换声明者（归位走的就是这条）不许把 locals 丢掉：丢了就是静默变回 NO_CAPTURE");
+        assertEquals(LocalsCapture.CAPTURE_FAILSOFT,
+                plan.withGroup(Optional.empty()).locals(),
+                "补 @Group 那一维同样不许丢 locals");
+    }
+
     /** 三档共用的夹具：唯一变量就是 {@code locals} 的取值。 */
     private static InjectionEngine.Outcome apply(String locals) {
         byte[] mixin = mixin(locals);
@@ -123,11 +151,16 @@ class LocalsCaptureTristateTest {
     }
 
     private static byte[] mixin(String locals) {
+        return mixin(locals, HOST);
+    }
+
+    /** 同一个处理器，换个 {@code @Mixin(targets=…)}：归位那条用例要把目标指到子类上。 */
+    private static byte[] mixin(String locals, String targetClass) {
         ClassWriter writer = new ClassWriter(0);
         writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "bench/CaptureMixin", null, "java/lang/Object", null);
         AnnotationVisitor mixinAnnotation = writer.visitAnnotation(MIXIN, true);
         AnnotationVisitor targets = mixinAnnotation.visitArray("targets");
-        targets.visit(null, HOST);
+        targets.visit(null, targetClass);
         targets.visitEnd();
         mixinAnnotation.visitEnd();
 

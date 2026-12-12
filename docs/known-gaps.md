@@ -222,9 +222,24 @@
 指令返回类型」的真实制品用例；本批只有审计报告，没有一件真实制品被确认踩到这一条。
 **此前这里挂过一个拟码 `INJECT_RETURN_UNCOERCED`，码表里并不存在——已删，不许再留这种承诺。**
 
-**触发条件（做它的唯一理由，符号级）**：真实制品里出现一条处理器，其**描述符返回类型**
-（`Type.getReturnType(handler.descriptor())`）与被它替换的指令的返回类型（`Type.getReturnType(calledDescriptor)`）
-不同，且该制品因此功能失效。届时在引擎的 `@Redirect`/`@ModifyArg` 调用点接 `coerce`，同批登记码并附该制品名与 sha。
+**触发条件（可机械判定，只此一条即成立）**：存在一件参评真实制品，其中有一条 `@Redirect` / `@ModifyArg`
+处理器满足
+
+```
+Type.getReturnType(handler.descriptor()) != Type.getReturnType(calledDescriptor)
+```
+
+——即「处理器声明的返回类型」与「被它替换的那条调用的返回类型」不同。这一条本身就是「我们静默按错类型走」的
+充分条件，**不需要**再等一次崩溃或功能失效的观测；观测到失败只是把它从「债」提级为「优先债」。
+
+判法（对每件制品、每个含上述注解的 Mixin 类各跑一次，输出即证据）：
+
+```bash
+# 列出所有 @Redirect/@ModifyArg 处理器及其返回类型；与目标调用返回类型的人工比对表放本轮报告里
+bash ~/.capy/work/runlog.sh gap8 -- javap -p -c <artifact.jar>  # 处理器返回类型 = 描述符里 ) 之后那一段
+```
+
+命中之后在引擎的 `@Redirect`/`@ModifyArg` 调用点接 `coerce`，同批登记码，并在本文件这一节写「已消解 + 制品名 + sha」。
 
 **对外口径**：属于「垫片语义边界」，进 `docs/known-gaps.md` 而不是进拒绝码表——它不是「我们判不了」，
 是「我们没实现这一档转换」，而声明了它的模组在别的注入点上仍然正常工作。

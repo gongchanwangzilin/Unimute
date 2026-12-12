@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.278",
+  "frozenVersion" : "1.2.279",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结 seq 252：PR #448（A3 第一笔：字节归一 + 注册 id 判定期合并 + 出口守卫）。第 12 波冻结。新增 2 项 / 变更 1 项 / 移除 0 项。新增：src/test/java/dev/unimute/plan/PlanUniquenessTest.java、src/test/java/dev/unimute/host/PlanSurvivorsTest.java。变更：src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java（AttributionTable.Debt 新增 LOADER_DEFECT，导致既有穷尽 switch 补一分支；补偿编译期穷尽性，非改断言）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
-    "added" : [ "src/test/java/dev/unimute/host/PlanSurvivorsTest.java", "src/test/java/dev/unimute/plan/PlanUniquenessTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java（1c1e811df9cc02f05a1593891155e4a6d36954875e02cf374c9960347993c114 → 5f02d2336ae84eec9b9883345966566bca373855f23555f12be71a87bf2363cc）" ],
+    "reason" : "契约冻结 seq 253：PR #447（dependencies 段可对账）新增 src/test/java/dev/unimute/convert/GapLedgerDependenciesReconcileTest.java。本笔把 dependencies 段从不可对账变成可对账，等式为 块数 == 承载 + 缺口（side/ordering 为同行子字段留痕，不进分子分母）。第 13 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+    "added" : [ "src/test/java/dev/unimute/convert/GapLedgerDependenciesReconcileTest.java" ],
+    "changed" : [ ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1303,6 +1303,11 @@
     "added" : [ "src/test/java/dev/unimute/host/PlanSurvivorsTest.java", "src/test/java/dev/unimute/plan/PlanUniquenessTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java（1c1e811df9cc02f05a1593891155e4a6d36954875e02cf374c9960347993c114 → 5f02d2336ae84eec9b9883345966566bca373855f23555f12be71a87bf2363cc）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结 seq 253：PR #447（dependencies 段可对账）新增 src/test/java/dev/unimute/convert/GapLedgerDependenciesReconcileTest.java。本笔把 dependencies 段从不可对账变成可对账，等式为 块数 == 承载 + 缺口（side/ordering 为同行子字段留痕，不进分子分母）。第 13 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+    "added" : [ "src/test/java/dev/unimute/convert/GapLedgerDependenciesReconcileTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1388,6 +1393,7 @@
     "src/test/java/dev/unimute/convert/FabricFixtures.java" : [ "tick" ],
     "src/test/java/dev/unimute/convert/FixtureJar.java" : [ ],
     "src/test/java/dev/unimute/convert/GapLedgerBucketBalanceTest.java" : [ "everyInputEntryLandsInExactlyOneBucket", "expandedNestedJarIsAnObservationWhileUnreadableContainerIsADebt", "reconciliationTotalIsCarriedPlusGapsAndCannotDetectADrop", "unparseableRangeNamesOnlyTheUnreadableClauses" ],
+    "src/test/java/dev/unimute/convert/GapLedgerDependenciesReconcileTest.java" : [ "aMalformedSectionCountsAsOnePointAndOneUnmapped", "dependenciesSegmentBalancesWhenTheOriginalCountMatches", "dependenciesShortfallThrowsAndNamesTheSegment", "fabricDenominatorComesFromTheOriginalSections" ],
     "src/test/java/dev/unimute/convert/GapLedgerKindTest.java" : [ "accessWidenerNamespaceIsOurDebtWithItsOwnCodeInsteadOfBlocked", "gapReasonSaysDebtInsteadOfClaimingAPass", "observationIsAnAbsenceNotADebt", "observationsStayOutOfTheDebtCountButSurviveInTheIr", "registeredCapabilityIsAGapWeOwe", "unregisteredAndUncountableAreBlockedSoTheLoadRefuses" ],
     "src/test/java/dev/unimute/convert/GapLedgerSegmentReconcileTest.java" : [ "dependencyMissingFromBothSidesThrows", "entrypointMissingFromBothSidesThrows", "equalCountsPassForEverySegment", "gapsAndIgnoredCountTowardTheRightSide", "mixinConfigMissingFromBothSidesThrows", "unaccountableNeedsAReasonAndCountsCannotBeNegative", "unaccountableSegmentIsReportedInsteadOfChecked", "unavailableSurfaceMarksEverySegmentAndNeverPretendsToReconcile" ],
     "src/test/java/dev/unimute/convert/GeneratedAccessorNameCaseTest.java" : [ "allCapsConstantNameKeepsItsCaseInsteadOfBeingMangled", "camelCaseNameStillLosesItsFirstLetter" ],
@@ -2325,6 +2331,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/convert/GapLedgerBucketBalanceTest.java",
     "sha256" : "eb736154d41d7c087eb3ebcaa55ca4fdcc82ab9f4d7fcad125c266975abbea57"
+  }, {
+    "path" : "src/test/java/dev/unimute/convert/GapLedgerDependenciesReconcileTest.java",
+    "sha256" : "6af24b6fbebcd8751abf0d3b45703290406bdf652873892a288acaa1a8b71312"
   }, {
     "path" : "src/test/java/dev/unimute/convert/GapLedgerKindTest.java",
     "sha256" : "ab218204c33900476dc722eb722f2e81a1bc8da35d77bd1404cc2481a9178f90"

@@ -2640,5 +2640,17 @@
     "changed" : [ "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java", "src/test/java/dev/unimute/host/PlanSurvivorsTest.java", "src/test/java/dev/unimute/plan/PlanUniquenessTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 252：PR #448（A3 第一笔：字节归一 + 注册 id 判定期合并 + 出口守卫）。第 12 波冻结。新增 2 项 / 变更 1 项 / 移除 0 项。新增：src/test/java/dev/unimute/plan/PlanUniquenessTest.java、src/test/java/dev/unimute/host/PlanSurvivorsTest.java。变更：src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java（AttributionTable.Debt 新增 LOADER_DEFECT，导致既有穷尽 switch 补一分支；补偿编译期穷尽性，非改断言）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 253,
+    "version" : "1.2.279",
+    "manifestSha256" : "72b0afe24a741835ec5e2a577ca797ac85fdf8d8e3ff68999ed877e84a1c8e4b",
+    "anchorSha256" : "292d726da9606aaa89e31c442c767a9dfc1bcca3e72a7b7be29fa8eed63f41dc",
+    "previousEntrySha256" : "dd7ccc715e23610a36b200fcbd67361b9d6a3ae3a896321fab96da637faaec44",
+    "commit" : "026c7ceff1e07251f24c8db4ed1621ed9671d405",
+    "parentCommit" : "537c1d9a5c20a6fc7e2dd5b180ed2171c6f14d97",
+    "added" : [ "src/test/java/dev/unimute/convert/GapLedgerDependenciesReconcileTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/GapLedgerDependenciesReconcileTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 253：PR #447（dependencies 段可对账）新增 src/test/java/dev/unimute/convert/GapLedgerDependenciesReconcileTest.java。本笔把 dependencies 段从不可对账变成可对账，等式为 块数 == 承载 + 缺口（side/ordering 为同行子字段留痕，不进分子分母）。第 13 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
   } ]
 }

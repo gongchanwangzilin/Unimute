@@ -275,10 +275,11 @@ if [ -f "$SUMMARY" ]; then
             else if ($2=="REFUSED_OURS") ours++
             else if ($2 ~ /^REFUSED_MOD_/) mod++
             else if ($2=="NOT_RUN") notrun++
+            else if ($2=="NOT_MEASURED") notmeasured++
         }
         END {
-            printf "total=%d PASS=%d PARTIAL=%d REFUSED_OURS=%d REFUSED_MOD=%d DID_NOT_RUN=%d",
-                total, pass, partial, ours, mod, notrun
+            printf "total=%d PASS=%d PARTIAL=%d REFUSED_OURS=%d REFUSED_MOD=%d DID_NOT_RUN=%d NOT_MEASURED=%d",
+                total, pass, partial, ours, mod, notrun, notmeasured
             if (notrun>0) printf " pass_rate=NOT_APPLICABLE(denominator-invalid: DID_NOT_RUN=%d)", notrun
             else if (total>0) printf " pass_rate=%.4f", pass/total
         }' "$SUMMARY")

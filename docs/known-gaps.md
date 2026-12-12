@@ -1,15 +1,25 @@
 # 已知缺口（当前轮）
 
-> **当前 34 件真实制品的两个数（判定面，CI batch，run 48958299930 / head 1ece6617；两数判据不同，不许合并）：**
+> **判据（2026-12-12 起只有一个数）：`PASS ⇔ 该制品 `artifact … gaps=` 为 0`。**
+> 这一个数由产品按**制品**从同一份欠账记录求并（`LoaderPipeline.recordDebt` → `artifactOutcomes()`），
+> 转换期缺口、注入面那几轮的欠账都算在内；脚本只读它，不再数 `DEBT` 行、也不再从 `DEBT … 模组=` 重算。
+> 观测另走独立一行 `debts total=/attributed=/unattributed=`（两数不等就是有欠账没归到件上，也不许让脚本去猜）。
+> 逐件行还带 `surface=evaluated|skipped`：整批在依赖/转换阶段就被拒时预检一次都没跑，那一行的 `gaps=0`
+> 说的是「我们没评过」而不是「它没有债」，这种行记 **`NOT_MEASURED`**（不进分子，也不并进 `NOT_RUN`）。
 >
-> - `PASS=2`：判据是「判决 PASS 且汇总行 `artifact … gaps=0`」（`scripts/judge-corpus.sh` 的 `classify()`）。
->   两件是 `balm-forge-1.20.1-7.3.44.jar` 与 `cloth-config-11.1.136-forge.jar`。
-> - **日志里零 `DEBT` 行的只有 1 件**：`cloth-config-11.1.136-forge.jar`。
->   `balm-forge-1.20.1-7.3.44.jar` 汇总行写 `gaps=0`，可它自己的日志里有 **32 条 `DEBT 放弃：…`**
->   （如 `MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT`）。
-> - **这个不一致是我们判据的问题，不是同一批次的转述混用**：汇总 `gaps` 只计转换期缺口（`artifact … gaps=`），
->   注入面欠账只出现在 `DEBT` 行里、没进这一列。修法是把注入面欠账并入判 PASS 的 `gaps`，**未修好之前只并列两个数、
->   各带定义，不合成一句**。
+> - **已修（原「待修」那条判据缺陷）**：改之前 `balm-forge-1.20.1-7.3.44.jar` 逐件行写 `gaps=0`、日志里却有 32 条
+>   `DEBT 放弃：…`，于是 **batch 判它 PASS、single 判它 PARTIAL——同一件两个判决**。根因：逐件行只数转换期缺口；
+>   batch 侧按 `DEBT … 模组=<id>` 归件重算，而注入面那几轮的欠账行字段是 `clause=/subject=/detail=`，没有 `模组=`。
+>   修法：欠账只有一处产生，逐件行按制品求并；两处重算全部删掉。
+> - **本机读数（`f31409d88` + 本笔，加载器 jar sha256 `ba564898e09be269f27779d4e0a1a7fc1e90735dd5d298b897df79ab98cf75fa`）**：
+>   ```
+>   ACCEPTANCE_BATCH group=all total=45 PASS=1 PARTIAL=25 REFUSED_OURS=19 REFUSED_MOD=0 DID_NOT_RUN=0 NOT_MEASURED=0 pass_rate=0.0222
+>   ```
+>   唯一 PASS 是 `cloth-config-11.1.136-forge.jar`；`balm-forge-1.20.1-7.3.44.jar` 由 PASS → `gaps=27`（等于它自己 27 条 `DEBT`）。
+>   整批（45 件一次装载）`batch exit=1`（4 组 `MOD_ID_DUPLICATE` 在依赖阶段整组拒绝）、
+>   `NOT_MEASURED=4 PARTIAL=33 REFUSED_OURS=8`，`debts total=2747 attributed=2747 unattributed=0 surface=skipped`——
+>   **这一版整批不产生通过率**：注入面没评估，PASS 不成立（这正是本次要堵的形态）。
+>   CI 的正式读数见本笔 PR 的 head 树（run id / sha 由交付报告给出）。
 > - 缺口码分布（single 逐件日志诊断，**不进对外数字**）集中在 `UNIQUE_MEMBER_UNSUPPORTED` / `METADATA_KEY_UNSUPPORTED` /
 >   `MIXIN_INJECTOR_UNSUPPORTED`，逐码表见 `handoffs/acceptance-runbook.md` §7。
 >

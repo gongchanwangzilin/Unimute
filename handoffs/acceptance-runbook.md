@@ -236,9 +236,14 @@ run=3 ...
 | MSYS 路径形态 | 「模组 jar 不存在或不是普通文件」、`Error: could not open ...args`，**像制品坏了** | `java` 是原生程序，不认 `/c/...`；`cygpath -w` 的反斜杠在 `@argfile` 里被当转义 | 一律 `cygpath -m`（正斜杠混合形态） |
 | `--libraries` 给了整棵树 | `LOADER_DEFECT/HOST_CLASS_CONFLICT clause=CLS-022`，**最容易被当成产品缺陷** | 树里躺着多个加载器族的同名类（如 mixinextras 的 forge 版与 fabric-loader 自带版） | 用 CI `mc-inputs` 的单版本库集；**判据对、输入错** |
 
+**本机 `:classInitProbe` 缺省跳过**（缺 `PacketByteBufs` / `ForgeMod` / `LootTableIdCondition` 依赖）；云端的 `probe` job 是 skipping、`build` 不受它影响——**本机这三条红不是环境坏了，也不是产品红。**
+
 ## 7. 最近一次正式读数（CI batch，作范例；不是本机替身输入）
 
 来源：main 的 `build` 作业产物 `judge-reports`（run `48958299930` / head `1ece6617`），取 `summary-batch.tsv` 与 `codes-batch.tsv`。
+
+> **这两行是 2026-12-12 判据改之前的读数，只作历史范例**：当时的 `gaps=` 不含注入面欠账，`PASS=2` 里有一件
+> （`balm-forge-1.20.1-7.3.44.jar`）按现在的定义是 `gaps=27/32`、不成立。新判据下的读法见 `docs/known-gaps.md` 顶部。
 
 **两版分母各自一栏，不许合并**（同一次 CI batch，同一份 `summary-batch.tsv`）：
 

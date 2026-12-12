@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.272",
+  "frozenVersion" : "1.2.273",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结 seq 246：本笔合并 3 个 PR（#372 报告文案 / #373 玩家门面第三人称 / #437 TRACE_INVALID 迁事件码表）；#434 已按用户新口径撤出、不在本笔。第 6 波冻结。新增 3 项 / 变更 8 项 / 移除 0 项。新增：src/test/java/dev/unimute/boot/ui/SplashGapListMatchesCountTest.java、src/test/java/dev/unimute/failure/PlayerFacingCopyVoiceTest.java、src/test/java/dev/unimute/host/TraceInvalidMarkerTest.java。变更：src/main/java/dev/unimute/contract/RefusalCodesExport.java、src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java、src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java、src/test/java/dev/unimute/report/CrashPageTest.java、src/test/java/dev/unimute/report/DependencyHintsTest.java、src/test/java/dev/unimute/report/GapNoticeTest.java、src/test/java/dev/unimute/report/ModListPageTest.java、src/test/java/dev/unimute/ui/PlayerFacingCopyVoiceTest.java。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
-    "added" : [ "src/test/java/dev/unimute/boot/ui/SplashGapListMatchesCountTest.java", "src/test/java/dev/unimute/failure/PlayerFacingCopyVoiceTest.java", "src/test/java/dev/unimute/host/TraceInvalidMarkerTest.java" ],
-    "changed" : [ "src/main/java/dev/unimute/contract/RefusalCodesExport.java（6ea56a6e2d41d1ff3de47ec534bdfc44ae8f2f492f3198ae4e5db2de0bd640f5 → c0e92f4834ebe69f49c5000f86b8fc7e079867b5feeeb766948006f736052fe3）", "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java（63cf0ef36ad6971860516954fae432ebb519359a3550f16a32dd779d1c3776c6 → 1c1e811df9cc02f05a1593891155e4a6d36954875e02cf374c9960347993c114）", "src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java（8877067cdf2b5fbb37c8e08e42b2f27dc967a04ded0cb30698c1c6af2b99657b → 187cf0714eca76549bab9f8ceb68ae1f2ceee733fdbe50a0a1f82bd91d7a3d6c）", "src/test/java/dev/unimute/report/CrashPageTest.java（8074412666fdbb9c932c7eff703d6e939797b6f846f8b6047d030ebbafa0c294 → 1b743b4ac52747b24f580248f48aafc17281b6d7933582bc13c96fdc379e77a7）", "src/test/java/dev/unimute/report/DependencyHintsTest.java（1746508ce6c396400a3edb4c8a7974a41e867bd624d7545808a82fd3a57e6c35 → 8b01c4e89189addbcb5e1096a151c8be745e19958a5ab7a65c67a1920b645d0d）", "src/test/java/dev/unimute/report/GapNoticeTest.java（1984dfdd71a0214212db76be5e8b0d2b1813b5f9af59cae622c66207acd291ae → 371fc404a60cd5c7cfd5a913a57066a2d3bca70674591ca4703cc500504e47e4）", "src/test/java/dev/unimute/report/ModListPageTest.java（06695396a685fe8a12df412f58df70d31f109e3681c152a48ed24e89efaaf8a8 → 686bc293fac834a3027c24a20bfcd1a87aac95210e5a2eff54617320c5b6bc0d）", "src/test/java/dev/unimute/ui/PlayerFacingCopyVoiceTest.java（d13a22d32259253507b8846b2c0b963e248a60050577aa950c96cbabffb4dd59 → 210cc6bf17bba36e6fadc6433587380002d21ef4e004f3ddb48e4ce67d8fc5fc）" ],
+    "reason" : "契约冻结 seq 247：PR #445（A1 残留门重切）新增 src/test/java/dev/unimute/host/ModByteResidueGateTest.java。第 7 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+    "added" : [ "src/test/java/dev/unimute/host/ModByteResidueGateTest.java" ],
+    "changed" : [ ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1273,6 +1273,11 @@
     "added" : [ "src/test/java/dev/unimute/boot/ui/SplashGapListMatchesCountTest.java", "src/test/java/dev/unimute/failure/PlayerFacingCopyVoiceTest.java", "src/test/java/dev/unimute/host/TraceInvalidMarkerTest.java" ],
     "changed" : [ "src/main/java/dev/unimute/contract/RefusalCodesExport.java（6ea56a6e2d41d1ff3de47ec534bdfc44ae8f2f492f3198ae4e5db2de0bd640f5 → c0e92f4834ebe69f49c5000f86b8fc7e079867b5feeeb766948006f736052fe3）", "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java（63cf0ef36ad6971860516954fae432ebb519359a3550f16a32dd779d1c3776c6 → 1c1e811df9cc02f05a1593891155e4a6d36954875e02cf374c9960347993c114）", "src/test/java/dev/unimute/failure/TargetVersionMismatchLabelTest.java（8877067cdf2b5fbb37c8e08e42b2f27dc967a04ded0cb30698c1c6af2b99657b → 187cf0714eca76549bab9f8ceb68ae1f2ceee733fdbe50a0a1f82bd91d7a3d6c）", "src/test/java/dev/unimute/report/CrashPageTest.java（8074412666fdbb9c932c7eff703d6e939797b6f846f8b6047d030ebbafa0c294 → 1b743b4ac52747b24f580248f48aafc17281b6d7933582bc13c96fdc379e77a7）", "src/test/java/dev/unimute/report/DependencyHintsTest.java（1746508ce6c396400a3edb4c8a7974a41e867bd624d7545808a82fd3a57e6c35 → 8b01c4e89189addbcb5e1096a151c8be745e19958a5ab7a65c67a1920b645d0d）", "src/test/java/dev/unimute/report/GapNoticeTest.java（1984dfdd71a0214212db76be5e8b0d2b1813b5f9af59cae622c66207acd291ae → 371fc404a60cd5c7cfd5a913a57066a2d3bca70674591ca4703cc500504e47e4）", "src/test/java/dev/unimute/report/ModListPageTest.java（06695396a685fe8a12df412f58df70d31f109e3681c152a48ed24e89efaaf8a8 → 686bc293fac834a3027c24a20bfcd1a87aac95210e5a2eff54617320c5b6bc0d）", "src/test/java/dev/unimute/ui/PlayerFacingCopyVoiceTest.java（d13a22d32259253507b8846b2c0b963e248a60050577aa950c96cbabffb4dd59 → 210cc6bf17bba36e6fadc6433587380002d21ef4e004f3ddb48e4ce67d8fc5fc）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结 seq 247：PR #445（A1 残留门重切）新增 src/test/java/dev/unimute/host/ModByteResidueGateTest.java。第 7 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+    "added" : [ "src/test/java/dev/unimute/host/ModByteResidueGateTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1542,6 +1547,7 @@
     "src/test/java/dev/unimute/host/MappingTablePinningTest.java" : [ "aDevelopmentTreeWithoutAnyManifestIsOnlyRecordedNotRefused", "aMatchingManifestLetsTheTablesThroughAndCountsBoth", "aTableWithoutItsManifestLineIsRefused", "oneChangedByteIsRefusedWithTheTableNameAndBothHashes", "reset", "sha256" ],
     "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java" : [ "launchRefusesWithoutMappingsInsteadOfThrowingNullPointer", "loaderItselfGuardsAgainstNullPaths", "refusedAssemblyStillHasAReportSource" ],
     "src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java" : [ "bytesAbsentIsReportedAsTheRegisteredGapWithClassAndConfig", "conversionRefusesTheSameArtifactFirstSoTheHostGapNeverFires" ],
+    "src/test/java/dev/unimute/host/ModByteResidueGateTest.java" : [ "aCleanProjectedClassIsPassedWithoutAnyRecord", "aMappedResidueIsRefusedWithClassMemberAndByteOffset", "aResidueIsNotPassedSilently", "aResidueTheTableDoesNotCoverIsNeverRefused", "anUncoveredSrgResidueIsRecordedAsAGapAndLoadingContinues", "describe", "reset", "theGateRefusesAnUnprojectedMappedNameWithEvidence", "theSameSrgResidueIsNotGappedOnceItsTableIsInstalled" ],
     "src/test/java/dev/unimute/host/ModClassLoaderAbsenceReasonTest.java" : [ "bothLayersReasonsSurviveInOneCry" ],
     "src/test/java/dev/unimute/host/ModClassLoaderExposureTest.java" : [ "loadedClassNamesIsTheWholeSetAndBytesComeFromTheSameJar", "unreadableArtifactFailsLoudlyInsteadOfReturningAnEmptySet" ],
     "src/test/java/dev/unimute/host/ModJarFileSystemsTest.java" : [ "aSecondLoaderReusesTheOpenFileSystemAndOnlyTheLastOneClosesIt", "sameUriIsResolvableTwiceWhileWeHoldItAndGoneAfterWeReleaseIt" ],
@@ -2833,6 +2839,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java",
     "sha256" : "9ba672e0181dcd0fce1db5cc5788a09852f6a9b8ae5cc4900ef1112f25de8d62"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/ModByteResidueGateTest.java",
+    "sha256" : "9e02e30f85a0b03e653ca0b29fb93d1597d28fea31f7f3eee46b4b92e15fae52"
   }, {
     "path" : "src/test/java/dev/unimute/host/ModClassLoaderAbsenceReasonTest.java",
     "sha256" : "21eddffcc449405c496b1cd172dc80c47f79aaf9e6f001ca1341f8f404390d82"

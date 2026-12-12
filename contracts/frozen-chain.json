@@ -2700,5 +2700,17 @@
     "changed" : [ "src/test/java/dev/unimute/boot/launcher/VersionMergeDocumentTest.java", "src/test/java/dev/unimute/install/InstallerRoundTripTest.java", "src/test/java/dev/unimute/install/InstallerShapeTest.java", "src/test/java/dev/unimute/install/TestInstance.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 257：PR #454（P6 安装程序首笔，含 VersionMerge.merge 唯一合并实现，resolve 未改）。第 18 波冻结。新增 4 项 / 变更 0 项 / 移除 0 项。新增：src/test/java/dev/unimute/boot/launcher/VersionMergeDocumentTest.java、src/test/java/dev/unimute/install/InstallerRoundTripTest.java、src/test/java/dev/unimute/install/InstallerShapeTest.java、src/test/java/dev/unimute/install/TestInstance.java。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 258,
+    "version" : "1.2.284",
+    "manifestSha256" : "15b73af1169a40d3a074e7ded0adf805cb5d185394bc40e9f826c8642f955c46",
+    "anchorSha256" : "b84784a7118c13054812dd3f5d39f89523c5bc70d6570077c61506ca44669e25",
+    "previousEntrySha256" : "4ae43c4d3427c8f79295e51d4e3cbf20f9a555cee4fa96247440ca0b966e722c",
+    "commit" : "50fb146f0d8bd9da1c9a2eccf8b98f2d75d5ae42",
+    "parentCommit" : "9a56b09c1891c1ee6426eca259ea5a7c745425d0",
+    "added" : [ "src/test/java/dev/unimute/host/LandingChoiceGateTest.java", "src/test/java/dev/unimute/inject/LandingTristateTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/LandingChoiceGateTest.java", "src/test/java/dev/unimute/inject/LandingTristateTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 258：PR #455（A4 落点冲突三态）。第 19 波冻结。新增 2 项 / 变更 0 项 / 移除 0 项。新增：src/test/java/dev/unimute/inject/LandingTristateTest.java、src/test/java/dev/unimute/host/LandingChoiceGateTest.java。A4 落点冲突三态：等价→只写一份 + API 双持 / 不等价→交玩家选并按存活集合重建 / 算不出→LOADER_DEFECT 拒绝；拒绝行统一在 runHost 产出。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
   } ]
 }

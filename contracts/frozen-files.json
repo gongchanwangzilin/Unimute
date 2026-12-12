@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.283",
+  "frozenVersion" : "1.2.284",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结 seq 257：PR #454（P6 安装程序首笔，含 VersionMerge.merge 唯一合并实现，resolve 未改）。第 18 波冻结。新增 4 项 / 变更 0 项 / 移除 0 项。新增：src/test/java/dev/unimute/boot/launcher/VersionMergeDocumentTest.java、src/test/java/dev/unimute/install/InstallerRoundTripTest.java、src/test/java/dev/unimute/install/InstallerShapeTest.java、src/test/java/dev/unimute/install/TestInstance.java。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
-    "added" : [ "src/test/java/dev/unimute/boot/launcher/VersionMergeDocumentTest.java", "src/test/java/dev/unimute/install/InstallerRoundTripTest.java", "src/test/java/dev/unimute/install/InstallerShapeTest.java", "src/test/java/dev/unimute/install/TestInstance.java" ],
+    "reason" : "契约冻结 seq 258：PR #455（A4 落点冲突三态）。第 19 波冻结。新增 2 项 / 变更 0 项 / 移除 0 项。新增：src/test/java/dev/unimute/inject/LandingTristateTest.java、src/test/java/dev/unimute/host/LandingChoiceGateTest.java。A4 落点冲突三态：等价→只写一份 + API 双持 / 不等价→交玩家选并按存活集合重建 / 算不出→LOADER_DEFECT 拒绝；拒绝行统一在 runHost 产出。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+    "added" : [ "src/test/java/dev/unimute/host/LandingChoiceGateTest.java", "src/test/java/dev/unimute/inject/LandingTristateTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -1328,6 +1328,11 @@
     "added" : [ "src/test/java/dev/unimute/boot/launcher/VersionMergeDocumentTest.java", "src/test/java/dev/unimute/install/InstallerRoundTripTest.java", "src/test/java/dev/unimute/install/InstallerShapeTest.java", "src/test/java/dev/unimute/install/TestInstance.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结 seq 258：PR #455（A4 落点冲突三态）。第 19 波冻结。新增 2 项 / 变更 0 项 / 移除 0 项。新增：src/test/java/dev/unimute/inject/LandingTristateTest.java、src/test/java/dev/unimute/host/LandingChoiceGateTest.java。A4 落点冲突三态：等价→只写一份 + API 双持 / 不等价→交玩家选并按存活集合重建 / 算不出→LOADER_DEFECT 拒绝；拒绝行统一在 runHost 产出。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+    "added" : [ "src/test/java/dev/unimute/host/LandingChoiceGateTest.java", "src/test/java/dev/unimute/inject/LandingTristateTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1591,6 +1596,7 @@
     "src/test/java/dev/unimute/host/InjectionWiringBuiltinSectionTest.java" : [ "builtinRefusalsNeverInflateTheModColumn", "builtinSitesAreListedOnceAndStayOutOfTheModRows", "modWithNoMixinConfigCarriesNoInjectionDetail" ],
     "src/test/java/dev/unimute/host/JarInJarDependencyTest.java" : [ "aDependencyMissingFromTheNestedJarsIsStillRefused", "aNestedModuleSatisfiesTheOuterModsDependency" ],
     "src/test/java/dev/unimute/host/LambdaSamMappingTest.java" : [ "assumeRealJar", "everyLambdaCallsTheMappedSamName", "nonLambdaCallSitesKeepTheirNames", "visitInvokeDynamicInsn" ],
+    "src/test/java/dev/unimute/host/LandingChoiceGateTest.java" : [ "ask", "asksOncePersistsTheChoiceAndHandsBackTheSurvivor", "brokenChoicesFileStopsInsteadOfGuessing", "choicesFileLivesNextToTheModsRoot", "closedWindowIsARefusalNotAnAssumption", "questionNamesTheModAndThePlanOnBothSides", "rememberedChoiceIsReusedWithoutAskingAgain", "staleChoiceIsReportedNotDropped", "strictRefusesWithoutAsking", "uncomputableComparisonRefusesEvenWithAScreen", "withoutAScreenWeRefuseInsteadOfPickingForThePlayer" ],
     "src/test/java/dev/unimute/host/LibraryInventoryWiringTest.java" : [ "aManifestInHandFillsTheRealLibraryCountAndDrivesCoverage", "withoutAManifestTheCountStaysUnknownAndCoverageStaysIncomplete" ],
     "src/test/java/dev/unimute/host/LibrarySetAttributionTest.java" : [ "classOutsideThePinnedLibrariesKeepsTheOriginalAttribution", "missingPinnedLibraryClassNamesTheCoordinateVersionAndSha" ],
     "src/test/java/dev/unimute/host/LoadClassSetTest.java" : [ "classFromAnUnshippedLibraryIsAbsentNotUnknown", "classInASiblingModuleOfTheSameArtifactIsFound", "getCommonSuperClass", "unreadableContainerTurnsAbsenceIntoNotCovered" ],
@@ -1726,6 +1732,7 @@
     "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java" : [ "accessorGetterProducesFieldPlan", "accessorHandlerShapeThatIsNeitherGetterNorSetterIsRejected", "accessorWithoutExplicitFieldNameAndWithoutAUsablePrefixIsRejected", "accessorWithoutExplicitFieldNameIsDerivedFromTheMethodPrefix", "atKindUnsupportedByThisAnnotationIsRejected", "atShiftOutsideTheVocabularyIsRejected", "bareNameWithNoOverloadIsAModFault", "classWithoutMixinAnnotationIsRejected", "declarationAnnotationIsNotTreatedAsInjection", "injectAtShiftIsReadIntoTheInjectionPoint", "injectBareNameSelectorExpandsToEveryOverload", "injectHeadProducesPlanWithTargetMethodDescriptorAndAt", "injectJumpProducesJumpPlan", "injectRemapElementIsInert", "injectSliceIsCarriedIntoThePlan", "injectTargetClassAbsentIsRejected", "injectTargetMethodAbsentIsRejected", "injectUnknownAtLiteralIsRejected", "injectWithoutAtDefaultsToHead", "injectWithoutSliceCarriesNoWindow", "mixinWithoutTargetsIsRejected", "modifyArgIndexElementIsRejected", "modifyArgInvokeKeepsAtOrdinal", "modifyConstantWithNonConstantAtKindIsRejected", "modifyVariableIndexSelectorIsRejected", "modifyVariableStoreProducesPlan", "oneRejectedHandlerDoesNotDiscardTheOthers", "overwriteTargetMethodAbsentIsRejected", "overwriteUsesHandlerMethodAsTarget", "plansAreSortedByTargetClassRegardlessOfDeclarationOrder", "redirectInvokeProducesPlanWithAtTarget", "redirectInvokeWithoutTargetIsRejected", "sliceEndpointWithUnsupportedKindIsRejected", "unmappedMethodAnnotationIsRejected" ],
     "src/test/java/dev/unimute/inject/InjectionSurfaceWriterTest.java" : [ "artifactNameCannotEscapeTheDirectory", "noDirectoryWritesNothingAndSaysSo", "theRealReaderSeesTheSameRewritesWeWrote" ],
     "src/test/java/dev/unimute/inject/InvokerFactoryShapeTest.java" : [ "eachCaseSynthesizesItsOwnHost", "handlerReturningSomeOtherTypeIsRefusedWithTheSameCode", "nonStaticHandlerForAConstructorFactoryIsRefusedWithThatExactCode", "wellShapedStaticFactoryIsApplied" ],
+    "src/test/java/dev/unimute/inject/LandingTristateTest.java" : [ "chosenSideWinsAndLoserIsRecordedWithTheChoice", "differentCodeWithoutChoiceRefusesAndNamesTheFirstDiff", "falsificationOneOperandApartIsNeverMerged", "handledBy", "handlerMethodsWritten", "sameCodeIsHeldOnceAndBothApiNamesSurvive", "uncomputablePayloadIsALoaderDefectNotAConflict" ],
     "src/test/java/dev/unimute/inject/LedgerDetailFormatTest.java" : [ "everyMappedCodeProducesNoLeadingWhitespace", "taggedCodePrefixesClauseAndKeepsDetailIntact", "untaggedCodeLeavesDetailUntouched" ],
     "src/test/java/dev/unimute/inject/MixinFixture.java" : [ "write", "writeEndpoint", "writeMethod", "writeMixin" ],
     "src/test/java/dev/unimute/inject/ModDeclarationAttributionTest.java" : [ "aDefectiveModDeclarationIsNotOurSlotAlgebraFault" ],
@@ -2894,6 +2901,9 @@
     "path" : "src/test/java/dev/unimute/host/LambdaSamMappingTest.java",
     "sha256" : "8999a0075b3c0ee111435fea0678421822e21f137edb7f37b87c3be58c59bb94"
   }, {
+    "path" : "src/test/java/dev/unimute/host/LandingChoiceGateTest.java",
+    "sha256" : "d57a5280e43b48b808298a551c6ce0fbf13a47ada32560a3958fe48b92663dd3"
+  }, {
     "path" : "src/test/java/dev/unimute/host/LibraryInventoryWiringTest.java",
     "sha256" : "de6f4758c912cda5524e1063924f4a1bcf3406e2c64e49a979928db1658a1348"
   }, {
@@ -3298,6 +3308,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/inject/InvokerFactoryShapeTest.java",
     "sha256" : "bba14c84df8b83075585b8cc8eb2fad215a93732b2d2c615ac88d69628e86580"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/LandingTristateTest.java",
+    "sha256" : "550ef72838dbedabcefd786721c6353e7d5682c533d93e34f2e715441ac82e9d"
   }, {
     "path" : "src/test/java/dev/unimute/inject/LedgerDetailFormatTest.java",
     "sha256" : "09d24bc99a21975cb4edac6d41f251742dff6dda27a74f6f5a83821c4d4a07c6"

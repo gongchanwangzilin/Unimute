@@ -24,11 +24,11 @@ class CliSurfaceTest {
 
     private static final String COMPAT = """
             {
-              "loaderVersion": {"value": "0.1.0", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
-              "umirVersion": {"value": "umir-v1", "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
-              "cliContractVersion": {"value": "1", "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
-              "exitCodeContractVersion": {"value": "1", "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
-              "tsvColumnsVersion": {"value": "1", "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
+              "loader": {"id": "loader", "version": "0.1.0", "sources": ["dist"], "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+              "umir": {"id": "umir", "version": "umir-v1", "sources": ["schema"], "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+              "cli": {"id": "cli", "version": "1", "sources": ["docs"], "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
+              "exitCodes": {"id": "exitCodes", "version": "1", "sources": ["docs"], "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
+              "tsvColumns": {"id": "tsvColumns", "version": "1", "sources": ["docs"], "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
             }
             """;
 
@@ -40,11 +40,12 @@ class CliSurfaceTest {
         Result result = dispatchWithManifest(manifest, "--version");
 
         assertEquals(0, result.exit(), result.text());
-        for (String field : CliSurface.COMPAT_FIELDS) {
-            assertTrue(result.text().contains("version " + field + "="), "缺字段 " + field + ": " + result.text());
+        for (String id : CliSurface.COMPAT_FIELDS) {
+            assertTrue(result.text().contains("version id=" + id + " version="),
+                    "缺 id " + id + ": " + result.text());
         }
-        assertTrue(result.text().contains("version umirVersion=umir-v1 sha256=bbbb"),
-                "值必须原样带出: " + result.text());
+        assertTrue(result.text().contains("version id=umir version=umir-v1 sha256=bbbb"),
+                "id 必须是首字段、值原样带出: " + result.text());
     }
 
     /** 反向：清单读不到时不许退化成「只答加载器版本」，必须带码拒绝。 */

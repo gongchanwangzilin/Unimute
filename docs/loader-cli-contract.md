@@ -176,6 +176,8 @@ dump-unmapped entries=<N> artifact=<制品名> clauses=<CLS-006,CLS-005> [path=<
 - stdout 的行首 token：`PASS `、`REFUSED`、`refusal `、`dump-unmapped `、`trace-diff `；
 - `--dump-unmapped` 的四列顺序（`code, declaration, location, reason`）与制表符分隔。
 
+**`plan.*` 的键名是契约**：`--plan-only` 的字段名会变成 IDE 的对接面，改名即破坏性变更（与本文件同一笔改，并在码表/契约版本上体现）。
+
 **不稳定（不许拿来做判据）**
 
 - stdout 的**措辞与行的顺序**（除上面那几个 token），以及日志里的中文句子；
@@ -224,7 +226,7 @@ stdout 只多出 `wrote <path>` 行；判决行仍是 §3.1 那套。
 | `plan mod.<i>.entrypoint=<slot>:<class>#<method>` | 一个入口点一行，`<slot>` 取枚举名（如 `INIT`） |
 | `plan mod.<i>.mixin=<configId>@<configEntry>` | 一份 mixin 配置一行 |
 | `plan gap.count=<N>` | 转换期缺口条数（明细用 `--gaps` 取） |
-| `plan outcome=PLANNED` | 末行；被拒时改印 `plan outcome=REFUSED` + `plan refusal code=… clause=… subject=…`，退出码 `1` |
+| `plan outcome=PLANNED` | 末行；被拒时 **stdout 首行仍是 `REFUSED`**（三项同看的第一条），随后 `plan outcome=REFUSED` + `plan refusal code=… clause=… subject=…`，退出码 `1` |
 
 ### 7.3 `--gaps <jar>` 的字段
 
@@ -236,9 +238,10 @@ stdout 只多出 `wrote <path>` 行；判决行仍是 §3.1 那套。
 
 | 行 | 说明 |
 | --- | --- |
-| `version contract=<N> fields=<逗号分隔的五个键>` | 首行，说明下面会有哪五项 |
-| `version <field>=<值> sha256=<hex\|absent>` | 五项各一行，顺序固定：`loaderVersion`、`umirVersion`、`cliContractVersion`、`exitCodeContractVersion`、`tsvColumnsVersion` |
+| `version contract=<N> ids=<逗号分隔的五个 id>` | 首行，说明下面会有哪五项 |
+| `version id=<id> version=<值> sha256=<hex\|absent>` | 五项各一行，**首字段必须是 `id`**，顺序固定：`loader`、`umir`、`cli`、`exitCodes`、`tsvColumns` |
 
-**字段名是占位**：等 `contracts/compat.json`（UNIM-158）定名后，本表与 `CliSurface.COMPAT_FIELDS` 同一笔改；
-值缺失时写 `sha256=absent`，**不许省略整行**。清单整体读不到 → `REFUSED` + `code=COMPAT_MANIFEST_ABSENT`，退出码 `1`，
-**不许退化成只输出加载器版本**。
+`id` 取自 `contracts/compat.json` 里的 `id`（UNIM-158 定义），每项形如 `{id, version, sources[], sha256}`；
+本文件与 `CliSurface.COMPAT_FIELDS` 同一笔改，显示名不许另造一套。
+某一项缺失时该行照打、写 `version=absent sha256=absent`，**不许省略整行**。
+清单整体读不到 → `REFUSED` + `code=COMPAT_MANIFEST_ABSENT`，退出码 `1`，**不许退化成只输出加载器版本**。

@@ -64,11 +64,12 @@ public final class CliSurface {
     public static final String COMPAT_MANIFEST_PROPERTY = "unimute.compatManifest";
 
     /**
-     * {@code --version} 的五个字段名（**占位**，等 UNIM-158 的 {@code contracts/compat.json} 定名后同步；
-     * 名字变了要同一笔改这里与文档，不许只改一边）。
+     * {@code --version} 要答的五个 <b>id</b>：与 {@code contracts/compat.json} 的 {@code id} 一一对应
+     * （UNIM-158 定义的 loader / umir / cli / exitCodes / tsvColumns）。**以文件里的 id 为准**，
+     * 这里只是「按哪几个 id 去读」的清单；显示名不许另造一套。
      */
     public static final List<String> COMPAT_FIELDS =
-            List.of("loaderVersion", "umirVersion", "cliContractVersion", "exitCodeContractVersion", "tsvColumnsVersion");
+            List.of("loader", "umir", "cli", "exitCodes", "tsvColumns");
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -117,16 +118,17 @@ public final class CliSurface {
                             "host/cli/CliSurface", "版本面必须一次答全五项并带各自 sha256", true))));
             return 1;
         }
-        out.println("version contract=" + CONTRACT_VERSION + " fields=" + String.join(",", COMPAT_FIELDS));
-        for (String field : COMPAT_FIELDS) {
-            JsonNode node = root.get(field);
-            if (node == null || node.isNull()) {
-                out.println("version " + field + "=absent sha256=absent");
+        out.println("version contract=" + CONTRACT_VERSION + " ids=" + String.join(",", COMPAT_FIELDS));
+        for (String id : COMPAT_FIELDS) {
+            JsonNode node = entryForId(root, id);
+            if (node == null) {
+                // 文件里没有这一项：行照旧打出来，值写 absent——省略整行会让调用方把「不知道」读成「不存在」。
+                out.println("version id=" + id + " version=absent sha256=absent");
                 continue;
             }
-            String value = node.isObject() ? node.path("value").asText("") : node.asText("");
-            String sha = node.isObject() ? node.path("sha256").asText("") : "";
-            out.println("version " + field + "=" + value + " sha256=" + (sha.isEmpty() ? "absent" : sha));
+            String version = node.path("version").asText("");
+            String sha = node.path("sha256").asText("");
+            out.println("version id=" + id + " version=" + version + " sha256=" + (sha.isEmpty() ? "absent" : sha));
         }
         return 0;
     }
@@ -217,6 +219,8 @@ public final class CliSurface {
             return 2;
         }
         if (stage instanceof LoaderPipeline.Stage.Refused refused) {
+            // 首行仍是 REFUSED：三项同看里第一条就是它，脚本先认这一行，再读下面的明细。
+            out.println("REFUSED");
             out.println("plan outcome=REFUSED");
             for (LoadRefusal refusal : refused.refusals()) {
                 out.println("plan refusal code=" + refusal.code()
@@ -281,6 +285,40 @@ public final class CliSurface {
         lines.add("plan gap.count=" + gapCount);
         lines.add("plan outcome=PLANNED");
         return lines;
+    }
+
+    /**
+     * 按 {@code id} 从 {@code contracts/compat.json} 里取一项。
+     *
+     * <p>两种形态都认：顶层对象以 id 为键（{@code {"loader": {...}}}），或顶层数组 / 对象里带 {@code id} 字段
+     * （{@code [{"id":"loader", ...}]}）。只认一种形态会把「文件换了布局」说成「没有这一项」。
+     */
+    static JsonNode entryForId(JsonNode root, String id) {
+        if (root == null) {
+            return null;
+        }
+        JsonNode direct = root.get(id);
+        if (direct != null && direct.isObject()) {
+            return direct;
+        }
+        for (String container : List.of("values", "entries", "items")) {
+            JsonNode array = root.get(container);
+            if (array != null && array.isArray()) {
+                for (JsonNode candidate : array) {
+                    if (id.equals(candidate.path("id").asText(""))) {
+                        return candidate;
+                    }
+                }
+            }
+        }
+        if (root.isArray()) {
+            for (JsonNode candidate : root) {
+                if (id.equals(candidate.path("id").asText(""))) {
+                    return candidate;
+                }
+            }
+        }
+        return null;
     }
 
     /** 码 → 条款：同一张标签表，拒绝码与缺口码都查它；查不到就写 {@code -}（不编一个条款号）。 */

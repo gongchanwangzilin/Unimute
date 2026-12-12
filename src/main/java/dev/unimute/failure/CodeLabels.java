@@ -168,9 +168,9 @@ public final class CodeLabels {
                 "CLS-028"));
         register(map, new Label(
                 Refusals.TARGET_VERSION_UNKNOWN_LINE, Owner.LOADER_DEFECT,
-                "这件模组要的加载器编号属于一代我们还不认识的版本线，这次没有装载；"
-                        + "它不是写错了，是我们的编号表还没补到那一代。",
-                "把 reports 目录里这次的启动报告交给我们，附上制品文件名；"
+                "这件模组要的加载器编号属于一代加载器还不认识的版本线，这次没有装载；"
+                        + "它不是模组写错了，是加载器的编号表还没补到那一代。",
+                "把 reports 目录里这次的启动报告交给加载器开发者，附上制品文件名；"
                         + "补上那一代编号后同一个制品就能直接再试。",
                 "CLS-028"));
         register(map, new Label(

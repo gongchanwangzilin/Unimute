@@ -1,0 +1,48 @@
+{
+  "schema": "unimute-compat/1",
+  "note": "IDE 判「这个 jar 太旧/太新」的唯一依据。每个条目的 sha256 = sha256('unimute-compat/1\n' 后按 sources 顺序逐条 'path\nbyteLength\n<bytes>\n')。改任一 source 的内容而不 bump 该条目的 version（并重算 sha256）→ CompatContract 报 drift。",
+  "items": [
+    {
+      "id": "loader",
+      "version": "0.1.0-beta1",
+      "sources": [
+        "build.gradle"
+      ],
+      "sha256": "61f2d1fa4fa24e81955c9bdc28b315dc76af13f2b4e6270406272a9e8cf5b433"
+    },
+    {
+      "id": "umir",
+      "version": "1.0.0",
+      "sources": [
+        "src/main/java/dev/unimute/ir/UmIr.java",
+        "schema/umir-v1.schema.json",
+        "schema/umir-v2.schema.json"
+      ],
+      "sha256": "9be39263171aa96859a3269bc77d1894b6cd6629e8153902761ee615ee64780c"
+    },
+    {
+      "id": "cli",
+      "version": "1",
+      "sources": [
+        "docs/loader-cli-contract.md"
+      ],
+      "sha256": "b3ab889f78e52b80c06479ec293d2393bff0f344044ab171338e0484a9f364cc"
+    },
+    {
+      "id": "exitCodes",
+      "version": "1",
+      "sources": [
+        "src/main/java/dev/unimute/boot/BootMain.java"
+      ],
+      "sha256": "a9f7c19b8736ee2cf27b8e0011cc006879a86b83626163d6b7311b4ed92ac14c"
+    },
+    {
+      "id": "tsvColumns",
+      "version": "1",
+      "sources": [
+        "handoffs/refmatrix-report.md"
+      ],
+      "sha256": "3b3888bf55e602d2a3b70eb14f77839dfc935adcf66de7e57fb84b2a8177bf7e"
+    }
+  ]
+}

@@ -408,6 +408,12 @@ public final class NeoForgeConverter {
                         List.of(MODS_TOML + "#loaderVersion"),
                         METADATA_SPEC);
             }
+            if (verdict instanceof TargetVersion.UnknownLine unknown) {
+                refuseLoaderDefect(
+                        dev.unimute.failure.Refusals.TARGET_VERSION_UNKNOWN_LINE,
+                        "目标版本闸门拒绝： " + unknown.detail(),
+                        List.of(MODS_TOML + "#loaderVersion"));
+            }
             if (verdict instanceof TargetVersion.Unparseable unparseable) {
                 refuseModDefect(
                         dev.unimute.depend.DependencyGraph.CODE_DEPENDENCY_RANGE_UNPARSEABLE,
@@ -1347,6 +1353,24 @@ public final class NeoForgeConverter {
                     List.copyOf(sortedMixins),
                     List.copyOf(sortedDependencies),
                     List.copyOf(sortedUnmapped));
+        }
+
+        /**
+         * 我方缺陷：我们的编号表缺了一代。与 {@link #refuseModDefect} 共用同一道闸门，
+         * 但缺的东西在我们这边，归因必须是 {@code LoaderInternal}——
+         * 报成 {@code SingleModArtifact} 等于把我们的表缺口算成模组写了坏版本。
+         */
+        private void refuseLoaderDefect(String code, String detail, List<String> locations) {
+            LoadRefusal refusal = Refusals.refuse(new FailureClassifier.Draft(
+                    code,
+                    "depend/LoaderVersionLine",
+                    "CLS-028",
+                    detail + "（证据位置：" + locations + "）",
+                    new Attribution.LoaderInternal(
+                            "depend/LoaderVersionLine",
+                            "加载器编号表之外的更新编号线必须拒绝，不许放行到运行期再看",
+                            true)));
+            throw new ModDefectSignal(refusal);
         }
 
         private void refuseModDefect(String code, String detail, List<String> locations, String platformSpec) {

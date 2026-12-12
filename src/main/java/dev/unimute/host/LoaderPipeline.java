@@ -103,6 +103,8 @@ public final class LoaderPipeline {
 
     /** 来源格式判定留下的观测量（选了哪一侧、忽略了哪份描述符桩），由入口写进启动摘要。 */
     private final List<String> formatNotes = new ArrayList<>();
+    /** 计划期唯一性合并掉的单元（A3）：它们不交给下游，台账里逐条说明了与谁同字节。 */
+    private final List<String> mergedUnits = new ArrayList<>();
     /** 嵌套展开留下的观测，按**产出它的那件制品**（jar 文件名）归组：报表要挂到那一行上。 */
     private final Map<String, List<String>> nestedNotes = new LinkedHashMap<>();
 
@@ -1065,7 +1067,14 @@ public final class LoaderPipeline {
         }
         Collector collector;
         try {
-            collector = new Collector(jar, unitPlan.units());
+            // 归一在装载层面的落点：只有主人单元被交给下游；被合并的单元不进单元清单。
+            List<UmIr.LoadUnit> survivingUnits = new ArrayList<>();
+            for (UmIr.LoadUnit unit : unitPlan.units()) {
+                if (!mergedUnits.contains(unit.unitId())) {
+                    survivingUnits.add(unit);
+                }
+            }
+            collector = new Collector(jar, survivingUnits);
         } catch (LinkageError unreachable) {
             // 「我们的类取不到」与「制品有问题」必须分开：前者是环境（类目录在加载期间被换掉），
             // 后者才是要写进逐件判决的那一类。真实事故：EXIT=3 崩在 `new Collector(jar)`，
@@ -1139,18 +1148,29 @@ public final class LoaderPipeline {
      * 认出意图、并不知道那个类归哪个单元；在这个归属判据落地之前，这里传空表，并且**不假装判过**：
      * 空表意味着「没有注册事实要合并」，不是「合并过了、结果干净」。
      */
-    private java.util.Optional<Stage> planUniqueness(SourceJar jar, List<UmIr.LoadUnit> units) {
-        Map<String, String> digests = new java.util.TreeMap<>();
-        for (String entry : jar.entryNames()) {
-            // 内嵌容器的条目带 `外层!/内层` 前缀：它们是**另一件制品**的类，不并进本制品的单元代码事实里。
-            if (!entry.endsWith(".class") || entry.contains("!/")) {
-                continue;
-            }
-            String internal = entry.substring(0, entry.length() - ".class".length());
-            digests.put(internal, dev.unimute.plan.UnitCode.digest(jar.requireEntry(entry)));
-        }
+    private java.util.Optional<Stage> planUniqueness(SourceJar jar, List<UmIr.LoadUnit> units)
+            throws java.io.IOException {
         List<dev.unimute.plan.UnitCode> codes = new ArrayList<>();
+        int namedBefore = 0;
         for (UmIr.LoadUnit unit : units) {
+            // **单元级**事实：只取这一份声明自己点名的类（Fabric 是入口点类、Forge/NeoForge 是 @Mod 类），
+            // 不许把整件制品的类表复制给每个单元——那样 N 个单元的摘要必然相等，台账上那句「同字节」
+            // 就是一句从没比较过的话。
+            java.util.Optional<dev.unimute.convert.LoaderClaims.Format> format = unitFormat(unit.loader());
+            if (format.isEmpty()) {
+                throw new IllegalStateException("装载单元的 loader 不是已知来源格式：" + unit.loader());
+            }
+            Map<String, String> digests = new java.util.TreeMap<>();
+            List<String> declared = dev.unimute.convert.LoaderClaims.declaredClasses(jar, format.get());
+            for (String internal : declared) {
+                String entry = internal + ".class";
+                if (!jar.has(entry)) {
+                    // 点名的类不在制品里：那是另一条判据的事（入口点/注入类缺失），这里不为它编摘要。
+                    continue;
+                }
+                digests.put(internal, dev.unimute.plan.UnitCode.digest(jar.requireEntry(entry)));
+            }
+            namedBefore += digests.size();
             codes.add(new dev.unimute.plan.UnitCode(unit.unitId(), digests));
         }
         dev.unimute.plan.PlanUniqueness.Outcome outcome =
@@ -1158,6 +1178,35 @@ public final class LoaderPipeline {
         formatNotes.addAll(outcome.ledger());
         if (outcome instanceof dev.unimute.plan.PlanUniqueness.Refused refused) {
             return java.util.Optional.of(new Stage.Refused(List.of(refused.refusal())));
+        }
+        dev.unimute.plan.PlanUniqueness.Applied applied =
+                (dev.unimute.plan.PlanUniqueness.Applied) outcome;
+        int namedAfter = 0;
+        for (List<String> owned : applied.owners().values()) {
+            namedAfter += owned.size();
+        }
+        // 归一在装载层面的**可观测作用**：被合并掉的单元不再出现在交给下游的单元清单里，
+        // 它们点名的类也只在主人那份里算一次。两个数不相等时留一行，读的人能算出「省了几份」。
+        mergedUnits.clear();
+        for (UmIr.LoadUnit unit : units) {
+            if (!applied.owners().containsKey(unit.unitId())) {
+                mergedUnits.add(unit.unitId());
+            }
+        }
+        if (!mergedUnits.isEmpty()) {
+            formatNotes.add("MERGE_UNIT_CLASSES artifact=" + jar.fileName()
+                    + " before=" + namedBefore + " after=" + namedAfter
+                    + " mergedUnits=" + String.join(",", new java.util.TreeSet<>(mergedUnits)));
+        }
+        return java.util.Optional.empty();
+    }
+
+    /** 单元的 loader 标签 → 来源格式枚举。标签集合由 {@code ir.UmIr.LoadUnit#LOADERS} 唯一规定。 */
+    private static java.util.Optional<dev.unimute.convert.LoaderClaims.Format> unitFormat(String loader) {
+        for (dev.unimute.convert.LoaderClaims.Format format : dev.unimute.convert.LoaderClaims.Format.values()) {
+            if (format.name().equals(loader)) {
+                return java.util.Optional.of(format);
+            }
         }
         return java.util.Optional.empty();
     }
@@ -1455,7 +1504,7 @@ public final class LoaderPipeline {
      * ① 每个幸存者的制品文件名在输入清单里；② 每个幸存者的 modId 在 {@code modIds} 里；
      * ③ modId 不重复（同一个 modId 两个幸存者意味着唯一性没做完）。
      */
-    private static void requireSurvivorsWithinArtifacts(
+    static void requireSurvivorsWithinArtifacts(
             List<UmIr.Mod> survivors, List<Path> modJars, List<String> modIds) {
         java.util.Set<String> inputs = new java.util.LinkedHashSet<>();
         for (Path modJar : modJars) {
@@ -1466,7 +1515,7 @@ public final class LoaderPipeline {
             String artifact = survivor.artifact().fileName();
             // 内嵌模块的制品名是 `外层!/内层`：它的外层必须来自本次输入。这不是「别人家的制品」，
             // 而是一件输入制品里夹带的那一层——容器前缀与 `NestedModules` 用的是同一种写法。
-            String container = artifact.contains("!/") ? artifact.substring(0, artifact.indexOf("!/")) : artifact;
+            String container = ArtifactSources.outerFileName(artifact);
             if (!inputs.contains(container)) {
                 throw new IllegalStateException("计划期存活集合里出现了不属于本次输入的制品：" + artifact
                         + "（本次输入 " + inputs + "）——唯一性算到了别人家的制品上");

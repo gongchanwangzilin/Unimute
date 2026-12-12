@@ -333,6 +333,34 @@ public final class LoaderClaims {
         return List.copyOf(claims(jar));
     }
 
+    /**
+     * 一份描述符<b>点名了哪些类</b>（内部名，排序）——计划期唯一性用它把「单元」的代码事实落到单元自己身上。
+     *
+     * <p>口径按来源格式各取一处，两处都不是新判据：
+     * <ul>
+     *   <li>Fabric：{@code entrypoints} 里点名的类（与 {@link Claim#entrypoints()} 同一份，不重扫）；</li>
+     *   <li>Forge / NeoForge：带本族 {@code @Mod} 注解的类，与实质化证据用的是同一次扫描（{@link #annotatedClasses}）。</li>
+     * </ul>
+     *
+     * <p><b>「这份声明一个类都没点名」是合法结果</b>（纯资源模组、只放 mixin 配置的桩）：返回空表，
+     * 由调用方把它当成「这一份没有可比的代码事实」，不许拿制品级摘要顶上去——那会让两个单元必然相等。
+     */
+    public static List<String> declaredClasses(SourceJar jar, Format format) throws IOException {
+        if (format == Format.FABRIC) {
+            return jar.has(FABRIC_DESCRIPTOR) ? List.copyOf(fabric(jar).entrypoints()) : List.of();
+        }
+        String descriptor = format == Format.NEOFORGE ? NEOFORGE_DESCRIPTOR : FORGE_DESCRIPTOR;
+        if (!jar.has(descriptor)) {
+            return List.of();
+        }
+        String annotation = format == Format.NEOFORGE ? NEOFORGE_MOD_ANNOTATION : FORGE_MOD_ANNOTATION;
+        java.util.TreeSet<String> internal = new java.util.TreeSet<>();
+        for (String entry : annotatedClasses(jar, annotation)) {
+            internal.add(entry.substring(0, entry.length() - ".class".length()));
+        }
+        return List.copyOf(internal);
+    }
+
     /** 只读制品自身：没有实例证据时走证据级（第二级）。 */
     public static Selection select(SourceJar jar) throws IOException {
         return select(jar, InstanceEvidence.unknown(), ClassificationCache.empty(), NO_ASKER);

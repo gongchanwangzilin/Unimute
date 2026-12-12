@@ -81,6 +81,9 @@ public final class PlanUniqueness {
     /** 台账行首：注册项 id 归属。 */
     public static final String LEDGER_REGISTRATION = "REGISTRATION";
 
+    /** 台账行首：这一份声明没有点名任何类，因此没有可比的代码事实（不是「比过了、相同」）。 */
+    public static final String LEDGER_NO_UNIT_CODE = "NO_UNIT_CODE";
+
     private PlanUniqueness() {}
 
     /**
@@ -123,6 +126,14 @@ public final class PlanUniqueness {
         Map<String, String> ownerOfWhole = new TreeMap<>();
         for (UnitCode unit : sorted(units)) {
             List<String> own = new ArrayList<>();
+            if (unit.classes().isEmpty()) {
+                // 这一份声明一个类都没点名：**没有可比的代码事实**。不许拿「空集合的摘要」去和别人比——
+                // 那样两份都没点名类的声明会必然相等，台账就会写出一句从没比较过的「同字节」。
+                ledger.add(LEDGER_NO_UNIT_CODE + " unit=" + unit.unitId()
+                        + " reason=该声明没有点名任何类，本单元没有可比的代码事实，不参与归一");
+                owners.put(unit.unitId(), own);
+                continue;
+            }
             String whole = unit.wholeCodeDigest();
             String sameUnit = ownerOfWhole.get(whole);
             for (String className : unit.classes()) {

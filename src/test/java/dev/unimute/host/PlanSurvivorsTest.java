@@ -2,9 +2,12 @@ package dev.unimute.host;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
+import dev.unimute.host.LoaderPipeline;
 import dev.unimute.testsupport.ModJarBuilder;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -102,6 +105,116 @@ class PlanSurvivorsTest {
                 null,
                 "java/lang/Object",
                 new String[] {"net/fabricmc/api/ModInitializer"});
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /**
+     * 归一在装载层面的**可观测作用**：两份声明点名同一个类时，交给下游的单元只剩一个。
+     *
+     * <p>这条是「归一不是空转」的证据：`PlanUniqueness` 的 `owners` 真的被装载路径消费了——
+     * 被合并的单元不再出现在 `Stage.Converted#units()` 里，台账里有一行 `MERGE_UNIT_CLASSES before=2 after=1`。
+     */
+    @Test
+    void mergedUnitIsNotHandedToTheLoadPath(@TempDir Path directory) throws IOException {
+        Path host = hostJar(directory.resolve("host"));
+        Path dual = dualDeclarationMod(directory.resolve("mods"));
+
+        LoaderPipeline pipeline = new LoaderPipeline();
+        LoaderPipeline.Stage stage = pipeline.convert(LoaderPipeline.ordered(List.of(dual)));
+
+        LoaderPipeline.Stage.Converted converted =
+                assertInstanceOf(LoaderPipeline.Stage.Converted.class, stage, () -> "转换必须成功: " + stage);
+        assertEquals(1, converted.units().size(),
+                () -> "两份声明点名同一个类：归一只留一个单元交给装载路径: " + converted.units());
+        assertTrue(
+                pipeline.formatNotes().stream().anyMatch(note -> note.startsWith("MERGE_UNIT_CLASSES")
+                        && note.contains("before=2") && note.contains("after=1")),
+                () -> "台账要能算出省了几份: " + pipeline.formatNotes());
+    }
+
+    /** 守卫正例：内嵌模块 `外层!/内层` 的制品名能通过（它的外层在本次输入里）。 */
+    @Test
+    void nestedModuleInsideAnInputArtifactPassesTheGuard(@TempDir Path directory) throws IOException {
+        Path outer = directory.resolve("outer.jar");
+        LoaderPipeline.requireSurvivorsWithinArtifacts(
+                List.of(umIr("outer.jar!/META-INF/jars/inner.jar", "innermod")),
+                List.of(outer),
+                List.of("innermod"));
+    }
+
+    /** 守卫反例：同一个 modId 两个幸存者必须被抓住（唯一性没做完）。 */
+    @Test
+    void duplicateModIdAmongSurvivorsIsRefusedByTheGuard(@TempDir Path directory) throws IOException {
+        Path outer = directory.resolve("outer.jar");
+        IllegalStateException failure = assertThrows(
+                IllegalStateException.class,
+                () -> LoaderPipeline.requireSurvivorsWithinArtifacts(
+                        List.of(umIr("outer.jar", "sameid"), umIr("outer.jar", "sameid")),
+                        List.of(outer),
+                        List.of("sameid")));
+        assertTrue(failure.getMessage().contains("同一个 modId 出现了两次"), failure.getMessage());
+    }
+
+    /** 计划期存活集合里出现不属于本次输入的制品：同样必须被抓住。 */
+    @Test
+    void survivorFromAnArtifactThatWasNotAnInputIsRefusedByTheGuard(@TempDir Path directory) throws IOException {
+        Path outer = directory.resolve("outer.jar");
+        IllegalStateException failure = assertThrows(
+                IllegalStateException.class,
+                () -> LoaderPipeline.requireSurvivorsWithinArtifacts(
+                        List.of(umIr("somebody-else.jar", "xmod")), List.of(outer), List.of("xmod")));
+        assertTrue(failure.getMessage().contains("不属于本次输入的制品"), failure.getMessage());
+    }
+
+    /** 一份最小 UMIR 模组：只为了让守卫拿到「制品名 + modId」两样东西。 */
+    private static UmIr.Mod umIr(String artifactFileName, String modId) {
+        return new UmIr.Mod(
+                UmIr.VERSION,
+                "FABRIC",
+                new UmIr.Artifact(artifactFileName, "0".repeat(64), 1L),
+                new UmIr.Identity(modId, "1.0.0", null),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of());
+    }
+
+    /** 两份描述符点名**同一个类**、同一个 modId：A3 的归一必须把它合成一个单元。 */
+    private static Path dualDeclarationMod(Path directory) throws IOException {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("fabric.mod.json", ("""
+                {
+                  "schemaVersion": 1,
+                  "id": "dualmod",
+                  "version": "1.0.0",
+                  "entrypoints": { "main": ["com.example.Dual"] },
+                  "depends": { "minecraft": "1.20.1" }
+                }
+                """).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        entries.put("META-INF/mods.toml", ("""
+                modLoader="javafml"
+                loaderVersion="[47,)"
+
+                [[mods]]
+                modId="dualmod"
+                version="1.0.0"
+                """).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        entries.put("com/example/Dual.class", dualClass("com/example/Dual"));
+        return ModJarBuilder.write(directory, "dual.jar", entries);
+    }
+
+    /** 同一个类既是 Fabric 入口点（实现了 ModInitializer）又是 Forge 的 @Mod 类。 */
+    private static byte[] dualClass(String internalName) {
+        org.objectweb.asm.ClassWriter writer = new org.objectweb.asm.ClassWriter(0);
+        writer.visit(
+                org.objectweb.asm.Opcodes.V17,
+                org.objectweb.asm.Opcodes.ACC_PUBLIC,
+                internalName,
+                null,
+                "java/lang/Object",
+                new String[] {"net/fabricmc/api/ModInitializer"});
+        writer.visitAnnotation("Lnet/minecraftforge/fml/common/Mod;", true).visitEnd();
         writer.visitEnd();
         return writer.toByteArray();
     }

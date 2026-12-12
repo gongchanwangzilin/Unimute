@@ -74,6 +74,49 @@ class PlanUniquenessTest {
         assertEquals(2, unitLines, () -> "另外两个单元各一行「与谁同字节」: " + applied.ledger());
     }
 
+    /**
+     * 证伪用例（项目经理点名必须有）：**人为扰动其中一个单元的类字节，`SAME_BYTES` 必须不出现**。
+     *
+     * <p>扰动的是 forge 那个单元点名的同一个类（`com/example/Common`）的字节——类名相同、内容差一个字符，
+     * 摘要就不同。没有这条，归一可能只是同源自比（同一个事实拿去比它自己），那样永远「相等」。
+     */
+    @Test
+    void perturbingOneUnitsBytesPreventsTheMerge() {
+        Map<String, String> fabricSide = Map.of("com/example/Common", digestOf("class bytes A"));
+        Map<String, String> perturbed = Map.of("com/example/Common", digestOf("class bytes A "));
+        PlanUniqueness.Applied applied = assertInstanceOf(
+                PlanUniqueness.Applied.class,
+                PlanUniqueness.apply(
+                        ARTIFACT,
+                        List.of(unit("fabric", fabricSide), unit("forge", perturbed)),
+                        List.of()));
+
+        assertEquals(List.of("fabric", "forge"), applied.survivors(), "字节不同就必须都留下");
+        assertTrue(
+                applied.ledger().stream().noneMatch(line -> line.startsWith(PlanUniqueness.LEDGER_SAME_BYTES)),
+                () -> "扰动过字节之后不许再写「同字节」: " + applied.ledger());
+    }
+
+    /** 一份声明一个类都没点名（纯资源/桩）：没有可比的代码事实，不许拿空摘要去和别人「相等」。 */
+    @Test
+    void aDeclarationWithoutNamedClassesIsNotTreatedAsEqualToAnother() {
+        PlanUniqueness.Applied applied = assertInstanceOf(
+                PlanUniqueness.Applied.class,
+                PlanUniqueness.apply(
+                        ARTIFACT,
+                        List.of(unit("fabric", Map.of()), unit("forge", Map.of())),
+                        List.of()));
+
+        assertEquals(List.of("fabric", "forge"), applied.survivors(), "空事实表的两份声明不许互相合并");
+        assertTrue(
+                applied.ledger().stream().noneMatch(line -> line.startsWith(PlanUniqueness.LEDGER_SAME_BYTES)),
+                () -> "没比过的事不许写成同字节: " + applied.ledger());
+        assertEquals(
+                2,
+                applied.ledger().stream().filter(line -> line.startsWith(PlanUniqueness.LEDGER_NO_UNIT_CODE)).count(),
+                () -> "两份都要留一行「没有可比的代码事实」: " + applied.ledger());
+    }
+
     @Test
     void differentBytesKeepBothOwners() {
         PlanUniqueness.Applied applied = assertInstanceOf(

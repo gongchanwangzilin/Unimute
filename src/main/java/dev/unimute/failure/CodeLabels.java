@@ -174,6 +174,11 @@ public final class CodeLabels {
                         + "补上那一代编号后同一个制品就能直接再试。",
                 "CLS-028"));
         register(map, new Label(
+                Refusals.MAPPING_PROFILE_ABSENT, Owner.LOADER_DEFECT,
+                "这个游戏版本还没有对应的版本档案，这次没有装载；它不是模组的问题，是加载器的档案还没做到这一版。",
+                "把游戏目录里的启动报告与本次答的版本一并交给加载器维护者；补上这一版的档案后可以直接再试。",
+                "CLS-028"));
+        register(map, new Label(
                 Refusals.NOT_A_FORGE_MOD_ARTIFACT, Owner.MOD_DEFECT,
                 "这个包按 Forge 装载，但里面没有能读的 Forge 描述，因此装不上。",
                 "确认发布的是 Forge 版本的包（mods.toml 在 META-INF 下）。",

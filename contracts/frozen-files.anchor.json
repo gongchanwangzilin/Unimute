@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "cae18052cf7a9bfd91d7ebbfa4a19d683b6c2c812362eb7dbbc2a54d4b6bb100",
+  "sha256" : "ac100a1da3d4a11d485e98ff5f9b0a93345c1eebd48f972baf43bcf786027ffe",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结 seq 250：本笔合并 4 个 PR（#431 版本线 / #423 退出码与逐段对账 / #432 缓存跟进 / #387 build.gradle testImplementation）。第 10 波冻结。新增 7 项 / 变更 1 项 / 移除 0 项。新增：src/test/java/dev/unimute/cache/LoadCacheFollowupTest.java、src/test/java/dev/unimute/convert/GapLedgerSegmentReconcileTest.java、src/test/java/dev/unimute/convert/TargetVersionUnknownLineTest.java、src/test/java/dev/unimute/host/ProjectionCacheWarmColdTest.java、src/test/java/dev/unimute/host/ProjectionSemanticVersionTest.java、src/test/java/net/minecraftforge/common/ForgeConfigSpecGetRawTest.java、src/test/java/net/minecraftforge/common/data/SoundDefinitionTest.java。变更：build.gradle（#387 的 testImplementation com.electronwill.night-config:core:3.6.4，test-only / 版本钉死 / 主源仍 compileOnly）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
-  "chainVersion" : "1.2.276"
+  "lastChangeReason" : "契约冻结 seq 254：PR #450（依赖段三类正面证据）新增 src/test/java/dev/unimute/convert/DependenciesReconcileRealArtifactTest.java。本笔只加真语料证据用例，不改产品代码。第 14 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+  "chainVersion" : "1.2.280"
 }

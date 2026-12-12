@@ -1805,14 +1805,9 @@ public final class FabricConverter {
         }
 
         private void convertDependencies() {
-            // 分母取自原件的 5 个依赖段：对象段按条目数，非对象段整段算 1 条（映射器对整段记一条未映射）。
-            for (String sectionKey : DEPENDENCY_SECTION_KEYS) {
-                int declaredInSection = java.util.Optional.ofNullable(root.get(sectionKey))
-                        .map(section -> section.isObject() ? section.size() : 1)
-                        .orElse(0);
-                declaredCounts.merge(GapLedger.Segment.DEPENDENCIES, declaredInSection, Integer::sum);
-            }
             DependencyMappingResult mapped = new FabricDependencyMapper().map(root);
+            // 分母：映射器读原件的 5 个依赖段时逐个点出来的条数（不是从产出侧累加）。
+            declaredCounts.merge(GapLedger.Segment.DEPENDENCIES, mapped.declaredPoints(), Integer::sum);
             for (DependencyMappingResult.Unmapped item : mapped.unmapped()) {
                 String detail = item.declaration() + " @ " + item.pointer() + ": " + item.reason();
                 if (item.kind() == dev.unimute.failure.FailureKind.MOD_DEFECT) {

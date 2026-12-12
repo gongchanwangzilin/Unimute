@@ -2616,5 +2616,53 @@
     "changed" : [ "build.gradle", "src/test/java/dev/unimute/cache/LoadCacheFollowupTest.java", "src/test/java/dev/unimute/convert/GapLedgerSegmentReconcileTest.java", "src/test/java/dev/unimute/convert/TargetVersionUnknownLineTest.java", "src/test/java/dev/unimute/host/ProjectionCacheWarmColdTest.java", "src/test/java/dev/unimute/host/ProjectionSemanticVersionTest.java", "src/test/java/net/minecraftforge/common/ForgeConfigSpecGetRawTest.java", "src/test/java/net/minecraftforge/common/data/SoundDefinitionTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 250：本笔合并 4 个 PR（#431 版本线 / #423 退出码与逐段对账 / #432 缓存跟进 / #387 build.gradle testImplementation）。第 10 波冻结。新增 7 项 / 变更 1 项 / 移除 0 项。新增：src/test/java/dev/unimute/cache/LoadCacheFollowupTest.java、src/test/java/dev/unimute/convert/GapLedgerSegmentReconcileTest.java、src/test/java/dev/unimute/convert/TargetVersionUnknownLineTest.java、src/test/java/dev/unimute/host/ProjectionCacheWarmColdTest.java、src/test/java/dev/unimute/host/ProjectionSemanticVersionTest.java、src/test/java/net/minecraftforge/common/ForgeConfigSpecGetRawTest.java、src/test/java/net/minecraftforge/common/data/SoundDefinitionTest.java。变更：build.gradle（#387 的 testImplementation com.electronwill.night-config:core:3.6.4，test-only / 版本钉死 / 主源仍 compileOnly）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 251,
+    "version" : "1.2.277",
+    "manifestSha256" : "e92debce15f1a9e12c84487d147533cfbddfe61b19a61a64c1ca9e795ae98d96",
+    "anchorSha256" : "e0ba0571a5551540d463e8fa2483d5b3c3cb8307f9d0694f5be21510518e7e1c",
+    "previousEntrySha256" : "72fc613a3b810c08f6a77c7ad0dfebc27a1202d3f7da57841c83076112c98668",
+    "commit" : "ff8bdf7a9ead43fffc1aae285ef9fc26928d21fd",
+    "parentCommit" : "2ff4fc8768fb9ce069c1f3f44320a5b7d7a66d7a",
+    "added" : [ "src/test/java/dev/unimute/preflight/host/MappingProfileAbsentTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/MappingProfileAbsentTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 251：PR #440（WP5 批 2）新增 src/test/java/dev/unimute/preflight/host/MappingProfileAbsentTest.java。本笔依赖已合入的 #431（在泳道 B 中）；刷基点 = b5fb56ec17ce9dee51b0e8151ec53e82e94246ad。第 11 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 252,
+    "version" : "1.2.278",
+    "manifestSha256" : "e45eb4dc4da98d16c4690028b864c693f14f4233aa65c9708689fd90f76c10d5",
+    "anchorSha256" : "3ab92d0acebdf93de2714d4de6168905da14928fb2290739b5d1323481238fd9",
+    "previousEntrySha256" : "4db596ceef032667cc58db4d0dedc765814bb1375bf8c0bc0a86818b16c48e24",
+    "commit" : "8a59bcbcddd744effe00382fb8076b89b89ac1e6",
+    "parentCommit" : "e276433f38bf3cb48e360ec77f276113b2ae7c92",
+    "added" : [ "src/test/java/dev/unimute/host/PlanSurvivorsTest.java", "src/test/java/dev/unimute/plan/PlanUniquenessTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java", "src/test/java/dev/unimute/host/PlanSurvivorsTest.java", "src/test/java/dev/unimute/plan/PlanUniquenessTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 252：PR #448（A3 第一笔：字节归一 + 注册 id 判定期合并 + 出口守卫）。第 12 波冻结。新增 2 项 / 变更 1 项 / 移除 0 项。新增：src/test/java/dev/unimute/plan/PlanUniquenessTest.java、src/test/java/dev/unimute/host/PlanSurvivorsTest.java。变更：src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java（AttributionTable.Debt 新增 LOADER_DEFECT，导致既有穷尽 switch 补一分支；补偿编译期穷尽性，非改断言）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 253,
+    "version" : "1.2.279",
+    "manifestSha256" : "72b0afe24a741835ec5e2a577ca797ac85fdf8d8e3ff68999ed877e84a1c8e4b",
+    "anchorSha256" : "292d726da9606aaa89e31c442c767a9dfc1bcca3e72a7b7be29fa8eed63f41dc",
+    "previousEntrySha256" : "dd7ccc715e23610a36b200fcbd67361b9d6a3ae3a896321fab96da637faaec44",
+    "commit" : "026c7ceff1e07251f24c8db4ed1621ed9671d405",
+    "parentCommit" : "537c1d9a5c20a6fc7e2dd5b180ed2171c6f14d97",
+    "added" : [ "src/test/java/dev/unimute/convert/GapLedgerDependenciesReconcileTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/GapLedgerDependenciesReconcileTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 253：PR #447（dependencies 段可对账）新增 src/test/java/dev/unimute/convert/GapLedgerDependenciesReconcileTest.java。本笔把 dependencies 段从不可对账变成可对账，等式为 块数 == 承载 + 缺口（side/ordering 为同行子字段留痕，不进分子分母）。第 13 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 254,
+    "version" : "1.2.280",
+    "manifestSha256" : "ac100a1da3d4a11d485e98ff5f9b0a93345c1eebd48f972baf43bcf786027ffe",
+    "anchorSha256" : "f988ce81afbf4dd5aaec83e0d5a2d078af0e8670e78519b2dcf701d5508a4889",
+    "previousEntrySha256" : "b3c91984819f98ba2908436427bd9d22b64bff65d8d1dfb6779866a4824e2271",
+    "commit" : "bfa96a6fddcf10099d04e79df5cd587681a8ed1f",
+    "parentCommit" : "540b56ea9d2ad57ea582f39047063245e2a456da",
+    "added" : [ "src/test/java/dev/unimute/convert/DependenciesReconcileRealArtifactTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/DependenciesReconcileRealArtifactTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 254：PR #450（依赖段三类正面证据）新增 src/test/java/dev/unimute/convert/DependenciesReconcileRealArtifactTest.java。本笔只加真语料证据用例，不改产品代码。第 14 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
   } ]
 }

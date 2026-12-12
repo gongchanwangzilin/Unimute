@@ -38,8 +38,6 @@ org/spongepowered/asm/mixin/transformer/ext	org/spongepowered/asm/mixin/transfor
 org/spongepowered/asm/mixin/transformer/ext	org/spongepowered/asm/mixin/transformer/ext/IExtensionRegistry	org/spongepowered/asm/mixin/transformer/ext/IExtensionRegistry	preApply	(Lorg/spongepowered/asm/mixin/transformer/ext/ITargetClassContext;)V	1	SHIM_MEMBER_INTENTIONAL	unassigned	descriptor
 org/spongepowered/asm/mixin/injection	org/spongepowered/asm/mixin/injection/InjectionPoint	org/spongepowered/asm/mixin/injection/InjectionPoint	<init>	(Ljava/lang/String;Lorg/spongepowered/asm/mixin/injection/InjectionPoint$Specifier;Ljava/lang/String;)V	1	SHIM_MEMBER_INTENTIONAL_DUAL	unassigned	owner
 cpw/mods/jarhandling/impl	cpw/mods/jarhandling/impl/Jar	cpw/mods/jarhandling/impl/Jar	<init>	()V	0	SHIM_MEMBER_EXTRA	UNIM-117	-
-cpw/mods/modlauncher/api	cpw/mods/modlauncher/api/NamedPath	cpw/mods/modlauncher/api/NamedPath	<init>	(Ljava/lang/String;Ljava/nio/file/Path;)V	0	SHIM_MEMBER_EXTRA	UNIM-117	-
-cpw/mods/modlauncher/serviceapi	cpw/mods/modlauncher/serviceapi/ILaunchPluginService	cpw/mods/modlauncher/serviceapi/ILaunchPluginService	offerResource	(Ljava/nio/file/Path;Ljava/lang/String;)Z	0	SHIM_MEMBER_EXTRA	UNIM-117	-
 net/fabricmc/fabric/api/biome/v1	net/fabricmc/fabric/api/biome/v1/BiomeSelectors	net/fabricmc/fabric/api/biome/v1/BiomeSelectors	<init>	()V	0	SHIM_MEMBER_EXTRA	unassigned	-
 net/fabricmc/fabric/api/client/command/v2	net/fabricmc/fabric/api/client/command/v2/ClientCommandManager	net/fabricmc/fabric/api/client/command/v2/ClientCommandManager	<init>	()V	0	SHIM_MEMBER_EXTRA	unassigned	-
 net/fabricmc/fabric/api/client/event/lifecycle/v1	net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientChunkEvents	net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientChunkEvents	<init>	()V	0	SHIM_MEMBER_EXTRA	unassigned	-
@@ -122,8 +120,6 @@ org/spongepowered/asm/util	org/spongepowered/asm/util/VersionNumber	org/spongepo
 org/spongepowered/asm/util	org/spongepowered/asm/util/VersionNumber	org/spongepowered/asm/util/VersionNumber	getMinor	()I	0	SHIM_MEMBER_EXTRA	unassigned	-
 org/spongepowered/asm/util	org/spongepowered/asm/util/VersionNumber	org/spongepowered/asm/util/VersionNumber	getPatch	()I	0	SHIM_MEMBER_EXTRA	unassigned	-
 org/spongepowered/asm/util	org/spongepowered/asm/util/VersionNumber	org/spongepowered/asm/util/VersionNumber	getRevision	()I	0	SHIM_MEMBER_EXTRA	unassigned	-
-cpw/mods/modlauncher/api	cpw/mods/modlauncher/api/NamedPath	cpw/mods/modlauncher/api/NamedPath	path	()Ljava/nio/file/Path;	0	SHIM_MEMBER_INTENTIONAL	UNIM-117	-
-cpw/mods/modlauncher/serviceapi	cpw/mods/modlauncher/serviceapi/ILaunchPluginService$ITransformerLoader	cpw/mods/modlauncher/serviceapi/ILaunchPluginService$ITransformerLoader	generateClass	(Ljava/lang/String;Ljava/lang/String;[B)[B	0	SHIM_MEMBER_INTENTIONAL	UNIM-117	-
 net/fabricmc/fabric/api/event	net/fabricmc/fabric/api/event/Event	net/fabricmc/fabric/api/event/Event	combine	(Ljava/util/List;)Ljava/lang/Object;	0	SHIM_MEMBER_INTENTIONAL	unassigned	-
 net/fabricmc/fabric/api/event	net/fabricmc/fabric/api/event/Event	net/fabricmc/fabric/api/event/Event	listenerCount	()I	0	SHIM_MEMBER_INTENTIONAL	unassigned	-
 net/fabricmc/fabric/api/lookup/v1/custom	net/fabricmc/fabric/api/lookup/v1/custom/ApiLookupMap	net/fabricmc/fabric/api/lookup/v1/custom/ApiLookupMap	iterator	()Ljava/util/Iterator;	0	SHIM_MEMBER_INTENTIONAL	unassigned	-

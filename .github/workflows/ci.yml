@@ -1303,31 +1303,29 @@ jobs:
       # `acceptance-run.sh` 的输出目录带一层时间戳（`<out>/<stamp>/<label>`），所以这里把脚本自己
       # 打的那行 `ACCEPTANCE_GROUP … out=<RUN_DIR>` 里的路径记下来给下一步用——不要去猜目录名。
       # `set +e` 是必需的：judge 的退出码要原样保留（非零也要出表），而 `bash -e` 会在那一行中止整步。
+      # `acceptance-run.sh` 的输出目录带一层时间戳（`<out>/<stamp>/<label>`），所以路径从脚本自己打的
+      # `ACCEPTANCE_GROUP … out=<RUN_DIR>` 那行取——不猜目录名。命令一律写成一行：YAML 的 `run: |` 是
+      # 字面块，写 `\` 续行会被原样交给 bash（上一发就是这么坏的：run_dir 取到空、报告整段没出）。
+      # `set +e` 是必需的：judge 的退出码要原样保留（非零也要出表），而 `bash -e` 会在那一行中止整步。
       - name: Batch acceptance (all 45 artifacts)
         run: |
           set +e
           set -uo pipefail
           : > build/acceptance.log
-          bash scripts/acceptance-run.sh --group all             --corpus "${UNIMUTE_MC_CORPUS_1_20_1:?mc-inputs did not export the corpus path}"             --dist build/loader-dist             --libraries "${UNIMUTE_MC_LIBRARIES:?mc-inputs did not export the libraries path}"             --host build/mojang-inputs/artifacts/1.20.1/client.jar             --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)"             --out build/acceptance 2>&1 | tee build/acceptance.log
+          bash scripts/acceptance-run.sh --group all --corpus "${UNIMUTE_MC_CORPUS_1_20_1:?mc-inputs did not export the corpus path}" --dist build/loader-dist --libraries "${UNIMUTE_MC_LIBRARIES:?mc-inputs did not export the libraries path}" --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --out build/acceptance 2>&1 | tee build/acceptance.log
           rc=${PIPESTATUS[0]}
-          grep -m1 '^ACCEPTANCE_GROUP ' build/acceptance.log \n            | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^out=/) { sub(/^out=/, "", $i); print $i; exit } }' \n            > build/acceptance.run-dir
-          echo "judge_exit=$rc run_dir=$(cat build/acceptance.run-dir 2>/dev/null || echo '<none>')"
+          grep -m1 '^ACCEPTANCE_GROUP ' build/acceptance.log | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^out=/) { sub(/^out=/, "", $i); print $i; exit } }' > build/acceptance.run-dir
+          echo "judge_exit=$rc run_dir=$(cat build/acceptance.run-dir)"
           exit 0
 
+      # 表格与汇总**即使上一步红了也要出**：DID_NOT_RUN>0 时那份「没跑起来」的清单才是要读的东西。
       - name: Roll the release table
         if: always()
         run: |
           set -uo pipefail
           run_dir=$(cat build/acceptance.run-dir 2>/dev/null || true)
-          if [ -z "$run_dir" ] || [ ! -d "$run_dir" ]; then
-            echo "REPORT_FAILED kind=input detail=run-dir-unresolved path=${run_dir:-<none>} (see the acceptance step log)" | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          if bash scripts/acceptance-ci-report.sh --run "$run_dir"                --manifest scripts/corpus-1201.tsv --out build/acceptance/report.md                --title "batch acceptance: 45 real artifacts (group=all)"; then
-            cat build/acceptance/report.md >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "REPORT_FAILED: acceptance run did not reach the judge; see the step above" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
+          if [ -z "$run_dir" ] || [ ! -d "$run_dir" ]; then echo "REPORT_FAILED kind=input detail=run-dir-unresolved path=${run_dir:-<none>}" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          if bash scripts/acceptance-ci-report.sh --run "$run_dir" --manifest scripts/corpus-1201.tsv --out build/acceptance/report.md --title "batch acceptance: 45 real artifacts (group=all, plan face)"; then cat build/acceptance/report.md >> "$GITHUB_STEP_SUMMARY"; else echo "REPORT_FAILED: acceptance run did not reach the judge" | tee -a "$GITHUB_STEP_SUMMARY"; fi
 
       - name: Upload the batch report
         if: always()

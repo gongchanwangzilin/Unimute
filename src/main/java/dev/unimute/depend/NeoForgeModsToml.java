@@ -214,6 +214,8 @@ public final class NeoForgeModsToml {
         Zone zone = Zone.TOP_LEVEL;
         Block block = null;
         int nextIndex = 0;
+        // 分母：每个 [[dependencies.<modid>]] 块在原文里就是一个依赖点（NeoForge 侧只承载单模组制品）。
+        int declaredPoints = 0;
         for (Statement statement : scan(toml)) {
             switch (statement) {
                 case dev.unimute.depend.NeoForgeModsToml.Statement.BrokenHeader broken -> {
@@ -231,6 +233,7 @@ public final class NeoForgeModsToml {
                         nextIndex++;
                         block = openBlock(table, nextIndex, unmapped);
                         zone = block == null ? Zone.UNSUPPORTED : Zone.DEPENDENCIES;
+                        declaredPoints++;
                     } else {
                         zone = Zone.UNSUPPORTED;
                         unmapped.add(new Unmapped(
@@ -254,7 +257,8 @@ public final class NeoForgeModsToml {
         if (block != null) {
             flush(block, mapped, unmapped, ignored);
         }
-        return new DependencyMappingResult(COMPONENT, PLATFORM_SPEC, mapped, unmapped, ignored, List.of());
+        return new DependencyMappingResult(
+                COMPONENT, PLATFORM_SPEC, mapped, unmapped, ignored, List.of(), declaredPoints, Map.of());
     }
 
     /** 当前所处的文档区域。 */

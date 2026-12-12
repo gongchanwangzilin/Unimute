@@ -235,15 +235,26 @@ public final class LoaderPipeline {
      * 而真实启动走的是装配路径（宿主索引 + 成员投影），那条路必须显式传进来。
      * 没有表时装配层会印一行自述，不会静默地「什么都没投影」。
      */
-    // 运行期命名空间按**目标版本**的档案给（这是装配前的默认值；制品自己的版本声明由转换器逐件判）。
-    private TargetProjection targetProjection = TargetProjection.shared(MappingProfile.minecraft1201());
+    /**
+     * 目标版本的档案：<b>整个装配只有一个取档点</b>。
+     *
+     * <p>取档走 {@link MappingProfile#requireForVersion(String)}——缺档时它抛出带码的拒绝
+     * （{@code MAPPING_PROFILE_ABSENT}），不退回默认版本；三个转换器与投影都从这一份档案取值，
+     * 于是「转换器按 A 版、投影按 B 版」这种半接线在结构上不可能出现。
+     *
+     * <p>本字段必须声明在用到它的字段之前：字段初始化按声明顺序执行。
+     */
+    private final MappingProfile profile =
+            MappingProfile.requireForVersion(dev.unimute.convert.TargetVersion.TARGET_MINECRAFT);
 
-    private FabricConverter fabricConverter = new FabricConverter(MappingProfile.minecraft1201(), targetProjection);
+    // 运行期命名空间按**目标版本**的档案给（制品自己的版本声明由转换器逐件判）。
+    private TargetProjection targetProjection = TargetProjection.shared(profile);
 
-    private NeoForgeConverter neoForgeConverter =
-            new NeoForgeConverter(MappingProfile.minecraft1201(), targetProjection);
+    private FabricConverter fabricConverter = new FabricConverter(profile, targetProjection);
 
-    private ForgeConverter forgeConverter = new ForgeConverter(MappingProfile.minecraft1201(), targetProjection);
+    private NeoForgeConverter neoForgeConverter = new NeoForgeConverter(profile, targetProjection);
+
+    private ForgeConverter forgeConverter = new ForgeConverter(profile, targetProjection);
 
     /**
      * 装配层传宿主投影表：三个转换器一起换，避免出现「一族有表、另一族没有」的半接线。
@@ -253,10 +264,15 @@ public final class LoaderPipeline {
     public LoaderPipeline useTargetProjection(TargetProjection projection) {
         TargetProjection installed = java.util.Objects.requireNonNull(projection, "projection");
         this.targetProjection = installed;
-        this.fabricConverter = new FabricConverter(MappingProfile.minecraft1201(), installed);
-        this.neoForgeConverter = new NeoForgeConverter(MappingProfile.minecraft1201(), installed);
-        this.forgeConverter = new ForgeConverter(MappingProfile.minecraft1201(), installed);
+        this.fabricConverter = new FabricConverter(profile, installed);
+        this.neoForgeConverter = new NeoForgeConverter(profile, installed);
+        this.forgeConverter = new ForgeConverter(profile, installed);
         return this;
+    }
+
+    /** 本次装配用的目标版本档案（装配层建投影表时取同一份，不许各自再取一次）。 */
+    public MappingProfile profile() {
+        return profile;
     }
 
     /** 本次装配进来的投影表有没有真表（没有时转换器按「不投影」走，摘要里要说明这一点）。 */

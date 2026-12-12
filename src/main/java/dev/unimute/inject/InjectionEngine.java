@@ -1390,6 +1390,10 @@ public final class InjectionEngine {
                     continue;
                 }
                 if (landings.get(plan) != null
+                        // Alias 现在服务三种情形，不是死代码：① 非 REDIRECT 种类的等价注入（计划期合并
+                        // 只按 @Redirect 的落点键分组）；② 有活调用点的别名——别的计划或模组代码仍按旧名字
+                        // 调它；③ 合并阶段没配对、留到裁定阶段才看出等价的那一类。删了它，这三种就会退回
+                        // 「名字解析不到」或「同一段代码写两份」。
                         && landings.get(plan).outcome() instanceof LandingArbitration.Alias) {
                     // 一段代码两个名字：主副本已经搬进宿主，这一份不搬第二遍（搬了就是两份代码、两份状态）。
                     keptOut.add(plan.handler());

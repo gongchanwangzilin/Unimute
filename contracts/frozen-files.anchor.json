@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "2847a4d526953e4e0712aebbbcf3485815f865c211070f5e23ac39241dfc9023",
+  "sha256" : "f03aea4f67e27fccb004337286f6c0c0713910c8659f1f34f533157b394f3ced",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "#469 注入引擎的局部变量捕获三态（fail-soft 跳过、fail-hard 带具体原因拒绝、重建计划保留捕获方式）落进用例：新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java，按 CLS-016 登记其内容哈希。",
-  "chainVersion" : "1.2.292"
+  "lastChangeReason" : "#474 删除无消费者的 semantic 包与其随包用例：新增 1 / 变更 0 / 移除 1。新增 records/round19/removal-1910.json（本次删除声明）；移除 src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java（清单登记 sha256 a08cbf749d77fcbdd5fa4f48a8fe88219efe63dd97665188b76c95e3567b9122）。按 CLS-016 与 CLS-024 记账。",
+  "chainVersion" : "1.2.293"
 }

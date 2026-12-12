@@ -2808,5 +2808,17 @@
     "changed" : [ "src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java" ],
     "removed" : [ ],
     "reason" : "#469 注入引擎的局部变量捕获三态（fail-soft 跳过、fail-hard 带具体原因拒绝、重建计划保留捕获方式）落进用例：新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java，按 CLS-016 登记其内容哈希。"
+  }, {
+    "seq" : 267,
+    "version" : "1.2.293",
+    "manifestSha256" : "f03aea4f67e27fccb004337286f6c0c0713910c8659f1f34f533157b394f3ced",
+    "anchorSha256" : "8d6e06859a3fc54058eda90adaaed8d7eb9bf34447262b411b4577a3fba12ff2",
+    "previousEntrySha256" : "42615316a83cbb650ef26f271266b6d52713bae732b7598bb78771391cd8831e",
+    "commit" : "ca3d606ddc71fe7b6878d2af449d45f8e63a7cf1",
+    "parentCommit" : "4f2f2a2dfdd8540483a2fab19b20d3d9bf7b609b",
+    "added" : [ "records/round19/removal-1910.json" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java" ],
+    "removed" : [ "src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java" ],
+    "reason" : "#474 删除无消费者的 semantic 包与其随包用例：新增 1 / 变更 0 / 移除 1。新增 records/round19/removal-1910.json（本次删除声明）；移除 src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java（清单登记 sha256 a08cbf749d77fcbdd5fa4f48a8fe88219efe63dd97665188b76c95e3567b9122）。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

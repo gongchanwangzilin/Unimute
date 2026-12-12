@@ -2084,6 +2084,17 @@ def collect_units(root: str):
     return units, skipped_files
 
 
+def _squeeze_ws(text: str) -> str:
+    """把连续空白压成一个空格。
+
+    定位比对回答的是「这一行说的是不是同一处位置」，而空白的多少不改变位置：源码里
+    `return  false;`（两个空格）与证据里的 `return false;`（一个空格）是同一处。
+    按原始字节比会把扫描器自己判成「指错行」（实测 `HE2-0347`），于是整份报告因为一条
+    空白差异被工具自己的契约判成不可采信——**收窄的是比对形态，不是发现规则**。
+    """
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def verify_locations(units: list[Unit], findings: list[Finding]) -> list[dict]:
     """每条命中的行必须真的含该成员名——指错位置比漏报更动摇信任，所以做成硬校验。"""
     by_rel = {u.rel: u for u in units}
@@ -2101,8 +2112,11 @@ def verify_locations(units: list[Unit], findings: list[Finding]) -> list[dict]:
                             "reason": f"该行不含 @ExplicitAbstain：{raw.strip()[:60]}"})
             continue
         evidence = f.evidence.replace("…", "").strip()
-        # 形态 2 指在 return / throw 那一行，证据可能被截断，所以按前缀比对
-        hit = simple in raw or (len(evidence) >= 6 and evidence[:25] in raw.strip())
+        # 形态 2 指在 return / throw 那一行，证据可能被截断，所以按前缀比对；
+        # 比对前两侧都压空白（见 `_squeeze_ws`），否则 `return  false;` 这种双空格会被判成指错行。
+        squeezed_raw = _squeeze_ws(raw)
+        squeezed_evidence = _squeeze_ws(evidence)
+        hit = simple in raw or (len(evidence) >= 6 and squeezed_evidence[:25] in squeezed_raw)
         # 形态 8 指在 `continue` / `if (m.matches())` 那一行，成员名按设计不在那一行上：
         # 改成「同一段片段里出现过成员名」——仍然排掉指错位置，但不逼着判据挤进同一行。
         if not hit and f.category == "silent-skip":

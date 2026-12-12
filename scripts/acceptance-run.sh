@@ -270,17 +270,18 @@ SUMMARY="$JUDGE_OUT/summary.tsv"
 if [ -f "$SUMMARY" ]; then
     batch_line=$(awk -F'	' 'NR>1 {
             total++
-            if ($2=="PASS") pass++
-            else if ($2=="PARTIAL") partial++
+            if ($2=="PLAN_OK") pass++
+            else if ($2=="PLAN_PARTIAL") partial++
             else if ($2=="REFUSED_OURS") ours++
             else if ($2 ~ /^REFUSED_MOD_/) mod++
             else if ($2=="NOT_RUN") notrun++
+            else if ($2=="NOT_MEASURED") notmeasured++
         }
         END {
-            printf "total=%d PASS=%d PARTIAL=%d REFUSED_OURS=%d REFUSED_MOD=%d DID_NOT_RUN=%d",
-                total, pass, partial, ours, mod, notrun
-            if (notrun>0) printf " pass_rate=NOT_APPLICABLE(denominator-invalid: DID_NOT_RUN=%d)", notrun
-            else if (total>0) printf " pass_rate=%.4f", pass/total
+            printf "total=%d PLAN_OK=%d PLAN_PARTIAL=%d REFUSED_OURS=%d REFUSED_MOD=%d DID_NOT_RUN=%d NOT_MEASURED=%d",
+                total, pass, partial, ours, mod, notrun, notmeasured
+            if (notrun>0) printf " plan_rate=NOT_APPLICABLE(denominator-invalid: DID_NOT_RUN=%d)", notrun
+            else if (total>0) printf " plan_ok_rate=%.4f(仅计划阶段，不是装载通过率)", pass/total
         }' "$SUMMARY")
     echo "ACCEPTANCE_BATCH group=$LABEL $batch_line"
 fi

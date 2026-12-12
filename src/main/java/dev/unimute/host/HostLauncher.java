@@ -250,9 +250,19 @@ public final class HostLauncher {
     }
 
     /**
-     * 同上，并显式给出严格模式；报告落点与 {@code strict} 都是参数，夹具因此能在不起游戏的情况下验传递。
+     * 装配到「装载阶段结束、报告已落 {@code phase=LOADED}」为止，**不调游戏主类**。
+     *
+     * <p><b>为什么这个入口必须存在，而且必须与 {@link #launch} 共用同一段代码</b>：装载面的验收要读的正是
+     * 那份 {@code LoadReport}，而报告本来就产生在起游戏之前。此前这段装配只有 {@code launch} 一个出口，
+     * 于是「验收走的路」只能要么真起一次 MC、要么另写一条装配（镜像入口——那正是本项目反复吃亏的形态）。
+     * 现在 {@code launch} = {@code assemble} + {@link #seamedRun} + {@code invokeMain}，验收与游戏读的是同一段装配。
+     *
+     * <p>返回值里的 {@link Assembly#report()} 与运行期落盘的那一份**同类型同语义**（同一个 {@code LoadReport}
+     * 来源求值出来的对象），不是为验收造的瘦身版。
+     *
+     * @throws LaunchRefused 接缝上的失败之一（码见本类常量）；缺外部依赖时同样带码，不静默
      */
-    static void launch(
+    public static Assembly assemble(
             List<String> gameArgs,
             Path hostJar,
             Path mappings,
@@ -539,26 +549,88 @@ public final class HostLauncher {
         writeReport(
                 gameArgs, resolvedReport(), Set.copyOf(planned.modIds()), out, LoadReportWriter.Phase.LOADED, survey);
         installShutdownWrite(gameArgs, Set.copyOf(planned.modIds()), out, exited);
-        PendingEntrypoints entrypoints;
+        return new Assembly(
+                planned.mods(),
+                modLoaders,
+                invoker,
+                injection.bootstrapHook(),
+                loader,
+                main,
+                crashContext,
+                resolvedReport(),
+                Set.copyOf(planned.modIds()),
+                registry,
+                exited);
+    }
+
+    /**
+     * 装配完成后交给 {@link #launch} 尾部的那组事实：**只装一次**，不重算。
+     *
+     * @param mods          这一轮被接受的模组（与报告里的 artifacts 同源）
+     * @param modLoaders    模组类加载器（按制品名）
+     * @param invoker       入口点调用器（实参来源已装配好）
+     * @param bootstrapHook ② 的落地状态：装上了、由它的 RETURN 触发；没装上则 launch 自己兜底引导
+     * @param loader        宿主类加载器（整条游戏生命周期的 TCCL）
+     * @param main          游戏主类的那一个 {@code main(String[])} 方法
+     * @param crashContext  崩溃页要的上下文（模组清单 / 索引自述 / 注册扫描 / 报告路径）
+     * @param report        {@code phase=LOADED} 那份 {@code LoadReport}（与落盘同一个对象）
+     * @param deliveredModIds 已经交给运行期的模组 id：`REFUSED` 与「已交付」的不变式按它判
+     * @param registry      注册落地摘要（入口点跑完之后 {@code get()} 才是补齐的那份）
+     * @param exited        「第二份已经写过」的标记，供进程结束钩子判
+     */
+    public record Assembly(
+            List<UmIr.Mod> mods,
+            Map<String, ModClassLoader> modLoaders,
+            EntrypointInvoker invoker,
+            InjectionWiring.HookStatus bootstrapHook,
+            HostClassLoader loader,
+            Method main,
+            GameCrashReport.Context crashContext,
+            LoadReport report,
+            Set<String> deliveredModIds,
+            java.util.concurrent.atomic.AtomicReference<RegistryBridge.Summary> registry,
+            java.util.concurrent.atomic.AtomicBoolean exited) {
+
+        public Assembly {
+            mods = List.copyOf(mods);
+            modLoaders = Map.copyOf(modLoaders);
+            deliveredModIds = Set.copyOf(deliveredModIds);
+        }
+    }
+
+    /**
+     * 起游戏的完整路径：{@link #assemble} 之后登记入口点、兜底引导、调 {@code Main}，再补一份
+     * {@code phase=EXITED} 报告。装配不在这里重写一遍——两条路共用同一段，验收读的数才不会与游戏读的分叉。
+     */
+    static void launch(
+            List<String> gameArgs,
+            Path hostJar,
+            Path mappings,
+            List<Path> libraries,
+            List<Path> modJars,
+            boolean strict,
+            Consumer<String> out)
+            throws LaunchRefused, IOException {
+        Assembly assembled = assemble(gameArgs, hostJar, mappings, libraries, modJars, strict, out);
         try {
-            entrypoints = seamedRun(
-                    planned.mods(),
-                    modLoaders,
-                    invoker,
-                    injection.bootstrapHook(),
-                    () -> ensureBootstrappedBeforeMain(loader, injection.bootstrapHook(), out),
-                    () -> invokeMain(main, gameArgs, crashContext, out),
+            seamedRun(
+                    assembled.mods(),
+                    assembled.modLoaders(),
+                    assembled.invoker(),
+                    assembled.bootstrapHook(),
+                    () -> ensureBootstrappedBeforeMain(assembled.loader(), assembled.bootstrapHook(), out),
+                    () -> invokeMain(assembled.main(), gameArgs, assembled.crashContext(), out),
                     out);
         } catch (WrittenBytecodeVerification.WrittenBytecodeInvalid invalid) {
             // 兜底引导那一段会懒加载游戏类：撞上我们写坏的字节一样按写回失败拒绝。
             throw new LaunchRefused(invalid.code(), invalid.detail(), invalid);
         }
-            // 接缝跑完（pending==ran 已核对）再刷新一次：这一份把入口点执行计数补上。
-            // 第一份（phase=loaded）已经在 Main 之前落过了，所以玩家中途被杀也有报告可读。
+        // 接缝跑完（pending==ran 已核对）再刷新一次：这一份把入口点执行计数补上。
+        // 第一份（phase=loaded）已经在 Main 之前落过了，所以玩家中途被杀也有报告可读。
         writeReport(
-                gameArgs, resolvedReport(), Set.copyOf(planned.modIds()), out, LoadReportWriter.Phase.EXITED,
-                registry.get());
-        exited.set(true);
+                gameArgs, resolvedReport(), assembled.deliveredModIds(), out, LoadReportWriter.Phase.EXITED,
+                assembled.registry().get());
+        assembled.exited().set(true);
     }
 
     /**

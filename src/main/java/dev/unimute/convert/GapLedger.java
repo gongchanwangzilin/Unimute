@@ -40,7 +40,20 @@ import java.util.Set;
  */
 public final class GapLedger {
 
-    /** 已实现五类原版注入注解的对照表：落在 Mixin 家族但 v1 没实现，统一归注入器缺口。 */
+    /**
+     * 落在 Mixin 家族、我们还没实现的注解：统一归注入器缺口。
+     *
+     * <p><b>{@code @ModifyConstant} 不在名单里</b>，因为它已经落地了：注入层的
+     * {@code ModifyConstantParser} 解析、{@code constant/ConstantTransform} 改写字节，
+     * 台账记 {@code APPLIED}（{@code host/ModifyConstantThroughWiringTest} 把这条钉在产品入口
+     * {@code InjectionWiring#apply} 上：IR 一条注入都不携带时它照样改写了宿主字节、返回值从 1+41 变成 1+82）。
+     * 名单里留着它会让同一处注入在账上记「没承载」、在运行期又真的改了字节——那件制品被按我方债
+     * 记 PARTIAL 的原因就是这条重复记账。
+     *
+     * <p>每个名字都必须能回答「注入层到底做到哪一步」：{@code @ModifyArgs} 留在名单里是因为它只到
+     * {@code LOCATED}（台账码 {@code ARG_TRANSFORM_UNIMPLEMENTED}，见 {@code arg/ModifyArgsLedgerRowTest}），
+     * 那条变换确实不存在。
+     */
     private static final Set<String> INJECTOR_ANNOTATIONS = Set.of(
             "WrapOperation",
             "WrapMethod",
@@ -50,12 +63,8 @@ public final class GapLedger {
             "ModifyReturnValue",
             "ModifyReceiver",
             "ModifyArgs",
-            "ModifyConstant",
-            "Coerce",
             "Intrinsic",
-            "Group",
             "Pseudo",
-            "Dynamic",
             "Interface",
             "Implements",
             "Debug",
@@ -259,6 +268,11 @@ public final class GapLedger {
             // 但注入引擎还没读它，按配置值执行是能力缺口。
             return CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code();
         }
+        if (declaration.startsWith("entrypoints-slot.")) {
+            // 插槽名由加载器定义，不认识的插槽是「这个插槽里的入口点不会执行」，与「元数据键没映射」两回事。
+            // 只认 `-slot` 前缀：`entrypoints.<slot>[i]` 那几支是「插槽认识、值形态或适配器不支持」，仍属元数据键。
+            return CapabilityGapCodes.Code.ENTRYPOINT_SLOT_UNKNOWN.code();
+        }
         if (metadataKeys.contains(declaration)) {
             return CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code();
         }
@@ -297,9 +311,25 @@ public final class GapLedger {
         // 判在 codeOf 之前：命中这里的声明只留痕、不进缺口桶，所以 codeOf 里**不许**再有它们的分支。
         // 曾经 `mc-version-undeclared` 在 codeOf 里留了一条 `MC_VERSION_UNDECLARED` 的分支，
         // 而这条声明永远先在这里被拦下，那段代码一次都没执行过——留着它就等于留一条假判据。
+        // `custom` 是 fabric.mod.json 顶层的自由格式区（上游规范：给"其它工具/加载器"放的自由数据，
+        // 加载器可以不理解它）。把它记成我方债，等于把「规范允许我们忽略」写成「我们欠了东西」——
+        // 实测 161 条、压在 19 件里的大多数上，是这一栏里最贵的一笔假缺口。
         return declaration.equals("mc-version-undeclared")
+                || declaration.equals("custom")
                 || declaration.startsWith("nested-jar-expanded:")
-                || declaration.startsWith("nested-library:");
+                || declaration.startsWith("nested-library:")
+                // 下面三个是**不是注入器**的 Mixin 家族注解，语义不在转换期、也不该记成注入器缺口：
+                //   @Coerce  参数许可，注入层按 TypeAssignability 三态判宽返回（redirect/RedirectCoercedReturnTest、
+                //            constant/ConstantTransform:289），我们确实照它做了；
+                //   @Group   注入器编组，注入层 InjectionGroup 已按 min/max 撤销整组的 APPLIED 行
+                //            （InjectionGroupEngineTest 三个用例），我们确实照它做了；
+                //   @Dynamic 标记动态生成的成员，上游语义是「抑制『目标成员不存在』的检查」——**我们没实现这项抑制**，
+                //            所以它只能是留痕：成品照常判、行为上我们没按其语义放宽，这一句是事实陈述，
+                //            不许被读成「我们支持 @Dynamic」。
+                // 三者都不改变任何判决，所以落观测桶而不是缺口桶：记成我方债等于把「我们照做了」记成「我们欠着」。
+                || declaration.equals("Coerce")
+                || declaration.equals("Group")
+                || declaration.equals("Dynamic");
     }
 
     /**

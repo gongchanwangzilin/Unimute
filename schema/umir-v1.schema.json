@@ -252,6 +252,10 @@
                       "description": "目标：类全限定名，或 类#成员（方法带描述符）。",
                       "type": "string",
                       "minLength": 1
+                    },
+                    "transitive": {
+                      "description": "该声明来自 transitive-* 前缀（AW v2）：上游语义是「也传递给依赖方」。缺省（不写）= false，与既有无前缀声明等价。可选键：旧读者忽略它即可继续按 modifier 处理。",
+                      "type": "boolean"
                     }
                   }
                 }
@@ -409,6 +413,7 @@
             "REDIRECT",
             "MODIFY_ARG",
             "MODIFY_VARIABLE",
+            "MODIFY_CONSTANT",
             "ACCESSOR",
             "INVOKER"
           ]

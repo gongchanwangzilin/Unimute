@@ -649,8 +649,15 @@ public final class LoaderMain {
             out.println("artifact mod=" + (outcome.modIds().isEmpty() ? "-" : String.join(",", outcome.modIds()))
                     + " gaps=" + outcome.debts().size()
                     + " refused=" + outcome.refusals().size()
+                    + " surface=" + (pipeline.injectionSurfaceEvaluated() ? "evaluated" : "skipped")
                     + " file=" + outcome.artifact());
         }
+        // 欠账的账要能对得上：总数、已归到件上的、没归到任何一件的。这是**观测行**，不是判据——
+        // 判 PASS 只读上面那行 `artifact … gaps=`（同一份记录按 modId 求并，脚本不再自己数 DEBT）。
+        int attributed = pipeline.attributedDebts();
+        out.println("debts total=" + pipeline.unmappedDebts().size()
+                + " attributed=" + attributed
+                + " unattributed=" + (pipeline.unmappedDebts().size() - attributed));
         if (strict && !pipeline.unmappedDebts().isEmpty()) {
             // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
             // 玩家自己决定要不要冒险，但知情权不能省。
@@ -714,6 +721,11 @@ public final class LoaderMain {
                 requireSelfConsistentTrace(
                         TraceValidator.problems(trace, !planned.modIds().isEmpty()));
                 printPlanned(planned, out);
+                // 第二层嵌套载荷的缺口：convert 侧已经产出到 pipeline.nestedNotes()，而 CLI 判决路径此前零引用，
+                // 于是三层嵌套的制品判 PASS、内层 jar 静默消失、stdout 一行都没有。这里逐条印出来。
+                for (String line : nestedNoteLines(pipeline.nestedNotes())) {
+                    out.println(line);
+                }
                 for (String note : pipeline.formatNotes()) {
                     out.println("format " + note);
                 }
@@ -1074,6 +1086,23 @@ public final class LoaderMain {
                 + " total=" + tally.total());
         printTallyByCode(tally, out);
         return EXIT_REFUSED;
+    }
+
+    /**
+     * 嵌套载荷缺口的玩家面行：与「放弃清单」同形（{@code abandoned} 前缀），一条一行。
+     *
+     * <p>为什么必须印：{@code convert/NestedModules} 把「这一层里还有内嵌 jar，我们只展开一层」记成
+     * {@code NESTED_JAR_UNSUPPORTED} 并跳过，外层制品照常装载。若 CLI 判决路径不印它，玩家看到的是
+     * 一件 PASS 的制品，而他随包带来的依赖库静默消失——那是「静默少做」。
+     */
+    static java.util.List<String> nestedNoteLines(java.util.Map<String, java.util.List<String>> notes) {
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        new java.util.TreeMap<>(notes).forEach((artifact, artifactNotes) -> {
+            for (String note : artifactNotes) {
+                lines.add("abandoned nested " + artifact + " " + note);
+            }
+        });
+        return java.util.List.copyOf(lines);
     }
 
     private static int refuseUnusableJar(HostClassLoader.UnusableJarException unusable, PrintStream out) {

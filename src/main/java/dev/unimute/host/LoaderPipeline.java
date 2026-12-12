@@ -137,6 +137,21 @@ public final class LoaderPipeline {
     /** 能力缺口造成的欠账（{@code UNMAPPED_DECLARATIONS} 一族）：默认继续加载，进启动摘要逐条写。 */
     private final List<String> unmappedDebts = new ArrayList<>();
 
+    /**
+     * 同一批欠账按**制品**归档：逐件判决行的 {@code gaps=} 就是从这里数出来的。
+     *
+     * <p>为什么按制品而不是按模组：一个模组 id 可以被两份制品同时声明（fabric/forge 同 id 那一类），
+     * 按模组归档会把同一条欠账算到两件制品头上——本地 45 件整批就出现过 `attributed=3320 > total=2747`。
+     * 制品就是判决行的单位，归档键跟着它走。欠账只有一处产生（{@link #recordDebt}），不解析任何文字。
+     */
+    private final Map<String, List<String>> debtsByArtifact = new LinkedHashMap<>();
+
+    /**
+     * 本次转换成功的全部模组 id：预检一族的拒绝记录把模组 id 写在 {@code subject} 里（结构化字段，
+     * 不是从 detail 文字里猜），这个集合用来确认「subject 确实是个模组 id」再据它归件。
+     */
+    private final java.util.Set<String> knownModIds = new java.util.LinkedHashSet<>();
+
     /** 同一批欠账的结构化形态：{@link #unmappedDebts()} 的那一行由它生成，两者不会各说一套。 */
     private final List<ConversionGap> conversionGaps = new ArrayList<>();
 
@@ -177,6 +192,20 @@ public final class LoaderPipeline {
 
     /** 归不到具体模组的能力缺口：留着给入口打印，不因此拒绝整组。 */
     private final List<LoadRefusal> misplacedGaps = new ArrayList<>();
+
+    /**
+     * 本次加载有没有真正评估过注入面（预检跑过没有）。
+     *
+     * <p>为什么它要进逐件判决行：整批在依赖/转换阶段就被拒时，预检一次都没跑，注入面欠账自然一条都没记——
+     * 这时 `gaps=0` 说的是「我们没评过」，不是「它没有债」。判 PASS 的「全量欠账 = 0」，
+     * 全量没算过就不成立，入口把这一格印出来，报表据此记「没跑」而不是 PASS。
+     */
+    private boolean injectionSurfaceEvaluated;
+
+    /** 本次加载是否评估过注入面（假 = 预检没跑，逐件行的 `gaps=` 不含注入面欠账）。 */
+    public boolean injectionSurfaceEvaluated() {
+        return injectionSurfaceEvaluated;
+    }
 
     /**
      * 能力缺口逐轮摘注入的上限（兜底，不是证明）。
@@ -222,7 +251,22 @@ public final class LoaderPipeline {
 
     /** 本次转换的逐件判决，按制品文件名排序（与 {@link #ordered(List)} 同一顺序）。 */
     public List<ArtifactOutcome> artifactOutcomes() {
-        return List.copyOf(artifactOutcomes);
+        // 「这件制品背了几条债」只在这里算一次：按制品名从同一份记录取，
+        // 不解析欠账文字，也不让任何调用方自己再数一遍（两处各数一次就是两条事实）。
+        List<ArtifactOutcome> joined = new ArrayList<>(artifactOutcomes.size());
+        for (ArtifactOutcome outcome : artifactOutcomes) {
+            List<String> debts = debtsByArtifact.getOrDefault(outcome.artifact(), List.of());
+            joined.add(debts.equals(outcome.debts())
+                    ? outcome
+                    : new ArtifactOutcome(
+                            outcome.artifact(), outcome.modIds(), outcome.refusals(), debts, outcome.units()));
+        }
+        return List.copyOf(joined);
+    }
+
+    /** 归到某件制品名下的欠账条数（{@link #unmappedDebts()} 里已按制品归进去的那部分）。 */
+    public int attributedDebts() {
+        return debtsByArtifact.values().stream().mapToInt(List::size).sum();
     }
 
     /**
@@ -848,6 +892,21 @@ public final class LoaderPipeline {
         };
     }
 
+    /**
+     * 把本次装载的 access widener 声明装进应用点（定义期放宽）。
+     *
+     * <p>范围取 {@code survivors} 而不是 {@code convertedMods}：被依赖判决摘掉的制品不进运行期，
+     * 给它们放宽等于让一件没加载的制品影响了别人的字节。声明本身在 `Identity#accessWideners()` 上，
+     * 与 IR 同源，不重新解析文件。
+     */
+    private static void installAccessWideners(List<UmIr.Mod> survivors) {
+        List<UmIr.AccessWidener> wideners = new ArrayList<>();
+        for (UmIr.Mod mod : survivors) {
+            wideners.addAll(mod.mod().accessWideners());
+        }
+        AccessWidenerEngine.install(wideners);
+    }
+
     /** CONVERT 阶段：制品 → UMIR。任一份制品被拒绝即整体拒绝（CLS-006）。 */
     public Stage convert(List<Path> ordered) throws IOException {
         List<UmIr.Mod> mods = new ArrayList<>();
@@ -882,6 +941,7 @@ public final class LoaderPipeline {
                 List<String> debts = new ArrayList<>();
                 for (UmIr.Mod mod : converted.mods()) {
                     modIds.add(mod.mod().id());
+                    knownModIds.add(mod.mod().id());
                     debts.addAll(debtLinesOf(mod, debtLines));
                 }
                 units.addAll(converted.units());
@@ -1011,6 +1071,13 @@ public final class LoaderPipeline {
                     formatNotes.add(note);
                 }
                 return new Stage.Converted(List.of(), Map.of(), LoadClassSet.ofJar(path));
+            }
+            case LoaderClaims.Unreadable unreadable -> {
+                // 描述符读不动是**制品侧**的问题（MOD_METADATA_UNREADABLE）。这里不另写一份理由：
+                // 拒绝记录只由 LoaderClaims.refusalFor 产出，缺了就是内部缺陷（抛而不是静默）。
+                return new Stage.Refused(List.of(LoaderClaims.refusalFor(jar, unreadable)
+                        .orElseThrow(() -> new IllegalStateException(
+                                "Unreadable 必须产出拒绝记录: " + jar.fileName()))));
             }
             case LoaderClaims.Unsubstantiated unsubstantiated -> {
                 return new Stage.Refused(List.of(refuseMissingMetadata(jar, unsubstantiated.detail())));
@@ -1368,7 +1435,7 @@ public final class LoaderPipeline {
         void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation,
                 List<dev.unimute.failure.CapabilityGap> gaps, GapLedger.DeclarationSurface surface) {
             for (dev.unimute.failure.CapabilityGap gap : gaps) {
-                unmappedDebts.add("放弃：" + gap.code() + " 模组=" + ir.mod().id()
+                recordDebt(java.util.Optional.of(jar.fileName()), "放弃：" + gap.code() + " 模组=" + ir.mod().id()
                         + " 声明=" + gap.declaration() + " 位置=" + gap.location() + " 原因=" + gap.reason());
             }
             // 「哪一段没被核对」必须进启动摘要：写在代码注释里没人读，而读报表的人有权知道
@@ -1595,6 +1662,12 @@ public final class LoaderPipeline {
                 dev.unimute.plan.MemberNamespacePlan.decide(MEMBER_NAMESPACE_RULES, memberAdditions, configRoot);
         members.ledger().forEach(line -> formatNotes.add("member-namespace " + line));
         members.risks().forEach(line -> formatNotes.add("member-namespace " + line));
+        // 渲染档风险行：单独一节，带既有码；**只做展示**，不参与 gaps 计数、不改变任何判决。
+        // 与 decide() 同处一次判定，所以每次加载只打一遍（重判不重复打印）。
+        java.util.List<dev.unimute.plan.MemberNamespacePlan.RenderRiskLine> renderRisks =
+                dev.unimute.plan.MemberNamespacePlan.renderRiskLines(memberAdditions);
+        renderRisks.forEach(line -> formatNotes.add("member-namespace-render " + line.code() + " " + line.text()));
+        formatNotes.add("member-namespace-render rows=" + renderRisks.size() + " gaps-source=unchanged");
         formatNotes.add("member-namespace renamed=" + members.renamed() + " facts=" + memberAdditions.size()
                 + " store=" + members.store().map(java.nio.file.Path::toString).orElse("none"));
         if (configRoot == null) {
@@ -1610,12 +1683,21 @@ public final class LoaderPipeline {
         for (UmIr.Mod ir : mods) {
             java.util.Set<String> targets = new java.util.TreeSet<>();
             java.util.List<String> landings = new java.util.ArrayList<>();
+            boolean threadEntryNamed = false;
+            boolean clinitLanding = false;
             for (UmIr.MixinConfig config : ir.mixins()) {
                 for (UmIr.MixinClass mixin : config.mixins()) {
                     for (UmIr.InjectionTarget target : mixin.injectionTargets()) {
                         String owner = target.targetClass().replace('.', '/');
                         targets.add(owner);
                         landings.add(owner + "#" + target.member());
+                        // 两个事实都从 IR 里的真实目标算出来，不许再传常量：传常量会让
+                        // RENDER_INIT_ORDER_UNPROVEN 永远产不出来（一条从没分类过的判决路径）。
+                        String memberName = target.member();
+                        int paren = memberName.indexOf('(');
+                        String bareName = paren < 0 ? memberName : memberName.substring(0, paren);
+                        threadEntryNamed |= dev.unimute.plan.RenderTier.THREAD_ENTRY_MEMBERS.contains(bareName);
+                        clinitLanding |= bareName.startsWith("<clinit>");
                     }
                 }
             }
@@ -1624,7 +1706,7 @@ public final class LoaderPipeline {
                 provided.add(each.modId());
             }
             subjects.add(new dev.unimute.plan.RenderTier.Subject(
-                    ir.mod().id(), targets, false, provided, false, landings));
+                    ir.mod().id(), targets, threadEntryNamed, provided, clinitLanding, landings));
         }
         int renderUnits = 0;
         for (dev.unimute.plan.RenderTier.Verdict verdict
@@ -1642,6 +1724,8 @@ public final class LoaderPipeline {
 
     /** PREFLIGHT 阶段：入口点参数 → 注入目标 → 冲突。顺序固定，任一步拒绝即整体拒绝。 */
     public Stage preflight(List<UmIr.Mod> mods, InjectionTargetRegistry host) {
+        // 注入面从这里起就算评估过：哪怕本次结论是拒绝，欠账也已经逐条记过了。
+        injectionSurfaceEvaluated = true;
         EntrypointArgumentPreflight.Result arguments = entrypointArguments.check(mods, entrypointArgumentProvider);
         if (arguments instanceof EntrypointArgumentPreflight.Result.Refused refused) {
             return new Stage.Refused(refused.refusals());
@@ -1651,6 +1735,7 @@ public final class LoaderPipeline {
         // 而字节层已经按上一轮的结论改过名——两层前缀就是这么叠出来的。事实在转换期已经收齐，不会因再判而变。
         if (memberNamespace == null) {
             judgeMemberNamespace();
+        }
         }
         MemberNamespace.install(memberNamespace.renames());
         renderTierLines(mods);
@@ -1713,6 +1798,10 @@ public final class LoaderPipeline {
         for (String line : loadOrder.report()) {
             System.out.println("load-order " + line);
         }
+        // access widener 在这里装：声明由本类自己带（`Identity#accessWideners()`），字节的落地在
+        // `HostClassLoader` 定义原版类之前。装进来的范围就是「本次真的进运行期的那些单元」——
+        // 被依赖判决摘掉的制品不再放宽（否则是给一件没加载的制品放宽）。
+        installAccessWideners(survivors);
         // 零模组不是拒绝：没有制品，就没有可拒的东西。只有「带着拒绝记录」才是拒绝（全部制品被拒），
         // 否则空装载集合是一次合法的零模组启动，由 preflight 给出空计划继续往下走。
         if (survivors.isEmpty() && !preflightRefusals.isEmpty()) {
@@ -1738,17 +1827,18 @@ public final class LoaderPipeline {
             }
             java.util.Set<String> blamed = new java.util.TreeSet<>();
             for (LoadRefusal gap : gaps) {
-                blamedModOf(gap).ifPresent(blamed::add);
-                unmappedDebts.add("放弃：" + gap.code() + " " + dev.unimute.failure.RefusalLine.fields()
-                        .clause(gap.clause()).subject(gap.subject()).detail(gap.detail()).render());
+                String line = "放弃：" + gap.code() + " " + dev.unimute.failure.RefusalLine.fields()
+                        .clause(gap.clause()).subject(gap.subject()).detail(gap.detail()).render();
+                java.util.Optional<String> blamee = debtOwnerOf(gap);
+                if (blamee.isPresent()) {
+                    blamed.add(blamee.get());
+                }
+                // 归得到模组的按那一件记，归不到的是组级事实：两种都只记一次。
+                recordDebt(blamee.flatMap(this::artifactOf), line);
             }
             if (blamed.isEmpty()) {
                 // 归不到具体模组：说明拒绝来自注入面之外（或我们算不出归属）。最后一招是把所有模组的
                 // 注入声明一起摘掉再判一次——游戏能起来、缺口逐条在账上，比整组拒绝强。
-                for (LoadRefusal gap : gaps) {
-                    unmappedDebts.add("放弃：" + gap.code() + " " + dev.unimute.failure.RefusalLine.fields()
-                            .clause(gap.clause()).subject(gap.subject()).detail(gap.detail()).render());
-                }
                 survivors.replaceAll(LoaderPipeline::withoutMixins);
                 planned = preflight(survivors, host);
                 continue;
@@ -1935,6 +2025,53 @@ public final class LoaderPipeline {
         }
     }
 
+    /**
+     * 一条欠账属于哪个模组：先看归因证据（单制品 / 冲突见证），再看预检一族写在 {@code subject} 里的模组 id。
+     *
+     * <p>为什么要第二条：注入面那几轮的拒绝记录挂的是 {@code Attribution.LoaderInternal}（「我们的视野不全」），
+     * 这种证据形态按设计不带模组 id，而它们恰恰是「这件制品背了几条债」的主体。预检把模组 id 写进了
+     * {@code subject}，这是记录里的结构化字段，据此归件不是从 detail 文字里猜。
+     * 两条都取不到就返回空——归不到任何一件是**允许**的结局，它会计进观测行的 `unattributed`，
+     * 绝不许就近塞给某一件制品来把那个数抹平。
+     */
+    private java.util.Optional<String> debtOwnerOf(LoadRefusal gap) {
+        java.util.Optional<String> byEvidence = blamedModOf(gap);
+        if (byEvidence.isPresent()) {
+            return byEvidence;
+        }
+        return knownModIds.contains(gap.subject()) ? java.util.Optional.of(gap.subject()) : java.util.Optional.empty();
+    }
+
+    /**
+     * 欠账的唯一入口：一行同时进「本次放弃了什么」与它所属制品的账。
+     *
+     * <p>逐件判决行的 {@code gaps=} 由 {@link #artifactOutcomes()} 从这份账按制品名取。
+     * 归不到具体制品的只进全局清单——那是组级事实，不许就近塞给某一件。
+     */
+    private void recordDebt(java.util.Optional<String> artifact, String line) {
+        unmappedDebts.add(line);
+        artifact.filter(name -> !name.isBlank())
+                .ifPresent(name -> debtsByArtifact.computeIfAbsent(name, key -> new ArrayList<>()).add(line));
+    }
+
+    /**
+     * 模组 id → 制品文件名。两份制品声明同一个 id 时返回空（归不到唯一一件）——
+     * 那种情况下按 id 归件会把同一条欠账算两次，宁可记成组级观测。
+     */
+    private java.util.Optional<String> artifactOf(String modId) {
+        String found = null;
+        for (ArtifactOutcome outcome : artifactOutcomes) {
+            if (!outcome.modIds().contains(modId)) {
+                continue;
+            }
+            if (found != null && !found.equals(outcome.artifact())) {
+                return java.util.Optional.empty();
+            }
+            found = outcome.artifact();
+        }
+        return java.util.Optional.ofNullable(found);
+    }
+
     /** 一件制品的能力缺口行：逐条写「哪个模组的哪个声明没承载」，进启动摘要。 */
     private List<String> debtLinesOf(UmIr.Mod mod, List<String> sink) {
         List<String> lines = new ArrayList<>();
@@ -1948,9 +2085,11 @@ public final class LoaderPipeline {
             conversionGaps.add(gap);
             String line = gap.line();
             lines.add(line);
-            sink.add(line);
         }
-        unmappedDebts.addAll(lines);
+        for (String line : lines) {
+            sink.add(line);
+            recordDebt(java.util.Optional.of(mod.artifact().fileName()), line);
+        }
         return lines;
     }
 

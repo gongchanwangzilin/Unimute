@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # 判定面**棘轮**：只判三件事，不判别的。
 #
-#   1. 回归：基线里是 `PASS`（干净件）的制品，这一次不是 `PASS` 了 —— 红，并点名该件、旧判决 → 新判决、新增的码；
+#   1. 回归：基线里是 `PLAN_OK`（计划算得出且零缺口）的制品，这一次不是 `PLAN_OK` 了 —— 红，并点名该件、旧判决 → 新判决、新增的码；
 #   2. 新增码：这一次出现了基线里没有的码 —— 红，并列出码与第一次出现它的制品；
-#   3. 基线过期：这一次是 `PASS` 而基线没把它登记成 `PASS` —— 红。第 1 条只看得见基线里登记过的干净件，
+#   3. 基线过期：这一次是 `PLAN_OK` 而基线没把它登记成 `PLAN_OK` —— 红。第 1 条只看得见基线里登记过的干净件，
 #      所以「基线漏登记一件」会让那一件将来掉下来时无人点名（实测：`balm-forge` PASS→PARTIAL 而
 #      `regressed=0`）。补法只有带理由 `--update`，把当刻的 PASS 全集登记进去。
 #
@@ -79,12 +79,12 @@ normalize "$SUMMARY" > "$WORK/now.tsv"
 # 基线里出现过的码全集（`-` 表示这一件没有码）。
 awk -F'\t' '$3 != "-" { n=split($3, cs, ","); for (i=1;i<=n;i++) print cs[i] }' "$WORK/base.tsv" | sort -u > "$WORK/base.codes"
 
-# 回归：基线 PASS → 现在不是 PASS（含「这一件不在读数里」）。
+# 回归：基线 PLAN_OK → 现在不是 PLAN_OK（含「这一件不在读数里」）。
 awk -F'\t' -v nowf="$WORK/now.tsv" '
   BEGIN { while ((getline line < nowf) > 0) { split(line, p, "\t"); cls[p[1]] = p[2]; code[p[1]] = p[3] } }
-  $2 == "PASS" {
+  $2 == "PLAN_OK" {
     cur = ($1 in cls) ? cls[$1] : "ABSENT"
-    if (cur != "PASS") printf "REGRESS artifact=%s PASS -> %s codes=%s\n", $1, cur, (($1 in code) ? code[$1] : "-")
+    if (cur != "PLAN_OK") printf "REGRESS artifact=%s PLAN_OK -> %s codes=%s\n", $1, cur, (($1 in code) ? code[$1] : "-")
   }' "$WORK/base.tsv" > "$WORK/regressed.txt"
 
 # 新增码：这一次出现的码不在基线码全集里（第一次出现它的制品跟着点名）。
@@ -93,14 +93,14 @@ awk -F'\t' -v basef="$WORK/base.codes" '
   $3 != "-" { if (!($3 in known)) { if (!($3 in first)) first[$3] = $1; seen[$3] = 1 } }
   END { for (c in seen) printf "NEWCODE code=%s first=%s\n", c, first[c] }' "$WORK/now.tsv" | sort > "$WORK/newcodes.txt"
 
-# 基线过期：这一次是 `PASS`、而基线里这一件不是 `PASS`（含「基线里根本没这件」）。
-# 为什么必须红：基线只登记「当时看起来干净的那几件」时，后出现的干净件在基线里没有 `PASS` 行，
+# 基线过期：这一次是 `PLAN_OK`、而基线里这一件不是 `PLAN_OK`（含「基线里根本没这件」）。
+# 为什么必须红：基线只登记「当时看起来干净的那几件」时，后出现的干净件在基线里没有 `PLAN_OK` 行，
 # 将来它掉下来，上面的 REGRESS 永远不会点名它——实测撞过一次（`balm-forge` batch PASS→PARTIAL，
 # 棘轮报 `regressed=0`，因为它那次的 PASS 从没进基线）。所以「基线少登记一件」本身就是缺陷，
 # 补法只有一个：带理由 `--update` 把当刻的 PASS 全集登记进去。
 awk -F'\t' -v basef="$WORK/base.tsv" '
   BEGIN { while ((getline line < basef) > 0) { split(line, p, "	"); b[p[1]] = p[2] } }
-  $2 == "PASS" { cur = ($1 in b) ? b[$1] : "ABSENT"; if (cur != "PASS") printf "BASELINE_STALE artifact=%s now=PASS baseline=%s\n", $1, cur }'   "$WORK/now.tsv" | sort > "$WORK/stale.txt"
+  $2 == "PLAN_OK" { cur = ($1 in b) ? b[$1] : "ABSENT"; if (cur != "PLAN_OK") printf "BASELINE_STALE artifact=%s now=PLAN_OK baseline=%s\n", $1, cur }'   "$WORK/now.tsv" | sort > "$WORK/stale.txt"
 
 regressed=$(grep -c . "$WORK/regressed.txt" || true)
 new_codes=$(grep -c . "$WORK/newcodes.txt" || true)
@@ -109,7 +109,7 @@ baseline_sha=$(sha256sum "$BASELINE" | cut -c1-8)
 
 echo "judge-ratchet regressed=$regressed new_codes=$new_codes baseline_stale=$stale baseline=$baseline_sha tree=$TREE summary=$(basename "$SUMMARY")"
 if [ "$regressed" = "0" ] && [ "$new_codes" = "0" ] && [ "$stale" = "0" ]; then
-  echo "judge-ratchet ok：没有一件从 PASS 掉下来，也没有出现基线里没有的码，基线登记了当刻全部干净件"
+  echo "judge-ratchet ok：没有一件从 PLAN_OK 掉下来，也没有出现基线里没有的码，基线登记了当刻全部零缺口件"
   exit 0
 fi
 

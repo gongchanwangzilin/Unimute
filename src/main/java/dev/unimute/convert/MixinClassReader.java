@@ -49,6 +49,8 @@ public final class MixinClassReader {
     private static final String REDIRECT = "Lorg/spongepowered/asm/mixin/injection/Redirect;";
     private static final String MODIFY_ARG = "Lorg/spongepowered/asm/mixin/injection/ModifyArg;";
     private static final String MODIFY_VARIABLE = "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;";
+    /** {@code @ModifyConstant}：注入点固定是 {@code CONSTANT}，上游没有 {@code at} 元素（{@code ModifyConstant.java:95}）。 */
+    private static final String MODIFY_CONSTANT = "Lorg/spongepowered/asm/mixin/injection/ModifyConstant;";
     private static final String ACCESSOR = "Lorg/spongepowered/asm/mixin/gen/Accessor;";
     private static final String INVOKER = "Lorg/spongepowered/asm/mixin/gen/Invoker;";
 
@@ -73,7 +75,8 @@ public final class MixinClassReader {
             INJECT, dev.unimute.ir.UmIr.InjectionStrategy.INJECT,
             REDIRECT, dev.unimute.ir.UmIr.InjectionStrategy.REDIRECT,
             MODIFY_ARG, dev.unimute.ir.UmIr.InjectionStrategy.MODIFY_ARG,
-            MODIFY_VARIABLE, dev.unimute.ir.UmIr.InjectionStrategy.MODIFY_VARIABLE);
+            MODIFY_VARIABLE, dev.unimute.ir.UmIr.InjectionStrategy.MODIFY_VARIABLE,
+            MODIFY_CONSTANT, dev.unimute.ir.UmIr.InjectionStrategy.MODIFY_CONSTANT);
 
     /**
      * Mixin 家族的两个注解包前缀。落在包内的注解描述 Mixin 语义，v1 不认识的要显式拒绝；

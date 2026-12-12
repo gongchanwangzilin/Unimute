@@ -51,14 +51,15 @@
   在这 25 个类名被贴出并查明之前，任何「这个类不存在」的结论都要打折扣。消解条件：这 25 个类各自
   有类事实 + 成员表 + 索引键三样证据。
 
-### P5 命名空间：主验收未通过（2026-12-12，P0）
+### P5 命名空间：已修（2026-12-12）
 
-**P5 命名空间：主验收未通过（45 件里 lithium/sodium/krypton 三件出现 `renamed>0`，经查是 `@Shadow` 被当新增、无去重、`decide()` 不幂等导致的误改名）；`decide()` 不幂等会把字节一层层套前缀、可能改坏产物。修好前不建议用于真实游玩。**
+**P5 命名空间：已修（合入 head `ea9e61d2b`，PR #480；判定面对 lithium / krypton / sodium 三件各跑一次，`renamed=0` 三件全中，`MEMBER_RENAMED` 与引用陈旧拒绝均 0 行）。** 修法：`@Shadow`/`@Overwrite`/`@Accessor`/`@Invoker` 记为宿主已有成员的重述、不计新增；事实按 `unit|owner#name+desc` 去重；裁定粒度改为单元且名字已带 `$` 不再套前缀；`preflight` 只裁定一次；存盘只增不删。
 
 补充事实（测量口径）：`@Shadow` 被计入「新增成员」的原因是 `LoaderPipeline#collectMemberAdditions` 只跳过
 `<init>` 与 `lambda$`；同一 `(unit, owner, member, kind)` 会按 `config × mixin × member × target` 重复入账；
-`decide()` 在缺口轮次里会被重复调用，已安装的 `unimute$…` 名再套一层前缀。合入 ≠ 验收通过：
-PR #460 合入了本条描述的代码，而这三件制品的 `renamed>0` 才是验收结论。
+`decide()` 在缺口轮次里会被重复调用，已安装的 `unimute$…` 名再套一层前缀。
+上面那组 `renamed>0` 是**修前读数**（PR #460 合入的代码）；修法与三件 `renamed=0` 的读数见本节首段（PR #480，head `ea9e61d2b`）。
+合入 ≠ 验收通过：本条就是把「合入」与「验收」分开记的那一格。
 
 ## 二·五、A4 注入落点：两笔待做（2026-12-12）
 

@@ -316,3 +316,10 @@ bash ~/.capy/work/runlog.sh gap8 -- javap -p -c <artifact.jar>  # 处理器返�
 **输入**：打包后的 dist 路径（`<dist.jar>`），不是源码树——单测看不见打包结果。
 **命令**：`bash scripts/check-dist-has-no-shape-assets.sh <dist.jar>`；缺产物时退出码 2（「没跑起来」不算通过），有条目时逐条打印并退出 1。
 **这条不等于「已覆盖」**：它只证明「这次打出来的包没带形状档案」，不证明任何运行期能力存在。
+
+## 九、当前运行形态下不可达的判决分支
+
+- **`ENTRYPOINT_INACCESSIBLE`（LOADER_DEFECT）**：入口构造器/方法存在但不可访问时使用。实测：`Constructor#trySetAccessible()` 对**未命名模块**里的类**返回 true**，所以 private 构造器的普通模组类照常实例化，该分支触发不了。
+  - 证据用例：`src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java`（断言 `Outcome.Ran`；它变红即说明运行形态变了、该分支第一次被真实触发，届时改为断言该码）。
+  - **机械触发条件**：`Constructor#trySetAccessible()`（或 `Method#trySetAccessible()`）对入口类返回 `false`；等价形态是入口类落在**具名模块**或**隐藏类**里。
+  - 按项目口径：本笔的产出点在当前形态下**未分过类**，不算验过。

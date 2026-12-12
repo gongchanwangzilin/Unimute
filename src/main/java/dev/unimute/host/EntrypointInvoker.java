@@ -274,7 +274,9 @@ public final class EntrypointInvoker {
      * <p><b>为什么先认单例</b>：Kotlin 的 {@code object Foo : ModInitializer} 编译出来是「私有构造器 +
      * 公开静态 {@code INSTANCE} 字段」。只按 {@code getDeclaredConstructor()} 走，会有两种坏结果：
      * 私有构造器可访问时我们造出**第二个实例**（模组写在 object 里的状态从此分叉，乐观分支全错），
-     * 不可访问时直接以 {@code ENTRYPOINT_CONSTRUCTOR_ABSENT}（MOD_DEFECT）失败——**那是我们的债记在模组头上**。
+     * 构造器**真的不存在**时以 {@code ENTRYPOINT_CONSTRUCTOR_ABSENT}（MOD_DEFECT）失败——那是模组写错了；
+     * 构造器**存在但不可访问**时以 {@code ENTRYPOINT_INACCESSIBLE}（LOADER_DEFECT）失败——那是我们的债
+     * （主流加载器在这里做 {@code setAccessible}）。旧注释曾把这两件事都记成模组的错，那笔账已按原因拆开。
      * 上游 Fabric 的 kotlin 语言适配器就是取 {@code INSTANCE}，我们按同一形态判定，不猜。
      *
      * <p><b>判据（可证伪）</b>：类上有 {@code kotlin.Metadata} 注解**且**有一个公开静态、
@@ -310,12 +312,12 @@ public final class EntrypointInvoker {
                     List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
         }
         if (!constructor.trySetAccessible()) {
-            throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
-                    modId,
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
                     HostFailure.ENTRYPOINT_INACCESSIBLE,
                     "CLS-022",
-                    "入口点类 " + type.getName() + " 的无参构造器不可访问（模块或可见性限制）",
-                    List.of(entrypoint.classEntry())));
+                    modId,
+                    "入口点类 " + type.getName() + " 的无参构造器不可访问（模块或可见性限制）"));
         }
         try {
             return constructor.newInstance();
@@ -386,12 +388,12 @@ public final class EntrypointInvoker {
                     List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
         }
         if (!constructor.trySetAccessible()) {
-            throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
-                    modId,
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
                     HostFailure.ENTRYPOINT_INACCESSIBLE,
                     "CLS-022",
-                    "构造器入口点 " + type.getName() + entrypoint.descriptor() + " 不可访问",
-                    List.of(entrypoint.classEntry())));
+                    modId,
+                    "构造器入口点 " + type.getName() + entrypoint.descriptor() + " 不可访问"));
         }
         // 构造器入口点同样要在模组自己的上下文里跑（见 call 里那段理由）。
         Thread thread = Thread.currentThread();
@@ -418,13 +420,13 @@ public final class EntrypointInvoker {
             UmIr.Entrypoint entrypoint,
             Object[] supplied) {
         if (!method.trySetAccessible()) {
-            throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
-                    modId,
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
                     HostFailure.ENTRYPOINT_INACCESSIBLE,
                     "CLS-022",
+                    modId,
                     "入口点方法 " + method.getDeclaringClass().getName() + "#" + entrypoint.methodName()
-                            + entrypoint.descriptor() + " 不可访问（不是 public 且无法开放反射访问）",
-                    List.of(entrypoint.classEntry())));
+                            + entrypoint.descriptor() + " 不可访问（不是 public 且无法开放反射访问）"));
         }
         // 上下文类加载器：入口点执行期间必须是**这个模组自己的加载器**。
         // 模组读自己 jar 里的资源（语言文件、配置模板、data/）普遍走
@@ -448,13 +450,13 @@ public final class EntrypointInvoker {
                             + " 的实参与声明描述符不一致: " + mismatch.getMessage(),
                     List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
         } catch (IllegalAccessException refused) {
-            throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
-                    modId,
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
                     HostFailure.ENTRYPOINT_INACCESSIBLE,
                     "CLS-022",
+                    modId,
                     "入口点方法 " + entrypoint.methodName() + entrypoint.descriptor() + " 拒绝反射调用: "
-                            + refused.getMessage(),
-                    List.of(entrypoint.classEntry())));
+                            + refused.getMessage()));
         } catch (LinkageError broken) {
             throw aware(loader, modId, entrypoint, "入口点调用触发链接错误", broken);
         } finally {

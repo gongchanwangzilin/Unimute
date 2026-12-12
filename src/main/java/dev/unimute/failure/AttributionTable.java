@@ -95,6 +95,10 @@ public final class AttributionTable {
         table.put(Refusals.AT_SHIFT_UNKNOWN, Debt.MOD_DEFECT);
         // require=N 已支持但实测匹配数不等于 N：声明是模组写的，数也从它的目标方法里数出来。
         table.put(Refusals.MIXIN_REQUIRE_COUNT_UNMET, Debt.MOD_DEFECT);
+        // 落点代码比不出来：判据在我们这边（归一化拿不到载荷），按不确定默认拒绝。
+        table.put(Refusals.INJECT_LANDING_COMPARISON_FAILED, Debt.OUR_DEBT);
+        // 选择文件读不出来：文件与格式都是我们的，归我方债。
+        table.put(Refusals.LAUNCH_CHOICES_UNREADABLE, Debt.OUR_DEBT);
         table.put(Refusals.REGISTRY_IDENTIFIER_REDECLARED, Debt.MOD_DEFECT);
         // 冲突侧：撞车只在「来源不同」时成立，所以与同制品重定义分属两栏。
         table.put(Refusals.MOD_ID_DUPLICATE, Debt.MOD_CONFLICT);

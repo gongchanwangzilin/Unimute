@@ -1047,6 +1047,16 @@ public final class CodeLabels {
                 "CLS-006"));
 
         register(map, new Label(
+                Refusals.LAUNCH_CHOICES_UNREADABLE, Owner.LOADER_DEFECT,
+                "加载器读不出上次保存的注入落点选择，为了不替你猜，这次停下了；你的选择文件没有被改写。",
+                "模组作者无需改动；把这次报告交给加载器开发者——文件格式由加载器负责。",
+                "CLS-005"));
+        register(map, new Label(
+                Refusals.INJECT_LANDING_COMPARISON_FAILED, Owner.LOADER_DEFECT,
+                "两处注入打在同一条指令上，加载器这一版还判不出它们是不是同一段代码，按「判不准就不加载」停下了。",
+                "模组作者无需改动；把这次报告交给加载器开发者——判据在加载器这边。",
+                "CLS-005"));
+        register(map, new Label(
                 Refusals.ARTIFACT_ENTRY_COUNT_EXCEEDED, Owner.LOADER_DEFECT,
                 "这个模组包里的文件数量超出了加载器的展开限额，加载器按限额拒绝了它；限额是加载器设的，不是模组坏了。",
                 "模组作者无需改动；把这次报告交给加载器开发者——限额是加载器设的，需要时可以调大。",

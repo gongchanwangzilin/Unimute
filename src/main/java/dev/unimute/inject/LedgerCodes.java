@@ -53,6 +53,14 @@ public final class LedgerCodes {
     public static final String INJECT_LANDING_CONFLICT = dev.unimute.failure.LedgerCodes.INJECT_LANDING_CONFLICT;
 
     /**
+     * 同一落点两条代码不同的注入，玩家已选另一条：这一条不写字节。
+     *
+     * <p>落盘的选择让下次启动不再问同一个问题；这一行是「选择生效了」的凭据，不是失败。
+     */
+    public static final String INJECT_LANDING_PLAYER_CHOSEN =
+            dev.unimute.failure.LedgerCodes.INJECT_LANDING_PLAYER_CHOSEN;
+
+    /**
      * 成员选择器是 SRG 名，而成员级投影没给出宿主命名空间里的对照。
      *
      * <p>归因在我们这边：投影表没接到注入路径上，不是模组写错了名字。此前这种情形会落到

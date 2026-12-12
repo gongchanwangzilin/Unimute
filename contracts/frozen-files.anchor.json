@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "728dc21621fc78802d8d1cc39af7731c4b003b439f6fd6b92aca4713cea3f103",
+  "sha256" : "76f136db63cbae5d334d3d765bed16382a93b5af094b7f47dfd7573e7d34801b",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结 seq 257：PR #454（P6 安装程序首笔，含 VersionMerge.merge 唯一合并实现，resolve 未改）。第 18 波冻结。新增 4 项 / 变更 0 项 / 移除 0 项。新增：src/test/java/dev/unimute/boot/launcher/VersionMergeDocumentTest.java、src/test/java/dev/unimute/install/InstallerRoundTripTest.java、src/test/java/dev/unimute/install/InstallerShapeTest.java、src/test/java/dev/unimute/install/TestInstance.java。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
-  "chainVersion" : "1.2.283"
+  "lastChangeReason" : "契约冻结 seq 259：A4 收尾第二笔：新增 LAUNCH_CHOICES_UNREADABLE（读盘一侧，LOADER_DEFECT）+ strict 逐条列出冲突 + 归因按码取。第 20 波冻结。新增 0 项 / 变更 1 项 / 移除 0 项。变更：src/test/java/dev/unimute/host/LandingChoiceGateTest.java（新增用例 strictRefusalListsEveryConflictWithBothSides，改写 brokenChoicesFileStopsWithItsCode；两处都在同一文件内，34 行改动 +28/-6）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+  "chainVersion" : "1.2.285"
 }

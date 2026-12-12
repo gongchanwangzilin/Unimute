@@ -17,8 +17,10 @@ class RenderTargetsTest {
 
     @Test
     void prefixesMatchTheHandoffListExactly() throws java.io.IOException {
-        Path handoff = Path.of(System.getProperty("user.home"), ".capy", "drive", "captain-0t0ydx",
-                "handoffs", "p5-render-entry-list.md");
+        // 名单随仓库走：handoff 文档必须在仓内（`handoffs/`），不许读 Capy Drive 的路径——
+        // 那样这条一致性断言在 CI 上根本跑不起来（本机绿、CI 红，等于没有这条闸门）。
+        Path handoff = Path.of("handoffs", "p5-render-entry-list.md");
+        assertTrue(Files.exists(handoff), "名单文档必须随仓库提交：" + handoff.toAbsolutePath());
         String text = Files.readString(handoff);
         for (String prefix : RenderTargets.PREFIXES) {
             assertTrue(text.contains(prefix),

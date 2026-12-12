@@ -10,7 +10,8 @@
 > 而注入面欠账行没有这个字段，那一栏恒为 0。改之后它按 27 条（本机）/ 32 条（改前的 CI 那份日志）掉出 PASS，
 > `cloth-config-11.1.136-forge.jar` 仍是唯一 `gaps=0` 的干净件。
 > 逐件行另外带 `surface=evaluated|skipped`：整批更早阶段被拒时预检没跑，`gaps=0` 只是「没评过」，这种行记 `NOT_MEASURED`，
-> 不进分子。详见 `docs/known-gaps.md` 顶部与 `handoffs/acceptance-runbook.md`。
+> 不进分子。**发布数字只认 CI 的 batch 结果**（按分组；`NOT_MEASURED` 单列，既不进分母也不进分子）；
+> 本机 `single` 那一组读数只作产线自检，不进本文件、不当趋势。详见 `docs/known-gaps.md` 顶部与 `handoffs/acceptance-runbook.md`。
 > 带着缺口加载的每一件都会在启动摘要的「本次加载我们放弃了什么」里逐条点名。
 
 ## 1. 发什么

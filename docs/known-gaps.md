@@ -11,12 +11,13 @@
 >   `DEBT 放弃：…`，于是 **batch 判它 PASS、single 判它 PARTIAL——同一件两个判决**。根因：逐件行只数转换期缺口；
 >   batch 侧按 `DEBT … 模组=<id>` 归件重算，而注入面那几轮的欠账行字段是 `clause=/subject=/detail=`，没有 `模组=`。
 >   修法：欠账只有一处产生，逐件行按制品求并；两处重算全部删掉。
-> - **本机读数（`f31409d88` + 本笔，加载器 jar sha256 `ba564898e09be269f27779d4e0a1a7fc1e90735dd5d298b897df79ab98cf75fa`）**：
+> - **本机产线自检（`single` 模式，`f31409d88` + 本笔，加载器 jar sha256 `ba564898e09be269f27779d4e0a1a7fc1e90735dd5d298b897df79ab98cf75fa`）**——
+>   **这一组只算产线验证，不进发布说明、不当趋势；发布数字只认 CI 的 batch 结果（按分组，`NOT_MEASURED` 单列、不进分母也不进分子）**：
 >   ```
->   ACCEPTANCE_BATCH group=all total=45 PASS=1 PARTIAL=25 REFUSED_OURS=19 REFUSED_MOD=0 DID_NOT_RUN=0 NOT_MEASURED=0 pass_rate=0.0222
+>   ACCEPTANCE_BATCH group=all total=45 PASS=1 PARTIAL=25 REFUSED_OURS=19 REFUSED_MOD=0 DID_NOT_RUN=0 NOT_MEASURED=0 pass_rate=0.0222   (mode=single)
 >   ```
 >   唯一 PASS 是 `cloth-config-11.1.136-forge.jar`；`balm-forge-1.20.1-7.3.44.jar` 由 PASS → `gaps=27`（等于它自己 27 条 `DEBT`）。
->   整批（45 件一次装载）`batch exit=1`（4 组 `MOD_ID_DUPLICATE` 在依赖阶段整组拒绝）、
+> - **本机整批（`batch` 模式，45 件一次装载）`batch exit=1`**（4 组 `MOD_ID_DUPLICATE` 在依赖阶段整组拒绝）：
 >   `NOT_MEASURED=4 PARTIAL=33 REFUSED_OURS=8`，`debts total=2747 attributed=2747 unattributed=0 surface=skipped`——
 >   **这一版整批不产生通过率**：注入面没评估，PASS 不成立（这正是本次要堵的形态）。
 >   CI 的正式读数见本笔 PR 的 head 树（run id / sha 由交付报告给出）。

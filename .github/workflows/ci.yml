@@ -59,6 +59,12 @@ on:
         description: 'gameTest：true = 跑 src/gameTest 里需要真原版类型的用例（要客户端类型，默认不跑）'
         required: false
         default: ''
+      # 只给 batch-acceptance 用：验收组（all / maid / create / render）。默认 all。
+      # 传一个不存在的组会让 acceptance-run 退出 2、表出不来、作业按设计变红——这就是「表缺失」的反例入口。
+      group:
+        description: 'batch-acceptance：验收组（all / maid / create / render），默认 all'
+        required: false
+        default: 'all'
 
 jobs:
   # `build` 在**所有**事件上跑，`workflow_dispatch` 也是。理由：2026-12-04 那一发只带了
@@ -1251,11 +1257,10 @@ jobs:
         run: bash scripts/check-commit-trailers.sh '${{ steps.range.outputs.base }}' '${{ steps.range.outputs.head }}'
   # 发布数字的**唯一合法来源**：45 件真实语料的 batch 验收。
   #
-  # 为什么是非阻塞作业：它是「读数产线」，不是「代码门」。红只说明这批读数有问题（输入没取到、
-  # 命令行写错、某件跑崩），不该拦住任何 PR 的合并。所以三件事一起做到：
-  #   * `continue-on-error: true`（作业失败不让整发 run 判红）；
-  #   * 没有任何 job `needs` 它（它不能成为别人的前置）；
-  #   * 名字里带 non-blocking，读 checks 列表的人一眼看得出它不进必需检查集。
+  # 为什么它不拦 PR、但**表出不来时必须红**：它是「读数产线」，不是「代码门」——所以它不在必需检查集里、
+  # 也没有任何 job `needs` 它，红不拦合并。但「绿着而没有任何读数」是最坏的结果（比红糟），所以：
+  #   * 表出不来 → 报告步骤 `exit 1` 并打出 run_dir / `ls` / 日志里的 ACCEPTANCE_* 行，作业真的红；
+  #   * 不再用 `continue-on-error` —— 那会让「没出表」伪装成成功，前三次实测已经两次踩到这个形态。
   #
   # 为什么只在 dispatch 与 push:main 上跑：45 件逐件判要几十分钟，挂到每个 PR push 上是成本与
   # 噪声，不是信号。发布数字本来也只在 main 上取。
@@ -1267,11 +1272,10 @@ jobs:
   #   * 加载器发行件：`build` 作业上传的 `loader-dist` artifact（按内容 sha256 自证，见 README.txt）。
   # 少任何一样，`acceptance-run.sh` 会 `ACCEPTANCE_FAILED kind=input` 退出 3，不产出表格。
   batch-acceptance:
-    name: batch acceptance (45 artifacts, non-blocking)
+    name: batch acceptance (plan face, not a required check)
     if: always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
     needs: [build]
     runs-on: ubuntu-latest
-    continue-on-error: true
     timeout-minutes: 120
     steps:
       - name: Checkout
@@ -1312,7 +1316,7 @@ jobs:
           set +e
           set -uo pipefail
           : > build/acceptance.log
-          bash scripts/acceptance-run.sh --group all --corpus "${UNIMUTE_MC_CORPUS_1_20_1:?mc-inputs did not export the corpus path}" --dist build/loader-dist --libraries "${UNIMUTE_MC_LIBRARIES:?mc-inputs did not export the libraries path}" --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --out build/acceptance 2>&1 | tee build/acceptance.log
+          bash scripts/acceptance-run.sh --group "${{ inputs.group || 'all' }}" --corpus "${UNIMUTE_MC_CORPUS_1_20_1:?mc-inputs did not export the corpus path}" --dist build/loader-dist --libraries "${UNIMUTE_MC_LIBRARIES:?mc-inputs did not export the libraries path}" --host build/mojang-inputs/artifacts/1.20.1/client.jar --mappings "build/loader-dist/$(cut -d' ' -f3 build/loader-dist/mappings-sha256.txt)" --out build/acceptance 2>&1 | tee build/acceptance.log
           rc=${PIPESTATUS[0]}
           grep -m1 '^ACCEPTANCE_GROUP ' build/acceptance.log | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^out=/) { sub(/^out=/, "", $i); print $i; exit } }' > build/acceptance.run-dir
           echo "judge_exit=$rc run_dir=$(cat build/acceptance.run-dir)"
@@ -1323,9 +1327,19 @@ jobs:
         if: always()
         run: |
           set -uo pipefail
+          # 表出不来就让作业红：绿着而没有任何读数，比红更糟（前三次实测里有两次就是这种形态）。
+          # 诊断三样一起打：解析到的 run_dir、acceptance 输出目录的实际内容、日志里出现过的 ACCEPTANCE_* 行。
           run_dir=$(cat build/acceptance.run-dir 2>/dev/null || true)
-          if [ -z "$run_dir" ] || [ ! -d "$run_dir" ]; then echo "REPORT_FAILED kind=input detail=run-dir-unresolved path=${run_dir:-<none>}" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
-          if bash scripts/acceptance-ci-report.sh --run "$run_dir" --manifest scripts/corpus-1201.tsv --out build/acceptance/report.md --title "batch acceptance: 45 real artifacts (group=all, plan face)"; then cat build/acceptance/report.md >> "$GITHUB_STEP_SUMMARY"; else echo "REPORT_FAILED: acceptance run did not reach the judge" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+          echo "run_dir=${run_dir:-<none>}"
+          if [ -z "$run_dir" ] || [ ! -d "$run_dir" ]; then
+            echo "REPORT_FAILED kind=input detail=run-dir-unresolved path=${run_dir:-<none>}"
+            echo '--- ls build/acceptance:'; ls -R build/acceptance 2>&1 | head -20
+            echo '--- ACCEPTANCE_* lines in the log:'; grep -E '^ACCEPTANCE_' build/acceptance.log 2>&1 | head -5
+            exit 1
+          fi
+          bash scripts/acceptance-ci-report.sh --run "$run_dir" --manifest scripts/corpus-1201.tsv --out build/acceptance/report.md --title "batch acceptance: 45 real artifacts (group=${{ inputs.group || 'all' }}, plan face)" || { echo 'REPORT_FAILED kind=report detail=roller-exit'; exit 1; }
+          if [ ! -s build/acceptance/report.md ]; then echo 'REPORT_FAILED kind=report detail=empty-report'; exit 1; fi
+          cat build/acceptance/report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the batch report
         if: always()

@@ -367,6 +367,328 @@ public final class Refusals {
     public static final String MAPPING_TABLE_UNPINNED = "MAPPING_TABLE_UNPINNED";
 
     /**
+     * 描述文件里有字段的类型或格式写错了，或者同一个名字声明了两遍。
+     *
+     * <p><b>什么情况才算命中</b>：字段类型不对 / 同一 modId 在同一制品里出现两遍。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出出错字段的原文类型、期望类型与该字段在文件里的位置——只写「不合格」不算证据。
+     */
+    public static final String MOD_METADATA_INVALID = "MOD_METADATA_INVALID";
+
+    /**
+     * 注入配置文件读出来不成形（结构或取值不合法）。
+     *
+     * <p><b>什么情况才算命中</b>：required 不是布尔、injectors 不是对象这类形态错误。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出坏掉的那一项的键路径与原文取值——只写「不合格」不算证据。
+     */
+    public static final String MIXIN_CONFIG_INVALID = "MIXIN_CONFIG_INVALID";
+
+    /**
+     * 注入配置文件打不开或读不出内容（半截 JSON / 编码坏）。
+     *
+     * <p><b>什么情况才算命中</b>：文件在包里，但解析器读不出结构。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出配置文件条目名与读不出来的原因原文首行——只写「不合格」不算证据。
+     */
+    public static final String MIXIN_CONFIG_UNREADABLE = "MIXIN_CONFIG_UNREADABLE";
+
+    /**
+     * 注入配置缺了必填的一项。
+     *
+     * <p><b>什么情况才算命中</b>：配置读成对象了，但缺 package / mixins 这类必填键。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出缺的键名与它所在的那张表——只写「不合格」不算证据。
+     */
+    public static final String MIXIN_CONFIG_MISSING_FIELD = "MIXIN_CONFIG_MISSING_FIELD";
+
+    /**
+     * 声明里点了一份注入配置，包里没有那个文件。
+     *
+     * <p><b>什么情况才算命中</b>：描述符的 mixins 列表指向一个不存在的条目。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出声明它的位置指针与被点名的条目名——只写「不合格」不算证据。
+     */
+    public static final String MIXIN_CONFIG_ABSENT = "MIXIN_CONFIG_ABSENT";
+
+    /**
+     * 注入配置最外层不是对象（数组或标量根）。
+     *
+     * <p><b>什么情况才算命中</b>：JSON 根节点类型不是 object，没有 package / mixins 可读。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出配置文件条目名与实际的根节点类型——只写「不合格」不算证据。
+     */
+    public static final String MIXIN_CONFIG_ROOT_NOT_OBJECT = "MIXIN_CONFIG_ROOT_NOT_OBJECT";
+
+    /**
+     * 访问放宽文件本身写坏了。
+     *
+     * <p><b>什么情况才算命中</b>：放宽文件的行不成形、命名空间或目标不合法。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出出错的文件条目名与那一行原文——只写「不合格」不算证据。
+     */
+    public static final String ACCESS_WIDENER_INVALID = "ACCESS_WIDENER_INVALID";
+
+    /**
+     * Forge 描述符里有字段写坏，或同一身份声明了两遍。
+     *
+     * <p><b>什么情况才算命中</b>：必填字段读不出、同一 modId 在同一制品里出现两遍。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出出错字段或两处声明的行号——只写「不合格」不算证据。
+     */
+    public static final String FORGE_MOD_METADATA_INVALID = "FORGE_MOD_METADATA_INVALID";
+
+    /**
+     * Forge 描述符缺了必填的一项。
+     *
+     * <p><b>什么情况才算命中</b>：[[mods]] 缺 modId / version 这类必填键。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出缺的键名与它所在的表——只写「不合格」不算证据。
+     */
+    public static final String FORGE_MOD_METADATA_MISSING_FIELD = "FORGE_MOD_METADATA_MISSING_FIELD";
+
+    /**
+     * 版本号里的占位符在制品里找不到可代入的值。
+     *
+     * <p><b>什么情况才算命中</b>：version 含 ${file.jarVersion}，而清单缺实现版本或主节没有该属性。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出声明的版本原文、占位符、以及清单里实测到的属性名——只写「不合格」不算证据。
+     */
+    public static final String FORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED = "FORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED";
+
+    /**
+     * 版本号里用了 Forge 没定义的占位符。
+     *
+     * <p><b>什么情况才算命中</b>：占位符不在 Forge 定义的那一个之内，没有可判定的取值来源。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出声明的版本原文与那组未定义的占位符——只写「不合格」不算证据。
+     */
+    public static final String FORGE_MOD_VERSION_PLACEHOLDER_UNSUPPORTED = "FORGE_MOD_VERSION_PLACEHOLDER_UNSUPPORTED";
+
+    /**
+     * 描述里点名的主类字节读不出来。
+     *
+     * <p><b>什么情况才算命中</b>：主类条目在包里，但解析失败。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出条目名与解析失败的原因原文首行——只写「不合格」不算证据。
+     */
+    public static final String FORGE_MOD_CLASS_UNREADABLE = "FORGE_MOD_CLASS_UNREADABLE";
+
+    /**
+     * 清单文件字节坏了，属性的归属判不出来。
+     *
+     * <p><b>什么情况才算命中</b>：续行前面没有属性行、分隔符缺失这类形态。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出坏在第几行，以及那一行的原文——只写「不合格」不算证据。
+     */
+    public static final String FORGE_MANIFEST_MALFORMED = "FORGE_MANIFEST_MALFORMED";
+
+    /**
+     * 清单里的注入配置列表写坏了。
+     *
+     * <p><b>什么情况才算命中</b>：MixinConfigs 属性的取值不成形。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出清单行号与那一行的原文——只写「不合格」不算证据。
+     */
+    public static final String FORGE_MANIFEST_MIXIN_CONFIGS_INVALID = "FORGE_MANIFEST_MIXIN_CONFIGS_INVALID";
+
+    /**
+     * 包里有不止一个可能的主类，定不了用哪个。
+     *
+     * <p><b>什么情况才算命中</b>：两个以上的类都带主类标记。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出候选类的完整名清单——只写「不合格」不算证据。
+     */
+    public static final String FORGE_ENTRYPOINT_AMBIGUOUS = "FORGE_ENTRYPOINT_AMBIGUOUS";
+
+    /**
+     * 主类声明的名字与描述文件里的名字对不上。
+     *
+     * <p><b>什么情况才算命中</b>：主类注解里的名字 ≠ 描述符里的 modId。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出两个名字各自的值与来源位置——只写「不合格」不算证据。
+     */
+    public static final String FORGE_ENTRYPOINT_MOD_ID_MISMATCH = "FORGE_ENTRYPOINT_MOD_ID_MISMATCH";
+
+    /**
+     * 主类有不止一个可用构造器，定不了调哪个。
+     *
+     * <p><b>什么情况才算命中</b>：主类有多个 public 构造器。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出实测到的构造器清单——只写「不合格」不算证据。
+     */
+    public static final String FORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE = "FORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE";
+
+    /**
+     * NeoForge 描述符里有字段写坏，或同一身份声明了两遍。
+     *
+     * <p><b>什么情况才算命中</b>：必填字段读不出、同一 modId 在同一制品里出现两遍。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出出错字段或两处声明的行号——只写「不合格」不算证据。
+     */
+    public static final String NEOFORGE_MOD_METADATA_INVALID = "NEOFORGE_MOD_METADATA_INVALID";
+
+    /**
+     * NeoForge 描述符缺了必填的一项。
+     *
+     * <p><b>什么情况才算命中</b>：[[mods]] 缺 modId / version 这类必填键。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出缺的键名与它所在的表——只写「不合格」不算证据。
+     */
+    public static final String NEOFORGE_MOD_METADATA_MISSING_FIELD = "NEOFORGE_MOD_METADATA_MISSING_FIELD";
+
+    /**
+     * 版本号里的占位符在制品里找不到可代入的值。
+     *
+     * <p><b>什么情况才算命中</b>：version 含 ${file.jarVersion}，而清单缺实现版本或主节没有该属性。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出声明的版本原文、占位符、以及清单里实测到的属性名——只写「不合格」不算证据。
+     */
+    public static final String NEOFORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED = "NEOFORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED";
+
+    /**
+     * 版本号里用了 NeoForge 没定义的占位符。
+     *
+     * <p><b>什么情况才算命中</b>：占位符不在 NeoForge 定义的那一个之内，没有可判定的取值来源。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出声明的版本原文与那组未定义的占位符——只写「不合格」不算证据。
+     */
+    public static final String NEOFORGE_MOD_VERSION_PLACEHOLDER_UNSUPPORTED = "NEOFORGE_MOD_VERSION_PLACEHOLDER_UNSUPPORTED";
+
+    /**
+     * NeoForge 的清单字节坏了，属性的归属判不出来。
+     *
+     * <p><b>什么情况才算命中</b>：续行前面没有属性行、分隔符缺失这类形态。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出解析器给出的原因与清单里的位置——只写「不合格」不算证据。
+     */
+    public static final String NEOFORGE_MANIFEST_INVALID = "NEOFORGE_MANIFEST_INVALID";
+
+    /**
+     * 包里不止一个可能的主类，定不了用哪个。
+     *
+     * <p><b>什么情况才算命中</b>：两个以上的类都带主类标记。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出候选类的完整名清单——只写「不合格」不算证据。
+     */
+    public static final String NEOFORGE_ENTRYPOINT_AMBIGUOUS = "NEOFORGE_ENTRYPOINT_AMBIGUOUS";
+
+    /**
+     * 主类声明的名字与描述文件里的名字对不上。
+     *
+     * <p><b>什么情况才算命中</b>：主类注解里的名字 ≠ 描述符里的 modId。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出两个名字各自的值与来源位置——只写「不合格」不算证据。
+     */
+    public static final String NEOFORGE_ENTRYPOINT_MOD_ID_MISMATCH = "NEOFORGE_ENTRYPOINT_MOD_ID_MISMATCH";
+
+    /**
+     * 主类有不止一个可用构造器，定不了调哪个。
+     *
+     * <p><b>什么情况才算命中</b>：主类有多个 public 构造器。
+     *
+     * <p>归 {@code MOD_DEFECT}：声明是模组写的，我们只是把它读成这个形态。
+     * detail 必须给出实测到的构造器清单——只写「不合格」不算证据。
+     */
+    public static final String NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE = "NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE";
+
+    /**
+     * 中央目录条目数超过本加载器的展开限额。
+     *
+     * <p><b>什么情况才算命中</b>：中央目录声明的条目数大于 MAX_ENTRY_COUNT（40000）。
+     *
+     * <p>归 {@code LOADER_DEFECT}：限额是本加载器设的，模组本身没有违反 JAR 规范。
+     * 与路径穿越（{@link #MOD_ARCHIVE_PATH_TRAVERSAL}，归 {@code MOD_DEFECT}）分属两种债：
+     * 那个是制品要往我们目录外写，这个是我们不收这么大的包——不许并成一个码。
+     * detail 必须给出实测条目数与限额值。
+     */
+    public static final String ARTIFACT_ENTRY_COUNT_EXCEEDED = "ARTIFACT_ENTRY_COUNT_EXCEEDED";
+
+    /**
+     * 单个条目解压后超过本加载器的展开限额。
+     *
+     * <p><b>什么情况才算命中</b>：任一非目录条目声明解压后大于 MAX_ENTRY_UNCOMPRESSED_BYTES（32 MiB）。
+     *
+     * <p>归 {@code LOADER_DEFECT}：限额是本加载器设的，模组本身没有违反 JAR 规范。
+     * 与路径穿越（{@link #MOD_ARCHIVE_PATH_TRAVERSAL}，归 {@code MOD_DEFECT}）分属两种债：
+     * 那个是制品要往我们目录外写，这个是我们不收这么大的包——不许并成一个码。
+     * detail 必须给出条目名、声明的解压字节数与限额值。
+     */
+    public static final String ARTIFACT_ENTRY_TOO_LARGE = "ARTIFACT_ENTRY_TOO_LARGE";
+
+    /**
+     * 整包声明解压总量超过本加载器的展开限额。
+     *
+     * <p><b>什么情况才算命中</b>：中央目录累计声明解压量大于 MAX_ARCHIVE_UNCOMPRESSED_BYTES（256 MiB）。
+     *
+     * <p>归 {@code LOADER_DEFECT}：限额是本加载器设的，模组本身没有违反 JAR 规范。
+     * 与路径穿越（{@link #MOD_ARCHIVE_PATH_TRAVERSAL}，归 {@code MOD_DEFECT}）分属两种债：
+     * 那个是制品要往我们目录外写，这个是我们不收这么大的包——不许并成一个码。
+     * detail 必须给出累计到第几个条目时的总量与限额值。
+     */
+    public static final String ARTIFACT_ARCHIVE_LIMIT_EXCEEDED = "ARTIFACT_ARCHIVE_LIMIT_EXCEEDED";
+
+    /**
+     * 条目压缩比超过本加载器的展开限额（压缩炸弹形态）。
+     *
+     * <p><b>什么情况才算命中</b>：解压后 ≥ 8 MiB 的条目，解压比大于 MAX_COMPRESSION_RATIO（200）。
+     *
+     * <p>归 {@code LOADER_DEFECT}：限额是本加载器设的，模组本身没有违反 JAR 规范。
+     * 与路径穿越（{@link #MOD_ARCHIVE_PATH_TRAVERSAL}，归 {@code MOD_DEFECT}）分属两种债：
+     * 那个是制品要往我们目录外写，这个是我们不收这么大的包——不许并成一个码。
+     * detail 必须给出条目名、解压与压缩字节数、生效的地板值。
+     */
+    public static final String ARTIFACT_COMPRESSION_RATIO_EXCEEDED = "ARTIFACT_COMPRESSION_RATIO_EXCEEDED";
+
+    /**
+     * 内嵌 jar 的展开层数超过本加载器的限额。
+     *
+     * <p><b>什么情况才算命中</b>：嵌套展开深度大于 MAX_NESTED_DEPTH（5 层）。
+     *
+     * <p>归 {@code LOADER_DEFECT}：限额是本加载器设的，模组本身没有违反 JAR 规范。
+     * 与路径穿越（{@link #MOD_ARCHIVE_PATH_TRAVERSAL}，归 {@code MOD_DEFECT}）分属两种债：
+     * 那个是制品要往我们目录外写，这个是我们不收这么大的包——不许并成一个码。
+     * detail 必须给出已展开到第几层、内嵌条目名与限额值。
+     */
+    public static final String ARTIFACT_NESTED_TOO_DEEP = "ARTIFACT_NESTED_TOO_DEEP";
+
+    /**
+     * 我们自己写出来的字节（重映射产物 / 注入产物）在 {@code defineClass} 之前没过数据流校验。
+     *
+     * <p><b>归 {@code LOADER_DEFECT}，不是模组缺陷</b>：字节是我们写的，模组在这一步没有参与。
+     * 这条码原先只活在 {@code host/HostFailure} 的自有常量表里，于是它产出的拒绝没有玩家文案——
+     * {@code report/Buckets.place} 只能把它落进「未归类」。登记在这里之后 {@code HostFailure} 那个常量
+     * 改成了指向本常量的别名，值只有一个来源。
+     *
+     * <p>detail 必须给出 {@code 类#方法} 与第一处失败的行（{@code 块@偏移}），只写「字节不合法」不算证据。
+     */
+    public static final String WRITTEN_BYTECODE_INVALID = "WRITTEN_BYTECODE_INVALID";
+
+    /**
      * 本类里声明的全部拒绝码。
      *
      * <p>存在的理由是一处重复了两次的漂移：归因表的键必须「有声明处」，而那条判据原先由用例<b>手抄</b>一份
@@ -416,7 +738,38 @@ public final class Refusals {
             MIXIN_WILDCARD_NOT_EXPANDED,
             MIXIN_REQUIRE_COUNT_UNMET,
             ENTRYPOINT_NOT_REACHED,
-            TARGET_VERSION_MISMATCH);
+            TARGET_VERSION_MISMATCH,
+            ARTIFACT_ENTRY_COUNT_EXCEEDED,
+            ARTIFACT_ENTRY_TOO_LARGE,
+            ARTIFACT_ARCHIVE_LIMIT_EXCEEDED,
+            ARTIFACT_COMPRESSION_RATIO_EXCEEDED,
+            ARTIFACT_NESTED_TOO_DEEP,
+            WRITTEN_BYTECODE_INVALID,
+            MOD_METADATA_INVALID,
+            MIXIN_CONFIG_INVALID,
+            MIXIN_CONFIG_UNREADABLE,
+            MIXIN_CONFIG_MISSING_FIELD,
+            MIXIN_CONFIG_ABSENT,
+            MIXIN_CONFIG_ROOT_NOT_OBJECT,
+            ACCESS_WIDENER_INVALID,
+            FORGE_MOD_METADATA_INVALID,
+            FORGE_MOD_METADATA_MISSING_FIELD,
+            FORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED,
+            FORGE_MOD_VERSION_PLACEHOLDER_UNSUPPORTED,
+            FORGE_MOD_CLASS_UNREADABLE,
+            FORGE_MANIFEST_MALFORMED,
+            FORGE_MANIFEST_MIXIN_CONFIGS_INVALID,
+            FORGE_ENTRYPOINT_AMBIGUOUS,
+            FORGE_ENTRYPOINT_MOD_ID_MISMATCH,
+            FORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE,
+            NEOFORGE_MOD_METADATA_INVALID,
+            NEOFORGE_MOD_METADATA_MISSING_FIELD,
+            NEOFORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED,
+            NEOFORGE_MOD_VERSION_PLACEHOLDER_UNSUPPORTED,
+            NEOFORGE_MANIFEST_INVALID,
+            NEOFORGE_ENTRYPOINT_AMBIGUOUS,
+            NEOFORGE_ENTRYPOINT_MOD_ID_MISMATCH,
+            NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE);
 
     private Refusals() {}
 

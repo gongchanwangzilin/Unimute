@@ -392,7 +392,7 @@ public final class LoaderClaims {
                     .map(claim -> claim.descriptor() + "(id=" + claim.declaredId() + ")")
                     .toList();
             return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
-                    "MOD_METADATA_AMBIGUOUS",
+                    Refusals.MOD_METADATA_AMBIGUOUS,
                     jar.fileName(),
                     "CLS-006",
                     ambiguous.detail(),
@@ -400,7 +400,7 @@ public final class LoaderClaims {
         }
         if (selection instanceof Unsubstantiated unsubstantiated) {
             return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
-                    "MOD_METADATA_MISSING",
+                    Refusals.MOD_METADATA_MISSING,
                     jar.fileName(),
                     "CLS-006",
                     unsubstantiated.detail() + "（在 " + jar.entryNames().size() + " 个条目里核过 "

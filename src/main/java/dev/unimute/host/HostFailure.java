@@ -82,7 +82,7 @@ public record HostFailure(String code, String subject, String clause, String det
      * **引用同一个常量**，不许各写各的字符串——两处字面量在报表里会被算成两个码，一条真实拒绝就此消失在
      * 「其它」桶里。
      */
-    public static final String WRITTEN_BYTECODE_INVALID = "WRITTEN_BYTECODE_INVALID";
+    public static final String WRITTEN_BYTECODE_INVALID = dev.unimute.failure.Refusals.WRITTEN_BYTECODE_INVALID;
     /** 入口点方法在声明类及其父类里都不存在（name+descriptor 精确匹配）。 */
     public static final String ENTRYPOINT_METHOD_ABSENT = "ENTRYPOINT_METHOD_ABSENT";
     /** 实例入口点没有可用的无参构造器，无法实例化。 */

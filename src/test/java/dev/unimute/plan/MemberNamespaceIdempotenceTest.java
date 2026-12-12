@@ -3,6 +3,10 @@ package dev.unimute.plan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -60,6 +64,29 @@ class MemberNamespaceIdempotenceTest {
         assertEquals("b$foo", first, "第一次裁定按排名改 b");
         assertEquals(first, second, "同一批事实重算必须给出同一个新名：缺口轮次会重复调裁定");
         assertTrue(Files.isRegularFile(gameDir.resolve(MemberNamespacePlan.STORE_RELATIVE)));
+    }
+
+    /**
+     * 存盘写入路径的有效性证明：**一对真冲突必须落一条**。
+     *
+     * <p>没有这一条，真实跑里的 {@code entries: []} 就分不清是「本次无需改名」还是「写不进去」——
+     * 上一次主验收最后只剩空表，正是这两个意思被混成了一个。
+     */
+    @Test
+    void aRealConflictWritesExactlyOneStoredEntry(@TempDir Path gameDir) throws IOException {
+        MemberNamespacePlan.decide("rules",
+                List.of(addition("a", 0, "foo", "()V"), addition("b", 1, "foo", "()V")), gameDir);
+
+        JsonNode root = new ObjectMapper().readTree(
+                Files.readString(gameDir.resolve(MemberNamespacePlan.STORE_RELATIVE), StandardCharsets.UTF_8));
+
+        assertEquals(MemberNamespacePlan.VERSION, root.path("version").asInt(), "版本行必须在");
+        assertEquals(1, root.path("entries").size(),
+                "一对真冲突必须落一条：空表只能是「本次无需改名」，不许是「写不进去」");
+        JsonNode entry = root.path("entries").get(0);
+        assertEquals(MemberNamespacePlan.KIND, entry.path("kind").asText(), "kind 要写明这是哪一类裁定");
+        assertEquals("a", entry.path("chosen").asText(), "存的是保留原名的那一方");
+        assertEquals("b$foo", entry.path("renamedTo").asText(), "以及给对方的新名");
     }
 
     @Test

@@ -54,10 +54,7 @@ class InstallerShapeTest {
 
     @Test
     void unknownLauncherIsRefusedAndListsWhatWasSearched(@TempDir Path temp) throws IOException {
-        Path instance = TestInstance.bare(temp.resolve("mystery"));
-        Files.createDirectories(instance.resolve("versions").resolve("1.20.1"));
-        Files.copy(temp.resolve("mystery").resolve("versions").resolve("1.20.1").resolve("1.20.1.json"),
-                instance.resolve("versions").resolve("1.20.1").resolve("1.20.1.json"));
+        Path instance = TestInstance.noLauncher(temp.resolve("mystery"));
         String output = run(instance);
         assertTrue(output.contains("INSTALL_LAUNCHER_UNRECOGNISED"), output);
         assertTrue(output.contains("找过的键") || output.contains("launcher_profiles"), "必须列出找过的键：" + output);
@@ -87,8 +84,8 @@ class InstallerShapeTest {
                     "--boot-version", "0.1.0"}, out);
         }
         String text = printed.toString(StandardCharsets.UTF_8);
-        byte[] json = text.substring(0, text.indexOf("MERGED_JSON_POSTURE")).stripTrailing()
-                .getBytes(StandardCharsets.UTF_8);
+        String region = text.substring(0, text.indexOf("MERGED_JSON_POSTURE"));
+        byte[] json = region.substring(0, region.length() - 1).getBytes(StandardCharsets.UTF_8);
 
         Path manualJson = manual.resolve("versions/1.20.1-unimute/1.20.1-unimute.json");
         Files.createDirectories(manualJson.getParent());

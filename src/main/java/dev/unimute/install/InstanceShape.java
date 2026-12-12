@@ -95,10 +95,7 @@ public record InstanceShape(Path root, Launcher launcher, String versionId, Json
         List<String> vanilla = new ArrayList<>();
         List<String> twentyOhOne = new ArrayList<>();
         for (String id : ids) {
-            JsonNode json = readJsonQuietly(root.resolve("versions").resolve(id).resolve(id + ".json"));
-            if (json == null) {
-                continue;
-            }
+            JsonNode json = readParent(root, id);
             if ("1.20.1".equals(id) && json.path("inheritsFrom").asText("").isEmpty()) {
                 vanilla.add(id);
             }
@@ -209,14 +206,6 @@ public record InstanceShape(Path root, Launcher launcher, String versionId, Json
                 "没有 PCL/、hmcl.json/HMCL-*.jar，也没有 launcher_profiles*.json；"
                         + "找过的键: versions/, PCL/Setup.ini, PCL/, hmcl.json, HMCL-*.jar, "
                         + "launcher_profiles.json, launcher_profiles_microsoft_store.json");
-    }
-
-    private static JsonNode readJsonQuietly(Path json) {
-        try {
-            return JSON.readTree(json.toFile());
-        } catch (IOException unreadable) {
-            return null;
-        }
     }
 
     /** 只统计 jar 个数：不读内容、不改名、不动 mtime。 */

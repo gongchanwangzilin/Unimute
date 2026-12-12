@@ -40,7 +40,14 @@ final class TestInstance {
     }
 
     static Path bare(Path root) throws IOException {
+        Files.createDirectories(root);
+        return root;
+    }
+
+    /** 有版本目录与存档，但没有任何启动器标记（用于 INSTALL_LAUNCHER_UNRECOGNISED）。 */
+    static Path noLauncher(Path root) throws IOException {
         parent(root);
+        common(root);
         return root;
     }
 

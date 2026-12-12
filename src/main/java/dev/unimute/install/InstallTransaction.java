@@ -107,7 +107,10 @@ final class InstallTransaction {
         }
         java.util.Map<String, String> installed = new java.util.LinkedHashMap<>();
         for (String relative : created) {
-            installed.put(relative, Backup.sha256(root.resolve(relative)));
+            Path written = root.resolve(relative);
+            if (Files.isRegularFile(written)) {
+                installed.put(relative, Backup.sha256(written));
+            }
         }
         InstallLedger ledger = new InstallLedger(installId, TOOL_VERSION, bootJarVersion,
                 backup.directory().getFileName().toString(), created, java.util.Map.copyOf(installed));

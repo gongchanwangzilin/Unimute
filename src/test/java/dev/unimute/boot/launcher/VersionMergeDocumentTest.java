@@ -146,7 +146,9 @@ class VersionMergeDocumentTest {
     @Test
     void perturbingOneLibraryPathChangesTheMergedDocument() throws Exception {
         JsonNode base = VersionMerge.merge(parent(), child());
-        String perturbed = parent().toString().replace("a/core.jar", "a/core-perturbed.jar");
+        String perturbed = parent().toString().replace(
+                "com/mojang/minecraft/1.20.1/minecraft-1.20.1.jar",
+                "com/mojang/minecraft/1.20.1/minecraft-1.20.1-perturbed.jar");
         JsonNode changed = VersionMerge.merge(parse(perturbed), child());
 
         assertNotEquals(base.toString(), changed.toString(), "改了一个库的路径，合并结果必须不同（否则合并是空的）");

@@ -128,7 +128,9 @@ class InstallerRoundTripTest {
         }
         String text = printed.toString(StandardCharsets.UTF_8);
         int marker = text.indexOf("MERGED_JSON_POSTURE");
-        byte[] printedBytes = text.substring(0, marker).stripTrailing().getBytes(StandardCharsets.UTF_8);
+        String region = text.substring(0, marker);
+        assertTrue(region.endsWith("\n"), "打印区必须以换行收尾");
+        byte[] printedBytes = region.substring(0, region.length() - 1).getBytes(StandardCharsets.UTF_8);
 
         run(instance, "--jar", bootJar.toString(), "--boot-version", "0.1.0");
         byte[] written = Files.readAllBytes(instance.resolve("versions/1.20.1-unimute/1.20.1-unimute.json"));

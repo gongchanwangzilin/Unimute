@@ -300,8 +300,19 @@ public final class VersionMerge {
             return token;
         }
         int equals = token.indexOf('=');
-        return equals < 0 ? token : token.substring(0, equals);
+        if (equals >= 0) {
+            return token.substring(0, equals);
+        }
+        java.util.regex.Matcher memory = JVM_MEMORY.matcher(token);
+        if (memory.matches()) {
+            return memory.group(1);
+        }
+        return token;
     }
+
+    /** 单横线、值直接粘在后面的 JVM 选项：{@code -Xmx4G} / {@code -Xms512m} / {@code -Xss1m}。 */
+    private static final java.util.regex.Pattern JVM_MEMORY =
+            java.util.regex.Pattern.compile("^(-X(?:mx|ms|ss))[0-9].*$");
 
     /**
      * {@code rules} 求值：没有 rules 就是放行；有就交给 {@link VersionManifest#allows} 那一份实现。

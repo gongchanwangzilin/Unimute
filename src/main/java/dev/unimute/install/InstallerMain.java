@@ -81,9 +81,14 @@ public final class InstallerMain {
                 }
             }
         } catch (InstallRefusal refusal) {
-            out.println(refusal.line());
+            reportDefect(out, refusal.line());
             return 1;
         }
+    }
+
+    /** 唯一的失败汇：一行带码判决（码 + 证据 + 下一步）。 */
+    private static void reportDefect(PrintStream out, String line) {
+        out.println(line);
     }
 
     private static Path profileTarget(Path root, InstanceShape shape) {

@@ -2892,5 +2892,29 @@
     "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/host/LoaderNestedNotesTest.java", "src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java" ],
     "removed" : [ ],
     "reason" : "#476 L-3 的 SRG 成员名桥与 L-4 的嵌套提示补上一组判定来源用例：新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java、src/test/java/dev/unimute/host/LoaderNestedNotesTest.java；host/** 与 net/minecraftforge/** 不在冻结根内，故 host/SrgMemberNames.java、host/ModByteProjection.java、host/LoaderMain.java 与 ObfuscationReflectionHelper.java 不进账。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 274,
+    "version" : "1.2.300",
+    "manifestSha256" : "8d642c9fa7a5308168cb5a24ee147db31f30849324de14122eac86874959cb7a",
+    "anchorSha256" : "7a74863d6ede64f11d1911831801dcbd1f86c4ee6071fd1358fc91f55741f7a5",
+    "previousEntrySha256" : "e5e098c3f2f73d0ebc92ca972f4fbac4d78b69385fc4deed639d5e1a803f2307",
+    "commit" : "be5f2c1d14ca0bad7b481bd81ba511f92df14e62",
+    "parentCommit" : "7b613e3fc71e12dbdddcef18bd22d4e92980c135",
+    "added" : [ "src/test/java/dev/unimute/convert/AccessWidenerTransitiveParseTest.java", "src/test/java/dev/unimute/host/AccessWidenerApplicationTest.java" ],
+    "changed" : [ "contracts/compat.json", "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/AccessWidenerTransitiveParseTest.java", "src/test/java/dev/unimute/host/AccessWidenerApplicationTest.java" ],
+    "removed" : [ ],
+    "reason" : "#477 让 access widener 的传递维度真正作用到类字节：schema amendment 给 aw 条目加可选 transitive 字段（缺省按不传递处理，旧 IR 读进来语义不变），contracts/compat.json 的 umir 摘要在同一笔重算（declaredSha 由 fcd2bf61 变 257205e0）。新增 2 / 变更 2 / 移除 0。新增 src/test/java/dev/unimute/convert/AccessWidenerTransitiveParseTest.java、src/test/java/dev/unimute/host/AccessWidenerApplicationTest.java；变更 schema/umir-v1.schema.json、contracts/compat.json。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 275,
+    "version" : "1.2.301",
+    "manifestSha256" : "9affd34151d90d41fb261cb649c7b56c2b8b36e4e73792d1709ea915c5119819",
+    "anchorSha256" : "d8c95aaa4e00c185db067bffdb4da009db2e4f67ab47f0281a8637d978b53f90",
+    "previousEntrySha256" : "48a8ab161a6697facfc24308a8db470216787a0bec0aa4d33cf3572933b08953",
+    "commit" : "cb7ec24976230e68d6016ba4bb40f2c0ee337b12",
+    "parentCommit" : "be5f2c1d14ca0bad7b481bd81ba511f92df14e62",
+    "added" : [ ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java" ],
+    "removed" : [ ],
+    "reason" : "#477 的 access widener 应用路径让 architectury-9.2.14-fabric 的真实缺口由 284 降到 30（CI run 49014404635 在 head cb7ec2497 上对 45 件的实测，问题清单里只有这一件），按该用例自身口径「变少也失败并要求同步更新基线」把基线一并改掉：变更 1 / 新增 0 / 移除 0，唯一路径 src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java，其余 44 件一个未动。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

@@ -980,7 +980,11 @@ public final class LoaderPipeline {
                 ForgeConverter.Outcome outcome = forgeConverter.convert(jar);
                 if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
                     for (UmIr.Mod ir : converted.irs()) {
-                        collector.converted(ir, GapLedger.reconcile(ir, converted.gaps()), converted.gaps());
+                        collector.converted(
+                                ir,
+                                converted.reconciliationOf(ir),
+                                converted.gaps(),
+                                converted.surfaceFor(ir));
                     }
                 } else if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
                     collector.refused(refused.refusal());
@@ -991,7 +995,11 @@ public final class LoaderPipeline {
             case NEOFORGE -> {
                 for (NeoForgeConverter.Outcome outcome : neoForgeConverter.convertAll(jar)) {
                     if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
-                        collector.converted(converted.ir(), converted.reconciliation(), converted.gaps());
+                        collector.converted(
+                                converted.ir(),
+                                converted.reconciliation(),
+                                converted.gaps(),
+                                converted.surface());
                     } else if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
                         collector.refused(refused.refusal());
                     } else {
@@ -1002,7 +1010,11 @@ public final class LoaderPipeline {
             case FABRIC -> {
                 for (FabricConverter.Outcome outcome : fabricConverter.convertAll(jar)) {
                     if (outcome instanceof FabricConverter.Outcome.Converted converted) {
-                        collector.converted(converted.ir(), converted.reconciliation(), converted.gaps());
+                        collector.converted(
+                                converted.ir(),
+                                converted.reconciliation(),
+                                converted.gaps(),
+                                converted.surface());
                     } else if (outcome instanceof FabricConverter.Outcome.Refused refused) {
                         collector.refused(refused.refusal());
                     } else {
@@ -1109,10 +1121,16 @@ public final class LoaderPipeline {
          * 而玩家与模组作者要的是「哪个声明没承载、为什么」。这里把缺口本体一起收下，逐条落成一行。
          */
         void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation,
-                List<dev.unimute.failure.CapabilityGap> gaps) {
+                List<dev.unimute.failure.CapabilityGap> gaps, GapLedger.DeclarationSurface surface) {
             for (dev.unimute.failure.CapabilityGap gap : gaps) {
                 unmappedDebts.add("放弃：" + gap.code() + " 模组=" + ir.mod().id()
                         + " 声明=" + gap.declaration() + " 位置=" + gap.location() + " 原因=" + gap.reason());
+            }
+            // 「哪一段没被核对」必须进启动摘要：写在代码注释里没人读，而读报表的人有权知道
+            // 这一栏的数字是不是对过账的。但它**不进**「本次放弃了什么」那份清单——那一栏说的是
+            // 「我们放弃了什么」，塞一条观测量进去等于把观测挤进制品声明通道；改走独立观测行。
+            for (String line : surface.unaccountableLines()) {
+                formatNotes.add(line + " 模组=" + ir.mod().id());
             }
             mods.add(ir);
             reconciliations.putAll(reconciliationOf(ir, reconciliation));

@@ -117,12 +117,14 @@ public final class FabricConverter {
          *
          * @param gaps         已登记能力缺口（我方债）
          * @param observations 制品没声明、我们只是记下来的观察，不计入判决
+         * @param surface      读原件时数出来的逐段条数：对账的分母（不是产出侧的累加）
          */
         record Converted(
                 UmIr.Mod ir,
                 List<dev.unimute.failure.CapabilityGap> gaps,
                 List<UmIr.UnmappedDeclaration> observations,
-                String source)
+                String source,
+                GapLedger.DeclarationSurface surface)
                 implements Outcome {
 
             public Converted {
@@ -131,16 +133,16 @@ public final class FabricConverter {
             }
 
             public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) {
-                this(ir, gaps, List.of(), "FRESH");
+                this(ir, gaps, List.of(), "FRESH", GapLedger.DeclarationSurface.unavailable("便捷构造没有带原件清单计数"));
             }
 
             public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, String source) {
-                this(ir, gaps, List.of(), source);
+                this(ir, gaps, List.of(), source, GapLedger.DeclarationSurface.unavailable("便捷构造没有带原件清单计数"));
             }
 
-            /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
+            /** 逐段对账：原件条数 vs 承载 + 缺口 + 留痕，差一条就抛（判据见 {@link GapLedger#reconcile}）。 */
             public GapLedger.Reconciliation reconciliation() {
-                return GapLedger.reconcile(ir, gaps);
+                return GapLedger.reconcile(ir, gaps, surface);
             }
 
             /** 被忽略的 Mixin 配置键（{@code <配置>#<键>}），供 PASS 行逐条列出。 */
@@ -267,6 +269,14 @@ public final class FabricConverter {
         private final Set<String> metadataKeys = new java.util.LinkedHashSet<>();
         private final List<UmIr.AccessWidener> accessWideners = new ArrayList<>();
         private final List<UmIr.Provided> provides = new ArrayList<>();
+        /**
+         * 逐段「原件里写了多少条」——对账的<b>分母</b>。
+         *
+         * <p>只在读原件的那一处数（{@code fabric.mod.json} 的 section 与数组长度、mixin 配置声明的条数），
+         * 不从产出的 IR 反推：从产出侧累加出来的分母与分子必然相等，那条对账等于没做。
+         */
+        private final Map<GapLedger.Segment, Integer> declaredCounts =
+                new java.util.EnumMap<>(GapLedger.Segment.class);
         private UmIr.Side side = UmIr.Side.BOTH;
 
         Session(SourceJar jar, MappingProfile profile) throws IOException {
@@ -307,9 +317,19 @@ public final class FabricConverter {
             side = readEnvironment();
             rejectUnknownTopLevelKeys(known);
             convertAccessWidener();
+            // 每一段前后各取一次 unmapped 长度：差值就是这一段产生的声明条数。段与段之间没有交叠，
+            // 所以这是「这一段写了几条」，不是「整个套件一共几条」。
+            int beforeEntrypoints = unmapped.size();
             convertEntrypoints();
+            int entrypointGaps = gapCountSince(beforeEntrypoints);
+            // mixin 那一段的缺口是**段内明细**（配置键 / mixin 类 / 注入点各自的记账）：
+            // 一份配置声明要么产出一份 `MixinConfig`，要么整件拒绝，所以段级的缺口恒为 0。
+            // 段内那些条目不参与 `mixins` 段等式——它们不是 1:1（一个 @Inject(method="a;b") 合法地
+            // 产出两个注入目标），硬凑进来只会把正常制品判成账不平。
             convertMixins();
+            int beforeDependencies = unmapped.size();
             convertDependencies();
+            int dependencyGaps = gapCountSince(beforeDependencies);
 
             GapLedger.Split split = GapLedger.split(unmapped, metadataKeys);
             if (!split.blocked().isEmpty()) {
@@ -334,7 +354,28 @@ public final class FabricConverter {
                                         .toList()));
                 return new Outcome.Refused(refusal, Optional.of(audit));
             }
-            return new Outcome.Converted(assemble(List.of()), split.gaps(), split.notes(), "FRESH");
+            // 分母与分子出自不同来源：declared 是读 fabric.mod.json / mixin 配置时数出来的条数，
+            // 分子由 GapLedger.reconcile 从 IR 现数并加上本段的缺口条数。
+            GapLedger.DeclarationSurface surface = new GapLedger.DeclarationSurface(
+                    declaredCounts,
+                    Map.of(
+                            GapLedger.Segment.ENTRYPOINTS, entrypointGaps,
+                            GapLedger.Segment.DEPENDENCIES, dependencyGaps,
+                            GapLedger.Segment.MIXIN_CONFIGS, 0),
+                    Map.of(),
+                    Map.of());
+            return new Outcome.Converted(assemble(List.of()), split.gaps(), split.notes(), "FRESH", surface);
+        }
+
+        /** 从 {@code from} 到当前末尾新增的、会被 {@link GapLedger} 判成能力缺口（不是观测）的条数。 */
+        private int gapCountSince(int from) {
+            int count = 0;
+            for (int index = from; index < unmapped.size(); index++) {
+                if (GapLedger.kindOf(unmapped.get(index).declaration(), metadataKeys) == GapLedger.Kind.GAP) {
+                    count++;
+                }
+            }
+            return count;
         }
 
         /**
@@ -715,15 +756,24 @@ public final class FabricConverter {
                         new TreeMap<>(asMap(node)).entrySet()) {
                     SlotContract contract = SLOTS.get(section.getKey());
                     if (contract == null) {
+                        // 不认识的插槽整段记一条缺口：原件这一段的「条数」就是 1（一个 section 一条账）。
+                        declaredCounts.merge(GapLedger.Segment.ENTRYPOINTS, 1, Integer::sum);
                         unsupportedMetadataKey(
                                 "entrypoints." + section.getKey(),
                                 MOD_JSON_ENTRY + "#/entrypoints/" + section.getKey(),
                                 "v1 未定义的入口点键，插槽由我们定义：这个钩子不会被调用（我方债），制品照常装载");
                         continue;
                     }
+                    declaredCounts.merge(
+                            GapLedger.Segment.ENTRYPOINTS, declaredEntrypointValues(section.getValue()), Integer::sum);
                     addEntrypointValues(section.getKey(), contract, section.getValue());
                 }
             }
+        }
+
+        /** 一条入口点 section 在原件里写了几条：字符串是 1 条，数组按元素数，其余形态整段只算 1 条（它记一条缺口）。 */
+        private static int declaredEntrypointValues(com.fasterxml.jackson.databind.JsonNode values) {
+            return values.isArray() ? values.size() : 1;
         }
 
         private void addEntrypointValues(
@@ -821,6 +871,9 @@ public final class FabricConverter {
                     readMixinEntry(node.get(index), index).ifPresent(
                             entry -> entries.merge(entry.config(), entry, MixinEntry::mergedWith));
                 }
+                // 同一份配置被多条声明指向时合并成一份（上游语义），所以分母按**不同配置路径**数：
+                // 数成数组长度的话，重复声明一份配置的正常制品会被判成账不平。
+                declaredCounts.put(GapLedger.Segment.MIXIN_CONFIGS, entries.size());
                 for (MixinEntry entry : entries.values()) {
                     convertMixinConfig(entry.config(), entry.index(), entry.environment());
                 }
@@ -1752,6 +1805,13 @@ public final class FabricConverter {
         }
 
         private void convertDependencies() {
+            // 分母取自原件的 5 个依赖段：对象段按条目数，非对象段整段算 1 条（映射器对整段记一条未映射）。
+            for (String sectionKey : DEPENDENCY_SECTION_KEYS) {
+                int declaredInSection = java.util.Optional.ofNullable(root.get(sectionKey))
+                        .map(section -> section.isObject() ? section.size() : 1)
+                        .orElse(0);
+                declaredCounts.merge(GapLedger.Segment.DEPENDENCIES, declaredInSection, Integer::sum);
+            }
             DependencyMappingResult mapped = new FabricDependencyMapper().map(root);
             for (DependencyMappingResult.Unmapped item : mapped.unmapped()) {
                 String detail = item.declaration() + " @ " + item.pointer() + ": " + item.reason();

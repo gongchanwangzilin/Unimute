@@ -175,8 +175,8 @@ public final class CodeLabels {
                 "CLS-028"));
         register(map, new Label(
                 Refusals.MAPPING_PROFILE_ABSENT, Owner.LOADER_DEFECT,
-                "这个游戏版本我们没有对应的版本档案，这次没有装载；它不是模组的问题，是我们的档案还没做到这一版。",
-                "把游戏目录里的启动报告和我们答的版本一起交给我们；补上这一版的档案后可以直接再试。",
+                "这个游戏版本还没有对应的版本档案，这次没有装载；它不是模组的问题，是加载器的档案还没做到这一版。",
+                "把游戏目录里的启动报告与本次答的版本一并交给加载器维护者；补上这一版的档案后可以直接再试。",
                 "CLS-028"));
         register(map, new Label(
                 Refusals.NOT_A_FORGE_MOD_ARTIFACT, Owner.MOD_DEFECT,

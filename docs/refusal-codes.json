@@ -70,7 +70,7 @@
     {"code": "LANGUAGE_ADAPTER_UNSUPPORTED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-006", "zh_hint": "这个模组用一种非 Java 语言写的入口，加载器还没有对应的适配层；游戏可以继续，它的初始化不会执行。"},
     {"code": "LAUNCH_PLUGIN_UNSUPPORTED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-006", "zh_hint": "这个模组带了启动插件，加载器整段启动插件流程都还没有；游戏可以继续，插件做的改动不会发生。"},
     {"code": "MAPPING_NAMESPACE_COLUMN_ABSENT", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-006", "zh_hint": "这张映射表里没有需要的那一列名字，这次名字换不过来；游戏可以继续，但换不过去的部分不会生效。"},
-    {"code": "MAPPING_PROFILE_ABSENT", "kind": "refusal", "category": "LOADER_DEFECT", "clause": "CLS-028", "zh_hint": "这个游戏版本我们没有对应的版本档案，这次没有装载；它不是模组的问题，是我们的档案还没做到这一版。"},
+    {"code": "MAPPING_PROFILE_ABSENT", "kind": "refusal", "category": "LOADER_DEFECT", "clause": "CLS-028", "zh_hint": "这个游戏版本还没有对应的版本档案，这次没有装载；它不是模组的问题，是加载器的档案还没做到这一版。"},
     {"code": "MAPPING_TABLE_SHA_MISMATCH", "kind": "refusal", "category": "MOD_DEFECT", "clause": "CLS-004", "zh_hint": "发行包里的映射表与清单登记的校验和对不上，加载器按规则拒绝加载，游戏没有启动（疑似损坏或被替换）；请重新下载完整发行包。"},
     {"code": "MAPPING_TABLE_UNPINNED", "kind": "refusal", "category": "MOD_DEFECT", "clause": "CLS-004", "zh_hint": "发行包里的映射表没有在发行清单里登记，加载器按规则拒绝加载，游戏没有启动；请重新下载完整发行包。"},
     {"code": "MC_VERSION_UNDECLARED", "kind": "gap", "category": "OBSERVATION", "clause": "CLS-028", "zh_hint": "这个模组没有写它是给哪个游戏版本做的，加载器无从核对；不影响加载。"},

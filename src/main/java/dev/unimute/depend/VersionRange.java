@@ -34,6 +34,15 @@ public sealed interface VersionRange {
     enum Match { MATCHES, DOES_NOT_MATCH, UNCERTAIN }
 
     /**
+     * 纯数字限定符（{@code 3.0.0-0}、{@code 3.0.0-1}）的预发布名次。
+     *
+     * <p>Maven 里数值限定符排在所有具名限定符之后、发行版之前（{@code -alpha} < {@code -rc} < {@code -0} < 发行版），
+     * 所以它取「紧贴发行版」的那一档。次序判据只依赖「任何预发布都早于同核心的发行版」与「数值之间按数值比」，
+     * 与 {@code snapshot} 同档只在 {@code 3.0.0-1} 与 {@code 3.0.0-snapshot1} 这种我们不需要区分的比较上才可见。
+     */
+    int NUMERIC_PRERELEASE_RANK = -1;
+
+    /**
      * 可比较的版本：核心数字段 + 预发布排名 + 预发布序号。
      *
      * <p>核心段按「缺段补 0」逐段比较（{@code 1.2} 与 {@code 1.2.0} 相等）；核心相同才比预发布。
@@ -127,6 +136,9 @@ public sealed interface VersionRange {
      * <p>规则（Forge/NeoForge 真实制品）：{@code +} 之后是构建元数据，整段丢弃；
      * {@code -} 之后的限定符若全部是构建标记（{@code forge}、{@code neoforge}、{@code mc1.20.1}
      * 这类）也丢弃；若以预发布关键字开头（{@code beta}、{@code rc1}）则记排名与序号；
+     * <b>纯数字限定符（{@code 3.0.0-0}、{@code 3.0.0-1}）按 Maven 语义记成数值预发布</b>
+     * （见 {@link #NUMERIC_PRERELEASE_RANK}）——{@code -0} 是「含所有预发布」的下界写法，
+     * 判成读不懂会把写着它的正常制品拒掉（trinkets 的 {@code >=3.0.0-0}）；
      * 其余一律 {@link VersionText.Unknown}——我们说不出它排在哪里。
      */
     static VersionText versionText(String text) {
@@ -156,6 +168,14 @@ public sealed interface VersionRange {
             return new VersionText.Known(Version.release(segments));
         }
         String head = leftovers.get(0).toLowerCase(Locale.ROOT);
+        if (!head.isEmpty() && Character.isDigit(head.charAt(0))) {
+            // 纯数字限定符（Maven 语义）：`3.0.0-0` 是「含所有预发布」的下界写法，fabric 生态里常见
+            // （trinkets 的 `>=3.0.0-0`）。它就是「最小的预发布」：早于同核心的发行版，数值之间按数值比。
+            // 判成 Unparseable 会把正常制品拒在能力缺口上——那是误杀，不是我们读不懂。
+            // 后面还跟着点分记号时（`3.0.0-0.1`）只取首段数字当序号，与预发布关键字那条同一口径。
+            return new VersionText.Known(new Version(
+                    segments, NUMERIC_PRERELEASE_RANK, ordinal(leadingDigits(head))));
+        }
         for (String keyword : prereleaseKeywords()) {
             if (!head.startsWith(keyword)) {
                 continue;
@@ -170,13 +190,10 @@ public sealed interface VersionRange {
             // 真实写法）。这些记号是预发布构建的流水号分段，次序判据只依赖「任何预发布都早于同核心的
             // 发行版」这一条，所以这里取首段数字当序号、其余分段丢弃——判成「读不懂」会让 fabric-api
             // 的六个内嵌模块整块跳过（NESTED_JAR_UNSUPPORTED），那是误杀不是能力缺口。
-            int digits = 0;
-            while (digits < ordinalDigits.length() && Character.isDigit(ordinalDigits.charAt(digits))) {
-                digits++;
-            }
-            if (digits > 0) {
-                return new VersionText.Known(new Version(
-                        segments, prereleaseRank(keyword), ordinal(ordinalDigits.substring(0, digits))));
+            String digits = leadingDigits(ordinalDigits);
+            if (!digits.isEmpty()) {
+                return new VersionText.Known(
+                        new Version(segments, prereleaseRank(keyword), ordinal(digits)));
             }
         }
         return new VersionText.Unknown(qualifier);
@@ -250,6 +267,15 @@ public sealed interface VersionRange {
             case "alpha" -> -6;
             default -> 0;
         };
+    }
+
+    /** 前导数字串（{@code "19.38.b"} → {@code "19"}，没有前导数字给空串）。 */
+    private static String leadingDigits(String text) {
+        int digits = 0;
+        while (digits < text.length() && Character.isDigit(text.charAt(digits))) {
+            digits++;
+        }
+        return text.substring(0, digits);
     }
 
     private static boolean digitsOnly(String text) {

@@ -2760,5 +2760,17 @@
     "changed" : [ "contracts/compat.json", "src/test/java/dev/unimute/host/cli/CliSurfaceTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 262：PR #462（CLI 四开关，重起笔）。第 24 波冻结。新增 1 项 / 变更 1 项 / 移除 0 项。本笔含一次 compat.json 内容重算（cli 行 sha256 因文档更新而变，版本号未变）：docs/loader-cli-contract.md 被 #462 改动，CompatContract --check 报 drift id=cli declaredSha=b3ab889f78e5 actualSha=1add9685582393bb8a10218cc8772659e797a65339865ae6ee48e1d093c62d6b，故先跑 --write 再冻结（--check 随后 COMPAT ok items=5）。新增：src/test/java/dev/unimute/host/cli/CliSurfaceTest.java。变更：contracts/compat.json（cli 行 sha256 重算；协议版本与五项 version 均未变）。CLI 四开关：--convert-only / --plan-only / --gaps / --version；本笔用 #462 新 head 1888dfa54（显式清单路径不再回退到工作目录）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 263,
+    "version" : "1.2.289",
+    "manifestSha256" : "002fb37f389c2afba95ca04cc404afc69dcb0045ceb25780a611488845d5df4e",
+    "anchorSha256" : "74c36ae90e6d02a2cdc2a4449bb6c397fa60cd86a5ed85330659eb8e949613de",
+    "previousEntrySha256" : "0dd9da02170b14b7dcd869bee39315c9e37ad8f4ab4b80d1b62156bd4fd59634",
+    "commit" : "157d2c49b7d5ce428373a82100ff9825e8fd287e",
+    "parentCommit" : "7347475daf1c1449807113e48585938266ef1591",
+    "added" : [ "src/test/java/dev/unimute/host/MemberNamespaceRewriteTest.java", "src/test/java/dev/unimute/plan/InjectionMergeTest.java", "src/test/java/dev/unimute/plan/MemberNamespacePlanTest.java", "src/test/java/dev/unimute/plan/RenderTierTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/MemberNamespaceRewriteTest.java", "src/test/java/dev/unimute/inject/LandingTristateTest.java", "src/test/java/dev/unimute/plan/InjectionMergeTest.java", "src/test/java/dev/unimute/plan/MemberNamespacePlanTest.java", "src/test/java/dev/unimute/plan/RenderTierTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 263：批 4（合并 #461 + #460）。第 25 波冻结。新增 4 项 / 变更 2 项 / 移除 0 项。新增：src/test/java/dev/unimute/host/MemberNamespaceRewriteTest.java（#460）、src/test/java/dev/unimute/plan/InjectionMergeTest.java（#461）、src/test/java/dev/unimute/plan/MemberNamespacePlanTest.java（#460）、src/test/java/dev/unimute/plan/RenderTierTest.java（#460）。变更：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（#460 补 P5 五个新码进镜像清单）、src/test/java/dev/unimute/inject/LandingTristateTest.java（#461 A4 双持修复）。两笔合并无冲突，镜像清单按两边都留、未重排。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
   } ]
 }

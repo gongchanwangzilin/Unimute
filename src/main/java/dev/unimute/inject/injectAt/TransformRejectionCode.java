@@ -97,11 +97,21 @@ public enum TransformRejectionCode {
     /**
      * 处理器形参对不上落点处的局部变量帧：形参比帧多，或某一位的类型不同。
      *
-     * <p>上游在 {@code CAPTURE_FAILHARD} 下抛 {@code InjectionError}，{@code CAPTURE_FAILSOFT} 下打印警告并
-     * 跳过该注入点（{@code CallbackInjector.java:470-500}）。我们在变换阶段直接拒绝并写明哪一位对不上：
-     * 跳过就是静默少做，拒绝能立刻看见。
+     * <p>三档结局分开（{@code CallbackInjector.java:470-500}）：{@code CAPTURE_FAILSOFT} 打印警告并跳过该注入点，
+     * {@code CAPTURE_FAILHARD} 硬失败，{@code CAPTURE_FAILEXCEPTION} 生成必抛桩。本码用于后两档；
+     * {@code FAILSOFT} 的那一条也带本码，但台账状态是「跳过」而不是「拒绝」——跳过不是静默：
+     * 它同样是台账上的一行，只是不把整件制品判死。
      */
     INJECT_LOCALS_SIGNATURE_UNMATCHED,
+
+    /**
+     * {@code locals = CAPTURE_FAILEXCEPTION} 而帧与处理器形参对不上。
+     *
+     * <p>上游对这一档的处理与其余两档都不同（{@code CallbackInjector.java:470-500}）：它生成一个
+     * <b>必抛 {@code InjectionError} 的桩</b>，把失败推迟到调用那一刻。我们不在变换期造桩——那会让崩溃
+     * 堆栈落在运行期、看起来像游戏崩了；改用这一枚专属码，在变换期停下并点名，三档因此各有各的结局。
+     */
+    INJECT_LOCALS_FAIL_EXCEPTION,
 
     /** 声明的 {@code CAPTURE_*} 要捕获局部变量，而落点处第一个非形参槽之后没有任何活着的变量。 */
     INJECT_LOCALS_EMPTY_FRAME,

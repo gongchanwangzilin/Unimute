@@ -1745,6 +1745,17 @@ public final class LoaderMain {
             if (relative.isBlank()) {
                 continue;
             }
+            if (relative.contains("@")) {
+                // Forge 安装器的内嵌载荷写成 `…-BINPATCH-client@lzma.jar`：它长得像 jar、实际是 lzma 数据。
+                // 少数一件不算「我们缺件」——把它算进声明会让 coverage 永远 INCOMPLETE。
+                continue;
+            }
+            if (!relative.endsWith(".jar")) {
+                // 版本 json 里也有非 jar 载荷（Forge 安装器的 `@lzma` 内嵌包、mcp_config 的 zip）：
+                // 它们不是类库。把它们算进「声明」会让 coverage 永远 INCOMPLETE——那是把「这一版不需要它」
+                // 写成「我们缺件」，方向反了。
+                continue;
+            }
             declared++;
             for (Path candidateRoot : roots) {
                 Path jar = candidateRoot.resolve(relative);

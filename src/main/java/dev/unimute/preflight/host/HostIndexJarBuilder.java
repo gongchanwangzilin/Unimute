@@ -803,9 +803,12 @@ public final class HostIndexJarBuilder {
         Objects.requireNonNull(libraryJars, "libraryJars");
         Map<String, byte[]> classes = new TreeMap<>();
         Map<String, String> origins = new LinkedHashMap<>();
-        addSourceClasses(clientJar, classes, origins);
+        // 客户端 jar 的类记成「主源」：库同名的那些只有在事实相同才允许跳过，事实不同必须拒。
+        java.util.Set<String> primary = new java.util.TreeSet<>();
+        addSourceClasses(clientJar, classes, origins, primary);
+        primary.addAll(classes.keySet());
         for (Path library : libraryJars) {
-            addSourceClasses(requireFile(library, "libraryJar"), classes, origins);
+            addSourceClasses(requireFile(library, "libraryJar"), classes, origins, primary);
         }
         Path merged = Files.createTempFile("host-index-sources-", ".jar");
         try (ZipOutputStream sink = new ZipOutputStream(Files.newOutputStream(merged))) {
@@ -819,10 +822,19 @@ public final class HostIndexJarBuilder {
     }
 
     private static void addSourceClasses(
-            Path jar, Map<String, byte[]> classes, Map<String, String> origins) throws IOException {
+            Path jar,
+            Map<String, byte[]> classes,
+            Map<String, String> origins,
+            java.util.Set<String> primary)
+            throws IOException {
         try (ZipFile zip = new ZipFile(jar.toFile())) {
             for (ZipEntry entry : java.util.Collections.list(zip.entries())) {
                 if (!entry.getName().endsWith(CLASS_SUFFIX)) {
+                    continue;
+                }
+                // 只并「可索引的类」：`module-info.class`（含多版本 jar 的 `META-INF/versions/N/…`）是打包
+                // 元数据，不是类型；两份库各带一份且字节不同是常态，把它们当冲突会把每次并库都判死。
+                if (entry.getName().endsWith("module-info.class") || entry.getName().startsWith("META-INF/")) {
                     continue;
                 }
                 byte[] bytes;
@@ -838,8 +850,26 @@ public final class HostIndexJarBuilder {
                 if (java.util.Arrays.equals(previous, bytes)) {
                     continue;
                 }
-                throw new HostClassIndex.ConflictingClassException(
-                        name, origins.get(name), jar.getFileName().toString());
+                // 同名不同字节在真实库集里是常态（fat jar 自带 shade 过的 asm、同一坐标的多份复制）。
+                // 判据与 {HostClassIndex} 一致：比**类的事实**（父类 / 接口 / 字段与方法签名），不比原始字节——
+                // 两次编译同一份源码字节也会不同，比字节会把正常的库集判死。事实相同就留先到的那份并打印，
+                // 事实不同才拒（那才是真的两份不同的类）。
+                if (factsOf(previous).equals(factsOf(bytes))) {
+                    System.out.println("library-list shadowed class=" + name
+                            + " kept=" + origins.get(name) + " dropped=" + jar.getFileName());
+                    continue;
+                }
+                // 宿主自己的类（客户端 jar 的那些）**不许**被库覆盖：那才是这道闸门要防的事
+                // （索引说某个原版类有事实 X、真宿主是 Y，结论会集体指向模组）。
+                if (primary.contains(name) || name.startsWith("net/minecraft/")) {
+                    throw new HostClassIndex.ConflictingClassException(
+                            name, origins.get(name), jar.getFileName().toString());
+                }
+                // 第三方库之间的同名不同事实（asm 9.6 与某个 fat jar 里 shade 的 asm）按 classpath 语义
+                // **先到者胜**，并逐条打印：JVM 解析到的就是先到的那一份，索引必须与它一致。
+                System.out.println("library-list shadowed class=" + name
+                        + " kept=" + origins.get(name) + " dropped=" + jar.getFileName()
+                        + " reason=facts-differ(classpath-first-wins)");
             }
         }
     }
@@ -2000,5 +2030,31 @@ public final class HostIndexJarBuilder {
         List<String> interfaces() {
             return interfaces;
         }
+    }
+
+    /** 一个类文件的事实：父类、接口、字段与方法签名（与 {@link HostClassIndex} 的判据同一形态）。 */
+    private static String factsOf(byte[] bytes) {
+        org.objectweb.asm.ClassReader reader = new org.objectweb.asm.ClassReader(bytes);
+        StringBuilder facts = new StringBuilder();
+        facts.append(reader.getSuperName()).append('|');
+        facts.append(String.join(",", reader.getInterfaces())).append('|');
+        java.util.Set<String> members = new java.util.TreeSet<>();
+        reader.accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+            @Override
+            public org.objectweb.asm.FieldVisitor visitField(
+                    int access, String name, String descriptor, String signature, Object value) {
+                members.add("F " + name + descriptor);
+                return null;
+            }
+
+            @Override
+            public org.objectweb.asm.MethodVisitor visitMethod(
+                    int access, String name, String descriptor, String signature, String[] exceptions) {
+                members.add("M " + name + descriptor);
+                return null;
+            }
+        }, org.objectweb.asm.ClassReader.SKIP_CODE);
+        facts.append(String.join(";", members));
+        return facts.toString();
     }
 }

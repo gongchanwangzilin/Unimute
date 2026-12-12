@@ -167,6 +167,9 @@ public final class HostIndexJarMain {
             // 版本 json 展开：**规则的唯一实现**在 LibraryApplicability（与 LoaderMain 共用），
             // 这样「生成索引时算几条」与「运行期算几条」永远是同一个数。
             java.util.List<Path> listed = new java.util.ArrayList<>();
+            // 同一 group:artifact 在版本清单里出现多次是常态（Forge profile 会同时列 gson 2.10 与 2.10.1）：
+            // 启动器的语义是**后声明的赢**（classpath 顺序），这里照做但逐条打印，绝不静默。
+            java.util.List<String> listedCoordinates = new java.util.ArrayList<>();
             com.fasterxml.jackson.databind.JsonNode root;
             try (java.io.InputStream input = java.nio.file.Files.newInputStream(libraryVersionJson)) {
                 root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(input);
@@ -182,11 +185,27 @@ public final class HostIndexJarMain {
                 if (relative.isBlank()) {
                     continue;
                 }
+                if (!relative.endsWith(".jar")) {
+                    // 版本 json 里也有非 jar 载荷（Forge 安装器的 `@lzma` 内嵌包这类）：它们不是类库，
+                    // 记一行说明并跳过，不把它们算成「声明了却没解析到」。
+                    out.println("library-list skipped non-jar relative=" + relative);
+                    continue;
+                }
                 boolean found = false;
                 for (Path root0 : libraryRoots) {
                     Path candidate = root0.resolve(relative);
                     if (java.nio.file.Files.isRegularFile(candidate)) {
-                        listed.add(candidate);
+                        String coordinate = coordinateOf(library.path("name").asText(""), relative);
+                        int previous = listedCoordinates.indexOf(coordinate);
+                        if (previous >= 0) {
+                            out.println("library-list deduplicated coordinate=" + coordinate
+                                    + " replaced=" + listed.get(previous).getFileName()
+                                    + " by=" + candidate.getFileName());
+                            listed.set(previous, candidate);
+                        } else {
+                            listed.add(candidate);
+                            listedCoordinates.add(coordinate);
+                        }
                         found = true;
                         break;
                     }
@@ -361,5 +380,14 @@ public final class HostIndexJarMain {
         String version = parts[2];
         String classifier = parts.length > 3 ? "-" + parts[3] : "";
         return group + "/" + artifact + "/" + version + "/" + artifact + "-" + version + classifier + ".jar";
+    }
+
+    /** 版本清单里的 {@code group:artifact}（用于「同坐标后来的赢」，与 classpath 语义一致）。 */
+    private static String coordinateOf(String name, String relative) {
+        String[] parts = name.split(":");
+        if (parts.length >= 2) {
+            return parts[0] + ":" + parts[1];
+        }
+        return relative;
     }
 }

@@ -1,6 +1,6 @@
 package dev.unimute.preflight.host;
 
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -48,18 +48,35 @@ class HostIndexLibrarySourcesTest {
     }
 
     @Test
-    void theSameClassNameWithDifferentBytesIsRefusedNamingBothSources(@TempDir Path dir) throws IOException {
+    void aLibraryThatOverridesAClientClassIsRefusedNamingBothSources(@TempDir Path dir) throws IOException {
+        // 闸门保护的是**宿主自己的类**：库拿来一个同名的原版类但事实不同，那会让「索引说它有事实 X、
+        // 真宿主是 Y」，结论会集体指向模组。这条必须拒。
+        Path client = jar(dir.resolve("client.jar"), "net/minecraft/class_1", 1);
+        Path library = jar(dir.resolve("lib-a.jar"), "net/minecraft/class_1", 3);
+
+        HostClassIndex.ConflictingClassException refused = assertThrows(
+                HostClassIndex.ConflictingClassException.class,
+                () -> HostIndexJarBuilder.mergeLibrarySources(client, List.of(library)));
+
+        assertTrue(refused.getMessage().contains("net/minecraft/class_1.class"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("client.jar"), "必须点名宿主那一份: " + refused.getMessage());
+        assertTrue(refused.getMessage().contains("lib-a.jar"), "必须点名库那一份: " + refused.getMessage());
+    }
+
+    @Test
+    void twoLibrariesWithTheSameClassKeepTheFirstOneAndSaySo(@TempDir Path dir) throws IOException {
+        // 第三方库之间的同名不同事实（fat jar 自带 shade 过的 asm）是真实库集的常态。classpath 解析到的是
+        // **先到的那一份**，索引必须与它一致——所以这里不拒，但要留痕（打一行 shadowed）。
         Path client = jar(dir.resolve("client.jar"), "net/minecraft/class_1", 1);
         Path first = jar(dir.resolve("lib-a.jar"), "com/example/Dup", 2);
         Path second = jar(dir.resolve("lib-b.jar"), "com/example/Dup", 3);
 
-        HostClassIndex.ConflictingClassException refused = assertThrows(
-                HostClassIndex.ConflictingClassException.class,
-                () -> HostIndexJarBuilder.mergeLibrarySources(client, List.of(first, second)));
+        Path merged = HostIndexJarBuilder.mergeLibrarySources(client, List.of(first, second));
 
-        assertTrue(refused.getMessage().contains("com/example/Dup.class"), refused.getMessage());
-        assertTrue(refused.getMessage().contains("lib-a.jar"), "必须点名第一份来源: " + refused.getMessage());
-        assertTrue(refused.getMessage().contains("lib-b.jar"), "必须点名第二份来源: " + refused.getMessage());
+        assertTrue(entries(merged).contains("com/example/Dup.class"), "同名类仍然在索引里");
+        assertEquals(2, classVersionOf(merged, "com/example/Dup"),
+                "保留的是先到那一份（lib-a 的 seed=2）：JVM 解析到的就是它");
+        Files.deleteIfExists(merged);
     }
 
     @Test
@@ -95,6 +112,15 @@ class HostIndexLibrarySourcesTest {
         ClassWriter writer = new ClassWriter(0);
         writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, className, null, "java/lang/Object", null);
         writer.visitField(Opcodes.ACC_PRIVATE, "value", "I", null, seed).visitEnd();
+        if (seed == 3) {
+            // seed=3 的那一份**事实不同**（多一个方法）：这条用来区分「同名同事实 → 先到者胜」
+            // 与「同名不同事实 → 拒」两种形态。
+            org.objectweb.asm.MethodVisitor extra = writer.visitMethod(Opcodes.ACC_PUBLIC, "extra", "()V", null, null);
+            extra.visitCode();
+            extra.visitInsn(Opcodes.RETURN);
+            extra.visitMaxs(0, 1);
+            extra.visitEnd();
+        }
         writer.visitEnd();
         return writer.toByteArray();
     }
@@ -102,6 +128,27 @@ class HostIndexLibrarySourcesTest {
     private static byte[] readAll(Path path) throws IOException {
         try (InputStream input = Files.newInputStream(path)) {
             return input.readAllBytes();
+        }
+    }
+
+    /** 读出某个类里我们写进去的 {@code value} 常量（只见于夹具），用来判断留的是哪一份。 */
+    private static int classVersionOf(Path jar, String className) throws IOException {
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            try (InputStream input = zip.getInputStream(zip.getEntry(className + ".class"))) {
+                org.objectweb.asm.ClassReader reader = new org.objectweb.asm.ClassReader(input.readAllBytes());
+                int[] seed = new int[] {-1};
+                reader.accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                    @Override
+                    public org.objectweb.asm.FieldVisitor visitField(
+                            int access, String name, String descriptor, String signature, Object value) {
+                        if ("value".equals(name) && value instanceof Integer number) {
+                            seed[0] = number;
+                        }
+                        return null;
+                    }
+                }, org.objectweb.asm.ClassReader.SKIP_CODE);
+                return seed[0];
+            }
         }
     }
 }

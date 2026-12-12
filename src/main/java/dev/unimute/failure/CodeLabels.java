@@ -1065,6 +1065,27 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。原因是加载器的映射表有类级行、却没把成员换掉。",
                 "CLS-006"));
 
+        register(map, new Label(
+                Refusals.DEPENDENCY_CONFLICT, Owner.MOD_CONFLICT,
+                "有两个模组对同一个依赖提出了互相矛盾的版本要求，我们没法同时满足；游戏没有启动。",
+                "去掉其中一个模组，或换成对同一版本都满足的版本；两个制品与冲突的最小集见证据段。",
+                "CLS-006"));
+        register(map, new Label(
+                Refusals.DEPENDENCY_MISSING, Owner.MOD_DEFECT,
+                "这个模组要求另一个模组必须存在，而这次没有装上；这件模组这次没有加载。",
+                "把被要求的模组装上，或去掉这条必需依赖；缺的是哪一个见证据段。",
+                "CLS-006"));
+        register(map, new Label(
+                Refusals.ENTRYPOINT_CLASS_ABSENT, Owner.MOD_DEFECT,
+                "这个模组的描述里写了一个入口类，但包里没有这个类；这件模组这次没有加载。",
+                "把入口类打进包里，或把描述里的类名改成真实存在的那一个。",
+                "CLS-006"));
+        register(map, new Label(
+                Refusals.MIXIN_CLASS_ABSENT, Owner.MOD_DEFECT,
+                "这个模组的注入配置点了一个包里没有的类；这件模组这次没有加载。",
+                "把那个注入类打进包里，或从配置里删掉它。",
+                "CLS-005"));
+
         return Collections.unmodifiableMap(map);
     }
 

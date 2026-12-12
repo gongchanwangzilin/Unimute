@@ -51,6 +51,7 @@ final class Rollback {
                 if (Files.deleteIfExists(file)) {
                     removed++;
                 }
+                pruneEmptyParents(root, file.getParent());
             } catch (IOException failed) {
                 throw new InstallRefusal(InstallCodes.INSTALL_DIR_NOT_WRITABLE,
                         "删不下去（" + file + "）：" + failed);
@@ -90,5 +91,23 @@ final class Rollback {
                     "台账删不掉（" + ledgerPath + "）：" + failed);
         }
         out.println("ROLLBACK verified=" + verified + " removed=" + removed + " backup=" + ledger.backupDir());
+    }
+
+    /** 删掉我们为写文件而建的空目录（一层层往上，到实例根为止）——否则「目录形态」回不到安装前。 */
+    private static void pruneEmptyParents(Path root, Path directory) throws IOException {
+        Path current = directory;
+        while (current != null && !current.equals(root) && current.startsWith(root)) {
+            if (!Files.isDirectory(current) || !isEmpty(current)) {
+                return;
+            }
+            Files.delete(current);
+            current = current.getParent();
+        }
+    }
+
+    private static boolean isEmpty(Path directory) throws IOException {
+        try (var entries = Files.list(directory)) {
+            return entries.findAny().isEmpty();
+        }
     }
 }

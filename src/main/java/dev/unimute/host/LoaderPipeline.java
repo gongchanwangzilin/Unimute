@@ -1778,7 +1778,11 @@ public final class LoaderPipeline {
      *
      * <p>判据三条，任一不成立当场抛（{@code LOADER_DEFECT} 形态的内部不变量，不许静默放过）：
      * ① 每个幸存者的制品文件名在输入清单里；② 每个幸存者的 modId 在 {@code modIds} 里；
-     * ③ modId 不重复（同一个 modId 两个幸存者意味着唯一性没做完）。
+     * ③ 同一件单元（制品文件名 + modId）不重复（一件制品的同一层算两次意味着唯一性没做完）。
+     *
+     * <p><b>③ 按单元判、不按 modId 判</b>：两件父制品各自把同一个库打进 {@code META-INF/jars/} 时，
+     * 那个库 id 合法地落在两件单元上（{@code NESTED_LIBRARY_UNISOLATED} 隔离缺口，默认继续加载）。
+     * 按 id 判会把这批正常输入判成「唯一性没做完」并抛出去，症状是 sodium+iris 一起装就 {@code EXIT=3}。
      */
     static void requireSurvivorsWithinArtifacts(
             List<UmIr.Mod> survivors, List<Path> modJars, List<String> modIds) {
@@ -1786,7 +1790,7 @@ public final class LoaderPipeline {
         for (Path modJar : modJars) {
             inputs.add(modJar.getFileName().toString());
         }
-        java.util.Set<String> seenIds = new java.util.LinkedHashSet<>();
+        java.util.Set<String> seenUnits = new java.util.LinkedHashSet<>();
         for (UmIr.Mod survivor : survivors) {
             String artifact = survivor.artifact().fileName();
             // 内嵌模块的制品名是 `外层!/内层`：它的外层必须来自本次输入。这不是「别人家的制品」，
@@ -1799,9 +1803,9 @@ public final class LoaderPipeline {
             if (!modIds.contains(survivor.mod().id())) {
                 throw new IllegalStateException("计划期存活集合里的模组不在 modIds 里：" + survivor.mod().id());
             }
-            if (!seenIds.add(survivor.mod().id())) {
+            if (!seenUnits.add(LoadOrder.unitKey(artifact, survivor.mod().id()))) {
                 throw new IllegalStateException("计划期存活集合里同一个 modId 出现了两次："
-                        + survivor.mod().id() + "——唯一性没做完");
+                        + survivor.mod().id() + "（同一件制品 " + artifact + "）——唯一性没做完");
             }
         }
     }

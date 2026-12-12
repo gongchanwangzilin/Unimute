@@ -43,8 +43,13 @@ import java.util.TreeSet;
  * <h2>确定性</h2>
  *
  * <p>排序键是（档位，依赖层深，制品文件名，mod id），四项全序，全部来自入参内容：不含时间戳、绝对路径、
- * 无序集合的遍历顺序，也不依赖入参列表的顺序（内部先按 mod id 收进 {@link TreeMap}）。同一输入两次必然
+ * 无序集合的遍历顺序，也不依赖入参列表的顺序（内部先按「制品文件名 + mod id」收进 {@link TreeMap}）。同一输入两次必然
  * 给出同一顺序——顺序本身是确定性的一部分，不是实现细节。
+ *
+ * <p><b>同一个 mod id 可以出现在多件单元上</b>：两件父制品各自把同一个库打进 {@code META-INF/jars/} 时，
+ * 那个库 id 就落在两件单元上。它是隔离缺口（{@code NESTED_LIBRARY_UNISOLATED}），不是冲突，
+ * 所以本类给两件各排一个位置并留一行；真冲突（同一作用域内重名）由转换期的 {@code duplicateModId} 拒绝。
+ * 按 id 唯一化会让这种合法的正常输入在这里抛异常——那会把「两件模组一起装」变成加载器崩溃。
  */
 public final class LoadOrder {
 
@@ -183,8 +188,11 @@ public final class LoadOrder {
     /**
      * 给出五档装载顺序。
      *
-     * @param mods    本次要装载的全部单元（同一 mod id 只许出现一次：重复 id 由转换阶段的
-     *                {@code duplicateModId} 拒绝，走到这里说明输入是手工构造的）
+     * @param mods    本次要装载的全部单元。**同一个 mod id 可以出现在多件单元上**：两个父制品各自把同一个库打进
+     *                {@code META-INF/jars/} 是生态常态（{@code fabric-api-base}、{@code mixinextras}…），
+     *                那是 {@code NESTED_LIBRARY_UNISOLATED} 隔离缺口，不是冲突——真冲突（同一作用域内重名）
+     *                由转换期的 {@code duplicateModId} 以 {@code MOD_ID_DUPLICATE} 拒绝，轮不到排序判。
+     *                同一件单元（制品文件名与 mod id 都相同）出现两次才是调用方把一份输入放了两遍，排序拒绝。
      * @param edges   {@link DependencyGraph} 的边表；只有 {@code REQUIRED} 且两端都在本组内的边参与排序
      * @param evidence 三条机制证据与类归属的查询口
      */
@@ -192,18 +200,23 @@ public final class LoadOrder {
         Objects.requireNonNull(mods, "mods");
         Objects.requireNonNull(edges, "edges");
         Objects.requireNonNull(evidence, "evidence");
-        Map<String, UmIr.Mod> byId = new TreeMap<>();
+        Map<String, UmIr.Mod> byUnit = new TreeMap<>();
+        Map<String, List<String>> artifactsById = new TreeMap<>();
         for (UmIr.Mod mod : mods) {
             String id = mod.mod().id();
-            if (byId.containsKey(id)) {
-                throw new IllegalStateException("同一 mod id 出现两件制品，装载顺序无法给出唯一位置: " + id
-                        + "（" + byId.get(id).artifact().fileName() + " / " + mod.artifact().fileName() + "）");
+            String artifact = mod.artifact().fileName();
+            String unit = unitKey(artifact, id);
+            if (byUnit.containsKey(unit)) {
+                throw new IllegalStateException("同一件单元出现两次（制品 " + artifact + " 与 mod id " + id
+                        + " 都相同），装载顺序无法给出两个不同的位置");
             }
-            byId.put(id, mod);
+            byUnit.put(unit, mod);
+            artifactsById.computeIfAbsent(id, ignored -> new ArrayList<>()).add(artifact);
         }
+        Set<String> ids = new TreeSet<>(artifactsById.keySet());
         Map<String, Set<String>> dependsOn = new TreeMap<>();
         Map<String, Set<String>> dependedOnBy = new TreeMap<>();
-        for (String id : byId.keySet()) {
+        for (String id : ids) {
             dependsOn.put(id, new TreeSet<>());
             dependedOnBy.put(id, new TreeSet<>());
         }
@@ -211,18 +224,26 @@ public final class LoadOrder {
             if (edge.kind() != UmIr.DependencyKind.REQUIRED || edge.fromModId().equals(edge.toModId())) {
                 continue;
             }
-            if (!byId.containsKey(edge.fromModId()) || !byId.containsKey(edge.toModId())) {
+            if (!ids.contains(edge.fromModId()) || !ids.contains(edge.toModId())) {
                 continue;
             }
             dependsOn.get(edge.fromModId()).add(edge.toModId());
             dependedOnBy.get(edge.toModId()).add(edge.fromModId());
         }
         List<String> notes = new ArrayList<>();
-        Map<String, Integer> depth = dependencyDepth(byId.keySet(), dependsOn, notes);
-        Map<String, Tier> tierById = new TreeMap<>();
-        Map<String, String> reasonById = new TreeMap<>();
-        for (String id : byId.keySet()) {
-            UmIr.Mod mod = byId.get(id);
+        for (Map.Entry<String, List<String>> entry : artifactsById.entrySet()) {
+            if (entry.getValue().size() > 1) {
+                notes.add("同一 mod id 落在 " + entry.getValue().size() + " 件单元上（跨父同名库，隔离缺口，"
+                        + "每件各占一个位置）: " + entry.getKey() + " —— " + String.join(" / ", entry.getValue()));
+            }
+        }
+        Map<String, Integer> depth = dependencyDepth(ids, dependsOn, notes);
+        Map<String, Tier> tierByUnit = new TreeMap<>();
+        Map<String, String> reasonByUnit = new TreeMap<>();
+        for (Map.Entry<String, UmIr.Mod> entry : byUnit.entrySet()) {
+            String unit = entry.getKey();
+            UmIr.Mod mod = entry.getValue();
+            String id = mod.mod().id();
             String artifact = mod.artifact().fileName();
             Map<Owner, String> targets = targetOwners(mod, evidence);
             String otherModTarget = targets.getOrDefault(Owner.OTHER_MOD, "");
@@ -259,23 +280,37 @@ public final class LoadOrder {
                 notes.add("证据不足，按普通档: " + artifact + "（" + id
                         + "）：原版目标类 / 原版注册 / data 覆盖三项里至少一项我们没取到");
             }
-            tierById.put(id, tier);
-            reasonById.put(id, reason);
+            tierByUnit.put(unit, tier);
+            reasonByUnit.put(unit, reason);
         }
-        List<String> loadOrder = new ArrayList<>(byId.keySet());
+        List<String> loadOrder = new ArrayList<>(byUnit.keySet());
         loadOrder.sort(Comparator
-                .comparingInt((String id) -> tierById.get(id).rank())
-                .thenComparingInt(id -> depth.get(id))
-                .thenComparing(id -> byId.get(id).artifact().fileName())
-                .thenComparing(id -> id));
+                .comparingInt((String unit) -> tierByUnit.get(unit).rank())
+                .thenComparingInt(unit -> depth.get(byUnit.get(unit).mod().id()))
+                .thenComparing(unit -> byUnit.get(unit).artifact().fileName())
+                .thenComparing(unit -> byUnit.get(unit).mod().id()));
         List<UmIr.Mod> ordered = new ArrayList<>();
         List<Placement> placements = new ArrayList<>();
-        for (String id : loadOrder) {
-            UmIr.Mod mod = byId.get(id);
+        for (String unit : loadOrder) {
+            UmIr.Mod mod = byUnit.get(unit);
             ordered.add(mod);
-            placements.add(new Placement(mod.artifact().fileName(), id, tierById.get(id), reasonById.get(id)));
+            placements.add(new Placement(
+                    mod.artifact().fileName(), mod.mod().id(), tierByUnit.get(unit), reasonByUnit.get(unit)));
         }
         return new Plan(ordered, placements, notes);
+    }
+
+    /**
+     * 一件单元在排序表里的键：制品文件名 + mod id。
+     *
+     * <p>为什么不是 mod id：同一个 id 可以合法地落在多件单元上（跨父同名库），按 id 收进 {@link TreeMap}
+     * 会把第二件挤掉或直接抛异常。制品文件名对两件不同制品必然不同，两件同名制品又会被转换期按文件名与
+     * 哈希分开处理，所以「文件名 + id」在这张表里是唯一的。
+     *
+     * <p>分隔符用 {@code '\0'}：文件名里不会出现它，拼接不会把（{@code a} + {@code b}）与（{@code ab}）撞成同一个键。
+     */
+    static String unitKey(String artifact, String modId) {
+        return artifact + '\0' + modId;
     }
 
     /**

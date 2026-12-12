@@ -874,6 +874,21 @@ public final class LoaderPipeline {
         };
     }
 
+    /**
+     * 把本次装载的 access widener 声明装进应用点（定义期放宽）。
+     *
+     * <p>范围取 {@code survivors} 而不是 {@code convertedMods}：被依赖判决摘掉的制品不进运行期，
+     * 给它们放宽等于让一件没加载的制品影响了别人的字节。声明本身在 `Identity#accessWideners()` 上，
+     * 与 IR 同源，不重新解析文件。
+     */
+    private static void installAccessWideners(List<UmIr.Mod> survivors) {
+        List<UmIr.AccessWidener> wideners = new ArrayList<>();
+        for (UmIr.Mod mod : survivors) {
+            wideners.addAll(mod.mod().accessWideners());
+        }
+        AccessWidenerEngine.install(wideners);
+    }
+
     /** CONVERT 阶段：制品 → UMIR。任一份制品被拒绝即整体拒绝（CLS-006）。 */
     public Stage convert(List<Path> ordered) throws IOException {
         List<UmIr.Mod> mods = new ArrayList<>();
@@ -1557,12 +1572,21 @@ public final class LoaderPipeline {
         for (UmIr.Mod ir : mods) {
             java.util.Set<String> targets = new java.util.TreeSet<>();
             java.util.List<String> landings = new java.util.ArrayList<>();
+            boolean threadEntryNamed = false;
+            boolean clinitLanding = false;
             for (UmIr.MixinConfig config : ir.mixins()) {
                 for (UmIr.MixinClass mixin : config.mixins()) {
                     for (UmIr.InjectionTarget target : mixin.injectionTargets()) {
                         String owner = target.targetClass().replace('.', '/');
                         targets.add(owner);
                         landings.add(owner + "#" + target.member());
+                        // 两个事实都从 IR 里的真实目标算出来，不许再传常量：传常量会让
+                        // RENDER_INIT_ORDER_UNPROVEN 永远产不出来（一条从没分类过的判决路径）。
+                        String memberName = target.member();
+                        int paren = memberName.indexOf('(');
+                        String bareName = paren < 0 ? memberName : memberName.substring(0, paren);
+                        threadEntryNamed |= dev.unimute.plan.RenderTier.THREAD_ENTRY_MEMBERS.contains(bareName);
+                        clinitLanding |= bareName.startsWith("<clinit>");
                     }
                 }
             }
@@ -1571,7 +1595,7 @@ public final class LoaderPipeline {
                 provided.add(each.modId());
             }
             subjects.add(new dev.unimute.plan.RenderTier.Subject(
-                    ir.mod().id(), targets, false, provided, false, landings));
+                    ir.mod().id(), targets, threadEntryNamed, provided, clinitLanding, landings));
         }
         int renderUnits = 0;
         for (dev.unimute.plan.RenderTier.Verdict verdict
@@ -1601,6 +1625,11 @@ public final class LoaderPipeline {
         MemberNamespace.install(members.renames());
         members.ledger().forEach(line -> formatNotes.add("member-namespace " + line));
         members.risks().forEach(line -> formatNotes.add("member-namespace " + line));
+        // 渲染档风险行：单独一节，带既有码；**只做展示**，不参与 gaps 计数、不改变任何判决。
+        java.util.List<dev.unimute.plan.MemberNamespacePlan.RenderRiskLine> renderRisks =
+                dev.unimute.plan.MemberNamespacePlan.renderRiskLines(memberAdditions);
+        renderRisks.forEach(line -> formatNotes.add("member-namespace-render " + line.code() + " " + line.text()));
+        formatNotes.add("member-namespace-render rows=" + renderRisks.size() + " gaps-source=unchanged");
         formatNotes.add("member-namespace renamed=" + members.renamed() + " facts=" + memberAdditions.size()
                 + " store=" + members.store().map(java.nio.file.Path::toString).orElse("none"));
         if (configRoot == null) {
@@ -1667,6 +1696,10 @@ public final class LoaderPipeline {
         for (String line : loadOrder.report()) {
             System.out.println("load-order " + line);
         }
+        // access widener 在这里装：声明由本类自己带（`Identity#accessWideners()`），字节的落地在
+        // `HostClassLoader` 定义原版类之前。装进来的范围就是「本次真的进运行期的那些单元」——
+        // 被依赖判决摘掉的制品不再放宽（否则是给一件没加载的制品放宽）。
+        installAccessWideners(survivors);
         // 零模组不是拒绝：没有制品，就没有可拒的东西。只有「带着拒绝记录」才是拒绝（全部制品被拒），
         // 否则空装载集合是一次合法的零模组启动，由 preflight 给出空计划继续往下走。
         if (survivors.isEmpty() && !preflightRefusals.isEmpty()) {

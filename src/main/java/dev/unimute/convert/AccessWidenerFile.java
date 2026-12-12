@@ -22,6 +22,9 @@ import java.util.List;
  */
 public final class AccessWidenerFile {
 
+    /** AW v2 的传递前缀：{@code transitive-accessible} 这类。 */
+    private static final String TRANSITIVE_PREFIX = "transitive-";
+
     /** 一个 AW 文件的读取结果。 */
     public sealed interface Outcome {
 
@@ -93,10 +96,11 @@ public final class AccessWidenerFile {
         }
         UmIr.AccessModifier modifier = modifierOf(parts.get(0));
         if (modifier == null) {
-            // v2 的 transitive-* 与未来扩展：不猜语义，原样交给调用方记缺口。
+            // 未识别的修饰符：不猜语义，原样交给调用方记缺口。transitive-* 不在此列（见下面两行）。
             unsupported.add(line);
             return null;
         }
+        boolean transitive = parts.get(0).startsWith(TRANSITIVE_PREFIX);
         UmIr.AccessTargetKind kind = kindOf(parts.get(1));
         if (kind == null) {
             return new Outcome.Refused(
@@ -106,7 +110,7 @@ public final class AccessWidenerFile {
         if (target == null) {
             return new Outcome.Refused(entry + " 第 " + lineNumber + " 行的目标段不完整: " + line, lineNumber);
         }
-        declarations.add(new UmIr.AccessWidenerDeclaration(modifier, kind, target));
+        declarations.add(new UmIr.AccessWidenerDeclaration(modifier, kind, target, transitive));
         return null;
     }
 
@@ -170,7 +174,11 @@ public final class AccessWidenerFile {
     }
 
     private static UmIr.AccessModifier modifierOf(String text) {
-        return switch (text) {
+        // transitive-*（AW v2）解析成基础修饰符 + 传递维：修饰符决定「放宽什么」，前缀决定「给谁」。
+        // 前缀不折进枚举，是因为 {@code AccessWidenerView} 按 modifier.name() 建键，
+        // 折成新枚举值会让查询静默不命中（放宽声明存在、查询查不到）。
+        String base = text.startsWith(TRANSITIVE_PREFIX) ? text.substring(TRANSITIVE_PREFIX.length()) : text;
+        return switch (base) {
             case "accessible" -> UmIr.AccessModifier.ACCESSIBLE;
             case "extendable" -> UmIr.AccessModifier.EXTENDABLE;
             case "mutable" -> UmIr.AccessModifier.MUTABLE;

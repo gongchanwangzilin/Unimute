@@ -45,17 +45,18 @@ public final class RenderTier {
      *
      * @param unitId               单元标识
      * @param targetClassNames     它要注入的目标类（**已解析成 mojmap 名或明文名**）
-     * @param threadEntryReferenced 它的字节里是否引用过 {@link #THREAD_ENTRY_MEMBERS} 里的任一个（线程亲和的正证据）
+     * @param renderThreadEntryNamed 它的注入目标里是否点名了 {@link #THREAD_ENTRY_MEMBERS} 里的任一个
+     *                              （线程亲和的正证据；名字上看到的是「点名」，不是「字节里引用过」）
      * @param provides             它声明提供的 id（含替换渲染管线的 modid 时算渲染单元）
-     * @param initializerTouching  新增成员是否可能被 {@code <clinit>} 触发（字段带常量初值 / 静态方法）
+     * @param clinitLanding        它的注入目标里是否落在目标类的 {@code <clinit>}（初始化时序会咬人的那一类）
      * @param landingKeys          它在渲染目标上的落点键（同一键出现两次且优先级相同 = 顺序未定）
      */
     public record Subject(
             String unitId,
             Set<String> targetClassNames,
-            boolean threadEntryReferenced,
+            boolean renderThreadEntryNamed,
             Set<String> provides,
-            boolean initializerTouching,
+            boolean clinitLanding,
             List<String> landingKeys) {
 
         public Subject {
@@ -93,15 +94,15 @@ public final class RenderTier {
                 continue;
             }
             List<String> risks = new ArrayList<>();
-            if (!each.threadEntryReferenced()) {
+            if (!each.renderThreadEntryNamed()) {
                 risks.add(PlanCodes.RENDER_THREAD_AFFINITY_UNPROVEN + " render=1 unit=" + each.unitId()
                         + " targets=" + each.targetClassNames()
                         + " —— 目标不在渲染线程入口名单里（名单 = RenderSystem 的 "
                         + THREAD_ENTRY_MEMBERS.size() + " 个断言/初始化方法），无法证明只在渲染线程被调用");
             }
-            if (each.initializerTouching()) {
+            if (each.clinitLanding()) {
                 risks.add(PlanCodes.RENDER_INIT_ORDER_UNPROVEN + " render=1 unit=" + each.unitId()
-                        + " —— 新增成员可能被 <clinit> 触发，而渲染管线的建立时序我们没有可证明的证据");
+                        + " —— 它的注入目标落在渲染类的 <clinit> 上，而渲染管线的建立时序我们没有可证明的证据");
             }
             for (String key : each.landingKeys()) {
                 if (landing.getOrDefault(key, 0) > 1) {
@@ -145,13 +146,34 @@ public final class RenderTier {
                 + " render-units=" + renderUnits;
     }
 
-    /** 一个类的名字是否落在渲染包前缀（调用方传进来的必须是 mojmap 名或明文名）。 */
+    /**
+     * 一个类的名字是否落在渲染包前缀（调用方传进来的必须是 mojmap 名或明文名）。
+     *
+     * <p>写成纯表达式而不是 null 守卫分支：「没有名字」就是「不在这份名单里」，不需要拒绝记录，
+     * 也不该长成一条早退分支（SC003 会把它读成静默降级）。
+     */
     public static boolean isRenderClassName(String className) {
-        for (String prefix : RENDER_PREFIXES) {
-            if (className.startsWith(prefix)) {
-                return true;
-            }
-        }
-        return false;
+        return className != null && RENDER_PREFIXES.stream().anyMatch(className::startsWith);
+    }
+    /** 线程亲和：静态判据只能看「目标类在渲染包里」，看不到运行期真实线程。 */
+    static final String FALSE_NEGATIVE_THREAD = "线程亲和：我们只看到「目标类属于渲染包、调用点上下文」这一层，"
+            + "看不到运行期这条注入真的在哪个线程上跑；命中只代表「可能」不是渲染线程，不代表一定不是";
+
+    /** 初始化时序：静态判据看不到资源管理器/缓冲区的建立顺序。 */
+    static final String FALSE_NEGATIVE_INIT = "初始化时序：我们看不到显存与资源管理器在本次启动里被建立的先后，"
+            + "只知道这个成员属于渲染路径；顺序错了的症状在运行期才出现";
+
+    /** hook 顺序：静态判据看不到多个渲染 hook 的相对执行次序。 */
+    static final String FALSE_NEGATIVE_HOOK = "hook 顺序：我们只能看到注入落在哪个成员上，"
+            + "看不到同一渲染阶段里多个 hook 的真实相对次序；命中只代表需要留意，不代表已知冲突";
+
+    /**
+     * 三查各自<b>看不到什么</b>，按固定顺序：线程亲和 → 初始化时序 → hook 顺序。
+     *
+     * <p>玩家读到的措辞必须是「可能」而不是「确定」：命中渲染包不等于模组有问题，
+     * 只说明我们的证据只到静态这一层。
+     */
+    public static List<String> falseNegatives() {
+        return List.of(FALSE_NEGATIVE_THREAD, FALSE_NEGATIVE_INIT, FALSE_NEGATIVE_HOOK);
     }
 }

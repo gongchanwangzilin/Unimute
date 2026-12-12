@@ -45,6 +45,17 @@ public final class SrgMemberNames {
     }
 
     /**
+     * 这个名字是不是 SRG 成员名的形状（{@code f_12345_} / {@code m_12345_}）。
+     *
+     * <p>只有形状对才去查表：把任意字符串当成员名改写的后果比不改更糟（普通字符串常量会被改坏）。
+     * 形状判据全仓只有这一处，消费方（反射助手、字符串投影）都调它。
+     */
+    public static boolean looksLikeSrgMember(String name) {
+        return name != null && name.length() > 4
+                && (name.charAt(0) == 'f' || name.charAt(0) == 'm') && name.charAt(1) == '_';
+    }
+
+    /**
      * 本次启动的映射表状态，只用来写进异常与自证行。
      *
      * <p>零张表时返回 {@code absent}：「查不到」与「没得查」在报表里必须是两个值，否则表没加载会被读成

@@ -2856,5 +2856,65 @@
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java" ],
     "removed" : [ ],
     "reason" : "#271 把测试夹具的二进制收进冻结清单：ContractFreezer 的收件范围追加 .jar 与 .sha256 两种扩展名（只收这两类），探针 jar 与它的校验和从此改一个字节就能被看见。新增 5 / 变更 1 / 移除 0。新增 src/test/resources/native-package/probemod-fabric-1.20.1.jar 与其 .sha256、probemod-fabric-1.20.1-no-entrypoint.jar 与其 .sha256、以及 src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 271,
+    "version" : "1.2.297",
+    "manifestSha256" : "5384eb51bb2bb998ae54610e28395ceb40ddca458378f511cf097de4d913aed3",
+    "anchorSha256" : "cbfc2cb38d031fcd15ff777c25017d673f3beac9cc821a88ef8a13c5966658d9",
+    "previousEntrySha256" : "4ae283f922b8162a35705fd5c5181386718824cb09b6742fab17f9f7a65a38e9",
+    "commit" : "bfea2e7f49eca82ac9fff47f44aa88061cda01fd",
+    "parentCommit" : "8da96870579673ff62e4a366fe7d2016ac4050ec",
+    "added" : [ "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java", "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java", "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" ],
+    "removed" : [ ],
+    "reason" : "#490 P5 渲染档：渲染风险行单独展示、不参与缺口计数也不改判决，并补两份判定来源用例。新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java、src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java；plan/** 不在冻结根内，故 plan/RenderTier.java 不进账。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 272,
+    "version" : "1.2.298",
+    "manifestSha256" : "b70831b59d8a9a1cf1f8eedb31cdaf10e253f3cad356ea8501a1f32f4f82af5d",
+    "anchorSha256" : "925f324918c34fd950bde884a924846fbd5adfb27f46929d64722c80cf000cfe",
+    "previousEntrySha256" : "e913971ecf03b4dbd844261c42b2f2ecb584512ecbccc19a3e97eb7a3c3396c9",
+    "commit" : "ecc89a4bc10edf1c38e907cd31504e67acb15f9f",
+    "parentCommit" : "b31d97b774da53777905a44ab355ea0f4f1e0667",
+    "added" : [ "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" ],
+    "removed" : [ ],
+    "reason" : "#490 在冻结之后补的一笔（两处永假分支删掉、渲染事实改从 IR 真实目标算）带来的新用例：新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java；plan/** 与 host/** 不在冻结根内，故 plan/RenderTier.java 与 host/LoaderPipeline.java 不进账。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 273,
+    "version" : "1.2.299",
+    "manifestSha256" : "f85dcd732ff232c1f1090289a4507e0f59003289b25bc8fb3d4e756b95cb664e",
+    "anchorSha256" : "7bdae94f7580b0458133ee6afdccb0de69d44fead7d3365b86dea3beca1a6a41",
+    "previousEntrySha256" : "49462fa8d90259d42bed1ccbf08a225294746fc265fa83a9aa0221f3e50a5306",
+    "commit" : "699f90336e1ad6e722b21d53e2bd2b61a00e3fc1",
+    "parentCommit" : "c1891b440e5a99baaf19a0d79c027e22928fb34f",
+    "added" : [ "src/test/java/dev/unimute/host/LoaderNestedNotesTest.java", "src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/host/LoaderNestedNotesTest.java", "src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java" ],
+    "removed" : [ ],
+    "reason" : "#476 L-3 的 SRG 成员名桥与 L-4 的嵌套提示补上一组判定来源用例：新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java、src/test/java/dev/unimute/host/LoaderNestedNotesTest.java；host/** 与 net/minecraftforge/** 不在冻结根内，故 host/SrgMemberNames.java、host/ModByteProjection.java、host/LoaderMain.java 与 ObfuscationReflectionHelper.java 不进账。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 274,
+    "version" : "1.2.300",
+    "manifestSha256" : "8d642c9fa7a5308168cb5a24ee147db31f30849324de14122eac86874959cb7a",
+    "anchorSha256" : "7a74863d6ede64f11d1911831801dcbd1f86c4ee6071fd1358fc91f55741f7a5",
+    "previousEntrySha256" : "e5e098c3f2f73d0ebc92ca972f4fbac4d78b69385fc4deed639d5e1a803f2307",
+    "commit" : "be5f2c1d14ca0bad7b481bd81ba511f92df14e62",
+    "parentCommit" : "7b613e3fc71e12dbdddcef18bd22d4e92980c135",
+    "added" : [ "src/test/java/dev/unimute/convert/AccessWidenerTransitiveParseTest.java", "src/test/java/dev/unimute/host/AccessWidenerApplicationTest.java" ],
+    "changed" : [ "contracts/compat.json", "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/AccessWidenerTransitiveParseTest.java", "src/test/java/dev/unimute/host/AccessWidenerApplicationTest.java" ],
+    "removed" : [ ],
+    "reason" : "#477 让 access widener 的传递维度真正作用到类字节：schema amendment 给 aw 条目加可选 transitive 字段（缺省按不传递处理，旧 IR 读进来语义不变），contracts/compat.json 的 umir 摘要在同一笔重算（declaredSha 由 fcd2bf61 变 257205e0）。新增 2 / 变更 2 / 移除 0。新增 src/test/java/dev/unimute/convert/AccessWidenerTransitiveParseTest.java、src/test/java/dev/unimute/host/AccessWidenerApplicationTest.java；变更 schema/umir-v1.schema.json、contracts/compat.json。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 275,
+    "version" : "1.2.301",
+    "manifestSha256" : "9affd34151d90d41fb261cb649c7b56c2b8b36e4e73792d1709ea915c5119819",
+    "anchorSha256" : "d8c95aaa4e00c185db067bffdb4da009db2e4f67ab47f0281a8637d978b53f90",
+    "previousEntrySha256" : "48a8ab161a6697facfc24308a8db470216787a0bec0aa4d33cf3572933b08953",
+    "commit" : "cb7ec24976230e68d6016ba4bb40f2c0ee337b12",
+    "parentCommit" : "be5f2c1d14ca0bad7b481bd81ba511f92df14e62",
+    "added" : [ ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java" ],
+    "removed" : [ ],
+    "reason" : "#477 的 access widener 应用路径让 architectury-9.2.14-fabric 的真实缺口由 284 降到 30（CI run 49014404635 在 head cb7ec2497 上对 45 件的实测，问题清单里只有这一件），按该用例自身口径「变少也失败并要求同步更新基线」把基线一并改掉：变更 1 / 新增 0 / 移除 0，唯一路径 src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java，其余 44 件一个未动。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

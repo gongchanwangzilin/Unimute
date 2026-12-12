@@ -2688,5 +2688,17 @@
     "changed" : [ "src/test/java/dev/unimute/adapt/identity/ForgeLineIdentityTest.java", "src/test/java/dev/unimute/convert/ForgeLineGapTest.java", "src/test/java/dev/unimute/convert/NeoForgeIdentityReferencesTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 256：PR #452（身份笔）。第 17 波冻结。新增 3 项 / 变更 1 项 / 移除 0 项。新增：src/test/java/dev/unimute/adapt/identity/ForgeLineIdentityTest.java、src/test/java/dev/unimute/convert/ForgeLineGapTest.java、src/test/java/dev/unimute/convert/NeoForgeIdentityReferencesTest.java。变更：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（新码补进镜像清单，旧哈希 33ca3c1c）。LOADER_FAMILY_AMBIGUOUS 为能力债（我方），产出点 = Forge 线装载且真引用 net/neoforged。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 257,
+    "version" : "1.2.283",
+    "manifestSha256" : "728dc21621fc78802d8d1cc39af7731c4b003b439f6fd6b92aca4713cea3f103",
+    "anchorSha256" : "d3c939e9e0d8499e1ca70549af0699538fc75e3f3cf7be93e5baac4de0a1fd10",
+    "previousEntrySha256" : "49f7be0c72d9dbeac2f85c02da7e02fb92d769c3e1881333e1b9c88af15737ad",
+    "commit" : "30cce9e8b229b870d873f1c524f44d0a6eb3f4a2",
+    "parentCommit" : "29517d35846b2318ef597f992dc32389285122ff",
+    "added" : [ "src/test/java/dev/unimute/boot/launcher/VersionMergeDocumentTest.java", "src/test/java/dev/unimute/install/InstallerRoundTripTest.java", "src/test/java/dev/unimute/install/InstallerShapeTest.java", "src/test/java/dev/unimute/install/TestInstance.java" ],
+    "changed" : [ "src/test/java/dev/unimute/boot/launcher/VersionMergeDocumentTest.java", "src/test/java/dev/unimute/install/InstallerRoundTripTest.java", "src/test/java/dev/unimute/install/InstallerShapeTest.java", "src/test/java/dev/unimute/install/TestInstance.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 257：PR #454（P6 安装程序首笔，含 VersionMerge.merge 唯一合并实现，resolve 未改）。第 18 波冻结。新增 4 项 / 变更 0 项 / 移除 0 项。新增：src/test/java/dev/unimute/boot/launcher/VersionMergeDocumentTest.java、src/test/java/dev/unimute/install/InstallerRoundTripTest.java、src/test/java/dev/unimute/install/InstallerShapeTest.java、src/test/java/dev/unimute/install/TestInstance.java。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
   } ]
 }

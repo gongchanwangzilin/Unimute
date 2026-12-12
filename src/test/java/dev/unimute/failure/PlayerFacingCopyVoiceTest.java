@@ -155,6 +155,38 @@ class PlayerFacingCopyVoiceTest {
         requireThirdPerson(clean);
     }
 
+    /**
+     * 两向闸门②：**证据文本里的第一人称不许被误拦**。
+     *
+     * <p>界线是「玩家读到的」与「我们和开发者读到的」：{@code player} / {@code fix} / {@code zh_hint} 属前者，
+     * {@code clause} / {@code detail}、日志与 trace 属后者。证据段里那句「我们答 1.20.1」是登记的原始口径，
+     * 把它算进扫描域等于逼人改证据——证据一改，trace 就比不了分歧，那比漏拦一段文案更贵。
+     *
+     * <p>所以这条用例取同一个码：它的证据段带「我们」，而同一件的 {@code player}/{@code fix} 必须通过闸门。
+     * 两个方向都由这一条钉住——只做正例，闸门可能是「根本没扫到」才绿的。
+     */
+    @Test
+    void evidenceTextMayKeepTheFirstPerson() {
+        CodeLabels.Label label = CodeLabels.require(Refusals.TARGET_VERSION_MISMATCH);
+        String evidence = "制品写 \"[1.21,1.22)\"，我们答 1.20.1；查过 fabric.mod.json#/depends/minecraft";
+
+        String rendered = RefusalLine.format(new RefusalLine.Record(
+                "REFUSED examplemod-1.21.0.jar",
+                Refusals.TARGET_VERSION_MISMATCH,
+                label.clause(),
+                "examplemod",
+                evidence,
+                label.fix()));
+
+        assertTrue(rendered.contains(evidence), "证据段必须原样保留，不许被文案闸门改写：" + rendered);
+        assertTrue(
+                firstPersonHits(Map.of("EVIDENCE", evidence)).containsKey("EVIDENCE"),
+                "证据文本确实带着第一人称——否则下面那条「闸门放行」只是因为它没扫到");
+        assertTrue(
+                firstPersonHits(Map.of("SAME_CODE_PLAYER", label.player(), "SAME_CODE_FIX", label.fix())).isEmpty(),
+                "证据段里的第一人称被算进了玩家门面的扫描域：" + label.player() + " / " + label.fix());
+    }
+
     private static Map<String, List<String>> firstPersonHits(Map<String, String> byCode) {
         Map<String, List<String>> offending = new LinkedHashMap<>();
         for (Map.Entry<String, String> entry : byCode.entrySet()) {

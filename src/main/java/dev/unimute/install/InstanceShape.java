@@ -36,9 +36,8 @@ public record InstanceShape(Path root, Launcher launcher, String versionId, Json
         if (root == null || !Files.isDirectory(root)) {
             throw new InstallRefusal(InstallCodes.INSTALL_DIR_ABSENT, "不是目录: " + root);
         }
-        if (!Files.isWritable(root)) {
-            throw new InstallRefusal(InstallCodes.INSTALL_DIR_NOT_WRITABLE, "目录不可写: " + root);
-        }
+        requireActuallyWritable(root);
+        evidence.add("writable probe -> ok（真写一个临时文件再删，不看元数据）");
 
         List<String> versionIds = versionIds(root);
         evidence.add("versions/<id>/<id>.json -> " + versionIds.size() + " 个" + (versionIds.isEmpty() ? "" : "："
@@ -58,6 +57,29 @@ public record InstanceShape(Path root, Launcher launcher, String versionId, Json
         evidence.add("mods/*.jar -> " + modsJars + " 个（只统计，不读内容、不改名）");
         evidence.add("launcher=" + launcher + " targetVersion=" + versionId);
         return new Detection(new InstanceShape(root, launcher, versionId, parent, modsJars), List.copyOf(evidence));
+    }
+
+    /**
+     * 「能写吗」判据 = **真写一个临时文件再删掉**，不看 {@code Files.isWritable}。
+     *
+     * <p>为什么要做动作而不是问元数据：Windows 上 {@code Files.isWritable} 对只读目录返回值不可靠
+     * （目录只读属性并不阻止在其中建文件，权限位也不总是被如实反映）。我们实际要做的事就是建文件，
+     * 那么判据也应该是「建得出来吗」；建不出来才拒绝，且拒绝路径本身不留探针文件。
+     */
+    private static void requireActuallyWritable(Path root) {
+        Path probe = null;
+        try {
+            probe = Files.createTempFile(root, ".unimute-probe-", ".tmp");
+        } catch (IOException failed) {
+            throw new InstallRefusal(InstallCodes.INSTALL_DIR_NOT_WRITABLE,
+                    "在 " + root + " 里建不了临时文件: " + failed);
+        }
+        try {
+            Files.delete(probe);
+        } catch (IOException failed) {
+            throw new InstallRefusal(InstallCodes.INSTALL_DIR_NOT_WRITABLE,
+                    "探针文件删不掉（" + probe + "）：" + failed);
+        }
     }
 
     private static List<String> versionIds(Path root) {

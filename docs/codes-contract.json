@@ -3,13 +3,14 @@
   "canonical": "entries sorted by code ascending; each line = code\\tcategory\\tplayer\\tfix; lines joined by \\n with a trailing \\n; UTF-8",
   "table": "dev.unimute.failure.CodeLabels",
   "note": "由 CodeLabels 单一来源生成；四栏：code / category / player / fix。字段语义：player=给玩家的一句、fix=给玩家的一句修法、owner/tracking=内部跟进（不面向玩家，IDE 可选择不显示）。version 是人工 bump 的发布意图，sha256 是内容派生——消费方判缓存是否过期只看 sha256，不看 version；改任意一条文案必须 bump version，并把旧的一对 (version, sha256) 追加进 history。本契约只增减字段、不改既有字段形状：将来要写多步修法就加 fixSteps 数组，不改 fix 的形状。net/fabricmc、net/minecraftforge、org/spongepowered 三个原生包码是 provisional：等 P7b 有产出点后才登记，IDE 侧在那之前继续标 provisional=true。本文件不在冻结根：守它的是 CodesContractTest 的 committedFileIsExactlyTheGeneratedText、committedContractMatchesCurrentLabelsAndHistory 与 canonicalShaMatchesTheDocumentedAlgorithm 三条用例。",
-  "version": 4,
-  "sha256": "e527a7cc3c554c5279c4852a0635305db261e6311e059f9eca8b3a7d3ed9eb31",
+  "version": 5,
+  "sha256": "36b6bc90c8a95d20426428a31ca5b4fd16bb17a3198dffb31e5e073857b4e365",
   "history": [
     {"version": 1, "sha256": "4811aadcfec33bb5ffb98ad68edaf4d296dd0e252e8864d56e7bc42d7c636806"},
     {"version": 2, "sha256": "0b3fd517e16a0269e0f4a4f2ed92908dc689d97430233428865184a362846869"},
     {"version": 3, "sha256": "ce2ab3e3c5ebdfa20f9d33a1bdd5865011ed04261dab5b9246ebb925c52c4212"},
-    {"version": 4, "sha256": "e527a7cc3c554c5279c4852a0635305db261e6311e059f9eca8b3a7d3ed9eb31"}
+    {"version": 4, "sha256": "e527a7cc3c554c5279c4852a0635305db261e6311e059f9eca8b3a7d3ed9eb31"},
+    {"version": 5, "sha256": "36b6bc90c8a95d20426428a31ca5b4fd16bb17a3198dffb31e5e073857b4e365"}
   ],
   "entries": [
     {"code": "ACCESS_TRANSFORMER_SOURCE_MISSING", "category": "LOADER_DEBT", "player": "加载器自带的那份访问放宽数据没读到，本次只有模组自己的那几条生效；游戏可以继续，部分功能可能出错。", "fix": "模组作者无需改动。", "owner": "LOADER_DEBT", "tracking": "CLS-006"},
@@ -87,6 +88,10 @@
     {"code": "MAPPING_TABLE_SHA_MISMATCH", "category": "MOD_DEFECT", "player": "发行包里的映射表与清单登记的校验和对不上，加载器按规则拒绝加载，游戏没有启动（疑似损坏或被替换）；请重新下载完整发行包。", "fix": "换成发行包里自带的那份映射表，或重新下载完整发行包；清单声明的与实测的校验和见证据段。", "owner": "MOD_DEFECT", "tracking": "CLS-004"},
     {"code": "MAPPING_TABLE_UNPINNED", "category": "MOD_DEFECT", "player": "发行包里的映射表没有在发行清单里登记，加载器按规则拒绝加载，游戏没有启动；请重新下载完整发行包。", "fix": "换成清单里登记过的那份映射表，或重新下载完整发行包；表名与清单已登记的键见证据段。", "owner": "MOD_DEFECT", "tracking": "CLS-004"},
     {"code": "MC_VERSION_UNDECLARED", "category": "OBSERVATION", "player": "这个模组没有写它是给哪个游戏版本做的，加载器无从核对；不影响加载。", "fix": "模组作者可以补上对游戏版本的声明；玩家不需要做任何事。", "owner": "OBSERVATION", "tracking": "CLS-028"},
+    {"code": "MEMBER_NAMESPACE_AMBIGUOUS_REFERENCE", "category": "LOADER_DEBT", "player": "加载器在改名后看到一处引用的归属判不出来（同一类上还有同名但签名不同的成员），只能把它记下来而不是猜。", "fix": "无需操作；这条是加载器视野的边界，不影响正常加载。", "owner": "LOADER_DEBT", "tracking": "CLS-004"},
+    {"code": "MEMBER_NAMESPACE_DECLARATION_ABSENT", "category": "LOADER_DEFECT", "player": "加载器计划给某个新成员改名，但改完之后在目标类里找不到那个新名字，因此停下了这次启动；计划与执行对不上是加载器自己的问题。", "fix": "模组作者无需改动；把这份报告交给加载器开发者——改名计划与改写结果不一致。", "owner": "LOADER_DEFECT", "tracking": "CLS-004"},
+    {"code": "MEMBER_NAMESPACE_REFERENCE_STALE", "category": "LOADER_DEFECT", "player": "加载器给两个模组的新成员改名之后，还有一处代码在用旧名字调用它，因此停下了这次启动；漏改的是加载器这一步，不是模组写错了。", "fix": "模组作者无需改动；把这份报告交给加载器开发者——引用重定向漏了一条，属于加载器的计划缺陷。", "owner": "LOADER_DEFECT", "tracking": "CLS-004"},
+    {"code": "MEMBER_NAMESPACE_UNRESOLVABLE", "category": "LOADER_DEBT", "player": "两个模组在同一个类上撞了同名成员，而这一条属于「改名会改坏」的形态（覆写、接口实现等），加载器还没有别的解，只能先在摘要里说明。", "fix": "无需操作；加载器会在后续版本里给出可选处置。这条不影响这次启动。", "owner": "LOADER_DEBT", "tracking": "CLS-004"},
     {"code": "METADATA_KEY_UNSUPPORTED", "category": "LOADER_DEBT", "player": "这个模组的描述里有加载器还不处理的键；游戏可以继续，只是那几项设置不生效。", "fix": "模组作者无需改动。", "owner": "LOADER_DEBT", "tracking": "CLS-006"},
     {"code": "MIXIN_CLASS_ABSENT", "category": "MOD_DEFECT", "player": "这个模组的注入配置点了一个包里没有的类；这件模组这次没有加载。", "fix": "把那个注入类打进包里，或从配置里删掉它。", "owner": "MOD_DEFECT", "tracking": "CLS-005"},
     {"code": "MIXIN_CLASS_BYTES_ABSENT", "category": "LOADER_DEBT", "player": "这个模组的注入配置点名的类在包里不存在；游戏可以继续，那条注入不会生效。", "fix": "模组作者无需改动。", "owner": "LOADER_DEBT", "tracking": "CLS-005"},
@@ -166,6 +171,9 @@
     {"code": "REGISTRY_UNMAPPED", "category": "LOADER_DEBT", "player": "这个模组注册东西的写法，加载器认得出但没办法映射；游戏可以继续，那个注册项不会出现。", "fix": "模组作者无需改动。", "owner": "LOADER_DEBT", "tracking": "CLS-006"},
     {"code": "REGISTRY_VALUE_ABSENT", "category": "LOADER_DEBT", "player": "这个模组要往一个注册槽里取值，而加载器没有那个注册表的实现；游戏可以继续，那一处取不到值。", "fix": "模组作者无需改动。修好后这一件会自动恢复。", "owner": "LOADER_DEBT", "tracking": "CLS-006"},
     {"code": "REGISTRY_VALUE_CLASS_UNSUPPORTED", "category": "LOADER_DEBT", "player": "这个模组注册的东西类型，加载器还不支持；游戏可以继续，那个注册项不会出现。", "fix": "模组作者无需改动。", "owner": "LOADER_DEBT", "tracking": "CLS-006"},
+    {"code": "RENDER_HOOK_ORDER_UNDECIDED", "category": "LOADER_DEBT", "player": "两处注入落在同一个渲染点上，而它们都没有声明先后顺序；加载器无法定序，只能记下来。", "fix": "无需操作；若渲染结果与预期不符，把这份报告交给加载器开发者。", "owner": "LOADER_DEBT", "tracking": "CLS-004"},
+    {"code": "RENDER_INIT_ORDER_UNPROVEN", "category": "LOADER_DEBT", "player": "这个模组往渲染目标上加了成员，而这些成员可能在渲染管线建立之前就被初始化；加载器没有可证明的时序证据，只能把它记下来。", "fix": "无需操作；若出现渲染初始化阶段的崩溃，把这份报告交给加载器开发者。", "owner": "LOADER_DEBT", "tracking": "CLS-004"},
+    {"code": "RENDER_THREAD_AFFINITY_UNPROVEN", "category": "LOADER_DEBT", "player": "这个模组改的是渲染目标，而加载器无法证明它只在渲染线程被调用；功能照常加载，风险记在这里。", "fix": "无需操作；若出现渲染线程相关的崩溃，把这份报告交给加载器开发者。", "owner": "LOADER_DEBT", "tracking": "CLS-004"},
     {"code": "RESOURCE_PACK_FORMAT_INCOMPATIBLE", "category": "LOADER_DEBT", "player": "这个模组自带的资源包声明的格式版本，加载器不认；游戏可以继续，只是那几张贴图和声音可能不显示。", "fix": "模组作者无需改动。修好后这一件会自动恢复。", "owner": "LOADER_DEBT", "tracking": "CLS-006"},
     {"code": "SELECTOR_TARGET_ARRAY_UNSUPPORTED", "category": "LOADER_DEBT", "player": "这个模组用数组形式列出了多个注入目标，加载器还没支持；游戏可以继续，那些目标不会生效。", "fix": "模组作者无需改动。", "owner": "LOADER_DEBT", "tracking": "CLS-005"},
     {"code": "SLICE_ELEMENT_UNSUPPORTED", "category": "LOADER_DEBT", "player": "这个模组在注入区间上写了加载器还不支持的元素；游戏可以继续，那处注入不会生效。", "fix": "模组作者无需改动。", "owner": "LOADER_DEBT", "tracking": "CLS-005"},

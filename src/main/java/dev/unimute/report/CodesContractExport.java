@@ -34,7 +34,7 @@ public final class CodesContractExport {
     public static final String PATH = "docs/codes-contract.json";
 
     /** 对外契约版本：**内容一改就必须加一**，并把旧的一对追加进 {@link #HISTORY}。 */
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
 
     /** 内容哈希的规范化算法：下游照这句话就能自己重算，不必读我们的实现。 */
     public static final String CANONICAL =
@@ -46,7 +46,8 @@ public final class CodesContractExport {
             new History(1, "4811aadcfec33bb5ffb98ad68edaf4d296dd0e252e8864d56e7bc42d7c636806"),
             new History(2, "0b3fd517e16a0269e0f4a4f2ed92908dc689d97430233428865184a362846869"),
             new History(3, "ce2ab3e3c5ebdfa20f9d33a1bdd5865011ed04261dab5b9246ebb925c52c4212"),
-            new History(4, "e527a7cc3c554c5279c4852a0635305db261e6311e059f9eca8b3a7d3ed9eb31"));
+            new History(4, "e527a7cc3c554c5279c4852a0635305db261e6311e059f9eca8b3a7d3ed9eb31"),
+            new History(5, "36b6bc90c8a95d20426428a31ca5b4fd16bb17a3198dffb31e5e073857b4e365"));
 
     /** 一条历史发布：版本号 + 该版本内容的 sha256。 */
     public record History(int version, String sha256) {

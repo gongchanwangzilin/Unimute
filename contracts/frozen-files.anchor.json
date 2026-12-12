@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "13adafa2caed8d363fc9887ad7957337624c9d1ce57aa772adfa7e63a5a2b70c",
+  "sha256" : "9fcd3c4ae88319af706ceb350b94df867d67513bd8ebb8fb16b3f91ec921ef8d",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结重算（窗口 #10）：新增 10 项、变更 4 项、移除 0 项。新增逐笔来源：src/test/java/dev/unimute/convert/ClassNamespaceProjectionTest.java（#219 6cf4ce72 类级投影返回点分形态，与 IR 的 targetClass 同一个约定）、src/test/java/dev/unimute/host/LibraryInventoryWiringTest.java（#214 6e7665fa 夹具改用 classpath 上真实存在的类）、src/test/java/dev/unimute/preflight/host/HostNamespaceDescriptorComparisonTest.java（#217 8613649f 签名族的 blame 判据回到 viewForFactsInHand，libs 那一轴只管在场性）、src/test/java/dev/unimute/preflight/host/IndexSourceDimensionTest.java（#224 764dfc8e 夹具按内部名写垫片类）、src/test/java/net/minecraft/class_2248.java 与 src/test/java/net/minecraft/class_2689.java 与 src/test/java/net/minecraft/class_2769.java 与 src/test/java/net/minecraft/class_2960.java（#223 掰手与夹具所需的原版类桩）、src/test/java/net/minecraftforge/client/model/generators/MultiPartBlockStateBuilderContractTest.java 与 src/test/java/net/minecraftforge/client/model/generators/MultiPartBlockStateJsonTest.java（#223 multipart 序列化端到端）。变更 4 项：build.gradle（#218 gson 与 #221 guava 两行 testImplementation 测试依赖，不是产品依赖、不动版本）、src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（#222 e3c66921 按本窗重算逐件缺口基线，只更新哈希与基线数值，颜色不变——它在 main 上的红绿与本窗无关）、src/test/java/dev/unimute/convert/QualifiedSelectorTargetMappingTest.java（#219 d6285814 第三条用例的选择器 owner 与 @Mixin(targets=) 用同一个名字）、src/test/java/dev/unimute/preflight/host/ForgePatchDonorMemberProjectionTest.java（#210 6102182d 夹具的接口补 ACC_ABSTRACT，0x201 是夹具错不是校验器的结论）。移除 0 项：本窗口没有文件被移出清单。涉及 CLS-007 与 CLS-024（转换确定性与重算链锚定）。",
-  "chainVersion" : "1.2.257"
+  "lastChangeReason" : "seq 241 补登记：#415 与 #418 带入的 4 个测试文件补进冻结清单（新增 4 变更 0 移除 0），涉及条款 CLS-016。新增：src/test/java/dev/unimute/host/EventDispatchListenerTypeTest.java、src/test/java/dev/unimute/host/LoadReportPartialRefusalMergeTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenLayoutTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenSearchModelTest.java",
+  "chainVersion" : "1.2.267"
 }

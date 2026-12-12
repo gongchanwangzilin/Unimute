@@ -113,7 +113,7 @@ class BootFailureTest {
         assertEquals(dev.unimute.host.HostLauncher.HOST_LOADER_UNRESOLVED,
                 BootFailure.codeOf(new NoClassDefFoundError("org/objectweb/asm/ClassReader")));
         assertTrue(BootFailure.detailOf(new NullPointerException("tiny"), "hostJar=legacy.jar")
-                .contains("我们自己的前提被破坏"), "成因要被说出来");
+                .contains("加载器内部前提被破坏"), "成因要被说出来");
     }
 
     @Test

@@ -28,18 +28,14 @@ import net.minecraft.class_6880;
  * {@code getHolder()}:455、{@code equals}:461、{@code hashCode}:471、四个 {@code create} 与两个
  * {@code createOptional} 工厂:42/61/81/101/121，以及上游继承的 {@code Supplier<T>}:24。
  *
- * <p><b>未实现</b>（按「宁可不声明也不编假值」的口径，显式抛出并说明缺的那一块）：
- * <ol>
- *   <li>{@link #getHolder()}：上游返回注册表给那条记录的 {@code Holder<T>}。我们只把值落进原版注册表、
- *       没有保存 Holder，且 {@code RegistryBridge} 目前不提供「按句柄/按键取 Holder」的入口（那是本文件之外的改动）。
- *       拿 {@code Holder.direct(value)} 顶替是**另一个对象**：模组对 {@code Holder.Reference} 的判等、
- *       {@code unwrap()} 的分支都会走错，属于「静默错」，比链接失败更贵，所以不顶替。</li>
- *   <li>{@link #getKey()} 在**由 {@code DeferredRegister} 登记**的句柄上：句柄里带着命名空间、路径与桥句柄，
- *       但没有目标注册表的名字，算不出 {@code ResourceKey}（上游的 key 是
- *       {@code ResourceKey.create(registryName, name)}）。需要 {@code RegistryBridge} 按句柄吐出注册表名，
- *       那是本文件之外的改动；这里抛 {@link UnsupportedOperationException} 而不是给 {@code null}。
- *       由 {@code create(...)} 构造的句柄带注册表身份，{@code getKey()} 正常返回。</li>
- * </ol>
+ * <p><b>已实现（后续批次补齐的两位）</b>：{@link #getHolder()} 与由 {@code DeferredRegister} 登记的句柄的
+ * {@link #getKey()}。前者读原版注册表自身 {@code method_40264(ResourceKey)} 的 Holder（不是
+ * {@code Holder.direct} 造的替身）；后者靠 {@code DeferredRegister} 建句柄时一并带进来的注册表名
+ * （按表建的从实例读、按 {@code ResourceKey} 建的从键上读 {@code method_41185}）。
+ *
+ * <p><b>未实现</b>（按「宁可不声明也不编假值」的口径，显式抛出并说明缺的那一块）：目前没有——
+ * 句柄既没有注册表名也读不出注册表键时（只有 {@code DeferredRegister.create(null, …)} 这种形态），
+ * {@link #getKey()} 抛 {@link UnsupportedOperationException} 而不是编一个注册表名。
  *
  * <p><b>与上游形态的差异（不是缺口，写在明面上）</b>：
  * <ol>
@@ -80,14 +76,18 @@ public final class RegistryObject<T> implements Supplier<T> {
     /**
      * 延迟登记路径的入口（由 {@code DeferredRegister.register(String, Supplier)} 调用）。
      *
-     * <p>句柄只回答「我落地了吗」，注册表身份不在这里——那是 {@link #getKey()} 缺口那一节写的边界。
+     * <p>句柄只回答「我落地了吗」，注册表身份由 {@code DeferredRegister} 一并带进来（它能从自己那张表
+     * 或注册表键上读出来）——{@code resourceKey} 与 {@code getHolder()} 都靠它。
+     *
+     * @param registryName 目标注册表的名字（{@code minecraft:item}）；算不出来时为 {@code null}，
+     *                     此时 {@link #getKey()} 显式抛而不是编一个注册表名
      */
-    RegistryObject(String namespace, String path, long handle) {
+    RegistryObject(String namespace, String path, long handle, String registryName) {
         this(
                 Objects.requireNonNull(namespace, "namespace"),
                 Objects.requireNonNull(path, "path"),
                 handle,
-                null,
+                registryName,
                 null,
                 null,
                 true);
@@ -193,8 +193,10 @@ public final class RegistryObject<T> implements Supplier<T> {
     /**
      * 指向「这张表 + 这个注册名」的 {@code ResourceKey}（上游:275）；只有空对象给 {@code null}。
      *
-     * <p>由 {@code DeferredRegister} 登记的句柄不携带目标注册表名，这一路**未实现**，
-     * 抛 {@link UnsupportedOperationException} 而不是给一个 {@code null}（原因见类 javadoc）。
+     * <p>注册表身份的三条来源都收敛到 {@link #registryId()}：{@code create(name, IForgeRegistry)} 从实例读、
+     * 两条按键建的从名字/键读、{@code DeferredRegister} 登记的句柄由 {@code DeferredRegister} 建句柄时一并带进来。
+     * 三条来源都给不出来时（只有 {@code DeferredRegister.create(null, …)} 这种形态）**抛**而不是给一个
+     * {@code null}：编一个注册表名会让模组拿到一个指向错误表的键，那比缺席更难查。
      */
     @SuppressWarnings("unchecked")
     public class_5321<T> getKey() {
@@ -288,22 +290,23 @@ public final class RegistryObject<T> implements Supplier<T> {
     }
 
     /**
-     * 上游:455 的 {@code Optional<Holder<T>>}——**未实现**。
+     * 上游:455 的 {@code Optional<Holder<T>>}——这条记录在<b>目标注册表</b>里的 Holder。
      *
-     * <p>我们只把值落进原版注册表，没有保存那条记录对应的 {@code Holder<T>}；{@code RegistryBridge}
-     * 也不提供「按句柄/按键取 Holder」的入口。用 {@code Holder.direct(value)} 顶替会造出一个与注册表里
-     * 那条记录不同的 Holder（模组按 {@code Holder.Reference} 判等、按 {@code unwrap()} 分支时走错），
-     * 属于静默错，所以这里显式抛。缺席时给空的 {@code Optional}——那是上游对缺席的取值，不是编的。
+     * <p>数据源与 {@code IForgeRegistry#getHolder(ResourceKey)} 同一个：原版注册表自己的
+     * {@code method_40264(ResourceKey)}（{@code Registry#getHolder}）。所以模组拿到的是注册表里那条记录<b>同一个</b>
+     * {@code Holder.Reference}，不是 {@code Holder.direct(value)} 造出来的另一个对象——后者会让判等与
+     * {@code unwrap()} 分支走错。
      *
-     * @throws UnsupportedOperationException 项已落地时（我们给不出它的 Holder）
+     * <p>缺席的三种情形都回 {@code Optional.empty()}（上游同样如此）：项还没落地、目标注册表不存在、
+     * 注册表里没有这条记录。
+     *
+     * @throws UnsupportedOperationException 句柄既没带注册表名也读不出注册表键（{@code DeferredRegister.create(null, …)} 这类），
+     *                                       此时算不出该问哪张表——抛而不是猜
      */
+    @SuppressWarnings("unchecked")
     public Optional<class_6880<T>> getHolder() {
-        if (isPresent()) {
-            throw new UnsupportedOperationException(
-                    "未实现：RegistryObject.getHolder() 需要注册表记录对应的 Holder<T>，我们只保存了值；"
-                            + "补这一路要给 RegistryBridge 加「按句柄/按键取 Holder」的入口（本文件之外的改动）");
-        }
-        return Optional.empty();
+        return value().flatMap(landed -> RegistryBridge.registryByName(registryId())
+                .flatMap(registry -> ((class_2378<T>) registry).method_40264(getKey())));
     }
 
     /**
@@ -372,9 +375,9 @@ public final class RegistryObject<T> implements Supplier<T> {
                                         table.getRegistryName(), "IForgeRegistry.getRegistryName()")
                                 .toString()))
                 .orElseThrow(() -> new UnsupportedOperationException(
-                        "未实现：这个 RegistryObject 由 DeferredRegister 登记，句柄里没有目标注册表的名字，"
-                                + "算不出注册表身份（注册名 " + name() + "）；"
-                                + "补这一路要 RegistryBridge 按句柄吐出注册表名（本文件之外的改动）"));
+                        "算不出注册表身份：这个 RegistryObject 建的时候既没带注册表名、也没有可用的注册表实例"
+                                + "（注册名 " + name() + "）；上游此时从注册表键上读，我们这边连键都没有，"
+                                + "因此抛而不是编一个注册表名"));
     }
 
     /** 上游错误消息里的 {@code this.name}：空对象按上游给 {@code null}。 */

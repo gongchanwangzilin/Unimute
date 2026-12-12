@@ -11,7 +11,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 标题界面上的一个入口：「Mods」按钮（{@code x=8}，宽 120）。
+ * 标题界面上的一个入口：「Mods」按钮。
+ *
+ * <p>几何照 Forge 47.4.28：{@code (width/2-100, height/4+96, 98x20)}，占 {@code k+48} 那一行的左半格
+ * （{@code k = height/4+48}；Options/Quit 在 {@code k+84}）。**这一行的右半格在原版里不是空的**——
+ * 见下面那条「为什么必须同时劈 Realms」。
+ *
+ * <p><b>为什么必须同时把 Realms 劈到右半格</b>：原版 {@code class_442#method_2249(II)V} 的字节码
+ * （{@code libs/minecraft-1.20.1-intermediary.jar}，{@code javap -p -c}）逐行给的是
+ * {@code width/2-100}、{@code y}、{@code 200}、{@code 20}：单人、多人、Realms 三行**都是整行 200 宽**，
+ * Realms 落在 {@code k+48} 这一行。Forge 能把 98 宽的 Mods 放在那里，是因为它也把这一行劈了；
+ * 我们只放按钮不劈 Realms 时，Realms 的居中文字（{@code Minecraft Realms}）整片压在我们的按钮上——
+ * 实机截图里那两个词叠成 {@code ModsMinecraft Realms}。所以这里照 Forge 的结局劈：
+ * 左格给我们 {@code (width/2-100, k+48, 98, 20)}，右格给 Realms {@code (width/2+2, k+48, 98, 20)}。
+ * 找不到 Realms 时（离线/被禁用的形态）退到 {@code Quit} 下面独占一行，绝不在同一格里叠字。
  *
  * <p><b>为什么只有一个。</b>早先这里还挂过第二个按钮「本次加载放弃了什么」，点开是一个独立的报告屏，
  * 并且在标题屏初始化完成时还会自动弹一次。三条出口对报告来说已经够了（启动摘要一行、游戏目录
@@ -71,20 +84,26 @@ public final class ModsButton {
      *  119: 98 , 20                          → m_253046_(II) = size(width, height)
      * </pre>
      *
-     * <p>同一行右边那格是原版 Realms：{@code dimensions(width/2 + 2, k + 48, 98, 20)}
-     * （同方法 {@code 144-159} 行：{@code width/2+2}、{@code k+48}、{@code 98}、{@code 20}）。
-     * 即 Forge **不劈任何按钮**，它直接占同一行的左半格。我们照抄这四个数，不动 Realms。
+     * <p>同一行右边那格是原版 Realms：{@code (width/2 + 2, k + 48, 98, 20)}。**这四个数我们从原版
+     * {@code class_442#method_2249(II)V} 的字节码里读回来的是 200 宽整行**（那一份 Forge 已经改过，
+     * 见 {@code ModsButton} 类注释），所以由我们自己把 Realms 改成这一格——不改就重叠。
      */
     private static final int FORGE_ROW_LEFT = -100;
 
+    /** Realms 那一格的左端点相对屏心的偏移（原版被 Forge 劈过之后的值：{@code width/2 + 2}）。 */
+    private static final int FORGE_ROW_RIGHT = 2;
+
     private static final int FORGE_ROW_DOWN = 48;
+
+    /** 独占一行时用的下移量：{@code k+84} 是 Options/Quit 那一行，再下一行就是 {@code k+108}。 */
+    private static final int OWN_ROW_DOWN = 108;
 
     private static final int FORGE_BUTTON_WIDTH = 98;
 
     private static final int FORGE_BUTTON_HEIGHT = 20;
 
-    /** 自证行里附的参照：以后有人问「为什么是这个坐标」，答案在日志里。 */
-    private static final String FORGE_REF = "forge-47.4.28 TitleScreen#m_7856_";
+    /** 自证行里附的参照：以后有人问「为什么是这个坐标」，答案在 javadoc 与这条常量里。 */
+    static final String FORGE_REF = "forge-47.4.28 TitleScreen#m_7856_";
 
     /**
      * 固定带的兜底屏宽/屏高（GUI 坐标）：只在这两个字段都读不到时才会用到。
@@ -106,20 +125,27 @@ public final class ModsButton {
 
     /** 证据要读的一个字段读不出来：那一格标 {@code ?}，装配继续——证据读不出来不该让按钮装不上。 */
     public static final String FIELD_UNREADABLE = "UI_MODS_FIELD_UNREADABLE";
+    /** 控件的文案成员（{@code class_339#getMessage()}，返回 {@code class_2561}）。 */
+    private static final String MESSAGE = "method_25369";
+
     private static final String FACTORY = "method_46430";
     private static final String BUILD = "method_46431";
     private static final String DIMENSIONS = "method_46434";
     private static final String BUTTON = "net.minecraft.class_4185";
     private static final String PRESS_ACTION = "net.minecraft.class_4185$class_4241";
 
+    /** 上一次装过的屏幕实例；同一个实例再来一次就跳过（见 {@code attach()} 里的幂等判据）。 */
+    private static volatile Object installedScreen;
+
     private ModsButton() {}
 
     /**
-     * 在标题屏上加「Mods」按钮，位置与尺寸照 Forge 47.4.28（见 {@link #FORGE_REF} 那条注释里的字节码）。
+     * 在标题屏上加「Mods」按钮，位置与尺寸照 Forge 47.4.28（见 {@link #FORGE_REF} 与类注释里的字节码）。
      *
-     * <p>为什么不再读别的按钮当锚点：Forge 从不劈任何一个原版按钮，它直接占 Realms 那一行的左半格。
-     * 读锚点再改锚点，等于用「别人的几何」推「我们的几何」——锚点认错一次（比如认到一个 112×156 的
-     * 绘制元素），推出来就是一根 56×156 的竖条，而日志里每一行看起来都很正常。
+     * <p>几何不从别的控件推：Forge 那四个数是它自己算的，我们照抄；Realms 那一格是把**原版那一个控件**
+     * 原地改成右半格（{@code width/2+2, k+48, 98x20}），不是「读它的坐标再推我们的」。锚点认错一次
+     * （例如认到一个 112×156 的绘制元素）会得到一根 56×156 的竖条，而日志里每行看起来都正常——
+     * 所以认 Realms 只用文案，不用坐标。
      */
     public static void install() {
         unreadable.clear();
@@ -157,34 +183,34 @@ public final class ModsButton {
         return text.toString();
     }
 
-    /** 锚点：原版的那一行，以及它的日志名字（{@code realms} / {@code options}）。 */
-    /** 锚点：哪个控件、靠什么认出来的（{@code text} / {@code row3}）。 */
     /**
      * 真正的装配：**把原版第三行劈成两半**——左半是我们的 {@value #MODS_LABEL}，右半留给「Minecraft Realms」。
      *
-     * <p>为什么不再自己找一块空地放：玩家原话是「这个选项不应该放得这么突兀，而是在第三行中与原本微软的
-     * 按键平分，拆一半给它」。所以这里只做原地改写：锚点按钮的 x 右移半宽、宽减半，
-     * 空出来的左半放我们的。两个按钮因此天然等高、同基线，不需要另算布局。
+     * <p>玩家原话是「这个选项不应该放得这么突兀，而是在第三行中与原本微软的按键平分，拆一半给它」。
+     * 原版这一行是整行 200 宽的 Realms（{@code class_442#method_2249(II)V} 字节码），所以我们做两件事：
+     * 把 Realms 那个控件原地改成右半格 {@code (width/2+2, k+48, 98x20)}，再在左半格放我们的
+     * {@code (width/2-100, k+48, 98x20)}。两个按钮因此天然等高、同基线，不需要另算布局，也不会叠字。
      *
-     * <p><b>锚点按控件表找，不按字段名、也不按标题字面量猜</b>：
-     * <ol>
-     *   <li>遍历标题屏的子控件表，收出全部 {@code class_4185}（按钮）；</li>
-     *   <li>优先看文案：{@code getMessage().getString()} 里含 {@code Realms}——
-     *       这个品牌名在中文客户端也显示成 {@code Minecraft Realms}；</li>
-     *   <li>文案也不命中时按行：按 {@code y} 分组升序，取从上往下第三行（单人/多人/Realms 的顺序
-     *       在 1.20.1 是固定的），且该行只有一个按钮时才算数；</li>
-     *   <li>两步都不成时，缺口里**列出这一屏所有按钮的文案与 y**，而不是一句「没找到」——
-     *       下次有这些字面量就不用再猜。</li>
-     * </ol>
+     * <p><b>认 Realms 只按文案</b>：遍历标题屏的子控件表，取 {@code getMessage().getString()} 里含
+     * {@code Realms} 的那一个（原版键 {@code menu.online}，中文客户端也显示成 {@code Minecraft Realms}）。
+     * 不按坐标认——坐标正是我们要改的东西，拿它当判据等于自证。认不出来时**不改任何原版按钮**，
+     * 我们的按钮退到 {@code Quit Game} 下面独占一行，日志写 {@code row=own-row anchor=row3}。
      *
-     * <p>走了哪一条判据必须留行：{@code unimute ui mods button row=realms split=<a>+<b> anchor=<Realms|row3>}。
-     *
-     * <p>几何一律**读回来再改**：坐标与宽高是从控件身上读的实测值，不是我们算出来的期望值。
+     * <p>走哪条路都留一行可核的：{@code unimute ui mods button … row=<realms-split|own-row>
+     * anchor=<Realms|row3>}，劈的时候另有一行 {@code unimute ui realms split=… from=… to=…} 记改动前后。
      */
     private static void attach() {
         ClassLoader host = HostLoaderHandle.get();
         Object client = invoke(staticMethod(load(host, CLIENT), "method_1551"), null);
         Object screen = fieldValue(client, "field_1755");
+        // 幂等：同一个屏幕只装一次。真机日志里这一行几何**打了两遍、坐标完全相同**——
+        // 说明 install 被调了两次（同一个 widget 进 children 两次，第二次会盖掉第一次的 z 序/父级）。
+        // 判据放在「拿到屏幕之后」：不同屏幕（返回标题屏、换分辨率重建）仍然各装各的。
+        if (screen == installedScreen) {
+            System.out.println("mods-button skip=already-installed screen=" + screen.getClass().getName());
+            return;
+        }
+        installedScreen = screen;
         Class<?> pressActionType = load(host, PRESS_ACTION);
         // 装之前先把目标屏幕与它已有的子控件数记下来：只印我们要装的坐标证明不了按钮进了 children。
         Object before = childrenCount(screen);
@@ -200,17 +226,202 @@ public final class ModsButton {
 
         int width = screenWidth.getAsInt();
         int height = screenHeight.getAsInt();
-        Geometry geometry = geometryFor(width, height);
+        // 先把 Realms 那一行劈开、把我们的格子定下来，再建按钮：判据（找到了没有）必须在建之前成立，
+        // 建完再改坐标就等于「先出版本、再决定放哪」——那种顺序在日志里一定对不上。
+        java.util.Optional<Placement> split = realmsButton(screen)
+                .flatMap(realms -> splitRealms(realms, width, height));
+        Geometry geometry = split.map(Placement::geometry)
+                .orElseGet(() -> ownRowGeometry(width, height));
+        String row = split.map(Placement::row).orElse("own-row");
+        String anchor = split.map(Placement::anchor).orElse("row3");
         Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods),
                 geometry.x(), geometry.y(), geometry.width(), geometry.height());
         invoke(addChild(screen, mods), screen, mods);
         printGeometryReadback(screen, MODS_LABEL, mods);
-        System.out.println("mods-button x=" + geometry.x() + " y=" + geometry.y()
+        System.out.println("unimute ui mods button x=" + geometry.x() + " y=" + geometry.y()
                 + " w=" + geometry.width() + " h=" + geometry.height()
-                + " screen=" + width + "x" + height + " ref=" + FORGE_REF);
+                + " screen=" + width + "x" + height + " row=" + row + " anchor=" + anchor
+                + " ref=" + FORGE_REF);
         if (selftestRequested()) {
             selfTestMods(mods);
         }
+    }
+
+    /** 一次布局的落点，以及「怎么定的」那两栏：日志里的 {@code row=} / {@code anchor=} 就是它们。 */
+    private record Placement(Geometry geometry, String row, String anchor) {}
+
+    /**
+     * 把原版 Realms 那一行劈成两格：右格给 Realms，左格留给我们的按钮。
+     *
+     * @return 劈成了就是这次布局；任何一个几何字段写不进去就返回空（调用方退到独占一行），
+     *         并把「哪一格没写进去」记进本次装配的读不出来清单
+     */
+    private static java.util.Optional<Placement> splitRealms(Object realms, int screenWidth, int screenHeight) {
+        int x = screenWidth / 2 + FORGE_ROW_RIGHT;
+        int y = screenHeight / 4 + FORGE_ROW_DOWN + FORGE_ROW_DOWN;
+        String before = readGeometry(realms);
+        boolean written = writeGeometry(realms, x, y, FORGE_BUTTON_WIDTH, FORGE_BUTTON_HEIGHT);
+        System.out.println("unimute ui realms split=" + (written ? "done" : "refused")
+                + " from=" + before + " to=" + readGeometry(realms)
+                + " target=" + x + "," + y + "," + FORGE_BUTTON_WIDTH + "x" + FORGE_BUTTON_HEIGHT);
+        if (!written) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(new Placement(
+                new Geometry(screenWidth / 2 + FORGE_ROW_LEFT, y, FORGE_BUTTON_WIDTH, FORGE_BUTTON_HEIGHT),
+                "realms-split", "Realms"));
+    }
+
+    /**
+     * 独占一行：{@code Quit Game} 那一行（{@code k+84}）下面再放一行。
+     *
+     * <p>只有认不出 Realms 时才走这里；走这里说明我们没有碰任何原版按钮的几何。
+     */
+    private static Geometry ownRowGeometry(int screenWidth, int screenHeight) {
+        if (screenWidth <= 0 || screenHeight <= 0) {
+            throw new IllegalArgumentException("屏幕宽高必须为正：width=" + screenWidth + " height=" + screenHeight);
+        }
+        return new Geometry(
+                screenWidth / 2 + FORGE_ROW_LEFT,
+                screenHeight / 4 + FORGE_ROW_DOWN + OWN_ROW_DOWN,
+                FORGE_BUTTON_WIDTH,
+                FORGE_BUTTON_HEIGHT);
+    }
+
+    /**
+     * 屏幕上的 Realms 按钮：文案里含 {@code Realms} 的那一个。
+     *
+     * <p>按文案认而不是按坐标认：坐标是我们正要改的东西，用它当判据等于自证。品牌名
+     * {@code Minecraft Realms} 是原版键 {@code menu.online} 的译文，在中文客户端里也照旧是这几个字母。
+     */
+    private static java.util.Optional<Object> realmsButton(Object screen) {
+        Class<?> textType = load(HostLoaderHandle.get(), TEXT);
+        return stringMethod(textType)
+                .flatMap(getString -> childrenOf(screen)
+                        .flatMap(children -> firstRealms(children, textType, getString)));
+    }
+
+    /** 文案取字符串那一个成员（{@code class_2561#getString()}）；解析不到时记一次原因。 */
+    private static java.util.Optional<Method> stringMethod(Class<?> textType) {
+        try {
+            return java.util.Optional.of(textType.getMethod("getString"));
+        } catch (NoSuchMethodException absent) {
+            refuseUnreadable(TEXT + " 上没有 getString()，认不出 Realms 按钮：" + absent);
+            return java.util.Optional.empty();
+        }
+    }
+
+    /** 子控件里第一个文案含 {@code Realms} 的那一个。 */
+    private static java.util.Optional<Object> firstRealms(
+            java.util.List<?> children, Class<?> textType, Method getString) {
+        return children.stream()
+                .filter(widget -> labelOf(widget, textType, getString)
+                        .map(label -> label.contains("Realms"))
+                        .orElse(false))
+                .map(widget -> (Object) widget)
+                .findFirst();
+    }
+
+    /** 一个控件的文案（{@code class_339#method_25369()} → {@code class_2561#getString()}）；没有就给空。 */
+    private static java.util.Optional<String> labelOf(Object widget, Class<?> textType, Method getString) {
+        return zeroArgReturning(widget.getClass(), MESSAGE, textType)
+                .map(getMessage -> invoke(getMessage, widget))
+                .filter(textType::isInstance)
+                .map(component -> invoke(getString, component))
+                .filter(String.class::isInstance)
+                .map(String.class::cast);
+    }
+
+    /** 屏幕的子控件表；读不出来时记一次原因并给空（这一档只影响「能不能劈 Realms」）。 */
+    private static java.util.Optional<java.util.List<?>> childrenOf(Object screen) {
+        return childrenMethod(screen)
+                .map(found -> invoke(found, screen))
+                .flatMap(ModsButton::asChildList);
+    }
+
+    /** 把成员返回的那一个对象当子控件表；不是 {@code List} 时记一次原因，不猜。 */
+    private static java.util.Optional<java.util.List<?>> asChildList(Object value) {
+        if (value instanceof java.util.List<?> list) {
+            return java.util.Optional.<java.util.List<?>>of(list);
+        }
+        return refuseNotAList(value);
+    }
+
+    /** 子控件表那个成员：先按名字 + 描述符，查不到再按形态，两条都留痕。 */
+    private static java.util.Optional<Method> childrenMethod(Object screen) {
+        return java.util.Optional.ofNullable(searchZeroArg(screen.getClass(), CHILDREN, java.util.List.class))
+                .or(() -> childrenByShape(screen));
+    }
+
+    /** 形态兜底：命中时留码，未命中或命中多份时记一次原因。 */
+    private static java.util.Optional<Method> childrenByShape(Object screen) {
+        try {
+            Method byShape = zeroArgListMethod(screen.getClass());
+            System.out.println(MEMBER_BY_SHAPE + ": 屏幕 " + screen.getClass().getName() + " 上没有 " + CHILDREN
+                    + "()Ljava/util/List;；按形态命中 " + describe(byShape) + "，这是兜底路径");
+            return java.util.Optional.ofNullable(byShape);
+        } catch (IllegalStateException unreadable) {
+            refuseUnreadable(unreadable.getMessage());
+            return java.util.Optional.empty();
+        }
+    }
+
+    /** 子控件表不是 List 时的唯一出口：记一次原因，给空。 */
+    private static java.util.Optional<java.util.List<?>> refuseNotAList(Object value) {
+        refuseUnreadable("屏幕子控件表返回的不是 List，实际 " + (value == null ? "null" : value.getClass().getName()));
+        return java.util.Optional.empty();
+    }
+
+    /** 沿类链找「零参 + 指定返回类型」的成员；找不到给空（判据在调用方的 Optional 链里）。 */
+    private static java.util.Optional<Method> zeroArgReturning(Class<?> start, String name, Class<?> returns) {
+        for (Class<?> type : MemberResolver.chain(start)) {
+            for (Method method : type.getDeclaredMethods()) {
+                if (name.equals(method.getName())
+                        && method.getParameterCount() == 0
+                        && method.getReturnType() == returns) {
+                    method.setAccessible(true);
+                    return java.util.Optional.of(method);
+                }
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
+    /** 写四个几何字段；**四个都写**（不短路），任何一格失败都记原因。 */
+    private static boolean writeGeometry(Object widget, int x, int y, int width, int height) {
+        boolean placed = setIntField(widget, X_FIELD, x);
+        placed &= setIntField(widget, Y_FIELD, y);
+        placed &= setIntField(widget, WIDTH_FIELD, width);
+        placed &= setIntField(widget, HEIGHT_FIELD, height);
+        return placed;
+    }
+
+    /** 给一个整数字段赋值；字段不在或写不进去都记一次原因，返回做没做成。 */
+    private static boolean setIntField(Object target, String name, int value) {
+        return declaredFieldOrAbsent(target, name)
+                .map(field -> assign(field, target, value))
+                .orElseGet(() -> {
+                    refuseUnreadable("控件 " + target.getClass().getName() + " 上没有几何字段 " + name
+                            + "，Realms 那一行改不动");
+                    return false;
+                });
+    }
+
+    private static boolean assign(java.lang.reflect.Field field, Object target, int value) {
+        try {
+            field.setAccessible(true);
+            field.setInt(target, value);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException refused) {
+            refuseUnreadable("控件几何字段 " + field.getName() + " 写不进去：" + refused);
+            return false;
+        }
+    }
+
+    /** 控件当前的四个几何数（证据用；读不出来那一格是 {@code ?}）。 */
+    private static String readGeometry(Object widget) {
+        return "x=" + geometry(widget, X_FIELD) + " y=" + geometry(widget, Y_FIELD)
+                + " w=" + geometry(widget, WIDTH_FIELD) + " h=" + geometry(widget, HEIGHT_FIELD);
     }
 
     /** 主菜单 Mods 按钮的几何（GUI 坐标）；纯函数，用例钉的就是这四个数。 */
@@ -224,9 +435,18 @@ public final class ModsButton {
     /**
      * 按 Forge 47.4.28 的公式算几何：{@code x = width/2 - 100}、{@code y = height/4 + 96}、{@code 98x20}。
      *
-     * <p>{@code y} 的来源是 Forge 那行 {@code pos(width/2-100, k+48)}，而 {@code k = height/4 + 48}——
-     * 两个 48 都在（{@code FORGE_ROW_DOWN}），所以是 {@code height/4 + 96}。
-     * 同一行右边那格是原版 Realms：{@code (width/2+2, k+48, 98, 20)}，我们不碰它。
+     * <p><b>为什么这里不许再减任何偏移</b>（此前减过 {@code 24}，实机把按钮送进了 Multiplayer/Realms 那一行）。
+     * 同一份 {@code TitleScreen#m_7856_}/{@code #m_96763_} 字节码给出的四行是：
+     * <pre>
+     *   k        = height/4 + 48
+     *   k        : Singleplayer (width/2-100, 200 宽)
+     *   k + 24   : Multiplayer (width/2-100, 98) | Realms (width/2+2, 98)   ← 满行，没有空位
+     *   k + 48   : Mods (width/2-100, 98)                                    ← 右半格是空的
+     *   k + 84   : Options (width/2-100, 98) | Quit                          ← {k+72}+12，见字节码 233-236
+     * </pre>
+     * 也就是说 Forge 已经把 Mods 放在「右半格为空」的一行上——它本来就是独占一行。再减 24 反而把它
+     * 抬回 {@code k+24}，与 Multiplayer 的矩形完全重合（x、宽、高都一样），两条文案同格渲染。
+     * 实机截图（dist {@code fa944af0}）里 `Mods` 与 `Multiplayer` 挤在一起，就是这一步造成的。
      */
     public static Geometry geometryFor(int screenWidth, int screenHeight) {
         if (screenWidth <= 0 || screenHeight <= 0) {
@@ -258,14 +478,19 @@ public final class ModsButton {
                 + "（实际 width=" + (screenWidth.isPresent() ? "measured" : "missing")
                 + " height=" + (screenHeight.isPresent() ? "measured" : "missing")
                 + "），固定带按兜底屏宽 " + fallbackWidth + "、兜底屏高 " + fallbackHeight + " 定位");
+        // 兜底位置**不许压到原版版本行**：`Minecraft 1.20.1 …` 的绘制基线在 height-10，
+        // 字形盒大致占 height-19…height-7；按钮 20 高，落在 height-28…height-8 恰好把它盖掉——
+        // 实机截图（dist fa944af0）左下角只剩 `necraft 1.20.1/unimute (Modded)`，左边两个字符被按钮盖住。
+        // 上移一整行（24）后按钮占 height-52…height-32，与版本行不再相交。
         int x = 8;
-        int y = fallbackHeight - 28;
+        int y = fallbackHeight - 52;
         Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods),
                 x, y, FIXED_WIDTH, FIXED_HEIGHT);
         invoke(addChild(screen, mods), screen, mods);
         printGeometryReadback(screen, MODS_LABEL, mods);
-        System.out.println("mods-button x=" + x + " y=" + y + " w=" + FIXED_WIDTH + " h=" + FIXED_HEIGHT
-                + " screen=" + fallbackWidth + "x" + fallbackHeight + " source=fallback band=bottom-left");
+        System.out.println("unimute ui mods button x=" + x + " y=" + y + " w=" + FIXED_WIDTH + " h=" + FIXED_HEIGHT
+                + " screen=" + fallbackWidth + "x" + fallbackHeight
+                + " row=own-row anchor=row3 source=fallback band=bottom-left");
     }
 
     /**

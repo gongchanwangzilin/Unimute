@@ -95,7 +95,7 @@ class LoadOutcomeModelTest {
                 .filter(row -> row.artifact().equals("create"))
                 .findFirst()
                 .orElseThrow();
-        assertEquals("PARTIALLY_EFFECTIVE（我方债）", create.status(), "缺口件是债，不是 PASS");
+        assertEquals("PARTIALLY_EFFECTIVE（加载器能力缺口）", create.status(), "缺口件是债，不是 PASS");
         assertTrue(create.line().contains("MIXIN_SLICE_UNSUPPORTED"), create.line());
         LoadOutcomeModel.Row sodium = model.rows().stream()
                 .filter(row -> row.artifact().equals("sodium"))

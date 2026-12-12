@@ -61,8 +61,13 @@ class ForgeInjectionInterfacePresentTest {
      * 留到下一笔的那段时间里，这一段就没有判据。<b>追平 {@link #MINIMUM_NAMED} 之后必须把这个常量删掉</b>，
      * 用例就变成「一个都不许少」的严格形态：那时缺口由 {@code named − present} 现算，恒为空，
      * 不需要也不允许再留一份清单。
+     *
+     * <p><b>这个数必须等于当刻真实的 {@code present}，不是「不小于」。</b>下面的断言是 {@code present >= 常量}，
+     * 所以常量只要比真实值小，掉下去的类就不触发这条用例——那等于这一格从设下的那天起就没生效过
+     * （本项目已经栽过一次同形的「判据从上线起永远查到空」）。抬升前先数树里实际有几个文件，
+     * 本批是 28（两条合并后） + 2 = 30。
      */
-    private static final int PRESENT_RATCHET = 20;
+    private static final int PRESENT_RATCHET = 31;
 
     @Test
     void everyIForgeInterfaceNamedByTheInjectionTableIsInTheShimPackage() throws IOException {

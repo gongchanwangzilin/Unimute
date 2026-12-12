@@ -9,6 +9,7 @@ import dev.unimute.convert.MemberNamespace;
 import dev.unimute.convert.TargetProjection;
 import dev.unimute.convert.MixinClassReader;
 import dev.unimute.convert.MixinOrdering;
+import dev.unimute.convert.MixinSliceEndpoint;
 import dev.unimute.convert.ModAuthors;
 import dev.unimute.convert.MixinVersion;
 import dev.unimute.convert.RefMap;
@@ -1057,6 +1058,12 @@ public final class ForgeConverter {
             }
             mixinClasses.sort(Comparator.comparing(UmIr.MixinClass::className)
                     .thenComparing(UmIr.MixinClass::classEntry));
+            if (config.path("plugin").isTextual()) {
+                // 配置声明了 plugin：上游由插件的 shouldApplyMixin/shouldApplyEnvironment 决定哪些 mixin 应用，
+                // 插件把可选兼容的 mixin 排除掉时目标类缺席不会报错（modernfix/oculus 打进 sodium、cofh 的那些）。
+                // 我们不执行插件（能力缺口照旧记一条），但适用性按上游那一档走：缺目标类按「条件适用」跳过并留痕。
+                mixinClasses.replaceAll(UmIr.MixinClass::asOptional);
+            }
             mixins.add(new UmIr.MixinConfig(
                     configEntry,
                     configEntry,
@@ -1235,7 +1242,8 @@ public final class ForgeConverter {
                         configEntry + "#/plugin",
                         "配置声明了 Mixin 插件 " + plugin.asText()
                                 + "：它的 shouldApplyMixin/shouldApplyEnvironment 会决定哪些 mixin 应用，"
-                                + "本加载器不调用插件，按配置全文应用");
+                                + "本加载器不调用插件；目标类缺席的 mixin 按上游的「条件适用」跳过并留痕"
+                                + "（不判整件制品），其余 mixin 照配置全部应用");
             }
         }
 
@@ -1412,25 +1420,41 @@ public final class ForgeConverter {
         }
 
         /**
-         * 不认识的 {@code @Slice} 的 {@code @At} 种类：转换期直接拒绝。
+         * 不解释的 {@code @Slice} 端点：按「我们怎么处置」分两档，判据在 {@link MixinSliceEndpoint}。
          *
-         * <p>把不认的 slice 当成「没写 slice」等于把注入范围从一段放大到整个方法。
+         * <p>种类词合法、我们没实现（{@code @At("STORE")} 这类）：记一条缺口、<b>继续转换</b>，
+         * 只把这条注入整条丢下；<b>绝不按全方法注入</b>——那会把注入范围从一段放大到整个方法。
+         *
+         * <p>种类词根本不是一个标识符：端点写法不成立，按 {@code MOD_DEFECT} 整件拒绝。
+         * 拒绝码在契约里叫 {@code MIXIN_SLICE_MALFORMED}，由 L1 那笔改名落地；那笔把旧常量名
+         * {@link dev.unimute.failure.Refusals#MIXIN_SLICE_UNSUPPORTED} 留成指向新值的别名，正是为这三处
+         * 产出点编译不断。所以这里引用旧名：本笔的树印 {@code MIXIN_SLICE_UNSUPPORTED}，L1 那笔合入后
+         * 同一个常量印 {@code MIXIN_SLICE_MALFORMED}。
          */
-        private void refuseModSlice(
+        private void recordUnrecognizedSlice(
                 String className,
                 String classEntry,
                 MixinClassReader.Injection injection,
                 String configEntry) {
-            boolean fromBad = injection.slice().from() != null
-                    && injection.slice().from().kind() == UmIr.SliceAtKind.UNRECOGNIZED;
-            String where = fromBad ? "slice.from" : "slice.to";
-            String raw = fromBad ? injection.slice().from().target() : injection.slice().to().target();
-            refuseModDefect(
-                    dev.unimute.failure.Refusals.MIXIN_SLICE_UNSUPPORTED,
-                    "混合类 " + className + " 的 @" + injection.strategy().name() + "（" + injection.targetMember()
-                            + "）声明了 " + where + " 的 @At(\"" + raw + "\")，本加载器不支持该注入点种类："
-                            + "拒绝而不是按全方法注入，因为那会把注入范围放大到整个方法",
-                    List.of(configEntry, classEntry));
+            UmIr.Slice slice = injection.slice();
+            String where = MixinSliceEndpoint.side(slice);
+            String kind = MixinSliceEndpoint.kind(MixinSliceEndpoint.unrecognized(slice));
+            String who = "混合类 " + className + " 的 @" + injection.strategy().name()
+                    + "（" + injection.targetMember() + "）";
+            if (!MixinSliceEndpoint.isKindToken(kind)) {
+                refuseModDefect(
+                        dev.unimute.failure.Refusals.MIXIN_SLICE_UNSUPPORTED,
+                        who + " 声明了 " + where + " 的 @At(\"" + kind + "\")：这一段不是合法的注入点种类词，"
+                                + "整段注入范围读不出边界，按模组缺陷拒绝",
+                        List.of(configEntry, classEntry));
+                return;
+            }
+            unmapped.add(new UmIr.UnmappedDeclaration(
+                    "mixinSlice.at (" + kind + ") (" + configEntry + ")",
+                    classEntry,
+                    who + " 声明了 " + where + " 的 @At(\"" + kind + "\")：这个注入点种类我们不解释，"
+                            + "这条注入整条不落地（不按全方法注入，那会把范围放大到整个方法），"
+                            + "制品其余部分照常加载"));
         }
 
         private Optional<UmIr.MixinClass> readMixinClass(
@@ -1479,8 +1503,10 @@ public final class ForgeConverter {
                                         + requiredCount + " 落地（我方债；注入侧读该槽位后这条缺口退役）"));
                     }
                     if (injection.slice() != null && injection.slice().hasUnrecognized()) {
-                        refuseModSlice(className, classEntry, injection, configEntry);
-                        return Optional.empty();
+                        recordUnrecognizedSlice(className, classEntry, injection, configEntry);
+                        // 走坏的端点已在 recordUnrecognizedSlice 里抛出（整件拒绝）；到这一行只有「记了缺口」：
+                        // 这条注入整条不落地，其余声明继续转换。
+                        continue;
                     }
                     // 归属限定形态 Lowner;member：成员声明在那个 owner 上，落点也应该是它。
                     java.util.Optional<MemberNamespace.QualifiedSelector> qualified =

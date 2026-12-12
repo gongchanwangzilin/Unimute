@@ -36,6 +36,16 @@ public final class EntrypointInvoker {
 
     static final String COMPONENT = "entrypoint-executor";
 
+    /** 「制品文件系统自证行」是否已经打过：一次运行只打一次，`HostBridge#reset()` 清掉。 */
+    private static final java.util.concurrent.atomic.AtomicBoolean FILESYSTEMS_REPORTED =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** 一次运行开始时清掉自证状态，否则第二次启动的日志里一行都没有。 */
+    static void resetEvidence() {
+        FILESYSTEMS_REPORTED.set(false);
+        ModJarFileSystems.resetEvidence();
+    }
+
     /** Kotlin 给每个类都打的注解（RUNTIME 保留）：按全名认，不在编译期依赖 Kotlin 运行时。 */
     private static final String KOTLIN_METADATA = "kotlin.Metadata";
 
@@ -68,6 +78,11 @@ public final class EntrypointInvoker {
      * @throws ModClassLoader.HostFailureException 任何失败形态，携带具体码与归因
      */
     public Execution invoke(ModClassLoader loader, String modId, UmIr.Entrypoint entrypoint) {
+        // 一次运行只打一次：第一个入口点执行前，把「制品文件系统开着几个」报出来。
+        // 放在这里而不是装载处，是因为装载处没有「一次运行」的边界；入口点执行是模组第一次真正用文件系统的地方。
+        if (FILESYSTEMS_REPORTED.compareAndSet(false, true)) {
+            System.out.println(ModJarFileSystems.summaryLine());
+        }
         Objects.requireNonNull(loader, "loader");
         Objects.requireNonNull(modId, "modId");
         Objects.requireNonNull(entrypoint, "entrypoint");
@@ -462,9 +477,58 @@ public final class EntrypointInvoker {
         return false;
     }
 
-    private static String describe(Throwable thrown) {
-        return thrown == null ? "（没有异常对象）" : thrown.getClass().getName() + ": " + thrown.getMessage();
+    /**
+     * 逃逸异常的可复核描述：**类型 + 消息 + 整条 cause 链 + 首帧与宿主帧**。
+     *
+     * <p><b>为什么必须有帧</b>：只打 {@code 类型: 消息} 时，{@code FileSystemNotFoundException: null} 这类
+     * 「消息本身就是 null」的异常在日志里等于没有线索——读的人分不清是模组自己要读包内资源、还是我们给的
+     * 类来源/资源 URL 不是它期待的形状。首帧说明「谁抛的」，模组帧说明「它当时在干什么」，我们的帧
+     * （{@code HostClassLoader}/{@code ModClassLoader}）说明「是不是在我们这一侧折的」。
+     *
+     * <p>选帧规则：先取前 {@value #FRAME_LIMIT} 帧原文，再额外附上第一条属于宿主加载器的帧（如果不在前面出现过）。
+     * 两条都缺时明说「无帧」，不许留空——空串与「没有栈」在读日志时长得一样。
+     */
+    static String describe(Throwable thrown) {
+        if (thrown == null) {
+            return "（没有异常对象）";
+        }
+        StringBuilder text = new StringBuilder(thrown.getClass().getName()).append(": ").append(thrown.getMessage());
+        int depth = 0;
+        for (Throwable cause = thrown.getCause(); cause != null && depth < CAUSE_LIMIT; cause = cause.getCause()) {
+            text.append(" | cause=").append(cause.getClass().getName()).append(": ").append(cause.getMessage());
+            if (cause.getCause() == cause) {
+                break;
+            }
+            depth++;
+        }
+        StackTraceElement[] frames = thrown.getStackTrace();
+        if (frames.length == 0) {
+            return text.append(" | 无帧").toString();
+        }
+        int shown = Math.min(FRAME_LIMIT, frames.length);
+        for (int i = 0; i < shown; i++) {
+            text.append(" | at ").append(frames[i]);
+        }
+        if (frames.length > shown) {
+            text.append(" | +").append(frames.length - shown).append("帧");
+        }
+        for (StackTraceElement frame : frames) {
+            if (frame.getClassName().startsWith(LOADER_FRAME_PREFIX)) {
+                text.append(" | loader=").append(frame);
+                break;
+            }
+        }
+        return text.toString();
     }
+
+    /** {@code describe} 里「首几帧」的上限：够看出模组在干什么，又不至于把一行日志撑成一段。 */
+    private static final int FRAME_LIMIT = 6;
+
+    /** {@code cause} 链的上限：真实形态很少超过三层，多了是环。 */
+    private static final int CAUSE_LIMIT = 4;
+
+    /** 属于「我们这一侧」的帧前缀：命中它就把那一帧单独标出来（是不是在我们这里折的）。 */
+    private static final String LOADER_FRAME_PREFIX = "dev.unimute.host.";
 
     /**
      * 把调用中逃出来的东西折成具体码：静态初始化失败 → {@code MOD_CLASS_INIT_FAILED}，

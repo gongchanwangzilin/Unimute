@@ -43,9 +43,16 @@ class ForgeVanillaPatchTableTest {
                 }
                 for (ClassPatchAppender.Member member : entry.members()) {
                     String key = member.name() + member.descriptor();
-                    if (declares(target, member)) {
+                    boolean present = declares(target, member);
+                    // 两种落法的断言方向相反，混成一条会给「替换实现」那一档挂上一条它必然违反的期望：
+                    // APPEND 要求原版没有（有就是重复成员），REPLACE 要求原版**有**（没有就无从替换）。
+                    if (member.mode() == ClassPatchAppender.Mode.APPEND && present) {
                         problems.add(entry.targetClass() + " 原版里已经有 " + key
                                 + "：这一行补上去就是重复成员，JVM 会以 ClassFormatError 拒绝整份字节");
+                    }
+                    if (member.mode() == ClassPatchAppender.Mode.REPLACE && !present) {
+                        problems.add(entry.targetClass() + " 原版里没有 " + key
+                                + "：标成「改实现」的成员必须在原版字节里存在，否则改的是空气");
                     }
                 }
             }

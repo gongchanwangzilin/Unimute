@@ -155,10 +155,12 @@ public final class InjectionWiring {
     /** 宿主自有的注入源（{@code source=BUILTIN}）：每次启动都跑，不依赖任何模组声明。 */
     private static final List<String> BUILTIN_HOOK_CLASSES = List.of(
             "dev.unimute.host.builtin.TitleScreenHook",
+            "dev.unimute.host.builtin.TitleScreenFooterHook",
             "dev.unimute.host.builtin.WindowTitleHook",
             "dev.unimute.host.builtin.LoadingOverlayHook",
             "dev.unimute.host.builtin.LoadingPhaseHook",
             "dev.unimute.host.builtin.InGameHudHook",
+            "dev.unimute.host.builtin.ClientTickHook",
             "dev.unimute.host.builtin.CropGrowHook",
             "dev.unimute.host.builtin.StemGrowHook",
             "dev.unimute.host.builtin.NetherWartGrowHook",
@@ -186,6 +188,7 @@ public final class InjectionWiring {
             new HandlerCall("dev.unimute.host.builtin.SplashStatus", "overlayReplaced", Object.class),
             new HandlerCall("dev.unimute.host.builtin.WindowBrand", "enforce"),
             new HandlerCall("dev.unimute.host.builtin.ModsButton", "install"),
+            new HandlerCall("dev.unimute.host.builtin.TitleFooter", "draw", Object.class),
             new HandlerCall("dev.unimute.host.builtin.HudDispatch", "render", Object.class, float.class),
             new HandlerCall("dev.unimute.host.builtin.CropGrowDispatch", "before",
                     Object.class, Object.class, Object.class, boolean.class),

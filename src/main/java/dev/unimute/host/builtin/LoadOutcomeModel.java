@@ -180,6 +180,32 @@ public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int re
         return "加载报告：放弃 " + gaps + " 项能力 / 拒绝 " + refused + " 个模组";
     }
 
+    /**
+     * 模组屏左列第一行（报告摘要那一项）的文案：{@code Mods: <loaded>/<total> (gaps: N)}。
+     *
+     * <p>三个数**只从 {@link LoadReport.Summary} 取**，一行都不在这里再算：那一处是「进了多少 / 共多少 /
+     * 带缺口多少」的唯一合成点（{@code LoadReport#summary()} 的 javadoc 写死了
+     * 「{@code host/**} 只允许转发，不允许二次计算」）。界面自己减一遍，就多了一个与报告文件不一致的口径，
+     * 而那时没人知道该信哪一个。
+     *
+     * <p><b>这里 {@code gaps} 是「有缺口的件数」，不是「放弃的能力条数」。</b>后者在详情面板里
+     * （「Capabilities we gave up」），启动早期那一行写的是 {@code Gaps N items}（条）。
+     * 同一个词根 {@code gap} 两处都在用，靠**量词**消歧：这里 {@code mods}（件），那里 {@code items}（条）。
+     * 不发明新词——新词会让日志、码表、界面三处各叫一个名字。
+     *
+     * <p><b>搜索过滤不影响这一行</b>：它写的是这次加载的全体，不是当前筛出来的那几件。
+     * 筛过以后显示成「3/15」会让人以为只加载了三件。
+     */
+    public static String countsLine(LoadReport.Summary summary) {
+        Objects.requireNonNull(summary, "summary");
+        return "Mods: " + summary.loaded() + "/" + summary.total() + " (gaps: " + summary.gaps() + " mods)";
+    }
+
+    /** 报告对象不可用时那一行：三个数全部 {@code UNKNOWN}，不写 0。 */
+    public static String countsLineUnavailable() {
+        return "Mods: UNKNOWN/UNKNOWN (gaps: UNKNOWN)";
+    }
+
     /** 逐行文本：一行一件制品，被拒的也在里面。 */
     public List<String> lines() {
         if (rows.isEmpty()) {
@@ -298,11 +324,11 @@ public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int re
         return line.toString();
     }
 
-    /** 制品结论的显示文本：{@code FULLY_EFFECTIVE} 对玩家就是 PASS；部分生效要写明这是我们自己的债。 */
+    /** 制品结论的显示文本：{@code FULLY_EFFECTIVE} 对玩家就是 PASS；部分生效要写明这是加载器的能力缺口。 */
     private static String statusLabel(LoadReport.Verdict verdict) {
         return switch (verdict) {
             case FULLY_EFFECTIVE -> "PASS";
-            case PARTIALLY_EFFECTIVE -> "PARTIALLY_EFFECTIVE（我方债）";
+            case PARTIALLY_EFFECTIVE -> "PARTIALLY_EFFECTIVE（加载器能力缺口）";
             case REFUSED -> "REFUSED";
             case UNKNOWN -> "UNKNOWN";
         };

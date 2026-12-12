@@ -34,9 +34,21 @@ import org.objectweb.asm.Type;
  * {@code REDIRECT}/{@code MODIFY_ARG}/{@code MODIFY_VARIABLE}，一条 {@code @Inject} 都没有，
  * 所以真实语料的不覆盖本身就是一类风险：<b>判据必须来自夹具的全族覆盖，不是语料的运气。</b>
  *
- * <p>三态只说两态：<b>承载</b>（合法 {@code @At}）或<b>带码拒绝</b>（不认的 {@code @At}），
- * 不许有第三种「忽略」。{@code @ModifyArgs} / {@code @ModifyConstant} 属于 v1 未实现的注解族，
- * 整条注解记 {@code MIXIN_INJECTOR_UNSUPPORTED} 缺口——仍然是出码的可见态，不是静默。
+ * <p>三种结局，按<b>我们怎么处置</b>分，不按它从哪个产出点出来：<b>承载</b>（合法且我们解释的 {@code @At}）、
+ * <b>记缺口</b>（端点种类合法、我们没实现——我方债，制品照常转换，只把这一条注入整条丢下）、
+ * <b>带码拒绝</b>（端点写法根本不成立——模组写坏了）。不许有第四种「忽略」：
+ * 把不解释的 slice 当成「没写 slice」会把注入范围从一段放大到整个方法。
+ * {@code @ModifyArgs} / {@code @ModifyConstant} 属于 v1 未实现的注解族，整条注解记
+ * {@code MIXIN_INJECTOR_UNSUPPORTED} 缺口——仍然是出码的可见态，不是静默。
+ *
+ * <p><b>为什么第二条用例从「拒绝」翻成「缺口」</b>（冻结文件的改动理由，2026-12-06 主导者裁定）：
+ * 契约把这一族拆成了两个码——缺口码 {@code CapabilityGapCodes.Code.MIXIN_SLICE_UNSUPPORTED}
+ * （「我们不解释这个端点形态」）与拒绝码 {@code MIXIN_SLICE_MALFORMED}（「模组把 slice 写坏了」）。
+ * 拆的理由是处置不同：前者是我们没做到，记债、继续加载、台账里点名；后者谁都读不懂，整件停。
+ * {@code @At("STORE")} 属于前者（{@code STORE}/{@code LOAD} 是上游 {@code @ModifyVariable} 的合法简写），
+ * 所以这条用例原来钉的「拒绝」正是要退役的那一档：断言从「整件被拒」翻到「转成 IR + 出缺口码 +
+ * 这条注入不落地」。判据没放松——它多了两条：转换必须继续，且不解释的端点**不许**退回全方法注入。
+ * 端点写法不成立的拒绝那一档由 {@code SliceEndpointDispositionTest} 的三条反例钉住。
  */
 class MixinSliceFamilyTest {
 
@@ -68,19 +80,43 @@ class MixinSliceFamilyTest {
                 "@" + annotation + " 的官方名选择器必须带着 MOJMAP 命名空间进 IR，而不是被当成没写");
     }
 
+    /**
+     * 端点种类合法、我们没实现：<b>记缺口 + 继续转换</b>，且这条注入整条不落地。
+     *
+     * <p>两条断言缺一不可：只要求「出缺口码」会放过「顺手按全方法注入了」的实现（那才是最贵的形态——
+     * 玩家少功能变成玩家功能错位）；只要求「这条注入不落地」会放过「静默丢掉、台账里什么都没有」。
+     */
     @ParameterizedTest
     @ValueSource(strings = {"Inject", "Redirect", "ModifyArg", "ModifyVariable"})
-    void unsupportedSliceAtIsRefusedForEverySelectorDrivenAnnotation(String annotation, @TempDir Path directory)
-            throws IOException {
+    void unsupportedSliceAtIsRecordedAsAGapForEverySelectorDrivenAnnotation(
+            String annotation, @TempDir Path directory) throws IOException {
         Path jar = write(directory, annotation, "STORE");
 
-        FabricConverter.Outcome.Refused refused =
-                assertInstanceOf(FabricConverter.Outcome.Refused.class, new FabricConverter().convert(jar));
+        FabricConverter.Outcome.Converted converted =
+                assertInstanceOf(FabricConverter.Outcome.Converted.class, new FabricConverter().convert(jar));
 
-        assertEquals("MIXIN_SLICE_UNSUPPORTED", refused.refusal().code());
+        List<String> codes = converted.gaps().stream().map(CapabilityGap::code).toList();
         assertTrue(
-                refused.refusal().detail().contains("@At(\"STORE\")"),
-                "拒绝理由必须点名端点与 @At 种类，实际是: " + refused.refusal().detail());
+                codes.contains("MIXIN_SLICE_UNSUPPORTED"),
+                "@" + annotation + " 用了我们不解释的端点种类，必须出缺口码而不是整件拒绝，实际缺口码: " + codes);
+
+        long carried = converted.ir().mixins().stream()
+                .flatMap(config -> config.mixins().stream())
+                .flatMap(mixin -> mixin.injectionTargets().stream())
+                .filter(target -> target.slice() != null)
+                .count();
+        assertEquals(0, carried, "@" + annotation + " 的不解释端点不许当成「没写 slice」而按全方法注入");
+
+        long targets = converted.ir().mixins().stream()
+                .flatMap(config -> config.mixins().stream())
+                .flatMap(mixin -> mixin.injectionTargets().stream())
+                .count();
+        assertEquals(0, targets, "@" + annotation + " 这一条注入必须整条不落地，而不是换个边界落地");
+
+        assertTrue(
+                converted.gaps().stream()
+                        .anyMatch(gap -> gap.reason().contains("@At(\"STORE\")")),
+                "@" + annotation + " 的缺口理由必须点名端点种类，实际: " + converted.gaps());
     }
 
     @ParameterizedTest

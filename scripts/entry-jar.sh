@@ -182,11 +182,17 @@ PYTHON=${PYTHON:-$(pick_python || true)}
 [ -n "${PYTHON:-}" ] || { echo "找不到能跑的 python（python3 与 python 都各探了一次 -c pass）" >&2; exit 1; }
 PACK_SCRIPT=$(to_native "$HERE/entry-jar-pack.py")
 require_path script "$PACK_SCRIPT"
+# 版本串只有一个来源：`build.gradle` 的 `version = '…'`。这里解析它，写进 manifest 与 jar 内的
+# `META-INF/unimute-shim.json`——玩家拿到的 jar 要能自己说出「我是哪一版、给哪个 MC」。
+JAR_VERSION=$(sed -n "s/^version = '\(.*\)'\s*$/\1/p" "$REPO/build.gradle" | head -n1)
+[ -n "${JAR_VERSION:-}" ] || { echo "build.gradle 里取不到 version = '…' 那一行：版本串没有来源，打包停止（不许猜一个写进去）" >&2; exit 3; }
+JAR_MC_VERSION=1.20.1
 PACK_STAGE=$(to_native "$STAGE")
 require_path stage "$PACK_STAGE"
 PACK_OUT=$(to_native "$OUT")
 require_path out "$PACK_OUT"
-PACK_LOG=$("$PYTHON" "$PACK_SCRIPT" --stage "$PACK_STAGE" --out "$PACK_OUT" 2>&1) || {
+PACK_LOG=$("$PYTHON" "$PACK_SCRIPT" --stage "$PACK_STAGE" --out "$PACK_OUT" \
+  --version "$JAR_VERSION" --mc-version "$JAR_MC_VERSION" 2>&1) || {
     printf '%s\n' "$PACK_LOG" >&2
     echo "入口 jar 打包失败：$OUT_UNIX 没有更新（盘上可能还是上一次的旧产物）" >&2
     exit 3

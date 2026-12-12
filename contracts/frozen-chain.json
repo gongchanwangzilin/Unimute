@@ -2580,5 +2580,17 @@
     "changed" : [ "src/test/java/dev/unimute/host/ModByteResidueGateTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 247：PR #445（A1 残留门重切）新增 src/test/java/dev/unimute/host/ModByteResidueGateTest.java。第 7 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 248,
+    "version" : "1.2.274",
+    "manifestSha256" : "ee61a44a7ab0371e8a5b73e78447bbec6f6b58c5156e24dbb9208c4a0f373a9f",
+    "anchorSha256" : "d639345ca4b638d3e9e148ca4909e8304169ce183204e4abdc6bfb282ebec719",
+    "previousEntrySha256" : "1085201ca9982f7843921d192de2943a15723e11f1908825206c9c9153449e3d",
+    "commit" : "203d938bc05949a470b466e389c5da8ccf938182",
+    "parentCommit" : "cb4fcb6235265f69895224c88bcef2b0c28fc3b2",
+    "added" : [ "src/test/java/dev/unimute/host/LoadOrderTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/LoadOrderTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 248：PR #443（A5 装载顺序重切）新增 src/test/java/dev/unimute/host/LoadOrderTest.java。第 8 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
   } ]
 }

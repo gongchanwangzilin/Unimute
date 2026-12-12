@@ -70,8 +70,26 @@ dry-run（假实例 + 我们的 `BootMain plan`，`exit=0`；父版本 `1.20.1.j
 这条路今天成立但不是我们自己的保证。
 
 **决策：B——安装程序落一份「合并后的完整 json」**（`versions/1.20.1-unimute/1.20.1-unimute.json` 里不写 `inheritsFrom`）。
-理由：① 同一份 json 对启动器和我们自己的读取器语义相同，不依赖"哪个启动器会合并"；② 手动路径就是"一个 json + 一个 jar"，可照抄；
-③ 合并规则已有实现（`VersionMerge` 的父子合并语义），安装程序复用它，不需要第二份判据。
+理由：① 同一份 json 对启动器和我们自己的读取器语义相同，不依赖"哪个启动器会合并"；② 手动路径就是"一个 json + 一个 jar"，可照抄。
+
+**合并逻辑只有一个实现：复用 `boot/launcher/VersionMerge`，不许另写一份。**
+今天 `VersionMerge` 的调用点只有 `AliasAudit`（= 仓库点名的「已定义未消费」形态），安装程序接上它正好把这一栏补成"有真实消费者"。
+落点（实现时）：在 `VersionMerge` 里加一个**文档级**入口 `merge(JsonNode parent, JsonNode child)` 返回合并后的 `ObjectNode`；
+把它与既有 `resolve(...)` 共用的三处判据（库并集与去重、参数追加与去重、`mainClass` 覆盖）抽成同一组私有 helper——
+**同一件事只有一处判据**，`resolve` 与安装程序都调它。不允许安装程序里再写一遍"父在前子在后"。
+
+### 1.3 参数去重的键（写死，配用例）
+
+启动器（PCL2）合并数组时**不去重**，`-cp`/`--username` 会各出现两次；所以合并文档时我们自己定规则：
+
+1. **把参数折成「项」**：一个 token 是一项；token 以 `-` 开头且不含 `=`，且下一个 token 不以 `-` 开头时，这两枚算**同一项**（两段式写法）。
+2. **项的键 = 选项名**：token 里 `=` 之前的部分（`-Xmx4G` → `-Xmx`，`-Dfoo=bar` → `-Dfoo`，`--add-opens=a/b=c` → `--add-opens`）；
+   不含 `=` 的 token 自身就是键（`--username`、`--parentMarker`）。
+3. **合并顺序**：先父后子；**子项与父项同键时，子在父的位置替换父**（位置不变、值取子），不产生第二份。
+4. **`-cp` / `-classpath` / `--class-path` 两边都丢弃**：classpath 由合并后的 `libraries` 重建；
+   保留任何一边的 `-cp` 都会把一份过期的类路径钉进 json。
+5. **用例（实现时必写）**：父 `-Xmx2G` + 子 `-Xmx4G` → 结果**只有一条 `-Xmx4G`**，不含 `-Xmx2G`；
+   两段式同理：父 `--username a` + 子 `--username b` → 只有 `--username b`。
 
 合并规则（写死；只允许父版本是**原版** 1.20.1）：
 
@@ -259,6 +277,9 @@ mod-mappings tables=<N> classes=<C> … source=<...> cache hits=<h> …    ← �
 2. **不做"直接改原版 json"的第二形态**：只有"新增 `versions/1.20.1-unimute/` + 继承"这一种。可回滚性最好，原版启动不受影响。
 3. **两个 `launcher_profiles*` 都存在时拒绝**（`INSTALL_PROFILES_AMBIGUOUS`），由用户 `--profiles=` 指定目标文件。
 4. **继承链由我们合并（B）**：依据是 1.2 节的代码事实与 dry-run（父版本探针 0 命中）；安装程序写合并后的完整 json。
+5. **合并逻辑复用 `VersionMerge`**（不新写一份），并顺手给这一栏补上真实消费者；参数去重键见 1.3。
+6. **事实登记**：`docs/known-gaps.md` 增一节写明「启动主路径不解析 `inheritsFrom`，靠启动器先合并再透传」——
+   这不是缺陷，但它是「安装程序必须落完整 json、手动路径不能只写别名」的依据。
 
 ## 9. 本轮状态
 

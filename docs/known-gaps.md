@@ -122,3 +122,22 @@
 威胁模型只覆盖①恶意/畸形模组输入（必须显式拒绝 + 有码 + 不崩溃）②正常模组不许误判。
 **不在范围内**：需要改本地 `.jar`、伪造构建环境才能触发的形态（删校验器、替换重算链、篡改记录）——
 不修，只写已知边界。这类「绕过」不算靶。
+
+## 四、启动主路径不解析 `inheritsFrom`（事实，不是缺陷）
+
+**事实**：我们自己的版本 json 读取器**不回溯父版本**。
+
+- `src/main/java/dev/unimute/boot/BootMain.java:145-149` 只读 `meta/versions/<id>/<id>.json` 这一个文件；
+- `src/main/java/dev/unimute/boot/VersionManifest.java:60-80` 只取 `mainClass` / `arguments` / `javaVersion` / `libraries` / `assetIndex`；
+- `src/main/java/dev/unimute/boot/launcher/VersionMerge.java` 有合并语义，但此前只有 `AliasAudit`（诊断工具）在调。
+
+**不是缺陷的原因**：真实游玩时是**启动器**（官方 / PCL2 / HMCL）先合并 `inheritsFrom`，再把拼好的参数透传给我们——
+`UnimuteEntry` 只做 `LoaderMain`/宿主启动与 `LaunchRequest.passThrough(args)`，不靠版本 json 拼命令行。
+2026-12-12 的 dry-run（父版本里埋 `-DPARENT_MARKER=1`，用我们自己的 `BootMain plan`）确认父参数 0 命中。
+
+**它的后果（必须知道）**：
+
+1. **安装程序不能只写薄别名**：`versions/1.20.1-unimute/1.20.1-unimute.json` 必须是**父版本合并后的完整文档**，
+   否则我们的读取器（以及任何不合并的启动器）看到的是一份空壳；
+2. **手动安装路径必须配完整 json**，不能只给"一个 inheritsFrom 的小文件"；
+3. 合并逻辑只允许一个实现（`VersionMerge`），安装程序复用它，禁止第二份"父在前子在后"的判据。

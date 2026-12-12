@@ -534,7 +534,12 @@ public final class LoaderMain {
             index = mojmapIndex(hostJar, mappings, mojmap,
                     resolved.jars(), resolved.manifest(), out, hostProjection);
         } else if (mappings == null) {
-            index = JarInjectionTargetRegistry.fromHostJar(hostJar);
+            // 索引 jar 这一路的 coverage：产物自报「生成时并了几个库」，版本 json 自报「这个版本声明了几个库」，
+            // 两个证人都齐才敢说 COMPLETE。清单只来自 --version-json 的 libraries 段；--libraries 目录只用来
+            // resolve 路径（本机那份 libraries 目录是 forge/fabric 混装，拿它当清单会先撞 HOST_CLASS_CONFLICT）。
+            ResolvedLibraries resolved = resolveLibraries(versionJson, libraryPaths, out, false);
+            index = JarInjectionTargetRegistry.fromHostJar(hostJar, resolved.manifest().map(
+                    known -> new JarInjectionTargetRegistry.LibraryInventory(known.declared(), known.resolved())));
         } else {
             // 目标空间由命令行指定：两侧都取同一份 Tiny v2 的列，不经 ProGuard 文本。
             // 默认（intermediary）时这里返回空——宿主自己的空间不需要投影，行为与这个开关出现之前逐字相同。

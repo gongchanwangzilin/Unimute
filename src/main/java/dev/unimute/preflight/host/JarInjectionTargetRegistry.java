@@ -789,21 +789,43 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 自报库清单：两数相等且大于 0 才允许 COMPLETE；旧产物没有这两格，仍按 INCOMPLETE（不许静默升级）。
      */
     public static JarInjectionTargetRegistry fromHostJar(Path jarPath) throws IOException {
+        return fromHostJar(jarPath, Optional.empty());
+    }
+
+    /**
+     * 同上，外加「调用方手上的版本清单」。
+     *
+     * <p>为什么要两个证人：产物自报的两格证明「生成时并了几个库」，调用方的清单证明「这个版本声明了几个库」。
+     * 只有两者**同时**说齐（且产物自报 resolved == declared > 0），COMPLETE 才有依据——单靠产物自报，
+     * 一份「生成时就少并了库」的索引会自我认证成完整；单靠调用方清单，一份没并库的索引会被说成完整。
+     */
+    public static JarInjectionTargetRegistry fromHostJar(
+            Path jarPath, Optional<LibraryInventory> declaredByVersionJson) throws IOException {
         requireVerifiedIndex(jarPath);
         AliasedIndex aliased = aliasedIndex(jarPath);
         Optional<Map<String, String>> properties = HostIndexJarBuilder.provenanceIfPresent(jarPath);
+        Objects.requireNonNull(declaredByVersionJson, "版本清单（没有就传 Optional.empty）不得为空");
         Optional<LibraryInventory> libraries = properties.flatMap(JarInjectionTargetRegistry::declaredLibraries);
-        boolean merged = libraries.filter(each -> each.resolved() > 0 && each.resolved() == each.declared()).isPresent();
+        boolean artifactMerged =
+                libraries.filter(each -> each.resolved() > 0 && each.resolved() == each.declared()).isPresent();
+        // 调用方清单：`resolved == declared` 才成立（0 条也算——「这一版没有库」是正面事实）。
+        // 调用方清单只做**否决**：缺席时以产物自报为准（产物按内容寻址、生成器指纹已校验），
+        // 在场但自己没解析齐（resolved < declared）时不许升级——那说明「这个版本要的库我们没全拿到」。
+        boolean callerVetoes = declaredByVersionJson
+                .filter(each -> each.resolved() != each.declared())
+                .isPresent();
+        boolean complete = artifactMerged && !callerVetoes;
+        Optional<LibraryInventory> recorded = declaredByVersionJson.isPresent() ? declaredByVersionJson : libraries;
         JarInjectionTargetRegistry registry = new JarInjectionTargetRegistry(
                 aliased.index(),
                 Optional.empty(),
                 null,
                 null,
                 AccessWidenerView.empty(),
-                libraries,
-                merged ? ClassCoverage.COMPLETE : ClassCoverage.INCOMPLETE,
+                recorded,
+                complete ? ClassCoverage.COMPLETE : ClassCoverage.INCOMPLETE,
                 new IndexProvenance(
-                        merged ? BuildSource.HOST_INDEX_WITH_LIBRARIES : BuildSource.HOST_JAR,
+                        complete ? BuildSource.HOST_INDEX_WITH_LIBRARIES : BuildSource.HOST_JAR,
                         provenanceStateOf(jarPath)));
         registry.aliasAudit = aliased.audit();
         return registry;

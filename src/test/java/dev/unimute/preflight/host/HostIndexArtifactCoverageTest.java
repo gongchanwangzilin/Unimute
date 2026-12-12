@@ -77,6 +77,31 @@ class HostIndexArtifactCoverageTest {
                 "写失败不许把产物留在半改状态");
     }
 
+    @Test
+    void theVersionManifestAndTheArtifactMustAgreeBeforeAnyCompleteClaim(@TempDir Path dir) throws IOException {
+        Path indexJar = indexJar(dir.resolve("index.jar"), "com/example/Host");
+        HostIndexJarBuilder.writeLibraryInventory(indexJar, 3, 3);
+        Path modJar = modJar(dir.resolve("mod.jar"));
+
+        JarInjectionTargetRegistry agreeing = withArtifacts(JarInjectionTargetRegistry.fromHostJar(
+                indexJar, java.util.Optional.of(new JarInjectionTargetRegistry.LibraryInventory(3, 3))), modJar);
+        assertTrue(agreeing.coverageEvidence("com.example.Host").describe().contains("coverage=COMPLETE"),
+                "两个证人都说齐才允许 COMPLETE：" + agreeing.coverageEvidence("com.example.Host").describe());
+
+        JarInjectionTargetRegistry disagreeing = withArtifacts(JarInjectionTargetRegistry.fromHostJar(
+                indexJar, java.util.Optional.of(new JarInjectionTargetRegistry.LibraryInventory(3, 2))), modJar);
+        String line = disagreeing.coverageEvidence("com.example.Host").describe();
+        assertTrue(line.contains("coverage=INCOMPLETE"),
+                "调用方清单自己就没解析齐（3/2），产物自报 3/3 也不许升级成完整：" + line);
+    }
+
+    private static JarInjectionTargetRegistry withArtifacts(
+            JarInjectionTargetRegistry base, Path modJar) throws IOException {
+        HostClassIndex.ArtifactIndex artifacts = HostClassIndex.ofArtifacts(List.of(
+                HostClassIndex.IndexSource.artifact(modJar.getFileName().toString(), modJar)));
+        return base.withArtifactClasses(artifacts.index());
+    }
+
     private static JarInjectionTargetRegistry registryOf(Path indexJar, Path modJar) throws IOException {
         // 夹具必须落一个**真实文件**：`HostClassIndex.ofArtifacts` 的判据是「索引源是文件」，
         // 放宽它会把「我们没取到」变成「索引里有」——那是这条闸门存在的原因，所以修的是夹具不是判据。

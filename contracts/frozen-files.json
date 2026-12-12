@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.294",
+  "frozenVersion" : "1.2.295",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "#482 让 @ModifyConstant 从注入器缺口退账，schema amendment 追加 1 个 InjectionStrategy 枚举值：新增 2 / 变更 4 / 移除 0。新增 src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java、src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java；变更 schema/umir-v1.schema.json（枚举 MODIFY_CONSTANT 进 schema）、contracts/compat.json、src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java、src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随缺口下降下调）。按 CLS-016 与 CLS-024 记账。",
-    "added" : [ "src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java", "src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java" ],
-    "changed" : [ "contracts/compat.json（91f764e2559c0e1e81faafc81eff45b3efddd6fee1f3322b587022ce832d89ad → 68e2d2b64bfedc3f9094a450a072542a34c368d2ca7f1253cd24aecea09cbd60）", "schema/umir-v1.schema.json（7f2701227e63f129816e608b2ddce65be832be6fb051a0cb09f2a02ef4717cd9 → 00d227f90d0e4988565e1111edf86f4d00527d5baeef9d76ee1e854e3382d258）", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（fc268e782f940f3f631b3ddc6c79caaf5bc6b7d34f083982712b69693d27dcc6 → 9d514ccbd07014183d27b416b2cf9ccd20e95e642f7f2fda0c811bfc8993e3db）", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java（13e12afd994d786c07f64d7a606de2a518b781ede911f386c6e36cdb493f3c71 → ffe412302bc07d82d9f56a9da979f437203f09ff01bde9e9f41edc048766e46f）" ],
+    "reason" : "#484 把 @Coerce、@Group、@Dynamic 三个元注解从缺口桶挪进观测桶（@Intrinsic 与 @Implements 留原处）：新增 1 / 变更 1 / 移除 0。新增 src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java；变更 src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随观测化下调）。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（9d514ccbd07014183d27b416b2cf9ccd20e95e642f7f2fda0c811bfc8993e3db → 7da6ef48208075ef3f466215eccd9113e7212693332331716126162e932e109d）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1383,6 +1383,11 @@
     "added" : [ "src/test/java/dev/unimute/host/ModifyConstantThroughWiringTest.java", "src/test/java/dev/unimute/ir/InjectionStrategySchemaTest.java" ],
     "changed" : [ "contracts/compat.json（91f764e2559c0e1e81faafc81eff45b3efddd6fee1f3322b587022ce832d89ad → 68e2d2b64bfedc3f9094a450a072542a34c368d2ca7f1253cd24aecea09cbd60）", "schema/umir-v1.schema.json（7f2701227e63f129816e608b2ddce65be832be6fb051a0cb09f2a02ef4717cd9 → 00d227f90d0e4988565e1111edf86f4d00527d5baeef9d76ee1e854e3382d258）", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（fc268e782f940f3f631b3ddc6c79caaf5bc6b7d34f083982712b69693d27dcc6 → 9d514ccbd07014183d27b416b2cf9ccd20e95e642f7f2fda0c811bfc8993e3db）", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java（13e12afd994d786c07f64d7a606de2a518b781ede911f386c6e36cdb493f3c71 → ffe412302bc07d82d9f56a9da979f437203f09ff01bde9e9f41edc048766e46f）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "#484 把 @Coerce、@Group、@Dynamic 三个元注解从缺口桶挪进观测桶（@Intrinsic 与 @Implements 留原处）：新增 1 / 变更 1 / 移除 0。新增 src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java；变更 src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随观测化下调）。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（9d514ccbd07014183d27b416b2cf9ccd20e95e642f7f2fda0c811bfc8993e3db → 7da6ef48208075ef3f466215eccd9113e7212693332331716126162e932e109d）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1479,6 +1484,7 @@
     "src/test/java/dev/unimute/convert/GapLedgerSegmentReconcileTest.java" : [ "dependencyMissingFromBothSidesThrows", "entrypointMissingFromBothSidesThrows", "equalCountsPassForEverySegment", "gapsAndIgnoredCountTowardTheRightSide", "mixinConfigMissingFromBothSidesThrows", "unaccountableNeedsAReasonAndCountsCannotBeNegative", "unaccountableSegmentIsReportedInsteadOfChecked", "unavailableSurfaceMarksEverySegmentAndNeverPretendsToReconcile" ],
     "src/test/java/dev/unimute/convert/GeneratedAccessorNameCaseTest.java" : [ "allCapsConstantNameKeepsItsCaseInsteadOfBeingMangled", "camelCaseNameStillLosesItsFirstLetter" ],
     "src/test/java/dev/unimute/convert/InjectionSelectorAbsentTest.java" : [ "injectWithMethodSelectorIsCarriedWithoutExtraUnmapped", "injectWithoutMethodSelectorIsRecordedAsUnmapped" ],
+    "src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java" : [ "genuinelyUnimplementedFamiliesKeepTheirGap", "metaAnnotationIsRecordedAsAnObservationAndNotAsAnInjectorGap" ],
     "src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java" : [ "instanceFamilyDecidesWhenBothSidesCarryCode", "instanceFamilyWithoutCodeFallsBackToByteEvidence", "legacyEntryKeepsTheByteEvidenceConclusion", "unknownSourceNeverDecides" ],
     "src/test/java/dev/unimute/convert/LoadUnitExpansionTest.java" : [ "everyDeclarationBecomesItsOwnUnit", "fabricJson", "modsToml", "multiModsTomlSectionsExpandPerSection", "neoforgeToml", "sideDivergenceKeepsEachSideAndIsNotRefused", "singleDeclarationArtifactIsOneExclusiveUnit", "stubDeclarationDoesNotVetoTheRealOne", "twoVersionsUnderOneIdAreRefusedWithBothOriginals", "unitLayerAddsNoFieldToTheArtifactDeclaration" ],
     "src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java" : [ "loserIsNamedNotJustCounted", "singleSubstantiatedCandidateStillEmitsTheStructuredEvidenceLine" ],
@@ -2429,7 +2435,7 @@
     "sha256" : "48628a51ab262fdca5f5d0076c2d7a6940aed8d630a6130d52b4e980b1cd5add"
   }, {
     "path" : "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java",
-    "sha256" : "9d514ccbd07014183d27b416b2cf9ccd20e95e642f7f2fda0c811bfc8993e3db"
+    "sha256" : "7da6ef48208075ef3f466215eccd9113e7212693332331716126162e932e109d"
   }, {
     "path" : "src/test/java/dev/unimute/convert/DependenciesReconcileRealArtifactTest.java",
     "sha256" : "13add1e7440dee06d80fc3b05e1e9acd252570b536508f0dea08dbcbe5022405"
@@ -2472,6 +2478,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/convert/InjectionSelectorAbsentTest.java",
     "sha256" : "cfdee5a30cbb544ce5e838876cc4f704349427a1cef06852b133991488bdc387"
+  }, {
+    "path" : "src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java",
+    "sha256" : "927201b4fc9324127d5d31106d4d41a58072983a8bbdb79b7f48865a810205a2"
   }, {
     "path" : "src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java",
     "sha256" : "8fbd416e95654b8d534fecada55f4cc7d3447dfba0b80e474a1aa86475e967fd"

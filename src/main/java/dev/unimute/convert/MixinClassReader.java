@@ -1,13 +1,17 @@
 package dev.unimute.convert;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import dev.unimute.convert.member.MemberAnnotations;
 import dev.unimute.ir.UmIr;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
@@ -81,6 +85,24 @@ public final class MixinClassReader {
     private static final String ENVIRONMENT = "Lnet/fabricmc/api/Environment;";
 
     private static final String ENV_TYPE = "Lnet/fabricmc/api/EnvType;";
+
+    /**
+     * 成员级 {@code @Unique} 在未映射清单里的稳定键。
+     *
+     * <p>与类级 {@code @Unique} 分开是判据要求，不是命名癖：两者是两件事、两枚码
+     * （类级 {@code UNIQUE_CLASS_LEVEL_UNSUPPORTED}、成员级 {@code UNIQUE_MEMBER_UNSUPPORTED}），
+     * 共用一个键的话报表按码聚合时分不出「模组给整类起了私有名字」与「模组有个私有成员」。
+     */
+    public static final String MEMBER_UNIQUE_DECLARATION = "mixinMember.unique";
+
+    /**
+     * 未解释端点的原文里，种类词与 {@code @At.target} 之间的分隔符。
+     *
+     * <p>为什么折在同一个槽里：IR 的 {@link UmIr.SliceAt} 只有「种类 + 原文」两格，没有第三格放 target；
+     * 折在一起才让审计看到完整的声明原文。取回种类词的那一侧（{@code MixinSliceEndpoint#kind}）按本常量切，
+     * 两处不许各写一份字面量。
+     */
+    static final String UNRECOGNIZED_TARGET_SEPARATOR = " target=";
 
     private static final String SLICE = "Lorg/spongepowered/asm/mixin/injection/Slice;";
 
@@ -282,11 +304,22 @@ public final class MixinClassReader {
 
         @Override
         public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+            MemberFacts facts = new MemberFacts(className + "#" + name, "字段级");
             return new FieldVisitor(Opcodes.ASM9) {
                 @Override
                 public AnnotationVisitor visitAnnotation(String annotationDescriptor, boolean visible) {
-                    classifyUnhandled(annotationDescriptor, className + "#" + name, "字段级");
+                    MemberAnnotations.Kind kind = MemberAnnotations.kindOf(annotationDescriptor);
+                    if (kind == null) {
+                        classifyUnhandled(annotationDescriptor, className + "#" + name, "字段级");
+                    } else {
+                        facts.note(kind);
+                    }
                     return null;
+                }
+
+                @Override
+                public void visitEnd() {
+                    facts.classifyRemaining();
                 }
             };
         }
@@ -295,9 +328,16 @@ public final class MixinClassReader {
         public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] ex) {
             String member = name + descriptor;
             String location = className + "#" + member;
+            MemberFacts facts = new MemberFacts(location, "方法级");
             return new MethodVisitor(Opcodes.ASM9) {
                 @Override
                 public AnnotationVisitor visitAnnotation(String annotationDescriptor, boolean visible) {
+                    // 成员级注解在这里只登记，等 visitEnd 统一分流：@Accessor/@Invoker 也算成员级，
+                    // 判「这个成员是不是我们生成的桥」要用到同一个成员上的全部注解。
+                    MemberAnnotations.Kind memberKind = MemberAnnotations.kindOf(annotationDescriptor);
+                    if (memberKind != null) {
+                        facts.note(memberKind);
+                    }
                     dev.unimute.ir.UmIr.InjectionStrategy generated = GENERATED_ACCESSORS.get(annotationDescriptor);
                     if (generated != null) {
                         return new GeneratedAccessorCollector(target -> {
@@ -345,10 +385,70 @@ public final class MixinClassReader {
                             }
                         });
                     }
-                    classifyUnhandled(annotationDescriptor, location + "@" + simpleName(annotationDescriptor), "方法级");
+                    if (memberKind == null) {
+                        classifyUnhandled(annotationDescriptor, location + "@" + simpleName(annotationDescriptor), "方法级");
+                    }
                     return null;
                 }
+
+                @Override
+                public void visitEnd() {
+                    facts.classifyRemaining();
+                }
             };
+        }
+
+        /**
+         * 一个成员上出现过的成员级注解，等到 {@link #classifyRemaining()} 才分流。
+         *
+         * <p>为什么等到成员结束才判：判据是「这条注解的事实有没有载体」，而载体取决于<b>同一个成员上还有没有
+         * 别的注解</b>——{@code @Accessor("x") @Mutable setX(int)} 里的 {@code @Mutable} 修饰的是我们生成的桥，
+         * 不是宿主字段。逐条注解各自判一次看不到这层上下文，会把一条已承载的事实记成未承载声明，
+         * 而重复记账的后果是 CLS-006 把整件正常制品判死。
+         */
+        private final class MemberFacts {
+
+            private final String location;
+            private final String level;
+            private final Set<MemberAnnotations.Kind> kinds = EnumSet.noneOf(MemberAnnotations.Kind.class);
+            private final Set<MemberAnnotations.Kind> seen = new LinkedHashSet<>();
+
+            MemberFacts(String location, String level) {
+                this.location = location;
+                this.level = level;
+            }
+
+            /** 记下一条成员级注解；分支是「这个成员的注解集合」，同一个成员上出现两次只算一次。 */
+            void note(MemberAnnotations.Kind kind) {
+                kinds.add(kind);
+                seen.add(kind);
+            }
+
+            /**
+             * 分流剩下的条目：事实已进 IR 并被消费的不再记未承载声明，没有载体的照旧记。
+             *
+             * <p>判据只有一份，在 {@link MemberAnnotations#carriesMemberFacts}（那里逐条写了载体与消费点）。
+             * 这里不重复实现：两份判据并存迟早会分叉，而分叉的那一份会把「已承载」重新变成重复记账。
+             */
+            void classifyRemaining() {
+                boolean carried = MemberAnnotations.carriesMemberFacts(kinds);
+                for (MemberAnnotations.Kind kind : seen) {
+                    if (carried && kind != MemberAnnotations.Kind.UNIQUE) {
+                        continue;
+                    }
+                    unmappable.add(new Unmapped(
+                            MemberAnnotations.unmappedDeclaration(kind),
+                            annotationLocation(kind),
+                            "成员级 @" + kind.annotationName() + "（" + level + "）：" + kind.semantics()
+                                    + "；UMIR v1 没有装这条事实的槽，按能力缺口记我方债、继续加载，"
+                                    + "启动摘要里逐条点名，--strict 才中止"));
+                }
+            }
+
+            /** 与 {@code MemberAnnotations} 的溯源口径一致：字段不带后缀，方法带 {@code @注解名}。 */
+            private String annotationLocation(MemberAnnotations.Kind kind) {
+                return "字段级".equals(level) ? location : location + "@" + kind.annotationName();
+            }
         }
 
         /**
@@ -532,6 +632,12 @@ public final class MixinClassReader {
                         && simple.startsWith(prefix)
                         && Character.isUpperCase(simple.charAt(prefix.length()))) {
                     String rest = simple.substring(prefix.length());
+                    // 全大写是常量名，不是驼峰：`getMAX_COUNT` 推成 `mAX_COUNT` 在任何命名空间里都拼不出来，
+                    // 那不是「目标不存在」，是我们自己把名字改坏了。`inject/GeneratedNames` 里同一件事早就
+                    // 带着这道保护（`allUpperCase ? rest : …`），这里补齐成同一判据。
+                    if (rest.equals(rest.toUpperCase(java.util.Locale.ROOT))) {
+                        return rest;
+                    }
                     return Character.toLowerCase(rest.charAt(0)) + rest.substring(1);
                 }
             }
@@ -679,7 +785,7 @@ public final class MixinClassReader {
             // 不认识的种类把原文放进 target：SliceAt 构造器要求 UNRECOGNIZED 必须带原文，
             // 这样「我们没解释哪一种」在审计里可读，而不是一个空壳。
             String carried = mapped == UmIr.SliceAtKind.UNRECOGNIZED
-                    ? (target == null || target.isBlank() ? raw : raw + " target=" + target)
+                    ? (target == null || target.isBlank() ? raw : raw + UNRECOGNIZED_TARGET_SEPARATOR + target)
                     : (target == null ? "" : target);
             sink.accept(new UmIr.SliceAt(mapped, carried, ordinal, args));
         }

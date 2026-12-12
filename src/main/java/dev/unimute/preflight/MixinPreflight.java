@@ -247,9 +247,60 @@ public final class MixinPreflight {
             this(bySlot, optionalInapplicable, List.of());
         }
 
+        /**
+         * 「条件适用」被跳过的留痕标记：{@code @Pseudo} 与带 {@code plugin} 的配置共用同一个 IR 槽
+         * （{@link UmIr.MixinClass#optional()}），所以理由里两个来源都点名，读台账的人才不会以为
+         * 「一定是插件跳的」。
+         */
+        public static final String CONDITIONAL_SKIP_MARKER = "conditional(@Pseudo|plugin-gated)";
+
         /** required=false 且目标缺失、因此被跳过的注入数；不计入任何拒绝桶。 */
         public int skipped() {
             return optionalInapplicable.size();
+        }
+
+        /**
+         * 条件适用（{@code @Pseudo} / 带 {@code plugin} 的配置）而跳过的注入数。
+         *
+         * <p>与 {@code required=false} 那一族<b>分开计数</b>：那一族是模组自己声明了可缺，这一族是上游本来
+         * 就不会应用它（插件把可选兼容的 mixin 排除掉）。两份数合成一个，报表上就分不出「模组允许缺」
+         * 与「我们跳过了上游根本不要的那条」。
+         */
+        public int conditionalSkipped() {
+            int count = 0;
+            for (OptionalMixinInapplicable item : optionalInapplicable) {
+                if (item.reason().contains(CONDITIONAL_SKIP_MARKER)) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        /** 被跳过的条件适用目标（{@code mixin 全限定名#目标}），按字典序。 */
+        public java.util.List<String> conditionalSkippedNames() {
+            java.util.TreeSet<String> names = new java.util.TreeSet<>();
+            for (OptionalMixinInapplicable item : optionalInapplicable) {
+                if (item.reason().contains(CONDITIONAL_SKIP_MARKER)) {
+                    names.add(item.mixinClass() + "#" + item.target());
+                }
+            }
+            return java.util.List.copyOf(names);
+        }
+
+        /**
+         * 启动摘要那一行：{@code mixin.skipped.plugin=<N> names=[…]}。
+         *
+         * <p>{@code N=0} 必须写清为什么是 0：否则「判据没生效」与「本来就没有」在报表上是同一个 0，
+         * 而这正是这一整条线反复踩的坑。
+         */
+        public String conditionalSkipLine() {
+            int count = conditionalSkipped();
+            if (count == 0) {
+                return "mixin.skipped.plugin=0 names=[]"
+                        + " reason=本次没有条件适用的目标缺席（制品里没有带 plugin 的配置／@Pseudo 的 mixin，"
+                        + "或者有、但它们的目标类都解析到了）";
+            }
+            return "mixin.skipped.plugin=" + count + " names=[" + String.join(",", conditionalSkippedNames()) + "]";
         }
 
         /** 侧别与宿主不兼容、因此不进入计划的注入数；不计入任何拒绝桶。 */
@@ -399,6 +450,28 @@ public final class MixinPreflight {
                     // 它换的是目标方法的**整块方法体**，目标成员不存在，这段方法体就没有落地的地方——
                     // 那不是「这一处注入可选」，是这件制品的这条声明永远不会生效，而玩家的功能会静默消失。
                     // 其余策略（@Inject / @Redirect 一族）允许缺席：上游对它们本来就是 soft-fail。
+                    // 「条件适用」不是「必需」：这类 mixin 的目标类缺席时，上游是跳过这条 mixin、不报错。
+                    // 判据只认 IR 那一槽（{@link UmIr.MixinClass#optional()}），不在闸里再猜一次来源：
+                    // @Pseudo 明写目标类可以不在；带 plugin 的配置由插件的 shouldApplyMixin/shouldApplyEnvironment
+                    // 决定它应不应用（modernfix / oculus 打进 sodium、cofh 的那些就属这一类）。
+                    // 只放行「类缺席」这一族：成员在类里不存在、选择器写坏是「适用但落不了地」，
+                    // 跳过它们等于把玩家的功能静默删掉——那是另一种缺陷，不许借这一档洗掉。
+                    String conditionalCode = unresolved.refusal().code();
+                    if (mixinClass.optional() && CLASS_ABSENCE_CODES.contains(conditionalCode)) {
+                        optional.add(new OptionalMixinInapplicable(
+                                mixinClass.className(),
+                                target.targetClass() + "#" + target.member(),
+                                mod.mod().id(),
+                                target.origin(),
+                                OPTIONAL_SKIP_STAGE_CONFIG + "；" + Plan.CONDITIONAL_SKIP_MARKER
+                                        + "：目标类 " + target.targetClass() + " 不在制品与本索引里，"
+                                        + "上游对这条 mixin 是条件适用，所以跳过这一条注入而不是判整件制品；"
+                                        + "配置 " + config.configId() + "，mixin " + mixinClass.className()
+                                        + "，具体解析码 " + conditionalCode
+                                        + "（" + unresolved.refusal().detail() + "）；"
+                                        + registry.coverageEvidence(target.targetClass()).describe()));
+                        continue;
+                    }
                     if (config.required() || target.strategy() == UmIr.InjectionStrategy.OVERWRITE) {
                         String innerCode = unresolved.refusal().code();
                         String detail = unresolved.refusal().detail()

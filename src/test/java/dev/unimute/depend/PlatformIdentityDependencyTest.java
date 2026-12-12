@@ -40,7 +40,12 @@ class PlatformIdentityDependencyTest {
     void genuinelyMissingRequiredDependencyIsStillRefusedWithNames() {
         UmIr.Mod mod = mod("s5probe", "1.0.0", dep("somethingelse", UmIr.DependencyKind.REQUIRED, ">=1.0.0"));
 
-        DependencyGraph.Verdict verdict = DependencyGraph.evaluate(List.of(mod));
+        // 清单完整的一侧：`loadedOnly` 里判不出「装没装」，那条路由 DependencyTierVisibilityTest 钉住。
+        DependencyGraph.Verdict verdict = DependencyGraph.resolve(
+                        List.of(mod),
+                        new DependencySources(
+                                DependencySources.loadedOnly(List.of(mod)).candidates(), java.util.Map.of(), true))
+                .verdict();
 
         LoadRefusal refusal = ((DependencyGraph.Verdict.Refused) verdict).refusals().get(0);
         assertEquals(DependencyGraph.CODE_DEPENDENCY_MISSING, refusal.code());

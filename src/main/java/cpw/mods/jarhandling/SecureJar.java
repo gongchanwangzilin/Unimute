@@ -39,6 +39,20 @@ public interface SecureJar {
     /** 该 jar 的模块数据提供者。 */
     ModuleDataProvider moduleDataProvider();
 
+    /**
+     * 上游 {@code SecureJar.Status}：签名校验状态，四个取值按上游顺序抄
+     * （{@code forgespi} 的 {@code IModFile#setSecurityStatus} 用这个类型，缺了它那个签名就声明不出来）。
+     *
+     * <p>本宿主不做签名校验，所以这个枚举只有取值、没有「谁在什么时候给文件定级」的语义；
+     * 任何实现方要调用它，必须能说清依据，不许随手填 {@link #VERIFIED}。
+     */
+    enum Status {
+        NONE,
+        INVALID,
+        UNVERIFIED,
+        VERIFIED
+    }
+
     /** 上游 {@code SecureJar.ModuleDataProvider}：这里只实现语料引用的 {@link #uri()}。 */
     interface ModuleDataProvider {
 

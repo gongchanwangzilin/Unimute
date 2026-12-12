@@ -44,17 +44,27 @@ EOS
 
 # 用例：$1 名字，$2 期望（ok|miss），$3 百分比序列，$4 elapsed 秒（空 = 不写这格）
 case_spawn() {
-    local name=$1 want=$2 seq=$3 elapsed=$4
+    # $5 = 判决名（缺省 RAN）；exit= 由它决定——产品侧现在只有 exit=0 才可能出 RAN，
+    # 所以夹具不许再把 RAN 与 exit=4 拼在一起。
+    local name=$1 want=$2 seq=$3 elapsed=$4 verdict=${5:-RAN}
+    local exit_code=0
+    [ "$verdict" = "TIMED_OUT" ] && exit_code=4
     local log="$WORK/$name.log"
     {
         skeleton
         for pct in $seq; do echo "Preparing spawn area: ${pct}%"; done
-        echo "SANDBOX_VERDICT verdict=RAN elapsed=${elapsed}s crash_source=none exit=4 child_exit=none progress_steps=12 main_exceptions=0 refusal=none atlas=12 spawn=$(echo "$seq" | wc -w) tick_lines=0 brand_leaks=0 brand_surface=4"
+        echo "SANDBOX_VERDICT verdict=${verdict} elapsed=${elapsed}s stop=$([ "$verdict" = TIMED_OUT ] && echo deadline || echo child-exit) crash_source=none exit=${exit_code} child_exit=none progress_steps=12 main_exceptions=0 refusal=none atlas=12 spawn=$(echo "$seq" | wc -w) tick_lines=0 brand_leaks=0 brand_surface=4"
     } >"$log"
     local out
     out=$(bash "$EVIDENCE" --log "$log" --machine cloud 2>&1)
     local line
     line=$(printf '%s\n' "$out" | grep -E '^(OK|MISS) +E4a' || true)
+    if [ "$want" = "any" ]; then
+        printf '%s
+' "$out" | grep -E '^(OK|MISS) +E4a' >/dev/null
+        LAST_OUT=$out
+        return 0
+    fi
     if [ "$want" = "ok" ]; then
         if printf '%s' "$line" | grep -q '^OK'; then
             pass "$name: $line"
@@ -105,8 +115,22 @@ case "$line" in
     *) fail "evidence: 没有 elapsed= 却算出了速率（$line）" ;;
 esac
 
+# 证据齐但判决是 TIMED_OUT：闸门必须对它出 MISS。旧的映射把 exit=4 记成 RAN，于是「脚本超时」
+# 被算成「跑起来了」——这一条盯的正是那一步：spawn/atlas 都好看，也不能把超时读成通过。
+case_spawn timeout-is-not-ran any "0 25 50" 300 TIMED_OUT
+if printf '%s
+' "$LAST_OUT" | grep -qE '^MISS +verdict|^MISS +E4 .*底层证据有意义的是'; then
+    pass "timeout-is-not-ran: 判决 TIMED_OUT 被判 MISS"
+elif printf '%s
+' "$LAST_OUT" | grep -qE '^MISS'; then
+    pass "timeout-is-not-ran: 判决 TIMED_OUT 出了 MISS 行（$(printf '%s
+' "$LAST_OUT" | grep -m1 -E '^MISS')）"
+else
+    fail "timeout-is-not-ran: 判决 TIMED_OUT 却没有任何 MISS 行——那意味着超时仍会被算成通过"
+fi
+
 if [ "$FAILED" -gt 0 ]; then
     echo "SPAWN_GATE FAILED=$FAILED"
     exit 1
 fi
-echo "SPAWN_GATE OK 7 条用例全过（慢但推进 / 停住 / 回退 / 低于下限 / 速率证据）"
+echo "SPAWN_GATE OK 8 条用例全过（慢但推进 / 停住 / 回退 / 低于下限 / 速率证据 / 超时不算通过）"

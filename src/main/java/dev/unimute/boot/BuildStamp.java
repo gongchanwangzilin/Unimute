@@ -32,6 +32,59 @@ public final class BuildStamp {
     /** 拿不到构建戳时的取值：明确的「不知道」，不是空串。 */
     public static final String UNKNOWN = "unknown";
 
+    /**
+     * 产物里没有版本戳时的取值（直接跑 classes 目录的开发形态）。
+     *
+     * <p>它不是发行版本号，也不冒充某一个：{@code 0.0.0} + {@code -unversioned} 说的就是「这一份没有版本戳」。
+     * 玩家可见的版本串仍要是「主.次.修订 + 可选小写标记」的形态（见 {@code PlayerVisibleVersionTest}），
+     * 所以不写成 {@code unknown}——那既不是版本号，也读不出「为什么没有」。
+     */
+    public static final String UNVERSIONED = "0.0.0-unversioned";
+
+    /**
+     * 产物自报的版本号：读自己这份 jar 的 {@code Implementation-Version}。
+     *
+     * <p>它只有一处来源——{@code build.gradle} 的 {@code version = '…'}，由打包脚本渲染进 manifest
+     * 与 {@code META-INF/unimute-shim.json}。**不许在这里再写一个字面量**：玩家在窗口标题上看到的
+     * 与产物自证必须永远是同一串，两处各写一份就会出现「标题说 beta1、产物说 0.1.0」。
+     *
+     * <p>拿不到 manifest 时返回 {@link #UNVERSIONED}：那不是「编一个版本号」，而是明确说「这份产物没有版本戳」
+     * （直接跑 classes 目录、未经打包器的形态就是这种）。发行件一定有 manifest——两个打包器都会写，
+     * 并从成品 jar 回读核对。
+     */
+    public static String version() {
+        Package owner = BuildStamp.class.getPackage();
+        String declared = owner == null ? null : owner.getImplementationVersion();
+        if (declared == null || declared.isBlank()) {
+            return UNVERSIONED;
+        }
+        return declared;
+    }
+
+    /** 版本串是从哪来的：{@code manifest} 表示这份产物自己带着版本，{@code absent} 表示没有戳。 */
+    public static String versionSource() {
+        Package owner = BuildStamp.class.getPackage();
+        String declared = owner == null ? null : owner.getImplementationVersion();
+        return declared == null || declared.isBlank() ? "absent" : "manifest";
+    }
+
+    /**
+     * 这份类是从哪个位置加载的（jar 文件名或目录名）。
+     *
+     * <p>加它的理由是一次真实的争执：jar manifest 里写着 {@code 0.1.0-beta1}，标题却印出回退值，
+     * 于是「到底跑的是哪个 jar」只能靠翻目录猜。这一行让下一次直接读出文件名——不猜。
+     */
+    public static String origin() {
+        java.security.CodeSource source = BuildStamp.class.getProtectionDomain().getCodeSource();
+        if (source == null || source.getLocation() == null) {
+            return "unknown(no-codesource)";
+        }
+        String path = source.getLocation().getPath();
+        int slash = path.lastIndexOf('/');
+        String name = slash >= 0 ? path.substring(slash + 1) : path;
+        return name.isEmpty() ? "unknown(directory)" : name;
+    }
+
     private static final String KEY_SHA = "sha";
     private static final String KEY_TIME = "time";
     private static final String KEY_TREE = "tree";

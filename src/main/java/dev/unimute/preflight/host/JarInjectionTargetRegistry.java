@@ -34,15 +34,23 @@ import org.objectweb.asm.Type;
  * <p>接口在这条链上不是可选项：{@code Level#method_8314} 这类成员声明在 {@code LevelAccessor} 接口上，
  * 接口的 {@code default} 方法更是完全不在父类链上。只走父类会把它们判成「成员确实不存在」——**假缺口**。
  *
+ * <p>本类承载四类落点：方法、字段、构造器 {@code <init>} 与静态初始化器 {@code <clinit>}。后两类不是特例，
+ * 走 {@link #resolveInitializer}，按目标类里真实的成员表解析，结局与裸名同一套：命中即
+ * {@link Resolution.Resolved}（带真实 {@code declaredBy}），多条即 {@link Resolution.Multiple}
+ * （{@code chooseFirst} 全列、不取第一条），不命中才 {@link Resolution.Unresolved} 加下面的具体码。
+ * **没有一个「选择器形态超出承载范围」的总兜底码**——每一种不承载的形态都有自己的码，因为它们的修复动作
+ * 不同（补精确名 / 改写选择器 / 换成成员选择器）。
+ *
  * <p>否定分支按证据形态给具体码（全部经 {@link Refusals#capabilityGap}，条款 CLS-005）：
  *
  * <ul>
  *   <li>{@code MIXIN_TARGET_MEMBER_MALFORMED}：成员声明不是合法的 name+descriptor。</li>
  *   <li>{@code MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED}：refmap 里的**类型引用**条目（整条类型路径，
  *       没有成员名与描述符），不是成员选择器。</li>
- *   <li>{@code MIXIN_TARGET_SCOPE_UNSUPPORTED}：选择器形态超出一版承载范围。构造器 {@code <init>} 与
- *       静态初始化器 {@code <clinit>} <b>不在</b>这一档：它们是合法落点，按目标类真实成员表解析
- *       （见 {@link #resolveInitializer}）。</li>
+ *   <li>{@code MIXIN_TARGET_WILDCARD_UNSUPPORTED}：通配选择器在单值入口上命中多处。命中的每一条都是确定要
+ *       全应用的，单值入口表达不了多个落点，调用方改用 {@link #resolvePrefix} 取集合——不是歧义（歧义是
+ *       「缺描述符无法定夺」），也不是模组写错。</li>
+ *   <li>{@code MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED}：选择器写成正则。正则的匹配语义不在本类推断。</li>
  *   <li>{@code MIXIN_TARGET_NAME_NOT_PROJECTED}：目标写的是官方名，而本次没有 mojmap↔intermediary 投影，
  *       「在不在」无从判定——归我方债，不记模组缺陷。</li>
  *   <li>{@code MIXIN_TARGET_CLASS_UNRESOLVED}：宿主索引里没有这个类。</li>
@@ -58,8 +66,10 @@ import org.objectweb.asm.Type;
  *       这类拒绝是能力缺口，不是模组缺陷。</li>
  * </ul>
  *
- * <p>能力边界（CLS-005：解析不到即我们的插槽代数不完备，属加载器缺陷）：只覆盖方法级注入目标
- * （{@code @Inject} 语义）；成员描述缺方法名或描述符时不按名字猜，直接拒绝。
+ * <p>能力边界（CLS-005：解析不到即我们的插槽代数不完备，属加载器缺陷）：只判<b>成员选择</b>——方法、字段、
+ * 构造器与静态初始化器的 {@code name+descriptor} 在宿主索引里到底真不真实。{@code @At} 的 kind 与
+ * {@code @Slice} 的端点指令不在本类判（归 {@code inject/AtReader}、{@code inject/SliceReader} 那一侧）；
+ * 成员描述缺方法名或描述符时不按名字猜，直接拒绝。
  */
 public final class JarInjectionTargetRegistry implements InjectionTargetRegistry {
 
@@ -555,12 +565,36 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      *
      * <p>继承链上有类型没索引到时走不到这里（那条路是 {@code refuseHierarchyIncomplete}），
      * 所以到达本方法时链已完整探查，降级只会把有证据的否定改写成「我们没证」。
+     *
+     * <p><b>第三条轴：成员覆盖</b>（2026-12-05 主导者裁定）。「事实表在手上」还要问一句「这张表全不全」：
+     * 宿主 jar 与库 jar 里的类，成员表就是字节里的全部成员（{@link HostClassIndex.MemberCoverage#COMPLETE}）；
+     * 我们自己的垫片 jar 里的类，成员表<b>按构造不全</b>（{@code ForgeHooksClient} 我们只有 2 个方法、
+     * 上游数百个），所以它的「没有成员 X」只能记我方未证。
+     * <b>垫片类仍然在场</b>——它确实是我们发的类，{@code CLASS_UNRESOLVED} 对它不该出现，这一条不改。
      */
     private ViewEvidence viewForFactsInHand(String targetClass) {
         if (index.facts(targetClass).isEmpty()) {
             return viewForNamespace();
         }
+        if (index.memberCoverage(targetClass) == HostClassIndex.MemberCoverage.PARTIAL) {
+            return viewOf(ViewEvidence.Completeness.INCOMPLETE);
+        }
         return viewOf(ViewEvidence.Completeness.COMPLETE);
+    }
+
+    /**
+     * 成员级拒绝的随行自述：这个类的成员覆盖与事实来源。
+     *
+     * <p>没有这一行，读日志的人分不出「模组写错的成员」与「我们垫片面没写到的成员」——两者的修法完全相反。
+     * 只有成员覆盖不是 {@code COMPLETE} 时才加，避免把每一行都撑长。
+     */
+    private String memberCoverageNote(String className) {
+        HostClassIndex.MemberCoverage coverage = index.memberCoverage(className);
+        if (coverage == HostClassIndex.MemberCoverage.COMPLETE) {
+            return "";
+        }
+        String source = index.kindOf(className).map(Enum::name).orElse("ABSENT").toLowerCase(java.util.Locale.ROOT);
+        return "；member-coverage=" + coverage + " source=" + source;
     }
 
     /** 建源自述（建源类型 + provenance 三态）。 */
@@ -672,9 +706,12 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         String expected = HostIndexJarBuilder.generatorFingerprint();
         String recorded = claimed.getOrDefault("generator.class.sha256", "none");
         String classes = claimed.getOrDefault("source.classes", "?");
+        String format = claimed.getOrDefault("format", "none");
         String detail = "generator.class.sha256 期望 " + expected + "，索引里记的是 " + recorded
+                + "；index.format 期望 " + HostIndexJarBuilder.INDEX_FORMAT + "，索引里记的是 " + format
                 + "；索引文件 " + jar.toAbsolutePath() + "；类数 " + classes
-                + "。指纹对不上说明这份索引由别的生成器版本产出，拿它当基准会把我们的索引缺口读成「模组声明不存在」";
+                + "。指纹或格式对不上说明这份索引不是本版生成器按本版判据产出的，"
+                + "拿它当基准会把我们的索引缺口读成「模组声明不存在」";
         return Refusals.capabilityGap(
                 "host-index",
                 "索引 jar 的自证指纹必须与当前生成器一致",
@@ -699,7 +736,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     private record AliasedIndex(HostClassIndex index, Optional<String> audit) {}
 
     private static AliasedIndex aliasedIndex(Path jarPath) throws IOException {
-        HostClassIndex base = HostClassIndex.ofJar(jarPath);
+        // 来源维度：产物自带垫片类清单时，把这些类重标成 SHIM——它们的成员覆盖是 PARTIAL，
+        // 「它没有成员 X」不许当结论。老格式产物没有这张表，读出来是空集合，行为与上一版逐字相同。
+        HostClassIndex base = HostClassIndex.ofJar(jarPath)
+                .withShimClasses(HostIndexJarBuilder.shimClassesOf(jarPath))
+                .withVerifiedShimClasses(HostIndexJarBuilder.verifiedShimClassesOf(jarPath));
         HostTypeAliases aliases = HostTypeAliases.ofJar(jarPath);
         if (aliases.isEmpty()) {
             return new AliasedIndex(base, Optional.empty());
@@ -2042,6 +2083,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 }
             }
         });
+        // 投影表可能根本没有（{@code fromHostJar} 那条路只有索引 jar）：那时唯一能换名的依据是索引自己的
+        // 别名与规范化键。少了这一步，「类名已经翻过、描述符没翻」的目标会在构造器那一格被判成 mismatch。
+        projectedDescriptor(descriptor).ifPresent(projected -> variants.add(head + projected));
         return variants;
     }
 
@@ -2143,6 +2187,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 }
             }
         });
+        // 与 memberTextVariants 同一条理由：没有投影表时，换名的依据只能是索引自己的别名与规范化键。
+        projectedDescriptor(descriptor).ifPresent(projected -> variants.add(head + projected));
         return variants;
     }
 
@@ -2333,7 +2379,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className + "#" + member,
                 "宿主类 " + className + " 的继承链已完整探查（" + explored.size() + " 个类型，含接口与其父类型: "
                         + describe(explored) + "），成员 " + member + " 确实不存在；"
-                        + "该类已声明的方法: " + describe(declared),
+                        + "该类已声明的方法: " + describe(declared)
+                        + memberCoverageNote(className),
                 viewForFactsInHand(className));
     }
 
@@ -2369,16 +2416,42 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
-     * 描述符对不上：先问「这条描述符我们换算过了吗」，再谈归谁。
+     * 描述符对不上：先把目标投到宿主命名空间，再谈归谁。
      *
-     * <p>两档的分界就是这一句：描述符里的类型我们换不到宿主命名空间（映射表没有、索引里也没有），
-     * 那条「不一致」是我们拿着未换算的写法去比宿主成员表得出的，<b>判不了</b>，记我方债；
-     * 换算过了才对不上，才是模组写了宿主里不存在的签名。
+     * <p><b>判据写死在这里</b>：{@code MIXIN_TARGET_SIGNATURE_MISMATCH} 只在「两边同一命名空间下逐字符不同」
+     * 时成立。真实的 1.20.1 制品里同一个类型有两套名字（{@code Item$Properties} 与
+     * {@code class_1792$class_1793}），比较一旦发生在换算之前，两套名字就会被当成两个类型，
+     * 于是「同一个签名的两种写法」被判成模组写错——那是把我们的换算缺口记在模组头上。
      *
-     * <p>不做这一步的后果在报表上分不出来：同一个码既表示「我们没看懂」又表示「模组写错」，
+     * <p>三档：
+     * <ol>
+     *   <li>投过去之后与宿主成员表逐字符相同 ⇒ 本该是命中。走到这里说明解析与拒绝两处判据不一致，
+     *       按我方债记录（{@code MIXIN_TARGET_SIGNATURE_NOT_PROVEN}），<b>不许</b>记模组缺陷；</li>
+     *   <li>描述符里有类型投不过去（映射表没有、索引没有、也不是本批制品自有的类）⇒
+     *       {@code MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED}，归我方——换算没做完，那个「不一致」不成立；</li>
+     *   <li>投得过去、投出来就是不一样 ⇒ 模组写了宿主里不存在的签名，{@code MIXIN_TARGET_SIGNATURE_MISMATCH}。
+     *       这一档的视野凭据是<b>那个类自己的事实表</b>（{@link #viewForFactsInHand(String)}）：成员名与描述符
+     *       就在我们手上，与「库清单取没取到」无关——「类在不在场」才需要库清单。</li>
+     * </ol>
+     *
+     * <p>不做第一步的后果在报表上分不出来：同一个码既表示「我们没看懂」又表示「模组写错」，
      * 而后者会让玩家把我们的视野问题记在模组头上。
      */
     private LoadRefusal refuseSignatureMismatch(String className, String member, Set<String> candidates) {
+        Optional<String> projectedHit = projectedSignatureHit(member, candidates);
+        if (projectedHit.isPresent()) {
+            return Refusals.capabilityGap(
+                    COMPONENT,
+                    INVARIANT,
+                    CLAUSE,
+                    CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_NOT_PROVEN.code(),
+                    className + "#" + member,
+                    "宿主类 " + className + " 声明了 " + describe(candidates) + "；目标 " + member
+                            + " 的描述符投到索引命名空间之后是 " + projectedHit.get()
+                            + "，与其中一条逐字符相同——这条本该是命中。走到拒绝分支说明解析与拒绝两处判据不一致，"
+                            + "按我方债记录，不许记模组缺陷",
+                    viewOf(ViewEvidence.Completeness.INCOMPLETE));
+        }
         Optional<String> untranslated = untranslatedDescriptorType(member);
         if (untranslated.isPresent()) {
             return Refusals.capabilityGap(
@@ -2401,15 +2474,19 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
                 className + "#" + member,
                 "宿主类 " + className + " 声明了 " + describe(candidates) + "，与目标 " + member
-                        + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标",
+                        + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标"
+                        + memberCoverageNote(className),
+                // 凭据是**这个类自己的事实表**：成员名与描述符都在手上。库清单那一轴管的是「类在不在场」，
+                // 不是「这个类里有没有这个成员」——拿它来降级，会把有证据的否定改写成「我们没证」。
                 viewForFactsInHand(className));
     }
 
     /**
-     * 描述符里第一个「我们根本换不过去」的类型；全都能换则空。
+     * 描述符里第一个「我们根本投不过去」的类型；全都能投则空。
      *
-     * <p>三种类型不算换不过去：平台类（JDK，按需从运行我们自己的 JVM 读）、索引里已有的类、
-     * 以及同一个类在另一套命名空间里的写法能在索引里查到的（换名成功，只是拼写不同）。
+     * <p>判据只有一条：{@link #hostSpellingOf(String)} 投不投得出索引命名空间里的写法。
+     * 四种算投得过去：索引认得这个名字（含别名表、投影别名）、平台类（JDK，两套命名空间同名）、
+     * 本批制品自有的类（不被重映射，同名是恒等而不是猜测）、以及映射表给出的另一套写法在索引里存在。
      * 剩下的那种才是「我们没见过这个名字」——拿它去比对宿主成员表得到的结论不成立。
      */
     private Optional<String> untranslatedDescriptorType(String member) {
@@ -2418,16 +2495,92 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return Optional.empty();
         }
         for (String internalName : objectTypesOf(descriptor)) {
-            String dotted = internalName.replace('/', '.');
-            if (isPlatformType(dotted) || index.facts(dotted).isPresent()) {
-                continue;
+            if (hostSpellingOf(internalName).isEmpty()) {
+                return Optional.of(internalName.replace('/', '.')
+                        + "（描述符原文 " + descriptor + "）");
             }
-            if (otherNamespaceSpelling(dotted).isPresent()) {
-                continue;
-            }
-            return Optional.of(dotted + "（描述符原文 " + descriptor + "）");
         }
         return Optional.empty();
+    }
+
+    /**
+     * 一个类型在**索引命名空间**里的写法（点分）；空表示投不过去。
+     *
+     * <p>「投过去」优先取索引自己的答案 {@link HostClassIndex#canonicalName(String)}：别名表与投影别名
+     * 都在那一处收口，别在这里另写一份换名判据——两份判据一定会对同一份数据给出两个结论。
+     * 其次是平台类与制品自有类（不被重映射，同名是恒等）；最后才问投影表。
+     */
+    private Optional<String> hostSpellingOf(String internalName) {
+        String dotted = internalName.replace('/', '.');
+        Optional<HostClassIndex.ClassFacts> indexed = index.facts(dotted);
+        if (indexed.isPresent()) {
+            return Optional.of(index.canonicalName(dotted));
+        }
+        if (factOfOutsideHost(dotted).isPresent()) {
+            return Optional.of(dotted);
+        }
+        return otherNamespaceSpelling(dotted).map(index::canonicalName);
+    }
+
+    /** 宿主索引之外的事实来源：本批制品自有的类与平台类（两者都不被重映射）。 */
+    private Optional<HostClassIndex.ClassFacts> factOfOutsideHost(String dotted) {
+        Optional<HostClassIndex.ClassFacts> fromArtifact =
+                artifactIndex.flatMap(artifacts -> artifacts.facts(dotted));
+        if (fromArtifact.isPresent()) {
+            return fromArtifact;
+        }
+        return isPlatformType(dotted) ? PlatformFacts.type(dotted).map(PlatformFacts.Type::facts) : Optional.empty();
+    }
+
+    /**
+     * 描述符里每个对象类型逐个投到索引命名空间；任何一处投不过去就返回空。
+     *
+     * <p>「投不动」与「投出来不一样」是两件事：前者不许拿来判任何人的对错，后者才是模组写了宿主里
+     * 没有的签名。两者在数据里必须分得开，否则同一个码既表示我们没看懂、又表示模组写错。
+     */
+    private Optional<String> projectedDescriptor(String descriptor) {
+        StringBuilder text = new StringBuilder();
+        boolean complete = true;
+        int index = 0;
+        while (index < descriptor.length()) {
+            int start = descriptor.indexOf('L', index);
+            if (start < 0) {
+                // 没有更多对象类型了：剩下的原语/数组标记/返回类型原样照抄。
+                text.append(descriptor, index, descriptor.length());
+                break;
+            }
+            int end = descriptor.indexOf(';', start);
+            if (end < 0) {
+                // 截断的描述符（有 L 没有 ;）：投不动，但这不是「另一个类型」——形态判断在调用点之前的 MALFORMED 那一档。
+                text.append(descriptor, index, descriptor.length());
+                complete = false;
+                break;
+            }
+            String name = descriptor.substring(start + 1, end);
+            Optional<String> spelling = hostSpellingOf(name);
+            complete &= spelling.isPresent();
+            text.append(descriptor, index, start);
+            text.append('L').append(spelling.orElse(name).replace('.', '/')).append(';');
+            index = end + 1;
+        }
+        return complete ? Optional.of(text.toString()) : Optional.empty();
+    }
+
+    /**
+     * 目标的描述符投到索引命名空间之后，与宿主同名候选逐字符相同的那个写法；投不动或投不出命中都是空。
+     *
+     * <p>这一步就是「比较之前先换算」本身：命中即正常，不再是 mismatch。
+     */
+    private Optional<String> projectedSignatureHit(String member, Set<String> candidates) {
+        int paren = member.indexOf('(');
+        int colon = member.indexOf(':');
+        int split = paren > 0 ? paren : colon > 0 ? colon + 1 : -1;
+        if (split < 0) {
+            return Optional.empty();
+        }
+        return projectedDescriptor(member.substring(split))
+                .map(descriptor -> member.substring(0, split) + descriptor)
+                .filter(candidates::contains);
     }
 
     /** 描述符里出现的对象类型内部名，按出现顺序、去重。数组维度不影响类型身份。 */
@@ -2482,8 +2635,13 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             }
         }
         if (descriptor != null) {
-            if (sameName.contains(requested)) {
-                return new Resolution.Resolved(className, requested, className);
+            // 与裸名、字段、方法同一条判据：候选写法里只要有一个在成员表里，就是命中。
+            // 此前这里只比原文——构造器是唯一没走换算的一条路，于是「同一个构造器的两套名字」
+            // 一律被判成描述符不一致（真实语料实测 20 条，全部归错到模组）。
+            for (String variant : memberTextVariants(requested)) {
+                if (sameName.contains(variant)) {
+                    return new Resolution.Resolved(className, variant, className);
+                }
             }
             if (!sameName.isEmpty()) {
                 return unresolved(refuseSignatureMismatch(className, requested, sameName));

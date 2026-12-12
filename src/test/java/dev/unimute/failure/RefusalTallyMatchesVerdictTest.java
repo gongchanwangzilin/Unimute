@@ -91,8 +91,17 @@ class RefusalTallyMatchesVerdictTest {
                         "冲突码 " + code + " 不许走缺陷入口");
                 continue;
             }
+            // 视野必须显式给成 COMPLETE：六参入口默认 unknown，那会把「模组有罪」的码降级成对侧码
+            // （MIXIN_REQUIRED_TARGET_UNRESOLVED → …_NOT_PROVEN_ABSENT），于是断言比的是降级前的码、
+            // 分桶读的是降级后的码，两处永远对不上。降级本身是对的，问题在这条用例拿它当探针。
             LoadRefusal refusal = Refusals.capabilityGap(
-                    "probe", "探针不变量", "CLS-005", code, "probe-subject", "探针用的拒绝理由，长度要过门禁下限");
+                    "probe",
+                    "探针不变量",
+                    "CLS-005",
+                    code,
+                    "probe-subject",
+                    "探针用的拒绝理由，长度要过门禁下限",
+                    new ViewEvidence(ViewEvidence.Completeness.COMPLETE, 0, "probe"));
             assertEquals(
                     expected,
                     RefusalTally.bucketOf(refusal),

@@ -67,17 +67,17 @@ class ForgeRegistriesSurfaceTest {
             union(UPSTREAM_REGISTRY_FIELDS, UPSTREAM_SUPPLIER_FIELDS);
 
     /**
-     * 已知缺口：上游确有、我们还没有的 7 条，全部来自同一个能力缺口。
+     * 已知缺口：<b>现在是空的</b>——上游那 7 条 {@code Supplier<IForgeRegistry<...>>} 已经全部落地。
      *
-     * <p>缺什么：这 7 个字段在上游是 {@code Supplier<IForgeRegistry<...>>}，它们在 {@code ForgeRegistries.init()}
-     * 里由 {@code DeferredRegister.create(ResourceKey, "forge")} 建出来；而我们的 {@code DeferredRegister}
+     * <p>那 7 条此前缺席的原因：它们在 {@code ForgeRegistries.init()} 里由
+     * {@code DeferredRegister.create(ResourceKey, "forge")} 建出来，而我们的 {@code DeferredRegister}
      * 只有 {@code create(IForgeRegistry, String)} 一种构造形态，造不出这种「先给键、后建表」的注册表。
+     * 这一族（{@code DeferredRegister.create(ResourceKey, ns)}）随 #317 落地之后，7 条全部移出白名单。
      *
-     * <p>为什么现在不补：声明成 {@code Supplier} 而背后没有真注册表，等于把链接期的 {@code NoSuchFieldError}
-     * 换成「表永远空」——模组的 {@code BiomeModifier} 会被判成未知类型、世界生成静默丢失，后者更糟。
-     * 这一族落地（{@code DeferredRegister.create(ResourceKey, ns)}）之后，这 7 条全部移出。
+     * <p>白名单保持空集合而不是删掉这个常量：下面两条判据（缺口必须被点名、过期条目必须被抓到）都以它为输入，
+     * 删掉它等于把「反过来也能抓」的证明一起删掉。上游若再长出未实现的字段，这里会重新非空。
      */
-    private static final Set<String> KNOWN_ABSENT = UPSTREAM_SUPPLIER_FIELDS;
+    private static final Set<String> KNOWN_ABSENT = Set.of();
 
     @Test
     void declaredFieldsAreSubsetOfUpstream() {

@@ -95,8 +95,14 @@ class T1TailsProductionTest {
         Captured captured = runLoaderMain(host.toString(), mod.toString());
 
         assertRefusal(captured, "ARTIFACT_ENTRY_TOO_LARGE");
-        assertTrue(captured.out().contains("tally CAPABILITY_GAP=0 LOADER_DEFECT=1 MOD_DEFECT=0"),
-                "配额拒绝必须落进加载器缺陷桶（CLS-027），不是制品缺陷: " + captured.out());
+        // 逐字段核对，不用整串相等：真实行的桶比这条用例写的时候多了两栏（LOADER_SELF_DEFECT、MOD_CONFLICT），
+        // 整串相等会把「多了一个桶」报成「这条拒绝归错桶」。要钉的是**每一个桶各是几**，不是字符串长什么样。
+        assertTallyField(captured.out(), "CAPABILITY_GAP", 0);
+        assertTallyField(captured.out(), "LOADER_SELF_DEFECT", 0);
+        assertTallyField(captured.out(), "LOADER_DEFECT", 1);
+        assertTallyField(captured.out(), "MOD_DEFECT", 0);
+        assertTallyField(captured.out(), "MOD_CONFLICT", 0);
+        assertTallyField(captured.out(), "total", 1);
     }
 
     /** b2：条目路径逃逸制品根目录。 */
@@ -229,46 +235,85 @@ class T1TailsProductionTest {
                 () -> "NeoForge 路径也必须承载 defaultRequire: " + captured.out());
     }
 
-    /** a2 的值证明：{@code defaultRequire: 0} 单独在场时，目标缺失必须被跳过而不是拒绝。 */
+    /**
+     * a2 的值证明：{@code defaultRequire: 0} 单独在场时，**目标存在、注入点零匹配**必须被跳过而不是拒绝。
+     *
+     * <p>夹具必须让「目标存在」成立，否则这条用例测的不是它自己那个分支：宿主里有
+     * {@code MinecraftClient}（类与 {@code tick()V} 都在），而混合类指向的调用点
+     * {@code MinecraftClient#render()V} 在那个方法体里一处都没有——零匹配。用空宿主时，跳过原因是
+     * 「目标类整个不在」，那是另一条判据（{@code required} 的缺席语义），与 {@code defaultRequire=0}
+     * 的零匹配宽容毫无关系。<b>一条测不到自己那个分支的用例，等于这个位置一直没有检查。</b>
+     */
     @Test
     void defaultRequireZeroAloneLetsAMissingTargetBeSkipped(@TempDir Path directory) throws IOException {
-        Path host = emptyHostJar(directory.resolve("host"));
+        Path host = hostJar(directory.resolve("host"));
         Map<String, byte[]> entries = fabricEntries("""
                 {
                   "package": "com.example.mixin",
-                  "mixins": ["ExampleMixin"],
+                  "mixins": ["AbsentCallMixin"],
                   "injectors": {"defaultRequire": 0}
                 }
                 """);
+        // 换掉那个 @Overwrite 的样本：@Overwrite 没有「零匹配」这一档，它要的就是目标方法本身。
+        entries.remove("com/example/mixin/ExampleMixin.class");
+        entries.put("com/example/mixin/AbsentCallMixin.class",
+                ModJarBuilder.classBytes("com.example.mixin.AbsentCallMixin"));
         Path mod = ModJarBuilder.write(directory.resolve("mods"), "default-require-zero.jar", entries);
 
-        Captured captured = runLoaderMain(host.toString(), mod.toString());
+        // 必须带 `--run`：`skipped.injectionPoint=` 是在 InjectionWiring.apply 之后才印的，
+        // 不带 `--run` 时注入阶段整段不跑，那一行永远不会出现（原夹具就是这样量的空气）。
+        // 依据（L5b 贴的 LoaderMain:697-707 与 :1295）：`--run` 只跑注入 + 装配 + 入口点，
+        // 全路径没有 Main.main / GLFW / Display，CI corpus smoke 与已冻结的 HostNamespaceOwnershipTest 都用它。
+        Captured captured = runLoaderMain("--run", host.toString(), mod.toString());
 
-        assertEquals(LoaderMain.EXIT_PLANNED, captured.exitCode(), () -> "defaultRequire=0 必须被承载: " + captured.out());
-        assertTrue(captured.out().contains("skipped=1"), captured.out());
+        assertEquals(LoaderMain.EXIT_PLANNED, captured.exitCode(),
+                () -> "defaultRequire=0 时零匹配必须放行: " + captured.out());
+        assertTrue(captured.out().contains("skipped.injectionPoint=1"),
+                "注入点级跳过数走自己的键: " + captured.out());
+        assertTrue(captured.out().contains("skipped.plan=0"),
+                "这条声明没有被计划跳过，两个作用域的数各记各的，不许合起来报: " + captured.out());
     }
 
-    /** a2 的反面：{@code defaultRequire: 2} 是 UMIR 表达不了的计数要求，必须按未映射拒绝而不是折成 true。 */
+    /**
+     * a2：{@code injectors.defaultRequire: 2} 是**计数要求**——只落到 1 处就在注入台账上落 {@code REFUSED}。
+     *
+     * <p>夹具必须是**有注入点的**混合类：{@code ExampleMixin} 是 {@code @Overwrite}，它没有「匹配到几处」
+     * 这一档，配置里写 {@code defaultRequire} 多少都看不出差别（本用例改成 {@code @Inject(at = RETURN)}，
+     * 目标方法里恰好一处 {@code RETURN}）。旧夹具量的是空气——那正是这条用例此前只能报「能力缺口被拒」的原因。
+     *
+     * <p>旧口径（「IR 还没有 {@code requiredCount} 槽位，所以转换期按能力缺口拒」）已经过期：槽位与
+     * {@code InjectionEngine.apply(..., requiredCount)} 都已就位，{@code InjectionWiring} 把每份配置自己的
+     * {@code requiredCount} 作为下界递进引擎。本条钉的是**这一份配置的数从真实 mixin 配置一路走到引擎**，
+     * 证据取台账行本身（{@code code=} + {@code site=1/2}）。
+     */
     @Test
-    void defaultRequireCountAboveOneIsRefusedAsAnUnsupportedCapability(@TempDir Path directory)
+    void defaultRequireCountAboveOneIsRefusedWhenTheMatchCountFallsShort(@TempDir Path directory)
             throws IOException {
         Path host = hostJar(directory.resolve("host"));
         Map<String, byte[]> entries = fabricEntries("""
                 {
                   "required": true,
                   "package": "com.example.mixin",
-                  "mixins": ["ExampleMixin"],
+                  "mixins": ["OneMatchMixin"],
                   "injectors": {"defaultRequire": 2}
                 }
                 """);
+        entries.remove("com/example/mixin/ExampleMixin.class");
+        entries.put("com/example/mixin/OneMatchMixin.class", oneMatchMixin());
         Path mod = ModJarBuilder.write(directory.resolve("mods"), "default-require-two.jar", entries);
 
-        Captured captured = runLoaderMain(host.toString(), mod.toString());
+        // `--run`：计数判定发生在注入阶段，不带它连注入都不跑，台账行不会出现。
+        Captured captured = runLoaderMain("--run", host.toString(), mod.toString());
 
-        // 码从 UNMAPPED_DECLARATIONS 换成能力缺口专用码：那个码的意思是「有声明我们没承载」，
-        // 会把「模型缺一个整数字段」说成「这份制品有声明没被转换」，性质从我们的债变成制品的账。
-        assertRefusal(captured, "MIXIN_REQUIRE_COUNT_UNSUPPORTED");
-        assertTrue(refusalLine(captured).contains("defaultRequire"), refusalLine(captured));
+        String line = injectionLine(captured, "MIXIN_REQUIRE_COUNT_UNMET");
+        assertFalse(line.isEmpty(),
+                "defaultRequire=2 只落到 1 处，台账里必须有这枚码（本条钉的是配置级下界真的进了引擎）: "
+                        + captured.out());
+        assertTrue(line.contains("REFUSED"), "计数不足是硬失败，不许记成 SKIPPED/LOCATED: " + line);
+        assertTrue(line.contains("site=1/2"),
+                "落在几处/要求几处必须印在这一行上（只写「数量不符」等于没说差多少）: " + line);
+        assertNotEquals(LoaderMain.EXIT_ERROR, captured.exitCode(),
+                "计数不符不是加载器崩溃: " + captured.err());
     }
 
     /**
@@ -400,9 +445,44 @@ class T1TailsProductionTest {
         return "";
     }
 
+    /** 注入台账里带指定码的那一行（台账行以 {@code injection } 开头，与拒绝对外的一行是两个位置）。 */
+    private static String injectionLine(Captured captured, String code) {
+        for (String line : captured.out().split("\\R")) {
+            if (line.startsWith("injection ") && line.contains(code)) {
+                return line;
+            }
+        }
+        return "";
+    }
+
     private static String detailOf(String refusalLine) {
         int marker = refusalLine.indexOf(" detail=");
         return marker < 0 ? "" : refusalLine.substring(marker + " detail=".length());
+    }
+
+    /** {@code tally} 行原文（没有就空串）：分桶断言一律以它为准，不在整份 stdout 里做子串匹配。 */
+    private static String tallyLine(String out) {
+        for (String line : out.split("\\R")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("tally ")) {
+                return trimmed;
+            }
+        }
+        return "";
+    }
+
+    /**
+     * 逐字段核对一个桶。
+     *
+     * <p>为什么不用整串相等：这条拒绝行的桶数会随报表增长（{@code LOADER_SELF_DEFECT}、{@code MOD_CONFLICT}
+     * 都是后加的），整串相等会把「多了一个桶」报成「归错桶」，读的人得先去数一遍才知道坏在哪一栏。
+     * 钉住每一个桶各是几，新增一栏不会让这条用例假红，也不会让它放过真正的错桶。
+     */
+    private static void assertTallyField(String out, String field, int expected) {
+        String tally = tallyLine(out);
+        assertFalse(tally.isEmpty(), "拒绝必须带分桶计数行: " + out);
+        assertTrue(tally.contains(" " + field + "=" + expected),
+                "tally 的 " + field + " 应为 " + expected + "，实际是: " + tally);
     }
 
     private static String minimalMixinConfig() {
@@ -459,12 +539,6 @@ class T1TailsProductionTest {
         return ModJarBuilder.write(directory, "host.jar", entries);
     }
 
-    /** 空宿主：任何注入目标都解析不到，用来证明 required 的取值真的生效。 */
-    private static Path emptyHostJar(Path directory) throws IOException {
-        Files.createDirectories(directory);
-        return ModJarBuilder.write(directory, "host-empty.jar", Map.of());
-    }
-
     /** {@code @Mixin(MinecraftClient.class)} + {@code @Inject(method = "tick(")}：描述符被截断的选择器。 */
     private static byte[] truncatedSelectorMixin() {
         ClassWriter writer = new ClassWriter(0);
@@ -484,6 +558,41 @@ class T1TailsProductionTest {
         AnnotationVisitor inject =
                 body.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", true);
         inject.visit("method", "tick(");
+        inject.visitEnd();
+        body.visitCode();
+        body.visitInsn(Opcodes.RETURN);
+        body.visitMaxs(0, 1);
+        body.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /**
+     * {@code @Mixin(MinecraftClient.class)} + {@code @Inject(method = "tick()V", at = @At("RETURN"))}：
+     * 目标方法体里恰好一处 {@code RETURN}，所以这个注入点只能落 1 处——配置的 {@code defaultRequire: 2}
+     * 在它身上是可判定的落差（{@code site=1/2}），而不是「没有注入点所以怎么写都一样」。
+     */
+    private static byte[] oneMatchMixin() {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(
+                Opcodes.V21,
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+                "com/example/mixin/OneMatchMixin",
+                null,
+                "java/lang/Object",
+                null);
+        AnnotationVisitor mixin = writer.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", true);
+        AnnotationVisitor targets = mixin.visitArray("value");
+        targets.visit(null, Type.getObjectType("net/minecraft/client/MinecraftClient"));
+        targets.visitEnd();
+        mixin.visitEnd();
+        MethodVisitor body = writer.visitMethod(Opcodes.ACC_PUBLIC, "onReturn", "()V", null, null);
+        AnnotationVisitor inject =
+                body.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", true);
+        inject.visit("method", "tick()V");
+        AnnotationVisitor at = inject.visitAnnotation("at", "Lorg/spongepowered/asm/mixin/injection/At;");
+        at.visit("value", "RETURN");
+        at.visitEnd();
         inject.visitEnd();
         body.visitCode();
         body.visitInsn(Opcodes.RETURN);

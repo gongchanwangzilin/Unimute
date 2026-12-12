@@ -2,6 +2,7 @@ package dev.unimute.boot;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -16,6 +17,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -215,13 +217,54 @@ public final class BootMain {
             VersionManifest manifest, LaunchLayout layout, LaunchTarget target,
             Map<String, String> options, List<String> gameArguments, List<String> extraJvmArguments) {
         String entryClass = options.getOrDefault("entry", UnimuteEntry.class.getName());
-        List<Path> entryJars = options.containsKey("entry-jar")
-                ? List.of(pathOption("entry-jar", options.get("entry-jar")))
-                : List.of();
-        return CommandPlanner.plan(manifest, layout, target,
+        ChildClasspath child = childClasspath(options);
+        LaunchPlan plan = CommandPlanner.plan(manifest, layout, target,
                 CommandPlanner.Entrypoint.replaceMainClass(manifest, entryClass)
-                        .with(jvmArgumentsFor(manifest, options, extraJvmArguments), entryJars)
+                        .with(jvmArgumentsFor(manifest, options, extraJvmArguments), child.entries())
                         .withGameArguments(gameArguments));
+        reportChildClasspath(plan.classpath(), child.inherited());
+        return plan;
+    }
+
+    /** 子 JVM 的额外 classpath 条目 + 它是从哪儿继承来的（打印证据时要一起说清楚）。 */
+    private record ChildClasspath(List<Path> entries, ParentClasspath.Inherited inherited) {}
+
+    /**
+     * 子 JVM 的额外 classpath 条目：入口 jar 在前，然后是<b>照抄父进程</b>的那一份（见 {@link ParentClasspath}）。
+     *
+     * <p>父进程能加载 {@link BootMain}，说明它脚下这套库可用；子 JVM 必须拿到同一套，
+     * 否则 {@code boot:host-loader} 会在第一个 {@code ClassReader} 调用上以 {@code NoClassDefFoundError} 倒下，
+     * 而日志里那个缺失的类明明就在 dist 的 {@code lib/} 里。
+     */
+    private static ChildClasspath childClasspath(Map<String, String> options) {
+        LinkedHashSet<Path> entries = new LinkedHashSet<>();
+        if (options.containsKey("entry-jar")) {
+            entries.add(pathOption("entry-jar", options.get("entry-jar")).toAbsolutePath().normalize());
+        }
+        ParentClasspath.Inherited inherited = ParentClasspath.inherited();
+        entries.addAll(inherited.entries());
+        return new ChildClasspath(List.copyOf(entries), inherited);
+    }
+
+    /**
+     * 把子 JVM 真的会拿到的那条 classpath 逐项打出来。
+     *
+     * <p>这一行是以后所有「依赖没上」类问题的判据：{@code entries=} 与 {@code inherited=} 对不上时，
+     * 人能直接从日志里看出是哪一件没进去，而不用再猜「dist 里明明有」。
+     * 跳过项照样打出来（0 条也说 0），不静默少算。
+     */
+    private static void reportChildClasspath(List<String> classpath, ParentClasspath.Inherited inherited) {
+        int skipped = inherited.skipped().size();
+        System.out.println("UNIMUTE_CHILD_CP entries=" + classpath.size()
+                + " first=" + (classpath.isEmpty() ? "none" : classpath.get(0))
+                + " source=" + inherited.source()
+                + " inherited=" + inherited.entries().size()
+                + " skipped=" + skipped
+                + (skipped == 0 ? " reasons:none" : " reasons:" + String.join(",", inherited.skipped())));
+        for (int index = 0; index < classpath.size(); index++) {
+            System.out.println("UNIMUTE_CHILD_CP entry=" + (index + 1) + "/" + classpath.size()
+                    + " path=" + classpath.get(index));
+        }
     }
 
     /**
@@ -293,7 +336,9 @@ public final class BootMain {
      *   <li>有 {@code UNIMUTE_LAUNCH_REFUSED code=…} 或 {@code REFUSED} 开头的行 → 拒绝，带那个码，退出码
      *       {@value #EXIT_REFUSED}；</li>
      *   <li>stdout 或 stderr 里有 {@code Exception in thread "main"} → 崩溃，打首帧，退出码 {@value #EXIT_CHILD_FAILED}；</li>
-     *   <li>两者都没有 → <b>它没跑起来</b>（classpath 错、类找不到、参数被别处吞掉），退出码
+     *   <li>两条流都没有，但游戏目录下留下了原版崩溃报告（{@code crash-reports/crash-*.txt}）→ <b>它跑起来了然后崩了</b>，
+     *       按崩溃处理，退出码 {@value #EXIT_CHILD_FAILED}。崩溃报告是「跑过」的证据，不是「没跑起来」；</li>
+     *   <li>三者都没有 → <b>它没跑起来</b>（classpath 错、类找不到、参数被别处吞掉），退出码
      *       {@value #EXIT_NO_DECISION}。这一档绝不记成拒绝——「没判决行」与「被拒绝」在报表上是两件事。</li>
      * </ul>
      *
@@ -306,6 +351,8 @@ public final class BootMain {
             PrintStream out, PrintStream err, String label) throws IOException, InterruptedException {
         err.println(label + " " + new LaunchPlan(argv, "", List.of(), workingDirectory).render());
         long timeout = numberOption(options, "timeout", 120L);
+        // 本次启动的下界：崩溃报告按文件时间挑，早于这一刻的一律不算——目录里通常还躺着上几轮的。
+        long launchedAtMillis = System.currentTimeMillis();
         Process process = new ProcessBuilder(argv)
                 .directory(workingDirectory.toFile())
                 .start();
@@ -352,7 +399,7 @@ public final class BootMain {
                     + " 首帧=" + frame);
             return EXIT_CHILD_FAILED;
         }
-        return refuseNoDecision(label, childExit, stdoutTail, stderrTail,
+        return refuseNoDecision(label, childExit, workingDirectory, launchedAtMillis, stdoutTail, stderrTail,
                 stdoutFailure.get(), stderrFailure.get(), err);
     }
 
@@ -364,15 +411,63 @@ public final class BootMain {
      * （一个是我们的观察坏了，一个是子进程根本没跑起来）。
      */
     private static int refuseNoDecision(
-            String label, int childExit, Deque<String> stdoutTail, Deque<String> stderrTail,
+            String label, int childExit, Path workingDirectory, long launchedAtMillis,
+            Deque<String> stdoutTail, Deque<String> stderrTail,
             IOException stdoutFailure, IOException stderrFailure, PrintStream err) {
         String unreadable = describeStreamFailures(stdoutFailure, stderrFailure);
-        err.println("CHILD_NO_DECISION exit=" + childExit + ": " + label + " 的子 JVM 非零退出，但 stdout 里既没有"
-                + " UNIMUTE_LAUNCH_REFUSED/REFUSED，stderr 里也没有 Exception in thread \"main\"——按「没跑起来」处理"
-                + "（先查命令行与 classpath，不要记成被拒绝）。"
+        // 崩溃报告是「跑起来了然后崩了」的证据，不是「没跑起来」。两份流里都没有异常行时它必须被先看一眼，
+        // 否则一次真崩溃会被记成「命令行写错了」——两者要查的地方完全不同。
+        String crashReport = crashReportIn(workingDirectory, launchedAtMillis, err);
+        if (crashReport != null) {
+            err.println("CHILD_CRASH_REPORT exit=" + childExit + " stop=child-exit crash_source=game: " + label
+                    + " 的子 JVM 非零退出且两份流里没有异常行，但游戏目录留下了崩溃报告 " + crashReport);
+            return EXIT_CHILD_FAILED;
+        }
+        err.println("CHILD_NO_DECISION exit=" + childExit + " stop=child-exit crash_source=none: " + label
+                + " 的子 JVM 非零退出；stdout 里没有 UNIMUTE_LAUNCH_REFUSED/REFUSED，两份流里没有"
+                + " Exception in thread \"main\"，crash-reports 下也没有崩溃报告——"
+                + "按「没跑起来」处理（先查命令行与 classpath，不要记成被拒绝）。"
                 + (unreadable.isEmpty() ? "" : "读流失败=" + unreadable + "（判决可能就在没读到的那一段里）。")
                 + " stdout 末尾=" + stdoutTail + " stderr 末尾=" + stderrTail);
         return EXIT_NO_DECISION;
+    }
+
+    /**
+     * 游戏目录下第一份原版崩溃报告的文件名；一份都没有返回 {@code null}。
+     *
+     * <p>「没读到目录」与「目录里没有」必须分开：读不到时**当场印一行**说不出来，再返回 {@code null}——
+     * 那一行是给读报表的人的：一个说明我们的观察坏了，一个说明这次真的没跑起来，两者处置完全不同。
+     */
+    private static String crashReportIn(Path workingDirectory, long launchedAtMillis, PrintStream err) {
+        File dir = workingDirectory.resolve("crash-reports").toFile();
+        File[] reports = dir.listFiles(file -> file.isFile() && file.getName().startsWith("crash-")
+                && file.getName().endsWith(".txt"));
+        if (reports == null) {
+            err.println("CRASH_REPORTS_UNREADABLE dir=" + dir
+                    + "（读不到不等于没有崩溃报告；这一档仍按未判决处理，但先修这个目录的权限/存在性）");
+            return null;
+        }
+        // 取**本次启动之后**生成的那份里最新的一个。取目录第一只的话，第七轮就把第五轮那份报了出来
+        // （`03.59.36` 对本次的 `05.17.59`）——报告引用错位会让查崩溃的人去读一次与此无关的栈。
+        File newest = null;
+        int stale = 0;
+        for (File report : reports) {
+            if (report.lastModified() < launchedAtMillis) {
+                stale++;
+                continue;
+            }
+            if (newest == null || report.lastModified() > newest.lastModified()) {
+                newest = report;
+            }
+        }
+        if (newest == null) {
+            if (stale > 0) {
+                err.println("CRASH_REPORT_STALE_IGNORED dir=" + dir + " 历史报告=" + stale
+                        + " 份，全部早于本次启动（" + launchedAtMillis + "）——它们不证明这次崩过");
+            }
+            return null;
+        }
+        return newest.getName();
     }
 
     /** 两条流的失败合成一句；都没有就是空串（0 条也要说得出来，而不是留白）。 */

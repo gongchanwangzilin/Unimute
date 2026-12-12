@@ -1,0 +1,16 @@
+{
+  "recordType": "AMENDMENT",
+  "recordId": "AMD-2001",
+  "round": 2,
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "L1 契约与诊断（UNIM-110）· 窗口 #11 冻结前勘误"
+  },
+  "targetRecord": "REJ-2001",
+  "targetPath": "/corrections/1/target",
+  "targetFileSha256": "310d41afcc6024619c0f87d679202559d497253bcf4e7435b8e9910400a4c446",
+  "originalValueSha256": "743a1ba289aa2d4e32582639341af738bc391ca10cf1e019b8e4c0fc36e0d514",
+  "statement": "FabricDeclarationParsingTest#stringArrayDependencyRangeIsCarriedAsADisjunction 与 modDefectCases 的“数字”“混合数组”两行",
+  "reason": "原文指向的用例名 stringArrayDependencyRangeIsALoaderGap 已按当前口径改名：数组形式的版本谓词不再是「我们没实现」的能力缺口，而是被承载成析取（OR）区间，所以用例名从 IsALoaderGap 改为 IsCarriedAsADisjunction，断言内容与两侧边界（数字仍是 MOD_DEFECT、混合数组仍是 MOD_DEFECT）未变。REJ-2001 的判定字段（disposition / 两条 corrections 的动作与期望）一个字都不更正，本勘误只更正指向，原记录文件保持冻结时的字节不变。",
+  "decisionFieldsTouched": false
+}

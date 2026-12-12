@@ -626,7 +626,8 @@ public final class DependencyGraph {
                 Refusals.DEPENDENCY_UNRESOLVABLE,
                 mod.modId() + " -> " + declaration.modId(),
                 "CLS-006",
-                "模组 " + mod.modId() + " 声明必需依赖 " + declaration.modId() + "（范围"
+                "inventory=incomplete: "
+                        + "模组 " + mod.modId() + " 声明必需依赖 " + declaration.modId() + "（范围"
                         + phraseOf(declaration) + "），我们在「本次装载集合」里没找到它，而这一次交上来的素材"
                         + "被判成不全：制品自带（JiJ / 夹带）与我们的垫片这两档没有参与判定，"
                         + "所以「找不到」不能当作「它没带」。"

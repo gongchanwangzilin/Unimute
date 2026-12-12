@@ -58,6 +58,19 @@ public final class ModsScreenView extends class_437 {
         return ModsScreen.charTyped(typed) | super.method_25400(typed, modifiers);
     }
 
+    /**
+     * 点击：{@code Element#method_25402}（{@code mouseClicked}，形参 (DDI)Z）转发进 {@link ModsScreen}。
+     *
+     * <p>这一条是「搜索框点不动」的直接修法：此前屏幕类根本没有点击转发，玩家点搜索框什么都不会发生，
+     * 而界面上那儿写着「(type to filter)」。走得通的路是「点进输入框 → 进入编辑态」，所以这一条必须存在。
+     *
+     * <p>与键盘/滚轮那条同样用按位或：本屏字节里不许出现跳转指令（这一格是注入落点）。
+     */
+    @Override
+    public boolean method_25402(double mouseX, double mouseY, int button) {
+        return ModsScreen.mouseClicked(this, mouseX, mouseY, button) | super.method_25402(mouseX, mouseY, button);
+    }
+
     @Override
     public boolean method_25401(double mouseX, double mouseY, double amount) {
         return ModsScreen.mouseScrolled(mouseX, mouseY, amount) | super.method_25401(mouseX, mouseY, amount);

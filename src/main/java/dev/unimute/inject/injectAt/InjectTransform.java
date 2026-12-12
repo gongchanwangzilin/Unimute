@@ -1012,7 +1012,7 @@ public final class InjectTransform {
             if (planned == null) {
                 return plain;
             }
-            return new InjectingMethodVisitor(plain, planned, locals.getOrDefault(name + descriptor, 0));
+            return new InjectingMethodVisitor(plain, planned, locals.getOrDefault(name + descriptor, 0), descriptor);
         }
     }
 
@@ -1027,11 +1027,21 @@ public final class InjectTransform {
         private final Map<Integer, List<PlannedSite>> byIndex = new TreeMap<>();
         private final boolean receiverSlot;
         private final int ciSlot;
+        /** 原返回值暂存槽：紧跟在 ciSlot 之后，不与任何原局部变量争位。 */
+        private final int valueSlot;
         private int index;
+        /** 当前正在访问的指令操作码；非指令访问时为 -1。 */
+        private int currentOpcode = -1;
 
-        private InjectingMethodVisitor(MethodVisitor delegate, List<PlannedSite> planned, int firstFreeSlot) {
+        /** 被注入方法自己的返回类型：**从方法描述符取**，不从当前指令猜。 */
+        private final Type returnType;
+
+        private InjectingMethodVisitor(
+                MethodVisitor delegate, List<PlannedSite> planned, int firstFreeSlot, String descriptor) {
             super(Opcodes.ASM9, delegate);
             this.ciSlot = firstFreeSlot;
+            this.valueSlot = firstFreeSlot + 1;
+            this.returnType = Type.getReturnType(descriptor);
             boolean needsReceiver = false;
             for (PlannedSite site : planned) {
                 byIndex.computeIfAbsent(site.instructionIndex(), unused -> new ArrayList<>()).add(site);
@@ -1042,7 +1052,8 @@ public final class InjectTransform {
 
         @Override
         public void visitMaxs(int maxStack, int maxLocals) {
-            super.visitMaxs(receiverSlot ? maxStack + 1 : maxStack, maxLocals);
+            // +2：原返回值暂存槽在 long/double 时占两格；+1：实例处理器要压的 receiver。
+            super.visitMaxs(receiverSlot ? maxStack + 1 : maxStack, maxLocals + 2);
         }
 
         private void before() {
@@ -1078,11 +1089,29 @@ public final class InjectTransform {
         private void emitWithCallbackInfo(PlannedSite site) {
             HandlerMethod handler = site.handler();
             String ciClass = site.returnable() ? CALLBACK_INFO_RETURNABLE : CALLBACK_INFO;
+            // 落在 xRETURN 之前、且方法有返回值时，原返回值此刻就在操作数栈顶。**先把它下栈**：
+            // 不存就造不了回调（NEW/DUP 会把它压在下面），而造出来的 CallbackInfoReturnable 读到的
+            // 只能是 null/0——这就是第五轮 PackMount.reorder 拿到 null 的直接原因。
+            Type returned = site.returnable() ? returnType : Type.VOID_TYPE;
+            // 「值在栈上」由**落点种类**决定，不由当前指令猜：{@code @At("RETURN")} 的落点就在 xRETURN 之前，
+            // 此刻栈顶就是返回值；{@code TAIL} 只有真的落在 xRETURN 前才带值。
+            boolean carriesValue = site.returnable() && returned.getSort() != Type.VOID
+                    && takesValueFromStack(site);
+            if (carriesValue) {
+                mv.visitVarInsn(storeOpcode(returned), valueSlot);
+            }
             mv.visitTypeInsn(Opcodes.NEW, ciClass);
             mv.visitInsn(Opcodes.DUP);
             mv.visitLdcInsn(site.site().member());
             mv.visitInsn(site.cancellable() ? Opcodes.ICONST_1 : Opcodes.ICONST_0);
-            mv.visitMethodInsn(Opcodes.INVOKESPECIAL, ciClass, "<init>", "(Ljava/lang/String;Z)V", false);
+            if (carriesValue) {
+                // 按真实返回类型选三参构造：原语各有自己的重载，不许一律走 Object（会装箱，且 (Z) 的
+                // 语义会从「原值」变成「装箱后的 true/false」）。
+                mv.visitVarInsn(loadOpcode(returned), valueSlot);
+                mv.visitMethodInsn(Opcodes.INVOKESPECIAL, ciClass, "<init>", callbackConstructor(returned), false);
+            } else {
+                mv.visitMethodInsn(Opcodes.INVOKESPECIAL, ciClass, "<init>", "(Ljava/lang/String;Z)V", false);
+            }
             mv.visitVarInsn(Opcodes.ASTORE, ciSlot);
             if (site.needsReceiver()) {
                 mv.visitVarInsn(Opcodes.ALOAD, 0);
@@ -1106,15 +1135,59 @@ public final class InjectTransform {
                 mv.visitMethodInsn(Opcodes.INVOKESPECIAL, handler.owner(), handler.name(),
                         handler.descriptor(), false);
             }
-            if (!site.cancellable()) {
-                return;
+            if (site.cancellable()) {
+                Label continueLabel = new Label();
+                mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
+                mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CALLBACK_INFO, "isCancelled", "()Z", false);
+                mv.visitJumpInsn(Opcodes.IFEQ, continueLabel);
+                emitReturnFromCallbackInfo(site, ciClass);
+                mv.visitLabel(continueLabel);
             }
-            Label continueLabel = new Label();
-            mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
-            mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CALLBACK_INFO, "isCancelled", "()Z", false);
-            mv.visitJumpInsn(Opcodes.IFEQ, continueLabel);
-            emitReturnFromCallbackInfo(site, ciClass);
-            mv.visitLabel(continueLabel);
+            if (carriesValue) {
+                // 原来那条 xRETURN 还要一个值。**从 ci 取**而不是把暂存值放回去：setReturnValue 之后
+                // 「方法返回被替换的值」正是上游语义，读暂存槽等于让替换静默失效。
+                pushReturnValue(ciClass, returned);
+            }
+        }
+
+        /** 这条落点在执行到它那一刻，栈顶是不是返回值：{@code RETURN} 恒是，{@code TAIL} 只在真落在 xRETURN 前时是。 */
+        private boolean takesValueFromStack(PlannedSite site) {
+            return site.site().atKind() == AtKind.RETURN
+                    || (site.site().atKind() == AtKind.TAIL && isValueReturnOpcode(currentOpcode));
+        }
+
+        /** 只有带值的 xRETURN 才需要先下栈；void 的 RETURN 与其它指令都不需要。 */
+        private static boolean isValueReturnOpcode(int opcode) {
+            return opcode >= Opcodes.IRETURN && opcode < Opcodes.RETURN;
+        }
+
+        private static int storeOpcode(Type type) {
+            return switch (type.getSort()) {
+                case Type.LONG -> Opcodes.LSTORE;
+                case Type.FLOAT -> Opcodes.FSTORE;
+                case Type.DOUBLE -> Opcodes.DSTORE;
+                case Type.OBJECT, Type.ARRAY -> Opcodes.ASTORE;
+                default -> Opcodes.ISTORE;
+            };
+        }
+
+        private static int loadOpcode(Type type) {
+            return switch (type.getSort()) {
+                case Type.LONG -> Opcodes.LLOAD;
+                case Type.FLOAT -> Opcodes.FLOAD;
+                case Type.DOUBLE -> Opcodes.DLOAD;
+                case Type.OBJECT, Type.ARRAY -> Opcodes.ALOAD;
+                default -> Opcodes.ILOAD;
+            };
+        }
+
+        /** 三参构造的描述符：原语用各自的描述符，对象/数组统一走 {@code Object} 重载。 */
+        private static String callbackConstructor(Type type) {
+            String value = switch (type.getSort()) {
+                case Type.OBJECT, Type.ARRAY -> "Ljava/lang/Object;";
+                default -> type.getDescriptor();
+            };
+            return "(Ljava/lang/String;Z" + value + ")V";
         }
 
         /** 按描述符选装载指令：捕获变量的类型决定了压栈用哪条，猜错会生成栈形状不对的字节码。 */
@@ -1136,43 +1209,47 @@ public final class InjectTransform {
          * 从 {@code Object} 通道拆箱会让 {@code (Z)} 这类原语的零值语义出错，还会多一次装箱。
          */
         private void emitReturnFromCallbackInfo(PlannedSite site, String ciClass) {
-            String member = site.site().member();
-            Type returnType = Type.getReturnType(member.substring(member.indexOf('(')));
             if (returnType.getSort() == Type.VOID) {
                 mv.visitInsn(Opcodes.RETURN);
                 return;
             }
+            pushReturnValue(ciClass, returnType);
+            mv.visitInsn(returnType.getOpcode(Opcodes.IRETURN));
+        }
+
+        /**
+         * 按目标方法的真实返回类型把 {@code ci} 里的返回值压上栈。
+         *
+         * <p>逐格按描述符取：原语读 shim 上对应的 {@code getReturnValueZ/B/C/S/I/J/F/D}，对象读
+         * {@code getReturnValue()} 再 {@code CHECKCAST}。走 {@code Object} 通道会让原语多一次装箱，
+         * 且 {@code (Z)} 的零值/真值语义会跟着变。
+         */
+        private void pushReturnValue(String ciClass, Type returnType) {
             mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
             switch (returnType.getSort()) {
-                case Type.BOOLEAN -> readPrimitive(ciClass, "getReturnValueZ", "()Z", Opcodes.IRETURN);
-                case Type.BYTE -> readPrimitive(ciClass, "getReturnValueB", "()B", Opcodes.IRETURN);
-                case Type.CHAR -> readPrimitive(ciClass, "getReturnValueC", "()C", Opcodes.IRETURN);
-                case Type.SHORT -> readPrimitive(ciClass, "getReturnValueS", "()S", Opcodes.IRETURN);
-                case Type.INT -> readPrimitive(ciClass, "getReturnValueI", "()I", Opcodes.IRETURN);
-                case Type.LONG -> readPrimitive(ciClass, "getReturnValueJ", "()J", Opcodes.LRETURN);
-                case Type.FLOAT -> readPrimitive(ciClass, "getReturnValueF", "()F", Opcodes.FRETURN);
-                case Type.DOUBLE -> readPrimitive(ciClass, "getReturnValueD", "()D", Opcodes.DRETURN);
+                case Type.BOOLEAN -> mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, ciClass, "getReturnValueZ", "()Z", false);
+                case Type.BYTE -> mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, ciClass, "getReturnValueB", "()B", false);
+                case Type.CHAR -> mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, ciClass, "getReturnValueC", "()C", false);
+                case Type.SHORT -> mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, ciClass, "getReturnValueS", "()S", false);
+                case Type.INT -> mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, ciClass, "getReturnValueI", "()I", false);
+                case Type.LONG -> mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, ciClass, "getReturnValueJ", "()J", false);
+                case Type.FLOAT -> mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, ciClass, "getReturnValueF", "()F", false);
+                case Type.DOUBLE -> mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, ciClass, "getReturnValueD", "()D", false);
                 default -> {
                     mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, ciClass, "getReturnValue",
                             "()Ljava/lang/Object;", false);
-                    if (returnType.getSort() == Type.ARRAY) {
-                        mv.visitTypeInsn(Opcodes.CHECKCAST, returnType.getDescriptor());
-                    } else {
-                        mv.visitTypeInsn(Opcodes.CHECKCAST, returnType.getInternalName());
-                    }
-                    mv.visitInsn(Opcodes.ARETURN);
+                    mv.visitTypeInsn(Opcodes.CHECKCAST, returnType.getSort() == Type.ARRAY
+                            ? returnType.getDescriptor()
+                            : returnType.getInternalName());
                 }
             }
         }
 
-        private void readPrimitive(String ciClass, String getter, String descriptor, int returnOpcode) {
-            mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, ciClass, getter, descriptor, false);
-            mv.visitInsn(returnOpcode);
-        }
-
         @Override
         public void visitInsn(int opcode) {
+            currentOpcode = opcode;
             before();
+            currentOpcode = -1;
             super.visitInsn(opcode);
         }
 

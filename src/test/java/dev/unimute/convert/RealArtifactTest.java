@@ -368,13 +368,13 @@ class RealArtifactTest {
                         {
                           "package": "com.example.mixin",
                           "required": false,
-                          "mixins": ["ExampleMixin"]
+                          "mixins": ["InjectMixin"]
                         }
                         """.getBytes(java.nio.charset.StandardCharsets.UTF_8),
                         "com/example/mod/ExampleMod.class",
                         ModJarBuilder.classBytes("com.example.mod.ExampleMod"),
-                        "com/example/mixin/ExampleMixin.class",
-                        ModJarBuilder.classBytes("com.example.mixin.ExampleMixin")));
+                        "com/example/mixin/InjectMixin.class",
+                        ModJarBuilder.classBytes("com.example.mixin.InjectMixin")));
 
         LoaderPipeline.Verdict planned = LoaderPipeline.loadAgainstHostJar(List.of(mod), host);
 

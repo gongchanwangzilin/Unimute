@@ -65,11 +65,11 @@ public final class LoaderMain {
      *
      * <pre>unit artifact=&lt;制品文件名&gt; loader=&lt;FABRIC|FORGE|NEOFORGE&gt; id=&lt;modId&gt; version=&lt;声明原文&gt;
      * side=&lt;CLIENT|SERVER|BOTH&gt; descriptor=&lt;制品内条目名&gt; pointer=&lt;节指针&gt;
-     * substantiated=&lt;true|false&gt; sharing=&lt;EXCLUSIVE|SHARED&gt;</pre>
+     * stub=&lt;true|false&gt; sharing=&lt;EXCLUSIVE|SHARED&gt;</pre>
      *
      * <p>{@code version} 是声明原文：Forge 的 {@code ${file.jarVersion}} 由转换器在 Mod 级代入，这里不替它解析。
-     * {@code substantiated=false} 表示这份声明在制品里没有对应代码（作者放的桩，例如装错加载器时的报错入口），
-     * 单元照样列出、但下游不应把它当成可装载的一份。
+     * {@code stub=true} 表示这份描述符是作者放的桩（占位描述符、或装错加载器时那个只有 {@code preLaunch}
+     * 的报错入口），单元照样列出、但下游不应把它当成可装载的一份。
      */
     static final String UNITS_LINE_PREFIX = "unit";
 
@@ -617,7 +617,7 @@ public final class LoaderMain {
                             + " side=" + unit.side()
                             + " descriptor=" + unit.descriptor()
                             + " pointer=" + unit.pointer()
-                            + " substantiated=" + unit.substantiated()
+                            + " stub=" + unit.stub()
                             + " sharing=" + unit.sharing());
                 }
             }

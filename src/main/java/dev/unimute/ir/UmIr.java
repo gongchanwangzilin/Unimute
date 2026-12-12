@@ -836,9 +836,12 @@ public final class UmIr {
      * @param descriptor   这份声明在制品里的条目名（{@code fabric.mod.json} 等）
      * @param pointer      这份声明在条目里的节指针：{@code /}（整份 JSON 文档）或 {@code /mods/0}（第几个
      *                     {@code [[mods]]} 节）。<b>同一描述符的多节必须能分开</b>，否则「哪一节写的」就答不出来
-     * @param substantiated 这份描述符是否被制品里的代码/资源实质化（证据级高于「只有元数据」）。
-     *                     它区分「真声明」与「作者放的桩」：桩也照样展开成单元，但标记为未实质化，
-     *                     这样下游既能看见它、又不会把它当成可装载的一份
+     * @param stub         这份描述符是不是<b>作者放的桩</b>（{@code false} = 真实声明）。
+     *                     判据只有一处、在 {@code convert/LoaderClaims}：{@code META-INF/mods.toml} /
+     *                     {@code META-INF/neoforge.mods.toml} 的占位描述符（{@code connector:placeholder=true}）
+     *                     与 Fabric 那个只有 {@code preLaunch} 的报错桩都算桩。桩也照样展开成单元，
+     *                     让下游能看见它；但它是<b>不可装载</b>的一份，{@code true} 的单元不参与版本一致性比较、
+     *                     也不该被当成要装载的一份
      * @param sharing      与同制品其它单元的字节共享关系
      */
     public record LoadUnit(
@@ -848,7 +851,7 @@ public final class UmIr {
             Side side,
             String descriptor,
             String pointer,
-            boolean substantiated,
+            boolean stub,
             UnitSharing sharing) {
 
         /** 三种来源格式的加载器标签：与 {@code Origin.loader} 是同一套取值，不在两处各写一份。 */

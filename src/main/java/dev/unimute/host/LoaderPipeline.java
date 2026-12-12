@@ -727,6 +727,8 @@ public final class LoaderPipeline {
     /** CONVERT 阶段：制品 → UMIR。任一份制品被拒绝即整体拒绝（CLS-006）。 */
     public Stage convert(List<Path> ordered) throws IOException {
         List<UmIr.Mod> mods = new ArrayList<>();
+        // 单元是制品级事实：逐件收，合并成这一批的清单（与 mods 的合并同源，不重新展开一遍）。
+        List<UmIr.LoadUnit> units = new ArrayList<>();
         Map<String, GapLedger.Reconciliation> reconciliations = new java.util.LinkedHashMap<>();
         Map<String, Map<String, LoadClassSet.Entry>> containers = new java.util.LinkedHashMap<>();
         // 每个容器的字节读取口，与 containers 同步合并：条目与读取口是同一个身份的两面。
@@ -758,6 +760,7 @@ public final class LoaderPipeline {
                     modIds.add(mod.mod().id());
                     debts.addAll(debtLinesOf(mod, debtLines));
                 }
+                units.addAll(converted.units());
                 artifactOutcomes.add(new ArtifactOutcome(artifact, modIds, List.of(), debts, converted.units()));
                 continue;
             }
@@ -782,7 +785,8 @@ public final class LoaderPipeline {
         return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations),
                 LoadClassSet.of(containers, Map.copyOf(readers), uncovered.isEmpty()
                         ? java.util.Optional.empty()
-                        : java.util.Optional.of(uncovered.get(0))));
+                        : java.util.Optional.of(uncovered.get(0))),
+                units);
     }
 
     /**

@@ -130,7 +130,7 @@ public final class LoadUnits {
                     one.side(),
                     one.descriptor(),
                     one.pointer(),
-                    one.substantiated(),
+                    one.stub(),
                     sharing));
         }
         // 固定排序：与描述符扫描顺序、枚举顺序都无关，同一份输入永远给出同一份清单。
@@ -154,7 +154,7 @@ public final class LoadUnits {
             UmIr.Side side,
             String descriptor,
             String pointer,
-            boolean substantiated) {
+            boolean stub) {
 
         String id() {
             return descriptor + "#" + pointer;
@@ -184,7 +184,7 @@ public final class LoadUnits {
                 fabricSide(root.path("environment").asText("*"), claim.descriptor(), notes),
                 claim.descriptor(),
                 "/",
-                claim.substantiated()));
+                !claim.substantiated()));
     }
 
     /** Fabric 的 {@code environment}：{@code "*"} 两侧、{@code client}/{@code server} 单侧；其余取值我们不解释。 */
@@ -222,19 +222,19 @@ public final class LoadUnits {
                     section.side(),
                     claim.descriptor(),
                     "/mods/" + section.index(),
-                    claim.substantiated()));
+                    !claim.substantiated()));
         }
     }
 
     /**
-     * 同一 modId 的两份<b>实质化</b>声明写了两个不同版本 → 拒绝。
+     * 同一 modId 的两份<b>真实</b>声明写了两个不同版本 → 拒绝。
      *
-     * <p>排除两类节，两类都留说明行（见 {@link #divergences(List)}）：未实质化的桩与含占位符的版本。
+     * <p>排除两类节，两类都留说明行（见 {@link #divergences(List)}）：作者放的桩与含占位符的版本。
      */
     private static Optional<LoadRefusal> versionConflict(SourceJar jar, List<Declared> declared) {
         Map<String, List<Declared>> byModId = new LinkedHashMap<>();
         for (Declared one : declared) {
-            if (!one.substantiated() || one.version().contains(PLACEHOLDER)) {
+            if (one.stub() || one.version().contains(PLACEHOLDER)) {
                 continue;
             }
             byModId.computeIfAbsent(one.modId(), unused -> new ArrayList<>()).add(one);
@@ -297,9 +297,9 @@ public final class LoadUnits {
                     notes.add("装载单元：modId=" + group.getKey() + " 的 " + one.id() + " 版本含占位符 \""
                             + one.version() + "\"，代入在转换器的 Mod 级解析里，本层跳过版本一致性比较");
                 }
-                if (!one.substantiated()) {
+                if (one.stub()) {
                     notes.add("装载单元：modId=" + group.getKey() + " 的 " + one.id()
-                            + " 未被制品代码实质化（桩形态），不参与版本一致性比较，单元仍然展开");
+                            + " 是作者放的桩（占位描述符或单 preLaunch 入口），不参与版本一致性比较，单元仍然展开");
                 }
             }
         }

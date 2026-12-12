@@ -487,7 +487,7 @@ public final class GapLedger {
         public List<String> unaccountableLines() {
             List<String> lines = new ArrayList<>();
             for (Map.Entry<Segment, String> entry : unaccountable.entrySet()) {
-                lines.add("reconcile-unavailable 段=" + entry.getKey().label() + " 原因=" + entry.getValue()
+                lines.add("reconcile-unavailable 段=" + entry.getKey().label() + " 不可对账 原因=" + entry.getValue()
                         + "（该段本次没有核对，报表里的这一栏只当「代码算出来的值」）");
             }
             lines.sort(Comparator.naturalOrder());

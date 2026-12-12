@@ -123,7 +123,8 @@ class GapLedgerSegmentReconcileTest {
 
         List<String> lines = surface.unaccountableLines();
         assertEquals(1, lines.size(), lines.toString());
-        assertTrue(lines.get(0).contains("dependencies"), lines.get(0));
+        assertTrue(lines.get(0).startsWith("reconcile-unavailable "), lines.get(0));
+        assertTrue(lines.get(0).contains("段=dependencies"), lines.get(0));
         assertTrue(lines.get(0).contains("不可对账"), lines.get(0));
         assertTrue(lines.get(0).contains("1:1"), lines.get(0));
     }

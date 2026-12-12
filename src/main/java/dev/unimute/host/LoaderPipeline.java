@@ -1464,7 +1464,10 @@ public final class LoaderPipeline {
         java.util.Set<String> seenIds = new java.util.LinkedHashSet<>();
         for (UmIr.Mod survivor : survivors) {
             String artifact = survivor.artifact().fileName();
-            if (!inputs.contains(artifact)) {
+            // 内嵌模块的制品名是 `外层!/内层`：它的外层必须来自本次输入。这不是「别人家的制品」，
+            // 而是一件输入制品里夹带的那一层——容器前缀与 `NestedModules` 用的是同一种写法。
+            String container = artifact.contains("!/") ? artifact.substring(0, artifact.indexOf("!/")) : artifact;
+            if (!inputs.contains(container)) {
                 throw new IllegalStateException("计划期存活集合里出现了不属于本次输入的制品：" + artifact
                         + "（本次输入 " + inputs + "）——唯一性算到了别人家的制品上");
             }

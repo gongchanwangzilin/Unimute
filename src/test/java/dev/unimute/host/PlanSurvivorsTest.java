@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import dev.unimute.testsupport.ModJarBuilder;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,10 +33,10 @@ class PlanSurvivorsTest {
     @Test
     void survivorsCorrespondOneToOneWithTheInputArtifacts(@TempDir Path directory) throws IOException {
         Path host = hostJar(directory.resolve("host"));
-        Path first = ModJarBuilder.minimalFabricMod(Files.createDirectories(directory.resolve("mods/first")));
-        Path second = ModJarBuilder.otherMod(Files.createDirectories(directory.resolve("mods/second")));
-        Path firstCopy = Files.copy(first, directory.resolve("a-first.jar"));
-        Path secondCopy = Files.copy(second, directory.resolve("b-second.jar"));
+        // 两件**没有 mixin**的制品：本用例只验计划期的成员对应关系，不验注入落点（两件都 OVERWRITE 同一处
+        // 会先撞 MIXIN_SLOT_EXCLUSIVE_CONFLICT，那是另一条判据的事）。
+        Path firstCopy = plainMod(directory.resolve("mods/first"), "a-first.jar", "examplemod");
+        Path secondCopy = plainMod(directory.resolve("mods/second"), "b-second.jar", "othermod");
 
         LoaderPipeline pipeline = new LoaderPipeline();
         LoaderPipeline.Verdict verdict = pipeline.load(
@@ -61,9 +60,7 @@ class PlanSurvivorsTest {
     @Test
     void uniquenessLedgerNeverEntersTheDeclarationChannel(@TempDir Path directory) throws IOException {
         Path host = hostJar(directory.resolve("host"));
-        Path first = Files.copy(
-                ModJarBuilder.minimalFabricMod(Files.createDirectories(directory.resolve("mods/first"))),
-                directory.resolve("a-first.jar"));
+        Path first = plainMod(directory.resolve("mods/first"), "a-first.jar", "examplemod");
 
         LoaderPipeline pipeline = new LoaderPipeline();
         LoaderPipeline.Verdict verdict = pipeline.load(
@@ -74,6 +71,39 @@ class PlanSurvivorsTest {
                 pipeline.unmappedDebts().stream().noneMatch(debt -> debt.contains("SAME_BYTES")
                         || debt.contains("REGISTRATION id=")),
                 () -> "计划期台账是观测，不许混进「我们没承载的声明」那一栏: " + pipeline.unmappedDebts());
+    }
+
+    /**
+     * 一件没有 mixin 的 Fabric 制品：入口点类实现 {@code ModInitializer}（有了它描述符才算被实质化），
+     * 没有任何注入声明——这样计划期的成员只剩「哪些模组活着」，正是本用例要看的东西。
+     */
+    private static Path plainMod(Path directory, String fileName, String modId) throws IOException {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("fabric.mod.json", ("""
+                {
+                  "schemaVersion": 1,
+                  "id": "%s",
+                  "version": "1.0.0",
+                  "entrypoints": { "main": ["com.example.%s.Entry"] },
+                  "depends": { "minecraft": "1.20.1" }
+                }
+                """.formatted(modId, modId)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        entries.put("com/example/" + modId + "/Entry.class", entryClass("com/example/" + modId + "/Entry"));
+        return ModJarBuilder.write(directory, fileName, entries);
+    }
+
+    /** 一个实现了 {@code net.fabricmc.api.ModInitializer} 的空类：入口点类的存在就是实质化证据。 */
+    private static byte[] entryClass(String internalName) {
+        org.objectweb.asm.ClassWriter writer = new org.objectweb.asm.ClassWriter(0);
+        writer.visit(
+                org.objectweb.asm.Opcodes.V17,
+                org.objectweb.asm.Opcodes.ACC_PUBLIC,
+                internalName,
+                null,
+                "java/lang/Object",
+                new String[] {"net/fabricmc/api/ModInitializer"});
+        writer.visitEnd();
+        return writer.toByteArray();
     }
 
     /** 最小宿主 jar：一条 MC 类，索引覆盖不完整——本用例只关心计划期的成员，不关心注入落点。 */

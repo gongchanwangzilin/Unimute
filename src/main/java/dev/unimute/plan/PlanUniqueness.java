@@ -187,8 +187,11 @@ public final class PlanUniqueness {
             for (RegistrationFact fact : entry.getValue()) {
                 where.add(fact.unitId() + "(source=" + fact.sourceRef() + ")");
             }
+            // 证据里必须点名那个 id 与它属于哪张注册表：只说「有个 id 撞了」，读的人还得自己去找是哪一格。
+            RegistrationFact first = entry.getValue().get(0);
             String detail = "制品 " + artifact + " 展开出的装载单元里，同一个注册项 id 被 " + units.size()
                     + " 个单元同时声称：" + String.join(" 与 ", where)
+                    + "；该注册项为 " + first.identifier() + "（注册表 " + first.registryKey() + "）"
                     + "。计划期的唯一性没有把它合成一份——这是加载器计划阶段的缺陷，不是模组写错；"
                     + "按既定口径显式拒绝，装载期不做去重";
             return Optional.of(Refusals.refuse(new FailureClassifier.Draft(

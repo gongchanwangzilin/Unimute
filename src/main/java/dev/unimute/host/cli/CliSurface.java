@@ -11,7 +11,6 @@ import dev.unimute.failure.Refusals;
 import dev.unimute.host.LoaderPipeline;
 import dev.unimute.ir.UmIr;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,10 +28,12 @@ import java.util.Optional;
  * 二十个开关才能确认「这四个不会偷偷启动游戏」。
  *
  * <p><b>输出是契约</b>：每一行都是 {@code key=value}，字段名写死在 {@code docs/loader-cli-contract.md}，
- * 顺序固定、不带时间戳与绝对路径（确定性）。加字段 = 改文档同一笔；改字段名 = 破坏契约。
+ * 顺序固定、不带时间戳与绝对路径（确定性）。
  *
- * <p>警告口吻沿用仓库口径：玩家可见文案里没有第一人称（{@code PlayerFacingCopyVoiceTest} 守着），
- * 这里的输出是给机器与 IDE 读的，不含面向玩家的句子。
+ * <p><b>错误形态只有三种</b>：参数错 → 退出码 {@code 2} 并写 stderr；拒绝 → {@code REFUSED} + 带码记录；
+ * 读不动 → {@link IOException} 原样抛出（由 {@code LoaderMain.execute} 折成环境故障档）。
+ * 本类**不吞任何 IOException**：CLI 面「读不出来」与「拒绝」是两件事，混成一个数会让调用方
+ * 把环境故障读成模组被拒。
  */
 public final class CliSurface {
 
@@ -48,7 +49,7 @@ public final class CliSurface {
     /** 对单个制品回答「它缺什么」，输出码 + 明细。 */
     public static final String GAPS_FLAG = "--gaps";
 
-    /** 机器可读的版本面：五项版本 + 各自 sha256，取自 {@code contracts/compat.json}。 */
+    /** 机器可读的版本面：五项版本身份 + 各自 sha256，取自 {@code contracts/compat.json}。 */
     public static final String VERSION_FLAG = "--version";
 
     /** {@link #CONVERT_ONLY_FLAG} 的产物根目录。 */
@@ -57,10 +58,10 @@ public final class CliSurface {
     /** CLI 契约版本（{@code docs/loader-cli-contract.md} 的 §1 与本类同步改）。 */
     public static final String CONTRACT_VERSION = "1";
 
-    /** {@code contracts/compat.json} 的位置覆盖（测试与开发机用；发行包里读 jar 内资源）。 */
+    /** {@code contracts/compat.json} 的位置（相对工作目录；发行包里由启动脚本设属性指过去）。 */
     public static final String COMPAT_MANIFEST_RESOURCE = "contracts/compat.json";
 
-    /** compat.json 的路径覆盖属性：测试指向临时文件，发行包不需要设置。 */
+    /** compat.json 的路径覆盖属性：测试指向临时文件；发行包里指向 dist 内的那份。 */
     public static final String COMPAT_MANIFEST_PROPERTY = "unimute.compatManifest";
 
     /**
@@ -75,186 +76,321 @@ public final class CliSurface {
 
     private CliSurface() {}
 
+    /** 一次调用的形态：四个开关各一档，加上「都不是」（走正常启动路径）。 */
+    sealed interface Mode permits None, VersionMode, PlanMode, ConvertMode, GapsMode {}
+
+    record None() implements Mode {}
+
+    record VersionMode() implements Mode {}
+
+    record PlanMode(List<Path> jars) implements Mode {}
+
+    record ConvertMode(List<Path> jars, Path outDir) implements Mode {}
+
+    record GapsMode(Path artifact) implements Mode {}
+
+    /** 一次转换的产出去向：只打印，或打印并落盘。两个分支都做事，没有「默认返回」。 */
+    sealed interface Output permits Lines, WriteTo {}
+
+    record Lines() implements Output {}
+
+    record WriteTo(Path root) implements Output {}
+
+    /**
+     * 入口分流：四个开关有任意一个出现就由本类接管整次调用；返回空表示「没有这类开关，走正常启动路径」。
+     *
+     * @throws IOException 读制品或写产物失败（环境故障，不是拒绝）
+     */
+    public static Optional<Integer> dispatch(String[] args, PrintStream out, PrintStream err) throws IOException {
+        Mode mode = modeOf(args, err);
+        return switch (mode) {
+            case None ignored -> Optional.empty();
+            case VersionMode ignored -> Optional.of(version(out, err));
+            case PlanMode planMode -> Optional.of(convertCommand(planMode.jars(), new Lines(), out, err));
+            case ConvertMode convertMode ->
+                    Optional.of(convertCommand(convertMode.jars(), new WriteTo(convertMode.outDir()), out, err));
+            case GapsMode gapsMode -> Optional.of(gapsCommand(gapsMode.artifact(), out, err));
+        };
+    }
+
+    /**
+     * 解析四个开关。参数面很小，所以规则写死：开关本身、{@code --out-dir <dir>}、{@code --gaps <jar>}、
+     * 若干 {@code .jar} 位置参数。与启动期开关同时出现 → 参数错（互斥的两件事）。
+     */
+    private static Mode modeOf(String[] args, PrintStream err) {
+        List<String> flags = new ArrayList<>();
+        for (String argument : args) {
+            if (isModeFlag(argument)) {
+                flags.add(argument);
+            }
+        }
+        return flags.stream().findFirst().map(flag -> parseMode(flag, args, err)).orElseGet(None::new);
+    }
+
+    private static boolean isModeFlag(String argument) {
+        return VERSION_FLAG.equals(argument)
+                || PLAN_ONLY_FLAG.equals(argument)
+                || DRY_RUN_FLAG.equals(argument)
+                || CONVERT_ONLY_FLAG.equals(argument)
+                || GAPS_FLAG.equals(argument);
+    }
+
+    /** 具体形态的解析：按「哪个开关先出现」定形态，其余参数按各自规则收集。 */
+    private static Mode parseMode(String flag, String[] args, PrintStream err) {
+        List<Path> jars = new ArrayList<>();
+        Optional<Path> gapsArtifact = Optional.empty();
+        Optional<Path> outDir = Optional.empty();
+        boolean stray = false;
+        boolean skipNext = false;
+        for (String argument : args) {
+            if (skipNext) {
+                skipNext = false;
+                continue;
+            }
+            if (GAPS_FLAG.equals(argument) || OUT_DIR_FLAG.equals(argument)) {
+                skipNext = true;
+            } else if (argument.startsWith("--")) {
+                stray = stray || !isModeFlag(argument);
+            } else {
+                jars.add(Path.of(argument));
+            }
+        }
+        gapsArtifact = valueOf(args, GAPS_FLAG).map(Path::of);
+        outDir = valueOf(args, OUT_DIR_FLAG).map(Path::of);
+        if (stray) {
+            err.println("usage: " + String.join(" ", modes()) + " 不与启动期开关同时使用");
+            return new VersionMode();
+        }
+        if (VERSION_FLAG.equals(flag)) {
+            return new VersionMode();
+        }
+        if (GAPS_FLAG.equals(flag)) {
+            return new GapsMode(gapsArtifact.orElse(Path.of("")));
+        }
+        if (CONVERT_ONLY_FLAG.equals(flag)) {
+            return new ConvertMode(jars, outDir.orElse(Path.of("unimute-out")));
+        }
+        return new PlanMode(jars);
+    }
+
+    /** 取某个「带一个值」的开关的取值；没出现或后面没跟值都返回空（由调用方决定怎么报）。 */
+    static Optional<String> valueOf(String[] args, String flag) {
+        for (int index = 0; index < args.length - 1; index++) {
+            if (flag.equals(args[index])) {
+                return Optional.of(args[index + 1]);
+            }
+        }
+        return Optional.empty();
+    }
+
     /**
      * {@code --version}：五项版本 + 各自 sha256，读到就原样输出。
      *
      * <p><b>读不到不许退化</b>：只输出加载器版本会让 IDE 以为「契约版本也一样」，而实际是「不知道」。
      * 读不到就走带码拒绝（{@code COMPAT_MANIFEST_ABSENT}），退出码 {@code 1}。
      *
-     * @param out 判决行出口
-     * @param err 参数/环境错出口
-     * @return 0 = 已输出；1 = 清单缺失（带码拒绝）
+     * @throws IOException 清单存在但读不动（环境故障，与「没有这份清单」是两件事）
      */
-    public static int version(PrintStream out, PrintStream err) {
-        Optional<String> text = readCompatManifest();
-        if (text.isEmpty()) {
-            LoadRefusal refusal = Refusals.refuse(new FailureClassifier.Draft(
-                    Refusals.COMPAT_MANIFEST_ABSENT,
-                    "host/cli",
-                    "CLS-028",
-                    "没有读到 " + COMPAT_MANIFEST_RESOURCE
-                            + "（找过 -D" + COMPAT_MANIFEST_PROPERTY + "、jar 内资源与工作目录）："
-                            + "版本面答不出五项，按缺件拒绝，不退化成只答加载器版本",
-                    new Attribution.LoaderInternal(
-                            "host/cli/CliSurface",
-                            "版本面必须一次答全五项并带各自 sha256",
-                            true)));
-            out.println("REFUSED");
-            out.println("refusal " + refusal);
-            err.println("missing " + COMPAT_MANIFEST_RESOURCE);
-            return 1;
-        }
-        JsonNode root;
-        try {
-            root = MAPPER.readTree(text.get());
-        } catch (IOException malformed) {
+    public static int version(PrintStream out, PrintStream err) throws IOException {
+        Optional<Path> manifest = compatManifestPath();
+        if (manifest.isEmpty()) {
             out.println("REFUSED");
             out.println("refusal " + Refusals.refuse(new FailureClassifier.Draft(
                     Refusals.COMPAT_MANIFEST_ABSENT,
                     "host/cli",
                     "CLS-028",
-                    COMPAT_MANIFEST_RESOURCE + " 读得出来但不是 JSON（" + malformed.getMessage() + "）",
+                    "没有读到 " + COMPAT_MANIFEST_RESOURCE
+                            + "（找过 -D" + COMPAT_MANIFEST_PROPERTY + " 与工作目录）："
+                            + "版本面答不出五项，按缺件拒绝，不退化成只答加载器版本",
                     new Attribution.LoaderInternal(
-                            "host/cli/CliSurface", "版本面必须一次答全五项并带各自 sha256", true))));
+                            "host/cli/CliSurface",
+                            "版本面必须一次答全五项并带各自 sha256",
+                            true))));
+            err.println("missing " + COMPAT_MANIFEST_RESOURCE);
             return 1;
         }
+        Path path = manifest.get();
+        JsonNode root = MAPPER.readTree(Files.readString(path, StandardCharsets.UTF_8));
         out.println("version contract=" + CONTRACT_VERSION + " ids=" + String.join(",", COMPAT_FIELDS));
         for (String id : COMPAT_FIELDS) {
-            JsonNode node = entryForId(root, id);
-            if (node == null) {
-                // 文件里没有这一项：行照旧打出来，值写 absent——省略整行会让调用方把「不知道」读成「不存在」。
-                out.println("version id=" + id + " version=absent sha256=absent");
-                continue;
-            }
-            String version = node.path("version").asText("");
-            String sha = node.path("sha256").asText("");
-            out.println("version id=" + id + " version=" + version + " sha256=" + (sha.isEmpty() ? "absent" : sha));
+            entryForId(root, id).ifPresentOrElse(
+                    node -> out.println("version id=" + id
+                            + " version=" + node.path("version").asText("")
+                            + " sha256=" + shaOrAbsent(node)),
+                    () -> out.println("version id=" + id + " version=absent sha256=absent"));
         }
         return 0;
+    }
+
+    private static String shaOrAbsent(JsonNode node) {
+        String sha = node.path("sha256").asText("");
+        return sha.isEmpty() ? "absent" : sha;
+    }
+
+    /**
+     * 按 {@code id} 从 {@code contracts/compat.json} 里取一项。
+     *
+     * <p>两种形态都认：顶层对象以 id 为键（{@code {"loader": {...}}}），或带 {@code id} 字段的数组
+     * （{@code [{"id":"loader", ...}]}，可放在 {@code values}/{@code entries}/{@code items} 容器下）。
+     * 只认一种形态会把「文件换了布局」说成「没有这一项」。
+     */
+    static Optional<JsonNode> entryForId(JsonNode root, String id) {
+        JsonNode direct = root.get(id);
+        return direct != null && direct.isObject()
+                ? Optional.of(direct)
+                : candidates(root).filter(node -> id.equals(node.path("id").asText(""))).findFirst();
+    }
+
+    private static java.util.stream.Stream<JsonNode> candidates(JsonNode root) {
+        List<JsonNode> found = new ArrayList<>();
+        for (String container : List.of("values", "entries", "items")) {
+            JsonNode array = root.get(container);
+            if (array != null && array.isArray()) {
+                array.forEach(found::add);
+            }
+        }
+        root.forEach(found::add);
+        return found.stream().filter(JsonNode::isObject);
     }
 
     /**
      * {@code --gaps <jar>}：对单个制品回答「它缺什么」，每条一行 {@code gap code clause subject detail}。
      *
-     * <p>两种结局都带码：转换通过的填缺口明细（能力缺口），被拒的直接印拒绝记录（那是「它为什么装不上」）。
-     * 两种都用同一组字段名，IDE 侧不需要为「通过」与「拒绝」写两个解析器。
+     * @throws IOException 制品读不动（环境故障）
      */
-    public static int gaps(Path artifact, PrintStream out, PrintStream err) {
-        if (!Files.isRegularFile(artifact)) {
-            err.println("usage: " + GAPS_FLAG + " <jar>（路径不存在或不是普通文件）: " + artifact);
-            return 2;
-        }
+    private static int gapsCommand(Path artifact, PrintStream out, PrintStream err) throws IOException {
+        return Files.isRegularFile(artifact)
+                ? gaps(artifact, out, err)
+                : usageExit(err, GAPS_FLAG + " <jar>（路径不存在或不是普通文件）");
+    }
+
+    /** 参数错：退出码 2，只写 stderr——它不是拒绝，也不是崩溃。 */
+    private static int usageExit(PrintStream err, String detail) {
+        err.println("usage: " + detail);
+        return 2;
+    }
+
+    public static int gaps(Path artifact, PrintStream out, PrintStream err) throws IOException {
         LoaderPipeline pipeline = new LoaderPipeline();
-        LoaderPipeline.Stage stage;
-        try {
-            stage = pipeline.convert(List.of(artifact.toAbsolutePath()));
-        } catch (IOException unreadable) {
-            err.println("unreadable " + artifact + ": " + unreadable.getMessage());
-            return 2;
+        LoaderPipeline.Stage stage = pipeline.convert(List.of(artifact.toAbsolutePath()));
+        return switch (stage) {
+            case LoaderPipeline.Stage.Refused refused -> refuseLines(refused, out);
+            case LoaderPipeline.Stage.Converted converted -> gapLines(pipeline, converted, out);
+            // CONVERT 阶段不会产出预检计划：真出现了说明装配层接错了，带码拒绝而不是当作通过。
+            case LoaderPipeline.Stage.Planned planned -> unexpectedStage(out, "CONVERT 阶段返回了预检计划");
+        };
+    }
+
+    private static int refuseLines(LoaderPipeline.Stage.Refused refused, PrintStream out) {
+        out.println("REFUSED");
+        for (LoadRefusal refusal : refused.refusals()) {
+            out.println("gap code=" + refusal.code()
+                    + " clause=" + clauseOf(refusal.code())
+                    + " subject=" + refusal.subject()
+                    + " detail=" + refusal.detail());
+            out.println("refusal " + refusal);
         }
-        if (stage instanceof LoaderPipeline.Stage.Refused refused) {
-            out.println("REFUSED");
-            for (LoadRefusal refusal : refused.refusals()) {
-                out.println("gap code=" + refusal.code()
-                        + " clause=" + clauseOf(refusal.code())
-                        + " subject=" + refusal.subject()
-                        + " detail=" + refusal.detail());
-                out.println("refusal " + refusal);
-            }
-            return 1;
-        }
-        LoaderPipeline.Stage.Converted converted = (LoaderPipeline.Stage.Converted) stage;
-        int gaps = 0;
+        return 1;
+    }
+
+    private static int gapLines(
+            LoaderPipeline pipeline, LoaderPipeline.Stage.Converted converted, PrintStream out) {
+        List<String> lines = new ArrayList<>();
         for (LoaderPipeline.ConversionGap gap : pipeline.conversionGaps()) {
-            out.println("gap code=" + gap.code()
+            lines.add("gap code=" + gap.code()
                     + " clause=" + clauseOf(gap.code())
                     + " subject=" + gap.modId()
                     + " detail=" + gap.declaration() + " :: " + gap.reason());
-            gaps++;
         }
         for (UmIr.Mod mod : converted.mods()) {
             for (UmIr.UnmappedDeclaration unmapped : mod.unmappedDeclarations()) {
-                out.println("gap code=" + Refusals.UNMAPPED_DECLARATIONS
+                lines.add("gap code=" + Refusals.UNMAPPED_DECLARATIONS
                         + " clause=" + clauseOf(Refusals.UNMAPPED_DECLARATIONS)
                         + " subject=" + mod.mod().id()
                         + " detail=" + unmapped.declaration() + " :: " + unmapped.reason());
-                gaps++;
             }
         }
-        out.println("PASS gaps=" + gaps + " mods=" + converted.mods().size());
+        lines.forEach(out::println);
+        out.println("PASS gaps=" + lines.size() + " mods=" + converted.mods().size());
         return 0;
     }
 
-    /** {@code --plan-only} / {@code --dry-run}：把「会发生什么」打成机器可读计划，不写文件、不启动。 */
-    public static int plan(List<Path> modJars, PrintStream out, PrintStream err) {
-        return runConversion(modJars, out, err, Optional.empty());
+    /** 转换一次并按 {@link Output} 决定是否落盘；{@code --plan-only} 与 {@code --convert-only} 共用这一段。 */
+    private static int convertCommand(List<Path> modJars, Output output, PrintStream out, PrintStream err)
+            throws IOException {
+        return modJars.isEmpty()
+                ? usageExit(err, "该开关需要至少一个 <modJar>")
+                : convert(modJars, output, out, err);
     }
 
-    /**
-     * {@code --convert-only}：转换并把 UMIR 与计划写进 {@code outDir}，不启动。
-     *
-     * <p>产物：{@code <outDir>/plan.txt}（与 {@code --plan-only} 同一份内容）、
-     * {@code <outDir>/umir/<modId>.json}（每个放行制品一份，Jackson 直出 {@link UmIr.Mod} 的全部字段）。
-     */
-    public static int convertOnly(List<Path> modJars, Path outDir, PrintStream out, PrintStream err) {
-        if (modJars.isEmpty()) {
-            err.println("usage: " + CONVERT_ONLY_FLAG + " 需要至少一个 <modJar>");
-            return 2;
-        }
-        return runConversion(modJars, out, err, Optional.of(outDir));
-    }
-
-    private static int runConversion(
-            List<Path> modJars, PrintStream out, PrintStream err, Optional<Path> outDir) {
-        if (modJars.isEmpty()) {
-            err.println("usage: 该开关需要至少一个 <modJar>");
-            return 2;
-        }
+    static int convert(List<Path> modJars, Output output, PrintStream out, PrintStream err) throws IOException {
         LoaderPipeline pipeline = new LoaderPipeline();
-        LoaderPipeline.Stage stage;
-        try {
-            stage = pipeline.convert(modJars);
-        } catch (IOException unreadable) {
-            err.println("unreadable mods: " + unreadable.getMessage());
-            return 2;
+        LoaderPipeline.Stage stage = pipeline.convert(modJars);
+        return switch (stage) {
+            case LoaderPipeline.Stage.Refused refused -> refusePlanLines(refused, out);
+            case LoaderPipeline.Stage.Converted converted -> plannedLines(pipeline, converted, output, out);
+            case LoaderPipeline.Stage.Planned planned -> unexpectedStage(out, "CONVERT 阶段返回了预检计划");
+        };
+    }
+
+    /** 阶段类型与本次调用不匹配：这是装配层的接线错，带码拒绝并写清是哪一段。 */
+    private static int unexpectedStage(PrintStream out, String detail) {
+        out.println("REFUSED");
+        out.println("refusal " + Refusals.refuse(new FailureClassifier.Draft(
+                Refusals.STAGE_OUTCOME_UNKNOWN,
+                "host/cli",
+                "CLS-004",
+                detail,
+                new Attribution.LoaderInternal(
+                        "host/cli/CliSurface", "CLI 面只接受 CONVERT 阶段的两种结局", true))));
+        return 1;
+    }
+
+    private static int refusePlanLines(LoaderPipeline.Stage.Refused refused, PrintStream out) {
+        // 首行仍是 REFUSED：三项同看里第一条就是它，脚本先认这一行，再读下面的明细。
+        out.println("REFUSED");
+        out.println("plan outcome=REFUSED");
+        for (LoadRefusal refusal : refused.refusals()) {
+            out.println("plan refusal code=" + refusal.code()
+                    + " clause=" + clauseOf(refusal.code())
+                    + " subject=" + refusal.subject());
         }
-        if (stage instanceof LoaderPipeline.Stage.Refused refused) {
-            // 首行仍是 REFUSED：三项同看里第一条就是它，脚本先认这一行，再读下面的明细。
-            out.println("REFUSED");
-            out.println("plan outcome=REFUSED");
-            for (LoadRefusal refusal : refused.refusals()) {
-                out.println("plan refusal code=" + refusal.code()
-                        + " clause=" + clauseOf(refusal.code())
-                        + " subject=" + refusal.subject());
-            }
-            return 1;
-        }
-        LoaderPipeline.Stage.Converted converted = (LoaderPipeline.Stage.Converted) stage;
+        return 1;
+    }
+
+    private static int plannedLines(
+            LoaderPipeline pipeline,
+            LoaderPipeline.Stage.Converted converted,
+            Output output,
+            PrintStream out)
+            throws IOException {
         List<String> lines = planLines(pipeline, converted, pipeline.conversionGaps().size());
         lines.forEach(out::println);
-        if (outDir.isEmpty()) {
-            return 0;
-        }
-        Path root = outDir.get().toAbsolutePath();
-        try {
-            Files.createDirectories(root.resolve("umir"));
-            Files.write(root.resolve("plan.txt"), (String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8));
-            out.println("wrote " + root.resolve("plan.txt"));
-            for (UmIr.Mod mod : converted.mods()) {
-                ObjectNode node = MAPPER.valueToTree(mod);
-                Path file = root.resolve("umir").resolve(mod.mod().id() + ".json");
-                Files.writeString(file, MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(node) + "\n",
-                        StandardCharsets.UTF_8);
-                out.println("wrote " + file);
-            }
-        } catch (IOException unwritable) {
-            err.println("cannot write " + root + ": " + unwritable.getMessage());
-            return 2;
+        return switch (output) {
+            case Lines ignored -> 0;
+            case WriteTo writeTo -> writeArtifacts(writeTo.root(), converted, lines, out);
+        };
+    }
+
+    private static int writeArtifacts(
+            Path root, LoaderPipeline.Stage.Converted converted, List<String> lines, PrintStream out)
+            throws IOException {
+        Files.createDirectories(root.resolve("umir"));
+        Path plan = root.resolve("plan.txt");
+        Files.write(plan, (String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8));
+        out.println("wrote " + plan);
+        for (UmIr.Mod mod : converted.mods()) {
+            ObjectNode node = MAPPER.valueToTree(mod);
+            Path file = root.resolve("umir").resolve(mod.mod().id() + ".json");
+            Files.writeString(
+                    file, MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(node) + "\n",
+                    StandardCharsets.UTF_8);
+            out.println("wrote " + file);
         }
         return 0;
     }
 
-    /** 计划正文：字段名是契约（见 docs/loader-cli-contract.md §4），顺序固定。 */
+    /** 计划正文：字段名是契约（见 docs/loader-cli-contract.md §7.2），顺序固定。 */
     static List<String> planLines(
             LoaderPipeline pipeline, LoaderPipeline.Stage.Converted converted, int gapCount) {
         List<String> lines = new ArrayList<>();
@@ -262,63 +398,29 @@ public final class CliSurface {
         lines.add("plan target.minecraft=" + dev.unimute.convert.TargetVersion.TARGET_MINECRAFT);
         lines.add("plan target.namespace=" + pipeline.profile().runtimeNamespace());
         lines.add("plan mod.count=" + converted.mods().size());
-        int index = 0;
-        for (UmIr.Mod mod : converted.mods()) {
-            lines.add("plan mod." + index + ".id=" + mod.mod().id());
-            lines.add("plan mod." + index + ".version=" + mod.mod().version());
-            lines.add("plan mod." + index + ".loader=" + mod.sourceLoader());
-            lines.add("plan mod." + index + ".side=" + mod.side());
-            lines.add("plan mod." + index + ".artifact=" + mod.artifact().fileName());
-            lines.add("plan mod." + index + ".entrypoints=" + mod.entrypoints().size());
-            lines.add("plan mod." + index + ".mixins=" + mod.mixins().size());
-            lines.add("plan mod." + index + ".dependencies=" + mod.dependencies().size());
-            lines.add("plan mod." + index + ".unmapped=" + mod.unmappedDeclarations().size());
+        for (int index = 0; index < converted.mods().size(); index++) {
+            UmIr.Mod mod = converted.mods().get(index);
+            String prefix = "plan mod." + index;
+            lines.add(prefix + ".id=" + mod.mod().id());
+            lines.add(prefix + ".version=" + mod.mod().version());
+            lines.add(prefix + ".loader=" + mod.sourceLoader());
+            lines.add(prefix + ".side=" + mod.side());
+            lines.add(prefix + ".artifact=" + mod.artifact().fileName());
+            lines.add(prefix + ".entrypoints=" + mod.entrypoints().size());
+            lines.add(prefix + ".mixins=" + mod.mixins().size());
+            lines.add(prefix + ".dependencies=" + mod.dependencies().size());
+            lines.add(prefix + ".unmapped=" + mod.unmappedDeclarations().size());
             for (UmIr.Entrypoint entrypoint : mod.entrypoints()) {
-                lines.add("plan mod." + index + ".entrypoint=" + entrypoint.slot() + ":" + entrypoint.className()
+                lines.add(prefix + ".entrypoint=" + entrypoint.slot() + ":" + entrypoint.className()
                         + "#" + entrypoint.methodName());
             }
             for (UmIr.MixinConfig config : mod.mixins()) {
-                lines.add("plan mod." + index + ".mixin=" + config.configId() + "@" + config.configEntry());
+                lines.add(prefix + ".mixin=" + config.configId() + "@" + config.configEntry());
             }
-            index++;
         }
         lines.add("plan gap.count=" + gapCount);
         lines.add("plan outcome=PLANNED");
         return lines;
-    }
-
-    /**
-     * 按 {@code id} 从 {@code contracts/compat.json} 里取一项。
-     *
-     * <p>两种形态都认：顶层对象以 id 为键（{@code {"loader": {...}}}），或顶层数组 / 对象里带 {@code id} 字段
-     * （{@code [{"id":"loader", ...}]}）。只认一种形态会把「文件换了布局」说成「没有这一项」。
-     */
-    static JsonNode entryForId(JsonNode root, String id) {
-        if (root == null) {
-            return null;
-        }
-        JsonNode direct = root.get(id);
-        if (direct != null && direct.isObject()) {
-            return direct;
-        }
-        for (String container : List.of("values", "entries", "items")) {
-            JsonNode array = root.get(container);
-            if (array != null && array.isArray()) {
-                for (JsonNode candidate : array) {
-                    if (id.equals(candidate.path("id").asText(""))) {
-                        return candidate;
-                    }
-                }
-            }
-        }
-        if (root.isArray()) {
-            for (JsonNode candidate : root) {
-                if (id.equals(candidate.path("id").asText(""))) {
-                    return candidate;
-                }
-            }
-        }
-        return null;
     }
 
     /** 码 → 条款：同一张标签表，拒绝码与缺口码都查它；查不到就写 {@code -}（不编一个条款号）。 */
@@ -327,118 +429,24 @@ public final class CliSurface {
     }
 
     /**
-     * 找 {@code contracts/compat.json}：优先 {@code -Dunimute.compatManifest}，其次 jar 内资源，最后工作目录。
+     * 找 {@code contracts/compat.json}：优先 {@code -Dunimute.compatManifest}，其次工作目录。
      *
-     * <p>三处都找过才算「读不到」——只找一处就报缺失，是把「读法不对」说成「文件没有」。
+     * <p>只认这两处并在文档里写清：把「找不到」说成「读不出来」会让调用方查错方向。
      */
-    static Optional<String> readCompatManifest() {
-        String property = System.getProperty(COMPAT_MANIFEST_PROPERTY);
-        if (property != null && !property.isBlank()) {
-            Path explicit = Path.of(property);
-            if (!Files.isRegularFile(explicit)) {
-                return Optional.empty();
-            }
-            try {
-                return Optional.of(Files.readString(explicit, StandardCharsets.UTF_8));
-            } catch (IOException unreadable) {
-                return Optional.empty();
-            }
-        }
-        try (InputStream bundled = CliSurface.class.getClassLoader().getResourceAsStream(COMPAT_MANIFEST_RESOURCE)) {
-            if (bundled != null) {
-                return Optional.of(new String(bundled.readAllBytes(), StandardCharsets.UTF_8));
-            }
-        } catch (IOException unreadable) {
-            return Optional.empty();
-        }
-        Path working = Path.of(COMPAT_MANIFEST_RESOURCE);
-        if (Files.isRegularFile(working)) {
-            try {
-                return Optional.of(Files.readString(working, StandardCharsets.UTF_8));
-            } catch (IOException unreadable) {
-                return Optional.empty();
-            }
-        }
-        return Optional.empty();
+    static Optional<Path> compatManifestPath() {
+        return Optional.ofNullable(System.getProperty(COMPAT_MANIFEST_PROPERTY))
+                .filter(value -> !value.isBlank())
+                .map(Path::of)
+                .filter(CliSurface::isFile)
+                .or(() -> Optional.of(Path.of(COMPAT_MANIFEST_RESOURCE)).filter(CliSurface::isFile));
+    }
+
+    private static boolean isFile(Path path) {
+        return Files.isRegularFile(path);
     }
 
     /** 本类认得的四个开关（不含 {@code --out-dir} 这类取值开关），文档 §1 的表格必须与它逐个对上。 */
     public static List<String> modes() {
         return List.of(CONVERT_ONLY_FLAG, PLAN_ONLY_FLAG, DRY_RUN_FLAG, GAPS_FLAG, VERSION_FLAG);
-    }
-
-    /**
-     * 入口分流：四个开关有任意一个出现就由本类接管整次调用，返回空表示「没有这类开关，走正常启动路径」。
-     *
-     * <p>参数面很小，所以这里的解析规则写死：开关本身、{@code --out-dir <dir>}、{@code --gaps <jar>}、
-     * 若干个 {@code .jar} 位置参数。其余开关（{@code --run}/{@code --mappings} 等）与这四个同时出现 →
-     * 退出码 {@code 2}，因为「只转换」与「真启动」是互斥的两件事，混着给只能说明调用方不清楚要哪个。
-     *
-     * @return 已处理时的退出码；未出现这四个开关时返回空
-     */
-    public static Optional<Integer> dispatch(String[] args, PrintStream out, PrintStream err) {
-        boolean requested = false;
-        for (String argument : args) {
-            if (VERSION_FLAG.equals(argument) || PLAN_ONLY_FLAG.equals(argument) || DRY_RUN_FLAG.equals(argument)
-                    || CONVERT_ONLY_FLAG.equals(argument) || GAPS_FLAG.equals(argument)) {
-                requested = true;
-                break;
-            }
-        }
-        if (!requested) {
-            return Optional.empty();
-        }
-        boolean versionWanted = false;
-        boolean planWanted = false;
-        boolean convertWanted = false;
-        Path gapsArtifact = null;
-        Path outDir = null;
-        List<Path> jars = new ArrayList<>();
-        for (int index = 0; index < args.length; index++) {
-            String argument = args[index];
-            switch (argument) {
-                case VERSION_FLAG -> versionWanted = true;
-                case PLAN_ONLY_FLAG, DRY_RUN_FLAG -> planWanted = true;
-                case CONVERT_ONLY_FLAG -> convertWanted = true;
-                case GAPS_FLAG -> {
-                    if (index + 1 >= args.length) {
-                        err.println("usage: " + GAPS_FLAG + " <jar>");
-                        return Optional.of(2);
-                    }
-                    gapsArtifact = Path.of(args[++index]);
-                }
-                case OUT_DIR_FLAG -> {
-                    if (index + 1 >= args.length) {
-                        err.println("usage: " + OUT_DIR_FLAG + " <dir>");
-                        return Optional.of(2);
-                    }
-                    outDir = Path.of(args[++index]);
-                }
-                default -> {
-                    if (argument.startsWith("--")) {
-                        err.println("unknown option: " + argument + " (只认得 " + String.join(" ", modes())
-                                + " 与 " + OUT_DIR_FLAG + ")");
-                        return Optional.of(2);
-                    }
-                    jars.add(Path.of(argument));
-                }
-            }
-        }
-        if (!versionWanted && !planWanted && !convertWanted && gapsArtifact == null) {
-            return Optional.empty();
-        }
-        if (versionWanted) {            if (jars.size() != 0 || gapsArtifact != null) {
-                err.println(VERSION_FLAG + " 不接受制品参数");
-                return Optional.of(2);
-            }
-            return Optional.of(version(out, err));
-        }
-        if (gapsArtifact != null) {
-            return Optional.of(gaps(gapsArtifact, out, err));
-        }
-        if (convertWanted) {
-            return Optional.of(convertOnly(jars, outDir == null ? Path.of("unimute-out") : outDir, out, err));
-        }
-        return Optional.of(plan(jars, out, err));
     }
 }

@@ -50,7 +50,7 @@ class CliSurfaceTest {
 
     /** 反向：清单读不到时不许退化成「只答加载器版本」，必须带码拒绝。 */
     @Test
-    void versionRefusesWhenManifestIsMissing(@TempDir Path directory) {
+    void versionRefusesWhenManifestIsMissing(@TempDir Path directory) throws IOException {
         Result result = dispatchWithManifest(directory.resolve("absent.json"), "--version");
 
         assertEquals(1, result.exit(), result.text());
@@ -129,7 +129,7 @@ class CliSurfaceTest {
     private record Result(int exit, String text) {}
 
     /** 走产品入口 {@code CliSurface.dispatch}（{@code LoaderMain} 用的就是它），stdout/stderr 合成一份便于断言。 */
-    private static Result run(String... args) {
+    private static Result run(String... args) throws IOException {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         PrintStream out = new PrintStream(buffer, true, StandardCharsets.UTF_8);
         Optional<Integer> code = CliSurface.dispatch(args, out, out);
@@ -137,7 +137,7 @@ class CliSurfaceTest {
     }
 
     /** 走 {@code --version} 这条路时把清单指到临时文件（测试不许读用户目录里的真清单）。 */
-    private static Result dispatchWithManifest(Path manifest, String... args) {
+    private static Result dispatchWithManifest(Path manifest, String... args) throws IOException {
         String previous = System.getProperty(CliSurface.COMPAT_MANIFEST_PROPERTY);
         System.setProperty(CliSurface.COMPAT_MANIFEST_PROPERTY, manifest.toString());
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();

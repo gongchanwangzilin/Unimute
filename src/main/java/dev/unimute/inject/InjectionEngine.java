@@ -1299,6 +1299,54 @@ public final class InjectionEngine {
                 .thenComparing(InjectionPlan::handler)
                 .thenComparing(plan -> plan.at().map(InjectionPoint::describe).orElse("")));
 
+        // 顺序：解析 → 合并 → 裁定 → 逐条变换；四步只此一种，颠倒会让被合并掉的那条仍然参与裁定。
+        // 计划期合并回答「清单要不要收缩成一条」（plan/InjectionMerge，PHAN 行 PLAN_MERGED）；
+        // 裁定回答「两条不同注入怎么处置」（本类，一份代码两个名字 / 玩家选择）。判据同源、入口各异。
+        List<dev.unimute.plan.InjectionMerge.Candidate> mergeCandidates = new ArrayList<>();
+        for (InjectionPlan plan : ordered) {
+            if (plan.kind() == InjectionKind.REDIRECT) {
+                mergeCandidates.add(new dev.unimute.plan.InjectionMerge.Candidate(
+                        redirectLandingKey(plan),
+                        plan.sourceRef().mixinClass() + "#" + plan.handler(),
+                        mixinBytes.get(plan.sourceRef().mixinClass()),
+                        plan.handler()));
+            }
+        }
+        dev.unimute.plan.InjectionMerge.Outcome mergeOutcome = dev.unimute.plan.InjectionMerge.merge(mergeCandidates);
+        Set<String> mergeKept = new TreeSet<>();
+        for (dev.unimute.plan.InjectionMerge.Candidate kept : mergeOutcome.survivors()) {
+            mergeKept.add(kept.landingKey() + "|" + kept.owner());
+        }
+        List<InjectionPlan> droppedByMerge = new ArrayList<>();
+        ordered.removeIf(plan -> plan.kind() == InjectionKind.REDIRECT
+                && !mergeKept.contains(redirectLandingKey(plan) + "|"
+                        + plan.sourceRef().mixinClass() + "#" + plan.handler())
+                && droppedByMerge.add(plan));
+        for (InjectionPlan plan : droppedByMerge) {
+            // 「清单少了一条」必须有账：写明合并自哪两条，读的人才知道少的这条去哪了。
+            ledger.add(skipped(plan, "", "计划期合并：" + mergeOutcome.ledger().stream()
+                    .filter(line -> line.contains("landing=" + redirectLandingKey(plan)))
+                    .findFirst()
+                    .orElse("合并自同落点的另一条（台账见 PLAN_MERGED 行）")));
+        }
+        Set<String> mergeRefusedLandings = new TreeSet<>();
+        if (!mergeOutcome.incomparable().isEmpty()) {
+            // 算不出来：比较器缺可比数据是我们的边界，既不当等价合并，也不当冲突转给玩家。
+            for (dev.unimute.plan.InjectionMerge.Incomparable incomparable : mergeOutcome.incomparable()) {
+                for (InjectionPlan plan : ordered) {
+                    if (plan.kind() == InjectionKind.REDIRECT
+                            && redirectLandingKey(plan).equals(incomparable.landingKey())) {
+                        ledger.add(refused(plan, Refusals.PLAN_INJECTION_INCOMPARABLE,
+                                "计划期合并算不出来：落点 " + incomparable.landingKey() + " 上 "
+                                        + incomparable.owner() + " 与先到的那条比不出来——" + incomparable.reason()));
+                        break;
+                    }
+                }
+                // 这一落点已经由合并阶段带码停下了：裁定阶段不许再判一次，否则同一事实两枚码。
+                mergeRefusedLandings.add(incomparable.landingKey());
+            }
+        }
+
         // 落点裁定要在任何改写之前定下来：败者可能正是排序里的第一条，边改边判会让「玩家选的那条」写不进去。
         Map<String, LandingPayload.Normalized> landingPayloads = new LinkedHashMap<>();
         java.util.function.Function<InjectionPlan, LandingPayload.Normalized> payloadOf = plan -> {
@@ -1306,7 +1354,14 @@ public final class InjectionEngine {
             return landingPayloads.computeIfAbsent(key, unused ->
                     LandingPayload.normalize(mixinBytes.get(plan.sourceRef().mixinClass()), plan.handler()));
         };
-        List<LandingArbitration.Decision> decisions = LandingArbitration.decide(ordered, payloadOf, landingChoices);
+        List<InjectionPlan> toArbitrate = new ArrayList<>();
+        for (InjectionPlan plan : ordered) {
+            if (plan.kind() != InjectionKind.REDIRECT || !mergeRefusedLandings.contains(redirectLandingKey(plan))) {
+                toArbitrate.add(plan);
+            }
+        }
+        List<LandingArbitration.Decision> decisions =
+                LandingArbitration.decide(toArbitrate, payloadOf, landingChoices);
         landingSink.addAll(decisions);
         Map<InjectionPlan, LandingArbitration.Decision> landings = LandingArbitration.byPlan(decisions);
 

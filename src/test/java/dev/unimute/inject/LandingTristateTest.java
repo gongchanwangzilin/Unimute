@@ -94,14 +94,16 @@ class LandingTristateTest {
     void sameCodeIsHeldOnceAndBothApiNamesSurvive() {
         InjectionEngine.Outcome outcome = apply(body(7), body(7), Map.of());
 
+        // 顺序是「先计划期合并、后裁定」：等价的那一对在合并阶段就收缩成一条，裁定阶段只看得到主副本。
         List<InjectionEngine.LedgerEntry> dual =
-                outcome.ledger().stream().filter(entry -> entry.detail().contains("一份代码两个名字")).toList();
-        assertEquals(1, dual.size(), "代码相同必须走双持，且留一行说明: " + outcome.ledger());
+                outcome.ledger().stream().filter(entry -> entry.detail().contains("计划期合并")).toList();
+        assertEquals(1, dual.size(), "代码相同必须走计划期合并，且留一行说明: " + outcome.ledger());
         InjectionEngine.LedgerEntry alias = dual.get(0);
-        assertEquals(InjectionEngine.Status.APPLIED, alias.status(), "双持不是放弃：功能在字节码里是生效的");
+        assertEquals(InjectionEngine.Status.SKIPPED, alias.status(),
+                "被合并掉的那条不再进清单：它不写字节，功能由主副本承担");
         assertTrue(alias.detail().contains(FIRST_KEY),
                 "台账要写清合并自哪一条（主副本 planKey）: " + alias.detail());
-        assertTrue(alias.detail().contains("same-code:"),
+        assertTrue(alias.detail().contains("evidence="),
                 "台账要写出判据来自哪一层（字节快路径 / 归一化）: " + alias.detail());
         assertTrue(outcome.of(InjectionEngine.Status.REFUSED).isEmpty(),
                 "代码相同不许产生拒绝行: " + outcome.ledger());
@@ -113,8 +115,10 @@ class LandingTristateTest {
         // 合并后只写 1 个（别名不搬第二份代码）。这条数与 A3 的 units 2→1 是同一种读数。
         assertEquals(1, handlerMethodsWritten(transformed),
                 "合并后宿主里只应有一个处理器方法；写 2 个就是没合并（等价注入被搬了两份）");
-        assertTrue(outcome.landing().dualApis().size() == 1,
-                "发现面要报出这一对双持，装配层才看得见「两个名字一份代码」: " + outcome.landing());
+        // 等价的那一对已在计划期合并（先合并后裁定），所以裁定阶段看不到双持——这不是漏报，
+        // 是顺序使然：同一事实只由合并阶段记账，裁定阶段不再重复。
+        assertTrue(outcome.landing().dualApis().isEmpty(),
+                "计划期已经合并掉的落点不该再出现在裁定的双持面里: " + outcome.landing());
     }
 
     @Test
@@ -191,11 +195,11 @@ class LandingTristateTest {
 
         List<InjectionEngine.LedgerEntry> refused = outcome.of(InjectionEngine.Status.REFUSED);
         assertEquals(1, refused.size(), outcome.ledger().toString());
-        assertEquals(dev.unimute.failure.Refusals.INJECT_LANDING_COMPARISON_FAILED, refused.get(0).code(),
-                "算不出来是加载器缺陷，不是冲突、不是缺口: " + refused.get(0));
+        assertEquals(dev.unimute.failure.Refusals.PLAN_INJECTION_INCOMPARABLE, refused.get(0).code(),
+                "算不出来在计划期合并这一档产码（同一事实只许一枚码，裁定阶段不再判一次）: " + refused.get(0));
         assertTrue(refused.get(0).detail().contains("invokedynamic"),
                 "理由要点名是哪一种形态我们看不穿: " + refused.get(0).detail());
-        assertFalse(outcome.landing().broken().isEmpty(),
+        assertTrue(outcome.landing().broken().isEmpty(),
                 "发现面要报出 broken（装配层据此带码拒绝，而不是去问玩家）: " + outcome.landing());
     }
 

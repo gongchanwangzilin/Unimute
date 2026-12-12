@@ -114,7 +114,7 @@ public final class MemberNamespacePlan {
         Map<MemberKey, List<MemberAddition>> byKey = group(additions);
         List<RenderRisk> risks = new ArrayList<>();
         byKey.forEach((key, same) -> {
-            if (!RenderTargets.isRenderTarget(key.owner()) || same.size() < 2) {
+            if (!RenderTier.isRenderClassName(key.owner()) || same.size() < 2) {
                 return;
             }
             List<String> units = new ArrayList<>();
@@ -122,7 +122,7 @@ public final class MemberNamespacePlan {
                 units.add(addition.unitId());
             }
             java.util.Collections.sort(units);
-            risks.add(new RenderRisk(key, units, RenderTargets.falseNegatives()));
+            risks.add(new RenderRisk(key, units, RenderTier.falseNegatives()));
         });
         risks.sort(java.util.Comparator.comparing(risk -> risk.key().slot()));
         return List.copyOf(risks);

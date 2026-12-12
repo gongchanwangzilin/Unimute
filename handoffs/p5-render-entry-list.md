@@ -1,4 +1,4 @@
-> **仓内这份是唯一来源**（`handoffs/p5-render-entry-list.md`）：改动只改这里，Drive 里的同名件只是历史交付物、不再更新；`plan/RenderTargets#PREFIXES` 与它的一致性由 `RenderTargetsTest` 断言。
+> **仓内这份是唯一来源**（`handoffs/p5-render-entry-list.md`）：改动只改这里，Drive 里的同名件只是历史交付物、不再更新；`plan/RenderTier#RENDER_PREFIXES` 与它的一致性由 `RenderTierDocSourceTest` 断言。
 
 # P5 渲染入口清单（第一版，实测）
 

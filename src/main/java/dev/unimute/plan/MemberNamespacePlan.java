@@ -128,6 +128,31 @@ public final class MemberNamespacePlan {
         return List.copyOf(risks);
     }
 
+    /**
+     * 一条渲染风险行：<b>带既有码</b>，三查各对一枚（线程亲和 / 初始化时序 / hook 顺序），归属 {@code LOADER_DEBT}。
+     *
+     * <p>这里的码不是新造的：{@code RenderTier#classify} 产的就是这三枚，本方法只是把同一个落点的三查
+     * 摊成三行，让摘要与 JSON 有稳定的行结构。**它仍然不改 {@code gaps} 的数值来源**——印刷面只展示。
+     */
+    public record RenderRiskLine(String code, String text) {}
+
+    /** 把每个渲染风险摊成三行（顺序固定：线程亲和 → 初始化时序 → hook 顺序），每行带对应码。 */
+    public static List<RenderRiskLine> renderRiskLines(List<MemberAddition> additions) {
+        List<String> queries = RenderTier.falseNegatives();
+        List<String> codes = List.of(PlanCodes.RENDER_THREAD_AFFINITY_UNPROVEN,
+                PlanCodes.RENDER_INIT_ORDER_UNPROVEN,
+                PlanCodes.RENDER_HOOK_ORDER_UNDECIDED);
+        List<RenderRiskLine> lines = new ArrayList<>();
+        for (RenderRisk risk : renderRisks(additions)) {
+            for (int i = 0; i < queries.size(); i++) {
+                lines.add(new RenderRiskLine(codes.get(i),
+                        "render=1 owner=" + risk.key().owner() + " member=" + risk.key().name()
+                                + risk.key().descriptor() + " units=" + risk.units() + " —— " + queries.get(i)));
+            }
+        }
+        return List.copyOf(lines);
+    }
+
     public static Decision decide(String rulesFingerprint, List<MemberAddition> additions, Path gameDir) {
         if (rulesFingerprint == null || rulesFingerprint.isBlank()) {
             throw new IllegalArgumentException("rulesFingerprint 不得为空：规则变了却沿用旧裁定是错的");

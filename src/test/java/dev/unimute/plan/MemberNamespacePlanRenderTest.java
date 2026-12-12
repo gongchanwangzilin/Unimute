@@ -52,4 +52,37 @@ class MemberNamespacePlanRenderTest {
         assertTrue(MemberNamespacePlan.renderRisks(single).isEmpty(),
                 "只有一方新增（没有争用）时不该产风险行：渲染档说的是「争用会改到渲染路径」");
     }
+    @Test
+    void printedRiskLinesCarryTheThreeExistingCodesInFixedOrder() {
+        List<MemberAddition> render = List.of(
+                addition("mod_a", 0, "net/minecraft/client/renderer/GameRenderer", "counter"),
+                addition("mod_b", 1, "net/minecraft/client/renderer/GameRenderer", "counter"));
+
+        List<MemberNamespacePlan.RenderRiskLine> lines = MemberNamespacePlan.renderRiskLines(render);
+
+        assertEquals(3, lines.size(), "一个渲染落点摊成三行：三查各一行");
+        assertEquals(PlanCodes.RENDER_THREAD_AFFINITY_UNPROVEN, lines.get(0).code(), "第一行是线程亲和");
+        assertEquals(PlanCodes.RENDER_INIT_ORDER_UNPROVEN, lines.get(1).code(), "第二行是初始化时序");
+        assertEquals(PlanCodes.RENDER_HOOK_ORDER_UNDECIDED, lines.get(2).code(), "第三行是 hook 顺序");
+        for (MemberNamespacePlan.RenderRiskLine line : lines) {
+            assertTrue(line.text().startsWith("render=1 owner=net/minecraft/client/renderer/GameRenderer"),
+                    "每行都要点出落点，玩家才找得到：" + line.text());
+            assertTrue(line.text().contains("看不到"), "每行都要自报看不到什么：" + line.text());
+        }
+    }
+
+    @Test
+    void printedRiskLinesDoNotTouchTheGapCount(@TempDir Path dir) {
+        List<MemberAddition> render = List.of(
+                addition("mod_a", 0, "net/minecraft/client/renderer/GameRenderer", "counter"),
+                addition("mod_b", 1, "net/minecraft/client/renderer/GameRenderer", "counter"));
+
+        MemberNamespacePlan.Decision decision = MemberNamespacePlan.decide("rules-1", render, dir);
+
+        // 印刷面只展示：产了 3 行风险，判决那一栏仍然只有本来的那条改名，没有多出任何拒绝。
+        assertEquals(3, MemberNamespacePlan.renderRiskLines(render).size(), "三行风险");
+        assertEquals(1, decision.renames().size(), "改名结论只有一条，风险行不额外产改名");
+        assertTrue(decision.ledger().stream().noneMatch(line -> line.contains("GAP")),
+                "风险行不许写进缺口台账：" + decision.ledger());
+    }
 }

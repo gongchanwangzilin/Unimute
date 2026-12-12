@@ -2892,5 +2892,17 @@
     "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/host/LoaderNestedNotesTest.java", "src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java" ],
     "removed" : [ ],
     "reason" : "#476 L-3 的 SRG 成员名桥与 L-4 的嵌套提示补上一组判定来源用例：新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/SrgMemberNamesShapeTest.java、src/test/java/dev/unimute/host/LoaderNestedNotesTest.java；host/** 与 net/minecraftforge/** 不在冻结根内，故 host/SrgMemberNames.java、host/ModByteProjection.java、host/LoaderMain.java 与 ObfuscationReflectionHelper.java 不进账。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 274,
+    "version" : "1.2.300",
+    "manifestSha256" : "8d642c9fa7a5308168cb5a24ee147db31f30849324de14122eac86874959cb7a",
+    "anchorSha256" : "7a74863d6ede64f11d1911831801dcbd1f86c4ee6071fd1358fc91f55741f7a5",
+    "previousEntrySha256" : "e5e098c3f2f73d0ebc92ca972f4fbac4d78b69385fc4deed639d5e1a803f2307",
+    "commit" : "be5f2c1d14ca0bad7b481bd81ba511f92df14e62",
+    "parentCommit" : "7b613e3fc71e12dbdddcef18bd22d4e92980c135",
+    "added" : [ "src/test/java/dev/unimute/convert/AccessWidenerTransitiveParseTest.java", "src/test/java/dev/unimute/host/AccessWidenerApplicationTest.java" ],
+    "changed" : [ "contracts/compat.json", "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/AccessWidenerTransitiveParseTest.java", "src/test/java/dev/unimute/host/AccessWidenerApplicationTest.java" ],
+    "removed" : [ ],
+    "reason" : "#477 让 access widener 的传递维度真正作用到类字节：schema amendment 给 aw 条目加可选 transitive 字段（缺省按不传递处理，旧 IR 读进来语义不变），contracts/compat.json 的 umir 摘要在同一笔重算（declaredSha 由 fcd2bf61 变 257205e0）。新增 2 / 变更 2 / 移除 0。新增 src/test/java/dev/unimute/convert/AccessWidenerTransitiveParseTest.java、src/test/java/dev/unimute/host/AccessWidenerApplicationTest.java；变更 schema/umir-v1.schema.json、contracts/compat.json。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

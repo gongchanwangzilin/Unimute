@@ -1,15 +1,26 @@
 # 已知缺口（当前轮）
 
-> **当前 34 件真实制品的两个数（判定面，CI batch，run 48958299930 / head 1ece6617；两数判据不同，不许合并）：**
+> **判据（2026-12-12 起只有一个数）：`PASS ⇔ 该制品 `artifact … gaps=` 为 0`。**
+> 这一个数由产品按**制品**从同一份欠账记录求并（`LoaderPipeline.recordDebt` → `artifactOutcomes()`），
+> 转换期缺口、注入面那几轮的欠账都算在内；脚本只读它，不再数 `DEBT` 行、也不再从 `DEBT … 模组=` 重算。
+> 观测另走独立一行 `debts total=/attributed=/unattributed=`（两数不等就是有欠账没归到件上，也不许让脚本去猜）。
+> 逐件行还带 `surface=evaluated|skipped`：整批在依赖/转换阶段就被拒时预检一次都没跑，那一行的 `gaps=0`
+> 说的是「我们没评过」而不是「它没有债」，这种行记 **`NOT_MEASURED`**（不进分子，也不并进 `NOT_RUN`）。
 >
-> - `PASS=2`：判据是「判决 PASS 且汇总行 `artifact … gaps=0`」（`scripts/judge-corpus.sh` 的 `classify()`）。
->   两件是 `balm-forge-1.20.1-7.3.44.jar` 与 `cloth-config-11.1.136-forge.jar`。
-> - **日志里零 `DEBT` 行的只有 1 件**：`cloth-config-11.1.136-forge.jar`。
->   `balm-forge-1.20.1-7.3.44.jar` 汇总行写 `gaps=0`，可它自己的日志里有 **32 条 `DEBT 放弃：…`**
->   （如 `MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT`）。
-> - **这个不一致是我们判据的问题，不是同一批次的转述混用**：汇总 `gaps` 只计转换期缺口（`artifact … gaps=`），
->   注入面欠账只出现在 `DEBT` 行里、没进这一列。修法是把注入面欠账并入判 PASS 的 `gaps`，**未修好之前只并列两个数、
->   各带定义，不合成一句**。
+> - **已修（原「待修」那条判据缺陷）**：改之前 `balm-forge-1.20.1-7.3.44.jar` 逐件行写 `gaps=0`、日志里却有 32 条
+>   `DEBT 放弃：…`，于是 **batch 判它 PASS、single 判它 PARTIAL——同一件两个判决**。根因：逐件行只数转换期缺口；
+>   batch 侧按 `DEBT … 模组=<id>` 归件重算，而注入面那几轮的欠账行字段是 `clause=/subject=/detail=`，没有 `模组=`。
+>   修法：欠账只有一处产生，逐件行按制品求并；两处重算全部删掉。
+> - **本机产线自检（`single` 模式，`f31409d88` + 本笔，加载器 jar sha256 `ba564898e09be269f27779d4e0a1a7fc1e90735dd5d298b897df79ab98cf75fa`）**——
+>   **这一组只算产线验证，不进发布说明、不当趋势；发布数字只认 CI 的 batch 结果（按分组，`NOT_MEASURED` 单列、不进分母也不进分子）**：
+>   ```
+>   ACCEPTANCE_BATCH group=all total=45 PLAN_OK=1 PLAN_PARTIAL=25 REFUSED_OURS=19 REFUSED_MOD=0 DID_NOT_RUN=0 NOT_MEASURED=0 plan_ok_rate=0.0222   (mode=single；该次运行早于本笔改名，原文打的是 PASS=1/PARTIAL=25，本笔只改类别名、不改判决)
+>   ```
+>   唯一 PASS 是 `cloth-config-11.1.136-forge.jar`；`balm-forge-1.20.1-7.3.44.jar` 由 PASS → `gaps=27`（等于它自己 27 条 `DEBT`）。
+> - **本机整批（`batch` 模式，45 件一次装载）`batch exit=1`**（4 组 `MOD_ID_DUPLICATE` 在依赖阶段整组拒绝）：
+>   `NOT_MEASURED=4 PARTIAL=33 REFUSED_OURS=8`，`debts total=2747 attributed=2747 unattributed=0 surface=skipped`——
+>   **这一版整批不产生通过率**：注入面没评估，PASS 不成立（这正是本次要堵的形态）。
+>   CI 的正式读数见本笔 PR 的 head 树（run id / sha 由交付报告给出）。
 > - 缺口码分布（single 逐件日志诊断，**不进对外数字**）集中在 `UNIQUE_MEMBER_UNSUPPORTED` / `METADATA_KEY_UNSUPPORTED` /
 >   `MIXIN_INJECTOR_UNSUPPORTED`，逐码表见 `handoffs/acceptance-runbook.md` §7。
 >
@@ -208,7 +219,78 @@
 **对外口径**：`docs/installer-codes.md` 的「未验证」小节与 `RELEASE.md` 的安装程序一节写的是同一句话，
 玩家第一次接触我们的东西时必须看得到它，不许只留在内部文档里。
 
-## 八、当前运行形态下不可达的判决分支
+## 八、`dev.unimute.semantic` 包与随包 shape JSON 已删（2026-12-12 记，UNIM-148）
+
+**事实**：`src/main/java/dev/unimute/semantic/**`（`GapKind`、`Recognition`、`RegistrationAdapter`、
+`RegistrationRecognizer`、`ShapeCatalog`、`ShapeProfile`）、`src/main/java/dev/unimute/ir/semantic/RegistrationIntent.java`
+与 `src/main/resources/semantic/shape/{1.20.1/fabric,1.20.1/forge,1.21.1/neoforge}.json` **曾随包发运**，
+但运行期与预检里**没有任何消费者**：
+
+- `grep -rn "import dev.unimute.semantic" src/main/java` → 0 条；
+- 运行期的注册链路是 `HostRunner → RegistrySiteScanner.scan(classBytes) → RegistryBridge.deferred/registerNow`，
+  `RegistrationRecognizer` / `ShapeCatalog` / `RegistrationAdapter` 一个都不在链上；
+- 全仓唯一读 `semantic/shape/*.json` 的是 `ShapeCatalog.load`（`getResourceAsStream`），
+  而它唯一的调用方是测试 `BlockRegistrationAcrossLoadersTest`；
+- `ir.semantic.RegistrationIntent` 同样零生产消费者，唯一提及是 `plan/RegistrationFact.java:9` 的一句 javadoc 类比。
+
+**为什么删**：无消费者的残留会持续被审计器计成 `[unconsumed]`，也让人误以为形状知识已在链上生效——
+报表里「我们认得注册形状」与实际能力不符。删的是**无消费者的残留，不是放弃形状知识**：
+形状知识若将来要用，按需求重造，并带一条「谁在读」的用例（先有消费者，再有档案与识别器）。
+
+**清掉的是什么，没清的是什么**：本次只删 `src/main` 的 7 个类与 3 份 JSON。
+该测试也在本 PR 中一并删除：`src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java`，
+它的 12 条冻结方法随之消失。它登记在 `contracts/frozen-files.json` 的 `testMethods` 与 `changes[204].added` 里，
+所以这一笔由 `主` 的 `freezeContract` 记账：链条目 seq 267 记 **移除 1 / 新增 0 / 变更 0**，
+删除声明见 `records/round19/removal-1905.json`（原始 sha256 `a08cbf749d77fcbdd5fa4f48a8fe88219efe63dd97665188b76c95e3567b9122`）。
+**触发条件（重新造形状知识的唯一理由）**：出现一条**运行期**消费者需求——
+例如宿主注册链路要在不执行字节码的前提下判定「这条注册语句产出的 intent 是什么」，
+且该判定要有产品侧的调用点与用例；届时补齐 `intent` 记录 + 识别器 + 档案，并在同一次交付里给出消费点。
+## 九、返回值强转（`coerceReturnType`）不生效（2026-12-12 记，审计 HIGH L-6）
+
+**事实**：`org/spongepowered/asm/mixin/injection/code/Injector.InjectorData` 里 `coerceReturnType` /
+`captureTargetArgs` 两个字段**没有任何读者**（`grep` 全仓只有声明与赋值）。上游的读者是注入器的字节码生成：
+`@Redirect` / `@ModifyArg` 的处理器返回值按 `coerceReturnType` 强转、按 `captureTargetArgs` 截取实参。
+所以声明了 `coerceReturnType=true` 的处理器，我们**不会**把返回值按它的签名强转。
+
+**后果（这是最恶劣的一档失败形态）**：不报错、不缺功能、静默按错的类型走——校验器可能在改写后才炸，
+也可能一路跑到调用方拿到一个类型不对的值。
+
+**为什么不现在做**：接上它要在注入引擎的调用点生成 `CHECKCAST`/`I2J` 一类转换，并配「处理器返回类型 ≠ 被替换
+指令返回类型」的真实制品用例；本批只有审计报告，没有一件真实制品被确认踩到这一条。
+**此前这里挂过一个拟码 `INJECT_RETURN_UNCOERCED`，码表里并不存在——已删，不许再留这种承诺。**
+
+**触发条件（可机械判定，只此一条即成立）**：存在一件参评真实制品，其中有一条 `@Redirect` / `@ModifyArg`
+处理器满足
+
+```
+Type.getReturnType(handler.descriptor()) != Type.getReturnType(calledDescriptor)
+```
+
+——即「处理器声明的返回类型」与「被它替换的那条调用的返回类型」不同。这一条本身就是「我们静默按错类型走」的
+充分条件，**不需要**再等一次崩溃或功能失效的观测；观测到失败只是把它从「债」提级为「优先债」。
+
+判法（对每件制品、每个含上述注解的 Mixin 类各跑一次，输出即证据）：
+
+```bash
+# 列出所有 @Redirect/@ModifyArg 处理器及其返回类型；与目标调用返回类型的人工比对表放本轮报告里
+bash ~/.capy/work/runlog.sh gap8 -- javap -p -c <artifact.jar>  # 处理器返回类型 = 描述符里 ) 之后那一段
+```
+
+命中之后在引擎的 `@Redirect`/`@ModifyArg` 调用点接 `coerce`，同批登记码，并在本文件这一节写「已消解 + 制品名 + sha」。
+
+**对外口径**：属于「垫片语义边界」，进 `docs/known-gaps.md` 而不是进拒绝码表——它不是「我们判不了」，
+是「我们没实现这一档转换」，而声明了它的模组在别的注入点上仍然正常工作。
+
+## 九、形状档案删除后的反向闸门（#470，L-9）
+
+§八 删掉了包与三份 `semantic/shape/*.json`。删掉之后需要一个**反向闸门**，否则它们将来可能被重新打进发行件而没人发现：
+
+**判据**：发行件里 `semantic/shape` 条目数必须为 0。
+**输入**：打包后的 dist 路径（`<dist.jar>`），不是源码树——单测看不见打包结果。
+**命令**：`bash scripts/check-dist-has-no-shape-assets.sh <dist.jar>`；缺产物时退出码 2（「没跑起来」不算通过），有条目时逐条打印并退出 1。
+**这条不等于「已覆盖」**：它只证明「这次打出来的包没带形状档案」，不证明任何运行期能力存在。
+
+## 九、当前运行形态下不可达的判决分支
 
 - **`ENTRYPOINT_INACCESSIBLE`（LOADER_DEFECT）**：入口构造器/方法存在但不可访问时使用。实测：`Constructor#trySetAccessible()` 对**未命名模块**里的类**返回 true**，所以 private 构造器的普通模组类照常实例化，该分支触发不了。
   - 证据用例：`src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java`（断言 `Outcome.Ran`；它变红即说明运行形态变了、该分支第一次被真实触发，届时改为断言该码）。

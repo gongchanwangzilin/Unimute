@@ -45,6 +45,7 @@
     {"code": "ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-004", "zh_hint": "这个模组的入口指向一个方法，类在、写法加载器不认识；游戏可以继续，它的初始化不会执行。"},
     {"code": "ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED", "kind": "refusal", "category": "LOADER_DEBT", "clause": "CLS-004", "zh_hint": "这个模组用了 Fabric 支持的一种入口写法，加载器还没支持；游戏可以继续，这个模组的初始化不会执行。"},
     {"code": "ENTRYPOINT_NOT_REACHED", "kind": "refusal", "category": "LOADER_DEBT", "clause": "CLS-004", "zh_hint": "这个模组声明了自己的入口，但这次启动没有执行到，游戏可以继续；原因见同一条的下一行。"},
+    {"code": "ENTRYPOINT_SLOT_UNKNOWN", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-004", "zh_hint": "这件模组给一个加载器不认识的入口点插槽注册了东西；游戏可以继续，但那个插槽里的入口不会执行。"},
     {"code": "EVENT_DISPATCH_FAILED", "kind": "refusal", "category": "MOD_DEFECT", "clause": "CLS-001", "zh_hint": "这个模组的事件处理代码抛了异常，那一次事件没能走完，游戏没有启动。"},
     {"code": "EVENT_DISPATCH_INCOMPLETE", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-006", "zh_hint": "有一类事件，加载器派发到一半停下了，没有走完；游戏可以继续，订阅它的模组会少收到一部分。"},
     {"code": "EVENT_DUPLICATE_SUBSCRIPTION", "kind": "refusal", "category": "MOD_CONFLICT", "clause": "CLS-001", "zh_hint": "这个模组把同一个监听器在同一类事件上订了两次，重复派发会让效果跑两遍，游戏没有启动。"},

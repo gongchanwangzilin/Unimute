@@ -113,7 +113,15 @@ class CapabilityGapCodesTest {
             "STATIC_MEMBER_PATCH_UNAVAILABLE",
             "MOD_CLASS_NOT_PROJECTED",
             // 2026-12-12：1.20.1 Forge 线探 net/neoforged 面的逐件记账（convert/ForgeLineGap 产出）。
-            "LOADER_FAMILY_AMBIGUOUS");
+            "LOADER_FAMILY_AMBIGUOUS",
+            // 2026-12-12：不认识的入口点插槽（GapLedger.codeOf 的 entrypoints. 分支）。
+            "ENTRYPOINT_SLOT_UNKNOWN",
+            // 2026-12-12：P5 成员命名空间与渲染档的观测码（plan/PlanCodes 是它们的唯一产出点清单）。
+            "MEMBER_NAMESPACE_UNRESOLVABLE",
+            "MEMBER_NAMESPACE_AMBIGUOUS_REFERENCE",
+            "RENDER_THREAD_AFFINITY_UNPROVEN",
+            "RENDER_INIT_ORDER_UNPROVEN",
+            "RENDER_HOOK_ORDER_UNDECIDED");
 
 
 

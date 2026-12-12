@@ -2748,5 +2748,77 @@
     "changed" : [ "contracts/compat.json", "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "schema/native-package-v1.schema.json", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/compat/CompatContractTest.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java", "src/test/java/dev/unimute/convert/nativepackage/NativePackageTest.java", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar.sha256", "src/test/resources/native-package/probemod-fabric-1.20.1.jar", "src/test/resources/native-package/probemod-fabric-1.20.1.jar.sha256" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 261：批 2（合并 #456 + #459 + #463）。第 22 波冻结。新增 5 项 / 变更 2 项 / 移除 0 项。新增：contracts/compat.json（#459）、schema/native-package-v1.schema.json（#463）、src/test/java/dev/unimute/compat/CompatContractTest.java（#459）、src/test/java/dev/unimute/contract/FreezerRootsCoverageTest.java（本笔工具口径修正的证明用例）、src/test/java/dev/unimute/convert/nativepackage/NativePackageTest.java（#463）。变更：src/main/java/dev/unimute/contract/ContractFreezer.java（ROOTS 的 contracts 三条改为整目录，并新增 LEDGER_PATHS 在 hashTree 中排除三个账本文件，防自指）、src/test/java/dev/unimute/contract/ContractIntegrityTest.java（COVERAGE_ROOTS 放宽为包内可见，供口径一致性用例引用；未改任何断言）。性质：冻结工具 ROOTS 缺 contracts 整目录，与 ContractIntegrityTest#manifestCoversEveryProtectedFile 的覆盖根不一致；本笔修正工具口径（非放宽），并登记 contracts/compat.json 与 schema/native-package-v1.schema.json。#456 的 InstallerWritabilityTest 已由 seq 260 登记；#463 的 src/test/resources/native-package 四个夹具（jar 与 sha256）按 isFreezable 扩展名白名单不入清单。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 262,
+    "version" : "1.2.288",
+    "manifestSha256" : "d49548ace784cf6a75c6935f36b88efb6dd5af02e727fd43e4fc8a123216c0f9",
+    "anchorSha256" : "5e9f53fdc39661071fd30ee8db5f50eac34251474cf57c26a0dd7b33c6eed0ff",
+    "previousEntrySha256" : "71bcea6f02155f9ec6ba7d2efeeb0b036f03cbfc889124551e01361001f8bb2c",
+    "commit" : "20f56e48a0f29b5ccf1b5c7dddbd5bb111c38ddc",
+    "parentCommit" : "d60b95709136e8d29bc5fe036392ab0fce3bb1cd",
+    "added" : [ "src/test/java/dev/unimute/host/cli/CliSurfaceTest.java" ],
+    "changed" : [ "contracts/compat.json", "src/test/java/dev/unimute/host/cli/CliSurfaceTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 262：PR #462（CLI 四开关，重起笔）。第 24 波冻结。新增 1 项 / 变更 1 项 / 移除 0 项。本笔含一次 compat.json 内容重算（cli 行 sha256 因文档更新而变，版本号未变）：docs/loader-cli-contract.md 被 #462 改动，CompatContract --check 报 drift id=cli declaredSha=b3ab889f78e5 actualSha=1add9685582393bb8a10218cc8772659e797a65339865ae6ee48e1d093c62d6b，故先跑 --write 再冻结（--check 随后 COMPAT ok items=5）。新增：src/test/java/dev/unimute/host/cli/CliSurfaceTest.java。变更：contracts/compat.json（cli 行 sha256 重算；协议版本与五项 version 均未变）。CLI 四开关：--convert-only / --plan-only / --gaps / --version；本笔用 #462 新 head 1888dfa54（显式清单路径不再回退到工作目录）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 263,
+    "version" : "1.2.289",
+    "manifestSha256" : "002fb37f389c2afba95ca04cc404afc69dcb0045ceb25780a611488845d5df4e",
+    "anchorSha256" : "74c36ae90e6d02a2cdc2a4449bb6c397fa60cd86a5ed85330659eb8e949613de",
+    "previousEntrySha256" : "0dd9da02170b14b7dcd869bee39315c9e37ad8f4ab4b80d1b62156bd4fd59634",
+    "commit" : "157d2c49b7d5ce428373a82100ff9825e8fd287e",
+    "parentCommit" : "7347475daf1c1449807113e48585938266ef1591",
+    "added" : [ "src/test/java/dev/unimute/host/MemberNamespaceRewriteTest.java", "src/test/java/dev/unimute/plan/InjectionMergeTest.java", "src/test/java/dev/unimute/plan/MemberNamespacePlanTest.java", "src/test/java/dev/unimute/plan/RenderTierTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/MemberNamespaceRewriteTest.java", "src/test/java/dev/unimute/inject/LandingTristateTest.java", "src/test/java/dev/unimute/plan/InjectionMergeTest.java", "src/test/java/dev/unimute/plan/MemberNamespacePlanTest.java", "src/test/java/dev/unimute/plan/RenderTierTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 263：批 4（合并 #461 + #460）。第 25 波冻结。新增 4 项 / 变更 2 项 / 移除 0 项。新增：src/test/java/dev/unimute/host/MemberNamespaceRewriteTest.java（#460）、src/test/java/dev/unimute/plan/InjectionMergeTest.java（#461）、src/test/java/dev/unimute/plan/MemberNamespacePlanTest.java（#460）、src/test/java/dev/unimute/plan/RenderTierTest.java（#460）。变更：src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（#460 补 P5 五个新码进镜像清单）、src/test/java/dev/unimute/inject/LandingTristateTest.java（#461 A4 双持修复）。两笔合并无冲突，镜像清单按两边都留、未重排。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 264,
+    "version" : "1.2.290",
+    "manifestSha256" : "f8c273ad8f396c3b58589c630c3e6fa25da075b5a0ba19dd5d9107577d7f5e6b",
+    "anchorSha256" : "7885c02e6b1fe01cc1880e2d2fc1837d9c51d9ad4be57439726cc8a335c437d2",
+    "previousEntrySha256" : "6a888d9452ab19a673a3f97d9af736bae2a695e59a9fc8039ec38644ea0b2633",
+    "commit" : "562d0ba40c729546bfc25713dc7e6db1ba2eb54a",
+    "parentCommit" : "2e03269959868425aa9d3f4b8dc8b61f8ba97696",
+    "added" : [ "src/test/java/dev/unimute/convert/MetadataKeyClassificationTest.java", "src/test/java/dev/unimute/host/TruncatedMetadataRefusalTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/ConverterContractTest.java", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java", "src/test/java/dev/unimute/convert/MetadataKeyClassificationTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/TruncatedMetadataRefusalTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 264：批 5（合并 #465 + #471）。第 26 波冻结。新增 2 项 / 变更 4 项 / 移除 0 项。#465（元数据键归类）：新增 src/test/java/dev/unimute/convert/MetadataKeyClassificationTest.java；变更 src/test/java/dev/unimute/convert/ConverterContractTest.java、src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java、src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（#465 补码，并与 main 侧 P5 五码按「两边都留、不重排」合并）。#471（截断的 fabric.mod.json 走 MOD_METADATA_UNREADABLE）：新增 src/test/java/dev/unimute/host/TruncatedMetadataRefusalTest.java。两笔两两求交为空，合成无冲突（仅 CapabilityGapCodes 追加位按机械冲突合并）。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 265,
+    "version" : "1.2.291",
+    "manifestSha256" : "04ff549a1aa50da731ec96136c7adf80d76fcab3696f27edb98a67517bbf0f71",
+    "anchorSha256" : "9b2b5ebc1df79b037fa515ce13c2ef548eb00bd4b45ace9649aeeec58288ece8",
+    "previousEntrySha256" : "e1e7a15f7376fafb6b7909b00f4ebf7e05f2393b226e3d373d6bdd0ce6fdcfe8",
+    "commit" : "206de731f268eb3fd6c90718213dd1ca34464796",
+    "parentCommit" : "d9930321a338faac1f4226eceecfb99c6e8d4423",
+    "added" : [ "src/test/java/dev/unimute/report/CodesContractTest.java" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/report/CodesContractTest.java" ],
+    "removed" : [ ],
+    "reason" : "#479 对外码表全文改由 CI 产物承载：仓内只留生成器与用例，不再登记 docs/codes-contract.json，也不再带 VERSION/HISTORY。新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/report/CodesContractTest.java，按 CLS-016 登记其内容哈希。"
+  }, {
+    "seq" : 266,
+    "version" : "1.2.292",
+    "manifestSha256" : "2847a4d526953e4e0712aebbbcf3485815f865c211070f5e23ac39241dfc9023",
+    "anchorSha256" : "381c17bf2d054dea0f9cf50674567beb7bbdb859207302a1ac53b9c9754b466c",
+    "previousEntrySha256" : "7982ffaa1363851c44f4a2a72bf1a68c8661bd402baf08578c7a12240248a172",
+    "commit" : "62aa57d7e72ae0b81b4e1be090bb6424108a1898",
+    "parentCommit" : "f0337ff17e19bab0ade04b5c985de9b1e0d6a59e",
+    "added" : [ "src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java" ],
+    "removed" : [ ],
+    "reason" : "#469 注入引擎的局部变量捕获三态（fail-soft 跳过、fail-hard 带具体原因拒绝、重建计划保留捕获方式）落进用例：新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java，按 CLS-016 登记其内容哈希。"
+  }, {
+    "seq" : 267,
+    "version" : "1.2.293",
+    "manifestSha256" : "f03aea4f67e27fccb004337286f6c0c0713910c8659f1f34f533157b394f3ced",
+    "anchorSha256" : "8d6e06859a3fc54058eda90adaaed8d7eb9bf34447262b411b4577a3fba12ff2",
+    "previousEntrySha256" : "42615316a83cbb650ef26f271266b6d52713bae732b7598bb78771391cd8831e",
+    "commit" : "ca3d606ddc71fe7b6878d2af449d45f8e63a7cf1",
+    "parentCommit" : "4f2f2a2dfdd8540483a2fab19b20d3d9bf7b609b",
+    "added" : [ "records/round19/removal-1910.json" ],
+    "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java" ],
+    "removed" : [ "src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java" ],
+    "reason" : "#474 删除无消费者的 semantic 包与其随包用例：新增 1 / 变更 0 / 移除 1。新增 records/round19/removal-1910.json（本次删除声明）；移除 src/test/java/dev/unimute/semantic/BlockRegistrationAcrossLoadersTest.java（清单登记 sha256 a08cbf749d77fcbdd5fa4f48a8fe88219efe63dd97665188b76c95e3567b9122）。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

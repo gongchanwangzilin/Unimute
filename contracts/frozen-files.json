@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.267",
+  "frozenVersion" : "1.2.268",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "seq 241 补登记：#415 与 #418 带入的 4 个测试文件补进冻结清单（新增 4 变更 0 移除 0），涉及条款 CLS-016。新增：src/test/java/dev/unimute/host/EventDispatchListenerTypeTest.java、src/test/java/dev/unimute/host/LoadReportPartialRefusalMergeTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenLayoutTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenSearchModelTest.java",
-    "added" : [ "src/test/java/dev/unimute/host/EventDispatchListenerTypeTest.java", "src/test/java/dev/unimute/host/LoadReportPartialRefusalMergeTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenLayoutTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenSearchModelTest.java" ],
+    "reason" : "契约冻结 seq 242：PR #427（feat/wp4-load-cache）新增两个测试文件 src/test/java/dev/unimute/cache/CacheKeyTest.java 与 src/test/java/dev/unimute/cache/LoadCacheTest.java，按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 2 项 / 变更 0 项 / 移除 0 项",
+    "added" : [ "src/test/java/dev/unimute/cache/CacheKeyTest.java", "src/test/java/dev/unimute/cache/LoadCacheTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -1248,6 +1248,11 @@
     "added" : [ "src/test/java/dev/unimute/host/EventDispatchListenerTypeTest.java", "src/test/java/dev/unimute/host/LoadReportPartialRefusalMergeTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenLayoutTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenSearchModelTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结 seq 242：PR #427（feat/wp4-load-cache）新增两个测试文件 src/test/java/dev/unimute/cache/CacheKeyTest.java 与 src/test/java/dev/unimute/cache/LoadCacheTest.java，按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目；新增 2 项 / 变更 0 项 / 移除 0 项",
+    "added" : [ "src/test/java/dev/unimute/cache/CacheKeyTest.java", "src/test/java/dev/unimute/cache/LoadCacheTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1297,6 +1302,8 @@
     "src/test/java/dev/unimute/boot/ui/WindowTitleLogPolicyTest.java" : [ "aChangedReasonIsPrintedAgain", "identicalFailuresArePrintedOnceAndCounted", "successKeepsTheSetLineWheneverItHappens" ],
     "src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java" : [ "awaitContains", "nothingIsTouchedUntilTheMainLoopStarts", "resetClosesTheGateAgain", "theGateOpensOnlyOnce" ],
     "src/test/java/dev/unimute/boot/watchdog/WatchdogStageConstantsTest.java" : [ "everyStageConstantIsARealStageId", "theStageBudgetPropertyPrefixIsNotNamedLikeAStageId", "valueOf" ],
+    "src/test/java/dev/unimute/cache/CacheKeyTest.java" : [ "artifactShaMustBeLowercaseHex64", "directoryNameIsDeterministicAndHex64", "everyComponentChangesTheDirectory", "versionsMustBePresentAndSingleLine" ],
+    "src/test/java/dev/unimute/cache/LoadCacheTest.java" : [ "absentWhenNothingStored", "advance", "artifactShaChangedIsAMiss", "concurrentWritesStayValidAndDistinct", "corruptRecordIsDeletedAndReported", "differentEntriesOfTheSameArtifactDoNotOverwriteEachOther", "expiredEntriesAreSweptAndCounted", "fetchDeletesAnExpiredRecord", "get", "payloadHashMismatchIsCorrupt", "repeatedWriteOfTheSameKeyIsIdempotent", "sha", "storeThenFetchHits", "sweepOnMissingDirectoryIsAZeroLine", "sweepRemovesCorruptAndKeepsValid", "ttlComesFromTheConfigFile", "versionsCoexistWithoutOverwriting", "withCapturedOutput" ],
     "src/test/java/dev/unimute/check/GapRulesTest.java" : [ "compliantGuardsProduceNoFindings", "count", "existingViolationFixtureGainsNoNewFindings", "gapFindingsAreOrderedByFileLineAndColumn", "gapFindingsPointAtTheGuardCondition", "gapViolationsHitExactlyTheMarkedLines", "newRulesAreBoundToTheSilentDegradationClause", "nonOptionalReceiversAreOutOfScope", "sourceLine" ],
     "src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java" : [ "aCopyOfARegisteredCodeOutsideHostCodesIsReported", "anInterfaceConstantIsAConstantEvenWithoutModifiers", "ask", "constantsOfOtherValuesAreNotReported", "describe", "theRegistryItselfMayDeclareItsOwnCodes", "theSameValueOutsideAStaticFinalConstantIsOutOfScope" ],
     "src/test/java/dev/unimute/check/SealedFailureBranchTest.java" : [ "compliantSealedSwitchesProduceNoFindings", "constantFallbackIsReportedOnTheCaseLine", "count", "existingViolationFixtureGainsNoNewFindings", "missingCoverageIsReportedAsLeavesNotIntermediateNodes", "mixedFallbackOfFieldAccessAndBareCallIsReported", "nestedSealedLeafCoverageIsExhaustive", "outOfScopeSelectorsAreNotJudged", "parentTypeFallbackCountsAsCoveringEveryPermittedSubtype", "ruleIsBoundToTheSealedConsumptionClause", "scanningTheWholeGapDirectoryYieldsTheSameFindingsAsEachFileAlone", "sealedFindingsAreOrderedByLine", "sealedFindingsPointAtSwitchOrCaseLine", "sealedViolationsHitExactlyTheMarkedLines", "sourceLine", "wholeTableConstantsAreNotPlaceholderFallbacks" ],
@@ -2139,6 +2146,12 @@
   }, {
     "path" : "src/test/java/dev/unimute/boot/watchdog/WatchdogStageConstantsTest.java",
     "sha256" : "6b05ff40667d5b5a98c6b411f8ac4ef419a8d831c46569eccb039e1ddbafc52e"
+  }, {
+    "path" : "src/test/java/dev/unimute/cache/CacheKeyTest.java",
+    "sha256" : "f93c890579406b792a720fcd83e8ff9ff5911334d6a5593778bcd5e5b648bd4e"
+  }, {
+    "path" : "src/test/java/dev/unimute/cache/LoadCacheTest.java",
+    "sha256" : "76f37966b816adbea4369ec00c6f530578bc8466ccedcae88b137ce1d7c2f65c"
   }, {
     "path" : "src/test/java/dev/unimute/check/GapRulesTest.java",
     "sha256" : "c35f8c044ed3c3f6063d14a67227990b59a79a3b501600ee70f267ed2dec7ddd"

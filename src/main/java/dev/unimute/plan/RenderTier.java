@@ -22,6 +22,11 @@ import java.util.TreeSet;
  *
  * <p>Sodium / Iris 这类替换整条渲染管线的模组大量调用不经 {@code RenderSystem}，入口名单对它们基本无效；
  * 对它们只认「管线替换声明」。这份覆盖不全是**我们的选择**，摘要固定要带一行 coverage，缺口页要写明后果。
+ *
+ * <p><b>「管线替换声明」的实际形态</b>（2026-12 更正）：sodium / iris 的 {@code fabric.mod.json} 里
+ * <b>没有</b> {@code provides} 键（实测两件都是 {@code provides=None}），所以这条判据只能靠「自身 id 在
+ * 替换者名单里」，靠 {@code provides} 找会恒假。<b>真实制品上的取证只到 sodium</b>：iris 单件因依赖
+ * sodium 被拒、iris+sodium 一起时先撞上 {@code LoadOrder.order} 的加载器缺陷，那条路径尚未在真制品上验过。
  */
 public final class RenderTier {
 
@@ -115,8 +120,17 @@ public final class RenderTier {
         return verdicts;
     }
 
-    /** 渲染单元判据：目标落在渲染包前缀，或它自己声明要替换渲染管线。 */
+    /**
+     * 渲染单元判据：**自身就是替换渲染管线的那个模组**、或目标落在渲染包前缀、或它声明提供替换者的 id。
+     *
+     * <p>第一条不能省：{@code provides} 的语义是「我实现了别人的 id」，而 sodium / iris 替换的是**自己**
+     * ——它们在 {@code fabric.mod.json} 里根本不写 {@code provides}（实测两件都是 {@code provides=None}）。
+     * 只看 {@code provides} 会让这条判据在真实制品上恒假，那时「替换管线的单元也算渲染单元」从未生效过。
+     */
     static boolean isRenderUnit(Subject each, Set<String> pipelineReplacing) {
+        if (pipelineReplacing.contains(each.unitId())) {
+            return true;
+        }
         for (String target : each.targetClassNames()) {
             for (String prefix : RENDER_PREFIXES) {
                 if (target.startsWith(prefix)) {

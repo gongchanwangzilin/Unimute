@@ -1709,6 +1709,11 @@ public final class LoaderPipeline {
                     ir.mod().id(), targets, threadEntryNamed, provided, clinitLanding, landings));
         }
         int renderUnits = 0;
+        for (dev.unimute.plan.RenderTier.Subject subject : subjects) {
+            if (RENDER_PIPELINE_REPLACING.contains(subject.unitId())) {
+                formatNotes.add("render-tier pipeline-replacing unit=" + subject.unitId() + " source=self-id");
+            }
+        }
         for (dev.unimute.plan.RenderTier.Verdict verdict
                 : dev.unimute.plan.RenderTier.classify(subjects, RENDER_PIPELINE_REPLACING)) {
             if (verdict.renderTarget()) {

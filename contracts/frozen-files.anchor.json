@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "92dc542a26d8c1d10f7896482cedadc6b5657d64ee5251cceddcaca3c9aaf7e2",
+  "sha256" : "7161cdde1dbb2b07313458072a8979b3e6603a48181758e4f6c6b876a128b0a0",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "#457 码身份落在宿主侧：入口点不可达与私有构造入口点两条归属改由码与证据判定，并补两处判定来源用例。新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/EntrypointInaccessibleAttributionTest.java、src/test/java/dev/unimute/host/PrivateConstructorEntrypointTest.java；failure/**、host/** 与 docs/** 不在冻结根内，归属表与码表四份改动不进账。按 CLS-016 与 CLS-024 记账。",
-  "chainVersion" : "1.2.305"
+  "lastChangeReason" : "#496 修正 RENDER_PIPELINE_REPLACING 的判据：换渲染管线的单元在没有任何渲染目标时也要出风险行，模组自己的 id 即可算声明，普通模组仍不算渲染单元。新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierPipelineReplacingTest.java；host/** 与 plan/** 不在冻结根内，LoaderPipeline.java 与 RenderTier.java 不进账。按 CLS-016 与 CLS-024 记账。",
+  "chainVersion" : "1.2.306"
 }

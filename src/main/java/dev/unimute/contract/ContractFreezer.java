@@ -964,7 +964,12 @@ public final class ContractFreezer {
                 || name.endsWith(".toml")
                 || name.endsWith(".md")
                 || name.endsWith(".txt")
-                || name.endsWith(".tsv");
+                || name.endsWith(".tsv")
+                // 二进制证据夹具（探针 jar）与它们的校验和：改一个字节就能让「原生包校验」的用例
+                // 静默变空转，而 .sha256 本身不受保护时，钉住 jar 的那一行也就没人守了。
+                // 只收这两类，不把任意二进制都拉进清单。
+                || name.endsWith(".jar")
+                || name.endsWith(".sha256");
     }
 
     private static String readManifestVersion(Path repositoryRoot) throws IOException {

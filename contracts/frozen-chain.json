@@ -2844,5 +2844,17 @@
     "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java" ],
     "removed" : [ ],
     "reason" : "#484 把 @Coerce、@Group、@Dynamic 三个元注解从缺口桶挪进观测桶（@Intrinsic 与 @Implements 留原处）：新增 1 / 变更 1 / 移除 0。新增 src/test/java/dev/unimute/convert/InjectorMetaAnnotationsAreObservationsTest.java；变更 src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（真实语料基线随观测化下调）。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 270,
+    "version" : "1.2.296",
+    "manifestSha256" : "4195cf538f2d35cc29e1b61c2d3a4d4df1854aa1b60cc727506e3861977a7ac5",
+    "anchorSha256" : "2fc4f9d6f82a85d3e9f4a7806e117d763e0c2ab20e05d26ca1f8ff4d897b921b",
+    "previousEntrySha256" : "c86351fa5eca6f6d1adc9d8bba9de10f2efd7555878ebc9ad921f0da116a48c4",
+    "commit" : "26dc463d6217e99827efa5d744a33191ac541434",
+    "parentCommit" : "43d54a81ee3587694bd1053425093129cbe82062",
+    "added" : [ "src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar", "src/test/resources/native-package/probemod-fabric-1.20.1-no-entrypoint.jar.sha256", "src/test/resources/native-package/probemod-fabric-1.20.1.jar", "src/test/resources/native-package/probemod-fabric-1.20.1.jar.sha256" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java" ],
+    "removed" : [ ],
+    "reason" : "#271 把测试夹具的二进制收进冻结清单：ContractFreezer 的收件范围追加 .jar 与 .sha256 两种扩展名（只收这两类），探针 jar 与它的校验和从此改一个字节就能被看见。新增 5 / 变更 1 / 移除 0。新增 src/test/resources/native-package/probemod-fabric-1.20.1.jar 与其 .sha256、probemod-fabric-1.20.1-no-entrypoint.jar 与其 .sha256、以及 src/test/java/dev/unimute/contract/FixtureBinaryIsFrozenTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

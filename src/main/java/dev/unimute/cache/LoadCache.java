@@ -59,7 +59,8 @@ import java.util.stream.Stream;
  *
  * <h2>清理</h2>
  *
- * <p>{@link #sweep()} 删过期记录与坏记录，最后<b>只印一行</b>：{@code CACHE_SWEEP cleaned=N kept=M}。
+ * <p>{@link #sweep()} 删过期记录、坏记录与被中断写入留下的临时文件，最后<b>只印一行分栏计数</b>：
+ * {@code CACHE_SWEEP expired=N corrupt=K orphan=M kept=L}（不合并成一个「清了几条」）。
  * TTL 默认 {@value #DEFAULT_TTL_DAYS} 天，配置文件键 {@value #CONFIG_TTL_DAYS}，改成 {@code 0} 表示「下一次清理全删」。
  */
 public final class LoadCache {
@@ -72,6 +73,14 @@ public final class LoadCache {
 
     /** 配置文件里 TTL 的键名（天）。 */
     public static final String CONFIG_TTL_DAYS = "loadCache.ttlDays";
+
+    /**
+     * 缓存根目录的覆盖键（系统属性）：{@code -Dunimute.cache.dir=<目录>}。
+     *
+     * <p>生产默认是 {@code ~/.unimute/cache/loads}；覆盖键是给测试与调试用的——用例一律指到临时目录，
+     * 绝不往用户家目录写文件。覆盖根之外的任何路径都不会被本类读写。
+     */
+    public static final String ROOT_PROPERTY = "unimute.cache.dir";
 
     private static final String MAGIC = "unimute-load-cache/1";
 
@@ -117,10 +126,26 @@ public final class LoadCache {
         }
     }
 
-    /** 一次清理的结果：删了几条、留了几条。 */
-    public record Sweep(int cleaned, int kept) {}
+    /**
+     * 一次清理的结果，分类计数（**不合并成一个数**）：
+     *
+     * <ul>
+     *   <li>{@code expired}：超过 TTL 的条目；</li>
+     *   <li>{@code corrupt}：读不回来的条目；</li>
+     *   <li>{@code orphan}：被中断的写入留下的临时文件；</li>
+     *   <li>{@code kept}：留下来还能用的条目（含删不掉的那些）。</li>
+     * </ul>
+     */
+    public record Sweep(int expired, int corrupt, int orphan, int kept) {
+
+        /** 删掉的总数（三栏之和）。只给自述用，报表读的是分栏。 */
+        public int removed() {
+            return expired + corrupt + orphan;
+        }
+    }
 
     private final Path root;
+    private final boolean overriddenRoot;
     private final long ttlSeconds;
     private final LongSupplier clockSeconds;
     private final ConcurrentHashMap<Path, String> artifactDigests = new ConcurrentHashMap<>();
@@ -128,8 +153,9 @@ public final class LoadCache {
     private final AtomicInteger misses = new AtomicInteger();
     private final AtomicInteger corrupt = new AtomicInteger();
 
-    private LoadCache(Path root, long ttlSeconds, LongSupplier clockSeconds) {
+    private LoadCache(Path root, boolean overriddenRoot, long ttlSeconds, LongSupplier clockSeconds) {
         this.root = root;
+        this.overriddenRoot = overriddenRoot;
         this.ttlSeconds = ttlSeconds;
         this.clockSeconds = clockSeconds;
     }
@@ -140,6 +166,15 @@ public final class LoadCache {
      * <p>用户目录下、明确路径、与仓库和游戏目录都无关；整个目录可以随时手工删掉，删了只是下次重新算。
      */
     public static Path defaultRoot() {
+        String override = System.getProperty(ROOT_PROPERTY, "").trim();
+        if (!override.isEmpty()) {
+            return Path.of(override);
+        }
+        return productionRoot();
+    }
+
+    /** 生产默认根目录（不看覆盖键）：{@code ~/.unimute/cache/loads}。 */
+    public static Path productionRoot() {
         return Path.of(System.getProperty("user.home"), ".unimute", "cache", "loads");
     }
 
@@ -166,7 +201,7 @@ public final class LoadCache {
             }
             ttlDays = ttlDays(properties.getProperty(CONFIG_TTL_DAYS, ""), config);
         }
-        return new LoadCache(root, ttlDays * SECONDS_PER_DAY, clockSeconds);
+        return new LoadCache(root, root.equals(defaultRoot()), ttlDays * SECONDS_PER_DAY, clockSeconds);
     }
 
     /** 用例专用：指定根目录、TTL 与时钟，不读配置文件。 */
@@ -176,15 +211,21 @@ public final class LoadCache {
         if (ttlDays < 0) {
             throw new IllegalArgumentException("ttlDays 不能为负：" + ttlDays);
         }
-        return new LoadCache(root, ttlDays * SECONDS_PER_DAY, clockSeconds);
+        return new LoadCache(root, root.equals(defaultRoot()), ttlDays * SECONDS_PER_DAY, clockSeconds);
     }
 
-    Path root() {
+    /** 缓存根目录（装配点要在自述行里写出来，测试要断言隔离）。 */
+    public Path root() {
         return root;
     }
 
+    /** 根目录是否来自覆盖键：来自覆盖键时装配点不自动清理（谁配的目录谁负责清）。 */
+    public boolean overriddenRoot() {
+        return overriddenRoot;
+    }
+
     /** 当前 TTL（天）。 */
-    long ttlDays() {
+    public long ttlDays() {
         return ttlSeconds / SECONDS_PER_DAY;
     }
 
@@ -291,9 +332,9 @@ public final class LoadCache {
      */
     public Sweep sweep() {
         if (!Files.isDirectory(root)) {
-            System.out.println(CacheCodes.CACHE_SWEEP + " cleaned=0 kept=0 root=" + root
+            System.out.println(CacheCodes.CACHE_SWEEP + " expired=0 corrupt=0 orphan=0 kept=0 root=" + root
                     + " detail=缓存目录不存在（首次启动的正常形态）");
-            return new Sweep(0, 0);
+            return new Sweep(0, 0, 0, 0);
         }
         List<Path> files = new ArrayList<>();
         try (Stream<Path> walk = Files.walk(root, 3)) {
@@ -306,7 +347,9 @@ public final class LoadCache {
         }
         files.sort(Comparator.comparing(Path::toString));
         long now = clockSeconds.getAsLong();
-        int cleaned = dropStaleTemporaries(now);
+        int orphan = dropStaleTemporaries(now);
+        int expired = 0;
+        int corrupt = 0;
         int kept = 0;
         for (Path file : files) {
             Inspection inspection = inspect(file, now);
@@ -314,22 +357,23 @@ public final class LoadCache {
                 case VALID -> kept++;
                 case EXPIRED -> {
                     if (delete(file, () -> "reason=" + inspection.code() + " " + inspection.detail())) {
-                        cleaned++;
+                        expired++;
                     } else {
                         kept++;
                     }
                 }
                 case CORRUPT -> {
                     if (delete(file, () -> "reason=" + inspection.code() + " " + inspection.detail())) {
-                        cleaned++;
+                        corrupt++;
                     } else {
                         kept++;
                     }
                 }
             }
         }
-        System.out.println(CacheCodes.CACHE_SWEEP + " cleaned=" + cleaned + " kept=" + kept + " root=" + root);
-        return new Sweep(cleaned, kept);
+        System.out.println(CacheCodes.CACHE_SWEEP + " expired=" + expired + " corrupt=" + corrupt
+                + " orphan=" + orphan + " kept=" + kept + " root=" + root);
+        return new Sweep(expired, corrupt, orphan, kept);
     }
 
     /** 本次进程的缓存计数，由装配点并进启动摘要的一行。 */

@@ -63,7 +63,10 @@ public final class CacheCodes {
     /** 清理无法遍历缓存目录：记一行，本次不清理。 */
     public static final String CACHE_SWEEP_UNREADABLE = "CACHE_SWEEP_UNREADABLE";
 
-    /** 清理结果：一行，{@code cleaned=N kept=M}。 */
+    /** 根目录来自覆盖键：装配点不自动清理，记一行说明「本次没清」。 */
+    public static final String CACHE_SWEEP_DEFERRED = "CACHE_SWEEP_DEFERRED";
+
+    /** 清理结果：一行分栏计数，{@code expired=N corrupt=K orphan=M kept=L}。 */
     public static final String CACHE_SWEEP = "CACHE_SWEEP";
 
     /** 缓存被整体停用（键的必要分量算不出来）。停用是显式事实，不是静默降级。 */

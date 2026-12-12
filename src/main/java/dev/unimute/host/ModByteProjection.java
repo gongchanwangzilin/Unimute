@@ -292,7 +292,7 @@ final class ModByteProjection {
      * <p>指纹算不出来时缓存停用并带码记一行——停用是显式事实，不是静默降级：没有可靠的映射版本，
      * 命中就是拿「另一套表算出来的字节」当本次产物。
      */
-    private static void installLoadCache(Path mappingsTiny) {
+    static void installLoadCache(Path mappingsTiny) {
         try {
             mappingFingerprint = mappingFingerprint(mappingsTiny);
         } catch (IOException unreadable) {
@@ -303,6 +303,14 @@ final class ModByteProjection {
         }
         dev.unimute.cache.LoadCache cache = dev.unimute.cache.LoadCache.open();
         projectionCache = cache;
+        if (cache.overriddenRoot()) {
+            // 覆盖根是调用方（测试 / 调试）自己的目录：谁配的谁清。测试一律指到临时目录，
+            // 这里自动清理只会去删别人刚写下的东西，且让「测试不动用户家目录」这条说不清。
+            dev.unimute.cache.LoadCache.reportDefect(dev.unimute.cache.CacheCodes.CACHE_SWEEP_DEFERRED,
+                    "root=" + cache.root() + " property=" + dev.unimute.cache.LoadCache.ROOT_PROPERTY
+                            + " consequence=覆盖根不自动清理（显式调用 sweep 才清）");
+            return;
+        }
         cache.sweep();
     }
 
@@ -374,6 +382,14 @@ final class ModByteProjection {
         return computed;
     }
 
+    /**
+     * 参与投影语义的包（相对类根）。**按包扫描，不写类清单**：清单会落草，漏一个类就会
+     * 「改了代码还命中旧产物」，而那种错在启动时不报错，只让一部分成员翻错。
+     *
+     * <p>方向写死：宁可多失效（多扫到几个不相关的类导致 miss），绝不允许改了类还命中旧值。
+     */
+    private static final List<String> SEMANTIC_PACKAGES = List.of("dev/unimute/host", "dev/unimute/preflight/host");
+
     private static String computeConverterDigest() {
         try {
             java.security.CodeSource codeSource =
@@ -384,23 +400,17 @@ final class ModByteProjection {
                 return "";
             }
             Path codePath = Path.of(codeSource.getLocation().toURI());
-            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
             if (Files.isDirectory(codePath)) {
-                Path packageDirectory = codePath.resolve("dev/unimute/host");
-                List<Path> classes = new ArrayList<>();
-                try (java.util.stream.Stream<Path> listing = Files.list(packageDirectory)) {
-                    listing.filter(candidate -> candidate.getFileName().toString().startsWith("ModByteProjection")
-                                    && candidate.getFileName().toString().endsWith(".class"))
-                            .forEach(classes::add);
+                String fingerprint = semanticFingerprint(codePath);
+                if (fingerprint.isEmpty()) {
+                    dev.unimute.cache.LoadCache.reportDefect(dev.unimute.cache.CacheCodes.CACHE_DISABLED,
+                            "classRoot=" + codePath + " detail=语义包一个 class 也没扫到，转换器版本算不出来，投影缓存停用");
                 }
-                classes.sort(java.util.Comparator.comparing(candidate -> candidate.getFileName().toString()));
-                for (Path classFile : classes) {
-                    digest.update(classFile.getFileName().toString().getBytes(StandardCharsets.UTF_8));
-                    digest.update(Files.readAllBytes(classFile));
-                }
-                return java.util.HexFormat.of().formatHex(digest.digest());
+                return fingerprint;
             }
             if (codePath.getFileName() != null && codePath.getFileName().toString().endsWith(".jar")) {
+                // 从 jar 运行时整只 jar 一起哈希：任何代码变化都会换键（宁可少命中，不许旧产物）。
+                java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
                 digest.update(Files.readAllBytes(codePath));
                 return java.util.HexFormat.of().formatHex(digest.digest());
             }
@@ -412,6 +422,65 @@ final class ModByteProjection {
                     "detail=转换器版本算不出来（" + unavailable + "），投影缓存停用");
             return "";
         }
+    }
+
+    /**
+     * 目录模式下「投影语义」的字节指纹：扫描 {@link #SEMANTIC_PACKAGES} 下实际的 {@code .class}，
+     * 按相对路径排序后逐个喂进 sha256。
+     *
+     * <p>缺任何一个语义包都返回空串（缓存停用）：一个包整个消失说明这次运行看到的类根不是产品形态，
+     * 拿它算出来的版本没有意义。
+     *
+     * @param classRoot 含 {@code dev/unimute/...} 的类根（构建目录）
+     */
+    static String semanticFingerprint(Path classRoot) {
+        try {
+            List<Path> classes = new ArrayList<>();
+            for (String packageName : SEMANTIC_PACKAGES) {
+                Path packageDirectory = classRoot.resolve(packageName);
+                if (!Files.isDirectory(packageDirectory)) {
+                    return "";
+                }
+                try (java.util.stream.Stream<Path> walk = Files.walk(packageDirectory)) {
+                    walk.filter(candidate -> candidate.getFileName().toString().endsWith(".class"))
+                            .forEach(classes::add);
+                }
+            }
+            if (classes.isEmpty()) {
+                return "";
+            }
+            classes.sort(java.util.Comparator.comparing(candidate -> classRoot.relativize(candidate).toString()));
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            for (Path classFile : classes) {
+                digest.update(classRoot.relativize(classFile).toString().replace('\\', '/')
+                        .getBytes(StandardCharsets.UTF_8));
+                digest.update("\n".getBytes(StandardCharsets.UTF_8));
+                digest.update(Files.readAllBytes(classFile));
+            }
+            return java.util.HexFormat.of().formatHex(digest.digest());
+        } catch (IOException unreadable) {
+            dev.unimute.cache.LoadCache.reportDefect(dev.unimute.cache.CacheCodes.CACHE_DISABLED,
+                    "classRoot=" + classRoot + " detail=" + unreadable + " consequence=语义指纹算不出来，投影缓存停用");
+            return "";
+        } catch (java.security.NoSuchAlgorithmException absent) {
+            dev.unimute.cache.LoadCache.reportDefect(dev.unimute.cache.CacheCodes.CACHE_DISABLED,
+                    "detail=运行环境没有 SHA-256，投影缓存停用：" + absent);
+            return "";
+        }
+    }
+
+    /**
+     * 用例专用：丢掉已加载的表实例（内存里的投影结果随之清空），**持久化缓存不动**。
+     * 冷热一致性用例靠它把「第二次」变成真正的第二次启动。
+     */
+    static void reloadProjectionForTest() {
+        loaded = null;
+    }
+
+    /** 用例专用：当前装的缓存根（只读，产品路径不调）。 */
+    static java.util.Optional<Path> cacheRootForTest() {
+        dev.unimute.cache.LoadCache cache = projectionCache;
+        return cache == null ? java.util.Optional.empty() : java.util.Optional.of(cache.root());
     }
 
     /** 索引别名表认识这个源名，并且它确实要变成另一个名字（同名 = 未混淆，属于投影完成）。 */

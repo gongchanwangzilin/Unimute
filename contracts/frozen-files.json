@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.297",
+  "frozenVersion" : "1.2.298",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "#490 P5 渲染档：渲染风险行单独展示、不参与缺口计数也不改判决，并补两份判定来源用例。新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java、src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java；plan/** 不在冻结根内，故 plan/RenderTier.java 不进账。按 CLS-016 与 CLS-024 记账。",
-    "added" : [ "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java", "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" ],
+    "reason" : "#490 在冻结之后补的一笔（两处永假分支删掉、渲染事实改从 IR 真实目标算）带来的新用例：新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java；plan/** 与 host/** 不在冻结根内，故 plan/RenderTier.java 与 host/LoaderPipeline.java 不进账。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -1398,6 +1398,11 @@
     "added" : [ "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java", "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "#490 在冻结之后补的一笔（两处永假分支删掉、渲染事实改从 IR 真实目标算）带来的新用例：新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java；plan/** 与 host/** 不在冻结根内，故 plan/RenderTier.java 与 host/LoaderPipeline.java 不进账。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1884,6 +1889,7 @@
     "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java" : [ "printedRiskLinesCarryTheThreeExistingCodesInFixedOrder", "printedRiskLinesDoNotTouchTheGapCount", "renderOwnerInConflictProducesARiskRowWithoutChangingTheRename", "singleSidedRenderAdditionProducesNoRisk" ],
     "src/test/java/dev/unimute/plan/MemberNamespacePlanTest.java" : [ "conflictRenamesTheLaterUnitOnly", "decisionIsReusedAcrossRunsEvenWhenTheRankFlips", "differentDescriptorIsNotAConflict", "noConflictRenamesNothing", "swappingTheRankSwapsWhoIsRenamed", "threeWayCollisionKeepsExactlyOneOriginalName", "unimutePrefixIsDoubledSoAModCannotImpersonateUs", "unrenamableParticipantBecomesARiskNotARename" ],
     "src/test/java/dev/unimute/plan/PlanUniquenessTest.java" : [ "aDeclarationWithoutNamedClassesIsNotTreatedAsEqualToAnother", "byteIdenticalCodeKeepsOneOwnerAndSaysWhoSharesIt", "differentBytesKeepBothOwners", "differentRegistrationIdsCoexist", "digestOf", "ledgerIsIndependentOfInputOrder", "perturbingOneUnitsBytesPreventsTheMerge", "sameRegistrationIdFromTwoUnitsIsRefusedAsLoaderDefect", "threeDeclarationsOfOneJarCollapseToOneCodeCopy" ],
+    "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" : [ "clinitLandingProducesTheInitOrderRow", "duplicatedLandingKeyIsTheOnlyWayToTheHookOrderRow", "namingTheThreadEntrySuppressesTheAffinityRow" ],
     "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" : [ "everyCheckSaysWhatItCannotSee", "nonRenderClassesAreNotMisreadAsPrefixHits", "theDeadPackageIsNotAPrefix", "thePrefixListIsTheOneMeasuredInTheHandoffDoc" ],
     "src/test/java/dev/unimute/plan/RenderTierTest.java" : [ "blaze3dPlaintextTargetIsARenderUnit", "coverageLineSaysKnownOnlyWithMeasuredNumbers", "declaredPipelineReplacementIsARenderUnit", "hookOrderIsUndecidedOnlyWhenTwoInjectionsShareALanding", "initializerTouchingMemberIsFlagged", "ordinaryUnitGetsNoRiskLines", "rendererPackageTargetIsARenderUnit", "threadAffinityIsUnprovenWithoutTheEntryReferenceAndDisappearsWithIt" ],
     "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java" : [ "assertUnlistedParameterIsRefused", "constructedArtifactWithoutParametersIsExplicitlyAdmitted", "constructorDescriptorReturningSomethingElseIsRefusedAsMalformed", "descriptorThatIsNotAMethodDescriptorIsRefusedAsMalformed", "entrypointAskingForAnUnlistedTypeIsRefusedNamingTheMissingType", "entrypointTakingAJavaLangStringIsRefusedNamingTheType", "entrypointTakingAnUnknownThirdPartyTypeIsRefusedNamingTheType", "entrypointTakingBusAndContainerIsExplicitlyAdmittedThroughThePipeline", "preflightJudgmentFollowsTheProvidersDeclarationInsteadOfAnInternalList", "singleSideModClassIsNotAnEntrypointAmbiguity", "twoBothSideModClassesStayAnExplicitAmbiguityRefusal" ],
@@ -3661,6 +3667,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/plan/PlanUniquenessTest.java",
     "sha256" : "5411a1c63e60d2e81f37d278f348b74d104b07beaed6f0b95be05149151a9e2b"
+  }, {
+    "path" : "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java",
+    "sha256" : "691514907585869e4dfd14316c156dc6a2c8c7f3052869e35365c4c68d75cf29"
   }, {
     "path" : "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java",
     "sha256" : "f950c0b82e537478d4e4e8959b0ba5903effb9c6fd32bc16d892a186323f2022"

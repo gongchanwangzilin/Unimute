@@ -2868,5 +2868,17 @@
     "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java", "src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java" ],
     "removed" : [ ],
     "reason" : "#490 P5 渲染档：渲染风险行单独展示、不参与缺口计数也不改判决，并补两份判定来源用例。新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierDocSourceTest.java、src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java；plan/** 不在冻结根内，故 plan/RenderTier.java 不进账。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 272,
+    "version" : "1.2.298",
+    "manifestSha256" : "b70831b59d8a9a1cf1f8eedb31cdaf10e253f3cad356ea8501a1f32f4f82af5d",
+    "anchorSha256" : "925f324918c34fd950bde884a924846fbd5adfb27f46929d64722c80cf000cfe",
+    "previousEntrySha256" : "e913971ecf03b4dbd844261c42b2f2ecb584512ecbccc19a3e97eb7a3c3396c9",
+    "commit" : "ecc89a4bc10edf1c38e907cd31504e67acb15f9f",
+    "parentCommit" : "b31d97b774da53777905a44ab355ea0f4f1e0667",
+    "added" : [ "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java" ],
+    "removed" : [ ],
+    "reason" : "#490 在冻结之后补的一笔（两处永假分支删掉、渲染事实改从 IR 真实目标算）带来的新用例：新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/plan/RenderTierBranchReachabilityTest.java；plan/** 与 host/** 不在冻结根内，故 plan/RenderTier.java 与 host/LoaderPipeline.java 不进账。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

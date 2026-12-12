@@ -140,6 +140,23 @@ public final class LoaderPipeline {
     /** 同一批欠账的结构化形态：{@link #unmappedDebts()} 的那一行由它生成，两者不会各说一套。 */
     private final List<ConversionGap> conversionGaps = new ArrayList<>();
 
+    /**
+     * P5 的输入事实：哪些单元往哪个 owner 上新加了哪个成员（由转换期收集，计划期裁定）。
+     *
+     * <p>为什么在转换期收：混合类的字节只有那里拿得到（{@link SourceJar}），而裁定必须发生在任何字节被
+     * 改写之前。收集只记事实，不判冲突——判在 {@link #preflight}。
+     */
+    private final List<dev.unimute.plan.MemberAddition> memberAdditions = new ArrayList<>();
+
+    /** 单元 → 本轮确定性排序位次（转换顺序 = 输入制品的确定性顺序；落盘保证跨运行稳定）。 */
+    private final Map<String, Integer> memberNamespaceRanks = new LinkedHashMap<>();
+
+    /**
+     * 改名裁定的落盘根（游戏目录）。{@code null} = 这次不落盘（用例与无游戏目录的路径），
+     * 裁定照常做，只是跨运行稳定那一条不生效——这一条会进摘要，不许静默。
+     */
+    private java.nio.file.Path configRoot;
+
     /** 归不到具体模组的能力缺口：留着给入口打印，不因此拒绝整组。 */
     private final List<LoadRefusal> misplacedGaps = new ArrayList<>();
 
@@ -275,6 +292,12 @@ public final class LoaderPipeline {
      *
      * <p>必须在 {@link #load} 之前调用；转换器是无状态的，重建它们不丢任何已转换结果。
      */
+    /** 装配层给「改名裁定」的落盘根（游戏目录）。不给就只在本轮生效，并在摘要里说明。 */
+    public LoaderPipeline useConfigRoot(java.nio.file.Path root) {
+        this.configRoot = root;
+        return this;
+    }
+
     public LoaderPipeline useTargetProjection(TargetProjection projection) {
         TargetProjection installed = java.util.Objects.requireNonNull(projection, "projection");
         this.targetProjection = installed;
@@ -1343,6 +1366,7 @@ public final class LoaderPipeline {
             for (String line : surface.unaccountableLines()) {
                 formatNotes.add(line + " 模组=" + ir.mod().id());
             }
+            collectMemberAdditions(jar, ir);
             mods.add(ir);
             reconciliations.putAll(reconciliationOf(ir, reconciliation));
         }
@@ -1364,12 +1388,179 @@ public final class LoaderPipeline {
         }
     }
 
+    /** P5 的规则集指纹：规则改了就该重算，不许沿用旧裁定。 */
+    private static final String MEMBER_NAMESPACE_RULES =
+            dev.unimute.plan.UnitCode.digest("member-namespace-rules-v1".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    /**
+     * 渲染 allowlist 的规模（known-only）：实测 {@code client/renderer/**} 462 + {@code com/mojang/blaze3d/**} 128
+     * = 590 个类行（{@code mojmap-intermediary-a577a487.tiny}）。这两个前缀在 1.20.1 上是全部渲染类，
+     * {@code client/render/**} 是 0 行（派活文本里的笔误）。
+     */
+    private static final int RENDER_ALLOWLIST_CLASSES = 590;
+
+    /** 已知会替换渲染管线的 modid（known-only 名单；新族出现要加在这里，不许按名字猜）。 */
+    private static final java.util.Set<String> RENDER_PIPELINE_REPLACING =
+            java.util.Set.of("sodium", "iris", "embeddium", "rubidium", "oculus");
+
+    /**
+     * 收集 P5 的事实：混合类往哪个 owner 上新加了哪个成员。
+     *
+     * <p>只记事实、不判冲突。事实来源是细的，边界写在下面几条 note 里而不是靠读者猜：混合类条目读不到时记一行
+     * {@code fact-skipped}（不当「没有新增成员」）；只有 {@code @Unique}、没有任何注入声明的混合类拿不到 targets，
+     * 本次收集不到它；覆写判据需要覆盖链，计划期拿不到，先按「可改名」登记。
+     */
+    private void collectMemberAdditions(SourceJar jar, UmIr.Mod ir) {
+        String unitId = unitIdOf(ir.mod().id());
+        int rank = memberNamespaceRanks.computeIfAbsent(unitId, id -> memberNamespaceRanks.size());
+        String sha = ir.artifact().sha256();
+        String identity = ir.mod().id() + "@" + ir.mod().version() + "#"
+                + (sha == null || sha.length() < 12 ? sha : sha.substring(0, 12));
+        boolean overrideCheckNoted = false;
+        boolean uniqueOnlyNoted = false;
+        for (UmIr.MixinConfig config : ir.mixins()) {
+            for (UmIr.MixinClass mixin : config.mixins()) {
+                java.util.Set<String> targets = new java.util.TreeSet<>();
+                for (UmIr.InjectionTarget target : mixin.injectionTargets()) {
+                    targets.add(target.targetClass().replace('.', '/'));
+                }
+                if (targets.isEmpty()) {
+                    if (!uniqueOnlyNoted) {
+                        uniqueOnlyNoted = true;
+                        formatNotes.add("member-namespace fact-note 混合类 " + mixin.className()
+                                + " 没有任何注入声明：只带 @Unique 成员的那种本次收集不到"
+                                + "（这是覆盖边界，不是「它没有新增成员」）");
+                    }
+                    continue;
+                }
+                String entry = mixin.classEntry();
+                if (entry == null || entry.isBlank() || !jar.has(entry)) {
+                    formatNotes.add("member-namespace fact-skipped mixin=" + mixin.className() + " entry=" + entry
+                            + " —— 混合类条目不在制品里，这一份「新增成员」事实没取到（不是没有）");
+                    continue;
+                }
+                if (!overrideCheckNoted) {
+                    overrideCheckNoted = true;
+                    formatNotes.add("member-namespace override-check=unavailable —— 计划期没有覆盖链，"
+                            + "覆写/接口实现这类「不许改名」的判据在事实收集这一步不生效（撞上时由落点裁定暴露）");
+                }
+                for (DeclaredMember member : declaredMembers(jar.requireEntry(entry))) {
+                    for (String target : targets) {
+                        memberAdditions.add(new dev.unimute.plan.MemberAddition(
+                                unitId,
+                                ir.artifact().fileName(),
+                                identity,
+                                rank,
+                                new dev.unimute.plan.MemberKey(
+                                        target, member.name(), member.descriptor(), member.kind()),
+                                mixin.className() + "#" + member.name() + member.descriptor(),
+                                true));
+                    }
+                }
+            }
+        }
+    }
+
+    /** 一条「名字 + 描述符 + 种类」的声明事实：owner 由调用方按 target 填，不在这里造空 owner 的键。 */
+    private record DeclaredMember(String name, String descriptor, dev.unimute.plan.MemberKey.Kind kind) {}
+
+    /** 一个混合类自己声明的字段与方法（去掉 {@code <init>}/{@code <clinit>} 与合成 lambda 体）。 */
+    private static java.util.List<DeclaredMember> declaredMembers(byte[] bytes) {
+        java.util.List<DeclaredMember> declared = new java.util.ArrayList<>();
+        new org.objectweb.asm.ClassReader(bytes)
+                .accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                    @Override
+                    public org.objectweb.asm.FieldVisitor visitField(
+                            int access, String name, String descriptor, String signature, Object value) {
+                        if (renamableMemberName(name)) {
+                            declared.add(new DeclaredMember(name, descriptor, dev.unimute.plan.MemberKey.Kind.FIELD));
+                        }
+                        return null;
+                    }
+
+                    @Override
+                    public org.objectweb.asm.MethodVisitor visitMethod(
+                            int access, String name, String descriptor, String signature, String[] exceptions) {
+                        if (renamableMemberName(name)) {
+                            declared.add(new DeclaredMember(name, descriptor, dev.unimute.plan.MemberKey.Kind.METHOD));
+                        }
+                        return null;
+                    }
+                }, org.objectweb.asm.ClassReader.SKIP_CODE | org.objectweb.asm.ClassReader.SKIP_DEBUG
+                        | org.objectweb.asm.ClassReader.SKIP_FRAMES);
+        return declared;
+    }
+
+    /** 可改名成员名：构造器/类初始化器永不改（不是成员名），合成 lambda 体改了也没意义。 */
+    private static boolean renamableMemberName(String name) {
+        return name != null && !name.isBlank() && !name.startsWith("<") && !name.startsWith("lambda$");
+    }
+
+    /** 模组 id → 单元标识；找不到就退回 modId（单元展开与 IR 的 modId 应一一对应）。 */
+    private String unitIdOf(String modId) {
+        for (String unitId : memberNamespaceRanks.keySet()) {
+            if (unitId.equals(modId) || unitId.endsWith("|" + modId) || unitId.endsWith(":" + modId)) {
+                return unitId;
+            }
+        }
+        return modId;
+    }
+
+    /** 渲染档：known-only 覆盖 + 三查，结论全部进摘要（不拒；是否在 strict 下转拒绝由调用方决定）。 */
+    private void renderTierLines(List<UmIr.Mod> mods) {
+        java.util.List<dev.unimute.plan.RenderTier.Subject> subjects = new java.util.ArrayList<>();
+        for (UmIr.Mod ir : mods) {
+            java.util.Set<String> targets = new java.util.TreeSet<>();
+            java.util.List<String> landings = new java.util.ArrayList<>();
+            for (UmIr.MixinConfig config : ir.mixins()) {
+                for (UmIr.MixinClass mixin : config.mixins()) {
+                    for (UmIr.InjectionTarget target : mixin.injectionTargets()) {
+                        String owner = target.targetClass().replace('.', '/');
+                        targets.add(owner);
+                        landings.add(owner + "#" + target.member());
+                    }
+                }
+            }
+            java.util.Set<String> provided = new java.util.TreeSet<>();
+            for (UmIr.Provided each : ir.mod().provides()) {
+                provided.add(each.modId());
+            }
+            subjects.add(new dev.unimute.plan.RenderTier.Subject(
+                    ir.mod().id(), targets, false, provided, false, landings));
+        }
+        int renderUnits = 0;
+        for (dev.unimute.plan.RenderTier.Verdict verdict
+                : dev.unimute.plan.RenderTier.classify(subjects, RENDER_PIPELINE_REPLACING)) {
+            if (verdict.renderTarget()) {
+                renderUnits++;
+            }
+            for (String line : verdict.risks()) {
+                formatNotes.add("render-tier " + line);
+            }
+        }
+        formatNotes.add("render-tier " + dev.unimute.plan.RenderTier.coverageLine(
+                RENDER_ALLOWLIST_CLASSES, "HostClassIndex+mapping-table", renderUnits));
+    }
+
     /** PREFLIGHT 阶段：入口点参数 → 注入目标 → 冲突。顺序固定，任一步拒绝即整体拒绝。 */
     public Stage preflight(List<UmIr.Mod> mods, InjectionTargetRegistry host) {
         EntrypointArgumentPreflight.Result arguments = entrypointArguments.check(mods, entrypointArgumentProvider);
         if (arguments instanceof EntrypointArgumentPreflight.Result.Refused refused) {
             return new Stage.Refused(refused.refusals());
         }
+        // P5：成员命名空间的裁定必须在任何字节被改写之前做完，结果装进字节层（ModByteProjection / InjectionWiring）。
+        dev.unimute.plan.MemberNamespacePlan.Decision members =
+                dev.unimute.plan.MemberNamespacePlan.decide(MEMBER_NAMESPACE_RULES, memberAdditions, configRoot);
+        MemberNamespace.install(members.renames());
+        members.ledger().forEach(line -> formatNotes.add("member-namespace " + line));
+        members.risks().forEach(line -> formatNotes.add("member-namespace " + line));
+        formatNotes.add("member-namespace renamed=" + members.renamed() + " facts=" + memberAdditions.size()
+                + " store=" + members.store().map(java.nio.file.Path::toString).orElse("none"));
+        if (configRoot == null) {
+            formatNotes.add("member-namespace store=none —— 本次没有游戏目录，改谁不落盘，"
+                    + "下次启动可能改另一个人（这是事实，不是警告）");
+        }
+        renderTierLines(mods);
         MixinPreflight.Result result = preflight.check(mods, host);
         if (result instanceof MixinPreflight.Result.Refused refused) {
             return new Stage.Refused(refused.refusals());

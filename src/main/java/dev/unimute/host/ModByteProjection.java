@@ -693,6 +693,9 @@ final class ModByteProjection {
                         tables, srgMethods, srgFields, srgTable, spellingTable, memberObf, modId)),
                 0);
         byte[] projectedBytes = writer.toByteArray();
+        // P5：投影之后、任何校验之前先套成员命名空间改名（只改名字，不动 owner 与描述符）。没有改名时是同一个数组。
+        projectedBytes = MemberNamespace.rewrite(binaryName, projectedBytes,
+                line -> recordHostGap("host-gap " + line + " mod=" + modId + " class=" + binaryName));
         recordProjectionDiagnostics(projectedBytes, binaryName, modId);
         dumpProjected(binaryName, modId, projectedBytes);
         return projectedBytes;

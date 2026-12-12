@@ -125,7 +125,7 @@ class LandingTristateTest {
         assertEquals(1, refused.size(), "没有选择时必须停下，且只拒后来那一条: " + outcome.ledger());
         InjectionEngine.LedgerEntry row = refused.get(0);
         assertEquals(LedgerCodes.INJECT_LANDING_CONFLICT, row.code(), "真冲突且未选 → 该码: " + row);
-        assertTrue(row.detail().contains("第 2 条指令不同"),
+        assertTrue(row.detail().contains("第 1 条指令不同"),
                 "理由必须给 first diff 原文，而不是只说「冲突」: " + row.detail());
         assertTrue(row.detail().contains("fingerprint="),
                 "台账要能回答「玩家上次选的是谁」，所以指纹必须落行: " + row.detail());

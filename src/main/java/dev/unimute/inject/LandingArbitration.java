@@ -131,10 +131,14 @@ public final class LandingArbitration {
             Map<String, String> chosen,
             List<Decision> decisions) {
         InjectionPlan primary = members.get(0);
-        decisions.add(new Decision(primary, new Single(), "", Optional.empty()));
         if (members.size() == 1) {
+            decisions.add(new Decision(primary, new Single(), "", Optional.empty()));
             return;
         }
+        // 主副本那一行最后才定：玩家可能选的是后来那一条，那时主副本才是败者——
+        // 先记 Single 再补 Skip 会让「被淘汰的那一侧照写」，同一个落点会出现两份互斥的注入。
+        LandingArbitration.Side primaryLosesTo = null;
+        LandingArbitration.Conflict primaryLosesConflict = null;
         for (InjectionPlan other : members.subList(1, members.size())) {
             LandingPayload.Normalized first = payloads.apply(primary);
             LandingPayload.Normalized second = payloads.apply(other);
@@ -164,6 +168,16 @@ public final class LandingArbitration {
             } else {
                 decisions.add(new Decision(other, new Skip(conflict.first()), "chosen:" + survivor, Optional.of(conflict)));
             }
+            if (survivor != null && survivor.equals(planKey(other))) {
+                primaryLosesTo = conflict.second();
+                primaryLosesConflict = conflict;
+            }
+        }
+        if (primaryLosesTo == null) {
+            decisions.add(0, new Decision(primary, new Single(), "", Optional.empty()));
+        } else {
+            decisions.add(0, new Decision(primary, new Skip(primaryLosesTo), "chosen:" + primaryLosesTo.planKey(),
+                    Optional.of(primaryLosesConflict)));
         }
     }
 

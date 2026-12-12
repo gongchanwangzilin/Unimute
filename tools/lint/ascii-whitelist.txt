@@ -1,0 +1,15 @@
+# Baseline for CMD-NON-ASCII (tools/lint/scan.py). Four columns, in this order:
+#
+#     <path> <budget> <reason...> <expires YYYY-MM-DD>
+#
+# The rule reports only the findings beyond <budget>, so a file that already holds this many sites
+# stays green while any new prose in a command word fails the gate. The budget may only go DOWN
+# (clean a site, lower the number in the same commit); raising it is a decision that belongs in the
+# reason column. An entry whose expiry has passed is printed as WHITELIST-EXPIRED and fails the
+# scan, so a stale budget is re-decided instead of inherited.
+#
+# EMPTY ON PURPOSE (2026-12-12). The judgement was narrowed to command position -- the position
+# where the shell resolves a word into an executable -- and the whole tree then measured 0 sites.
+# So there is nothing to baseline: every file is held to zero. The mechanism stays because a future
+# regression may need a baseline, and the expiry column is what stops such a baseline from becoming
+# permanent. If that never happens, delete this file and the parser with it.

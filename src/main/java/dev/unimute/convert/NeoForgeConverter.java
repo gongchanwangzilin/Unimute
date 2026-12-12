@@ -183,7 +183,8 @@ public final class NeoForgeConverter {
                 UmIr.Mod ir,
                 List<dev.unimute.failure.CapabilityGap> gaps,
                 List<UmIr.UnmappedDeclaration> observations,
-                String source) implements Outcome {
+                String source,
+                GapLedger.DeclarationSurface surface) implements Outcome {
 
             public Converted {
                 source = source == null || source.isBlank() ? "FRESH" : source;
@@ -191,16 +192,16 @@ public final class NeoForgeConverter {
             }
 
             public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) {
-                this(ir, gaps, List.of(), "FRESH");
+                this(ir, gaps, List.of(), "FRESH", GapLedger.DeclarationSurface.unavailable("便捷构造没有带原件清单计数"));
             }
 
             public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, String source) {
-                this(ir, gaps, List.of(), source);
+                this(ir, gaps, List.of(), source, GapLedger.DeclarationSurface.unavailable("便捷构造没有带原件清单计数"));
             }
 
-            /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
+            /** 逐段对账：原件条数 vs 承载 + 缺口 + 留痕，差一条就抛（判据见 {@link GapLedger#reconcile}）。 */
             public GapLedger.Reconciliation reconciliation() {
-                return GapLedger.reconcile(ir, gaps);
+                return GapLedger.reconcile(ir, gaps, surface);
             }
 
             /** 被忽略的 Mixin 配置键（{@code <配置>#<键>}），供 PASS 行逐条列出。 */
@@ -299,7 +300,16 @@ public final class NeoForgeConverter {
         private final Scan scan;
         private final List<UmIr.MixinConfig> mixins = new ArrayList<>();
         private final List<UmIr.Dependency> dependencies = new ArrayList<>();
+        /** 依赖映射结果：对账要读它的 {@code declaredPoints}（读原件时数出来的块数）。 */
+        private DependencyMappingResult dependencyMapping =
+                new DependencyMappingResult("neoforge-converter", METADATA_SPEC, List.of(), List.of());
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+        /**
+         * 逐段「原件里写了多少条」——对账的分母。只在读原件的那一处数（{@code [[mods]]} 表、{@code [[mixins]]}
+         * 与 manifest 里声明的配置），不从产出的 IR 反推。
+         */
+        private final java.util.Map<GapLedger.Segment, Integer> declaredCounts =
+                new java.util.EnumMap<>(GapLedger.Segment.class);
         /** 我们没映射的元数据键的声明名；键走缺口台账，不走 CLS-006 硬拒（见 {@link GapLedger#split(List, Set)}）。 */
         private final Set<String> metadataKeys = new java.util.LinkedHashSet<>();
 
@@ -367,7 +377,8 @@ public final class NeoForgeConverter {
                     assemble(identity, entrypoint.entrypoint(), entrypoint.side(), List.of()),
                     split.gaps(),
                     split.notes(),
-                    "FRESH");
+                    "FRESH",
+                    surface());
         }
 
 
@@ -407,6 +418,12 @@ public final class NeoForgeConverter {
                         "目标版本闸门拒绝： " + mismatch.detail(),
                         List.of(MODS_TOML + "#loaderVersion"),
                         METADATA_SPEC);
+            }
+            if (verdict instanceof TargetVersion.UnknownLine unknown) {
+                refuseLoaderDefect(
+                        dev.unimute.failure.Refusals.TARGET_VERSION_UNKNOWN_LINE,
+                        "目标版本闸门拒绝： " + unknown.detail(),
+                        List.of(MODS_TOML + "#loaderVersion"));
             }
             if (verdict instanceof TargetVersion.Unparseable unparseable) {
                 refuseModDefect(
@@ -651,6 +668,28 @@ public final class NeoForgeConverter {
          * 声明的整批注入静默消失、制品却报「干净」。同一条配置在两处都出现只算一条（两处声明同一份配置不是矛盾），
          * 但同一条 toml 表里重复声明同 config 仍是矛盾，照旧拒绝。
          */
+        /**
+         * 对账的分母：读原件时数出来的逐段条数。
+         *
+         * <p>口径（每段为什么能对、或者为什么不能）：
+         * <ul>
+         *   <li>{@code entrypoints}：一个 {@code [[mods]]} 表 ⇔ 一个 {@code @Mod} 入口点。多一个/少一个都在
+         *       {@code readEntrypoint} 里整件拒绝，所以段等式只有「1 对 1」这一种成立形态。</li>
+         *   <li>{@code mixins}：{@code [[mixins]]} 与 manifest 里声明了几条配置（按不同路径数，重复声明直接拒绝），
+         *       每一条要么产出一份 {@code MixinConfig}，要么整件拒绝。</li>
+         *   <li>{@code dependencies}：{@code [[dependencies.<modid>]]} 的<b>块数</b>。一个块在原文里就是一个
+         *       依赖点，映射成一条依赖或一条未映射；{@code side}/{@code ordering} 是同一个块的子字段留痕，
+         *       不是独立的声明点，因此既不进分母也不进分子。</li>
+         * </ul>
+         */
+        private GapLedger.DeclarationSurface surface() {
+            declaredCounts.putIfAbsent(GapLedger.Segment.ENTRYPOINTS, scan.modTables().size());
+            declaredCounts.putIfAbsent(
+                    GapLedger.Segment.DEPENDENCIES, dependencyMapping.declaredPoints());
+            return new GapLedger.DeclarationSurface(
+                    java.util.Map.copyOf(declaredCounts), java.util.Map.of(), java.util.Map.of(), java.util.Map.of());
+        }
+
         private void convertMixins() {
             Map<String, String> declared = new java.util.LinkedHashMap<>();
             for (ParsedTable table : scan.mixinTables()) {
@@ -676,6 +715,7 @@ public final class NeoForgeConverter {
                         malformed.evidence(),
                         ManifestMixinConfigs.MANIFEST_ENTRY);
             }
+            declaredCounts.put(GapLedger.Segment.MIXIN_CONFIGS, declared.size());
             for (Map.Entry<String, String> entry : declared.entrySet()) {
                 convertMixinConfig(entry.getKey(), entry.getValue());
             }
@@ -1302,6 +1342,7 @@ public final class NeoForgeConverter {
          */
         private void convertDependencies() {
             DependencyMappingResult mapped = new NeoForgeModsToml().parse(scan.dependencyView());
+            dependencyMapping = mapped;
             for (DependencyMappingResult.Unmapped item : mapped.unmapped()) {
                 String detail = item.declaration() + " @ " + item.pointer() + ": " + item.reason();
                 if (item.kind() == FailureKind.MOD_DEFECT) {
@@ -1347,6 +1388,24 @@ public final class NeoForgeConverter {
                     List.copyOf(sortedMixins),
                     List.copyOf(sortedDependencies),
                     List.copyOf(sortedUnmapped));
+        }
+
+        /**
+         * 我方缺陷：我们的编号表缺了一代。与 {@link #refuseModDefect} 共用同一道闸门，
+         * 但缺的东西在我们这边，归因必须是 {@code LoaderInternal}——
+         * 报成 {@code SingleModArtifact} 等于把我们的表缺口算成模组写了坏版本。
+         */
+        private void refuseLoaderDefect(String code, String detail, List<String> locations) {
+            LoadRefusal refusal = Refusals.refuse(new FailureClassifier.Draft(
+                    code,
+                    "depend/LoaderVersionLine",
+                    "CLS-028",
+                    detail + "（证据位置：" + locations + "）",
+                    new Attribution.LoaderInternal(
+                            "depend/LoaderVersionLine",
+                            "加载器编号表之外的更新编号线必须拒绝，不许放行到运行期再看",
+                            true)));
+            throw new ModDefectSignal(refusal);
         }
 
         private void refuseModDefect(String code, String detail, List<String> locations, String platformSpec) {

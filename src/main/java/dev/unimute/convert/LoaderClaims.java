@@ -241,6 +241,22 @@ public final class LoaderClaims {
             claims = List.copyOf(claims);
             notes = List.copyOf(notes);
         }
+
+        /**
+         * 这次判定属于「Forge 线」：我们知道它是 Forge 家族，但**分不清 Forge 还是 NeoForge**。
+         *
+         * <p>1.20.1 的 NeoForge（47.x）是 Forge 47.x 的分叉，两者共用 {@code META-INF/mods.toml}、共用
+         * {@code net.minecraftforge} 包名、依赖里都写 {@code modId="forge"}（逐字段对照见
+         * {@code docs/real-mod-corpus.md}）。所以这个标记**不改变判定结论**——判 {@code forge} 是对的——
+         * 它只把「结论之上还有一层分不清」这件事显式带出来，供身份作答与观测行使用
+         * （{@link dev.unimute.adapt.identity.ForgeLineIdentity}）。
+         *
+         * <p>为什么不用它去推翻判定：换成一个「分不清」的新格式会让 {@code NEOFORGE} 与 {@code FORGE}
+         * 两条转换路径的选择失去依据，而制品本身的字节只支持 Forge 那一套。
+         */
+        public boolean forgeLine() {
+            return format == Format.FORGE;
+        }
     }
 
     /**
@@ -331,6 +347,45 @@ public final class LoaderClaims {
      */
     public static List<Claim> allClaims(SourceJar jar) throws IOException {
         return List.copyOf(claims(jar));
+    }
+
+    /**
+     * 一份描述符<b>点名了哪些类</b>（内部名，排序）——计划期唯一性用它把「单元」的代码事实落到单元自己身上。
+     *
+     * <p>口径按来源格式各取一处，两处都不是新判据：
+     * <ul>
+     *   <li>Fabric：{@code entrypoints} 里点名的类（与 {@link Claim#entrypoints()} 同一份，不重扫）；</li>
+     *   <li>Forge / NeoForge：带本族 {@code @Mod} 注解的类，与实质化证据用的是同一次扫描（{@link #annotatedClasses}）。</li>
+     * </ul>
+     *
+     * <p><b>「这份声明一个类都没点名」是合法结果</b>（纯资源模组、只放 mixin 配置的桩）：返回空表，
+     * 由调用方把它当成「这一份没有可比的代码事实」，不许拿制品级摘要顶上去——那会让两个单元必然相等。
+     */
+    public static List<String> declaredClasses(SourceJar jar, Format format) throws IOException {
+        if (format == Format.FABRIC) {
+            if (!jar.has(FABRIC_DESCRIPTOR)) {
+                return List.of();
+            }
+            // {@link Claim#entrypoints()} 里存的是**条目名**（带 {@code .class}）；本方法统一交出内部名，
+            // 与 Forge/NeoForge 那一侧同一形态——两处形态不一致会让调用方拼出 `X.class.class`，然后一声不响地查不到。
+            java.util.TreeSet<String> internal = new java.util.TreeSet<>();
+            for (String entry : fabric(jar).entrypoints()) {
+                internal.add(entry.endsWith(".class")
+                        ? entry.substring(0, entry.length() - ".class".length())
+                        : entry);
+            }
+            return List.copyOf(internal);
+        }
+        String descriptor = format == Format.NEOFORGE ? NEOFORGE_DESCRIPTOR : FORGE_DESCRIPTOR;
+        if (!jar.has(descriptor)) {
+            return List.of();
+        }
+        String annotation = format == Format.NEOFORGE ? NEOFORGE_MOD_ANNOTATION : FORGE_MOD_ANNOTATION;
+        java.util.TreeSet<String> internal = new java.util.TreeSet<>();
+        for (String entry : annotatedClasses(jar, annotation)) {
+            internal.add(entry.substring(0, entry.length() - ".class".length()));
+        }
+        return List.copyOf(internal);
     }
 
     /** 只读制品自身：没有实例证据时走证据级（第二级）。 */

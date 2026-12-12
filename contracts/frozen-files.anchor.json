@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "22243c2018caa9727c79b70f157fe368998a3f6832b6d8cf525785d2f0a12d12",
+  "sha256" : "15b73af1169a40d3a074e7ded0adf805cb5d185394bc40e9f826c8642f955c46",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结 seq 249：PR #444（A2 装载单元重切）新增 src/test/java/dev/unimute/convert/LoadUnitExpansionTest.java 与 src/test/java/dev/unimute/host/LoadUnitPipelineTest.java。第 9 波冻结。新增 2 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
-  "chainVersion" : "1.2.275"
+  "lastChangeReason" : "契约冻结 seq 258：PR #455（A4 落点冲突三态）。第 19 波冻结。新增 2 项 / 变更 0 项 / 移除 0 项。新增：src/test/java/dev/unimute/inject/LandingTristateTest.java、src/test/java/dev/unimute/host/LandingChoiceGateTest.java。A4 落点冲突三态：等价→只写一份 + API 双持 / 不等价→交玩家选并按存活集合重建 / 算不出→LOADER_DEFECT 拒绝；拒绝行统一在 runHost 产出。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+  "chainVersion" : "1.2.284"
 }

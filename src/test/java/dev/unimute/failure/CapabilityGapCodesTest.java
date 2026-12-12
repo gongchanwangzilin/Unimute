@@ -111,7 +111,9 @@ class CapabilityGapCodesTest {
             "REGISTRY_VALUE_ABSENT",
             // 2026-12-04：宿主装配阶段补静态成员那一路未接（XKX-83）。
             "STATIC_MEMBER_PATCH_UNAVAILABLE",
-            "MOD_CLASS_NOT_PROJECTED");
+            "MOD_CLASS_NOT_PROJECTED",
+            // 2026-12-12：1.20.1 Forge 线探 net/neoforged 面的逐件记账（convert/ForgeLineGap 产出）。
+            "LOADER_FAMILY_AMBIGUOUS");
 
 
 

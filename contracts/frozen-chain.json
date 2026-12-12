@@ -2592,5 +2592,17 @@
     "changed" : [ "src/test/java/dev/unimute/host/LoadOrderTest.java" ],
     "removed" : [ ],
     "reason" : "契约冻结 seq 248：PR #443（A5 装载顺序重切）新增 src/test/java/dev/unimute/host/LoadOrderTest.java。第 8 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
+  }, {
+    "seq" : 249,
+    "version" : "1.2.275",
+    "manifestSha256" : "22243c2018caa9727c79b70f157fe368998a3f6832b6d8cf525785d2f0a12d12",
+    "anchorSha256" : "4bf9cd8403b05320459e4e53237547c81b16b49561cc305b95bdbaa611a96fff",
+    "previousEntrySha256" : "7a67c9039e0c9986f4b403c9b1d0b8b6267c44951ca800c277f8c49d022526e9",
+    "commit" : "8ad631f983ff0581728e1f5fbc44c119376e9337",
+    "parentCommit" : "7304190350a65e6dadec018070e39dbcde0dac4f",
+    "added" : [ "src/test/java/dev/unimute/convert/LoadUnitExpansionTest.java", "src/test/java/dev/unimute/host/LoadUnitPipelineTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/LoadUnitExpansionTest.java", "src/test/java/dev/unimute/host/LoadUnitPipelineTest.java" ],
+    "removed" : [ ],
+    "reason" : "契约冻结 seq 249：PR #444（A2 装载单元重切）新增 src/test/java/dev/unimute/convert/LoadUnitExpansionTest.java 与 src/test/java/dev/unimute/host/LoadUnitPipelineTest.java。第 9 波冻结。新增 2 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目"
   } ]
 }

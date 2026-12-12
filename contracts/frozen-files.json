@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.274",
+  "frozenVersion" : "1.2.275",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结 seq 248：PR #443（A5 装载顺序重切）新增 src/test/java/dev/unimute/host/LoadOrderTest.java。第 8 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
-    "added" : [ "src/test/java/dev/unimute/host/LoadOrderTest.java" ],
+    "reason" : "契约冻结 seq 249：PR #444（A2 装载单元重切）新增 src/test/java/dev/unimute/convert/LoadUnitExpansionTest.java 与 src/test/java/dev/unimute/host/LoadUnitPipelineTest.java。第 9 波冻结。新增 2 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+    "added" : [ "src/test/java/dev/unimute/convert/LoadUnitExpansionTest.java", "src/test/java/dev/unimute/host/LoadUnitPipelineTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -1283,6 +1283,11 @@
     "added" : [ "src/test/java/dev/unimute/host/LoadOrderTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结 seq 249：PR #444（A2 装载单元重切）新增 src/test/java/dev/unimute/convert/LoadUnitExpansionTest.java 与 src/test/java/dev/unimute/host/LoadUnitPipelineTest.java。第 9 波冻结。新增 2 项 / 变更 0 项 / 移除 0 项。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+    "added" : [ "src/test/java/dev/unimute/convert/LoadUnitExpansionTest.java", "src/test/java/dev/unimute/host/LoadUnitPipelineTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1371,6 +1376,7 @@
     "src/test/java/dev/unimute/convert/GeneratedAccessorNameCaseTest.java" : [ "allCapsConstantNameKeepsItsCaseInsteadOfBeingMangled", "camelCaseNameStillLosesItsFirstLetter" ],
     "src/test/java/dev/unimute/convert/InjectionSelectorAbsentTest.java" : [ "injectWithMethodSelectorIsCarriedWithoutExtraUnmapped", "injectWithoutMethodSelectorIsRecordedAsUnmapped" ],
     "src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java" : [ "instanceFamilyDecidesWhenBothSidesCarryCode", "instanceFamilyWithoutCodeFallsBackToByteEvidence", "legacyEntryKeepsTheByteEvidenceConclusion", "unknownSourceNeverDecides" ],
+    "src/test/java/dev/unimute/convert/LoadUnitExpansionTest.java" : [ "everyDeclarationBecomesItsOwnUnit", "fabricJson", "modsToml", "multiModsTomlSectionsExpandPerSection", "neoforgeToml", "sideDivergenceKeepsEachSideAndIsNotRefused", "singleDeclarationArtifactIsOneExclusiveUnit", "stubDeclarationDoesNotVetoTheRealOne", "twoVersionsUnderOneIdAreRefusedWithBothOriginals", "unitLayerAddsNoFieldToTheArtifactDeclaration" ],
     "src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java" : [ "loserIsNamedNotJustCounted", "singleSubstantiatedCandidateStillEmitsTheStructuredEvidenceLine" ],
     "src/test/java/dev/unimute/convert/LoaderClaimsNestedSubstantiationTest.java" : [ "entrypointClassInsideANestedJarStillSubstantiates", "stubDescriptorStillDoesNotSubstantiate" ],
     "src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java" : [ "aNormalModIsStillChosen", "aWrapperWithNoDescriptorButWithNestedJarsIsNotAMod", "manifestDeclaringLanguageProviderIsNotAMod", "manifestDeclaringLibraryIsNotAMod", "manifestDeclaringModKeepsTheArtifactOnTheRefusalPath", "pureAbsenceStillRefuses" ],
@@ -1543,6 +1549,7 @@
     "src/test/java/dev/unimute/host/LoadReportHandleTest.java" : [ "freshSession", "laterReadersShareTheFirstEvaluationInsteadOfRebuildingTheReport" ],
     "src/test/java/dev/unimute/host/LoadReportPartialRefusalMergeTest.java" : [ "aLoadedArtifactKeepsExactlyOneRow", "aRefusalThatBelongsToNoRowIsNotDropped" ],
     "src/test/java/dev/unimute/host/LoadReportSessionTest.java" : [ "aNewSessionAlsoForgetsTheDisabledManifestOfThePreviousOne", "aSecondLaunchDoesNotSeeTheFirstLaunchesReport", "withinOneLaunchEveryReaderSharesTheSameEvaluatedReport" ],
+    "src/test/java/dev/unimute/host/LoadUnitPipelineTest.java" : [ "everyDeclarationOfAMultiDescriptorArtifactIsReported", "fabricJson", "modsToml", "neoforgeToml", "singleDeclarationArtifactCarriesExactlyOneUnit", "twoVersionsUnderOneIdRefuseTheArtifactWithItsCode" ],
     "src/test/java/dev/unimute/host/LoaderIdentitySelfEvidenceTest.java" : [ "identitiesAreSortedSoTheLineIsComparableAcrossRuns", "theLineCarriesBothTheSourceAndTheIdentitiesWeAnswer" ],
     "src/test/java/dev/unimute/host/LoaderMainTest.java" : [ "nonZipArtifactIsRefusedWithACodeInsteadOfBeingPassed", "printsTheModIdsAndSlotsAndExitsZeroWhenTheLoadIsPlanned", "printsTheUsageAndExitsTwoWhenAJarPathDoesNotExist", "printsTheUsageAndExitsTwoWhenNoArgumentIsGiven", "unjudgeableOptionalMixinIsRecordedAsDebtInsteadOfSkipped", "unjudgeableTargetDoesNotRefuseAndRecordsTheDebt", "zeroModsIsALegalLaunchThatStillPasses" ],
     "src/test/java/dev/unimute/host/LoaderPipelineTest.java" : [ "accessWidenerIsRecordedAsOurDebtAndStillPlans", "bareHostJarCannotProveAbsenceSoTheGapIsRecordedAndTheLoadContinues", "capabilityGapIsRecordedAsOurDebtAndNeverAsAModDefect", "modSideRefusalsDoNotEnterTheGapBucket", "neoforgeSideDeclarationIsUnderstoodInsteadOfBeingAnUnmappedDeclaration", "planningIsDeterministic", "plansAModAgainstARealHostJar", "plansARealNeoForgeModThroughTheNeoForgePath", "plansNeoForgeModDeterministically", "refusesWhenArtifactCarriesNoLoaderMetadata", "refusesWhenTwoModsFightOverTheSameExclusiveSlot", "stubMetadataIsIgnoredAndTheSubstantiatedLoaderIsChosen" ],
@@ -2303,6 +2310,9 @@
     "path" : "src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java",
     "sha256" : "8fbd416e95654b8d534fecada55f4cc7d3447dfba0b80e474a1aa86475e967fd"
   }, {
+    "path" : "src/test/java/dev/unimute/convert/LoadUnitExpansionTest.java",
+    "sha256" : "c027d2d44c56948bc5bca8bab7f069aed939bb6d3726bcc17606e0bcbe47001e"
+  }, {
     "path" : "src/test/java/dev/unimute/convert/LoaderClaimsEvidenceLineTest.java",
     "sha256" : "89cca055e518f40263cc5d969ec91ca1c9691c82f8c09156c8347385f16196a4"
   }, {
@@ -2818,6 +2828,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/LoadReportSessionTest.java",
     "sha256" : "b0feb7ee31f9fe5b18f39917814190a4f81c44a0bac81fa16d923f4d3d74cc87"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/LoadUnitPipelineTest.java",
+    "sha256" : "76189946f07efc1805e006b76fb9e9c568bcf0daee49c57256eb48cc68573f62"
   }, {
     "path" : "src/test/java/dev/unimute/host/LoaderIdentitySelfEvidenceTest.java",
     "sha256" : "7435aa1454d6c391167ef087dd942c463af692dbc6772d5aa464e42e1d37cb10"

@@ -3,11 +3,12 @@
   "canonical": "entries sorted by code ascending; each line = code\\tcategory\\tplayer\\tfix; lines joined by \\n with a trailing \\n; UTF-8",
   "table": "dev.unimute.failure.CodeLabels",
   "note": "由 CodeLabels 单一来源生成；四栏：code / category / player / fix。字段语义：player=给玩家的一句、fix=给玩家的一句修法、owner/tracking=内部跟进（不面向玩家，IDE 可选择不显示）。version 是人工 bump 的发布意图，sha256 是内容派生——消费方判缓存是否过期只看 sha256，不看 version；改任意一条文案必须 bump version，并把旧的一对 (version, sha256) 追加进 history。本契约只增减字段、不改既有字段形状：将来要写多步修法就加 fixSteps 数组，不改 fix 的形状。net/fabricmc、net/minecraftforge、org/spongepowered 三个原生包码是 provisional：等 P7b 有产出点后才登记，IDE 侧在那之前继续标 provisional=true。本文件不在冻结根：守它的是 CodesContractTest 的 committedFileIsExactlyTheGeneratedText、committedContractMatchesCurrentLabelsAndHistory 与 canonicalShaMatchesTheDocumentedAlgorithm 三条用例。",
-  "version": 2,
-  "sha256": "0b3fd517e16a0269e0f4a4f2ed92908dc689d97430233428865184a362846869",
+  "version": 3,
+  "sha256": "ce2ab3e3c5ebdfa20f9d33a1bdd5865011ed04261dab5b9246ebb925c52c4212",
   "history": [
     {"version": 1, "sha256": "4811aadcfec33bb5ffb98ad68edaf4d296dd0e252e8864d56e7bc42d7c636806"},
-    {"version": 2, "sha256": "0b3fd517e16a0269e0f4a4f2ed92908dc689d97430233428865184a362846869"}
+    {"version": 2, "sha256": "0b3fd517e16a0269e0f4a4f2ed92908dc689d97430233428865184a362846869"},
+    {"version": 3, "sha256": "ce2ab3e3c5ebdfa20f9d33a1bdd5865011ed04261dab5b9246ebb925c52c4212"}
   ],
   "entries": [
     {"code": "ACCESS_TRANSFORMER_SOURCE_MISSING", "category": "LOADER_DEBT", "player": "加载器自带的那份访问放宽数据没读到，本次只有模组自己的那几条生效；游戏可以继续，部分功能可能出错。", "fix": "这是加载器侧的问题，无需你处理；修好后自动恢复。", "owner": "LOADER_DEBT", "tracking": "CLS-006"},
@@ -169,7 +170,7 @@
     {"code": "SLICE_ELEMENT_UNSUPPORTED", "category": "LOADER_DEBT", "player": "这个模组在注入区间上写了加载器还不支持的元素；游戏可以继续，那处注入不会生效。", "fix": "这是加载器侧的问题，无需你处理；修好后自动恢复。", "owner": "LOADER_DEBT", "tracking": "CLS-005"},
     {"code": "SLICE_SPECIFIER_UNSUPPORTED", "category": "LOADER_DEBT", "player": "这个模组要求把一整段区间都算进去，加载器只支持收敛到一条指令；游戏可以继续，那处注入不会生效。", "fix": "这是加载器侧的问题，无需你处理；修好后自动恢复。", "owner": "LOADER_DEBT", "tracking": "CLS-005"},
     {"code": "SOURCE_LOADER_UNSUPPORTED", "category": "LOADER_DEBT", "player": "这个模组用的来源格式，加载器还不认识；游戏可以继续，但它声明的功能不会生效。", "fix": "这是加载器侧的问题，无需你处理；修好后自动恢复。", "owner": "LOADER_DEBT", "tracking": "CLS-006"},
-    {"code": "SRG_PROJECTION_UNAVAILABLE", "category": "LOADER_DEBT", "player": "这个模组用的是 SRG 名字，而这次 SRG 映射表没带上，名字换不过来；游戏可以继续，换不过去的部分不会生效。", "fix": "debt=<待分配>；模组作者无需改动（声明本身是合法上游语义）。", "owner": "LOADER_DEBT", "tracking": "CLS-006"},
+    {"code": "SRG_PROJECTION_UNAVAILABLE", "category": "LOADER_DEBT", "player": "这个模组用的是 SRG 名字，而这次 SRG 映射表没带上，名字换不过来；游戏可以继续，换不过去的部分不会生效。", "fix": "这是加载器侧的问题，无需你处理；修好后自动恢复。", "owner": "LOADER_DEBT", "tracking": "CLS-006"},
     {"code": "STAGE_OUTCOME_UNKNOWN", "category": "LOADER_DEBT", "player": "加载流程走到最后没给出结论，这次装载停住了。", "fix": "这是加载器自己的漏档，模组作者不用改；请把日志里的阶段名报给加载器开发者。", "owner": "LOADER_DEBT", "tracking": "CLS-004"},
     {"code": "STATIC_MEMBER_PATCH_UNAVAILABLE", "category": "LOADER_DEBT", "player": "这个模组要求往原版类上补一个静态成员，加载器还没做这一步；游戏可以继续，依赖它的那处功能可能不生效。", "fix": "这是加载器侧的问题，无需你处理；修好后自动恢复。修好后这一件会自动恢复。", "owner": "LOADER_DEBT", "tracking": "CLS-006"},
     {"code": "TARGET_VERSION_MISMATCH", "category": "MOD_DEFECT", "player": "这件模组是为另一个游戏版本做的，现在这版装不上；换成对应 1.20.1 的版本再启动。", "fix": "把制品描述里的游戏版本声明改成本加载器答的那一版（1.20.1），或换一件为 1.20.1 编译的制品；制品自己写的范围与加载器答的版本见证据段。", "owner": "MOD_DEFECT", "tracking": "CLS-028"},

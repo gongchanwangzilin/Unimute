@@ -670,7 +670,7 @@ public final class CodeLabels {
         register(map, new Label(
                 CapabilityGapCodes.Code.SRG_PROJECTION_UNAVAILABLE.code(), Owner.LOADER_DEBT,
                 "这个模组用的是 SRG 名字，而这次 SRG 映射表没带上，名字换不过来；游戏可以继续，换不过去的部分不会生效。",
-                "debt=<待分配>；模组作者无需改动（声明本身是合法上游语义）。",
+                "这是加载器侧的问题，无需你处理；修好后自动恢复。",
                 "CLS-006"));
 
         // evidence: 键名 + 描述符路径

@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import dev.unimute.host.builtin.ModsButton;
@@ -27,7 +28,8 @@ class ModsButtonForgeGeometryTest {
     void matchesForgeTitleScreenRowSlot() {
         ModsButton.Geometry geometry = ModsButton.geometryFor(427, 240);
         assertEquals(113, geometry.x(), "x = width/2 - 100（Forge: pos(this.width / 2 - 100, k + 48)）");
-        assertEquals(156, geometry.y(), "y = height/4 + 96（k = height/4 + 48，再加 Forge 的 +48）");
+        assertEquals(156, geometry.y(), "y = height/4 + 96（= k+48，Forge 的 pos(width/2-100, k+48)）；"
+                + "该行右半格为空，Options/Quit 在 k+84，所以它本来就独占一行");
         assertEquals(98, geometry.width(), "与同屏 Options/Quit、Realms 同宽");
         assertEquals(20, geometry.height(), "原版按钮高");
     }
@@ -38,10 +40,12 @@ class ModsButtonForgeGeometryTest {
         int screenHeight = 480;
         ModsButton.Geometry geometry = ModsButton.geometryFor(screenWidth, screenHeight);
         int k = screenHeight / 4 + 48;
-        assertEquals(k + 48, geometry.y(), "与 Realms 同一行：Realms 在 (width/2+2, k+48)");
+        assertEquals(k + 48, geometry.y(), "y = k+48：这一行右半格是空的（Multiplayer/Realms 在 k+24、Options/Quit 在 k+84）");
         assertEquals(screenWidth / 2 - 100, geometry.x(), "左半格从 width/2-100 起");
-        assertEquals(screenWidth / 2 + 2 - 4, geometry.x() + geometry.width(),
-                "与 Realms 左边界留 4 像素（原版网格 marginX(4)），即「左半格 + 空隙 + 右半格」");
+        int realmsX = screenWidth / 2 + 2;
+        assertEquals(realmsX - (geometry.x() + geometry.width()), 4, "与 Realms 左边界仍留 4 像素");
+        assertNotEquals(geometry.y(), k + 24, "不许落在 Multiplayer/Realms 那一行：矩形与 Multiplayer 完全重合"
+                + "（同 x、同宽、同高），两条文案同格渲染——实机 dist fa944af0 的截图就是这一形态");
     }
 
     @Test

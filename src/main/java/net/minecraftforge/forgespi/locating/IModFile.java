@@ -40,15 +40,13 @@ import net.minecraftforge.forgespi.language.ModFileScanData;
  *
  * <h2>答得出什么、答不出什么</h2>
  *
- * <p><b>本宿主今天不产出本接口的实例</b>：Forge 的定位器（{@code IModProvider}）那条链路我们没有，
- * 模组要从 {@code ModList}/{@code ModFileInfo} 一类入口取到这个对象，而那些入口也还没有产出方。
- * 所以这里<b>只提供类型与签名</b>：给一个「能跑但成员都是假值」的实现会让模组按假前提分支
- * （例如 {@code getModFileInfo()} 返回 {@code null} 会被读成「这个文件没有描述符」），
- * 那是比缺类型更贵的错。
+ * <p><b>产出方是 {@code net.minecraftforge.fml.loading.moddiscovery.ModFile}</b>：它按装载台账里的
+ * 制品路径一个一个建（{@code LoadingModList} → {@code ModFileInfo#getFile()}），于是
+ * {@code ModList.get().getModFileById(id).getFile()} 拿到的是真实制品视图，不是占位对象。
  *
- * <p><b>一旦有产出方</b>（比如我们自己的制品模型要回答「这个 jar 是什么」），实现必须逐条守这里写的口径：
- * 答得出真值就答真值（文件名、路径、类型、所属模组表都来自我们自己的 {@code UmIr.Mod}），
+ * <p><b>实现口径</b>：答得出真值就答真值（文件名、路径、类型、所属模组表、扫描结果都来自那个真实 jar），
  * 答不出就抛 {@link UnsupportedOperationException} 并写明为什么——**不许返回 null、空表或占位对象**。
+ * 上游唯一允许用 {@code null} 表示「没有」的成员是 {@link #findResource(String...)}，见它的说明。
  */
 public interface IModFile {
 

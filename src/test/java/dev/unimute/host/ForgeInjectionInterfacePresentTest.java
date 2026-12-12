@@ -67,7 +67,7 @@ class ForgeInjectionInterfacePresentTest {
      * （本项目已经栽过一次同形的「判据从上线起永远查到空」）。抬升前先数树里实际有几个文件，
      * 本批是 28（两条合并后） + 2 = 30。
      */
-    private static final int PRESENT_RATCHET = 30;
+    private static final int PRESENT_RATCHET = 31;
 
     @Test
     void everyIForgeInterfaceNamedByTheInjectionTableIsInTheShimPackage() throws IOException {

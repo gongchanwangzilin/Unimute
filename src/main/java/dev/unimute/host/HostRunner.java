@@ -57,8 +57,9 @@ import java.util.function.Consumer;
  * 让缺口在报告里看得见，但不把一个合法模组判成坏的——那是误杀，优先级高于「报告好看」。
  *
  * <p><b>游戏路径的差别要说清</b>：{@link #bindInGame} 只产出证据、不替调用方决定停机，模组缺陷装进
- * {@link GameBinding#failures()}。那条链要求调用方消费这一栏（非空 → 拒绝启动）；在它补齐之前，
- * 本类自己把每一条失败打成 {@code refusal} 行，至少不会「既不拒也不打印」。
+ * {@link GameBinding#failures()}。那条链要求调用方消费这一栏，且**不许**把它当「没进运行期」处理——
+ * 绑定发生在模组类加载器建好之后，这些制品已经在运行期里，所以它们走「已交付 + 部分生效」
+ * （{@code LoadReportWriter#bindingFailures}），不走 {@code REFUSED}。
  */
 public final class HostRunner implements AutoCloseable {
 
@@ -793,15 +794,15 @@ public final class HostRunner implements AutoCloseable {
         ModByteProjection.resetGaps();
         List<Gap> gaps = new ArrayList<>();
         List<LoadRefusal> failures = runner.bind(mods, declarations, registered, subscribed, clientHookLines, gaps);
-        // 绑定失败不许只装进返回值：游戏路径的调用方（HostLauncher）今天只读 gaps，`failures` 一次都没被读过——
-        // 重复订阅、重复注册在游戏路径上既不拒也不打印，日志里什么都不出现。这里逐条打出来（带码 + 制品 + 声明原文），
-        // 至少让「模组自己写重了」这件事在日志里可见；真正的停机仍由调用方决定（见 GameBinding#failures 的说明）。
+        // 绑定失败不许只装进返回值：这里先逐条打出来（带码 + 制品 + 声明原文），让「模组自己写重了」在日志里可见。
+        // 注意用词：这些制品**已经进了运行期**（类加载器已建、入口点已登记），所以这不是「拒绝加载」，
+        // 而是「这一项没生效」。判决与落盘由调用方按同一口径处理（HostLauncher → 已交付 + 部分生效）。
         for (LoadRefusal failure : failures) {
             System.out.println("refusal " + failure);
         }
         if (!failures.isEmpty()) {
-            System.out.println("game-bind refused=" + failures.size()
-                    + "：绑定阶段有模组缺陷，这些模组不应该带着跑（判据见上逐条 refusal 行）");
+            System.out.println("game-bind failures=" + failures.size()
+                    + "：绑定阶段有模组自己写重了的条目；这些制品已进运行期，重复的那几项不生效（判据见上逐条 refusal 行）");
         }
         RegistryScan scan = scanRegistrations(
                 mods, declarations, RegistryBridge.Route.GAME, RegistryBridge.Landing.PENDING);
@@ -812,11 +813,14 @@ public final class HostRunner implements AutoCloseable {
     /**
      * 游戏内绑定之后的一次性句柄：落地要等引导跑过，所以执行体必须交回调用方。
      *
-     * <p>{@link #failures()} <b>不是</b>只给日志看的：它是「这批模组里有谁不该被放进来」的唯一凭据
-     * （重复订阅、重复注册都记 {@code MOD_DEFECT}）。按项目口径这类失败要显式拒绝并停止，
-     * 而绑定阶段只负责产出证据、不替调用方决定停机——所以调用方**必须**读它：非空时不许继续进世界，
-     * 而要按 refusal 行拒绝这次启动。目前 {@code HostLauncher} 只读了 {@link #gaps()}（缺口是债、继续跑），
-     * 没读这一栏；这条链在调用方补齐之前，模组缺陷只会在日志里出现，不影响启动判决。
+     * <p>{@link #failures()} <b>不是</b>只给日志看的：它是「这批模组里有哪几项没生效」的唯一凭据
+     * （重复订阅、重复注册都记 {@code MOD_DEFECT}）。<b>它们不是「没进运行期」</b>——绑定发生在模组类加载器
+     * 建好、入口点登记之后，这些制品此刻已经在运行期里。所以调用方不许把它们写成 {@code REFUSED}
+     * （那会让写盘前的不变式直接抛、整场启动变成 {@code EXIT=3}），而要走「已交付 + 部分生效」：
+     * {@code LoadReportWriter#bindingFailures} 把每条失败挂成 {@code GAP} 明细，结论自然落成
+     * {@code PARTIALLY_EFFECTIVE}，玩家在启动摘要的 abandoned 一节与 Mods 屏都能看到少了哪一项。
+     * {@code HostLauncher} 是这条路的唯一调用方（跨模组 id 撞名在装配阶段就已经显式拒绝了，
+     * 走到这里的是同一个模组自己写重了的条目）。
      */
     record GameBinding(
             HostRunner runner,
@@ -864,6 +868,10 @@ public final class HostRunner implements AutoCloseable {
         for (Gap gap : readbackGaps) {
             gaps.add(gap);
             out.accept(gap.line());
+        }
+        // 缺口首因的分组计数：逐行只写「（同 #N）」时，读的人靠这一行知道到底有几族、每族几条。
+        for (String line : RegistryBridge.rootCauseSummary()) {
+            out.accept(line);
         }
         RegistryBridge.Summary summary =
                 binding.scan().summary(landing.landed(), RegistryBridge.Landing.DONE);

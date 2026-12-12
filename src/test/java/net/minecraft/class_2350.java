@@ -3,6 +3,8 @@ package net.minecraft;
 /**
  * <b>这是测试专用的空占位，不是实现</b>：只为让反射读描述符不炸；运行期真类由客户端 jar 提供。
  *
+ * <p>影子桩：与真类同名，测试里看到的成员面不是运行期成员面；任何「运行期会不会 NoSuchMethodError」的结论都不许用跑过这些桩的测试证明。
+ *
  * <p>对应上游类：{@code net.minecraft.core.Direction}（intermediary 名 {@code net.minecraft.class_2350}）。
  * 别拿它当垫片去补实现——空类最容易被误当实现。
  *

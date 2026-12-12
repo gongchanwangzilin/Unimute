@@ -10,7 +10,7 @@ schema，读取端按 `umirVersion` 分派：已知集合 `{1.0.0, 2.0.0}`，集
 
 | 位置 | 变化 | 为什么原生需要 |
 | --- | --- | --- |
-| `/sourceLoader` 与 `/origin/loader` | 枚举增加 `UNIMUTE` | 原生件不是第四家上游，是我们自己的格式；`origin.loader` 写它才读得出「这条声明出自我们这份描述符」 |
+| `/sourceLoader` 与 `/origin/loader` | 枚举增加 `UNIMUTE` | 原生件不是第四家上游，是 Unimute 自己的格式；`origin.loader` 写它才读得出「这条声明出自这份 UMIR 描述符」 |
 | `/entrypoints[]/side` | 新增，可选，缺省取 `mod.side` | 原生件常常一个类里同时有客户端与服务端入口，整件侧别太粗 |
 | `/entrypoints[]/order` | 新增，整数，`sourceLoader=UNIMUTE` 时必填 | 上游三族靠「声明顺序」这个隐含裁决，原生件没有这个凭据；`CLS-007` 的确定性在原生这条路上靠它才有落点 |
 | `RegistrationIntent.Provenance` | 增加 `DECLARED`（Java 侧枚举，不在 JSON schema 里） | 前三个值都在回答「我是怎么从字节码里推出来的」；原生件的值是作者写下的，混进去审计就分不清 |
@@ -19,7 +19,7 @@ schema，读取端按 `umirVersion` 分派：已知集合 `{1.0.0, 2.0.0}`，集
 ### 0.1 符号身份是 26 官方名，版本无关
 
 IR 里的类名/成员名是**规范身份**，取 26 版本的官方（Mojang 发布）API 名；1.20.1 的名字只由 `MappingProfile`
-在解析层给出，**IR 里一个字节都不出现**。解析不到不是「类不存在」，是**映射债**，带码归我方。
+在解析层给出，**IR 里一个字节都不出现**。解析不到不是「类不存在」，是**映射债**，带码归加载器自身。
 「无混淆版本」必须能表达成一份普通 profile（identity 映射），不许写成特例分支。
 
 ### 0.2 加载器身份查询分两类，不许混
@@ -29,9 +29,9 @@ IR 里的类名/成员名是**规范身份**，取 26 版本的官方（Mojang �
 | 查询 | 对原生件怎么答 | 依据 |
 | --- | --- | --- |
 | `Platform.isForge()` / `isFabric()` / `isNeoForge()` | **一律 `false`** | 事实就是没有上游加载器，`false` 不是缺省而是答案 |
-| `Loader.getModContainer(id)` / `isModLoaded(id)` | **照常答**，答的是我们自己的容器 | 原生件也是模组，只是来源不同 |
+| `Loader.getModContainer(id)` / `isModLoaded(id)` | **照常答**，答的是 Unimute 自己的容器 | 原生件也是模组，只是来源不同 |
 
-我们自己的身份枚举里加 `UNIMUTE`，与三家并列但语义是「宿主自身」，不是第四家上游。
+Unimute 自己的身份枚举里加 `UNIMUTE`，与三家并列但语义是「宿主自身」，不是第四家上游。
 报表口径同批改：`LoadReport.Loader` 加 `UNIMUTE`，`loaderOf()` 不许落 `UNKNOWN`——「未知来源」与「原生来源」
 必须是两个值，否则原生件会被静默算进未知桶。
 
@@ -41,15 +41,15 @@ IR 里的类名/成员名是**规范身份**，取 26 版本的官方（Mojang �
 | 字段路径 | 类型 | 必填/可选 | 说明 |
 | --- | --- | --- | --- |
 | `/umirVersion` | const "2.0.0" | 必填 | 中间表示版本；v2 固定为 2.0.0。读取端按已知集合 `{1.0.0, 2.0.0}` 分派，集合外带码拒绝 |
-| `/sourceLoader` | enum(FABRIC, FORGE, NEOFORGE, UNIMUTE) | 必填 | 来源格式：这份 UMIR 由哪种格式的描述符写下。`UNIMUTE` 是原生输入（我们自己的格式），不是第四家上游；它是格式所有者名，与前三个值同构。转换后不参与运行，只用于溯源、审计与报表口径 |
+| `/sourceLoader` | enum(FABRIC, FORGE, NEOFORGE, UNIMUTE) | 必填 | 来源格式：这份 UMIR 由哪种格式的描述符写下。`UNIMUTE` 是原生输入（Unimute 自己的格式），不是第四家上游；它是格式所有者名，与前三个值同构。转换后不参与运行，只用于溯源、审计与报表口径 |
 | `/side` | enum(CLIENT, SERVER, BOTH) | 可选 | 模组声明的侧别；字段缺失等价于 BOTH（Fabric 的 `environment="*"`、NeoForge `@Mod` 不带 `dist`） |
 | `/artifact` | artifact | 必填 | 来源制品标识 |
 | `/mod` | identity | 必填 | 模组身份 |
 | `/entrypoints` | array\<entrypoint\> | 必填 | 入口点；按 slot 序号、类名、方法名排序后写入 |
 | `/mixins` | array\<mixinConfig\> | 必填 | Mixin 配置；按 configId 排序后写入 |
 | `/dependencies` | array\<dependency\> | 必填 | 依赖声明；按 modId、kind 排序后写入 |
-| `/unmappedDeclarations` | array\<unmapped\> | 必填 | 已识别但无法转换的声明。**两道门**：schema 里 `maxItems: 0`（非空在结构层就过不去）、运行期 `CLS-006` 再判一次（非空即拒绝加载）。归因按来源分：转换来源非空 ⇒ `LOADER_DEFECT`（「转换不完整」是我们的事）；原生来源非空 ⇒ 同样 `LOADER_DEFECT`，因为这里没有转换这一步，出现非空只能是我们自己的描述符写坏了，**不是** `MOD_DEFECT` |
-| `/carriedDeclarations` | array\<unmapped\> | 可选 | 我们知道没承载、但在宽松模式下仍带着加载的那批声明。与 `/unmappedDeclarations` 判据方向相反：那个是「带着它就不许加载」，这个是「带着它加载了，判决词必须是 `REFUSED`（我方债）并在启动摘要逐条列出放弃了什么」。缺省空数组 |
+| `/unmappedDeclarations` | array\<unmapped\> | 必填 | 已识别但无法转换的声明。**两道门**：schema 里 `maxItems: 0`（非空在结构层就过不去）、运行期 `CLS-006` 再判一次（非空即拒绝加载）。归因按来源分：转换来源非空 ⇒ `LOADER_DEFECT`（「转换不完整」归加载器自身）；原生来源非空 ⇒ 同样 `LOADER_DEFECT`，因为这里没有转换这一步，出现非空只能是 Unimute 自己的描述符写坏了，**不是** `MOD_DEFECT` |
+| `/carriedDeclarations` | array\<unmapped\> | 可选 | 加载器知道没承载、但在宽松模式下仍带着加载的那批声明。与 `/unmappedDeclarations` 判据方向相反：那个是「带着它就不许加载」，这个是「带着它加载了，判决词必须是 `REFUSED`（加载器自身的债）并在启动摘要逐条列出放弃了什么」。缺省空数组 |
 
 ## 2. 定义字段
 
@@ -60,7 +60,7 @@ IR 里的类名/成员名是**规范身份**，取 26 版本的官方（Mojang �
 | `/artifact/fileName` | string | 必填 | 制品文件名，不含目录（杜绝绝对路径） |
 | `/artifact/sha256` | string | 必填 | 制品内容 SHA-256，64 位小写十六进制 |
 | `/artifact/sizeBytes` | integer | 必填 | 制品字节数，正整数 |
-| `/artifact/breaks` | array\<object\>?（可空） | 可选 | 「不兼容」声明，元素为 `{modId, versionRange, source}`。缺省或 null 与空表同义（＝没有这类声明）；**不参与拒绝判决**，只由冲突仲裁消费——它不是我们的判据，是模组自己说的「别和谁一起装」 |
+| `/artifact/breaks` | array\<object\>?（可空） | 可选 | 「不兼容」声明，元素为 `{modId, versionRange, source}`。缺省或 null 与空表同义（＝没有这类声明）；**不参与拒绝判决**，只由冲突仲裁消费——它不是加载器的判据，是模组自己说的「别和谁一起装」 |
 
 ### identity —— 模组身份
 
@@ -81,18 +81,18 @@ IR 里的类名/成员名是**规范身份**，取 26 版本的官方（Mojang �
 
 | 字段路径 | 类型 | 必填/可选 | 说明 |
 | --- | --- | --- | --- |
-| `/origin/loader` | enum(FABRIC, FORGE, NEOFORGE, UNIMUTE) | 必填 | 来源格式类型；原生件的每条声明出自我们自己的描述符，写 `UNIMUTE` 与 `origin.path`/`pointer` 一起读才是完整溯源 |
+| `/origin/loader` | enum(FABRIC, FORGE, NEOFORGE, UNIMUTE) | 必填 | 来源格式类型；原生件的每条声明出自 Unimute 自己的描述符，写 `UNIMUTE` 与 `origin.path`/`pointer` 一起读才是完整溯源 |
 | `/origin/path` | string | 必填 | 制品内文件路径，例如 `fabric.mod.json` |
 | `/origin/pointer` | string | 必填 | 定位指针：JSON 指针，或字节码位置（`类#成员@注解`） |
 
 ### entrypoint —— 归一化入口点
 
-来源加载器把入口点表达为“实现了某个接口的类”。UMIR 把它展开成**我们定义的插槽 + 显式方法 + 描述符**，
+来源加载器把入口点表达为“实现了某个接口的类”。UMIR 把它展开成**加载器定义的插槽 + 显式方法 + 描述符**，
 方法名与描述符由插槽契约决定，不来自模组声明。这是“转换式统一”与“寄生式适配”的分界点。
 
 | 字段路径 | 类型 | 必填/可选 | 说明 |
 | --- | --- | --- | --- |
-| `/entrypoint/slot` | enum(PRE_LAUNCH, INIT, CLIENT_INIT, SERVER_INIT) | 必填 | 我们定义的插槽，与来源加载器的键无关 |
+| `/entrypoint/slot` | enum(PRE_LAUNCH, INIT, CLIENT_INIT, SERVER_INIT) | 必填 | 加载器定义的插槽，与来源加载器的键无关 |
 | `/entrypoint/className` | string | 必填 | 入口点类全限定名 |
 | `/entrypoint/methodName` | string | 必填 | 入口点方法名，由插槽契约决定 |
 | `/entrypoint/descriptor` | string | 必填 | JVM 方法描述符，例如 `()V` |
@@ -116,7 +116,7 @@ IR 里的类名/成员名是**规范身份**，取 26 版本的官方（Mojang �
 | `/injectionTarget/memberNamespace` | enum(INTERMEDIARY, SRG, MOJMAP, MOD_OWN, UNKNOWN) 或 null | 可选 | 选择器成员名的命名空间。`UNKNOWN` 是合法值（写了但判不出来，保留原文供下游拒绝或降级），**`null` 只表示没写**——两者不许合并：前者是证据，后者是缺席。当前实现里该字段非空，实际输出总是五个枚举值之一；schema 留 null 只为将来能表达『缺席』 |
 | `/injectionTarget/requiredCount` | integer ≥ 0 | 可选 | 匹配数要求（上游 `@Inject(require=N)`）：0 = 没有计数要求（零匹配也合格），1 = 至少一处，N>1 = 至少 N 处。缺键 = 声明里没写 `require`（上游缺省 0），**不许写 null**——「没写」与「写了 0」在上游语义里等价，但前者是「作者没提要求」、后者是「作者明说零处也行」 |
 | `/injectionTarget/priority` | integer | 可选 | 同一落点上多条声明的稳定次序（上游 `@Mixin(priority=…)`），数值越大越先应用；缺键 = 作者没写（上游缺省 1000），**不许写 null** |
-| `/injectionTarget/slice` | object\<slice\> 或 null | 可选 | `@Slice` 窗口；null 表示模组没写 slice（按注解缺省取全方法范围），非 null 但含 `UNRECOGNIZED` 表示写了我们不解释的 `@At`，调用方必须拒绝而不是当成没写 |
+| `/injectionTarget/slice` | object\<slice\> 或 null | 可选 | `@Slice` 窗口；null 表示模组没写 slice（按注解缺省取全方法范围），非 null 但含 `UNRECOGNIZED` 表示写了加载器不解释的 `@At`，调用方必须拒绝而不是当成没写 |
 
 ### slice —— `@Slice` 窗口
 
@@ -131,7 +131,7 @@ IR 里的类名/成员名是**规范身份**，取 26 版本的官方（Mojang �
 
 | 字段路径 | 类型 | 必填/可选 | 说明 |
 | --- | --- | --- | --- |
-| `/sliceAt/kind` | enum(INVOKE, FIELD, NEW, INSTANTIATE, CONSTANT, JUMP, UNRECOGNIZED) | 必填 | 落点类型；`UNRECOGNIZED` 表示我们不解释这个形态，调用方必须拒绝 |
+| `/sliceAt/kind` | enum(INVOKE, FIELD, NEW, INSTANTIATE, CONSTANT, JUMP, UNRECOGNIZED) | 必填 | 落点类型；`UNRECOGNIZED` 表示加载器不解释这个形态，调用方必须拒绝 |
 | `/sliceAt/target` | string 或 null | 必填 | 落点成员；非 INVOKE/FIELD 可为 null，`UNRECOGNIZED` 时必须非空（保留原始写法供拒绝理由引用） |
 | `/sliceAt/ordinal` | integer ≥ -1 | 必填 | 同名候选里取第几个；-1 表示注解没写 |
 | `/sliceAt/args` | array\<string\> | 必填 | 额外参数（`CONSTANT` 的常量文本等），按声明顺序 |
@@ -146,7 +146,7 @@ IR 里的类名/成员名是**规范身份**，取 26 版本的官方（Mojang �
 | `/mixinClass/injectionTargets` | array\<injectionTarget\> | 必填 | 按 targetClass、member、strategy 排序 |
 | `/mixinClass/optional` | boolean | 可选 | `@Pseudo` 声明的可选目标：目标类缺失时允许跳过 |
 | `/mixinClass/finalMembers` | array\<string\> | 可选 | `@Final` 标注的目标成员（name+descriptor，与 `shadowMembers` 同一种写法），按固定排序键排序。只承载声明；**它是成员级事实，不是类级**——把它当类级会让整类被抬到最高优先级，抢占顺序与上游相反而且一声不响。写在类上的 `@Final` 带码拒绝（`mixin-final-without-member`），不退化成类级声明 |
-| `/mixinClass/priority` | int, ≥0 | 可选 | `@Mixin(priority)` 的声明值。**只承载声明，不折算默认值**：没声明就是空，默认 1000 属运行期语义（类级 > 配置 `mixinPriority` > 1000，由消费方一处实现）。写成带默认值的必填会让「模组声明 1000」与「我们没读到」在数据上分不开；负值属非法声明，转换期拒绝 |
+| `/mixinClass/priority` | int, ≥0 | 可选 | `@Mixin(priority)` 的声明值。**只承载声明，不折算默认值**：没声明就是空，默认 1000 属运行期语义（类级 > 配置 `mixinPriority` > 1000，由消费方一处实现）。写成带默认值的必填会让「模组声明 1000」与「加载器没读到」在数据上分不开；负值属非法声明，转换期拒绝 |
 | `/mixinClass/shadowMembers` | array\<string\> | 可选 | `@Shadow` 声明的成员（name+descriptor），只承载声明；运行期语义属注入层 |
 | `/mixinClass/origin` | origin | 必填 | 溯源，指向该 Mixin 在配置文件中的声明 |
 

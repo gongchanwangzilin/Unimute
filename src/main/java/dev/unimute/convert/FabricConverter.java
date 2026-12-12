@@ -1610,8 +1610,10 @@ public final class FabricConverter {
                                         + requiredCount.value() + " 落地（我方债；注入侧读该槽位后这条缺口退役）"));
                     }
                     if (injection.slice() != null && injection.slice().hasUnrecognized()) {
-                        refuseModSlice(className, classEntry, injection, configEntry);
-                        return Optional.empty();
+                        recordUnrecognizedSlice(className, classEntry, injection, configEntry);
+                        // 走坏的端点已在 recordUnrecognizedSlice 里抛出（整件拒绝）；到这一行只有「记了缺口」：
+                        // 这条注入整条不落地，其余声明继续转换。
+                        continue;
                     }
                     // 归属限定形态 Lowner;member：成员声明在那个 owner 上，落点也应该是它。
                     java.util.Optional<MemberNamespace.QualifiedSelector> qualified =
@@ -1709,31 +1711,44 @@ public final class FabricConverter {
         }
 
         /**
-         * 不认识的 {@code @Slice} 的 {@code @At} 种类：转换期直接拒绝。
+         * 不解释的 {@code @Slice} 端点：按「我们怎么处置」分两档，判据在 {@link MixinSliceEndpoint}。
          *
-         * <p>把不认的 slice 当成「没写 slice」，等于把注入范围从一段悄悄放大到整个方法——这是最容易造成真实误伤、
-         * 又最难在测试里发现的形态。下游曾经没有任何一环按 {@code hasUnrecognized()} 拒绝（审查员在整合分支上
-         * 用 {@code ctl_store} 控制臂证实过：{@code @At("STORE")} 的制品照样 {@code PASS}），所以判据放在这里。
+         * <p>第一档——种类词是合法形态、我们没实现（{@code @At("STORE")} 这类）：记一条缺口，
+         * <b>继续转换</b>，只把这条注入整条丢下。<b>绝不按全方法注入</b>——那会把注入范围从一段放大到
+         * 整个方法，是最容易造成真实误伤、又最难在测试里发现的形态。缺口是债：本件按 REFUSED（我方）计、
+         * 不进通过率分子，但默认照常加载，并把「放弃了哪一条注入」打出来。
+         *
+         * <p>第二档——种类词根本不是一个标识符（{@code @At("HEAD TAIL")}、空串）：端点写法不成立，
+         * 谁都读不懂，按 {@code MOD_DEFECT} 整件拒绝。拒绝码在契约里叫 {@code MIXIN_SLICE_MALFORMED}；
+         * 它由 L1 那笔改名落地，那笔同时把旧常量名 {@link dev.unimute.failure.Refusals#MIXIN_SLICE_UNSUPPORTED}
+         * 留成指向新值的别名（正是为了让这三处产出点编译不断）。所以这里引用旧名：
+         * <b>本笔的树上它印出 {@code MIXIN_SLICE_UNSUPPORTED}，L1 那笔合入后同一个常量印出
+         * {@code MIXIN_SLICE_MALFORMED}，产出点不用再改一次。</b>
          */
-        private void refuseModSlice(
+        private void recordUnrecognizedSlice(
                 String className,
                 String classEntry,
                 MixinClassReader.Injection injection,
                 String configEntry) {
-            String where = injection.slice().from() != null && injection.slice().from().kind()
-                            == UmIr.SliceAtKind.UNRECOGNIZED
-                    ? "slice.from"
-                    : "slice.to";
-            String raw = injection.slice().from() != null && injection.slice().from().kind()
-                            == UmIr.SliceAtKind.UNRECOGNIZED
-                    ? injection.slice().from().target()
-                    : injection.slice().to().target();
-            refuseModDefect(
-                    "混合类 " + className + " 的 @" + injection.strategy().name() + "（" + injection.targetMember()
-                            + "）声明了 " + where + " 的 @At(\"" + raw + "\")，本加载器不支持该注入点种类："
-                            + "拒绝而不是按全方法注入，因为那会把注入范围放大到整个方法",
-                    List.of(configEntry, classEntry),
-                    dev.unimute.failure.Refusals.MIXIN_SLICE_UNSUPPORTED);
+            UmIr.Slice slice = injection.slice();
+            String where = MixinSliceEndpoint.side(slice);
+            String kind = MixinSliceEndpoint.kind(MixinSliceEndpoint.unrecognized(slice));
+            String who = "混合类 " + className + " 的 @" + injection.strategy().name()
+                    + "（" + injection.targetMember() + "）";
+            if (!MixinSliceEndpoint.isKindToken(kind)) {
+                refuseModDefect(
+                        who + " 声明了 " + where + " 的 @At(\"" + kind + "\")：这一段不是合法的注入点种类词，"
+                                + "整段注入范围读不出边界，按模组缺陷拒绝",
+                        List.of(configEntry, classEntry),
+                        dev.unimute.failure.Refusals.MIXIN_SLICE_UNSUPPORTED);
+                return;
+            }
+            unmapped.add(new UmIr.UnmappedDeclaration(
+                    "mixinSlice.at (" + kind + ") (" + configEntry + ")",
+                    classEntry,
+                    who + " 声明了 " + where + " 的 @At(\"" + kind + "\")：这个注入点种类我们不解释，"
+                            + "这条注入整条不落地（不按全方法注入，那会把范围放大到整个方法），"
+                            + "制品其余部分照常加载"));
         }
 
         private void convertDependencies() {

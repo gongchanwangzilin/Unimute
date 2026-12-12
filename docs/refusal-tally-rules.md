@@ -35,7 +35,7 @@
 
 让一条记录同时进两个桶，会同时坏掉三件事：
 
-1. **缺口数渗进缺陷数**。缺口是「我们没实现」（CLS-005 的默认拒绝），缺陷是「加载器有 bug / 模组有 bug」。
+1. **缺口数渗进缺陷数**。缺口是「加载器没实现」（CLS-005 的默认拒绝），缺陷是「加载器有 bug / 模组有 bug」。
    两类混计后，缺陷计数不再能被当作缺陷证据阅读——这正是 M6 要求独立计数的原因。
 2. **总拒绝数大于拒绝记录条数**。`total()` 不再等于输入条数，审计者无法用「记录条数」核对统计表，
    任何以 `total()` 为分母的比例都失去意义。
@@ -43,7 +43,7 @@
 
 反过来，单桶归属的代价只有一条，而且必须写明：**缺口码下的 `kind()` 信息在统计口径里被压掉了**。
 需要区分「缺口在归因上属谁」时，回到 `LoadRefusal.kind()` 逐条读，不靠桶计数。这是有意的取舍：
-桶回答「这次拒绝是谁的问题导致我们没装上」，`kind()` 回答「按三分法证据它归谁」。
+桶回答「这次拒绝是谁的问题导致没装上」，`kind()` 回答「按三分法证据它归谁」。
 
 ## 3. 未来新增码怎么归类
 
@@ -197,16 +197,16 @@ at dev.unimute.preflight.MixinPreflight.collectUnresolvedTargets(MixinPreflight.
 第 1 节写的「优先级 `CAPABILITY_GAP` → 其它按 `kind()`」在实现上读的是归因表 `OUR_DEBT`，
 而 `OUR_DEBT` 同时装着两类不同的事：
 
-- **我们还没做**（能力缺口，待偿清单）；
-- **我们做了但做错了**（`TRACE_INVALID`、`ENTRYPOINT_NOT_REACHED`、`STAGE_OUTCOME_UNKNOWN`…）。
+- **加载器还没做**（能力缺口，待偿清单）；
+- **加载器做了但做错了**（`TRACE_INVALID`、`ENTRYPOINT_NOT_REACHED`、`STAGE_OUTCOME_UNKNOWN`…）。
 
 把后者印进 `CAPABILITY_GAP`，玩家与修的人读到的都是「这个功能还没实现」，于是去排期补功能，
 而真正该做的是改一个 bug。所以桶改成五个：
 
 | 桶 | 判据 | 对玩家说的话 |
 | --- | --- | --- |
-| `CAPABILITY_GAP` | **只**认 `CapabilityGapCodes.isCapabilityGap(code)` 为真 | 这个功能我们还没做，记在待偿清单上 |
-| `LOADER_SELF_DEFECT` | 归因表 `OUR_DEBT`，而上面那条为假 | 这个功能我们做了，但做错了——是 bug |
+| `CAPABILITY_GAP` | **只**认 `CapabilityGapCodes.isCapabilityGap(code)` 为真 | 这个功能加载器还没做，记在待偿清单上 |
+| `LOADER_SELF_DEFECT` | 归因表 `OUR_DEBT`，而上面那条为假 | 这个功能加载器做了，但做错了——是 bug |
 | `LOADER_DEFECT` | 其余 `kind()==LOADER_DEFECT` | 加载器自身出了无法归因到任何模组的状态 |
 | `MOD_DEFECT` | `MOD_DEFECT` | 模组自己的声明/字节有问题 |
 | `MOD_CONFLICT` | `MOD_CONFLICT` | 两件制品撞车 |

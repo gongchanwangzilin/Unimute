@@ -77,7 +77,7 @@ public final class SourceJar {
     public static final String CODE_ENTRY_TOO_LARGE = dev.unimute.failure.Refusals.ARTIFACT_ENTRY_TOO_LARGE;
     public static final String CODE_ARCHIVE_LIMIT_EXCEEDED = dev.unimute.failure.Refusals.ARTIFACT_ARCHIVE_LIMIT_EXCEEDED;
     public static final String CODE_COMPRESSION_RATIO_EXCEEDED = dev.unimute.failure.Refusals.ARTIFACT_COMPRESSION_RATIO_EXCEEDED;
-    public static final String CODE_ENTRY_PATH_ESCAPES = "ARTIFACT_ENTRY_PATH_ESCAPES";
+    public static final String CODE_ENTRY_PATH_ESCAPES = dev.unimute.failure.Refusals.MOD_ARCHIVE_PATH_TRAVERSAL;
 
     /**
      * 制品读不出来：不是 ZIP 容器，或 ZIP 结构本身损坏（半截包、中央目录不可解析）。

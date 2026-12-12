@@ -118,7 +118,7 @@ class T1TailsProductionTest {
 
         Captured captured = runLoaderMain(host.toString(), mod.toString());
 
-        assertRefusal(captured, "ARTIFACT_ENTRY_PATH_ESCAPES");
+        assertRefusal(captured, "MOD_ARCHIVE_PATH_TRAVERSAL");
     }
 
     /** b2b：12 MiB 的零字节条目——压缩比在地板之上，必须拒绝。 */
@@ -353,7 +353,7 @@ class T1TailsProductionTest {
 
         Captured captured = runLoaderMain(host.toString(), mod.toString());
 
-        assertRefusal(captured, "ARTIFACT_ENTRY_PATH_ESCAPES");
+        assertRefusal(captured, "MOD_ARCHIVE_PATH_TRAVERSAL");
         String detail = detailOf(refusalLine(captured));
         assertTrue(detail.length() <= LoadRefusal.MAX_DETAIL_CHARS,
                 () -> "单条 detail 必须在 " + LoadRefusal.MAX_DETAIL_CHARS + " 字符内，实际 " + detail.length());

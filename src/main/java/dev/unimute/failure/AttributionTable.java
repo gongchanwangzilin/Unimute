@@ -105,12 +105,10 @@ public final class AttributionTable {
         table.put(Refusals.MIXIN_WILDCARD_NOT_EXPANDED, Debt.OUR_DEBT);
         // 入口点声明了却没跑到：可能是我们的调度，也可能是制品自身链接失败，先记我方债，具体原因由更细的明细说。
         table.put(Refusals.ENTRYPOINT_NOT_REACHED, Debt.OUR_DEBT);
-        // 制品展开限额：上限是我们定的，制品没有违反 JAR 规范，归加载器自身（不是模组的错）。
-        table.put(Refusals.ARTIFACT_ENTRY_COUNT_EXCEEDED, Debt.OUR_DEBT);
-        table.put(Refusals.ARTIFACT_ENTRY_TOO_LARGE, Debt.OUR_DEBT);
-        table.put(Refusals.ARTIFACT_ARCHIVE_LIMIT_EXCEEDED, Debt.OUR_DEBT);
-        table.put(Refusals.ARTIFACT_COMPRESSION_RATIO_EXCEEDED, Debt.OUR_DEBT);
-        table.put(Refusals.ARTIFACT_NESTED_TOO_DEEP, Debt.OUR_DEBT);
+        // 制品展开限额（ARTIFACT_* 五条）**故意不登记在这张表里**：它们是我们的策略上限，不是「我们做错了」。
+        // 不进表时 {@link RefusalTally#bucketOf} 按拒绝 kind 落 LOADER_DEFECT；登记成 OUR_DEBT 会落
+        // LOADER_SELF_DEFECT，而那一栏的语义是「功能做了但做错了」（bug）。这一条与 T1 的桶断言一致：
+        // 配额拒绝进 LOADER_DEFECT、不进 LOADER_SELF_DEFECT。
         // 元数据 / 注入配置 / 入口点的形态错误：声明是模组写的，归模组。
         table.put(Refusals.MOD_METADATA_INVALID, Debt.MOD_DEFECT);
         table.put(Refusals.MIXIN_CONFIG_INVALID, Debt.MOD_DEFECT);

@@ -34,7 +34,18 @@ public final class RefusalCodesExport {
 
     /** 表头说明：IDE 侧靠它判断这份文件的翻译从哪来、边界在哪。 */
     static final String NOTE =
-            "由 CodeLabels 单一来源生成；翻译取 zh_hint，不许在别处另写一套。记账事件码（EventCodes）不进本表。";
+            "由 CodeLabels 单一来源生成；翻译取 zh_hint，不许在别处另写一套。记账事件码（EventCodes）不进本表。"
+                    + "带 crashMarker 的条目是加载器自身的内部崩溃标记：它不产出拒绝判决，玩家可见文案走崩溃页，"
+                    + "因此不算拒绝码、不进按码聚合的拒绝统计。";
+
+    /**
+     * 内部崩溃标记码：有登记、有文案，但**从不产出拒绝判决**。
+     *
+     * <p>把它们当拒绝码是分类错误，不是「登记了却没产出」：{@code TRACE_INVALID} 讲的是「我们装配出来的 trace
+     * 自己不成立」，放行前遇到它我们抛 {@code INTERNAL_DEFECT}（退出码 3），而不是拒绝制品——用拒绝码送进
+     * 制品判决，等于用我们的 bug 把正常模组判死（appleskin 事故的裁定）。文案留在标签表里供崩溃页取用。
+     */
+    static final Set<String> CRASH_CODES = Set.of(dev.unimute.failure.Refusals.TRACE_INVALID);
 
     private RefusalCodesExport() {}
 
@@ -60,6 +71,9 @@ public final class RefusalCodesExport {
             CodeLabels.Label label = labels.get(index);
             out.append("    {\"code\": ").append(quote(label.code()));
             out.append(", \"kind\": ").append(quote(gaps.contains(label.code()) ? "gap" : "refusal"));
+            if (CRASH_CODES.contains(label.code())) {
+                out.append(", \"crashMarker\": true");
+            }
             out.append(", \"category\": ").append(quote(label.owner().name()));
             out.append(", \"clause\": ").append(quote(label.clause()));
             out.append(", \"zh_hint\": ").append(quote(label.player()));

@@ -99,6 +99,8 @@ public final class CodeTableReconciliation {
     /** 一次对账的全部结果。 */
     public static final class Report {
         public final List<String> violations = new ArrayList<>();
+        /** 登记成「内部崩溃标记」的码：不产出拒绝判决，因此不参与三类拒绝码的核对。 */
+        public final Set<String> crashMarked = new TreeSet<>();
         public final List<Finding> noProductionPoint = new ArrayList<>();
         public final List<Finding> testOnly = new ArrayList<>();
         public final List<Finding> bareLiterals = new ArrayList<>();
@@ -150,6 +152,8 @@ public final class CodeTableReconciliation {
         Set<String> gapValues = enumConstants(root.resolve(gapCodesFile), "CapabilityGapCodes.Code", report);
         Map<String, String> eventValues = constantValues(root.resolve(eventCodesFile), "EventCodes", report);
         report.registeredCodes = registered.size();
+        Set<String> refusalCodes = new TreeSet<>(registered);
+        refusalCodes.removeAll(report.crashMarked);
         report.refusalConstants = new TreeSet<>(refusalValues.values()).size();
         report.gapConstants = gapValues.size();
 
@@ -187,14 +191,14 @@ public final class CodeTableReconciliation {
                 continue;
             }
             countReferences(file, mainReferences, null, refusalValues, gapValues);
-            collectBareLiterals(file, registered, declaredValues, constantNameOfValue, gapValues, report);
-            collectUnregisteredEmissions(file, registered, declaredValues, eventSet, codeConstants, report);
+            collectBareLiterals(file, refusalCodes, declaredValues, constantNameOfValue, gapValues, report);
+            collectUnregisteredEmissions(file, refusalCodes, declaredValues, eventSet, codeConstants, report);
         }
         for (SourceFile file : testFiles) {
             countReferences(file, testReferences, firstTestSite, refusalValues, gapValues);
         }
 
-        for (String code : registered) {
+        for (String code : refusalCodes) {
             int productReferences = mainReferences.getOrDefault(code, 0);
             int testHits = testReferences.getOrDefault(code, 0);
             if (productReferences == 0) {
@@ -225,9 +229,15 @@ public final class CodeTableReconciliation {
     private static Set<String> readRegistration(Path root, Report report) throws IOException {
         String payload = Files.readString(root.resolve(registrationFile), StandardCharsets.UTF_8);
         Set<String> codes = new TreeSet<>();
-        Matcher matcher = registrationEntry.matcher(payload);
-        while (matcher.find()) {
+        for (String line : payload.split("\\n", -1)) {
+            Matcher matcher = registrationEntry.matcher(line);
+            if (!matcher.find()) {
+                continue;
+            }
             codes.add(matcher.group(1));
+            if (line.contains("\"crashMarker\": true")) {
+                report.crashMarked.add(matcher.group(1));
+            }
         }
         if (codes.isEmpty()) {
             report.violations.add(registrationFile + " 里一条 {\"code\": …} 登记都没解析到："
@@ -566,9 +576,11 @@ public final class CodeTableReconciliation {
             Matcher identifiers = identifier.matcher(file.masked().substring(open, close));
             while (identifiers.find()) {
                 String name = identifiers.group();
-                String value = codeConstants.get(name);
-                if (value == null || !codeShape.matcher(value).matches()
-                        || knownCodes.contains(value) || !seen.add(open + identifiers.start())) {
+                String value = codeConstants.getOrDefault(name, "");
+                if (!codeShape.matcher(value).matches()) {
+                    continue;
+                }
+                if (knownCodes.contains(value) || !seen.add(open + identifiers.start())) {
                     continue;
                 }
                 report.unregisteredProduction.add(new Finding(
@@ -632,6 +644,9 @@ public final class CodeTableReconciliation {
                 + " 条（拒绝 " + report.refusalConstants + " / 缺口 " + report.gapConstants + "）；"
                 + "扫描 src/main/java " + report.mainFiles + " 个文件、src/test/java " + report.testFiles + " 个文件");
         out.println();
+        out.println("内部崩溃标记 " + report.crashMarked.size() + " 条（不算拒绝码，不参与下列三类）："
+                + String.join(" ", report.crashMarked));
+        out.println();
         out.println("[违规] " + report.violations.size() + " 条");
         report.violations.forEach(violation -> out.println("  " + violation));
         out.println();
@@ -676,13 +691,13 @@ public final class CodeTableReconciliation {
                 help.flush();
                 return;
             } else {
-                System.err.println("看不懂的参数：" + args[index] + "（用法见 --help）");
+                System.err.println("EXIT_USAGE 看不懂的参数：" + args[index] + "（用法见 --help）");
                 System.exit(2);
                 return;
             }
         }
         if (!Files.isRegularFile(root.resolve(registrationFile))) {
-            System.err.println("这不是仓库根（缺 " + registrationFile + "）：" + root);
+            System.err.println("EXIT_USAGE 这不是仓库根（缺 " + registrationFile + "）：" + root);
             System.exit(2);
             return;
         }

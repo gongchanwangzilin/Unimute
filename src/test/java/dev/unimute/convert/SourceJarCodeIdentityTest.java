@@ -3,8 +3,8 @@ package dev.unimute.convert;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.unimute.failure.AttributionTable;
 import dev.unimute.failure.CodeLabels;
+import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.RefusalTally;
 import dev.unimute.failure.Refusals;
@@ -44,6 +44,18 @@ class SourceJarCodeIdentityTest {
         assertTrue(outcome instanceof SourceJar.Outcome.Opened, "正常包必须放行：" + outcome);
     }
 
+    /** 穿越：归 MOD_DEFECT（制品要往我们目录外写），与配额那五条不是一种债。 */
+    @Test
+    void escapingEntryPathIsRefusedUnderTheRegisteredTraversalCode() throws IOException {
+        Path jar = writeJar("escape.jar", zip -> {
+            zip.putNextEntry(new ZipEntry("../outside/Evil.class"));
+            zip.write(new byte[] {1, 2, 3});
+            zip.closeEntry();
+        });
+        assertRefusedUnder(jar, Refusals.MOD_ARCHIVE_PATH_TRAVERSAL, FailureKind.MOD_DEFECT,
+                RefusalTally.Bucket.MOD_DEFECT);
+    }
+
     @Test
     void entryCountOverLimitIsRefusedUnderItsOwnCode() throws IOException {
         Path jar = writeJar("many-entries.jar", zip -> {
@@ -52,14 +64,16 @@ class SourceJarCodeIdentityTest {
                 zip.closeEntry();
             }
         });
-        assertRefusedUnder(jar, Refusals.ARTIFACT_ENTRY_COUNT_EXCEEDED);
+        assertRefusedUnder(jar, Refusals.ARTIFACT_ENTRY_COUNT_EXCEEDED, FailureKind.LOADER_DEFECT,
+                RefusalTally.Bucket.LOADER_DEFECT);
     }
 
     @Test
     void entryTooLargeIsRefusedUnderItsOwnCode() throws IOException {
         Path jar = writeJar("oversize.jar", zip -> writeZeros(zip, "assets/huge.bin",
                 SourceJar.MAX_ENTRY_UNCOMPRESSED_BYTES + 1L));
-        assertRefusedUnder(jar, Refusals.ARTIFACT_ENTRY_TOO_LARGE);
+        assertRefusedUnder(jar, Refusals.ARTIFACT_ENTRY_TOO_LARGE, FailureKind.LOADER_DEFECT,
+                RefusalTally.Bucket.LOADER_DEFECT);
     }
 
     @Test
@@ -72,14 +86,16 @@ class SourceJarCodeIdentityTest {
                 writeNoise(zip, "assets/chunk-" + index + ".bin", perEntry, index);
             }
         });
-        assertRefusedUnder(jar, Refusals.ARTIFACT_ARCHIVE_LIMIT_EXCEEDED);
+        assertRefusedUnder(jar, Refusals.ARTIFACT_ARCHIVE_LIMIT_EXCEEDED, FailureKind.LOADER_DEFECT,
+                RefusalTally.Bucket.LOADER_DEFECT);
     }
 
     @Test
     void compressionBombIsRefusedUnderItsOwnCode() throws IOException {
         Path jar = writeJar("bomb.jar", zip -> writeZeros(zip, "assets/zeros.bin",
                 SourceJar.COMPRESSION_RATIO_FLOOR_BYTES + 1024L * 1024L));
-        assertRefusedUnder(jar, Refusals.ARTIFACT_COMPRESSION_RATIO_EXCEEDED);
+        assertRefusedUnder(jar, Refusals.ARTIFACT_COMPRESSION_RATIO_EXCEEDED, FailureKind.LOADER_DEFECT,
+                RefusalTally.Bucket.LOADER_DEFECT);
     }
 
     @Test
@@ -104,7 +120,8 @@ class SourceJarCodeIdentityTest {
             zip.write(outer);
             zip.closeEntry();
         });
-        assertRefusedUnder(jar, Refusals.ARTIFACT_NESTED_TOO_DEEP);
+        assertRefusedUnder(jar, Refusals.ARTIFACT_NESTED_TOO_DEEP, FailureKind.LOADER_DEFECT,
+                RefusalTally.Bucket.LOADER_DEFECT);
     }
 
     /**
@@ -112,14 +129,17 @@ class SourceJarCodeIdentityTest {
      *
      * <p>只断言码名会漏掉「码对了但没文案」——那种拒绝打到玩家脸上仍然是一个字符串。
      */
-    private static void assertRefusedUnder(Path jar, String expectedCode) throws IOException {
+    private static void assertRefusedUnder(
+            Path jar, String expectedCode, FailureKind expectedKind, RefusalTally.Bucket expectedBucket)
+            throws IOException {
         SourceJar.Outcome outcome = SourceJar.read(jar);
         assertTrue(outcome instanceof SourceJar.Outcome.Refused, "这个包必须被拒，实际：" + outcome);
         LoadRefusal refusal = ((SourceJar.Outcome.Refused) outcome).refusal();
         assertEquals(expectedCode, refusal.code(), "拒绝行里的码必须是码表里那一条");
         assertEquals(expectedCode, CodeLabels.require(refusal.code()).code(), "每条码必须有玩家文案");
-        assertEquals(AttributionTable.Debt.OUR_DEBT, AttributionTable.of(refusal.code(), true),
-                "展开限额是我们设的，归加载器自身");
+        assertEquals(expectedKind, refusal.kind(), "归因形态必须与这条码的债一致");
+        assertEquals(expectedBucket, RefusalTally.bucketOf(refusal),
+                "桶只有一个来源：RefusalTally.bucketOf（配额进 LOADER_DEFECT，不进 LOADER_SELF_DEFECT）");
         assertTrue(RefusalTally.of(List.of(refusal)).byCode().containsKey(expectedCode),
                 "tally 必须按这个码聚合出一行，而不是掉进「其它」");
     }

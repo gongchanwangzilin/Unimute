@@ -109,6 +109,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         CLIENT_JAR_WITH_LIBRARIES("client-jar+libraries"),
         CLIENT_JAR("client-jar"),
         HOST_JAR("host-jar"),
+        /**
+         * 索引 jar，且产物**自报**「版本清单声明的库全并进来了」（{@code libraries.declared == libraries.resolved > 0}）。
+         * 与 {@link #HOST_JAR} 分开：后者没有库清单，永远说不了「本版本确实没有这个类」。
+         */
+        HOST_INDEX_WITH_LIBRARIES("host-index+libraries"),
         CLASSES_DIRECTORY("classes-dir"),
         CALLER_INDEX("caller-index");
 
@@ -347,7 +352,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         }
         if (coverage == ClassCoverage.COMPLETE
                 && indexProvenance.source() != BuildSource.CLIENT_JAR_WITH_LIBRARIES
-                && indexProvenance.source() != BuildSource.CLIENT_JAR) {
+                && indexProvenance.source() != BuildSource.CLIENT_JAR
+                && indexProvenance.source() != BuildSource.HOST_INDEX_WITH_LIBRARIES) {
             throw new IllegalArgumentException(
                     "COMPLETE 只允许来自「客户端 jar + 已解析库清单」这一种建源，实际是 "
                             + indexProvenance.source() + "：别的建源证明不了库全在索引里");
@@ -796,7 +802,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 AccessWidenerView.empty(),
                 libraries,
                 merged ? ClassCoverage.COMPLETE : ClassCoverage.INCOMPLETE,
-                new IndexProvenance(BuildSource.HOST_JAR, provenanceStateOf(jarPath)));
+                new IndexProvenance(
+                        merged ? BuildSource.HOST_INDEX_WITH_LIBRARIES : BuildSource.HOST_JAR,
+                        provenanceStateOf(jarPath)));
         registry.aliasAudit = aliased.audit();
         return registry;
     }

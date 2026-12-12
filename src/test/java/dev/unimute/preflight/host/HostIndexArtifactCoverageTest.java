@@ -78,6 +78,11 @@ class HostIndexArtifactCoverageTest {
     }
 
     private static JarInjectionTargetRegistry registryOf(Path indexJar, Path modJar) throws IOException {
+        // 夹具必须落一个**真实文件**：`HostClassIndex.ofArtifacts` 的判据是「索引源是文件」，
+        // 放宽它会把「我们没取到」变成「索引里有」——那是这条闸门存在的原因，所以修的是夹具不是判据。
+        if (!Files.isRegularFile(modJar)) {
+            modJar(modJar);
+        }
         JarInjectionTargetRegistry base = JarInjectionTargetRegistry.fromHostJar(indexJar);
         HostClassIndex.ArtifactIndex artifacts = HostClassIndex.ofArtifacts(List.of(
                 HostClassIndex.IndexSource.artifact(modJar.getFileName().toString(), modJar)));

@@ -8,9 +8,22 @@
 #
 # 判决三项同看（2026-11-29 主导者定）：**退出码 + stdout 判决行 + 有没有未捕获崩溃**。
 # 单看退出码会把「带码拒绝」和「我们崩了」记成同一个数——`EXIT_REFUSED` 与 JVM 未捕获崩溃的默认码都是 1。
+#
+# 归因顺序（判据只在 scripts/lib/verdict.sh 一处，本脚本不自己判）：
+#   ① 先找 stdout 判决行：`PASS` / `REFUSED` / `refusal <类别>/<码> clause=… subject=… detail=…`
+#      （以及引导链在进加载器之前的 `UNIMUTE_LAUNCH_REFUSED code=<码>`）。找到就按判决行归因。
+#   ② 找不到判决行：记「没跑起来」（DID_NOT_RUN），并把**命令行、退出码、stderr 首行原样**打出来。
+#      这一档绝不许记成「被拒绝」——退出码 1 在「按条款拒绝」与「JVM 未捕获崩溃」之间是同一个数。
+#   ③ 有未捕获崩溃（`Exception in thread "main"`，或原版崩溃报告）且没有拒绝判决行 → CRASHED：
+#      它同样是「没有判决」，只是原因已知；崩溃的结论不许写成拒绝。
+#
+# 退出码语义（加载器侧，LoaderMain / BootMain 共用）：
+#   0 计划（放行未执行）/ 正常结束；1 按条款拒绝；2 参数错；3 加载器自身崩溃；4 超时仍在跑；5 无判决。
+# 本脚本自己的退出码沿用被启动那一次：0 正常结束 / 1 引导链拒绝 / 3 子 JVM 非零退出 / 4 超时仍在跑，
+# 2 是本脚本自己的用法与安全检查错误。
 # 最后一行 `SANDBOX_VERDICT …` 是机器可读的那份：
 #   RAN          退出码 0/4，日志里有 `UNIMUTE_PROGRESS step=` 行，零未捕获崩溃
-#   REFUSED      日志里有 `UNIMUTE_LAUNCH_REFUSED code=<码>`
+#   REFUSED      日志里有拒绝判决行：`REFUSED` / `refusal <类别>/<码> …` / `UNIMUTE_LAUNCH_REFUSED code=<码>`
 #   CRASHED      日志里有 `Exception in thread "main"`，**或**原版自己写了崩溃报告
 #                （`#@!@# Game crashed!` / `crash-reports/crash-<日期>-…-client.txt`）。
 #                后者是崩在渲染/服务端线程的形态：没有 main 异常，只看那条会把游戏内崩溃记成 UNKNOWN_STOP。
@@ -78,6 +91,8 @@ MOD_MAPPINGS_LIST=()
 # 被当成一个路径，报出来是「classpath 里的 jar 不存在」——而真因是脚本只认一个平台。
 # 判据只活在 scripts/lib/platform.sh 一处：六份脚本各写一遍，就会有六份漂法。
 . "$HERE/lib/platform.sh"
+# 判决归因（退出码 / 判决行 / 未捕获崩溃 三项同看）也只在这一处，本脚本不自己判。
+. "$HERE/lib/verdict.sh"
 CLASSPATH_SEP=$(unimute_cp_sep)
 MOD_MAPPINGS_SEP=$CLASSPATH_SEP
 if [ -n "${UNIMUTE_MOD_MAPPINGS:-}" ]; then
@@ -125,7 +140,7 @@ while [ $# -gt 0 ]; do
         --extra-jvm-arg) EXTRA_JVM_ARG_LIST+=("$2"); shift 2 ;;
         --game-arg) GAME_ARG_LIST+=("$2"); shift 2 ;;
         --no-run) RUN=0; shift ;;
-        -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,69p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit $USAGE_EXIT ;;
     esac
 done
@@ -337,25 +352,33 @@ echo "SANDBOX_RUN sandbox=$SANDBOX gameDir=$RUN_DIR version=$VERSION timeout=${T
 # 出生区推进的**速率**只有配着这段墙钟才有意义：绝对点数取决于这台机器这段时间有多挤，
 # 而判据脚本要把它当证据打出来（同一份代码实测 300 秒涨 40 点、600 秒涨 17 点）。
 LAUNCH_STARTED=$(date +%s)
-"${BOOT_CMD[@]}" > "$LOG" 2>&1
+# 两条流分开收：单列 stderr 不是要和日志分家，是为了让「stderr 首行」有定义——
+# 「没跑起来」那一档必须把命令行、退出码、stderr 首行原样摆出来，否则 13 件 exit=1 零判决行
+# 的分布与「13 件全部被拒」在纸上一模一样（实测踩过）。收完再把 stderr 逐行加前缀并进日志，
+# 证据一条不丢，只是标明它来自哪条流。
+STDERR_LOG="$LOG.stderr"
+"${BOOT_CMD[@]}" > "$LOG" 2> "$STDERR_LOG"
 CODE=$?
 elapsed=$(( $(date +%s) - LAUNCH_STARTED ))
+if [ -s "$STDERR_LOG" ]; then
+    sed 's/^/[STDERR] /' "$STDERR_LOG" >> "$LOG"
+fi
 
 # 日志语言未定：原版在中文环境下打「准备生成区域中：N%」，英文是 "Preparing spawn area: N%"。
 # 中文那支必须**同时**认全角冒号与半角冒号：实测游戏在中文 locale 下打全角（U+FF1A），
 # 而正则只写半角，于是 76 行单调递增的出生区进度一条都没匹配到，成功启动被判成 spawn=0——
 # 与「没跑起来」长得一模一样，而那正是「引导链启动」唯一能拿出来的运行分证据。
-SPAWN_RE='Preparing spawn area: *[0-9]+%|准备生成区域中[：:]? *[0-9]+%'
-LAG_RE="Can't keep up|无法跟上|后运行了"
-atlas=$(grep -a -c -E "Created: [0-9]+x[0-9]+x[0-9]+ minecraft:textures/atlas/" "$LOG")
-spawn_lines=$(grep -a -c -E "$SPAWN_RE" "$LOG")
-spawn_first=$(grep -a -o -E "$SPAWN_RE" "$LOG" | head -1)
-spawn_last=$(grep -a -o -E "$SPAWN_RE" "$LOG" | tail -1)
-lag_lines=$(grep -a -c -E "$LAG_RE" "$LOG")
+# 判据正则都在 scripts/lib/verdict.sh（UNIMUTE_SPAWN_RE / UNIMUTE_ATLAS_RE / UNIMUTE_LAG_RE），
+# 本脚本不再各留一份：同一件事写两处，两处迟早给出不同结论。
+atlas=$(unimute_atlas_lines "$LOG")
+spawn_lines=$(unimute_spawn_lines "$LOG")
+spawn_first=$(grep -a -o -E "$UNIMUTE_SPAWN_RE" "$LOG" | head -1)
+spawn_last=$(grep -a -o -E "$UNIMUTE_SPAWN_RE" "$LOG" | tail -1)
+lag_lines=$(unimute_lag_lines "$LOG")
 tick_first=$(grep -a -o -E "ticks=[0-9]+" "$LOG" | head -1 | cut -d= -f2)
 tick_last=$(grep -a -o -E "ticks=[0-9]+" "$LOG" | tail -1 | cut -d= -f2)
-tick_lines=$(grep -a -c "TICKPROBE" "$LOG")
-crashes=$(grep -a -c 'Exception in thread "main"' "$LOG")
+tick_lines=$(unimute_tick_lines "$LOG")
+crashes=$(unimute_main_exceptions "$LOG")
 # 品牌泄漏只看**品牌面**：窗口标题（UNIMUTE_TITLE）、我们注入的资源包（UNIMUTE_UI）、失败页文案
 # （UNIMUTE_FAILURE）。报表行（`abandoned create（FORGE）…`）、模组类名（`FlywheelForge#<init>`）、
 # 游戏与模组自己的行一律不进来——旧口径把这几类都数成泄漏，于是我们越诚实交代这个数越大
@@ -370,15 +393,15 @@ if [ "${brand_surface:-0}" -eq 0 ]; then
     brand_note="   （本次没有品牌面可查：surface=0，这个 0 不算证据）"
 fi
 
-# 三项同看，缺一项就把「崩了」和「拒绝了」混成一个数。
-refusal_code=$(grep -a -o -m1 -E 'UNIMUTE_LAUNCH_REFUSED code=[A-Z_]+' "$LOG" | cut -d= -f2)
+# 三项同看（判决行优先、退出码作佐证、崩溃单独成档），判据只在 scripts/lib/verdict.sh 一处。
+refusal_code=$(unimute_refusal_code "$LOG")
 failure_code=$(grep -a -o -m1 -E 'UNIMUTE_PROGRESS outcome=failure-page code=[A-Z_]+' "$LOG" | cut -d= -f2)
-progress_steps=$(grep -a -c 'UNIMUTE_PROGRESS' "$LOG")
+progress_steps=$(unimute_progress_steps "$LOG")
 # 阶段推进行单独数一份：不是每个 UNIMUTE_PROGRESS 行都带 step=（mod=、mods=、outcome= 都不带），
 # 拿 step= 的行数当「走了几步」会把一条已经走完的引导链数成 1 步。
-step_lines=$(grep -a -c -E 'UNIMUTE_PROGRESS step=[A-Z_]+' "$LOG")
+step_lines=$(unimute_step_lines "$LOG")
 # 「跑起来过」的正数自证：进度行、atlas、出生区，任一项非零就说明 JVM 真的进到过我们的引导链里。
-run_evidence=$((progress_steps + atlas + spawn_lines))
+run_evidence=$(unimute_run_evidence "$LOG")
 child_exit=$(grep -a -o -m1 -E 'CHILD_EXIT -?[0-9]+' "$LOG" | cut -d' ' -f2)
 # 谁结束了这一次：`deadline` = 我们的脚本到点杀了子进程（EXIT_TIMEOUT=4），`child-exit` = 子进程自己退出。
 # 这两者在报表上必须分开：契约里「跑起来了」要求的是后者，前者只证明它还活着。
@@ -386,40 +409,19 @@ case "${CODE:-1}" in
     4) stop_reason=deadline ;;
     *) stop_reason=child-exit ;;
 esac
-# 游戏自己崩的证据：原版崩在渲染/服务端线程时**没有** `Exception in thread "main"`，
-# 只留下 `#@!@# Game crashed!` 与 `crash-reports/crash-<日期>-…-client.txt`。
-# 我们自己的失败页写的是 `crash-reports/unimute-boot-…`，所以这里只认原版那一组，不重叠。
-# `CHILD_CRASH_REPORT` 是 `BootMain` 那一档：两份流里没有异常行、但游戏目录留下了原版崩溃报告。
-# 它也必须算「游戏崩了」——否则这一档会顺着退出码 3 被记成 `crash_source=loader`，把游戏的崩溃
-# 算到加载器头上（归因错一次，玩家与模组作者两边都输）。
-game_crash=$(grep -a -c -E '#@!@# Game crashed!|crash-reports/crash-[0-9]{4}-[0-9]{2}-|CHILD_CRASH_REPORT' "$LOG")
-if [ "$crashes" -gt 0 ]; then
-    # 未捕获崩溃优先：有它就是崩了，无论退出码几。
-    VERDICT=CRASHED
-    crash_source=main
-elif [ "$game_crash" -gt 0 ]; then
-    VERDICT=CRASHED
-    crash_source=game
-elif [ -n "${refusal_code:-}" ]; then
-    VERDICT=REFUSED
-elif [ "${CODE:-1}" = "2" ]; then
-    VERDICT=USAGE
-elif [ "$run_evidence" -gt 0 ]; then
-    case "${CODE:-1}" in
-        0) VERDICT=RAN ;;
-        3) VERDICT=CRASHED; crash_source=loader ;;
-        4) VERDICT=TIMED_OUT ;;
-        5) VERDICT=NO_DECISION ;;
-        *) VERDICT=UNKNOWN_STOP ;;
-    esac
-else
-    # 一条进度行、一条 atlas、一条出生区都没有：不是被拒绝，是我们根本没把它跑起来。
-    VERDICT=DID_NOT_RUN
-fi
+# 游戏自己崩的证据也数一份，只用于打印：归因已经在放置判决的那个函数里做完。
+game_crash=$(unimute_game_crash_lines "$LOG")
+VERDICT_FIELDS=$(unimute_verdict "$LOG" "${CODE:-1}")
+verdict_field() { printf '%s\n' "$VERDICT_FIELDS" | tr ' ' '\n' | sed -n "s/^$1=//p"; }
+VERDICT=$(verdict_field verdict)
+judgement=$(verdict_field judgement)
+crash_source=$(verdict_field crash)
 
 echo "=== evidence ==="
 echo "log:          $LOG"
 echo "verdict:      $VERDICT   (退出码 + 判决行 + 未捕获崩溃 三项同看；DID_NOT_RUN = 没跑起来，不是被拒绝)"
+# 判决行单独一行打出来：没有判决行时这一行会把命令行、退出码、stderr 首行原样摆出来。
+unimute_no_judgement_report "$LOG" "${CODE:-1}" "$RECIPE" "$STDERR_LOG"
 echo "exit:         $CODE   child_exit=${child_exit:-none}   progress_steps=$progress_steps (step= 行 $step_lines)"
 echo "refusal:      ${refusal_code:-none}   failure_page: ${failure_code:-none}"
 echo "atlas:        $atlas"
@@ -429,7 +431,7 @@ echo "stop:         $stop_reason   (deadline = 脚本到点杀了子进程，只
 echo "main loop:    $lag_lines line(s) matching \"Can't keep up | 后运行了\"（主循环判据）"
 echo "brand leaks:  $brand / surface=$brand_surface   (品牌面里的 Forge/FML/earlydisplay/KnotClient，必须为 0)$brand_note"
 echo 'main exceptions: '"$crashes"
-VERDICT_LINE="SANDBOX_VERDICT verdict=$VERDICT elapsed=${elapsed}s stop=$stop_reason crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand brand_surface=${brand_surface:-0}"
+VERDICT_LINE="SANDBOX_VERDICT verdict=$VERDICT judgement=$judgement elapsed=${elapsed}s stop=$stop_reason crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand brand_surface=${brand_surface:-0}"
 echo "$VERDICT_LINE"
 # 判决行**同时写进日志本身**：日志是会被单独拿走判读的东西（CI artifact 就只上传它），
 # 而这一行刚才只在终端上。判据脚本读日志时找不到它，就会报「判决行缺失」——

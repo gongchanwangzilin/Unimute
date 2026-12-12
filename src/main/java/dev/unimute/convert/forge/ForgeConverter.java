@@ -224,19 +224,41 @@ public final class ForgeConverter {
                 List<dev.unimute.failure.CapabilityGap> gaps,
                 List<UmIr.UnmappedDeclaration> observations,
                 List<IgnoredDeclaration> ignoredDeclarations,
-                String source) implements Outcome {
+                String source,
+                Map<String, GapLedger.DeclarationSurface> surfaces) implements Outcome {
 
             public Converted {
                 source = source == null || source.isBlank() ? "FRESH" : source;
                 observations = List.copyOf(observations == null ? List.of() : observations);
                 irs = List.copyOf(irs);
+                surfaces = Map.copyOf(surfaces == null ? Map.of() : surfaces);
+            }
+
+            /**
+             * 这个模组的对账分母。
+             *
+             * <p>取不到就抛，不给一个空 surface：多模组制品里某个 modId 没有分母，说明汇出这一步漏了它，
+             * 而「没有分母」被当成「对过账了」正是这条判据以前失效的方式。
+             */
+            public GapLedger.DeclarationSurface surfaceFor(UmIr.Mod ir) {
+                GapLedger.DeclarationSurface surface = surfaces.get(ir.mod().id());
+                if (surface == null) {
+                    throw new IllegalStateException("模组 " + ir.mod().id() + " 没有对账分母：逐段声明面对账无从谈起");
+                }
+                return surface;
             }
 
             public Converted(
                     UmIr.Mod ir,
                     List<dev.unimute.failure.CapabilityGap> gaps,
                     List<IgnoredDeclaration> ignoredDeclarations) {
-                this(List.of(ir), gaps, List.of(), ignoredDeclarations, "FRESH");
+                this(
+                        List.of(ir),
+                        gaps,
+                        List.of(),
+                        ignoredDeclarations,
+                        "FRESH",
+                        Map.of(ir.mod().id(), GapLedger.DeclarationSurface.unavailable("便捷构造没有带原件清单计数")));
             }
 
             public Converted(
@@ -244,7 +266,13 @@ public final class ForgeConverter {
                     List<dev.unimute.failure.CapabilityGap> gaps,
                     List<UmIr.UnmappedDeclaration> observations,
                     List<IgnoredDeclaration> ignoredDeclarations) {
-                this(List.of(ir), gaps, observations, ignoredDeclarations, "FRESH");
+                this(
+                        List.of(ir),
+                        gaps,
+                        observations,
+                        ignoredDeclarations,
+                        "FRESH",
+                        Map.of(ir.mod().id(), GapLedger.DeclarationSurface.unavailable("便捷构造没有带原件清单计数")));
             }
 
             /**
@@ -265,7 +293,12 @@ public final class ForgeConverter {
 
             /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
             public GapLedger.Reconciliation reconciliation() {
-                return GapLedger.reconcile(ir(), gaps);
+                return reconciliationOf(ir());
+            }
+
+            /** 同上，但按传入的那一份 IR 取分母：多模组制品逐份对账。 */
+            public GapLedger.Reconciliation reconciliationOf(UmIr.Mod ir) {
+                return GapLedger.reconcile(ir, gaps, surfaceFor(ir));
             }
 
             /** 被忽略的 Mixin 配置键（{@code <配置>#<键>}），供 PASS 行逐条列出。 */
@@ -337,6 +370,17 @@ public final class ForgeConverter {
         /** 入口点扫描覆盖的类条目数，缺入口点时原样报出来（否则「没找到」与「没扫描」分不清）。 */
         private int scannedClassEntries;
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+        /**
+         * 逐段「原件里写了多少条」——对账的分母。只在读原件的那一处数
+         * （{@code [[mods]]} 表、{@code [[mixins]]} 与 manifest 里声明的配置）。
+         */
+        private final Map<GapLedger.Segment, Integer> declaredCounts =
+                new java.util.EnumMap<>(GapLedger.Segment.class);
+        /**
+         * 每个模组在制品里扫描到几个 {@code @Mod} 类——入口点段的分母。零个是合法形态
+         * （多模组制品里某个 modId 没有入口类），所以它不能被写成「恒为 1」。
+         */
+        private final Map<String, Integer> declaredEntrypointsByMod = new TreeMap<>();
         /** 我们没映射的元数据键的声明名；键走缺口台账，不走 CLS-006 硬拒（见 {@link GapLedger#split(List, Set)}）。 */
         private final Set<String> metadataKeys = new java.util.LinkedHashSet<>();
         private final List<IgnoredDeclaration> ignored = new ArrayList<>();
@@ -403,12 +447,22 @@ public final class ForgeConverter {
                                         .toList()));
                 return new Outcome.Refused(refusal, Optional.of(audit), List.copyOf(ignored));
             }
+            List<UmIr.Mod> mods = assembleMods(identities, entrypoints);
+            Set<String> declaredIds = identities.stream()
+                    .map(UmIr.Identity::id)
+                    .collect(java.util.stream.Collectors.toCollection(TreeSet::new));
+            String carrierModId = mods.stream()
+                    .filter(mod -> !mod.entrypoints().isEmpty())
+                    .map(mod -> mod.mod().id())
+                    .findFirst()
+                    .orElse(mods.get(0).mod().id());
             return new Outcome.Converted(
-                    assembleMods(identities, entrypoints),
+                    mods,
                     split.gaps(),
                     split.notes(),
                     List.copyOf(ignored),
-                    "FRESH");
+                    "FRESH",
+                    surfacesFor(mods, declaredIds, carrierModId));
         }
 
         /** 每个 {@code [[mods]]} 表一条身份；同一个 modId 在同一制品里出现两次是元数据缺陷（身份不唯一）。 */
@@ -461,6 +515,67 @@ public final class ForgeConverter {
                         List.of()));
             }
             return List.copyOf(mods);
+        }
+
+        /**
+         * 每个模组一份对账分母（读原件时数出来的条数）。
+         *
+         * <p>口径——每段为什么能对、或者为什么不能：
+         * <ul>
+         *   <li>{@code entrypoints}：本模组在扫描里命中几个 {@code @Mod} 类（0 或 1；超过 1 已整件拒绝），
+         *       与 IR 里的 {@code entrypoints} 条数比。</li>
+         *   <li>{@code mixins}：{@code [[mixins]]} 与 manifest 里声明了几条配置。mixin 配置是**制品级**的：
+         *       只有承接制品作用域的那一份 IR 带着它们，所以其余模组这一栏的分母是 0。</li>
+         *   <li>{@code dependencies}：{@code [[dependencies.<modid>]]} 的<b>块数</b>，按表头（声明方）归到各模组。
+         *       表头写的是本制品之外的 modId、或表头判不出来的块，与承载口径一致地归给承接制品作用域的那个模组。
+         *       一个块就是一个依赖点；{@code side}/{@code ordering} 是它的子字段留痕，不进分子分母。</li>
+         * </ul>
+         */
+        /**
+         * 这个模组在原件里声明了几个依赖点（{@code [[dependencies.<modid>]]} 块）。
+         *
+         * <p>归属规则与 {@link #dependenciesFor} 完全一致：表头写着这个 modId 的算它自己的；表头写了本制品之外的
+         * modId（真实制品 xaerominimap 就这样）、或表头判不出来的块（{@link DependencyMappingResult#UNOWNED}），
+         * 由承接制品作用域的那一份 IR 认领。规则只写一份，分母与分子才不会各说一套。
+         */
+        private int declaredDependencyPoints(String modId, Set<String> declaredIds, boolean carrier) {
+            int own = 0;
+            int unattributed = 0;
+            for (Map.Entry<String, Integer> entry : dependencyMapping.declaredPointsByOwner().entrySet()) {
+                if (modId.equals(entry.getKey())) {
+                    own += entry.getValue();
+                } else if (!declaredIds.contains(entry.getKey())) {
+                    unattributed += entry.getValue();
+                }
+            }
+            return own + (carrier ? unattributed : 0);
+        }
+
+        private Map<String, GapLedger.DeclarationSurface> surfacesFor(
+                List<UmIr.Mod> mods, Set<String> declaredIds, String carrierModId) {
+            int declaredMixins = declaredCounts.getOrDefault(GapLedger.Segment.MIXIN_CONFIGS, 0);
+            Map<String, GapLedger.DeclarationSurface> surfaces = new TreeMap<>();
+            for (UmIr.Mod mod : mods) {
+                String modId = mod.mod().id();
+                int declaredEntrypointCount =
+                        declaredEntrypointsByMod.getOrDefault(modId, mod.entrypoints().size());
+                int declaredMixinCount = mod.mixins().isEmpty() ? 0 : declaredMixins;
+                boolean carrier = modId.equals(carrierModId);
+                surfaces.put(
+                        modId,
+                        new GapLedger.DeclarationSurface(
+                                Map.of(
+                                        GapLedger.Segment.ENTRYPOINTS,
+                                        declaredEntrypointCount,
+                                        GapLedger.Segment.MIXIN_CONFIGS,
+                                        declaredMixinCount,
+                                        GapLedger.Segment.DEPENDENCIES,
+                                        declaredDependencyPoints(modId, declaredIds, carrier)),
+                                Map.of(),
+                                Map.of(),
+                                Map.of()));
+            }
+            return Map.copyOf(surfaces);
         }
 
         /**
@@ -517,6 +632,12 @@ public final class ForgeConverter {
                 refuseModDefect(
                         dev.unimute.failure.Refusals.TARGET_VERSION_MISMATCH,
                         "目标版本闸门拒绝： " + mismatch.detail(),
+                        List.of(MODS_TOML + "#loaderVersion"));
+            }
+            if (verdict instanceof TargetVersion.UnknownLine unknown) {
+                refuseLoaderDefect(
+                        dev.unimute.failure.Refusals.TARGET_VERSION_UNKNOWN_LINE,
+                        "目标版本闸门拒绝： " + unknown.detail(),
                         List.of(MODS_TOML + "#loaderVersion"));
             }
             if (verdict instanceof TargetVersion.Unparseable unparseable) {
@@ -828,6 +949,7 @@ public final class ForgeConverter {
                                     + "无法在不猜测的前提下选出唯一入口点",
                             annotated.stream().map(ForgeModClass::entry).toList());
                 }
+                declaredEntrypointsByMod.put(only.id(), annotated.size());
                 return List.of(List.of(entrypointOf(only, annotated.get(0))));
             }
             Map<String, List<ForgeModClass>> byDeclaredId = new TreeMap<>();
@@ -873,6 +995,7 @@ public final class ForgeConverter {
                                     + "）：一个模组只能有一个入口类，无法在不猜测的前提下选出唯一入口点",
                             candidates.stream().map(ForgeModClass::entry).toList());
                 }
+                declaredEntrypointsByMod.put(identity.id(), candidates.size());
                 perMod.add(candidates.isEmpty()
                         ? List.of()
                         : List.of(entrypointOf(identity, candidates.get(0))));
@@ -1023,6 +1146,7 @@ public final class ForgeConverter {
             for (String configEntry : manifestMixinConfigs()) {
                 declared.putIfAbsent(configEntry, MANIFEST_ENTRY + "#" + MIXIN_CONFIGS_ATTRIBUTE);
             }
+            declaredCounts.put(GapLedger.Segment.MIXIN_CONFIGS, declared.size());
             for (Map.Entry<String, String> entry : declared.entrySet()) {
                 convertMixinConfig(entry.getKey(), entry.getValue());
             }
@@ -1731,6 +1855,24 @@ public final class ForgeConverter {
                     "CLS-006",
                     detail,
                     new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, locations)));
+            throw new ForgeRefusalSignal(refusal, Optional.empty());
+        }
+
+        /**
+         * 我方缺陷：我们的编号表缺了一代，制品给的是真证据（和 {@link #refuseModDefect} 同一套闸门），
+         * 但缺的东西在我们这边。<b>没有可指向制品的证据</b>，所以归因走 {@code LoaderInternal}——
+         * 拿 {@code SingleModArtifact} 报它会把我们的表缺口算成模组写了坏版本。
+         */
+        private void refuseLoaderDefect(String code, String detail, List<String> locations) {
+            LoadRefusal refusal = Refusals.refuse(new FailureClassifier.Draft(
+                    code,
+                    "depend/LoaderVersionLine",
+                    "CLS-028",
+                    detail + "（证据位置：" + locations + "）",
+                    new Attribution.LoaderInternal(
+                            "depend/LoaderVersionLine",
+                            "加载器编号表之外的更新编号线必须拒绝，不许放行到运行期再看",
+                            true)));
             throw new ForgeRefusalSignal(refusal, Optional.empty());
         }
 

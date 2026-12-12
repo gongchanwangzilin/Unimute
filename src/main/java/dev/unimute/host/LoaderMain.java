@@ -159,6 +159,9 @@ public final class LoaderMain {
         } catch (WrittenBytecodeVerification.WrittenBytecodeInvalid invalid) {
             // 写回校验拒绝：坏字节是我们自己写出来的，这是判定，不是崩溃——走拒绝档并带码。
             return refuseWrittenBytecode(invalid, out);
+        } catch (dev.unimute.preflight.host.MappingProfile.MissingProfile missing) {
+            // 目标版本没有档案：装配点不会退回默认版本（那等于「猜一份」），在这里落成带码拒绝。
+            return refuseMappingProfile(missing, out);
         } catch (IOException | RuntimeException failure) {
             return refuseUncaught(failure, artifactNamesOf(args), err);
         } catch (LinkageError failure) {
@@ -577,8 +580,9 @@ public final class LoaderMain {
         // 转换器的目标类名归位表来自同一次宿主投影：Jade 这类制品的 refmap 只有成员键、没有类级映射，
         // renameClass 无从下手，只能由装配层把这张表递进去（{@code TargetProjection.shared()} 在没有属性时恒空）。
         if (hostProjection != null) {
+            // 档案取自装配点解析出的那一份：这里再取一次就会出现「转换器按 A 版、投影按 B 版」。
             pipeline.useTargetProjection(dev.unimute.convert.TargetProjection.of(
-                    hostProjection, dev.unimute.preflight.host.MappingProfile.minecraft1201()));
+                    hostProjection, pipeline.profile()));
         }
         out.println("target-projection present=" + pipeline.hasTargetProjection()
                 + (hostProjection == null
@@ -1020,6 +1024,30 @@ public final class LoaderMain {
                 invalid.detail(),
                 new Attribution.LoaderInternal(
                         "host-class-loader", "写回宿主类之前，字节必须通过数据流校验", true)));
+        out.println("REFUSED");
+        out.println("refusal " + refusal);
+        RefusalTally tally = RefusalTally.of(List.of(refusal));
+        Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+        out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_SELF_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_SELF_DEFECT)
+                + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                + " total=" + tally.total());
+        printTallyByCode(tally, out);
+        return EXIT_REFUSED;
+    }
+
+    /**
+     * 目标版本没有档案：与制品级拒绝同一条出口（{@value #EXIT_REFUSED}），理由由档案类自己给。
+     *
+     * <p>为什么不让它落进 {@code refuseUncaught}：那是 {@value #EXIT_ERROR}（崩溃档）。
+     * 缺档案是「我们没做到、这次不装载」，玩家要的是「换回有档案的版本」或「等我们补」，
+     * 而不是一条崩溃诊断。
+     */
+    private static int refuseMappingProfile(
+            dev.unimute.preflight.host.MappingProfile.MissingProfile missing, PrintStream out) {
+        LoadRefusal refusal = missing.refusal();
         out.println("REFUSED");
         out.println("refusal " + refusal);
         RefusalTally tally = RefusalTally.of(List.of(refusal));

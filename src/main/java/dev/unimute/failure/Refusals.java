@@ -261,6 +261,25 @@ public final class Refusals {
     public static final String TARGET_VERSION_MISMATCH = "TARGET_VERSION_MISMATCH";
 
     /**
+     * 制品只声明了加载器版本，而那条编号指向一条我们编号表里没有、且比表里最新一代还新的版本线。
+     *
+     * <p>与 {@link #TARGET_VERSION_MISMATCH} 分开的理由：那条能说出「制品要 X、我们是 Y」，归 {@code MOD_DEFECT}；
+     * 这一条只能说「它要的那一代我们不认识」，缺的是我们的表，归 {@code LOADER_DEFECT}。
+     * 两条都拒绝，但玩家要做的动作不同：前者换制品，后者交报告等我们补编号线。
+     * 也正因为归责不同，混成一个码会让「按码聚合」把我们的表缺口算成模组写了坏版本。
+     */
+    public static final String TARGET_VERSION_UNKNOWN_LINE = "TARGET_VERSION_UNKNOWN_LINE";
+
+    /**
+     * 目标 Minecraft 版本没有版本档案：我们根本不知道那一版用哪套命名空间、用哪张映射表。
+     *
+     * <p>与 {@link #TARGET_VERSION_UNKNOWN_LINE} 分开：那条是制品声明的编号线我们不认识，这条是我们自己
+     * 连目标版本都不支持。两者都归 {@code LOADER_DEFECT}，但读者不同——前者写在制品拒绝行里给玩家看，
+     * 后者是装配点自述「这次跑的版本我们没有档案」。
+     */
+    public static final String MAPPING_PROFILE_ABSENT = "MAPPING_PROFILE_ABSENT";
+
+    /**
      * 同一制品在**同一个资源领域**里同时用了两族 API，且我们证不出它的运行期分支是互斥的。
      *
      * <p><b>什么情况才算命中</b>（判据写死，不许靠猜）：扫制品字节码的类型引用，
@@ -724,6 +743,35 @@ public final class Refusals {
     public static final String MIXIN_CLASS_ABSENT = "MIXIN_CLASS_ABSENT";
 
     /**
+     * 计划期同一个注册项 id 存活了两次。
+     *
+     * <p><b>什么情况才算命中</b>：计划期的唯一性合并之后，同一个 {@code namespace:path} 仍然有两份来源各自声称
+     * 要注册它——也就是说合并这一层没把它合并掉。计划期唯一性是加载器自己的产出（A3），不是制品声明面的事实；
+     * 它出错说明加载器的计划阶段有缺陷，所以归 {@code LOADER_DEFECT}，不是模组缺陷。
+     *
+     * <p><b>为什么不用现成的 {@code REGISTRY_IDENTIFIER_DUPLICATE}</b>：那个码的归因是模组一侧
+     * （两个模组要抢同一个注册项），用它会把「加载器计划期漏了去重」记成模组的错，归因方向正好相反。
+     * {@code TRACE_INVALID} 也不行——那个码的语义是我们自己生成的 trace 不自洽，借用属于语义挪用。
+     *
+     * <p>detail 必须给出那个 id、两份声明各自的来源与单元标识，以及合并层对它们的判定（为什么没合并）。
+     */
+    public static final String PLAN_REGISTRATION_ID_TWICE = "PLAN_REGISTRATION_ID_TWICE";
+
+    /**
+     * 两处注入落点的等价比较算不出来。
+     *
+     * <p><b>什么情况才算命中</b>：两份注入落在同一个插槽上，而比较器拿不到可比数据（注入方法的指令序列读不出来、
+     * 归一化后无法形成可比较的键）——这是比较能力的边界，不是制品的问题。按既定口径「算不出来＝
+     * {@code LOADER_DEFECT}」，没有第三种结局：既不许当成等价合并，也不许当成冲突转给玩家。
+     *
+     * <p><b>为什么不用现成的 {@code TRACE_INVALID}</b>：那个码说的是「我们自己生成的 trace 不自洽」，
+     * 用在这里属于语义挪用；两个码将来的读取方也不同（一个是 trace 校验，一个是计划期合并）。
+     *
+     * <p>detail 必须给出插槽键、两份声明各自的单元与声明者，以及比较器具体缺了哪一样可比数据。
+     */
+    public static final String PLAN_INJECTION_INCOMPARABLE = "PLAN_INJECTION_INCOMPARABLE";
+
+    /**
      * 本类里声明的全部拒绝码。
      *
      * <p>存在的理由是一处重复了两次的漂移：归因表的键必须「有声明处」，而那条判据原先由用例<b>手抄</b>一份
@@ -736,6 +784,8 @@ public final class Refusals {
     }
 
     private static final java.util.Set<String> DECLARED_CODES = java.util.Set.of(
+            PLAN_REGISTRATION_ID_TWICE,
+            PLAN_INJECTION_INCOMPARABLE,
             MOD_ID_DUPLICATE,
             MOD_ID_DECLARED_TWICE,
             REGISTRY_IDENTIFIER_DUPLICATE,
@@ -808,7 +858,9 @@ public final class Refusals {
             NEOFORGE_MANIFEST_INVALID,
             NEOFORGE_ENTRYPOINT_AMBIGUOUS,
             NEOFORGE_ENTRYPOINT_MOD_ID_MISMATCH,
-            NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE);
+            NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE,
+            TARGET_VERSION_UNKNOWN_LINE,
+            MAPPING_PROFILE_ABSENT);
 
     private Refusals() {}
 
@@ -883,6 +935,8 @@ public final class Refusals {
             case MOD_DEFECT -> refuse(new FailureClassifier.Draft(
                     code, subject, clause, detail,
                     new Attribution.SingleModArtifact(subject, invariant, java.util.List.of(subject + " " + detail))));
+            case LOADER_DEFECT -> refuse(new FailureClassifier.Draft(
+                    code, subject, clause, detail, new Attribution.LoaderInternal(component, invariant, true)));
             case MOD_CONFLICT -> throw new IllegalStateException(
                     "码 " + code + " 的归因是冲突：冲突必须带可重算的最小见证，不许从缺陷入口产出");
         };

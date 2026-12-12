@@ -167,6 +167,18 @@ public final class CodeLabels {
                         + "或换一件为 1.20.1 编译的制品；制品自己写的范围与加载器答的版本见证据段。",
                 "CLS-028"));
         register(map, new Label(
+                Refusals.TARGET_VERSION_UNKNOWN_LINE, Owner.LOADER_DEFECT,
+                "这件模组要的加载器编号属于一代加载器还不认识的版本线，这次没有装载；"
+                        + "它不是模组写错了，是加载器的编号表还没补到那一代。",
+                "把 reports 目录里这次的启动报告交给加载器开发者，附上制品文件名；"
+                        + "补上那一代编号后同一个制品就能直接再试。",
+                "CLS-028"));
+        register(map, new Label(
+                Refusals.MAPPING_PROFILE_ABSENT, Owner.LOADER_DEFECT,
+                "这个游戏版本还没有对应的版本档案，这次没有装载；它不是模组的问题，是加载器的档案还没做到这一版。",
+                "把游戏目录里的启动报告与本次答的版本一并交给加载器维护者；补上这一版的档案后可以直接再试。",
+                "CLS-028"));
+        register(map, new Label(
                 Refusals.NOT_A_FORGE_MOD_ARTIFACT, Owner.MOD_DEFECT,
                 "这个包按 Forge 装载，但里面没有能读的 Forge 描述，因此装不上。",
                 "确认发布的是 Forge 版本的包（mods.toml 在 META-INF 下）。",
@@ -772,6 +784,12 @@ public final class CodeLabels {
                 "去掉其中一个模组，或换成不再各自独占同一领域的版本；两件制品与领域名见证据段。",
                 "CLS-001"));
         register(map, new Label(
+                CapabilityGapCodes.Code.LOADER_FAMILY_AMBIGUOUS.code(), Owner.LOADER_DEBT,
+                "这件模组会自己去探 NeoForge 有没有，而 1.20.1 上加载器分不出它装的是 Forge 还是 NeoForge；"
+                        + "游戏可以继续，它按 Forge 那条路走。",
+                "debt=<待分配>；模组作者无需改动。1.20.1 的 Forge 与 NeoForge 共用同一套描述符与包名。",
+                "CLS-001"));
+        register(map, new Label(
                 Refusals.CROSS_PLATFORM_API_CONFLICT, Owner.MOD_CONFLICT,
                 "这个模组同时带了两套互相排斥的平台底层调用，两套互相冲突，无法同时加载；只留其中一套再启动。",
                 "换成只面向一种加载器编译的版本，或去掉其中一族调用；两族代表类见证据段。",
@@ -1058,6 +1076,17 @@ public final class CodeLabels {
                 "这个模组包的内嵌分层超出了加载器的展开限额，加载器按限额停下了；限额是加载器设的，不是模组坏了。",
                 "模组作者无需改动；把这次报告交给加载器开发者——层数限额是加载器设的，需要时可以调大。",
                 "CLS-006"));
+
+        register(map, new Label(
+                Refusals.PLAN_REGISTRATION_ID_TWICE, Owner.LOADER_DEFECT,
+                "加载器在装载前编排模组功能时，把同一个注册项算了两遍，因此停下了这次启动；这一处重复出在加载器自己排计划这一步，不是模组写错了。",
+                "模组作者无需改动；把这次报告交给加载器开发者——计划期的唯一性没算出来，属于加载器的计划缺陷。",
+                "CLS-004"));
+        register(map, new Label(
+                Refusals.PLAN_INJECTION_INCOMPARABLE, Owner.LOADER_DEFECT,
+                "加载器判断两处注入是不是同一处时没能算出结果，因此停下了这次启动；比较能力不足的是加载器，不是模组写错了。",
+                "模组作者无需改动；把这次报告交给加载器开发者——注入比较器缺可比数据，属于加载器这一侧的能力不足。",
+                "CLS-004"));
 
         register(map, new Label(
                 Refusals.WRITTEN_BYTECODE_INVALID, Owner.LOADER_DEFECT,

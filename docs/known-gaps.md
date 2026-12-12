@@ -88,8 +88,72 @@
 4. **消解条件**：上面第 2 条里任一类真实输入被它拒过一次（附那次输入的制品名与 sha），这一条即从「纸上的分支」
    变成真实防线，届时从本页删除。
 
+### 计划期唯一性：注册 id 那一档今天在生产路径上不可达（A3 / UNIM-162）
+
+`PLAN_REGISTRATION_ID_TWICE`（`plan/PlanUniqueness`，归 `LOADER_DEFECT`）**今天只有用例能触发，生产路径不可达**。
+按「每加一条判决路径必须回答它在哪一次真实输入上分过类」这条口径，它现在等于**这一档没有检查**，不许当成防线计入。
+
+1. **现状**：识别器（`semantic/RegistrationRecognizer`）是按**类字节**认出「这个类要注册一项」，而它不知道
+   那个类属于哪个装载单元——单元是按描述符声明切出来的（`convert/LoadUnits`），两者之间没有归属判据。
+   于是 `host/LoaderPipeline#planUniqueness` 传给 `PlanUniqueness.apply` 的注册事实是**空表**。空表的意思是
+   「没有注册事实要合并」，**不是**「合并过了、结果干净」；这句话同时写在调用点的注释里。
+2. **后果**：同一个 `registryKey#namespace:path` 被同一制品的两个单元同时声称时，**不会**被拒（也不会被合并）——
+   这一档在真实制品上今天等于没检查。**`SAME_BYTES` 那一档不受影响**：字节归一用的是这次读到的类条目字节，
+   在 `planUniqueness` 里是真判据，`PlanUniquenessTest#threeDeclarationsOfOneJarCollapseToOneCodeCopy` 与
+   `#byteIdenticalCodeKeepsOneOwnerAndSaysWhoSharesIt` 走的就是产品那条路。
+   **同一个空事实表也让注入等价那一档（`PLAN_INJECTION_INCOMPARABLE`）保持「纸上的分支」**：它的产出点在 A4 的
+   注入一致性判定那一笔，本笔只登记、不产出，也不进任何「已覆盖」统计。
+3. **消解条件**：把「注册事实 → 单元」的归属判据接上（谁认领哪个注册项：按承载注册的那个类属于哪个单元的载荷清单，
+   或按声明指针指向哪份描述符），然后以**一条真实或构造制品**让 `PLAN_REGISTRATION_ID_TWICE` 在生产路径
+   （`LoaderPipeline.convert` → `planUniqueness`）真的产出一次，附上制品名与台账原文——这是「纸上的分支」
+   变成真实防线的唯一凭据，届时从本页删除。
+
+### 1.20.1 的 Forge 系身份分不清 Forge 与 NeoForge（UNIM-160 调查，2026-12-12）
+
+1. **事实（逐字段原文见 `docs/real-mod-corpus.md` 同名小节）**：1.20.1 的 NeoForge（47.x）是 Forge 47.x 的分叉，
+   两者共用 `META-INF/mods.toml`、共用 `net.minecraftforge` 包名、依赖里写的都是 `modId="forge"`。
+   三条候选判据全部落空：
+   - 依赖 modId 是 `neoforge`：**45 件语料 + 候选件 0 命中**（连 geckolib 的 neoforge 构建也写 `forge`）；
+   - `loaderVersion` 区间：geckolib 的 neoforge 与 forge 构建都是 `"[47,)"`，其余件取 `*`/`[28,)`/`[32,)`/`[41,)`/`[46,)`/`[47,)`，与格式无关；
+   - `net/neoforged/**`：**条目 0 个、常量池引用 0 个类**（45 件语料 + 候选件 46 个制品全扫）。
+   唯一区分物是分发渠道标签（Modrinth/CurseForge、文件名里的 `neoforge`），属站外元数据，不能当字节证据。
+2. **后果（为什么算债）**：唯一主导原则要求「加载器身份查询由我们按模组来源格式作答」。今天一件真实 NeoForge 1.20.1
+   制品会被判成 `forge`（`LoaderClaims.select` → `format=forge by=evidence(E3)`），而**制品里确实没有任何字节能推翻这个判定**。
+   危险不在于这个判定错，而在于它是**静默的**：如果将来某件真 NeoForge 件在运行期问 `isNeoForge()`，
+   我们会答 false 而日志里没有任何痕迹说明「这条身份是推定的」。
+3. **身份答复取法（本次结论，待实现）**：
+   - `isForge()` → **true**；`isNeoForge()` → **false**，并在启动摘要里留一行
+     「身份推定 family=forge-line（依据：描述符 mods.toml + 依赖 modId=forge；1.20.1 无 net.neoforged 判据）」。
+   - **不答「两位都 true」**：1.20.1 的 NeoForge 件里没有一个类引用 `net.neoforged`（46 个制品实测），
+     答 true 只会把模组推进一条我们没实现的 API 面，而且那正是模组会按它分支的地方。
+   - 判据留给将来：若某件 1.20.1 制品**真的**引用了 `net/neoforged/**` 或声明 `modId="neoforge"`，那它超出本行；
+     按能力缺口记债（我们的垫片没有 `net.neoforged` 面），不靠猜身份掩盖。
+4. **消解条件**：`主` 在 `failure/CapabilityGapCodes` 登记一个「Forge 系身份不可分辨」的码（本包只做调查，
+   不新增码、不改 `convert/**`/`adapt/**`）；随后 `LoaderClaims` 的判定结果带上「推定」标记，身份垫片按第 3 条作答，
+   并由一条用例钉住「同一制品的 `select` 结果与身份答复一致」。
+
 ## 四、明确不在范围内
 
 威胁模型只覆盖①恶意/畸形模组输入（必须显式拒绝 + 有码 + 不崩溃）②正常模组不许误判。
 **不在范围内**：需要改本地 `.jar`、伪造构建环境才能触发的形态（删校验器、替换重算链、篡改记录）——
 不修，只写已知边界。这类「绕过」不算靶。
+
+## 五、暂不实现：`net.minecraftforge/**` 的 NeoForge 身份查询垫片（2026-12-12 记）
+
+1. **今天不建**：`Platform.isNeoForge()` / `net.neoforged.*` 这一层身份查询垫片**暂不新建**。理由是「没有消费者」：
+   语料 45 件里对 `net/neoforged` 的引用只有 2 件，且都是**点号反射串**
+   （`BadOptimizations` 的 `net.neoforged.fml.ModList` + `Class.forName`、`ModernFix`），
+   没有一处是对上游身份 API 的**真实可达调用**；建一个没人调用的垫片只会扩大垫片面与审计面。
+2. **触发条件（建它的唯一理由）**：语料里出现对 `net.neoforged` 身份查询的**真实可达调用**
+   （例如 `INVOKESTATIC net/neoforged/fml/Platform.isNeoForge()Z` 出现在被调用的方法体里，
+   而不是只在常量池/反射字符串里）。届时：先由 L5 补垫片、再由本笔的
+   `adapt/identity/ForgeLineIdentity` 作答（`isForge()=true` / `isNeoForge()=false`）。
+3. **判据怎么量**：`convert/NeoForgeIdentityReferences` 按引用计（含点号反射串），
+   `ForgeLineGap` 只在「Forge 线装载 且 有引用」时给那一件记 `LOADER_FAMILY_AMBIGUOUS`。
+   本条的「可达」与「按引用」是两个刻度，报数时不许混：引用数 ≥ 可达数。
+
+## 六、`LOADER_FAMILY_AMBIGUOUS` 的归档口径（2026-12-12 记）
+
+它是**能力债（我方）**：`CapabilityGapCodes.Code` 里的缺口码，落「我方债」那一栏——
+**不是** `MOD_CONFLICT`、**不是** `MOD_DEFECT`。报表与对账时它进缺口计数，不进通过率分子；
+命中它的制品判 `PARTIALLY_EFFECTIVE`（进了运行期、带缺口继续加载），不是 `REFUSED`。

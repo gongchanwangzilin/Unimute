@@ -684,7 +684,23 @@ public final class CapabilityGapCodes {
          * 包内常量，写的是一条缺口行却没进这张表——于是 {@code isCapabilityGap} 答「不是缺口」，
          * 按缺口聚合的地方看不到它。
          */
-        MOD_CLASS_NOT_PROJECTED;
+        MOD_CLASS_NOT_PROJECTED,
+        /**
+         * 1.20.1 的 Forge 与 NeoForge 在制品字节里分不开，而这件模组**确实去探 NeoForge 面**。
+         *
+         * <p><b>命中条件</b>：制品按 Forge 线装载（{@code LoaderClaims.Chosen#forgeLine()}），且它的类里
+         * 引用了 {@code net/neoforged/**}（含 {@code Class.forName("net.neoforged.…")} 这种反射字符串）。
+         * 逐件扫字节可复现，见 {@code convert/NeoForgeIdentityReferences}；语料 45 件里命中 2 件
+         * （BadOptimizations、ModernFix），其余 21 件 Forge 线制品只进观测行、不记缺口。
+         *
+         * <p><b>为什么归我方债</b>：这些模组会**按 NeoForge 是否为真来分支**，而我们答
+         * {@code isNeoForge()=false}（1.20.1 的 NeoForge 就是 Forge 分叉，{@code net.neoforged} 面我们一个类都没有）。
+         * 答 false 对 Forge 线是对的，但它走不到自己那条 NeoForge 分支——这个「我们答不了细分」的代价记在
+         * 我们账上，不记在模组账上。
+         *
+         * <p><b>按引用计，不区分可达</b>：常量池里有符号不等于运行期会走到那行代码。
+         */
+        LOADER_FAMILY_AMBIGUOUS;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -796,7 +812,9 @@ public final class CapabilityGapCodes {
             // 2026-12-04：宿主装配阶段补静态成员那一路未接（XKX-83）。产出点 host/HostClassLoader，
             // 点不出制品，默认 scope=host。
             Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code(),
-            Code.MOD_CLASS_NOT_PROJECTED.code());
+            Code.MOD_CLASS_NOT_PROJECTED.code(),
+            // 2026-12-12：1.20.1 Forge 线制品探 net/neoforged 面（按引用计）。产出点 convert/NestedModules。
+            Code.LOADER_FAMILY_AMBIGUOUS.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。
@@ -975,6 +993,7 @@ public final class CapabilityGapCodes {
                 Family.SOURCE_SIDE,
                 Code.DEPENDENCY_RANGE_UNPARSEABLE,
                 Code.MAPPING_NAMESPACE_COLUMN_ABSENT,
+                Code.LOADER_FAMILY_AMBIGUOUS,
                 Code.MC_VERSION_UNDECLARED,
                 Code.METADATA_KEY_UNSUPPORTED,
                 Code.MIXIN_CONFIG_PARENT_UNSUPPORTED,

@@ -470,6 +470,31 @@ jobs:
             echo "- entry jar: \`$(sha256sum dist/*.jar | cut -d' ' -f1)\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # 对外码表：仓库不跟踪全文（内容派生产物），这里生成一次并按 commit 名上传，
+      # IDE 从 artifact / 发布件取，用 docs/codes-contract.sha256 那行指纹核对。
+      - name: Codes contract (generated, not tracked)
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          echo "SHA8=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
+          java -cp dist/unimute-boot-0.1.0.jar dev.unimute.report.CodesContractMain dist
+          cat dist/codes-contract.sha256
+          {
+            echo ""
+            echo "- codes contract: \`$(cut -d' ' -f1 dist/codes-contract.sha256)\` version $(cut -d' ' -f3 dist/codes-contract.sha256)"
+            echo "- 取件：\`gh run download ${{ github.run_id }} -n codes-contract-${GITHUB_SHA::8}.json\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload codes contract
+        if: always() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: codes-contract-${{ env.SHA8 }}.json
+          path: |
+            dist/codes-contract.json
+            dist/codes-contract.sha256
+          retention-days: 90
+          if-no-files-found: error
+
       - name: Upload build output
         if: always()
         uses: actions/upload-artifact@v4

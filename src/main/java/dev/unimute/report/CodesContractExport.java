@@ -111,6 +111,15 @@ public final class CodesContractExport {
         return out.toString();
     }
 
+    /**
+     * 仓库里唯一跟踪的那一行（{@code docs/codes-contract.sha256}）：{@code <sha256>  <version>}。
+     *
+     * <p>全文是内容派生的产物，仓库只留这一行指纹——IDE 从 artifact / 发布件取全文，按这里核对。
+     */
+    public static String stamp() {
+        return contentSha256(sortedLabels()) + "  " + VERSION + "\n";
+    }
+
     /** 四栏内容的 sha256：按码升序，每行 {@code code TAB category TAB player TAB fix}，UTF-8。 */
     public static String contentSha256(List<CodeLabels.Label> labels) {
         StringBuilder canonical = new StringBuilder();

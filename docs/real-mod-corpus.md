@@ -186,14 +186,19 @@
 | `[[dependencies.geckolib]] modId=` | `"forge"`，`mandatory=true`，`versionRange="[47.1,)"` | `"forge"`，`mandatory=true`，`versionRange="[47.1,)"` |
 | 依赖 `modId="neoforge"` | 无 | 无 |
 | 条目 `net/neoforged/**` | 0 | 0 |
-| 常量池引用 `net/neoforged/` 的类 | **0 / 237** | 0 |
+| 常量池引用 `net/neoforged/`（内部名）的类 | **0 / 237** | 0 |
 
 三条候选判据的结果：
 
 1. **依赖 modId 是 `neoforge` 还是 `forge`**：两份都是 `forge`。语料 45 件里**没有任何一件**声明依赖 `modId="neoforge"`。
 2. **`loaderVersion` 区间**：两份都是 `[47,)`。语料里的取值是 `*`/`[28,)`/`[32,)`/`[41,)`/`[46,)`/`[47,)`，
    与「Forge 还是 NeoForge」无关。
-3. **引用类是否落在 `net/neoforged/**`**：**45 件语料 + 候选件全部为 0**（连条目都没有，更不用说常量池）。
+3. **引用类是否落在 `net/neoforged/**`**：**内部名形式（`net/neoforged/`）在 45 件语料 + 候选件里 0 命中**
+   （连条目都没有）。**更正（2026-12-12 身份笔实测）**：这个 0 只覆盖「内部名」形态——按 ASM 逐类扫常量池时，
+   语料里有 **2 件以点号反射串**引用 NeoForge 面：`BadOptimizations-3.0.1-1.20.1` 的
+   `PlatformMethods.class` 里有 `net.neoforged.fml.ModList`（配 `Class.forName`）、`modernfix-forge-5.28.9+mc1.20.1`。
+   点号串里没有 `net/neoforged/` 这个子串，所以「按字节 grep 内部名」会漏掉它们。判据因此改成
+   **内部名 + 点号反射串一起认**（`convert/NeoForgeIdentityReferences`），本节的 0 只能读作「内部名形态 0」。
 
 结论：**1.20.1 的 NeoForge（47.x）就是 Forge 47.x 的分叉，描述符、包名、依赖 id 全部沿用 Forge 那套；
 `net.neoforged` 包与 `neoforge.mods.toml` 都是 1.20.2+ 才出现。** 因此 1.20.1 上「这件是 Forge 还是 NeoForge」

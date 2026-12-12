@@ -253,7 +253,7 @@ public final class MemberNamespacePlan {
             prefix = "unimute$" + prefix;
         }
         String candidate = prefix + "$" + name;
-        if (candidate.equals(name) || taken.contains(candidate)) {
+        if (taken.contains(candidate)) {
             candidate = "unimute$" + prefix + "$" + name;
         }
         if (taken.contains(candidate)) {

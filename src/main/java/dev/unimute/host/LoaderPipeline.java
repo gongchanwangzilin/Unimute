@@ -1557,12 +1557,21 @@ public final class LoaderPipeline {
         for (UmIr.Mod ir : mods) {
             java.util.Set<String> targets = new java.util.TreeSet<>();
             java.util.List<String> landings = new java.util.ArrayList<>();
+            boolean threadEntryNamed = false;
+            boolean clinitLanding = false;
             for (UmIr.MixinConfig config : ir.mixins()) {
                 for (UmIr.MixinClass mixin : config.mixins()) {
                     for (UmIr.InjectionTarget target : mixin.injectionTargets()) {
                         String owner = target.targetClass().replace('.', '/');
                         targets.add(owner);
                         landings.add(owner + "#" + target.member());
+                        // 两个事实都从 IR 里的真实目标算出来，不许再传常量：传常量会让
+                        // RENDER_INIT_ORDER_UNPROVEN 永远产不出来（一条从没分类过的判决路径）。
+                        String memberName = target.member();
+                        int paren = memberName.indexOf('(');
+                        String bareName = paren < 0 ? memberName : memberName.substring(0, paren);
+                        threadEntryNamed |= dev.unimute.plan.RenderTier.THREAD_ENTRY_MEMBERS.contains(bareName);
+                        clinitLanding |= bareName.startsWith("<clinit>");
                     }
                 }
             }
@@ -1571,7 +1580,7 @@ public final class LoaderPipeline {
                 provided.add(each.modId());
             }
             subjects.add(new dev.unimute.plan.RenderTier.Subject(
-                    ir.mod().id(), targets, false, provided, false, landings));
+                    ir.mod().id(), targets, threadEntryNamed, provided, clinitLanding, landings));
         }
         int renderUnits = 0;
         for (dev.unimute.plan.RenderTier.Verdict verdict

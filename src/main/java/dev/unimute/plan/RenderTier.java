@@ -45,17 +45,18 @@ public final class RenderTier {
      *
      * @param unitId               单元标识
      * @param targetClassNames     它要注入的目标类（**已解析成 mojmap 名或明文名**）
-     * @param threadEntryReferenced 它的字节里是否引用过 {@link #THREAD_ENTRY_MEMBERS} 里的任一个（线程亲和的正证据）
+     * @param renderThreadEntryNamed 它的注入目标里是否点名了 {@link #THREAD_ENTRY_MEMBERS} 里的任一个
+     *                              （线程亲和的正证据；名字上看到的是「点名」，不是「字节里引用过」）
      * @param provides             它声明提供的 id（含替换渲染管线的 modid 时算渲染单元）
-     * @param initializerTouching  新增成员是否可能被 {@code <clinit>} 触发（字段带常量初值 / 静态方法）
+     * @param clinitLanding        它的注入目标里是否落在目标类的 {@code <clinit>}（初始化时序会咬人的那一类）
      * @param landingKeys          它在渲染目标上的落点键（同一键出现两次且优先级相同 = 顺序未定）
      */
     public record Subject(
             String unitId,
             Set<String> targetClassNames,
-            boolean threadEntryReferenced,
+            boolean renderThreadEntryNamed,
             Set<String> provides,
-            boolean initializerTouching,
+            boolean clinitLanding,
             List<String> landingKeys) {
 
         public Subject {
@@ -93,15 +94,15 @@ public final class RenderTier {
                 continue;
             }
             List<String> risks = new ArrayList<>();
-            if (!each.threadEntryReferenced()) {
+            if (!each.renderThreadEntryNamed()) {
                 risks.add(PlanCodes.RENDER_THREAD_AFFINITY_UNPROVEN + " render=1 unit=" + each.unitId()
                         + " targets=" + each.targetClassNames()
                         + " —— 目标不在渲染线程入口名单里（名单 = RenderSystem 的 "
                         + THREAD_ENTRY_MEMBERS.size() + " 个断言/初始化方法），无法证明只在渲染线程被调用");
             }
-            if (each.initializerTouching()) {
+            if (each.clinitLanding()) {
                 risks.add(PlanCodes.RENDER_INIT_ORDER_UNPROVEN + " render=1 unit=" + each.unitId()
-                        + " —— 新增成员可能被 <clinit> 触发，而渲染管线的建立时序我们没有可证明的证据");
+                        + " —— 它的注入目标落在渲染类的 <clinit> 上，而渲染管线的建立时序我们没有可证明的证据");
             }
             for (String key : each.landingKeys()) {
                 if (landing.getOrDefault(key, 0) > 1) {

@@ -92,7 +92,7 @@ public final class EventBinder {
                         repeatedScan = true;
                         failures.add(HostFailure.refuseModDefect(
                                 modId,
-                                "EVENT_DUPLICATE_SUBSCRIPTION",
+                                dev.unimute.failure.Refusals.EVENT_DUPLICATE_SUBSCRIPTION,
                                 "CLS-022",
                                 "模组 " + modId + " 重复登记了同一条订阅：" + duplicate.existing().kind().key()
                                         + " <- " + duplicate.existing().callbackClass() + "#"

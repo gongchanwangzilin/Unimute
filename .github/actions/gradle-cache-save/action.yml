@@ -1,0 +1,24 @@
+# Gradle 依赖缓存的**唯一**保存方：`build` 作业在最后一步调用它。
+#
+# `if: always()` 由调用方给：这棵树挂着已知红，作业整体 fail 是常态，而缓存必须在那种时候也落盘，
+# 否则「红了 → 不存 → 下次更冷 → 更容易 429 → 更红」会自己转起来。
+#
+# key 由调用方从 `gradle-cache` 的输出传进来，这里不重算——两处各算一份，迟早一处改了另一处没改。
+name: gradle-cache-save
+description: 保存 Gradle 依赖缓存（key 必须来自 gradle-cache 的输出）
+
+inputs:
+  key:
+    description: 与本次 restore 相同的缓存键
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Save
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: ${{ inputs.key }}

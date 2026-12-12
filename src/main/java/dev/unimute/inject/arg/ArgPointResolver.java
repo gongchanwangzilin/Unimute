@@ -107,30 +107,38 @@ public final class ArgPointResolver {
         return new ArgResolveResult.Resolved(plan, points);
     }
 
+    /** 解析期不知道 mixin 配置，配置级下界按上游缺省 0 处理：它由落地闸按整份配置再核一次。 */
+    private static final int NO_CONFIG_BOUND = 0;
+
     /**
-     * {@code require} 与 {@code expect} 的计数核对。
+     * 计数核对：判据取自 {@link CountRequirement#bounds}，<b>不在这里自己算</b>。
      *
-     * <p>为什么要断言这两条：此前 arg 族只判「一条都没匹配到」，于是 {@code require=2} 实际只匹配 1 处时
-     * <b>照样落地并记 APPLIED</b>——作者写下的「这里必须有两处」被静默删掉了。上游对 {@code require} 是硬失败
-     * （{@code InjectionInfo.java:466-471} 抛 {@code InjectionError}），对 {@code expect} 只在
-     * {@code DEBUG_INJECTORS} 下才是硬断言；我们沿用 {@code @Redirect} 一侧的口径：{@code expect > 0} 且不符即拒绝，
-     * {@code expect = 0} 当作许可。
+     * <p>此前这里自算一份（{@code matches < require} 拒、{@code expect > 0 && matches != expect} 拒），并写明
+     * 「{@code expect = 0} 当作许可」——那句话是错的：上游 {@code expect} 的缺省值是 {@code -1}（含义「没写」），
+     * 所以 {@code 0} 是一个真实取值，语义是「恰好 0 处」，即「此处不该有匹配」。两份判据在同一条声明上给出相反
+     * 结论的形态已经出现过，结局取决于哪一份先跑；判据只许一份，解析期与落地期都取 {@link CountRequirement}。
      *
-     * <p>{@code allow} 不在这里判：上游它是 {@code InjectionInfo} 基类元素，上限与 {@code require} 在同一处核对
-     * （{@code :466-478}），判定落在装配层。
+     * <p>{@code allow} 的上限不在这里判：{@code ArgRefusalCode} 里没有「超出上限」这一档，而落地闸
+     * （{@code InjectionEngine#countViolation}）本来就会按同一份 bounds 判到它——两处都挂码等于一个越界数两遍。
      */
+
     private boolean countsAgree(ArgPlan plan, int matches, List<ArgRefusal> sink) {
-        if (plan.require().isPresent() && matches < plan.require().getAsInt()) {
+        int[] bounds = CountRequirement.bounds(
+                plan.require(), plan.expect(), java.util.OptionalInt.empty(), NO_CONFIG_BOUND);
+        int least = bounds[0];
+        int most = bounds[1];
+        if (matches < least) {
             sink.add(refuse(plan, ArgRefusalCode.POINT_REQUIRE_UNMET,
                     "@" + plan.annotation() + " 的 at=" + plan.at().describe() + " 只匹配到 " + matches
-                            + " 处，注解要求至少 " + plan.require().getAsInt()
+                            + " 处，声明要求至少 " + least
                             + " 处；不足即失败是上游语义（InjectionInfo.java:466-471），不降级"));
             return false;
         }
-        if (plan.expect().isPresent() && plan.expect().getAsInt() > 0 && matches != plan.expect().getAsInt()) {
+        if (most >= 0 && matches > most) {
             sink.add(refuse(plan, ArgRefusalCode.POINT_EXPECT_MISMATCH,
                     "@" + plan.annotation() + " 的 at=" + plan.at().describe() + " 实际匹配 " + matches
-                            + " 处，注解断言 expect=" + plan.expect().getAsInt() + "；落点与作者预期不符时不改写"));
+                            + " 处，而 expect 是精确断言（要求恰好 " + most + " 处）；"
+                            + "落点与作者预期不符时不改写"));
             return false;
         }
         return true;

@@ -12,6 +12,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.Optional;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -211,9 +212,82 @@ public final class CompileView {
             throw new IllegalStateException("COMPILE_VIEW_UNWIDENED: " + jar + " 的 classes.widened=0，"
                     + "说明生成时 AT 一条都没命中（通常是缺映射表）——它不能当编译视图用");
         }
+        // 加宽只能是**超集**：AT 就语义而言只放宽访问位、不改成员集，补丁面只加成员、绝不减成员。
+        // 少了成员的视图会让 javac 报 cannot find symbol，而那条错误看起来像「我们缺这个垫片」——
+        // 于是修的人去改垫片，真正的原因（视图丢了成员）永远没人查。这条判据就是为那种情形立的。
+        Optional<SupersetReport> superset = source == null
+                ? Optional.empty()
+                : Optional.of(requireSuperset(source, jar));
         System.out.println("compile-view verify=ok jar=" + jar + " widened=" + widened
+                + " classes.checked=" + superset.map(SupersetReport::classes).orElse(-1)
+                + " members.checked=" + superset.map(SupersetReport::members).orElse(-1)
+                + " superset=" + (superset.isPresent() ? "yes" : "unchecked(未给 --source)")
                 + " at.sha256=" + recorded.getProperty("at.sha256")
                 + " source.sha256=" + recorded.getProperty("source.sha256"));
+    }
+
+    /** 核对的自证数据：比过几个类、几个成员。{@code -1} 表示没比（未给源 jar）。 */
+    record SupersetReport(int classes, int members) {}
+
+    /**
+     * 加宽视图必须是源 jar 的**超集**：类条目逐个都在，且每个类的「名字+描述符」成员集一个不少。
+     *
+     * <p>只允许两处不同：成员的 access 位更宽（AT 的语义），以及多出成员（补丁面）。**少一个成员就是缺陷**——
+     * 这条判据的读者不是生成器，是 javac：它只看得见我们给它的那份视图。
+     *
+     * @param source  源索引 jar
+     * @param widened 加宽后的视图
+     * @return 比过的类数与成员数（报告里原样打出来，0 与「没比」必须能分开）
+     */
+    static SupersetReport requireSuperset(Path source, Path widened) throws IOException {
+        List<String> problems = new ArrayList<>();
+        int classes = 0;
+        int members = 0;
+        try (ZipFile from = new ZipFile(source.toFile()); ZipFile to = new ZipFile(widened.toFile())) {
+            java.util.Set<String> present = new java.util.LinkedHashSet<>();
+            for (ZipEntry entry : java.util.Collections.list(to.entries())) {
+                present.add(entry.getName());
+            }
+            for (ZipEntry entry : java.util.Collections.list(from.entries())) {
+                String name = entry.getName();
+                if (!name.endsWith(".class")) {
+                    continue;
+                }
+                if (!present.contains(name)) {
+                    problems.add("缺类条目 " + name);
+                    continue;
+                }
+                ClassNode original = parse(from.getInputStream(entry).readAllBytes());
+                ClassNode view = parse(to.getInputStream(to.getEntry(name)).readAllBytes());
+                classes++;
+                java.util.Set<String> viewMembers = memberKeys(view);
+                for (String key : memberKeys(original)) {
+                    members++;
+                    if (!viewMembers.contains(key)) {
+                        problems.add(name + " 少了成员 " + key);
+                    }
+                }
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new IllegalStateException("COMPILE_VIEW_NARROWED: 加宽视图比源 jar 少了东西（前几条："
+                    + String.join("；", problems.subList(0, Math.min(problems.size(), 5)))
+                    + "，共 " + problems.size() + " 条）——AT 只放宽 access、补丁面只加成员，"
+                    + "少了成员的视图会让 javac 报 cannot find symbol，而那条错误看起来像「我们缺垫片」");
+        }
+        return new SupersetReport(classes, members);
+    }
+
+    /** 一个类的成员键集（{@code 名字+描述符}；字段与方法同表，同名不同描述符算两个）。 */
+    private static java.util.Set<String> memberKeys(ClassNode node) {
+        java.util.Set<String> keys = new java.util.LinkedHashSet<>();
+        for (FieldNode field : node.fields) {
+            keys.add("F:" + field.name + field.desc);
+        }
+        for (MethodNode method : node.methods) {
+            keys.add("M:" + method.name + method.desc);
+        }
+        return keys;
     }
 
     /** 生成一次，返回自证数据（调用方打印；测试可以直接读）。 */

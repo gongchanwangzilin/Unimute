@@ -94,6 +94,16 @@ public final class IntermediaryNames {
         return new IntermediaryNames(mappings, HostMemberNames.of(mappings, index), tiny, vanillaJar);
     }
 
+    /**
+     * 已经解析好的那张 {@code official → intermediary} 表。
+     *
+     * <p>给 {@code ModByteProjection} 装表用：**复用这一份对象**，不为投影再读一遍同一个 tiny 文件——
+     * 两次读盘会得到两个对象，而「映射到底用的是哪一份」在出问题时正是第一现场。
+     */
+    public dev.unimute.preflight.host.HostNameMappings parsedMappings() {
+        return mappings;
+    }
+
     /** 这套对照覆盖多少个类（报告用，不进可比输出）。 */
     public int classCount() {
         return mappings.classCount();

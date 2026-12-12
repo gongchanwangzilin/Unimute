@@ -202,6 +202,12 @@ public final class GapLedger {
         if (declaration.equals("mixin-accessor-without-name")) {
             return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
         }
+        if (declaration.startsWith("mixinSlice.at (")) {
+            // 端点用了我们不解释的注入点种类（`@At("STORE")` 这类上游合法简写）：不是「没写 slice」，
+            // 也不按全方法注入——那条注入整条不落地，记我方债、制品照常加载。
+            // 拒绝那一档（种类词根本不成形）在转换期就拒了，不进这张表。
+            return CapabilityGapCodes.Code.MIXIN_SLICE_UNSUPPORTED.code();
+        }
         if (declaration.startsWith("mixinSelector.wildcard")) {
             // 只有**配置级**通配走到这里。注解级通配量词（`method = "*"` / `"name*"` / `"name+"`）在转换期
             // 原样下发，由 preflight 的 selector 解析按落点数量判（`ViewTargetRegistry` 记同一枚码）；
@@ -227,6 +233,11 @@ public final class GapLedger {
             // 「类在、方法那一侧不是我们认识的写法」（::new、带参数表的引用、多候选挑不出来）：
             // 合法的 Java 写法，我们没承载 —— 我方债，不是模组写错。
             return CapabilityGapCodes.Code.ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED.code();
+        }
+        if (declaration.startsWith("mixinMember.unique")) {
+            // 成员级 @Unique：成员是 Mixin 私有的、不并入宿主。与类级那枚分开记——UMIR v1 两处都没有载体，
+            // 但是两件事（一个成员 / 一整个类），共用一个码会让报表分不出是哪一种。
+            return CapabilityGapCodes.Code.UNIQUE_MEMBER_UNSUPPORTED.code();
         }
         if (declaration.equals("Unique")) {
             // 类级 @Unique 是合法上游用法（Unique.java:69 的 @Target 含 TYPE，MixinInfo 也接受），我们没承载它：

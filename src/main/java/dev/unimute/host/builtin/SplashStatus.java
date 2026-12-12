@@ -195,9 +195,11 @@ public final class SplashStatus {
         String entrypoints = pending < 0 || ran < 0 ? "UNKNOWN" : ran + "/" + pending;
         // 早期屏幕只用 ASCII：这一刻字库还没加载，CJK 画出来必然是豆腐块（UNIM-34 实测）。
         // 门面默认英文、中文作为本地化，且只在语言管理器就绪后才显示。
+        // 量词是消歧用的，不是装饰：同一个词「Gaps」在模组屏那一行指的是**件数**（带缺口的制品件数），
+        // 这里指的是**条数**（我们放弃的能力条数）。两处各自带单位，玩家才不会把两个数记混。
         return "Mods " + (mods < 0 ? "UNKNOWN" : Integer.toString(mods))
                 + " | Entrypoints " + entrypoints
-                + " | Gaps " + gaps;
+                + " | Gaps " + gaps + " items";
     }
 
     /**
@@ -234,14 +236,16 @@ public final class SplashStatus {
         }
         reportedFailure = true;
         String detail = failed + "；启动画面上的状态字这次没画出来（原版那一屏不受影响）";
-        HostBridge.recordGap(HostCodes.UI_SPLASH_STATUS_FAILED, detail);
-        System.out.println(HostCodes.UI_SPLASH_STATUS_FAILED + ": " + detail);
+        HostBridge.FacadeGap gap = HostBridge.recordGap(HostCodes.UI_SPLASH_STATUS_FAILED, "启动画面状态字",
+                detail, HostBridge.ATTRIBUTION_OURS);
+        System.out.println(gap.line());
     }
 
     /** 记一条缺口码并印一行：契约与绘制两处的失败都走这一个汇。 */
     private static void reportDefect(String code, String detail) {
-        HostBridge.recordGap(code, detail);
-        System.out.println(code + ": " + detail);
+        HostBridge.FacadeGap gap = HostBridge.recordGap(code, "启动画面状态字", detail,
+                HostBridge.ATTRIBUTION_OURS);
+        System.out.println(gap.line());
     }
 
     // ---- 原版成员：一律反射，本类的常量池里不出现原版类型 ----

@@ -38,6 +38,16 @@ public final class ClientBrand {
     private ClientBrand() {}
 
     /**
+     * 我们自己的版本号（{@code 0.1.0-beta1} 这一串）的唯一出口。
+     *
+     * <p>窗口标题、主菜单左下角那行身份都取这里：两处各写一份就会出现「标题说 beta1、左下角说别的」，
+     * 那是最难查的一类不一致——两个数字都在，谁也说不清哪个是对的。
+     */
+    public static String loaderVersion() {
+        return LAUNCHER_VERSION;
+    }
+
+    /**
      * 当前进程的品牌串。
      *
      * @param gameVersion 原版游戏版本（例如 {@code 1.20.1}）；拿不到时传 {@code "unknown"}，

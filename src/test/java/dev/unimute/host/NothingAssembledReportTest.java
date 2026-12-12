@@ -56,11 +56,18 @@ class NothingAssembledReportTest {
 
     @Test
     void aReportCannotClaimBothNothingAssembledAndArtifactRows() {
+        // 夹具必须带一条 UNKNOWN 明细：Artifact 的三参守卫（ebb21da19）要求「判不了就写出为什么」，
+        // 空明细会在构造处就抛，**永远到不了这条用例要验的报表级矛盾检查**——它从写下当天（1855b58bd）就没绿过。
         LoadReport.Artifact row = new LoadReport.Artifact(
                 "example.jar",
                 LoadReport.Loader.UNKNOWN,
                 LoadReport.Verdict.UNKNOWN,
-                List.of(),
+                List.of(new LoadReport.Detail(
+                        LoadReport.Kind.INJECTION,
+                        "example",
+                        LoadReport.StepStatus.UNKNOWN,
+                        null,
+                        "夹具：这一步判不了，写出原因只为跨过 Artifact 的守卫，本用例验的是报表级矛盾")),
                 new LoadReport.Identity("example", "1.0", List.of(), null));
         IllegalArgumentException contradiction = assertThrows(
                 IllegalArgumentException.class,

@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -56,19 +57,46 @@ public final class PackMount {
     private static final Set<FileSystem> OPEN_JARS = new LinkedHashSet<>();
 
     /**
-     * 把我们的包并进 {@code discoverAvailable()} 的返回值。
+     * 把我们的包并进 {@code discoverAvailable()} 的返回值：**返回一张新表，绝不改入参**。
      *
-     * <p>返回值为 null 时不猜：那是上游换了实现，我们什么都不加并留一行话，而不是往 null 上写。
+     * <p>为什么必须返回新表：上游那张表是 {@code ImmutableMap}。第六轮真实启动里直接 {@code putAll} 它的后果是
+     * {@code UnsupportedOperationException: ImmutableMap.putAll} 死在 {@code Initializing game}——游戏连主循环都没到。
+     * 就算那张表碰巧可写，改完也回不到上游：调用方用的是 {@code discoverAvailable()} 的返回值，不是我们手里这张。
+     *
+     * <p>顺序：原版在前、我们的包在后。<b>靠后者胜</b>（{@code FallbackResourceManager#getResource} 从列表末尾
+     * 往前取第一个命中），所以我们的包必须排在末尾。副本用 {@link LinkedHashMap} 保序，最后套一层不可变视图——
+     * {@code Map.copyOf} 不保证遍历顺序，用它会把优先级顺序丢掉。
+     *
+     * @param available 上游 {@code discoverAvailable()} 的返回值（可能是不可变表）；{@code null} 表示这次没拿到
+     * @return 合并后的新表；{@code available} 为 {@code null} 时返回 {@code null}——**调用方据此不要 set**，
+     *         只记缺口。往 null 上写、或伪造一张空表，都会把「我们没拿到」变成「上游没有包」
      */
-    public static void mergeInto(Map<String, class_3288> available) {
+    public static Map<String, class_3288> merged(Map<String, class_3288> available) {
         if (available == null) {
-            System.out.println("pack-stack merged=0 reason=discoverAvailable 返回 null（上游形态变了，本次不挂包）");
-            return;
+            System.out.println("pack-stack merged=0 reason=discoverAvailable 返回 null"
+                    + " detail=我们注入的 RETURN 回调没有把原返回值写进 CallbackInfoReturnable（见 inject/**），"
+                    + "调用方因此读到 null；与上游实现无关，本次不挂包");
+            return null;
         }
-        Map<String, class_3288> ours = packs();
-        available.putAll(ours);
+        return merge(available, packs());
+    }
+
+    /**
+     * 合并本身，两个入参都由调用方给：**纯函数，不碰上游那张表，也不碰我们的包表**。
+     *
+     * <p>为什么把它单列出来：{@link #packs()} 会去构造 {@code class_3288}（运行期客户端 jar 里的类型），
+     * 于是「合并语义」在用例里根本没法验——测试源集没有那份 jar。合并的判据（原版在前、我们的包在后、
+     * 返回新表、不改入参、不可写）与「包从哪来」是两件事，分开写才不会因为取包那一步把这一层挡住。
+     *
+     * @param available 上游 {@code discoverAvailable()} 的返回值
+     * @param ours      我们自己的包（{@link #packs()} 的结果）
+     * @return 不可变的新表：{@code available} 的条目在前、{@code ours} 在后（靠后者胜）
+     */
+    static Map<String, class_3288> merge(Map<String, class_3288> available, Map<String, class_3288> ours) {
+        Map<String, class_3288> combined = PackMerge.merge(available, ours);
         PackStackState.record("pack-stack packs=" + ours.size() + " mods=" + ours.size()
                 + " order=unimute:" + String.join(",", ours.keySet()), PackStackState.lines());
+        return combined;
     }
 
     /**

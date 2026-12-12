@@ -17,7 +17,12 @@
 #                `crash_source=main|game` 标明是哪一种
 #   USAGE        退出码 2（本脚本自己的用法与安全检查错误）
 #   DID_NOT_RUN  一条判决行都没有 —— **没跑起来，不是被拒绝**（classpath 写错就是这个形态）
-#   UNKNOWN_STOP 有进度行但没有结局行，退出码也不是 0/4
+#   TIMED_OUT    到了 --timeout，子进程还在跑，被我们的脚本强制结束（`BootMain` 的 exit 4）。
+#                **这一档不是通过**：它只说明「还活着」，不说明引导链走完了、也不说明它没崩——
+#                一个卡在加载屏等关窗的进程与一个正在生成区块的进程，在这一档里长得一模一样。
+#                旧的写法把 0 与 4 都记成 RAN，于是「脚本超时」被算成「跑起来了」。
+#   NO_DECISION  子进程非零退出且一条判决行都没有（`BootMain` 的 exit 5）——「没判决」不是「被拒绝」
+#   UNKNOWN_STOP 有进度行但结局与上面几档都对不上
 #
 # 用法： bash scripts/sandbox-run.sh [选项]
 #   --sandbox <dir>   沙箱根目录（默认 ~/.capy/work/mc-sandbox）
@@ -33,6 +38,10 @@
 #                     每次都会打出 ENTRY_JAR source=self-built 那一行（path/bytes/sha256 齐全）。
 #   --mod-mappings <tiny>  模组字节 mojmap→intermediary 投影表，**可重复**（多张表按路径分隔符拼成一个值）
 #   --extra-jvm-arg <arg>  追加一个 JVM 参数（可重复；等价于 UNIMUTE_EXTRA_JVM_ARGS，那条按空格拆多个）
+#   --game-arg <arg>       追加一个**透传给游戏**的参数（可重复、按给定顺序追加到命令行尾部）。
+#                          玩家的 `--strict` 就走这里：它是入口自己的开关，不是我们的、也不是启动器的，
+#                          于是除 `--game-arg` 之外没有任何地方能把它送到 `UnimuteEntry`（第九轮实测：
+#                          直接写 `--strict` 会被本脚本当未知选项退出 2，只能先 `--no-run` 再手改 argv）。
 #
 # 环境变量：UNIMUTE_VERSION（默认 1.20.1）、UNIMUTE_MAX_HEAP（默认 2G）、UNIMUTE_METASPACE（默认 512m）、
 #           UNIMUTE_MAPPINGS（intermediary mappings.tiny 路径；不给则接缝按 MAPPINGS_ABSENT 拒绝，这是设计不是缺陷）、
@@ -78,6 +87,8 @@ fi
 # 额外 JVM 参数：环境变量按空格拆，--extra-jvm-arg 可重复。默认空 ⇒ 命令行一字不变。
 EXTRA_JVM_ARGS=${UNIMUTE_EXTRA_JVM_ARGS:-}
 EXTRA_JVM_ARG_LIST=()
+# 透传给游戏的参数（`--game-arg`，可重复、按给定顺序）：玩家的 `--strict` 走这里。
+GAME_ARG_LIST=()
 TIMEOUT=240
 PROBE=0
 LOG=""
@@ -112,6 +123,7 @@ while [ $# -gt 0 ]; do
         --self-build-entry-jar) SELF_BUILD_ENTRY_JAR=1; shift ;;
         --mod-mappings) MOD_MAPPINGS_LIST+=("$2"); shift 2 ;;
         --extra-jvm-arg) EXTRA_JVM_ARG_LIST+=("$2"); shift 2 ;;
+        --game-arg) GAME_ARG_LIST+=("$2"); shift 2 ;;
         --no-run) RUN=0; shift ;;
         -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit $USAGE_EXIT ;;
@@ -209,14 +221,22 @@ BOOT_CMD=("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain run
     --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$RUN_DIR")"
     --java "$(cygpath -w "$JAVA")"
     --entry dev.unimute.boot.UnimuteEntry --entry-jar "$(cygpath -w "$ENTRY_JAR")"
-    --timeout "$TIMEOUT" --max-heap "$MAX_HEAP" --metaspace "$METASPACE" --version "$VERSION")
-
+    --timeout "$TIMEOUT" --max-heap "$MAX_HEAP" --metaspace "$METASPACE" --version "$VERSION"
+    ${GAME_ARG_LIST[@]+"${GAME_ARG_LIST[@]}"})
 # 映射表与仓库根走 JVM 属性：接缝没有映射表就只剩官方名一条路，按 MAPPINGS_ABSENT 拒绝。
 if [ -n "${UNIMUTE_MAPPINGS:-}" ]; then
     [ -f "$UNIMUTE_MAPPINGS" ] || fail "mappings 文件不存在: $UNIMUTE_MAPPINGS"
     BOOT_CMD+=(--jvm-arg "-Dunimute.mappings=$(cygpath -w "$UNIMUTE_MAPPINGS")")
 fi
 BOOT_CMD+=(--jvm-arg "-Dunimute.repoRoot=$(cygpath -w "${UNIMUTE_REPO_ROOT:-$WORKTREE}")")
+
+# 游戏参数追加在**最后**：`--jvm-arg` 那些是 BootMain 自己的选项，玩家的 `--strict` 要排在它们之后，
+# 才是「游戏的参数」。可重复、按给定顺序。
+# 每一件都成对追加：`--game-arg <值>` 是 `BootMain` 自己的选项形态（`--quickplay` 那条也是这么写的），
+# 裸着追加会被当成多余的定位参数。
+for _game_arg in ${GAME_ARG_LIST[@]+"${GAME_ARG_LIST[@]}"}; do
+    BOOT_CMD+=(--game-arg "$_game_arg")
+done
 
 # 模组字节的投影表：Forge 制品里的类名是 mojmap（net/minecraft/world/level/Level），宿主只定义 intermediary
 # （class_*），没有这张表 Forge 模组一个都装不上。规矩同 UNIMUTE_MAPPINGS：给了就必须存在且可读，
@@ -313,7 +333,7 @@ RECIPE="$LOG.recipe"
 printf '%q ' "${BOOT_CMD[@]}" > "$RECIPE"
 printf '\n' >> "$RECIPE"
 
-echo "SANDBOX_RUN sandbox=$SANDBOX gameDir=$RUN_DIR version=$VERSION timeout=${TIMEOUT}s probe=$PROBE quickplay=${QUICKPLAY:-none} heap=$MAX_HEAP"
+echo "SANDBOX_RUN sandbox=$SANDBOX gameDir=$RUN_DIR version=$VERSION timeout=${TIMEOUT}s probe=$PROBE quickplay=${QUICKPLAY:-none} heap=$MAX_HEAP game_args=${#GAME_ARG_LIST[@]}"
 # 出生区推进的**速率**只有配着这段墙钟才有意义：绝对点数取决于这台机器这段时间有多挤，
 # 而判据脚本要把它当证据打出来（同一份代码实测 300 秒涨 40 点、600 秒涨 17 点）。
 LAUNCH_STARTED=$(date +%s)
@@ -360,10 +380,19 @@ step_lines=$(grep -a -c -E 'UNIMUTE_PROGRESS step=[A-Z_]+' "$LOG")
 # 「跑起来过」的正数自证：进度行、atlas、出生区，任一项非零就说明 JVM 真的进到过我们的引导链里。
 run_evidence=$((progress_steps + atlas + spawn_lines))
 child_exit=$(grep -a -o -m1 -E 'CHILD_EXIT -?[0-9]+' "$LOG" | cut -d' ' -f2)
+# 谁结束了这一次：`deadline` = 我们的脚本到点杀了子进程（EXIT_TIMEOUT=4），`child-exit` = 子进程自己退出。
+# 这两者在报表上必须分开：契约里「跑起来了」要求的是后者，前者只证明它还活着。
+case "${CODE:-1}" in
+    4) stop_reason=deadline ;;
+    *) stop_reason=child-exit ;;
+esac
 # 游戏自己崩的证据：原版崩在渲染/服务端线程时**没有** `Exception in thread "main"`，
 # 只留下 `#@!@# Game crashed!` 与 `crash-reports/crash-<日期>-…-client.txt`。
 # 我们自己的失败页写的是 `crash-reports/unimute-boot-…`，所以这里只认原版那一组，不重叠。
-game_crash=$(grep -a -c -E '#@!@# Game crashed!|crash-reports/crash-[0-9]{4}-[0-9]{2}-' "$LOG")
+# `CHILD_CRASH_REPORT` 是 `BootMain` 那一档：两份流里没有异常行、但游戏目录留下了原版崩溃报告。
+# 它也必须算「游戏崩了」——否则这一档会顺着退出码 3 被记成 `crash_source=loader`，把游戏的崩溃
+# 算到加载器头上（归因错一次，玩家与模组作者两边都输）。
+game_crash=$(grep -a -c -E '#@!@# Game crashed!|crash-reports/crash-[0-9]{4}-[0-9]{2}-|CHILD_CRASH_REPORT' "$LOG")
 if [ "$crashes" -gt 0 ]; then
     # 未捕获崩溃优先：有它就是崩了，无论退出码几。
     VERDICT=CRASHED
@@ -377,7 +406,10 @@ elif [ "${CODE:-1}" = "2" ]; then
     VERDICT=USAGE
 elif [ "$run_evidence" -gt 0 ]; then
     case "${CODE:-1}" in
-        0 | 4) VERDICT=RAN ;;
+        0) VERDICT=RAN ;;
+        3) VERDICT=CRASHED; crash_source=loader ;;
+        4) VERDICT=TIMED_OUT ;;
+        5) VERDICT=NO_DECISION ;;
         *) VERDICT=UNKNOWN_STOP ;;
     esac
 else
@@ -393,10 +425,11 @@ echo "refusal:      ${refusal_code:-none}   failure_page: ${failure_code:-none}"
 echo "atlas:        $atlas"
 echo "spawn area:   $spawn_lines lines over ${elapsed}s wall clock  first=${spawn_first:-none} last=${spawn_last:-none}"
 echo "tick lines:   $tick_lines   first=${tick_first:-none} last=${tick_last:-none}"
+echo "stop:         $stop_reason   (deadline = 脚本到点杀了子进程，只证明它当时还活着；这一档不是通过)"
 echo "main loop:    $lag_lines line(s) matching \"Can't keep up | 后运行了\"（主循环判据）"
 echo "brand leaks:  $brand / surface=$brand_surface   (品牌面里的 Forge/FML/earlydisplay/KnotClient，必须为 0)$brand_note"
 echo 'main exceptions: '"$crashes"
-VERDICT_LINE="SANDBOX_VERDICT verdict=$VERDICT elapsed=${elapsed}s crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand brand_surface=${brand_surface:-0}"
+VERDICT_LINE="SANDBOX_VERDICT verdict=$VERDICT elapsed=${elapsed}s stop=$stop_reason crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand brand_surface=${brand_surface:-0}"
 echo "$VERDICT_LINE"
 # 判决行**同时写进日志本身**：日志是会被单独拿走判读的东西（CI artifact 就只上传它），
 # 而这一行刚才只在终端上。判据脚本读日志时找不到它，就会报「判决行缺失」——

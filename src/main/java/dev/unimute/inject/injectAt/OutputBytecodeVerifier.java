@@ -34,6 +34,14 @@ import org.objectweb.asm.tree.analysis.SimpleVerifier;
  *
  * <p>类型判定用类表（宿主 + 库 + 制品）而不是反射：类表里的类不必真的被 define，也不会因为某个祖先不在
  * 这份表里而让校验器自己抛 {@code NoClassDefFoundError}。真取不到的类型一律当作「判不了」拒绝，不猜。
+ *
+ * <p><b>依赖声明（垫片类型不在类表里）。</b>{@link ClassTableLoader} 的父加载器是
+ * {@code OutputBytecodeVerifier.class.getClassLoader()}，也就是加载器自己——我们的
+ * {@code org/spongepowered/**} 垫片（{@code CallbackInfo}/{@code CallbackInfoReturnable} …）由它解析，
+ * <b>不进</b> {@code InjectionEngine.Targets} 的类表。这条依赖由装配点
+ * {@code host/InjectionWiring.java:568} 决定（只喂 {@code hostClasses} + {@code modClasses}）。
+ * <b>若将来把校验器搬进独立加载器，必须显式把垫片字节喂进类表</b>，否则每个带 ci 的注入点都会落
+ * {@code INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT}——那时它说的是「类表缺字节」，不是「改写坏了」。
  */
 public final class OutputBytecodeVerifier {
 

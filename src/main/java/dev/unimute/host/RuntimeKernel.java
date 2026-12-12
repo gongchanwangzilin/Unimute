@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.ViewEvidence;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.InjectionTargetRegistry;
 import dev.unimute.preflight.MixinPreflight;
@@ -62,9 +63,24 @@ public final class RuntimeKernel {
      *
      * <p>测试与生产由此走同一条路——同一个 {@link dev.unimute.preflight.host.HostClassView} 既喂 pipeline
      * 的预检，也喂这个内核。测试另有入口时，验的那条路不是跑的那条，绿了也不说明运行期成立。
+     *
+     * <p>这条入口<b>拿不到索引的覆盖证据</b>（视图接口只答「有没有」，不答「看全没看全」），所以显式传
+     * {@link ViewEvidence#unknown()}：宁可把「宿主里没有某物」记成我方未证，也不替索引猜一个「完整」。
+     * 手上真有覆盖证据的调用方走 {@link #run(List, HostClassView, ViewEvidence, int)}。
      */
     public static Outcome run(List<Path> modJars, HostClassView host, int ticks) throws IOException {
-        return runWithPipeline(new LoaderPipeline(), modJars, ViewTargetRegistry.over(host), ticks);
+        return run(modJars, host, ViewEvidence.unknown(), ticks);
+    }
+
+    /**
+     * 带视野证据的重载：{@code MIXIN_TARGET_CLASS_UNRESOLVED} / {@code MIXIN_TARGET_MEMBER_UNRESOLVED}
+     * 记谁的债全看这份证据（完整 ⇒ 模组，不完整 ⇒ 我方并换码留痕）。
+     *
+     * @param evidence 本次索引对宿主内容的覆盖与来源；不许在这里写死「完整」
+     */
+    public static Outcome run(List<Path> modJars, HostClassView host, ViewEvidence evidence, int ticks)
+            throws IOException {
+        return runWithPipeline(new LoaderPipeline(), modJars, ViewTargetRegistry.over(host, evidence), ticks);
     }
 
     /**

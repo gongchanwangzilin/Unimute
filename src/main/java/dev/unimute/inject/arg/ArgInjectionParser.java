@@ -53,17 +53,16 @@ public final class ArgInjectionParser {
     private static final Set<String> MODIFY_VARIABLE_ELEMENTS =
             union(COMMON_ELEMENTS, Set.of("print", "ordinal", "index", "name", "argsOnly"));
 
-    private static final Set<String> AT_ELEMENTS =
-            Set.of("value", "target", "ordinal", "shift", "remap", "args");
+    /** 实参族解释的 {@code @At} 元素：就是共同词表，{@link dev.unimute.inject.AtElements#COMMON}。 */
+    private static final Set<String> AT_ELEMENTS = dev.unimute.inject.AtElements.COMMON;
     private static final Set<String> SLICE_ELEMENTS = Set.of("id", "from", "to");
 
     private static final Set<AtKind> INVOKE_ONLY = Set.of(AtKind.INVOKE);
     private static final Set<AtKind> VARIABLE_POINTS = Set.of(
             AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
             AtKind.STORE, AtKind.LOAD, AtKind.CONSTANT);
-    private static final Set<AtKind> SLICE_ENDPOINT_POINTS = Set.of(
-            AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
-            AtKind.CONSTANT);
+    /** 端点词表只有一份，在 {@link Slice#ENDPOINT_KINDS}：解析与区间求值必须读同一份名单。 */
+    private static final Set<AtKind> SLICE_ENDPOINT_POINTS = Set.copyOf(Slice.ENDPOINT_KINDS);
 
     /**
      * 解析一个 Mixin 类的字节码。
@@ -498,6 +497,22 @@ public final class ArgInjectionParser {
         int before = refusals.size();
         int gapsBefore = gaps.size();
         for (String element : at.names()) {
+            if ("desc".equals(element)) {
+                // 上游 0.8.5 的 @At.desc 是正式元素（At.java:48：Desc desc() default @Desc("")，
+                // Desc 带 owner/value/ret/args/min/max）。我们没实现这一维，丢掉这个约束会把落点放大到
+                // 同族全部指令上，所以这条声明不注入，同一类的其余声明照常加载。
+                Optional<AnnotationValues> desc = at.nested("desc");
+                if (desc.isPresent() && carriesDescriptor(desc.get())) {
+                    gaps.add(gap(subject, declaration, "", ArgGapCode.AT_ELEMENT_UNSUPPORTED,
+                            origin + " 的 at.desc（上游 0.8.5 元素）本骨架未实现，该声明不注入："
+                                    + "Desc 带 owner/value/ret/args/min/max，它把注入点收窄到某个具体成员；"
+                                    + "丢掉这个约束会把落点放大到同族全部指令上，字节码会被改在没人要求的位置，"
+                                    + "而日志里一切正常。这是我们没实现这一维，不是模组写错了键；"
+                                    + "同一类的其余声明照常加载"));
+                    return Optional.empty();
+                }
+                continue;
+            }
             if (!AT_ELEMENTS.contains(element)) {
                 refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_ELEMENT_UNSUPPORTED,
                         origin + " 的元素 " + element + " 未被解释；忽略会改变注入位置"));
@@ -520,8 +535,17 @@ public final class ArgInjectionParser {
             return Optional.empty();
         }
         if (!allowed.contains(kind.get())) {
-            refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_KIND_UNSUPPORTED,
-                    origin + "=" + kind.get() + " 不被该注解支持，可用种类为 " + joinKinds(allowed)));
+            // slice 端点这一档报「种类不认」而不是「这个注解不支持它」：端点词表以外的种类（例如
+            // CONSTANT）根本没有地方表达定位所需的判别式，报成 AT_CONSTANT_DISCRIMINATOR_MISSING 会让
+            // 读日志的人去翻夹具的 args，而问题在端点种类本身。
+            refusals.add(refuse(subject, declaration,
+                    sliceEndpoint ? ArgRefusalCode.AT_KIND_UNKNOWN : ArgRefusalCode.AT_KIND_UNSUPPORTED,
+                    sliceEndpoint
+                            ? origin + "=\"" + kind.get() + "\" 不在 slice 端点词表内（可用种类为 "
+                                    + joinKinds(allowed) + "）：端点必须能不带判别式就收敛到一条指令，"
+                                    + "而 " + kind.get() + " 要靠 args 判别式才知道落在哪一条——"
+                                    + "收下它只会退化成「按第一条算」，把区间悄悄挪到另一段代码里"
+                            : origin + "=" + kind.get() + " 不被该注解支持，可用种类为 " + joinKinds(allowed)));
             return Optional.empty();
         }
         ArgAt.Specifier specifier = ArgAt.Specifier.DEFAULT;
@@ -569,9 +593,19 @@ public final class ArgInjectionParser {
         }
         if (kind.get() == AtKind.CONSTANT) {
             if (rawArgs.isEmpty()) {
-                refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_CONSTANT_DISCRIMINATOR_MISSING,
-                        origin + "=CONSTANT 没有 args 判别式：必须指明落在哪一种常量上"
-                                + "（上游抛 No constant discriminator could be parsed in @At(\"CONSTANT\") args）"));
+                // 端点这一档单独一码：CONSTANT 端点只能靠判别式落成**一条**指令，没有判别式它落不到任何
+                // 一条——「端点种类在这里定不下来」与「这条 at 缺判别值」是两件事，报后者会让人以为补个
+                // args 就够，而端点这一路根本没有别的槽位可补。
+                refusals.add(refuse(subject, declaration,
+                        sliceEndpoint
+                                ? ArgRefusalCode.AT_KIND_UNKNOWN
+                                : ArgRefusalCode.AT_CONSTANT_DISCRIMINATOR_MISSING,
+                        sliceEndpoint
+                                ? origin + "=\"" + kind.get() + "\" 没有 args 判别式：slice 端点必须收敛到一条指令，"
+                                        + "而 CONSTANT 端点只能靠判别式指明落在哪一种常量上；没有判别式它就落不到"
+                                        + "任何一条，端点种类在这里定不下来（上游 BeforeConstant 同样要判别式）"
+                                : origin + "=CONSTANT 没有 args 判别式：必须指明落在哪一种常量上"
+                                        + "（上游抛 No constant discriminator could be parsed in @At(\"CONSTANT\") args）"));
                 return Optional.empty();
             }
             dev.unimute.inject.ConstantArgs.Parse parsed = dev.unimute.inject.ConstantArgs.parse(rawArgs);
@@ -597,9 +631,23 @@ public final class ArgInjectionParser {
     /**
      * {@code require}/{@code expect}/{@code allow} 三个计数元素。
      *
-     * <p>负值一律拒绝：上游只用非负整数表示「至少/恰好/至多几处」，负值没有定义（{@code -1} 只作为
-     * 注解缺省值出现在字节码里，而缺省在 ASM 里表现为「元素不存在」）。写负值又想当缺省，等于作者对
-     * 计数有要求却表达不出来，静默按缺省处理会把他要的检查删掉。
+     * <p>三个元素各自的「没写」由上游注解自己定，口径取自上游源码（{@code Inject.java}，Mixin master）：
+     *
+     * <ul>
+     *   <li>{@code require() default -1} ——「default specified by the containing config」，即用配置的
+     *       {@code defaultRequire}；{@code -1} 就是「按配置来」；</li>
+     *   <li>{@code expect() default 1}，javadoc 写「Like {@link #require()}」，所以 {@code -1} 与 {@code require}
+     *       同义（按配置），{@code 0} 是真实取值（一处都不许匹配）；</li>
+     *   <li>{@code allow() default -1}，javadoc 原话「Setting any value 1 or greater is allowed. <b>Values less
+     *       than 1</b> or less than {@link #require} <b>are ignored</b>」——{@code allow} 上任何小于 1 的值都
+     *       是「忽略」，包括 {@code 0} 与 {@code -2}，它们都不是错误。</li>
+     * </ul>
+     *
+     * <p>此前这里把三个元素的任何负数一律拒成「负值没有定义」：作者显式写 {@code -1}（等于没写、完全合法）的
+     * 模组会被整类拒掉——玩家看到「加载器报错」，模组作者却什么都没写错。误杀比缺口贵，就在这里。
+     *
+     * <p>{@code require}/{@code expect} 上小于 {@code -1} 的值上游没写含义，仍按「不确定就拒绝」处理；
+     * {@code allow} 不拒，因为上游对它的口径是「忽略」而不是「报错」。
      */
     private static OptionalInt countsElement(
             String subject, String declaration, String name, AnnotationValues values, String element,
@@ -608,10 +656,18 @@ public final class ArgInjectionParser {
         if (declared.isEmpty()) {
             return OptionalInt.empty();
         }
-        if (declared.getAsInt() < 0) {
+        int value = declared.getAsInt();
+        if (value == -1) {
+            return OptionalInt.empty();
+        }
+        if ("allow".equals(element)) {
+            // 上游：allow 上「小于 1 的值被忽略」，包括 0——它不是「至多 0 处」，是「没有上限」。
+            return value < 1 ? OptionalInt.empty() : declared;
+        }
+        if (value < -1) {
             refusals.add(refuse(subject, declaration, ArgRefusalCode.ELEMENT_UNSUPPORTED,
-                    "@" + name + " 的 " + element + "=" + declared.getAsInt()
-                            + " 是负数：上游只用非负整数表示计数要求，负值没有定义"));
+                    "@" + name + " 的 " + element + "=" + value
+                            + " 小于 -1：上游只用 -1 表示「按配置/没写」，其余负值没有定义"));
             return OptionalInt.empty();
         }
         return declared;
@@ -728,6 +784,16 @@ public final class ArgInjectionParser {
      * <b>Mixin 类自己</b>，于是每一条「我们没承载」都被记成 {@code owner=MOD}——读的人以为这是模组自己的类，
      * 而理由正文写的是我们没拿到成员清单。归因错一次，玩家就去找模组作者，作者会说不是他的问题。
      */
+    /** {@code desc} 是否真的写了筛选条件：缺省 {@code @Desc("")} 与不写等价。 */
+    private static boolean carriesDescriptor(AnnotationValues desc) {
+        for (String name : desc.names()) {
+            if (!"value".equals(name) || !desc.atom("value").orElse("").isBlank()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static ArgGap gap(
             String subject, String declaration, String targetClass, ArgGapCode code, String reason) {
         return new ArgGap(code, subject, declaration, targetClass, reason);

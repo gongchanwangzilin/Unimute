@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
+import java.security.CodeSource;
+import java.security.ProtectionDomain;
+import java.security.cert.Certificate;
 import java.util.List;
 import java.util.Objects;
 
@@ -47,6 +50,21 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
     private final String sourceLoader;
 
     private final Path jar;
+
+    /**
+     * 本加载器定义的所有类都挂这一份域：**有位置、无证书**。
+     *
+     * <p><b>为什么非挂不可。</b>不挂域时 JVM 给类一个「位置为 null」的 {@code CodeSource}，
+     * 而「读自己 jar 在哪」是生态里的常见写法
+     * （{@code getProtectionDomain().getCodeSource().getLocation()} 找同目录的配置/资源/附属 jar）。
+     * 那一行在入口点第一次执行时就是 {@code NullPointerException: Cannot invoke "java.net.URL.toString()"
+     * because the return value of "java.security.CodeSource.getLocation()" is null}——
+     * 报错指向模组，而事实是我们没给它位置。
+     *
+     * <p>证书一律 {@code null}（不是空数组）：{@code getCertificates()} 因此是 {@code null}，
+     * {@code getSigners()} 也是 {@code null}，与 {@link HostClassLoader} 那条「不做签名语义」的口径一致。
+     */
+    private final ProtectionDomain protectionDomain;
     /** 这个加载器服务哪些类、每类字节是什么：**唯一一份**，由 {@link LoadClassSet} 持有。 */
     private final LoadClassSet classes;
 
@@ -57,6 +75,12 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         this.sourceLoader = sourceLoader;
         this.jar = jar;
         this.classes = classes;
+        this.protectionDomain = new ProtectionDomain(
+                new CodeSource(jar.toUri().toURL(), (Certificate[]) null), null);
+        // 把制品打开成 jar: 文件系统并**留到本加载器关闭**：模组写 `Paths.get(<自己 jar 的 URI>)`
+        // （真机 r27 的 touhou_little_maid）时，那条路径要求这个 URI 的 zipfs 已经存在。
+        // 上游 Forge 在模组发现阶段就开着（SecureJar），模组正依赖这一点。
+        ModJarFileSystems.acquire(jar);
     }
 
     /**
@@ -264,6 +288,7 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
                     modId,
                     what + "：缺少类型 " + absent
                             + "，它既不在制品内，也不在宿主可见范围内（宿主没有提供这个 API）"
+                            + libraryAttribution(absent, modId)
                             + causeChain(broken));
         }
         return HostFailure.refuseModDefect(
@@ -409,6 +434,27 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
     /**
      * 链接错误里被点到名的类型（二进制名）；点不出名字时返回空串，不硬凑一个名字。
      */
+    /**
+     * 缺的这个类是不是**我们这一栏钉住的库**少了——是就把坐标、版本与期望 sha256 并进归因行。
+     *
+     * <p>为什么要有这一句：真机形态是 {@code NoClassDefFoundError: com/electronwill/nightconfig/core/
+     * UnmodifiableConfig} 一路穿到制品归因，读的人只看到「模组链接失败」，看不出**我们少装了一个库**。
+     * 归因行的读者是开发者，他需要的是「缺哪一版、哪个坐标、期望的 sha256 是多少」。
+     *
+     * <p><b>不命中就一个字符都不加</b>：判定交给 {@code PinnedLibraries.attributionFor}（L6 那一栏，
+     * 按包前缀对钉住的坐标），返空说明「不归这几份库管」——那时套上这句话会把所有缺类都说成「库没装」，
+     * 那比不说更坏。所以这里只用它给的原文，不自己按包名拼理由。
+     *
+     * @param internalOrDotted 缺的类名（点分或内部名都行，{@code attributionFor} 自己归一化）
+     * @param modId            谁在链、谁缺——同一个读的人要能立刻知道去问哪个模组
+     * @return 命中时是「；」加一整行原文，未命中是空串
+     */
+    private static String libraryAttribution(String internalOrDotted, String modId) {
+        return dev.unimute.boot.PinnedLibraries.attributionFor(internalOrDotted)
+                .map(line -> "；" + line + " mod=" + modId)
+                .orElse("");
+    }
+
     private static String absentType(LinkageError broken) {
         Throwable current = broken;
         while (current != null) {
@@ -472,6 +518,53 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
      * <p>{@code jar:} URL 仍然保留在这个加载器的 URL 列表里，那是给<b>资源</b>用的（{@code getResource}）；
      * 类定义的这条路不再产生任何操作系统句柄。
      */
+    /**
+     * 父层与本层都说「没有」时，**把父层的理由带上**。
+     *
+     * <p>标准 {@code URLClassLoader} 的次序是「父层 → 本层」，两层都失败时抛的是本层那句 CNFE，
+     * 父层那句（往往才是真因：它点名缺的是哪个类、属于哪一层）被丢掉。真机形态：
+     * {@code NoClassDefFoundError: net/minecraftforge/fml/config/IConfigSpec} 的 cause 只写着
+     * 「模组 solmaid 的类集合里没有 …」，读的人无从知道**宿主那一层为什么不答**——而那才是要修的地方。
+     *
+     * <p>这里把父层的理由并进消息（并作为 suppressed 保留原异常对象），一条日志就能分辨
+     * 「模组没带、宿主也没有」与「宿主自己的超类型缺了」。
+     */
+    @Override
+    protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+        Class<?> loaded = findLoadedClass(name);
+        if (loaded == null && classes.find(name.replace('.', '/')).isPresent()) {
+            // <b>模组自己的类必须 child-first</b>：它就在本加载器的类集合里，而本加载器是唯一会给它跑
+            // ModByteProjection 的地方。父层（宿主加载器）若答得上来，返回的是**没有投影过的原字节**，
+            // 于是模组代码里仍是 mojmap 名，撞上宿主 intermediary 类型就报 NoSuchFieldError——
+            // 真机形态：`ForgeRegistries$Keys does not have member field
+            // 'net.minecraft.resources.ResourceKey ENTITY_DATA_SERIALIZERS'`（类对、类型对不上）。
+            // 不捕、不回落：这个类归我们定义，取不到字节就带着理由抛出去。回落父层等于把
+            // 「没有投影过的字节」再放进来一次，那正是这一格要堵的东西。
+            loaded = findClass(name);
+        }
+        if (loaded == null) {
+            try {
+                loaded = getParent().loadClass(name);
+            } catch (ClassNotFoundException parentAbsent) {
+                try {
+                    loaded = findClass(name);
+                } catch (ClassNotFoundException ownAbsent) {
+                    // 父层那句往往才是真因（它点名缺的是哪个类、属于哪一层）：并进消息、原异常留在 suppressed 里。
+                    // suppressed 必须挂在**最终抛出去的那一个**上：挂在 cause 上等于链断在半路，
+                    // 读者拿到的仍是一段文字而不是可继续追的异常对象。
+                    ClassNotFoundException combined = new ClassNotFoundException(
+                            ownAbsent.getMessage() + "；父加载器的理由：" + parentAbsent.getMessage(), ownAbsent);
+                    combined.addSuppressed(parentAbsent);
+                    throw combined;
+                }
+            }
+        }
+        if (resolve) {
+            resolveClass(loaded);
+        }
+        return loaded;
+    }
+
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
         String internal = name.replace('.', '/');
@@ -499,7 +592,9 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
                 : projected;
         // 重映射之后、写出去之前过一遍校验：这是我们自己改写的字节，坏了是我们的账。
         WrittenBytecodeVerification.requireValid(name, bytecode);
-        return defineClass(name, bytecode, 0, bytecode.length);
+        // 定义成功就是一次进度：健康判据据此把「正在装载」与「卡住」分开（r28 那次误判的直接修正）。
+        WatchdogHooks.progress();
+        return defineClass(name, bytecode, 0, bytecode.length, protectionDomain);
     }
 
     /**
@@ -517,7 +612,7 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
                 return already;
             }
             try {
-                return defineClass(binaryName, bytecode, 0, bytecode.length);
+                return defineClass(binaryName, bytecode, 0, bytecode.length, protectionDomain);
             } catch (LinkageError broken) {
                 throw new HostFailureException(HostFailure.refuseModDefect(
                         modId,
@@ -533,6 +628,8 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
     @Override
     public void close() throws IOException {
         super.close();
+        // 顺序：先关本加载器（它可能还握着 jar 句柄），再归还文件系统引用；最后一个持有者才真正 close。
+        ModJarFileSystems.release(jar);
     }
 
     /** 执行层的受检失败：把 {@link HostFailure} 带过调用栈，不携带任何模组可控的字符串以外的状态。 */

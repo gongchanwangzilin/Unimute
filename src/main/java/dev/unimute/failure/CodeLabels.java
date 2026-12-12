@@ -161,6 +161,12 @@ public final class CodeLabels {
                 "重新下载该制品；描述文件本身没坏的话不该出现这一条。",
                 "CLS-006"));
         register(map, new Label(
+                Refusals.TARGET_VERSION_MISMATCH, Owner.MOD_DEFECT,
+                "这件模组是为另一个游戏版本做的，现在这版装不上；换成对应 1.20.1 的版本再启动。",
+                "把制品描述里的游戏版本声明改成本加载器答的那一版（1.20.1），"
+                        + "或换一件为 1.20.1 编译的制品；制品自己写的范围与我们的版本见证据段。",
+                "CLS-028"));
+        register(map, new Label(
                 Refusals.NOT_A_FORGE_MOD_ARTIFACT, Owner.MOD_DEFECT,
                 "这个包按 Forge 装载，但里面没有能读的 Forge 描述，因此装不上。",
                 "确认发布的是 Forge 版本的包（mods.toml 在 META-INF 下）。",
@@ -186,6 +192,21 @@ public final class CodeLabels {
                 "把 @At(id=…) 改成该目标方法上真实存在的 slice id，或删掉这一条注入。",
                 "CLS-005"));
         register(map, new Label(
+                Refusals.AT_LITERAL_UNKNOWN, Owner.MOD_DEFECT,
+                "这个模组把一个注入点写成了一个不存在的名字，可能拼错了；这件模组这次没有加载。",
+                "把 @At(\"…\") 换成上游词表里的取值，或删掉这一条注入。",
+                "CLS-005"));
+        register(map, new Label(
+                Refusals.AT_SHIFT_UNKNOWN, Owner.MOD_DEFECT,
+                "这个模组把一个注入位置写成了一个不存在的取值，可能拼错了；这件模组这次没有加载。",
+                "把 shift=… 换成 NONE / BEFORE / AFTER / BY 之一，或删掉这一条注入。",
+                "CLS-005"));
+        register(map, new Label(
+                Refusals.MIXIN_REQUIRE_COUNT_UNMET, Owner.MOD_DEFECT,
+                "这个模组要求的注入处数没有全部找到，差的那几处不会生效；这件模组这次没有加载。",
+                "把 require=… 改成该目标方法上真实存在的匹配数，或删掉这条注入声明。",
+                "CLS-005"));
+        register(map, new Label(
                 Refusals.DEPENDENCY_CYCLE, Owner.MOD_DEFECT,
                 "这些模组互相依赖成环，排不出加载顺序，装不上。",
                 "去掉环上的一个依赖声明（环上的 id 序列见证据段）。",
@@ -198,9 +219,9 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
                 "CLS-004"));
         register(map, new Label(
-                Refusals.MIXIN_SLICE_UNSUPPORTED, Owner.LOADER_DEBT,
-                "这个模组要求的一段注入范围我们还不支持；游戏可以继续，相关的那部分功能不会生效。",
-                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                Refusals.MIXIN_SLICE_MALFORMED, Owner.MOD_DEFECT,
+                "这个模组写的一段注入范围自相矛盾（端点指不到一条指令，或起止方向反了），游戏没有启动。",
+                "改成端点能对上一条真实指令的范围，或换成修好这个范围的版本；矛盾的端点见证据段。",
                 "CLS-005"));
         register(map, new Label(
                 Refusals.UNMAPPED_DECLARATIONS, Owner.LOADER_DEBT,
@@ -503,6 +524,13 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-006"));
 
+        // evidence: 规则原文 + 查过的来源（索引 / 别名表 / 本批制品自有类）与各自的命中数
+        register(map, new Label(
+                CapabilityGapCodes.Code.ACCESS_TRANSFORMER_TARGET_ABSENT.code(), Owner.LOADER_DEBT,
+                "这个模组的一条访问放宽规则指向的类或成员在游戏里找不到，我们跳过了那一条；游戏可以继续，依赖这条放宽的功能可能出错。",
+                "debt=<待分配>；模组作者无需改动。",
+                "CLS-006"));
+
         // evidence: 声明的配置数 + 实际接到的注入类数
         register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_TARGETS_UNDECLARED.code(), Owner.MOD_DEFECT,
@@ -535,6 +563,13 @@ public final class CodeLabels {
         register(map, new Label(
                 CapabilityGapCodes.Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(), Owner.LOADER_DEBT,
                 "这个模组在类级别上声明了唯一成员，我们还不支持这种写法；游戏可以继续，那条声明不会生效。",
+                "debt=<待分配>；模组作者无需改动。",
+                "CLS-005"));
+
+        // evidence: 字段或方法级别的私有成员声明（与类级那枚分开记，两条债的修法不同）
+        register(map, new Label(
+                CapabilityGapCodes.Code.UNIQUE_MEMBER_UNSUPPORTED.code(), Owner.LOADER_DEBT,
+                "这个模组用了 Mixin 私有成员，我们暂时不会把它和游戏里的同名成员隔开；模组其余功能照常加载。",
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-005"));
 
@@ -611,6 +646,19 @@ public final class CodeLabels {
                 CapabilityGapCodes.Code.MOD_MAPPINGS_ABSENT.code(), Owner.LOADER_DEBT,
                 "这批模组的字节我们没有可用的映射表做投影，一部分名字对不上；游戏可以继续，但对不上的部分不会生效。",
                 "装好映射表再启动即可；模组作者不用改。",
+                "CLS-006"));
+        // evidence: 表的 sha + 头部原文 + 我们要的那一列
+        register(map, new Label(
+                CapabilityGapCodes.Code.MAPPING_NAMESPACE_COLUMN_ABSENT.code(), Owner.LOADER_DEBT,
+                "这张映射表里没有我们要的那一列名字，这次名字换不过来；游戏可以继续，但换不过去的部分不会生效。",
+                "debt=<待分配>；模组作者无需改动。",
+                "CLS-006"));
+
+        // evidence: 制品名 + SrgMapping.shared() 为空 + 待投影的 SRG 值个数
+        register(map, new Label(
+                CapabilityGapCodes.Code.SRG_PROJECTION_UNAVAILABLE.code(), Owner.LOADER_DEBT,
+                "这个模组用的是 SRG 名字，而这次我们的 SRG 映射表没带上，名字换不过来；游戏可以继续，换不过去的部分不会生效。",
+                "debt=<待分配>；模组作者无需改动（声明本身是合法上游语义）。",
                 "CLS-006"));
 
         // evidence: 键名 + 描述符路径
@@ -690,20 +738,6 @@ public final class CodeLabels {
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-006"));
 
-        // evidence: 注入点原文 + 该位置的候选重载
-        register(map, new Label(
-                CapabilityGapCodes.Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG.code(), Owner.LOADER_DEBT,
-                "这个模组用注入点的参数来找落点却没写签名，我们分不出是哪个重载；游戏可以继续，那处注入不会生效。",
-                "debt=<待分配>；模组作者无需改动。",
-                "CLS-005"));
-
-        // evidence: 注入点原文 + 该类型的候选重载
-        register(map, new Label(
-                CapabilityGapCodes.Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND.code(), Owner.LOADER_DEBT,
-                "这个模组用注入点的取值类型来找落点却没写签名，我们分不出是哪个重载；游戏可以继续，那处注入不会生效。",
-                "debt=<待分配>；模组作者无需改动。",
-                "CLS-005"));
-
         // evidence: 仲裁入口处的计划数 + 仍然为空的选择器
         register(map, new Label(
                 CapabilityGapCodes.Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION.code(), Owner.LOADER_DEBT,
@@ -731,6 +765,147 @@ public final class CodeLabels {
                 "这个模组的一个注入源一条计划都没生成，我们没算出原因；游戏可以继续，那段注入不会生效。",
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-005"));
+
+        register(map, new Label(
+                Refusals.CLIENT_DUPLICATE_HOOK, Owner.MOD_CONFLICT,
+                "这个模组在同一个客户端界面上接管了两次，加载器按冲突处理拒绝加载，游戏没有启动。",
+                "去掉这个模组里重复挂接的那一份，或换成没有重复挂接的版本；两处挂接点见证据段。",
+                "CLS-001"));
+        register(map, new Label(
+                Refusals.CRITICAL_DEPENDENCY_CONFLICT, Owner.MOD_CONFLICT,
+                "两个模组都想独占同一类功能的实现，我们没法让它们安全共存，游戏没有启动。",
+                "去掉其中一个模组，或换成不再各自独占同一领域的版本；两件制品与领域名见证据段。",
+                "CLS-001"));
+        register(map, new Label(
+                Refusals.CROSS_PLATFORM_API_CONFLICT, Owner.MOD_CONFLICT,
+                "这个模组同时带了两套互相排斥的平台底层调用，我们没法保证两者不互相覆盖，游戏没有启动。",
+                "换成只面向一种加载器编译的版本，或去掉其中一族调用；两族代表类见证据段。",
+                "CLS-001"));
+        register(map, new Label(
+                Refusals.DEPENDENCY_UNRESOLVABLE, Owner.MOD_DEFECT,
+                "这个模组要求的依赖版本范围我们解析不出来，按规则拒绝加载，游戏没有启动。",
+                "把依赖范围改成简单的下限写法（例如一点零以上），或换成依赖写明白的版本；原文见证据段。",
+                "CLS-028"));
+        register(map, new Label(
+                Refusals.EVENT_DISPATCH_FAILED, Owner.MOD_DEFECT,
+                "这个模组的事件处理代码抛了异常，那一次事件没能走完，游戏没有启动。",
+                "改掉抛出异常的那处监听器，或换成已经修好的版本；模组与事件类型见证据段。",
+                "CLS-001"));
+        register(map, new Label(
+                Refusals.EVENT_DUPLICATE_SUBSCRIPTION, Owner.MOD_CONFLICT,
+                "这个模组把同一个监听器在同一类事件上订了两次，重复派发会让效果跑两遍，游戏没有启动。",
+                "去掉重复的那一次订阅，或换成没有重复订阅的版本；事件类型见证据段。",
+                "CLS-001"));
+        register(map, new Label(
+                Refusals.MOD_ARCHIVE_PATH_TRAVERSAL, Owner.MOD_DEFECT,
+                "这个模组包里有文件想写到游戏目录之外，我们按规则拒绝加载，游戏没有启动。",
+                "删掉那个越出包根的路径，或换成正常打包的版本；违规条目见证据段。",
+                "CLS-004"));
+        register(map, new Label(
+                Refusals.REGISTRY_DUPLICATE, Owner.MOD_CONFLICT,
+                "同一件制品把一个注册项声明了两遍，加载器按冲突处理拒绝加载，游戏没有启动。",
+                "删掉重复的那一处声明，或换成不重复注册的版本；注册表与条目 id 见证据段。",
+                "CLS-001"));
+        register(map, new Label(
+                Refusals.REGISTRY_NAMESPACE_RESERVED, Owner.MOD_CONFLICT,
+                "这个模组往原版保留的命名空间里注册内容，那一片 id 属于原版，游戏没有启动。",
+                "换成自己的命名空间再注册，或换成不占用保留名的版本；占用的条目 id 见证据段。",
+                "CLS-001"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.ARG_TRANSFORM_UNIMPLEMENTED.code(), Owner.LOADER_DEBT,
+                "这个模组要求改写一处调用参数，我们还没实现这种改写；游戏可以继续，那处参数保持原样。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-005"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED.code(), Owner.LOADER_DEBT,
+                "有模组要求阻止一次作物生长，原版那一处给不了这个结果；游戏可以继续，作物照常生长。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-006"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.CAPABILITY_DATA_NOT_PERSISTED.code(), Owner.LOADER_DEBT,
+                "挂在物品或方块上的能力数据不会被存档保存，重新读档之后这些数据会归零；游戏可以继续。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-006"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.CLIENT_GUI_CUSTOMIZE_UNDISPATCHED.code(), Owner.LOADER_DEBT,
+                "这个模组订阅了自定义界面外观的事件，我们按裁定不派发这一类；游戏可以继续，外观保持原样。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-006"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED.code(), Owner.LOADER_DEBT,
+                "这个模组的入口指向一个方法，类在、写法我们不认识；游戏可以继续，它的初始化不会执行。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-004"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.EVENT_DISPATCH_INCOMPLETE.code(), Owner.LOADER_DEBT,
+                "有一类事件我们派发到一半停下了，没有走完；游戏可以继续，订阅它的模组会少收到一部分。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-006"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.EVENT_PAYLOAD_UNAVAILABLE.code(), Owner.LOADER_DEBT,
+                "派发时该交给监听器的事件对象我们造不出来，这一次派发被跳过；游戏可以继续。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-006"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.EVENT_TYPE_UNSUPPORTED.code(), Owner.LOADER_DEBT,
+                "这个模组订阅的事件类型我们这边没有对应物，那一条订阅收不到事件；游戏可以继续。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-006"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.INTERFACE_INJECTION_REFERENCE_UNREACHED.code(), Owner.LOADER_DEBT,
+                "这个模组引用了原版类上的一个接口，我们没把那条接口补上；游戏可以继续，相关调用会失败。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-005"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.INTERFACE_INJECTION_SUPER_UNSUPPORTED.code(), Owner.LOADER_DEBT,
+                "有一段注入要把父类换成另一种实体类，字节层面我们做不到；游戏可以继续，那段代码仍按原版跑。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-005"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.MIXIN_SLICE_FORM_UNIMPLEMENTED.code(), Owner.LOADER_DEBT,
+                "这个模组用了合法但我们还没实现的一种注入范围写法；游戏可以继续，那处注入不会生效。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-005"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.MIXIN_SLICE_UNSUPPORTED.code(), Owner.LOADER_DEBT,
+                "这个模组用了一种我们不解释的注入端点写法；游戏可以继续，依赖那个端点的那段注入不会生效。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-005"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.NESTED_LIBRARY_UNISOLATED.code(), Owner.LOADER_DEBT,
+                "两个模组各自内嵌了同一个库，我们识别出来了但运行期隔不开，两份都装了进去；游戏可以继续。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-006"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.REGISTRY_VALUE_ABSENT.code(), Owner.LOADER_DEBT,
+                "这个模组要往一个注册槽里取值，而我们没有那个注册表的实现；游戏可以继续，那一处取不到值。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-006"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.RESOURCE_PACK_FORMAT_INCOMPATIBLE.code(), Owner.LOADER_DEBT,
+                "这个模组自带的资源包声明的格式版本我们不认；游戏可以继续，只是那几张贴图和声音可能不显示。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-006"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code(), Owner.LOADER_DEBT,
+                "这个模组要求往原版类上补一个静态成员，我们还没做这一步；游戏可以继续，依赖它的那处功能可能不生效。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-006"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.UNREGISTERED_DECLARATION_FORM.code(), Owner.LOADER_DEBT,
+                "这个模组有一条声明用了我们没登记过的写法；游戏可以继续，那一条不会生效。",
+                "debt=<待分配>；模组作者无需改动。修好后这一件会自动恢复。",
+                "CLS-006"));
+        register(map, new Label(
+                Refusals.MAPPING_TABLE_SHA_MISMATCH, Owner.MOD_DEFECT,
+                "映射表内容与发行清单不符，我们按规则拒绝加载，游戏没有启动（疑似损坏或被替换）。",
+                "换成发行包里自带的那份映射表，或重新下载完整发行包；清单声明的与实测的校验和见证据段。",
+                "CLS-004"));
+        register(map, new Label(
+                Refusals.MAPPING_TABLE_UNPINNED, Owner.MOD_DEFECT,
+                "发行清单未登记包里附带的那份映射表，我们按规则拒绝加载，游戏没有启动。",
+                "换成清单里登记过的那份映射表，或重新下载完整发行包；表名与清单已登记的键见证据段。",
+                "CLS-004"));
 
         return Collections.unmodifiableMap(map);
     }

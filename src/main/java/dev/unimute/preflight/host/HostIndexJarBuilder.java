@@ -71,6 +71,45 @@ public final class HostIndexJarBuilder {
     public static final String PROVENANCE_ENTRY = "META-INF/unimute-host-index.properties";
 
     /**
+     * 垫片类清单：一个类一行（点分、升序）。
+     *
+     * <p>为什么必须单独一张表：从索引 jar 建索引时，一个 jar 只有一个来源种类，读不到每个类原来的来源。
+     * 消费方按这张表把对应类的**成员覆盖**降成 {@code PARTIAL}——那些类的成员表按构造不全
+     * （{@code ForgeHooksClient} 我们只有 2 个方法、上游数百个），「它没有成员 X」不许当结论。
+     * 类本身仍然在场：它确实是我们发的字节。
+     */
+    public static final String SHIM_ENTRY = "META-INF/unimute-shim-classes.tsv";
+
+    /**
+     * 垫片类里**成员面已按上游核对过**的那一批（点分、一行一个、升序）。
+     *
+     * <p>两份名单是两条轴：{@link #SHIM_ENTRY} 回答「哪个类是我们的垫片」（覆盖一律 {@code PARTIAL}），
+     * 这张表回答「哪几个垫片类的成员面已经核全」（覆盖可以当 {@code COMPLETE}）。只有已经在
+     * {@link #SHIM_ENTRY} 里的类才可能进这张表——免得凭一张手写清单把一个宿主类升级成我们的垫片面。
+     *
+     * <p>声明由**产出方**给：loader-dist 里同名的 {@code META-INF/unimute-shim-complete.tsv}，
+     * 生成器读到它才照抄进索引。生成器自己不看上游 API 面，它没有核对的资格。
+     */
+    public static final String SHIM_COMPLETE_ENTRY = "META-INF/unimute-shim-complete.tsv";
+
+    /** 垫片包前缀（L5 给的事实：同一只 loader jar 里 {@code dev/unimute/**} 是加载器本体，不是垫片）。 */
+    private static final List<String> SHIM_PREFIXES = List.of(
+            "net/minecraftforge/", "net/fabricmc/", "org/spongepowered/", "org/apache/", "cpw/mods/",
+            "net/neoforged/");
+
+    /**
+     * 这个类名是不是落在垫片包里（{@code net/minecraftforge/**} 这类）。
+     *
+     * <p>给「索引里查不到的点名」用：查不到时 {@code kindOf} 为空，判不出它是不是我们的垫片面，
+     * 只能按包前缀判。前缀表与生成器取垫片面时是同一份，两处各写一份就会出现
+     * 「生成器算它是垫片、统计算它不是」这种对不上的刻度。
+     */
+    public static boolean isShimPackage(String className) {
+        String internal = className.replace('.', '/');
+        return SHIM_PREFIXES.stream().anyMatch(internal::startsWith);
+    }
+
+    /**
      * 同一类型的两个名字：{@code mojmap<TAB>intermediary}，逐行升序。
      *
      * <p>为什么必须是产物内部的一张表：overlay 带进来的类（{@code com/mojang/blaze3d/vertex/PoseStack}）
@@ -109,6 +148,14 @@ public final class HostIndexJarBuilder {
             "classes.with.zero.mapped.members",
             "generator",
             "generator.class.sha256");
+
+    /**
+     * 索引产物的格式版本。消费方读到别的版本必须带码拒，不许按老格式硬读。
+     *
+     * <p>为什么版本要写进产物而不是留给读者猜：{@code /1} 没有来源维度（每个类的成员覆盖一律当作 COMPLETE），
+     * 拿它当基准会把「垫片面没写到的成员」判成模组缺陷——那是本项目最贵的一类误判，且不会在任何断言上显形。
+     */
+    public static final String INDEX_FORMAT = "unimute-host-index/2";
     private static final String MODULE_INFO = "module-info";
     private static final int FLAGS = ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES;
     private static final LocalDateTime FIXED_ENTRY_TIME = LocalDateTime.of(1980, 1, 1, 0, 0);
@@ -300,6 +347,31 @@ public final class HostIndexJarBuilder {
             HostNameMappings srgToIntermediary,
             Path yarnAliasTable)
             throws IOException {
+        return project(
+                clientJar, outputJar, naming, extraJars, officialNames, mojmapToIntermediary, srgToIntermediary,
+                yarnAliasTable, null);
+    }
+
+    /**
+     * 同上，并把我们的**垫片 jar** 一起并进索引，同时写出 {@link #SHIM_ENTRY}。
+     *
+     * <p>为什么垫片不能当普通 overlay：overlay 的类是「宿主字节的补丁面」，成员表算全；
+     * 垫片类是我们按上游 API 面手写的兼容层，成员表<b>按构造不全</b>。并进索引是为了让「类在场」答对
+     * （8 个垫片类、54 条 mixin 点名曾经查不到），单独一张表是为了让「成员不存在」不被判给模组。
+     *
+     * @param shimJar 垫片 jar（{@code build/loader-dist/unimute-loader.jar}）；为 null 时行为与上一版逐字相同
+     */
+    public static Projection project(
+            Path clientJar,
+            Path outputJar,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames,
+            HostNameMappings mojmapToIntermediary,
+            HostNameMappings srgToIntermediary,
+            Path yarnAliasTable,
+            Path shimJar)
+            throws IOException {
         Path source = requireFile(clientJar, "clientJar");
         Path target = requireTarget(outputJar, "outputJar");
         Objects.requireNonNull(naming, "命名空间对照不得为空");
@@ -401,6 +473,38 @@ public final class HostIndexJarBuilder {
         if (extraRejected[0] > rejectSamples.size()) {
             System.out.println("extra.class.rejected 其余 " + (extraRejected[0] - rejectSamples.size()) + " 条略");
         }
+        // 垫片：并进索引让「类在场」答对，同时写出成员覆盖为 PARTIAL 的那张名单。
+        Set<String> shimClasses = new TreeSet<>();
+        Set<String> verifiedShimClasses = new TreeSet<>();
+        if (shimJar != null) {
+            Path shim = requireFile(shimJar, "shimJar");
+            Set<String> declaredComplete = tsvNamesOf(shim, SHIM_COMPLETE_ENTRY);
+            for (SourceClass sourceClass : readClasses(shim).values()) {
+                // 同一只 jar 里还有 dev/unimute/**（加载器本体）与 donor：按前缀只取垫片那几栏。
+                if (SHIM_PREFIXES.stream().noneMatch(sourceClass.name()::startsWith)) {
+                    continue;
+                }
+                String entryName = sourceClass.name() + CLASS_SUFFIX;
+                if (entries.containsKey(entryName)) {
+                    // 宿主已经有同名条目：宿主那份成员表是全的，这个类不算垫片（rank 也是 HOST 赢）。
+                    continue;
+                }
+                entries.put(entryName, emit(naming, sourceClass, sourceClass.name()));
+                String dotted = sourceClass.name().replace('/', '.');
+                shimClasses.add(dotted);
+                if (declaredComplete.contains(dotted)) {
+                    verifiedShimClasses.add(dotted);
+                }
+            }
+            if (!shimClasses.isEmpty()) {
+                entries.put(SHIM_ENTRY, (String.join("\n", shimClasses) + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+            if (!verifiedShimClasses.isEmpty()) {
+                entries.put(
+                        SHIM_COMPLETE_ENTRY,
+                        (String.join("\n", verifiedShimClasses) + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+        }
         if (extraRejected[0] > 0) {
             System.out.println("extra.class.rejected.total=" + extraRejected[0] + " reasons=" + rejectReasons);
         }
@@ -460,9 +564,9 @@ public final class HostIndexJarBuilder {
                     .getBytes(StandardCharsets.UTF_8));
         }
         // 只数 .class 条目：这时 entries 里已经混进了对照表（TSV），把它丢进 ClassReader 会直接炸。
+        int syntheticMembers = syntheticMembers(classOnly(entries));
         int methodsWithCode = methodsWithCode(classOnly(entries));
-        entries.put(PROVENANCE_ENTRY,
-                provenance(
+        String provenanceText = new String(provenance(
                         source,
                         overlays,
                         extraClasses,
@@ -486,7 +590,15 @@ public final class HostIndexJarBuilder {
                         sources,
                         naming,
                         members,
-                        methodsWithCode));
+                        methodsWithCode), StandardCharsets.UTF_8)
+                + "source.shim.jars=" + (shimJar == null ? 0 : 1) + "\n"
+                + "source.shim.classes=" + shimClasses.size() + "\n"
+                + "source.shim.classes.complete=" + verifiedShimClasses.size() + "\n"
+                // 合成成员（lambda 体 / bridge）必须留在索引里，且**数得出来**：模组用 @Inject/@Redirect 打
+                // lambda 体是常见手法，索引里没有它们，这一类注入在我们的视野里根本不存在，
+                // 症状却写成「模组请求的成员不存在」——把我们的债记到模组头上。0 也要印。
+                + "source.synthetic.members=" + syntheticMembers + "\n";
+        entries.put(PROVENANCE_ENTRY, provenanceText.getBytes(StandardCharsets.UTF_8));
 
         writeJar(target, entries);
         // 再按读者视角复核一次：从落盘文件重新数，与 provenance 自称的数不一致就抛。
@@ -576,13 +688,30 @@ public final class HostIndexJarBuilder {
             HostNameMappings srgToIntermediary,
             Path yarnAliasTable)
             throws IOException {
+        return projectAddressed(
+                clientJar, outputDirectory, naming, extraJars, officialNames, mojmapToIntermediary,
+                srgToIntermediary, yarnAliasTable, null);
+    }
+
+    /** 按内容寻址产出，并把我们的垫片 jar 一起并进索引（见 {@link #SHIM_ENTRY}）。 */
+    public static Projection projectAddressed(
+            Path clientJar,
+            Path outputDirectory,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames,
+            HostNameMappings mojmapToIntermediary,
+            HostNameMappings srgToIntermediary,
+            Path yarnAliasTable,
+            Path shimJar)
+            throws IOException {
         Path directory = requireDirectory(outputDirectory, "outputDirectory");
         Path temporary = Files.createTempFile(directory, "host-index-", ".tmp.jar");
         Projection written;
         try {
             written = project(
                     clientJar, temporary, naming, extraJars, officialNames, mojmapToIntermediary,
-                    srgToIntermediary, yarnAliasTable);
+                    srgToIntermediary, yarnAliasTable, shimJar);
             Path addressed = directory.resolve(contentAddressedName(clientJar, naming, written.sha256()));
             if (Files.exists(addressed)) {
                 Files.delete(temporary);
@@ -691,7 +820,59 @@ public final class HostIndexJarBuilder {
             throw new IllegalStateException("索引 jar 由另一个生成器版本产出（记录 " + recorded + "，当前 " + current
                     + "）：拿过期索引当基准会得出「模组声明不存在」的假缺口，拒绝消费 " + file);
         }
+        String format = properties.get("format");
+        if (!INDEX_FORMAT.equals(format)) {
+            throw new IllegalStateException("索引 jar 的格式版本是 " + format + "，本版只认 " + INDEX_FORMAT
+                    + "：老格式没有来源维度（垫片类的成员覆盖会被读成 COMPLETE），硬读会把我们的垫片面缺口"
+                    + "判成模组缺陷，拒绝消费 " + file);
+        }
         return Map.copyOf(properties);
+    }
+
+    /**
+     * 产物里的垫片类清单（点分）；没有这张表时是空集合（老格式产物，消费方据此按 COVER 处理）。
+     */
+    public static java.util.Set<String> verifiedShimClassesOf(Path jar) throws IOException {
+        return tsvNamesOf(requireFile(jar, "jar"), SHIM_COMPLETE_ENTRY);
+    }
+
+    /** 读一只 jar 里的点名表（一行一个、忽略空行与 {@code #} 注释）；没有这张表就是空集合。 */
+    private static Set<String> tsvNamesOf(Path jar, String entryName) throws IOException {
+        Set<String> names = new TreeSet<>();
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
+            ZipEntry entry = zip.getEntry(entryName);
+            if (entry != null) {
+                try (InputStream raw = zip.getInputStream(entry)) {
+                    for (String line : new String(raw.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
+                        String text = line.trim();
+                        if (!text.isEmpty() && !text.startsWith("#")) {
+                            names.add(text);
+                        }
+                    }
+                }
+            }
+        }
+        return Set.copyOf(names);
+    }
+
+    public static java.util.Set<String> shimClassesOf(Path jar) throws IOException {
+        Path file = requireFile(jar, "jar");
+        java.util.Set<String> names = new java.util.TreeSet<>();
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file.toFile())) {
+            ZipEntry entry = zip.getEntry(SHIM_ENTRY);
+            // 没有这张表就是空集合（老格式产物）：这是「选项缺席」，不是被守卫住然后静默返回的空分支。
+            if (entry != null) {
+                try (InputStream raw = zip.getInputStream(entry)) {
+                    for (String line : new String(raw.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
+                        String text = line.trim();
+                        if (!text.isEmpty() && !text.startsWith("#")) {
+                            names.add(text);
+                        }
+                    }
+                }
+            }
+        }
+        return java.util.Set.copyOf(names);
     }
 
     /** provenance 的三态结论：齐全且由当前生成器产出 / 根本没有清单 / 有清单却证明不了是哪一版。 */
@@ -729,6 +910,10 @@ public final class HostIndexJarBuilder {
         }
         Map<String, String> properties = claimed.get();
         if (!properties.keySet().containsAll(PROVENANCE_KEYS)) {
+            return ProvenanceState.FOREIGN;
+        }
+        if (!INDEX_FORMAT.equals(properties.get("format"))) {
+            // 格式版本不认识 = 自称是我们的产物却不能按这份判据读：与「指纹对不上」同一栏。
             return ProvenanceState.FOREIGN;
         }
         return generatorFingerprint().equals(properties.get("generator.class.sha256"))
@@ -1272,6 +1457,32 @@ public final class HostIndexJarBuilder {
         return classes;
     }
 
+    /**
+     * 产物里带 {@code ACC_SYNTHETIC} 的方法数（lambda 体、bridge、编译器生成体）。
+     *
+     * <p>从**落盘前**的条目字节里数，与 {@code source.shim.classes} 同一口径：这一格是「我们有没有
+     * 把合成成员带出来」的唯一凭据。合成成员被静默滤掉时，索引看起来仍然完好——只是那一类注入
+     * 永远解析不到，而拒绝理由会指向模组。
+     */
+    private static int syntheticMembers(Iterable<byte[]> classes) {
+        int[] total = new int[1];
+        for (byte[] bytes : classes) {
+            new ClassReader(bytes).accept(
+                    new ClassVisitor(Opcodes.ASM9) {
+                        @Override
+                        public MethodVisitor visitMethod(
+                                int access, String name, String descriptor, String signature, String[] exceptions) {
+                            if ((access & Opcodes.ACC_SYNTHETIC) != 0) {
+                                total[0]++;
+                            }
+                            return null;
+                        }
+                    },
+                    ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        }
+        return total[0];
+    }
+
     private static int methodsWithCode(Iterable<byte[]> classes) {
         int[] count = new int[1];
         for (byte[] bytes : classes) {
@@ -1345,7 +1556,7 @@ public final class HostIndexJarBuilder {
             throws IOException {
         StringBuilder text = new StringBuilder();
         text.append("# 宿主类结构索引投影：只含类名、父类、声明方法/字段 name+descriptor，不是可运行宿主 jar\n");
-        text.append("format=unimute-host-index/1\n");
+        text.append("format=unimute-host-index/2\n");
         // 这份 jar 是什么形态，由产物自身回答：`SKELETON` = 只有签名与成员表、方法体一个字节都没有，
         // 拿它当「可改写字节」必然造出无 Code 的类。`index.methods.with.code` 是数出来的实测值，
         // 两者由同一个数推出，不许各写一份。

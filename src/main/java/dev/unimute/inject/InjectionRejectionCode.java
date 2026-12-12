@@ -36,8 +36,9 @@ public enum InjectionRejectionCode {
      * {@code at.value} 既不在 {@link AtKind} 词表内，也不像类名：它只可能是模组自己在 Mixin 配置
      * 的 {@code plugin} 里注册的注入点 id（也可能就是拼写错了）。
      *
-     * <p>我们不执行模组的 Mixin 插件，所以拿不到那个注入点的语义——这是<b>我们的能力边界</b>，
-     * 理由行必须写清这一点，不许记成「模组写了个不存在的注入点」。
+     * <p>理由行必须把两种可能都写出来（拼写错误 / 插件注入点），不许只记成「模组写了个不存在的注入点」——
+     * 但也**不许**因此按缺口放行：这一串读不出落点，按缺口放行等于把「我们没解释的注入点」写成
+     * 「少一处功能」，作者会照着在错误的方向找。见 {@link InjectionRejection#asUnreadable()}。
      */
     AT_KIND_UNKNOWN,
 

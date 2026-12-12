@@ -758,8 +758,10 @@ public final class FabricConverter {
                     if (contract == null) {
                         // 不认识的插槽整段记一条缺口：原件这一段的「条数」就是 1（一个 section 一条账）。
                         declaredCounts.merge(GapLedger.Segment.ENTRYPOINTS, 1, Integer::sum);
+                        // 声明名带 `-slot`：`entrypoints.<slot>` 这个前缀还承载着「插槽认识、但值形态/适配器
+                        // 不支持」那几支，按前缀分码会把它们误判成「插槽不认识」（真实回归：adapter="kotlin"）。
                         unsupportedMetadataKey(
-                                "entrypoints." + section.getKey(),
+                                "entrypoints-slot." + section.getKey(),
                                 MOD_JSON_ENTRY + "#/entrypoints/" + section.getKey(),
                                 "v1 未定义的入口点键，插槽由加载器定义：这个钩子不会被调用（加载器能力缺口），制品照常装载");
                         continue;

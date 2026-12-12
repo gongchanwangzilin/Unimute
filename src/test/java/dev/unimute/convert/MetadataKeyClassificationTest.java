@@ -40,7 +40,7 @@ class MetadataKeyClassificationTest {
 
     @Test
     void unknownEntrypointSlotGetsItsOwnCodeInsteadOfTheMetadataKeyCode() {
-        String declaration = "entrypoints.modmenu";
+        String declaration = "entrypoints-slot.modmenu";
         GapLedger.Split split = GapLedger.split(
                 List.of(decl(declaration, "fabric.mod.json#/entrypoints/modmenu")), Set.of(declaration));
 

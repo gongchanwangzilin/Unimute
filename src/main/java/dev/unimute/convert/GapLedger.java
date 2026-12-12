@@ -259,8 +259,9 @@ public final class GapLedger {
             // 但注入引擎还没读它，按配置值执行是能力缺口。
             return CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code();
         }
-        if (declaration.startsWith("entrypoints.")) {
+        if (declaration.startsWith("entrypoints-slot.")) {
             // 插槽名由加载器定义，不认识的插槽是「这个插槽里的入口点不会执行」，与「元数据键没映射」两回事。
+            // 只认 `-slot` 前缀：`entrypoints.<slot>[i]` 那几支是「插槽认识、值形态或适配器不支持」，仍属元数据键。
             return CapabilityGapCodes.Code.ENTRYPOINT_SLOT_UNKNOWN.code();
         }
         if (metadataKeys.contains(declaration)) {

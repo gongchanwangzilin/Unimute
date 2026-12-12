@@ -237,6 +237,36 @@ public final class BootProgress implements AutoCloseable {
         return version;
     }
 
+    /** 一行字的像素宽度：用一张 1×1 图取 {@code FontMetrics}，无头环境同样算得出。 */
+    static int textWidth(Font font, String text) {
+        java.awt.image.BufferedImage probe =
+                new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D graphics = probe.createGraphics();
+        int width = graphics.getFontMetrics(font).stringWidth(text);
+        graphics.dispose();
+        return width;
+    }
+
+    /**
+     * 「这一行会不会被裁掉」的自动判据：每次启动自己量一遍，超宽就打一行带着数字的告警。
+     *
+     * <p><b>为什么要它</b>：玩家截图里那行版本串被切掉了一半，当时分不清是我们的字符串太长，
+     * 还是绘制起点跑出了窗口。后来量出来我们的串只有 33 个字符 ≈ 200 像素，任何常见宽度都放得下，
+     * 裁切只能来自绘制起点（宿主侧）。结论不该只活在一次口头测量里——放成每次启动都跑的检查，
+     * 字符串将来真的变长了，这里当场就有一行证据，不用等人再看一张截图。
+     *
+     * <p>放得下也打一行（{@code ok}）：**「没报警」和「没检查」在日志里必须长得不一样**。
+     *
+     * @return 放得下为 {@code true}
+     */
+    static boolean checkFits(String where, String text, Font font, int available, PrintStream out) {
+        int px = textWidth(font, text);
+        boolean fits = px <= available;
+        out.println((fits ? "ui truncation ok" : "ui truncation risk")
+                + " where=" + where + " text=\"" + text + "\" px=" + px + " avail=" + available);
+        return fits;
+    }
+
     private static BootProgress openWindow(String version, Path gameDirectory, PrintStream out) {
         Font font = pickFont();
         // 早期一律英文（ASCII），**不**因为 AWT 这个字体能画 CJK 就切中文：屏幕上那几行不一定由它画，
@@ -266,6 +296,7 @@ public final class BootProgress implements AutoCloseable {
         title.setFont(font.deriveFont(Font.BOLD, 22f));
         title.setForeground(new Color(0xE6E6E6));
         title.setBounds(rows.get(TITLE_ROW));
+        checkFits("splash-title", version, title.getFont(), rows.get(TITLE_ROW).width, out);
         JLabel stepLabel = new JLabel();
         stepLabel.setFont(font.deriveFont(Font.PLAIN, 16f));
         stepLabel.setForeground(new Color(0x9AD1FF));

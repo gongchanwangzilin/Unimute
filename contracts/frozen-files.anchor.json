@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "cc4720b4819fc63df22dd9517ce7d93d8a1a3f3ce7720891ad6c26a6fe300fdb",
+  "sha256" : "9fcd3c4ae88319af706ceb350b94df867d67513bd8ebb8fb16b3f91ec921ef8d",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "收口冻结：新增 4 项、变更 0 项、移除 0 项，涉及条款 CLS-004,CLS-005,CLS-006,CLS-023。新增：src/test/java/dev/unimute/failure/LabelCoverageTest.java、src/test/java/dev/unimute/host/CompileViewSupersetTest.java、src/test/java/dev/unimute/host/MappingTablePinningTest.java、src/test/java/dev/unimute/inject/at/AccessTransformerEngineTest.java。移除栏只报「清单里有、树里没有」：改名或换位置的路径不算移除，只在变更栏出现。锚在 da14c0ee。",
-  "chainVersion" : "1.2.265"
+  "lastChangeReason" : "seq 241 补登记：#415 与 #418 带入的 4 个测试文件补进冻结清单（新增 4 变更 0 移除 0），涉及条款 CLS-016。新增：src/test/java/dev/unimute/host/EventDispatchListenerTypeTest.java、src/test/java/dev/unimute/host/LoadReportPartialRefusalMergeTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenLayoutTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenSearchModelTest.java",
+  "chainVersion" : "1.2.267"
 }

@@ -98,3 +98,23 @@
 威胁模型只覆盖①恶意/畸形模组输入（必须显式拒绝 + 有码 + 不崩溃）②正常模组不许误判。
 **不在范围内**：需要改本地 `.jar`、伪造构建环境才能触发的形态（删校验器、替换重算链、篡改记录）——
 不修，只写已知边界。这类「绕过」不算靶。
+
+## 五、暂不实现：`net.minecraftforge/**` 的 NeoForge 身份查询垫片（2026-12-12 记）
+
+1. **今天不建**：`Platform.isNeoForge()` / `net.neoforged.*` 这一层身份查询垫片**暂不新建**。理由是「没有消费者」：
+   语料 45 件里对 `net/neoforged` 的引用只有 2 件，且都是**点号反射串**
+   （`BadOptimizations` 的 `net.neoforged.fml.ModList` + `Class.forName`、`ModernFix`），
+   没有一处是对上游身份 API 的**真实可达调用**；建一个没人调用的垫片只会扩大垫片面与审计面。
+2. **触发条件（建它的唯一理由）**：语料里出现对 `net.neoforged` 身份查询的**真实可达调用**
+   （例如 `INVOKESTATIC net/neoforged/fml/Platform.isNeoForge()Z` 出现在被调用的方法体里，
+   而不是只在常量池/反射字符串里）。届时：先由 L5 补垫片、再由本笔的
+   `adapt/identity/ForgeLineIdentity` 作答（`isForge()=true` / `isNeoForge()=false`）。
+3. **判据怎么量**：`convert/NeoForgeIdentityReferences` 按引用计（含点号反射串），
+   `ForgeLineGap` 只在「Forge 线装载 且 有引用」时给那一件记 `LOADER_FAMILY_AMBIGUOUS`。
+   本条的「可达」与「按引用」是两个刻度，报数时不许混：引用数 ≥ 可达数。
+
+## 六、`LOADER_FAMILY_AMBIGUOUS` 的归档口径（2026-12-12 记）
+
+它是**能力债（我方）**：`CapabilityGapCodes.Code` 里的缺口码，落「我方债」那一栏——
+**不是** `MOD_CONFLICT`、**不是** `MOD_DEFECT`。报表与对账时它进缺口计数，不进通过率分子；
+命中它的制品判 `PARTIALLY_EFFECTIVE`（进了运行期、带缺口继续加载），不是 `REFUSED`。

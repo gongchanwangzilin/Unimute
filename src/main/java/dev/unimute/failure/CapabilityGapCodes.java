@@ -700,7 +700,54 @@ public final class CapabilityGapCodes {
          *
          * <p><b>按引用计，不区分可达</b>：常量池里有符号不等于运行期会走到那行代码。
          */
-        LOADER_FAMILY_AMBIGUOUS;
+        LOADER_FAMILY_AMBIGUOUS,
+        /**
+         * `fabric.mod.json#/entrypoints` 里有一个我们**不认识**的插槽名。
+         *
+         * <p><b>为什么单独一枚码</b>：这与「元数据键没映射」不是一回事。插槽名由加载器定义，
+         * 主流 Fabric 生态里 `modmenu`/`rei_client`/`jei_mod_plugin`/`emi`/`fabric-datagen` 等都是
+         * 别的加载器或别的模组约定的扩展插槽；我们既不执行它，也不该把它记成「元数据键缺失」——
+         * 那条码的语义是「v1 还没有该键的映射」，玩家读到的是"少一个元数据字段"，而这里真实的后果是
+         * **这个插槽里的入口点不会执行**。
+         *
+         * <p>结局：记缺口、制品照常装载（与 `ENTRYPOINT_NOT_REACHED` 的区别是那条指「认识的插槽但没执行到」）。
+         */
+        ENTRYPOINT_SLOT_UNKNOWN,
+        /**
+         * 命中「不许改名」的四类（覆写 / 接口实现 / {@code <init>}·{@code <clinit>} / {@code @Shadow} 目标），
+         * P5 的成员命名空间解不了。
+         *
+         * <p><b>归我方债</b>：这是我们的裁定能力边界，不是模组写错。**不拒**，按落点裁定走，并在启动摘要留一行。
+         *
+         * <p>产出点：{@code plan/MemberNamespacePlan#decide}。
+         */
+        MEMBER_NAMESPACE_UNRESOLVABLE,
+        /**
+         * 指向被改成员 owner、键却不在改名集合里的引用：判不出来是「改名之外的合法引用」还是「我们漏了」。
+         *
+         * <p><b>归我方债、不拒</b>：判据宁可可证伪，也不假装判过。
+         *
+         * <p>产出点：{@code host/MemberNamespace#rewrite}（自证判据 3）。
+         */
+        MEMBER_NAMESPACE_AMBIGUOUS_REFERENCE,
+        /**
+         * 渲染目标里的注入目标不在渲染线程入口名单里，无法证明只在渲染线程被调用。**归我方债、不拒。**
+         *
+         * <p>产出点：{@code plan/RenderTier#classify}（三查之①）。
+         */
+        RENDER_THREAD_AFFINITY_UNPROVEN,
+        /**
+         * 渲染目标的新成员可能被 {@code <clinit>} 触发，而渲染管线的建立时序我们没有可证明的证据。**不拒。**
+         *
+         * <p>产出点：{@code plan/RenderTier#classify}（三查之②）。
+         */
+        RENDER_INIT_ORDER_UNPROVEN,
+        /**
+         * 同一渲染落点有多条注入且没有声明优先级，先后无法定序。**不拒。**
+         *
+         * <p>产出点：{@code plan/RenderTier#classify}（三查之③）。
+         */
+        RENDER_HOOK_ORDER_UNDECIDED;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -814,7 +861,14 @@ public final class CapabilityGapCodes {
             Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code(),
             Code.MOD_CLASS_NOT_PROJECTED.code(),
             // 2026-12-12：1.20.1 Forge 线制品探 net/neoforged 面（按引用计）。产出点 convert/NestedModules。
-            Code.LOADER_FAMILY_AMBIGUOUS.code());
+            Code.LOADER_FAMILY_AMBIGUOUS.code(),
+            // 2026-12-12：fabric.mod.json 里不认识的入口点插槽（convert/FabricConverter#convertEntrypoints）。
+            Code.ENTRYPOINT_SLOT_UNKNOWN.code(),
+            Code.MEMBER_NAMESPACE_UNRESOLVABLE.code(),
+            Code.MEMBER_NAMESPACE_AMBIGUOUS_REFERENCE.code(),
+            Code.RENDER_THREAD_AFFINITY_UNPROVEN.code(),
+            Code.RENDER_INIT_ORDER_UNPROVEN.code(),
+            Code.RENDER_HOOK_ORDER_UNDECIDED.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。
@@ -876,6 +930,7 @@ public final class CapabilityGapCodes {
         ARG_TRANSFORM,
         DIAGNOSTIC_SIDE,
         ENTRYPOINT_ARGUMENT,
+        ENTRYPOINT_SLOT,
         HANDLER_COERCION,
         HOST_LEVEL,
         HOST_SIDE,
@@ -885,8 +940,10 @@ public final class CapabilityGapCodes {
         INJECT_LAYER,
         LANGUAGE_ADAPTER,
         LAUNCH_SIDE,
+        MEMBER_NAMESPACE,
         MIXIN_PLUGIN,
         NESTED_JAR,
+        RENDER_TIER,
         REQUIRE_COUNT,
         RESOURCE_SIDE,
         SELECTOR_ARBITRATION,
@@ -918,6 +975,7 @@ public final class CapabilityGapCodes {
                 Code.UI_BRAND_TITLE_FAILED,
                 Code.UI_BRAND_TITLE_THREAD_UNPROVEN);
         put(map, Family.ENTRYPOINT_ARGUMENT, Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED);
+        put(map, Family.ENTRYPOINT_SLOT, Code.ENTRYPOINT_SLOT_UNKNOWN);
         put(map, Family.HANDLER_COERCION, Code.HANDLER_COERCION_UNSUPPORTED);
         put(map, Family.HOST_LEVEL, Code.CAPABILITY_DATA_NOT_PERSISTED, Code.STATIC_MEMBER_PATCH_UNAVAILABLE);
         put(
@@ -962,6 +1020,17 @@ public final class CapabilityGapCodes {
                 Code.SLICE_SPECIFIER_UNSUPPORTED);
         put(map, Family.LANGUAGE_ADAPTER, Code.LANGUAGE_ADAPTER_UNSUPPORTED);
         put(map, Family.LAUNCH_SIDE, Code.LAUNCH_PLUGIN_UNSUPPORTED);
+        put(
+                map,
+                Family.MEMBER_NAMESPACE,
+                Code.MEMBER_NAMESPACE_AMBIGUOUS_REFERENCE,
+                Code.MEMBER_NAMESPACE_UNRESOLVABLE);
+        put(
+                map,
+                Family.RENDER_TIER,
+                Code.RENDER_HOOK_ORDER_UNDECIDED,
+                Code.RENDER_INIT_ORDER_UNPROVEN,
+                Code.RENDER_THREAD_AFFINITY_UNPROVEN);
         put(map, Family.MIXIN_PLUGIN, Code.MIXIN_PLUGIN_UNSUPPORTED);
         put(map, Family.NESTED_JAR, Code.NESTED_JAR_UNSUPPORTED);
         put(map, Family.REQUIRE_COUNT, Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED);

@@ -1189,7 +1189,7 @@ public final class InjectionEngine {
         return new InjectionPlan(declaringInternal.replace('/', '.'), name,
                 descriptor, plan.kind(), plan.handler(), plan.at(), plan.slice(), plan.sourceRef(),
                 plan.cancellable(), plan.selector(), Optional.of(declaringInternal), plan.require(), plan.expect(),
-                plan.constant(), plan.allow(), plan.group());
+                plan.constant(), plan.allow(), plan.group(), plan.locals());
     }
 
     /**
@@ -1229,11 +1229,10 @@ public final class InjectionEngine {
 
     /** 同一份计划换到声明者身上：目标类改成声明者，成员与注入点原样保留。 */
     private static InjectionPlan retarget(InjectionPlan plan, String declaringInternal) {
-        return new InjectionPlan(plan.targetClass().equals(declaringInternal.replace('/', '.')) ? plan.targetClass()
-                : declaringInternal.replace('/', '.'), plan.targetMethod(), plan.declaredDescriptor(), plan.kind(),
-                plan.handler(), plan.at(), plan.slice(), plan.sourceRef(), plan.cancellable(), plan.selector(),
-                Optional.of(declaringInternal), plan.require(), plan.expect(), plan.constant(), plan.allow(),
-                plan.group());
+        // 走 withDeclaring 而不是在这里拼一个新的：拼的时候漏掉的每一维都是静默的。这一处曾经漏掉
+        // locals——归位之后捕获模式变成 NO_CAPTURE，处理器少收一组局部变量而字节码照样生成，
+        // 只有台账和现象（功能不对）能看出来。
+        return plan.withDeclaring(declaringInternal);
     }
 
     /**
@@ -1299,6 +1298,54 @@ public final class InjectionEngine {
                 .thenComparing(InjectionPlan::handler)
                 .thenComparing(plan -> plan.at().map(InjectionPoint::describe).orElse("")));
 
+        // 顺序：解析 → 合并 → 裁定 → 逐条变换；四步只此一种，颠倒会让被合并掉的那条仍然参与裁定。
+        // 计划期合并回答「清单要不要收缩成一条」（plan/InjectionMerge，PHAN 行 PLAN_MERGED）；
+        // 裁定回答「两条不同注入怎么处置」（本类，一份代码两个名字 / 玩家选择）。判据同源、入口各异。
+        List<dev.unimute.plan.InjectionMerge.Candidate> mergeCandidates = new ArrayList<>();
+        for (InjectionPlan plan : ordered) {
+            if (plan.kind() == InjectionKind.REDIRECT) {
+                mergeCandidates.add(new dev.unimute.plan.InjectionMerge.Candidate(
+                        redirectLandingKey(plan),
+                        plan.sourceRef().mixinClass() + "#" + plan.handler(),
+                        mixinBytes.get(plan.sourceRef().mixinClass()),
+                        plan.handler()));
+            }
+        }
+        dev.unimute.plan.InjectionMerge.Outcome mergeOutcome = dev.unimute.plan.InjectionMerge.merge(mergeCandidates);
+        Set<String> mergeKept = new TreeSet<>();
+        for (dev.unimute.plan.InjectionMerge.Candidate kept : mergeOutcome.survivors()) {
+            mergeKept.add(kept.landingKey() + "|" + kept.owner());
+        }
+        List<InjectionPlan> droppedByMerge = new ArrayList<>();
+        Map<String, String> mergeAliases = new LinkedHashMap<>();
+        ordered.removeIf(plan -> plan.kind() == InjectionKind.REDIRECT
+                && !mergeKept.contains(redirectLandingKey(plan) + "|"
+                        + plan.sourceRef().mixinClass() + "#" + plan.handler())
+                && droppedByMerge.add(plan));
+        for (InjectionPlan plan : droppedByMerge) {
+            // 配对与收缩是**同一笔**：被合并掉的那条不再写字节，但它的 API 名必须解析到主副本，
+            // 否则「代码一样 → 只加载一份 + API 双持」就退化成「丢掉一条注入」。
+            mergeAliases.put(plan.sourceRef().mixinClass() + "#" + plan.handler(),
+                    mergePrimaryOf(mergeOutcome, plan, ordered));
+        }
+        Set<String> mergeRefusedLandings = new TreeSet<>();
+        if (!mergeOutcome.incomparable().isEmpty()) {
+            // 算不出来：比较器缺可比数据是我们的边界，既不当等价合并，也不当冲突转给玩家。
+            for (dev.unimute.plan.InjectionMerge.Incomparable incomparable : mergeOutcome.incomparable()) {
+                for (InjectionPlan plan : ordered) {
+                    if (plan.kind() == InjectionKind.REDIRECT
+                            && redirectLandingKey(plan).equals(incomparable.landingKey())) {
+                        ledger.add(refused(plan, Refusals.PLAN_INJECTION_INCOMPARABLE,
+                                "计划期合并算不出来：落点 " + incomparable.landingKey() + " 上 "
+                                        + incomparable.owner() + " 与先到的那条比不出来——" + incomparable.reason()));
+                        break;
+                    }
+                }
+                // 这一落点已经由合并阶段带码停下了：裁定阶段不许再判一次，否则同一事实两枚码。
+                mergeRefusedLandings.add(incomparable.landingKey());
+            }
+        }
+
         // 落点裁定要在任何改写之前定下来：败者可能正是排序里的第一条，边改边判会让「玩家选的那条」写不进去。
         Map<String, LandingPayload.Normalized> landingPayloads = new LinkedHashMap<>();
         java.util.function.Function<InjectionPlan, LandingPayload.Normalized> payloadOf = plan -> {
@@ -1306,7 +1353,14 @@ public final class InjectionEngine {
             return landingPayloads.computeIfAbsent(key, unused ->
                     LandingPayload.normalize(mixinBytes.get(plan.sourceRef().mixinClass()), plan.handler()));
         };
-        List<LandingArbitration.Decision> decisions = LandingArbitration.decide(ordered, payloadOf, landingChoices);
+        List<InjectionPlan> toArbitrate = new ArrayList<>();
+        for (InjectionPlan plan : ordered) {
+            if (plan.kind() != InjectionKind.REDIRECT || !mergeRefusedLandings.contains(redirectLandingKey(plan))) {
+                toArbitrate.add(plan);
+            }
+        }
+        List<LandingArbitration.Decision> decisions =
+                LandingArbitration.decide(toArbitrate, payloadOf, landingChoices);
         landingSink.addAll(decisions);
         Map<InjectionPlan, LandingArbitration.Decision> landings = LandingArbitration.byPlan(decisions);
 
@@ -1335,6 +1389,10 @@ public final class InjectionEngine {
                     continue;
                 }
                 if (landings.get(plan) != null
+                        // Alias 现在服务三种情形，不是死代码：① 非 REDIRECT 种类的等价注入（计划期合并
+                        // 只按 @Redirect 的落点键分组）；② 有活调用点的别名——别的计划或模组代码仍按旧名字
+                        // 调它；③ 合并阶段没配对、留到裁定阶段才看出等价的那一类。删了它，这三种就会退回
+                        // 「名字解析不到」或「同一段代码写两份」。
                         && landings.get(plan).outcome() instanceof LandingArbitration.Alias) {
                     // 一段代码两个名字：主副本已经搬进宿主，这一份不搬第二遍（搬了就是两份代码、两份状态）。
                     keptOut.add(plan.handler());
@@ -1380,6 +1438,32 @@ public final class InjectionEngine {
         // 实参族那条路合进来的处理器同样要进这张表：它的键是「Mixin 类#成员」，
         // 与本类没合过的那些混在一起也不会串（同名成员来自不同 Mixin 类时键不同）。
         mergedHandlers.putAll(preMergedHandlers);
+        // 计划期合并产生的「别名 → 主副本」映射：与收缩同一笔写在这里，所以「清单少一条」不会
+        // 出现「名字解析不到」的半截状态。Alias 分支另有一条路（非 REDIRECT 种类 / 有活调用点的别名），
+        // 两者都往这张表里写，读的人只认「名字 → 宿主成员」这一条事实。
+        Map<String, String> mergeAliasedTo = new LinkedHashMap<>();
+        mergeAliases.forEach((aliasKey, primaryKey) -> {
+            HandlerMethod primary = mergedHandlers.get(primaryKey);
+            String owner = primary == null ? "" : primary.owner() + "." + primary.name() + primary.descriptor();
+            if (primary != null) {
+                mergedHandlers.put(aliasKey, primary);
+            }
+            mergeAliasedTo.put(aliasKey, owner);
+        });
+        for (InjectionPlan plan : droppedByMerge) {
+            String aliasKey = plan.sourceRef().mixinClass() + "#" + plan.handler();
+            String hostMember = mergeAliasedTo.getOrDefault(aliasKey, "");
+            ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                    plan.kind().name(), plan.targetClass(), plan.targetSelector(),
+                    plan.at().map(InjectionPoint::describe).orElse(""),
+                    plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                    Status.SKIPPED, "", hostMember.isEmpty() ? "" : "aliased=" + hostMember,
+                    "计划期合并（先合并后裁定）：本条被合并进同落点的主副本，"
+                            + (hostMember.isEmpty()
+                                    ? "但主副本的宿主成员没找到，名字未能映射——这是缺陷，不是双持"
+                                    : "API 名 " + aliasKey + " 已映射到主副本的宿主成员 " + hostMember
+                                            + "，两个名字指向同一段代码，本条不写第二份字节")));
+        }
         // 双持：别名的调用点必须指到主副本那个宿主成员上——一份代码、两个 API 名。
         landings.forEach((plan, decision) -> {
             if (decision.outcome() instanceof LandingArbitration.Alias alias) {
@@ -1779,6 +1863,18 @@ public final class InjectionEngine {
                 + "|opcode=" + (at.opcode().isPresent() ? String.valueOf(at.opcode().getAsInt()) : "any");
     }
 
+    /** 某个落点上主副本的计划键：被合并掉的那条要映射到它（{@code mixinClass#handler}）。 */
+    private static String mergePrimaryOf(
+            dev.unimute.plan.InjectionMerge.Outcome mergeOutcome, InjectionPlan dropped, List<InjectionPlan> kept) {
+        String landing = redirectLandingKey(dropped);
+        for (dev.unimute.plan.InjectionMerge.Candidate survivor : mergeOutcome.survivors()) {
+            if (survivor.landingKey().equals(landing)) {
+                return survivor.owner();
+            }
+        }
+        return "";
+    }
+
     /**
      * 落点裁定落成台账行：别名（双持）/ 败者（玩家已选）/ 未决（真冲突且还没选）/ 比不出来（加载器缺陷）。
      *
@@ -1918,11 +2014,17 @@ public final class InjectionEngine {
                 out.add(refused(plan, first.code().name(),
                         "改写期拒绝了这条计划（明细未带 member+handler）：" + first.reason()));
             } else {
+                // CAPTURE_FAILSOFT 的模组明说「签名对不上就跳过」（上游打印警告、继续加载）。把它记成
+                // REFUSED 等于把照上游写对的模组判死，所以这一档在台账上是 SKIPPED——行还是一条，
+                // 理由里仍写着哪一处对不上，只是不把整件制品算进拒绝。
+                Status status = plan.locals() == LocalsCapture.CAPTURE_FAILSOFT
+                        ? Status.SKIPPED
+                        : Status.REFUSED;
                 out.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
                         plan.at().map(InjectionPoint::describe).orElse(""),
                         plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
-                        Status.REFUSED, match.code().name(), "", match.reason()));
+                        status, match.code().name(), "", match.reason()));
             }
         }
         return out;

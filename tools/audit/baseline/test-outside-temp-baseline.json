@@ -1,0 +1,10 @@
+{
+ "tool": "test_outside_temp.py",
+ "tool_version": "1.0.0",
+ "head": "824b86404d5783a64293981439da5a3b10b20dff",
+ "written_at": "2026-12-12T15:37:44+00:00",
+ "judgements": [
+  "test-writes-outside-temp"
+ ],
+ "keys": []
+}

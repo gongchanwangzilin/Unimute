@@ -583,6 +583,14 @@ public final class LoaderMain {
             }
         }
         LoaderPipeline pipeline = new LoaderPipeline();
+        // P5 的改名裁定落盘在 <游戏目录>/config/unimute/member-namespace.json：
+        // 与 A4 的 conflict-choices.json 同目录、不同文件（那个文件的不变式是「每条都是玩家选过的」）。
+        if (!modJars.isEmpty()) {
+            Path modsParent = modJars.get(0).toAbsolutePath().getParent();
+            if (modsParent != null && modsParent.getParent() != null) {
+                pipeline.useConfigRoot(modsParent.getParent());
+            }
+        }
         // 转换器的目标类名归位表来自同一次宿主投影：Jade 这类制品的 refmap 只有成员键、没有类级映射，
         // renameClass 无从下手，只能由装配层把这张表递进去（{@code TargetProjection.shared()} 在没有属性时恒空）。
         if (hostProjection != null) {

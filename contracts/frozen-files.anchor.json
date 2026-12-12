@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "04ff549a1aa50da731ec96136c7adf80d76fcab3696f27edb98a67517bbf0f71",
+  "sha256" : "2847a4d526953e4e0712aebbbcf3485815f865c211070f5e23ac39241dfc9023",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "#479 对外码表全文改由 CI 产物承载：仓内只留生成器与用例，不再登记 docs/codes-contract.json，也不再带 VERSION/HISTORY。新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/report/CodesContractTest.java，按 CLS-016 登记其内容哈希。",
-  "chainVersion" : "1.2.291"
+  "lastChangeReason" : "#469 注入引擎的局部变量捕获三态（fail-soft 跳过、fail-hard 带具体原因拒绝、重建计划保留捕获方式）落进用例：新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java，按 CLS-016 登记其内容哈希。",
+  "chainVersion" : "1.2.292"
 }

@@ -2796,5 +2796,17 @@
     "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/report/CodesContractTest.java" ],
     "removed" : [ ],
     "reason" : "#479 对外码表全文改由 CI 产物承载：仓内只留生成器与用例，不再登记 docs/codes-contract.json，也不再带 VERSION/HISTORY。新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/report/CodesContractTest.java，按 CLS-016 登记其内容哈希。"
+  }, {
+    "seq" : 266,
+    "version" : "1.2.292",
+    "manifestSha256" : "2847a4d526953e4e0712aebbbcf3485815f865c211070f5e23ac39241dfc9023",
+    "anchorSha256" : "381c17bf2d054dea0f9cf50674567beb7bbdb859207302a1ac53b9c9754b466c",
+    "previousEntrySha256" : "7982ffaa1363851c44f4a2a72bf1a68c8661bd402baf08578c7a12240248a172",
+    "commit" : "62aa57d7e72ae0b81b4e1be090bb6424108a1898",
+    "parentCommit" : "f0337ff17e19bab0ade04b5c985de9b1e0d6a59e",
+    "added" : [ "src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java" ],
+    "removed" : [ ],
+    "reason" : "#469 注入引擎的局部变量捕获三态（fail-soft 跳过、fail-hard 带具体原因拒绝、重建计划保留捕获方式）落进用例：新增 1 / 变更 0 / 移除 0，新增路径 src/test/java/dev/unimute/inject/LocalsCaptureTristateTest.java，按 CLS-016 登记其内容哈希。"
   } ]
 }

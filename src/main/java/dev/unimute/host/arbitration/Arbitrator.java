@@ -1,6 +1,7 @@
 package dev.unimute.host.arbitration;
 
 import dev.unimute.depend.DependencyGraph;
+import dev.unimute.depend.VersionRange;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.AttributionTable;
 import dev.unimute.failure.LoadRefusal;
@@ -24,6 +25,8 @@ import java.util.TreeSet;
  *   <li>领域双权威：{@code contracts/domain-ledgers.json}（{@link DomainLedger}），我们桥接不了的才出选择；</li>
  *   <li>全局影响：L4 的 {@code injection-surface.json}（{@link InjectionSurface}）算重叠面，阈值来自规则表；</li>
  *   <li>同一 modId 两份文件：制品事实本身，不用额外判据；</li>
+ *   <li>制品自己声明的 {@code breaks}：作者原话，版本条件由 {@code depend/VersionRange} 求值
+ *       （判不了就不判并写明理由，判得了「不覆盖」就不出结论）；</li>
  *   <li>依赖问题：直接消费 {@link DependencyGraph} 已有的求值结果，<b>不在这里重算版本</b>。</li>
  * </ul>
  *
@@ -96,7 +99,7 @@ public final class Arbitrator {
         findings.addAll(duplicateModIds(input, observations));
         noteNonConflictFamilies(input, observations);
         findings.addAll(domainConflicts(input));
-        findings.addAll(declaredBreaks(input));
+        findings.addAll(declaredBreaks(input, observations));
         findings.addAll(familyConflicts(input));
         findings.addAll(globalImpacts(input, observations));
         findings.addAll(dependencyProblems(input));
@@ -123,7 +126,8 @@ public final class Arbitrator {
                         + " gates=" + String.join(",", rule.gate().stream()
                                 .map(gate -> gate.member() + gate.range())
                                 .toList())
-                        + "：版本求值器未接进仲裁，本族按「门不成立」处理");
+                        + "：家族版本门还没接进仲裁，本族按「门不成立」处理"
+                        + "（breaks 声明的版本条件已按 VersionRange 求值，见 declaredBreaks）");
             }
         }
     }
@@ -377,10 +381,21 @@ public final class Arbitrator {
     /**
      * 描述符里的 {@code breaks} / {@code CONFLICTS}：模组作者写下的不兼容，证据等级最高。
      *
-     * <p>版本条件按「不去求值、只留痕」处理：求值器在 {@code depend/} 包内，仲裁拿不到；
-     * 拿不到的结论不许写成「一定冲突」，所以每一条都带一行 {@code version-condition-unchecked}。
+     * <p><b>版本条件在这里求值</b>，用的是 {@code depend/VersionRange} 那同一份三态求值器（不另写一份）：
+     *
+     * <ul>
+     *   <li>没写条件 → 声明对任何版本都成立；</li>
+     *   <li>在场的版本确定落在区间内 → 成立，出选择结论；</li>
+     *   <li>在场的版本**确定都不在**区间内 → 作者那句话不覆盖这批制品，**不出结论**，留一行
+     *       {@code breaks-version-condition-false}（写明区间与在场版本，可复核）；</li>
+     *   <li>区间写法解析不了 / 版本限定符判不了 / 在场版本没取到 → 判不了就**不判**：保留结论并留一行
+     *       {@code version-condition-unchecked}，写明是哪一种判不了，绝不写成「一定冲突」。</li>
+     * </ul>
+     *
+     * <p>为什么必须求值：真实制品里 {@code sodium} 声明 {@code breaks: iris "<1.7.6"}，而同一批里的 iris 正是
+     * {@code 1.7.6}——不求值就把「两件正常一起装」判成冲突并拒绝，那是误杀方向，比漏判贵得多。
      */
-    private static List<ArbitrationFinding> declaredBreaks(Case input) {
+    private static List<ArbitrationFinding> declaredBreaks(Case input, List<String> observations) {
         List<ArbitrationFinding> findings = new ArrayList<>();
         for (ArbitrationArtifact artifact : input.artifacts()) {
             for (ArbitrationArtifact.Member member : artifact.members()) {
@@ -389,7 +404,16 @@ public final class Arbitrator {
                     if (targets.isEmpty()) {
                         continue;
                     }
-                    findings.add(breaksFinding(member, artifact, declared, targets, input));
+                    List<String> versions = presentVersions(declared.modId(), targets, input);
+                    Condition condition = conditionOf(declared, versions);
+                    if (condition.verdict() == Condition.Verdict.REFUTED) {
+                        observations.add("breaks-version-condition-false declared_by=" + artifact.fileName()
+                                + " breaks=" + declared.modId() + " range=" + declared.versionRange()
+                                + " present=" + presentText(declared.modId(), versions)
+                                + "：作者的版本条件不覆盖在场的这个版本，声明不成立，不出冲突结论");
+                        continue;
+                    }
+                    findings.add(breaksFinding(member, artifact, declared, targets, versions, condition, input));
                 }
             }
         }
@@ -401,6 +425,8 @@ public final class Arbitrator {
             ArbitrationArtifact artifact,
             ArbitrationArtifact.Break declared,
             List<String> targets,
+            List<String> versions,
+            Condition condition,
             Case input) {
         List<String> targetModIds = new ArrayList<>();
         for (String target : targets) {
@@ -422,13 +448,12 @@ public final class Arbitrator {
         List<String> identities = new ArrayList<>();
         identities.add(artifact.identityOf(member));
         identities.addAll(identitiesOf(targets, targetModIds, input.artifacts()));
-        String condition = declared.versionRange().isBlank() ? "none" : declared.versionRange();
+        String range = declared.versionRange().isBlank() ? "none" : declared.versionRange();
         List<String> evidence = List.of(
                 "declared_by=" + artifact.fileName(),
-                "declares_breaks=" + declared.modId() + " range=" + condition,
+                "declares_breaks=" + declared.modId() + " range=" + range,
                 "present=" + String.join(",", targets),
-                "version-condition-unchecked range=" + condition
-                        + "：版本求值器未接进仲裁，本行只陈述「谁声明了和谁不兼容」");
+                condition.evidenceRow(declared.modId(), range, versions));
         String fingerprint = ArbitrationChoices.fingerprintOf(
                 ArbitrationFinding.Kind.BREAKS_DECLARED, member.modId(), input.rules().fingerprint(), identities, "");
         return new ArbitrationFinding(
@@ -445,6 +470,104 @@ public final class Arbitrator {
                 sides,
                 ArbitrationFinding.Options.CHOOSE_ONE,
                 fingerprint);
+    }
+
+    // ---------------------------------------------------------------- breaks 的版本条件
+
+    /**
+     * 一条 breaks 声明的版本条件裁定：三态 + 「没写条件」，并带一句可读理由。
+     *
+     * <p>{@link Verdict#UNDECIDED} 与 {@link Verdict#REFUTED} 是两件相反的事：前者是「我们判不了」，
+     * 后者是「判得了，而且作者那句话不覆盖在场的版本」。把两者折成一个布尔，就会在「判不了」时静默放行，
+     * 或者在「不覆盖」时误判成冲突——两个方向都被真实制品踩过。
+     */
+    private record Condition(Verdict verdict, String reason) {
+
+        enum Verdict {
+            /** 作者没写版本条件：声明对任何版本都成立。 */
+            UNCONDITIONAL,
+            /** 在场的版本确定落在区间内。 */
+            MATCHES,
+            /** 在场的版本确定都**不在**区间内：声明不成立。 */
+            REFUTED,
+            /** 区间写法解析不了、版本限定符判不了、或在场的版本一个都没取到。 */
+            UNDECIDED
+        }
+
+        /** 证据行：实时给出求值结论；判不了的那一档必须点名「为什么判不了」。 */
+        String evidenceRow(String brokenModId, String range, List<String> versions) {
+            String present = presentText(brokenModId, versions);
+            return switch (verdict) {
+                case UNCONDITIONAL -> "version-condition-unchecked range=none"
+                        + "：作者没写版本条件，这条声明对任何版本都成立";
+                case MATCHES -> "version-condition=matches range=" + range + " present=" + present
+                        + "：版本求值器判定在场版本落在作者声明的不兼容区间内";
+                case REFUTED -> "version-condition=does-not-match range=" + range + " present=" + present
+                        + "：这一档不会出现在结论里（由 observations 记录）";
+                case UNDECIDED -> "version-condition-unchecked range=" + range + " present=" + present
+                        + " reason=" + reason;
+            };
+        }
+    }
+
+    /**
+     * 对一条 breaks 声明求值：把在场每个版本都算一遍，再按「有没有确定成立」定档。
+     *
+     * <p>求值器只有 {@link VersionRange} 一份（{@code depend/} 里那份，依赖校验用的也是它）；
+     * 这里不另写区间或比较语义——两份判据迟早会分叉，分叉的结果是同一批文件有时能开有时不能。
+     */
+    private static Condition conditionOf(ArbitrationArtifact.Break declared, List<String> versions) {
+        String range = declared.versionRange();
+        if (range.isBlank()) {
+            return new Condition(Condition.Verdict.UNCONDITIONAL, "作者没写版本条件");
+        }
+        if (versions.isEmpty()) {
+            // 「取不到版本」不是「不在区间内」：宁可留着这条声明（并说明没取到），也不据此放行。
+            return new Condition(Condition.Verdict.UNDECIDED, "被声明的制品在场，但它的版本没取到");
+        }
+        boolean matches = false;
+        boolean uncertain = false;
+        for (String version : versions) {
+            switch (VersionRange.evaluate(range, version)) {
+                case MATCHES -> matches = true;
+                case UNCERTAIN -> uncertain = true;
+                case DOES_NOT_MATCH -> {
+                    // 其余版本落在区间外：只有当**全部**版本都在区间外时这条声明才不成立。
+                }
+            }
+        }
+        if (matches) {
+            return new Condition(Condition.Verdict.MATCHES, "在场版本落在区间内");
+        }
+        if (uncertain) {
+            return new Condition(Condition.Verdict.UNDECIDED, "区间写法不支持，或版本限定符排不出先后");
+        }
+        return new Condition(Condition.Verdict.REFUTED, "在场版本都在区间外");
+    }
+
+    /** 每件提供该 id 的制品里那条成员声明的版本原文；同一版本只列一次，排序固定。 */
+    private static List<String> presentVersions(String modId, List<String> artifacts, Case input) {
+        Set<String> versions = new TreeSet<>();
+        for (String fileName : artifacts) {
+            for (ArbitrationArtifact.Member member : findArtifact(fileName, input.artifacts()).members()) {
+                if (member.modId().equalsIgnoreCase(modId)) {
+                    versions.add(member.version());
+                }
+            }
+        }
+        return List.copyOf(versions);
+    }
+
+    /** 证据里的在场版本：{@code id@版本}，逐件列出；一个都没有时写 {@code (none)} 而不是空串。 */
+    private static String presentText(String modId, List<String> versions) {
+        if (versions.isEmpty()) {
+            return "(none)";
+        }
+        List<String> each = new ArrayList<>();
+        for (String version : versions) {
+            each.add(modId + "@" + version);
+        }
+        return String.join(",", each);
     }
 
     // ---------------------------------------------------------------- 全局影响

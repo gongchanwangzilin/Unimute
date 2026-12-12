@@ -476,7 +476,7 @@ jobs:
         if: always() && steps.build.outcome == 'success'
         run: |
           echo "SHA8=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
-          java -cp dist/unimute-boot-0.1.0.jar dev.unimute.report.CodesContractMain dist
+          java -cp dist/unimute-boot-0.1.0.jar dev.unimute.report.CodesContractMain dist "$GITHUB_SHA"
           cat dist/codes-contract.sha256
           {
             echo ""

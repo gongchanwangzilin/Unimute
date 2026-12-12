@@ -29,3 +29,4 @@ libs/version-tables/*.properties
 
 # 对外码表全文是内容派生产物：仓库只跟踪 docs/codes-contract.sha256 指纹，全文由 CI/发布件产出。
 docs/codes-contract.json
+docs/codes-contract.sha256

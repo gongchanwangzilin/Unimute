@@ -1396,6 +1396,27 @@ final class ModByteProjection {
             }
         };
 
+        /**
+         * 字符串常量里的成员名也走同一条投影。
+         *
+         * <p>模组用 {@code ObfuscationReflectionHelper.findField(clazz, "f_79109_")} 这类写法拿成员：名字是
+         * <b>字符串常量</b>，字节投影只看类型位置、改不到它。不覆写 {@code mapValue} 时类 javadoc 那句
+         * 「字符串常量里的成员名也走同一条投影」在代码里就是不成立的。
+         *
+         * <p><b>只动形状对且查得到的</b>：{@code f_}/{@code m_} 前缀且表里有这一条才改写，其余字符串字面量
+         * 原样返回——把普通字符串常量当成员名改写，比不改更糟。
+         */
+        @Override
+        public Object mapValue(Object value) {
+            if (value instanceof String text && SrgMemberNames.looksLikeSrgMember(text)) {
+                String mapped = text.charAt(0) == 'm' ? srgMethods.get(text) : srgFields.get(text);
+                if (mapped != null && !mapped.isEmpty()) {
+                    return mapped;
+                }
+            }
+            return super.mapValue(value);
+        }
+
         private OfficialNames(List<HostNameMappings> tables, Map<String, String> srgMethods,
                 Map<String, String> srgFields, HostNameMappings srgTable, HostNameMappings spellingTable,
                 HostNameMappings memberObf, String modId) {

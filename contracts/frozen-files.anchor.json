@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "2f154cb6c5b6cc96a6646a072b5d04dda382b6a9a919a5d3e0fbaa1dd5f8a56a",
+  "sha256" : "a68be11187eb0512ef17407f192e40d7f63d27dc9ecb7aa50877c917a08598b1",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结 seq 260：PR #456（P6 跟进笔）。第 21 波冻结。新增 1 项 / 变更 0 项 / 移除 0 项。新增：src/test/java/dev/unimute/install/InstallerWritabilityTest.java。P6 跟进：只读目录改「真写一次再删」判定；三处文档登记「未在真实启动器端到端验证」。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
-  "chainVersion" : "1.2.286"
+  "lastChangeReason" : "契约冻结 seq 261：批 2（合并 #456 + #459 + #463）。第 22 波冻结。新增 5 项 / 变更 2 项 / 移除 0 项。新增：contracts/compat.json（#459）、schema/native-package-v1.schema.json（#463）、src/test/java/dev/unimute/compat/CompatContractTest.java（#459）、src/test/java/dev/unimute/contract/FreezerRootsCoverageTest.java（本笔工具口径修正的证明用例）、src/test/java/dev/unimute/convert/nativepackage/NativePackageTest.java（#463）。变更：src/main/java/dev/unimute/contract/ContractFreezer.java（ROOTS 的 contracts 三条改为整目录，并新增 LEDGER_PATHS 在 hashTree 中排除三个账本文件，防自指）、src/test/java/dev/unimute/contract/ContractIntegrityTest.java（COVERAGE_ROOTS 放宽为包内可见，供口径一致性用例引用；未改任何断言）。性质：冻结工具 ROOTS 缺 contracts 整目录，与 ContractIntegrityTest#manifestCoversEveryProtectedFile 的覆盖根不一致；本笔修正工具口径（非放宽），并登记 contracts/compat.json 与 schema/native-package-v1.schema.json。#456 的 InstallerWritabilityTest 已由 seq 260 登记；#463 的 src/test/resources/native-package 四个夹具（jar 与 sha256）按 isFreezable 扩展名白名单不入清单。按 CLS-016 重算冻结清单与锚文件，按 CLS-024 追加一条锚定提交历史的链条目",
+  "chainVersion" : "1.2.287"
 }

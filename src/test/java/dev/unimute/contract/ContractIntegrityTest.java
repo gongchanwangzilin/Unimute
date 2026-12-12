@@ -39,8 +39,13 @@ class ContractIntegrityTest {
     private static final String MANIFEST = "contracts/frozen-files.json";
     private static final String ANCHOR = "contracts/frozen-files.anchor.json";
 
-    /** 覆盖率扫描范围；这两个文件本身是信任根，不登记在册（清单无法登记自己）。 */
-    private static final List<String> COVERAGE_ROOTS = List.of("schema", "contracts", "records");
+    /**
+     * 覆盖率扫描范围；这三个目录本身是信任根，不登记在册（清单无法登记自己）。
+     *
+     * <p>包内可见是为了让 {@code FreezerRootsCoverageTest} 直接比对「冻结工具的根」与「本测试的根」是否同一口径——
+     * 两处各写一份时，新增受保护目录只改一处就会出现「文件既不在清单、也不被门禁发现」的空档。
+     */
+    static final List<String> COVERAGE_ROOTS = List.of("schema", "contracts", "records");
     /** 信任链自身：清单、锚文件与重算链互相锚定，无法登记自己的哈希。 */
     /**
      * 信任链自身：清单、锚文件与重算链都无法登记自己的哈希（自指）。

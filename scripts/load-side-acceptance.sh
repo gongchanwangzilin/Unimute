@@ -105,7 +105,10 @@ done
 # JVM 直接 exit 1，45 件全记成 NOT_MEASURED。这一行以后还会有人碰，所以不写单边硬编码。
 if command -v cygpath >/dev/null 2>&1; then SEP=';'; else SEP=':'; fi
 CP=$(paste -sd"$SEP" "$CP_FILE")
-PROBE=$(cygpath -m "$REPO/scripts/load-side/HostAssembleProbe.java")
+# 与上一行同一个道理：`cygpath` 只在 msys/cygwin 上有，Linux runner 上没有它。
+# 原来这里没有 `|| echo` 兜底 -> `$PROBE` 变成空串 -> java 收到一个空参数、exit 1，
+# 报出来的却是「无参数跑探针必须退出 2」，看起来像探针坏了。
+PROBE=$(cygpath -m "$REPO/scripts/load-side/HostAssembleProbe.java" 2>/dev/null || printf '%s' "$REPO/scripts/load-side/HostAssembleProbe.java")
 
 "$JAVA_BIN" --class-path "$CP" "$PROBE" >/dev/null 2>&1
 usage_code=$?

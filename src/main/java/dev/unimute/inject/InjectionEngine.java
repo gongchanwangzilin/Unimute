@@ -1318,16 +1318,16 @@ public final class InjectionEngine {
             mergeKept.add(kept.landingKey() + "|" + kept.owner());
         }
         List<InjectionPlan> droppedByMerge = new ArrayList<>();
+        Map<String, String> mergeAliases = new LinkedHashMap<>();
         ordered.removeIf(plan -> plan.kind() == InjectionKind.REDIRECT
                 && !mergeKept.contains(redirectLandingKey(plan) + "|"
                         + plan.sourceRef().mixinClass() + "#" + plan.handler())
                 && droppedByMerge.add(plan));
         for (InjectionPlan plan : droppedByMerge) {
-            // 「清单少了一条」必须有账：写明合并自哪两条，读的人才知道少的这条去哪了。
-            ledger.add(skipped(plan, "", "计划期合并：" + mergeOutcome.ledger().stream()
-                    .filter(line -> line.contains("landing=" + redirectLandingKey(plan)))
-                    .findFirst()
-                    .orElse("合并自同落点的另一条（台账见 PLAN_MERGED 行）")));
+            // 配对与收缩是**同一笔**：被合并掉的那条不再写字节，但它的 API 名必须解析到主副本，
+            // 否则「代码一样 → 只加载一份 + API 双持」就退化成「丢掉一条注入」。
+            mergeAliases.put(plan.sourceRef().mixinClass() + "#" + plan.handler(),
+                    mergePrimaryOf(mergeOutcome, plan, ordered));
         }
         Set<String> mergeRefusedLandings = new TreeSet<>();
         if (!mergeOutcome.incomparable().isEmpty()) {
@@ -1435,6 +1435,32 @@ public final class InjectionEngine {
         // 实参族那条路合进来的处理器同样要进这张表：它的键是「Mixin 类#成员」，
         // 与本类没合过的那些混在一起也不会串（同名成员来自不同 Mixin 类时键不同）。
         mergedHandlers.putAll(preMergedHandlers);
+        // 计划期合并产生的「别名 → 主副本」映射：与收缩同一笔写在这里，所以「清单少一条」不会
+        // 出现「名字解析不到」的半截状态。Alias 分支另有一条路（非 REDIRECT 种类 / 有活调用点的别名），
+        // 两者都往这张表里写，读的人只认「名字 → 宿主成员」这一条事实。
+        Map<String, String> mergeAliasedTo = new LinkedHashMap<>();
+        mergeAliases.forEach((aliasKey, primaryKey) -> {
+            HandlerMethod primary = mergedHandlers.get(primaryKey);
+            String owner = primary == null ? "" : primary.owner() + "." + primary.name() + primary.descriptor();
+            if (primary != null) {
+                mergedHandlers.put(aliasKey, primary);
+            }
+            mergeAliasedTo.put(aliasKey, owner);
+        });
+        for (InjectionPlan plan : droppedByMerge) {
+            String aliasKey = plan.sourceRef().mixinClass() + "#" + plan.handler();
+            String hostMember = mergeAliasedTo.getOrDefault(aliasKey, "");
+            ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                    plan.kind().name(), plan.targetClass(), plan.targetSelector(),
+                    plan.at().map(InjectionPoint::describe).orElse(""),
+                    plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                    Status.SKIPPED, "", hostMember.isEmpty() ? "" : "aliased=" + hostMember,
+                    "计划期合并（先合并后裁定）：本条被合并进同落点的主副本，"
+                            + (hostMember.isEmpty()
+                                    ? "但主副本的宿主成员没找到，名字未能映射——这是缺陷，不是双持"
+                                    : "API 名 " + aliasKey + " 已映射到主副本的宿主成员 " + hostMember
+                                            + "，两个名字指向同一段代码，本条不写第二份字节")));
+        }
         // 双持：别名的调用点必须指到主副本那个宿主成员上——一份代码、两个 API 名。
         landings.forEach((plan, decision) -> {
             if (decision.outcome() instanceof LandingArbitration.Alias alias) {
@@ -1832,6 +1858,18 @@ public final class InjectionEngine {
                 + "|shift=" + at.shift().map(Enum::name).orElse("NONE")
                 + "|by=" + (at.shiftAmount().isPresent() ? String.valueOf(at.shiftAmount().getAsInt()) : "0")
                 + "|opcode=" + (at.opcode().isPresent() ? String.valueOf(at.opcode().getAsInt()) : "any");
+    }
+
+    /** 某个落点上主副本的计划键：被合并掉的那条要映射到它（{@code mixinClass#handler}）。 */
+    private static String mergePrimaryOf(
+            dev.unimute.plan.InjectionMerge.Outcome mergeOutcome, InjectionPlan dropped, List<InjectionPlan> kept) {
+        String landing = redirectLandingKey(dropped);
+        for (dev.unimute.plan.InjectionMerge.Candidate survivor : mergeOutcome.survivors()) {
+            if (survivor.landingKey().equals(landing)) {
+                return survivor.owner();
+            }
+        }
+        return "";
     }
 
     /**

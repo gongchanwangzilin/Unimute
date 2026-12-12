@@ -101,8 +101,16 @@ class LandingTristateTest {
         InjectionEngine.LedgerEntry alias = dual.get(0);
         assertEquals(InjectionEngine.Status.SKIPPED, alias.status(),
                 "被合并掉的那条不再进清单：它不写字节，功能由主副本承担");
-        assertTrue(alias.detail().contains(FIRST_KEY),
-                "台账要写清合并自哪一条（主副本 planKey）: " + alias.detail());
+        // 合并阶段的台账点名的是「映射到的宿主成员」（双持成立的那一格），不是主副本的 planKey：
+        // 前者证明两个名字落在同一段代码上，后者只证明「和谁合并了」。
+        assertTrue(alias.detail().contains("bench/Host.aGate"),
+                "台账要写出被合并那条映射到哪个宿主成员: " + alias.detail());
+        // 双持的判据是「名字解析得到主副本」，不是「调用数为 0」——后者在「丢掉一条」和「双持」两种
+        // 实现上都成立，正是上一次回归没被抓住的原因。
+        assertTrue(alias.site().startsWith("aliased="),
+                "被合并掉的那条必须映射到主副本的宿主成员（API 双持），不是被丢掉: " + alias.site());
+        assertTrue(alias.detail().contains("两个名字指向同一段代码"),
+                "台账要写清这是双持而不是丢失: " + alias.detail());
         assertTrue(alias.detail().contains("evidence="),
                 "台账要写出判据来自哪一层（字节快路径 / 归一化）: " + alias.detail());
         assertTrue(outcome.of(InjectionEngine.Status.REFUSED).isEmpty(),

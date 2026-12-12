@@ -266,10 +266,10 @@ public final class ModListPage {
     private static String note(Row row) {
         if (CODE_DISABLED_BUT_LOADED.equals(row.code())) {
             return row.artifact() + "：你禁用了它，但报告说它仍然进了运行期（码 " + row.code()
-                    + "）。这是我们的缺陷，不是你的操作错了——请把这一页和加载报告交给我们。";
+                    + "）。这是加载器的缺陷，不是你的操作错了——请把这一页和加载报告交给加载器开发者。";
         }
         return row.artifact() + "：你禁用了它，但报告算不出来它到底有没有进运行期（码 " + row.code()
-                + "）。我们不会把它写成「已禁用」冒充事实。";
+                + "）。加载器不会把它写成「已禁用」冒充事实。";
     }
 
     private static void requireText(String value, String field) {

@@ -50,21 +50,12 @@ public final class Refusals {
     public static final String MOD_ID_DECLARED_TWICE = "MOD_ID_DECLARED_TWICE";
 
     /**
-     * 我们自己生成的 trace 不自洽（放行前自检未通过）：**加载器缺陷**，不是制品的问题。
-     *
-     * <p>它此前以裸字符串出现在产出点，于是按码聚合的报表把它算成「未登记码」。
-     * 更关键的是归因：trace 的内容全由我们生成，与任何模组的声明无关——用它拒绝放行等于把
-     * 「我们记错了」判成「模组坏了」。
-     */
-    /**
      * 有声明我们没承载（转换期或预检期）。**归我方债**：模组写了合法声明，我们没接住。
      *
      * <p>它此前不带码表而直接参与拒绝构造，于是归因表第一次见到它时抛「没有登记归因」——
      * 那条抛正是机制在起作用：未登记的码不许被静默归进某个桶。登记在这里，与缺口桶一致。
      */
     public static final String UNMAPPED_DECLARATIONS = "UNMAPPED_DECLARATIONS";
-
-    public static final String TRACE_INVALID = "TRACE_INVALID";
 
     /**
      * 我们自己的注入台账把同一条声明记了两次（同声明者/同成员/同策略/同来源）。
@@ -689,6 +680,38 @@ public final class Refusals {
     public static final String WRITTEN_BYTECODE_INVALID = "WRITTEN_BYTECODE_INVALID";
 
     /**
+     * 两条依赖声明同时生效会让加载结果不确定（最小冲突集可重算）。
+     *
+     * <p>归 MOD_CONFLICT：撞车发生在两件制品之间，证据是能重算的最小集。
+     * detail 必须给出两个制品、各自的声明原文与最小冲突集。
+     */
+    public static final String DEPENDENCY_CONFLICT = "DEPENDENCY_CONFLICT";
+
+    /**
+     * 模组声明为必需的依赖不在本次加载里。
+     *
+     * <p>归 MOD_DEFECT：依赖是模组写的，缺的是它自己要求的东西。
+     * detail 必须给出缺失的 modId、它的声明原文与本次加载里同 id 的版本。
+     */
+    public static final String DEPENDENCY_MISSING = "DEPENDENCY_MISSING";
+
+    /**
+     * 描述里点名的入口类在制品里不存在。
+     *
+     * <p>归 MOD_DEFECT：类名是模组自己写的。
+     * detail 必须给出类名、它在包里的期望条目路径与声明位置。
+     */
+    public static final String ENTRYPOINT_CLASS_ABSENT = "ENTRYPOINT_CLASS_ABSENT";
+
+    /**
+     * 注入配置点名的 mixin 类在制品里不存在。
+     *
+     * <p>归 MOD_DEFECT：类名是模组配置里写的。
+     * detail 必须给出类名、期望条目路径与配置文件里的位置。
+     */
+    public static final String MIXIN_CLASS_ABSENT = "MIXIN_CLASS_ABSENT";
+
+    /**
      * 本类里声明的全部拒绝码。
      *
      * <p>存在的理由是一处重复了两次的漂移：归因表的键必须「有声明处」，而那条判据原先由用例<b>手抄</b>一份
@@ -706,7 +729,6 @@ public final class Refusals {
             REGISTRY_IDENTIFIER_DUPLICATE,
             REGISTRY_IDENTIFIER_REDECLARED,
             UNMAPPED_DECLARATIONS,
-            TRACE_INVALID,
             MAPPING_TABLE_SHA_MISMATCH,
             MAPPING_TABLE_UNPINNED,
             REGISTRY_DUPLICATE_ENTRY,
@@ -737,6 +759,10 @@ public final class Refusals {
             PROVIDES_IMPERSONATES,
             MIXIN_WILDCARD_NOT_EXPANDED,
             MIXIN_REQUIRE_COUNT_UNMET,
+            DEPENDENCY_CONFLICT,
+            DEPENDENCY_MISSING,
+            ENTRYPOINT_CLASS_ABSENT,
+            MIXIN_CLASS_ABSENT,
             ENTRYPOINT_NOT_REACHED,
             TARGET_VERSION_MISMATCH,
             ARTIFACT_ENTRY_COUNT_EXCEEDED,

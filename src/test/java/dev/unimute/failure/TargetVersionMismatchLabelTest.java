@@ -54,7 +54,7 @@ class TargetVersionMismatchLabelTest {
             "  玩家: 这件模组是为另一个游戏版本做的，现在这版装不上；换成对应 1.20.1 的版本再启动。",
             "  证据: 制品写 \"[1.21,1.22)\"，我们答 1.20.1；查过 fabric.mod.json#/depends/minecraft",
             "  指路: 把制品描述里的游戏版本声明改成本加载器答的那一版（1.20.1），或换一件为 1.20.1 编译的制品；"
-                    + "制品自己写的范围与我们的版本见证据段。");
+                    + "制品自己写的范围与加载器答的版本见证据段。");
 
     @Test
     void theCodeHasALabelAndRendersAllFourSections() {

@@ -1398,6 +1398,11 @@ jobs:
           if [ ! -s build/load-side/report.md ]; then echo 'REPORT_FAILED kind=report detail=empty-report'; exit 1; fi
           if grep -q '装载面分码分布：total=0 ' build/load-side/report.md; then echo 'REPORT_FAILED kind=load-side detail=no-artifact-measured（45 件全 NOT_MEASURED 不是读数）'; exit 1; fi
           if grep -q '计划面分码分布：measured=0 ' build/load-side/report.md; then echo 'REPORT_FAILED kind=plan-side detail=no-artifact-measured'; exit 1; fi
+          headline=$(grep -hE '^LOAD_SIDE group=load' build/load-side.log 2>/dev/null | tail -1)
+          if [ -z "$headline" ]; then headline="LOAD_SIDE_MISSING（装载面没出读数）"; fi
+          pass_load=$(printf '%s' "$headline" | sed -n 's/.*PASS(load)=\([0-9]*\).*/\1/p')
+          echo "summary_headline=PASS(load)=${pass_load:-MISSING}"
+          printf '**PASS(load)=%s** — %s\n\n> `PASS(load)` 是 45 件里 `gaps==0` 的件数；`PARTIAL_LOAD` 是债，不算通过。比率必须与分布同屏，不许单独出现。\n\n' "${pass_load:-MISSING}" "$headline" >> "$GITHUB_STEP_SUMMARY"
           cat build/load-side/report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the two-face report

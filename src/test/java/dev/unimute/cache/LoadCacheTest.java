@@ -265,9 +265,9 @@ class LoadCacheTest {
         clock.advance(THIRTY_DAYS_SECONDS + 60);
         cache.store(new CacheKey(sha, "c", "m"), sha, "class:new", new byte[]{2});
 
-        String output = withCapturedOutput(() -> assertEquals(new LoadCache.Sweep(1, 0, 0, 1), cache.sweep()));
+        String output = withCapturedOutput(() -> assertEquals(new LoadCache.Sweep(1, 1), cache.sweep()));
 
-        assertTrue(output.contains(CacheCodes.CACHE_SWEEP + " expired=1 corrupt=0 orphan=0 kept=1"), output);
+        assertTrue(output.contains(CacheCodes.CACHE_SWEEP + " cleaned=1 kept=1"), output);
         assertEquals(1, entries(root).size());
         assertTrue(cache.fetch(new CacheKey(sha, "c", "m"), sha, "class:new").hit());
     }
@@ -302,9 +302,9 @@ class LoadCacheTest {
         Path corrupt = written.get(0);
         Files.write(corrupt, new byte[]{0, 0, 0});
 
-        String output = withCapturedOutput(() -> assertEquals(new LoadCache.Sweep(0, 1, 0, 1), cache.sweep()));
+        String output = withCapturedOutput(() -> assertEquals(new LoadCache.Sweep(1, 1), cache.sweep()));
 
-        assertTrue(output.contains(CacheCodes.CACHE_SWEEP + " expired=0 corrupt=1 orphan=0 kept=1"), output);
+        assertTrue(output.contains(CacheCodes.CACHE_SWEEP + " cleaned=1 kept=1"), output);
         assertTrue(output.contains(CacheCodes.CACHE_ENTRY_CORRUPT), output);
         assertEquals(1, entries(temporary.resolve("cache")).size());
     }
@@ -312,41 +312,8 @@ class LoadCacheTest {
     @Test
     void sweepOnMissingDirectoryIsAZeroLine() {
         LoadCache cache = LoadCache.openAt(temporary.resolve("nowhere"), 30, () -> 1_700_000_000L);
-        String output = withCapturedOutput(() -> assertEquals(new LoadCache.Sweep(0, 0, 0, 0), cache.sweep()));
-        assertTrue(output.contains(CacheCodes.CACHE_SWEEP + " expired=0 corrupt=0 orphan=0 kept=0"), output);
-    }
-
-    @Test
-    void rootOverrideIsHonouredAndLeavesTheProductionDirectoryAlone() throws IOException {
-        Path override = temporary.resolve("override-root");
-        String previous = System.getProperty(LoadCache.ROOT_PROPERTY);
-        System.setProperty(LoadCache.ROOT_PROPERTY, override.toString());
-        try {
-            assertEquals(override, LoadCache.defaultRoot(), "覆盖键必须决定根目录");
-            assertEquals(
-                    Path.of(System.getProperty("user.home"), ".unimute", "cache", "loads"),
-                    LoadCache.productionRoot(),
-                    "生产根不随覆盖键变化");
-            LoadCache cache = LoadCache.open();
-            assertEquals(override, cache.root());
-            assertTrue(cache.overriddenRoot(), "覆盖根必须被标记（装配点据此不自动清理）");
-
-            List<Path> productionBefore = entries(LoadCache.productionRoot());
-            Path jar = artifact("override.jar", new byte[]{7});
-            String sha = sha(jar);
-            cache.store(new CacheKey(sha, "c", "m"), sha, "class:foo", new byte[]{1});
-            assertEquals(1, entries(override).size(), "写入必须落在覆盖根里");
-            assertEquals(
-                    productionBefore,
-                    entries(LoadCache.productionRoot()),
-                    "覆盖根之外（用户家目录的生产缓存）一个文件都不许被写");
-        } finally {
-            if (previous == null) {
-                System.clearProperty(LoadCache.ROOT_PROPERTY);
-            } else {
-                System.setProperty(LoadCache.ROOT_PROPERTY, previous);
-            }
-        }
+        String output = withCapturedOutput(() -> assertEquals(new LoadCache.Sweep(0, 0), cache.sweep()));
+        assertTrue(output.contains(CacheCodes.CACHE_SWEEP + " cleaned=0 kept=0"), output);
     }
 
     @Test

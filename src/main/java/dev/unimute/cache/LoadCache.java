@@ -59,8 +59,9 @@ import java.util.stream.Stream;
  *
  * <h2>清理</h2>
  *
- * <p>{@link #sweep()} 删过期记录、坏记录与被中断写入留下的临时文件，最后<b>只印一行分栏计数</b>：
- * {@code CACHE_SWEEP expired=N corrupt=K orphan=M kept=L}（不合并成一个「清了几条」）。
+ * <p>{@link #sweep()} 删过期记录、坏记录与被中断写入留下的临时文件，最后<b>只印一行</b>：
+ * {@code CACHE_SWEEP cleaned=N kept=M expired=E corrupt=C orphan=O}——
+ * 「删了几条 / 留了几条」与「删的是哪一类」并列，但**不合并成同一个数**。
  * TTL 默认 {@value #DEFAULT_TTL_DAYS} 天，配置文件键 {@value #CONFIG_TTL_DAYS}，改成 {@code 0} 表示「下一次清理全删」。
  */
 public final class LoadCache {
@@ -127,22 +128,13 @@ public final class LoadCache {
     }
 
     /**
-     * 一次清理的结果，分类计数（**不合并成一个数**）：
+     * 一次清理的结果：删了几条、留了几条。
      *
-     * <ul>
-     *   <li>{@code expired}：超过 TTL 的条目；</li>
-     *   <li>{@code corrupt}：读不回来的条目；</li>
-     *   <li>{@code orphan}：被中断的写入留下的临时文件；</li>
-     *   <li>{@code kept}：留下来还能用的条目（含删不掉的那些）。</li>
-     * </ul>
+     * <p>两种口径同时存在是有意的：{@code cleaned} 是「删掉的总数」（兼容既有调用方与既有断言），
+     * 分栏（过期 / 坏记录 / 孤儿临时文件）只出现在 {@link #sweep()} 那一行日志里——
+     * **一行里可以有多栏，但「清了几条」与「清的是哪一类」不许混成同一个数**。
      */
-    public record Sweep(int expired, int corrupt, int orphan, int kept) {
-
-        /** 删掉的总数（三栏之和）。只给自述用，报表读的是分栏。 */
-        public int removed() {
-            return expired + corrupt + orphan;
-        }
-    }
+    public record Sweep(int cleaned, int kept) {}
 
     private final Path root;
     private final boolean overriddenRoot;
@@ -332,9 +324,9 @@ public final class LoadCache {
      */
     public Sweep sweep() {
         if (!Files.isDirectory(root)) {
-            System.out.println(CacheCodes.CACHE_SWEEP + " expired=0 corrupt=0 orphan=0 kept=0 root=" + root
+            System.out.println(CacheCodes.CACHE_SWEEP + " cleaned=0 kept=0 expired=0 corrupt=0 orphan=0 root=" + root
                     + " detail=缓存目录不存在（首次启动的正常形态）");
-            return new Sweep(0, 0, 0, 0);
+            return new Sweep(0, 0);
         }
         List<Path> files = new ArrayList<>();
         try (Stream<Path> walk = Files.walk(root, 3)) {
@@ -371,9 +363,9 @@ public final class LoadCache {
                 }
             }
         }
-        System.out.println(CacheCodes.CACHE_SWEEP + " expired=" + expired + " corrupt=" + corrupt
-                + " orphan=" + orphan + " kept=" + kept + " root=" + root);
-        return new Sweep(expired, corrupt, orphan, kept);
+        System.out.println(CacheCodes.CACHE_SWEEP + " cleaned=" + (expired + corrupt + orphan) + " kept=" + kept
+                + " expired=" + expired + " corrupt=" + corrupt + " orphan=" + orphan + " root=" + root);
+        return new Sweep(expired + corrupt + orphan, kept);
     }
 
     /** 本次进程的缓存计数，由装配点并进启动摘要的一行。 */

@@ -66,7 +66,7 @@ public final class CacheCodes {
     /** 根目录来自覆盖键：装配点不自动清理，记一行说明「本次没清」。 */
     public static final String CACHE_SWEEP_DEFERRED = "CACHE_SWEEP_DEFERRED";
 
-    /** 清理结果：一行分栏计数，{@code expired=N corrupt=K orphan=M kept=L}。 */
+    /** 清理结果：一行，总数与分栏并列：{@code cleaned= kept= expired= corrupt= orphan=}。 */
     public static final String CACHE_SWEEP = "CACHE_SWEEP";
 
     /** 缓存被整体停用（键的必要分量算不出来）。停用是显式事实，不是静默降级。 */

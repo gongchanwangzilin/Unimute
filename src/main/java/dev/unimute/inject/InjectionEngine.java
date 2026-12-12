@@ -1681,7 +1681,7 @@ public final class InjectionEngine {
      * <p>为什么不用指令序号：注入是逐条计划顺序改字节的，第二条计划拿到的是第一条改过的指令表，
      * 绝对序号跨计划不可比——用序号比会得出「不同落点」的假结论，比不判更糟。
      */
-    private static String redirectLandingKey(InjectionPlan plan) {
+    static String redirectLandingKey(InjectionPlan plan) {
         String body = plan.targetClass() + "#" + plan.targetSelector();
         InjectionPoint at = plan.at().orElse(null);
         if (at == null) {

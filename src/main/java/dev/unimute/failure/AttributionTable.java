@@ -105,6 +105,32 @@ public final class AttributionTable {
         table.put(Refusals.MIXIN_WILDCARD_NOT_EXPANDED, Debt.OUR_DEBT);
         // 入口点声明了却没跑到：可能是我们的调度，也可能是制品自身链接失败，先记我方债，具体原因由更细的明细说。
         table.put(Refusals.ENTRYPOINT_NOT_REACHED, Debt.OUR_DEBT);
+        // 元数据 / 注入配置 / 入口点的形态错误：声明是模组写的，归模组。
+        table.put(Refusals.MOD_METADATA_INVALID, Debt.MOD_DEFECT);
+        table.put(Refusals.MIXIN_CONFIG_INVALID, Debt.MOD_DEFECT);
+        table.put(Refusals.MIXIN_CONFIG_UNREADABLE, Debt.MOD_DEFECT);
+        table.put(Refusals.MIXIN_CONFIG_MISSING_FIELD, Debt.MOD_DEFECT);
+        table.put(Refusals.MIXIN_CONFIG_ABSENT, Debt.MOD_DEFECT);
+        table.put(Refusals.MIXIN_CONFIG_ROOT_NOT_OBJECT, Debt.MOD_DEFECT);
+        table.put(Refusals.ACCESS_WIDENER_INVALID, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_MOD_METADATA_INVALID, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_MOD_METADATA_MISSING_FIELD, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_MOD_VERSION_PLACEHOLDER_UNSUPPORTED, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_MOD_CLASS_UNREADABLE, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_MANIFEST_MALFORMED, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_MANIFEST_MIXIN_CONFIGS_INVALID, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_ENTRYPOINT_AMBIGUOUS, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_ENTRYPOINT_MOD_ID_MISMATCH, Debt.MOD_DEFECT);
+        table.put(Refusals.FORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_MOD_METADATA_INVALID, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_MOD_METADATA_MISSING_FIELD, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_MOD_VERSION_PLACEHOLDER_UNSUPPORTED, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_MANIFEST_INVALID, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_ENTRYPOINT_AMBIGUOUS, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_ENTRYPOINT_MOD_ID_MISMATCH, Debt.MOD_DEFECT);
+        table.put(Refusals.NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE, Debt.MOD_DEFECT);
         // 归因表的每一个键都必须有「声明处」：拒绝码在 Refusals 里声明，缺口码在 CapabilityGapCodes 里声明。
         // 这条校验原先只由用例比对一份手抄清单，于是产品里没人读 — 一个拼错的码串会安静地留在表里，
         // 而报表按码聚合时它既不算拒绝也不算缺口。写在静态初始化里：错了当场炸，且是生产路径上炸。

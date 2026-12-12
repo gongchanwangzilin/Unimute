@@ -27,7 +27,7 @@ import net.minecraftforge.common.MinecraftForge;
  *   <li>{@code onModifyBakingResult}:470 —— {@code post} {@link ModelEvent.ModifyBakingResult}，
  *       原样交出调用方那张可写 map（不复制：复制会让模组的替换静默丢掉）。</li>
  *   <li>{@code onModelBake}:475 —— {@code post} {@link ModelEvent.BakingCompleted}。
- *       该事件目前只声明类型身份（没有访问器，见 {@code ModelEvent} 类注释），所以这里只派发、不携带数据。</li>
+ *       派发时把 {@code ModelManager}/{@code models}/{@code ModelBakery} 原样带进事件（见 {@code ModelEvent}）。</li>
  * </ul>
  *
  * <p><b>未实现、因此抛 {@link UnsupportedOperationException}</b>：
@@ -52,10 +52,16 @@ public final class ForgeHooksClient {
         MinecraftForge.EVENT_BUS.post(new ModelEvent.ModifyBakingResult(models, modelBakery));
     }
 
-    /** 上游:475：烘焙完成。事件类型已声明，访问器未实现（见 {@code ModelEvent} 的类注释）。 */
+    /**
+     * 上游:475：烘焙完成，把三个入参原样带进事件。
+     *
+     * <p>此前这里只是 {@code post(new BakingCompleted())}——事件没有访问器，三个入参收到后丢掉。
+     * 现在 {@code BakingCompleted} 有了上游那三个字段，这里就必须真把值交出去：
+     * 否则模组订阅了、拿到了事件，{@code getModels()} 却答不出来。
+     */
     public static void onModelBake(
             class_1092 modelManager, Map<class_2960, class_1087> models, class_1088 modelBakery) {
-        MinecraftForge.EVENT_BUS.post(new ModelEvent.BakingCompleted());
+        MinecraftForge.EVENT_BUS.post(new ModelEvent.BakingCompleted(modelManager, models, modelBakery));
     }
 
     /** 上游:413：每帧画屏幕。未实现——详见类注释（缺 {@code ScreenEvent.Render} 与渲染管线）。 */

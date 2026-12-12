@@ -1730,6 +1730,12 @@ public final class LoaderMain {
             if (refused) {
                 continue;
             }
+            if (!applicableOnThisPlatform(library)) {
+                // 平台不适用的库不计入声明的分母：版本 json 里 linux/macos 的 natives 在 Windows 上
+                // 本来就不该被加载。把它们算成「声明了但没解析到」会让 coverage 永远 INCOMPLETE——
+                // 而那是把「这一版不需要它」写成「我们缺件」，方向正好反了。
+                continue;
+            }
             String relative = library.path("downloads").path("artifact").path("path").asText("");
             if (relative.isBlank()) {
                 // 有些版本 json（Forge/PCL 产物）不带 downloads 段，只给 group:artifact:version。
@@ -1757,6 +1763,66 @@ public final class LoaderMain {
         // 声明数与解析数必须一起交出去：coverage 那一行只能由它算，不能由一个常量顶替。
         return new ResolvedLibraries(
                 List.copyOf(jars), java.util.Optional.of(new LibraryManifest(declared, jsonResolved)));
+    }
+
+    /**
+     * 版本 json 的库规则求值：{@code rules} 缺席 = 适用；在场时按顺序求值，**最后一条命中的规则说了算**，
+     * 一条都没命中则判不适用（这是 Mojang 启动器的口径，缺省是 deny）。
+     *
+     * <p>只看 {@code os.name} / {@code os.arch} / {@code features}（{@code has_custom_resolution} 这类
+     * 我们不提供的特性按不命中处理——不命中是安全方向：宁可少算一条库，也不把它算成「本版本必须要有」）。
+     */
+    static boolean applicableOnThisPlatform(com.fasterxml.jackson.databind.JsonNode library) {
+        com.fasterxml.jackson.databind.JsonNode rules = library.path("rules");
+        if (!rules.isArray() || rules.isEmpty()) {
+            return true;
+        }
+        boolean applicable = false;
+        for (com.fasterxml.jackson.databind.JsonNode rule : rules) {
+            if (!ruleMatchesPlatform(rule)) {
+                continue;
+            }
+            applicable = "allow".equals(rule.path("action").asText(""));
+        }
+        return applicable;
+    }
+
+    private static boolean ruleMatchesPlatform(com.fasterxml.jackson.databind.JsonNode rule) {
+        com.fasterxml.jackson.databind.JsonNode os = rule.path("os");
+        if (os.isObject()) {
+            String name = os.path("name").asText("");
+            if (!name.isEmpty() && !name.equalsIgnoreCase(currentOsName())) {
+                return false;
+            }
+            String arch = os.path("arch").asText("");
+            if (!arch.isEmpty() && !arch.equalsIgnoreCase(System.getProperty("os.arch", ""))) {
+                return false;
+            }
+        }
+        com.fasterxml.jackson.databind.JsonNode features = rule.path("features");
+        if (features.isObject()) {
+            java.util.Iterator<java.util.Map.Entry<String, com.fasterxml.jackson.databind.JsonNode>> it =
+                    features.fields();
+            while (it.hasNext()) {
+                java.util.Map.Entry<String, com.fasterxml.jackson.databind.JsonNode> entry = it.next();
+                // 我们不提供任何 features：任何「这个特性为真才适用」的规则一律不命中。
+                if (entry.getValue().asBoolean(false)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static String currentOsName() {
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        if (os.startsWith("win")) {
+            return "windows";
+        }
+        if (os.contains("mac") || os.contains("darwin")) {
+            return "osx";
+        }
+        return "linux";
     }
 
     /** {@code group:artifact:version[:classifier]} → maven 布局的相对路径；形态不合就返回空串。 */

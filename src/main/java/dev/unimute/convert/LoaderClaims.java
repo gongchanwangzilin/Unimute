@@ -416,7 +416,20 @@ public final class LoaderClaims {
     public static Selection select(
             SourceJar jar, InstanceEvidence instance, ClassificationCache cache, Prompt.LoaderAsker asker)
             throws IOException {
-        List<Claim> claims = claims(jar);
+        List<Claim> claims;
+        try {
+            claims = claims(jar);
+        } catch (UnreadableDescriptorException unreadable) {
+            // 拒绝记录就在 catch 里造：这是「判不了」的第三种结局，但它有明确归属（模组缺陷）。
+            return new Unreadable(unreadable.format, unreadable.descriptor, unreadable.getMessage(),
+                    Refusals.refuse(new FailureClassifier.Draft(
+                            Refusals.MOD_METADATA_UNREADABLE,
+                            jar.fileName(),
+                            "CLS-006",
+                            unreadable.getMessage() + "；这是制品侧的问题（描述符写坏或被截断），不是加载器判不了",
+                            new Attribution.SingleModArtifact(
+                                    jar.fileName(), METADATA_SPEC, List.of(unreadable.descriptor)))));
+        }
         java.util.Optional<NotAMod.Basis> notAMod = notAModBasis(jar, claims);
         if (notAMod.isPresent()) {
             return new NotAMod(claims, notAMod.get(), List.of(notAModLine(notAMod.get())));
@@ -467,6 +480,9 @@ public final class LoaderClaims {
                     "CLS-006",
                     ambiguous.detail(),
                     new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, locations))));
+        }
+        if (selection instanceof Unreadable unreadable) {
+            return Optional.of(unreadable.refusal());
         }
         if (selection instanceof Unsubstantiated unsubstantiated) {
             return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
@@ -911,7 +927,7 @@ public final class LoaderClaims {
 
     /** Fabric 侧证据级：入口点类（E3）&gt; 引用 {@code net/fabricmc}（E2）&gt; 资产在制品里（E1）。 */
     private static Claim fabric(SourceJar jar) throws IOException {
-        JsonNode root = JSON.readTree(jar.requireEntry(FABRIC_DESCRIPTOR));
+        JsonNode root = parseOrRefuse(jar, Format.FABRIC, FABRIC_DESCRIPTOR);
         String id = root.path("id").asText("");
         JsonNode entrypoints = root.path("entrypoints");
         Set<String> classes = new TreeSet<>();
@@ -1317,6 +1333,57 @@ public final class LoaderClaims {
                 descriptors(leaders),
                 leaders.stream().map(Claim::format).toList(),
                 whyNotDecided);
+    }
+
+    /**
+     * 解析一份描述符；解析不了就抛 {@link UnreadableDescriptorException}，由 {@link #select} 折成
+     * {@code MOD_METADATA_UNREADABLE} 的拒绝。
+     *
+     * <p><b>为什么必须在这里接住</b>：描述符被截断/写坏是<b>制品侧</b>的问题（模组缺陷），
+     * 上游 Fabric 的 loader 也是这么判的。它此前直接冒到 {@code LoaderMain.execute} 被折成
+     * {@code INTERNAL_DEFECT}——于是同一件坏制品在转换期归 `MOD_METADATA_UNREADABLE`（模组缺陷），
+     * 在判定期却归「加载器自身崩溃」（EXIT=3、无判决行），两处判据给出相反的归属。
+     */
+    private static JsonNode parseOrRefuse(SourceJar jar, Format format, String descriptor) throws IOException {
+        try {
+            return JSON.readTree(jar.requireEntry(descriptor));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException broken) {
+            throw new UnreadableDescriptorException(
+                    format, descriptor, descriptor + " 解析失败（" + broken.getOriginalMessage() + "）", broken);
+        }
+    }
+
+    /** 描述符读不动：归 {@code MOD_METADATA_UNREADABLE}（模组缺陷），不许冒到顶层。 */
+    static final class UnreadableDescriptorException extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        final Format format;
+        final String descriptor;
+
+        UnreadableDescriptorException(Format format, String descriptor, String detail, Throwable cause) {
+            super(detail, cause);
+            this.format = format;
+            this.descriptor = descriptor;
+        }
+    }
+
+    /**
+     * 描述符读不动：Ambigous/Unsubstantiated 之外的第三种「判不了」，但它有明确归属（模组缺陷），
+     * 所以不复用那两条——那两条的码分别是「两份不同 modId 的声明」与「有描述符但没有代码实质化」。
+     */
+    public record Unreadable(Format format, String descriptor, String detail, LoadRefusal refusal)
+            implements Selection {
+
+        @Override
+        public List<Claim> claims() {
+            return List.of();
+        }
+
+        @Override
+        public List<String> notes() {
+            return List.of("METADATA_UNREADABLE format=" + format.label() + " descriptor=" + descriptor
+                    + " detail=" + detail);
+        }
     }
 
     /**

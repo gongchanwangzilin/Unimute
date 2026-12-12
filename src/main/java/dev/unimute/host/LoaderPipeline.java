@@ -971,6 +971,13 @@ public final class LoaderPipeline {
                 }
                 return new Stage.Converted(List.of(), Map.of(), LoadClassSet.ofJar(path));
             }
+            case LoaderClaims.Unreadable unreadable -> {
+                // 描述符读不动是**制品侧**的问题（MOD_METADATA_UNREADABLE）。这里不另写一份理由：
+                // 拒绝记录只由 LoaderClaims.refusalFor 产出，缺了就是内部缺陷（抛而不是静默）。
+                return new Stage.Refused(List.of(LoaderClaims.refusalFor(jar, unreadable)
+                        .orElseThrow(() -> new IllegalStateException(
+                                "Unreadable 必须产出拒绝记录: " + jar.fileName()))));
+            }
             case LoaderClaims.Unsubstantiated unsubstantiated -> {
                 return new Stage.Refused(List.of(refuseMissingMetadata(jar, unsubstantiated.detail())));
             }

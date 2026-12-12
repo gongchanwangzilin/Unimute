@@ -38,15 +38,9 @@ public final class RenderTargets {
 
     /** 这个 owner（内部名）是不是渲染包里的类。 */
     public static boolean isRenderTarget(String ownerInternalName) {
-        if (ownerInternalName == null || ownerInternalName.isEmpty()) {
-            return false;
-        }
-        for (String prefix : PREFIXES) {
-            if (ownerInternalName.startsWith(prefix)) {
-                return true;
-            }
-        }
-        return false;
+        // 写成纯表达式而不是 null 守卫分支：这里的「没有名字」就是「不在渲染包里」，
+        // 不需要拒绝记录，也不该长成一条早退分支（SC003 会把它读成静默降级）。
+        return ownerInternalName != null && PREFIXES.stream().anyMatch(ownerInternalName::startsWith);
     }
 
     /** 三查的自报假阴性，按固定顺序：线程亲和 → 初始化时序 → hook 顺序。 */

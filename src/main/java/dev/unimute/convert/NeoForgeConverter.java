@@ -183,7 +183,8 @@ public final class NeoForgeConverter {
                 UmIr.Mod ir,
                 List<dev.unimute.failure.CapabilityGap> gaps,
                 List<UmIr.UnmappedDeclaration> observations,
-                String source) implements Outcome {
+                String source,
+                GapLedger.DeclarationSurface surface) implements Outcome {
 
             public Converted {
                 source = source == null || source.isBlank() ? "FRESH" : source;
@@ -191,16 +192,16 @@ public final class NeoForgeConverter {
             }
 
             public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) {
-                this(ir, gaps, List.of(), "FRESH");
+                this(ir, gaps, List.of(), "FRESH", GapLedger.DeclarationSurface.unavailable("便捷构造没有带原件清单计数"));
             }
 
             public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, String source) {
-                this(ir, gaps, List.of(), source);
+                this(ir, gaps, List.of(), source, GapLedger.DeclarationSurface.unavailable("便捷构造没有带原件清单计数"));
             }
 
-            /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
+            /** 逐段对账：原件条数 vs 承载 + 缺口 + 留痕，差一条就抛（判据见 {@link GapLedger#reconcile}）。 */
             public GapLedger.Reconciliation reconciliation() {
-                return GapLedger.reconcile(ir, gaps);
+                return GapLedger.reconcile(ir, gaps, surface);
             }
 
             /** 被忽略的 Mixin 配置键（{@code <配置>#<键>}），供 PASS 行逐条列出。 */
@@ -300,6 +301,12 @@ public final class NeoForgeConverter {
         private final List<UmIr.MixinConfig> mixins = new ArrayList<>();
         private final List<UmIr.Dependency> dependencies = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+        /**
+         * 逐段「原件里写了多少条」——对账的分母。只在读原件的那一处数（{@code [[mods]]} 表、{@code [[mixins]]}
+         * 与 manifest 里声明的配置），不从产出的 IR 反推。
+         */
+        private final java.util.Map<GapLedger.Segment, Integer> declaredCounts =
+                new java.util.EnumMap<>(GapLedger.Segment.class);
         /** 我们没映射的元数据键的声明名；键走缺口台账，不走 CLS-006 硬拒（见 {@link GapLedger#split(List, Set)}）。 */
         private final Set<String> metadataKeys = new java.util.LinkedHashSet<>();
 
@@ -367,7 +374,8 @@ public final class NeoForgeConverter {
                     assemble(identity, entrypoint.entrypoint(), entrypoint.side(), List.of()),
                     split.gaps(),
                     split.notes(),
-                    "FRESH");
+                    "FRESH",
+                    surface());
         }
 
 
@@ -651,6 +659,30 @@ public final class NeoForgeConverter {
          * 声明的整批注入静默消失、制品却报「干净」。同一条配置在两处都出现只算一条（两处声明同一份配置不是矛盾），
          * 但同一条 toml 表里重复声明同 config 仍是矛盾，照旧拒绝。
          */
+        /**
+         * 对账的分母：读原件时数出来的逐段条数。
+         *
+         * <p>口径（每段为什么能对、或者为什么不能）：
+         * <ul>
+         *   <li>{@code entrypoints}：一个 {@code [[mods]]} 表 ⇔ 一个 {@code @Mod} 入口点。多一个/少一个都在
+         *       {@code readEntrypoint} 里整件拒绝，所以段等式只有「1 对 1」这一种成立形态。</li>
+         *   <li>{@code mixins}：{@code [[mixins]]} 与 manifest 里声明了几条配置（按不同路径数，重复声明直接拒绝），
+         *       每一条要么产出一份 {@code MixinConfig}，要么整件拒绝。</li>
+         *   <li>{@code dependencies}：<b>不可对账</b>——同一条 {@code [[dependencies.<id>]]} 原文会合法地同时产出
+         *       依赖条目与 {@code side}/{@code ordering} 留痕，原文条数与承载条数不是 1:1。</li>
+         * </ul>
+         */
+        private GapLedger.DeclarationSurface surface() {
+            declaredCounts.putIfAbsent(GapLedger.Segment.ENTRYPOINTS, scan.modTables().size());
+            return new GapLedger.DeclarationSurface(
+                    java.util.Map.copyOf(declaredCounts),
+                    java.util.Map.of(),
+                    java.util.Map.of(),
+                    java.util.Map.of(GapLedger.Segment.DEPENDENCIES,
+                            "依赖声明经 depend/NeoForgeModsToml 整体产出：同一条 [[dependencies.<id>]] 原文会同时产出"
+                                    + "依赖条目与 side/ordering 留痕，原文条数与承载条数不是 1:1"));
+        }
+
         private void convertMixins() {
             Map<String, String> declared = new java.util.LinkedHashMap<>();
             for (ParsedTable table : scan.mixinTables()) {
@@ -676,6 +708,7 @@ public final class NeoForgeConverter {
                         malformed.evidence(),
                         ManifestMixinConfigs.MANIFEST_ENTRY);
             }
+            declaredCounts.put(GapLedger.Segment.MIXIN_CONFIGS, declared.size());
             for (Map.Entry<String, String> entry : declared.entrySet()) {
                 convertMixinConfig(entry.getKey(), entry.getValue());
             }

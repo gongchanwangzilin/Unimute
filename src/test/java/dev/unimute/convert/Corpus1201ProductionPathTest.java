@@ -259,12 +259,12 @@ class Corpus1201ProductionPathTest {
         register(values, "Jade-1.20.1-Forge-11.13.3.jar", 2);
         register(values, "Patchouli-1.20.1-85-FABRIC.jar", 1);
         register(values, "Patchouli-1.20.1-85-FORGE.jar", 0);
-        register(values, "Placebo-1.20.1-8.6.3.jar", 4);
+        register(values, "Placebo-1.20.1-8.6.3.jar", 3);
         register(values, "PuzzlesLib-v8.1.36-1.20.1-Forge.jar", 2);
         register(values, "Steam_Rails-1.7.3+forge-mc1.20.1.jar", 163);
         register(values, "True_POWER_of_Maid-1.20.1-1.2.3.jar", 3);
         register(values, "appleskin-fabric-mc1.20.1-2.5.2.jar", 3);
-        register(values, "architectury-9.2.14-fabric.jar", 287);
+        register(values, "architectury-9.2.14-fabric.jar", 284);
         register(values, "architectury-9.2.14-forge.jar", 6);
         register(values, "balm-forge-1.20.1-7.3.44.jar", 0);
         register(values, "c2me-fabric-mc1.20.1-0.2.0+alpha.11.18.jar", 0);
@@ -281,11 +281,11 @@ class Corpus1201ProductionPathTest {
         register(values, "geckolib-fabric-1.20.1-4.8.6.jar", 18);
         register(values, "geckolib-forge-1.20.1-4.8.6.jar", 1);
         register(values, "indium-1.0.36+mc1.20.1.jar", 4);
-        register(values, "iris-1.7.6+mc1.20.1.jar", 130);
+        register(values, "iris-1.7.6+mc1.20.1.jar", 129);
         register(values, "jei-1.20.1-fabric-15.75.0.243.jar", 7);
         register(values, "journeymap-forge-1.20.1-6.0.8.jar", 8);
         register(values, "krypton-0.2.3.jar", 4);
-        register(values, "lithium-fabric-mc1.20.1-0.11.4.jar", 34);
+        register(values, "lithium-fabric-mc1.20.1-0.11.4.jar", 31);
         register(values, "modernfix-forge-5.28.9+mc1.20.1.jar", 113);
         register(values, "modmenu-7.2.2.jar", 1);
         register(values, "oculus-mc1.20.1-1.8.0.jar", 146);
@@ -294,7 +294,7 @@ class Corpus1201ProductionPathTest {
         register(values, "solmaid-1.1.1-1.20.1.jar", 0);
         register(values, "supplementaries-1.20-3.1.45-fabric.jar", 83);
         register(values, "touhoulittlemaid-1.5.3-forge+mc1.20.1.jar", 11);
-        register(values, "trinkets-3.7.2.jar", 21);
+        register(values, "trinkets-3.7.2.jar", 20);
         register(values, "waystones-forge-1.20.1-14.1.21.jar", 2);
         register(values, "xaerominimap-forge-1.20.1-26.6.0.jar", 4);
         register(values, "yet_another_config_lib_v3-3.6.6+1.20.1-fabric.jar", 0);

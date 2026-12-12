@@ -75,6 +75,41 @@ public interface Logger {
     /** 写一行日志并附上异常。 */
     void log(Level level, String message, Throwable throwable);
 
+    /**
+     * 定长形参族（{@code p0} … {@code p9}，上游 2.19.0 的十个重载）。
+     *
+     * <p><b>为什么必须有</b>：模组字节码里 {@code logger.log(Level.WARN, "…", a, b)} 编译出来是
+     * {@code invokeinterface log(Level,String,Object,Object)}——**定长那条**，不是 varargs 那条。
+     * 少一条就是运行期的 {@code NoSuchMethodError}，而那句报错读起来像模组写错了。
+     *
+     * <p>语义与 {@link #log(Level, String, Object...)} 完全一致（同一套 {@code {}} 替换、同一条
+     * 「末位是异常就当异常」）：两族落到同一个写出点，不各写一份。上游另有带 {@code Marker} 的定长族，
+     * 那一族还没有（我们没有 marker 体系），属具名缺口。
+     */
+    void log(Level level, String message, Object p0);
+
+    void log(Level level, String message, Object p0, Object p1);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2, Object p3);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2, Object p3, Object p4);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2, Object p3, Object p4, Object p5);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2, Object p3, Object p4, Object p5,
+            Object p6);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2, Object p3, Object p4, Object p5,
+            Object p6, Object p7);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2, Object p3, Object p4, Object p5,
+            Object p6, Object p7, Object p8);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2, Object p3, Object p4, Object p5,
+            Object p6, Object p7, Object p8, Object p9);
+
     /** 写一行日志；{@code message} 取 {@code String.valueOf}。 */
     void log(Level level, Object message);
 

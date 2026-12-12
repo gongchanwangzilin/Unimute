@@ -204,11 +204,81 @@ public final class LogManager {
 
         @Override
         public void log(final Level level, final String message, final Object... params) {
+            logArgs(level, message, params);
+        }
+
+        /**
+         * varargs 与定长两族**共用的唯一落地**：{@code {}} 替换与「末位是异常就当异常」只在这里写一次。
+         *
+         * <p>为什么不把定长族直接写成 {@code log(level, message, new Object[] {p0})}：那样会选中
+         * {@code log(Level, String, Object)} 这条定长重载（{@code Object[]} 也是 {@code Object}），
+         * 递归进同一个方法。换一个名字是这类重载族的标准做法（上游 {@code AbstractLogger} 也是
+         * 定长族与 varargs 族一起落到 {@code logMessage}）。
+         */
+        private void logArgs(final Level level, final String message, final Object[] params) {
             String text = message == null ? "null" : message;
             Object[] arguments = Objects.requireNonNullElse(params, NO_PARAMS);
             Throwable throwable = arguments.length > placeholderCount(text) ? trailingThrowable(arguments) : null;
             Object[] consumed = throwable == null ? arguments : Arrays.copyOf(arguments, arguments.length - 1);
             write(level, substitute(text, consumed), throwable);
+        }
+
+        @Override
+        public void log(final Level level, final String message, final Object p0) {
+            logArgs(level, message, new Object[] {p0});
+        }
+
+        @Override
+        public void log(final Level level, final String message, final Object p0, final Object p1) {
+            logArgs(level, message, new Object[] {p0, p1});
+        }
+
+        @Override
+        public void log(final Level level, final String message, final Object p0, final Object p1, final Object p2) {
+            logArgs(level, message, new Object[] {p0, p1, p2});
+        }
+
+        @Override
+        public void log(final Level level, final String message, final Object p0, final Object p1, final Object p2,
+                final Object p3) {
+            logArgs(level, message, new Object[] {p0, p1, p2, p3});
+        }
+
+        @Override
+        public void log(final Level level, final String message, final Object p0, final Object p1, final Object p2,
+                final Object p3, final Object p4) {
+            logArgs(level, message, new Object[] {p0, p1, p2, p3, p4});
+        }
+
+        @Override
+        public void log(final Level level, final String message, final Object p0, final Object p1, final Object p2,
+                final Object p3, final Object p4, final Object p5) {
+            logArgs(level, message, new Object[] {p0, p1, p2, p3, p4, p5});
+        }
+
+        @Override
+        public void log(final Level level, final String message, final Object p0, final Object p1, final Object p2,
+                final Object p3, final Object p4, final Object p5, final Object p6) {
+            logArgs(level, message, new Object[] {p0, p1, p2, p3, p4, p5, p6});
+        }
+
+        @Override
+        public void log(final Level level, final String message, final Object p0, final Object p1, final Object p2,
+                final Object p3, final Object p4, final Object p5, final Object p6, final Object p7) {
+            logArgs(level, message, new Object[] {p0, p1, p2, p3, p4, p5, p6, p7});
+        }
+
+        @Override
+        public void log(final Level level, final String message, final Object p0, final Object p1, final Object p2,
+                final Object p3, final Object p4, final Object p5, final Object p6, final Object p7, final Object p8) {
+            logArgs(level, message, new Object[] {p0, p1, p2, p3, p4, p5, p6, p7, p8});
+        }
+
+        @Override
+        public void log(final Level level, final String message, final Object p0, final Object p1, final Object p2,
+                final Object p3, final Object p4, final Object p5, final Object p6, final Object p7, final Object p8,
+                final Object p9) {
+            logArgs(level, message, new Object[] {p0, p1, p2, p3, p4, p5, p6, p7, p8, p9});
         }
 
         @Override

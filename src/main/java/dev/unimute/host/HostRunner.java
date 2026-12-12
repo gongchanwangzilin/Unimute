@@ -869,6 +869,10 @@ public final class HostRunner implements AutoCloseable {
             gaps.add(gap);
             out.accept(gap.line());
         }
+        // 缺口首因的分组计数：逐行只写「（同 #N）」时，读的人靠这一行知道到底有几族、每族几条。
+        for (String line : RegistryBridge.rootCauseSummary()) {
+            out.accept(line);
+        }
         RegistryBridge.Summary summary =
                 binding.scan().summary(landing.landed(), RegistryBridge.Landing.DONE);
         RegistryBridge.remember(summary);

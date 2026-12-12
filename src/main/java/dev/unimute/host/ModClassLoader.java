@@ -77,6 +77,10 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         this.classes = classes;
         this.protectionDomain = new ProtectionDomain(
                 new CodeSource(jar.toUri().toURL(), (Certificate[]) null), null);
+        // 把制品打开成 jar: 文件系统并**留到本加载器关闭**：模组写 `Paths.get(<自己 jar 的 URI>)`
+        // （真机 r27 的 touhou_little_maid）时，那条路径要求这个 URI 的 zipfs 已经存在。
+        // 上游 Forge 在模组发现阶段就开着（SecureJar），模组正依赖这一点。
+        ModJarFileSystems.acquire(jar);
     }
 
     /**
@@ -582,12 +586,14 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         if (original == null) {
             throw new ClassNotFoundException("模组 " + modId + " 的类集合里没有 " + name);
         }
-        byte[] projected = ModByteProjection.project(original, name, modId);
+        byte[] projected = ModByteProjection.project(original, name, modId, jar);
         byte[] bytecode = RegistryCallRedirect.mentionsVanillaRegister(projected)
                 ? RegistryCallRedirect.rewrite(projected)
                 : projected;
         // 重映射之后、写出去之前过一遍校验：这是我们自己改写的字节，坏了是我们的账。
         WrittenBytecodeVerification.requireValid(name, bytecode);
+        // 定义成功就是一次进度：健康判据据此把「正在装载」与「卡住」分开（r28 那次误判的直接修正）。
+        WatchdogHooks.progress();
         return defineClass(name, bytecode, 0, bytecode.length, protectionDomain);
     }
 
@@ -622,6 +628,8 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
     @Override
     public void close() throws IOException {
         super.close();
+        // 顺序：先关本加载器（它可能还握着 jar 句柄），再归还文件系统引用；最后一个持有者才真正 close。
+        ModJarFileSystems.release(jar);
     }
 
     /** 执行层的受检失败：把 {@link HostFailure} 带过调用栈，不携带任何模组可控的字符串以外的状态。 */

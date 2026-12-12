@@ -147,6 +147,24 @@ class LandingChoiceGateTest {
     }
 
     @Test
+    void strictRefusalListsEveryConflictWithBothSides(@TempDir Path dir) {
+        LandingChoiceGate.Resolved resolved = LandingChoiceGate.resolve(
+                new LandingArbitration.Analysis(
+                        List.of(conflict("fp-1"), conflict("fp-2")), List.of(), Map.of()),
+                Map.of("bench.FirstMixin", "moda", "bench.SecondMixin", "modb"),
+                dir.resolve("conflict-choices.json"), true, Optional.of(new Screen(0)));
+
+        String why = resolved.refusalWhy();
+        assertEquals(2, why.split("landing=", -1).length - 1,
+                "strict 的理由必须逐条列出：冲突几条就有几个 landing=: " + why);
+        assertTrue(why.contains("first=moda bench.FirstMixin#aGate()V")
+                        && why.contains("second=modb bench.SecondMixin#zGate()V"),
+                "每条要写清两侧是谁（模组 + 计划键）: " + why);
+        assertTrue(why.contains("LDC int 7"),
+                "每条要带 first diff 原文，作者才知道差在哪: " + why);
+    }
+
+    @Test
     void uncomputableComparisonRefusesEvenWithAScreen(@TempDir Path dir) {
         Screen screen = new Screen(0);
         LandingArbitration.Analysis broken = new LandingArbitration.Analysis(
@@ -168,16 +186,20 @@ class LandingChoiceGateTest {
      * <p>与设计稿里「当作空表」那句不同——实测既有实现是抛，而「不确定时默认拒绝」这条总口径压过前者：
      * 一个读不出来的选择文件说明现场已经不成立，继续装载等于替玩家猜他上次选了什么。
      */
+    /** 坏选择文件：带码硬停（不是崩、也不是当空表）。 */
     @Test
-    void brokenChoicesFileStopsInsteadOfGuessing(@TempDir Path dir) throws java.io.IOException {
+    void brokenChoicesFileStopsWithItsCode(@TempDir Path dir) throws java.io.IOException {
         Path choices = dir.resolve("conflict-choices.json");
         java.nio.file.Files.writeString(choices, "{ this is not json");
-        Screen screen = new Screen(0);
 
-        assertThrows(IllegalStateException.class,
-                () -> LandingChoiceGate.resolve(analysisWith(conflict("fp-1")), Map.of(), choices, false,
-                        Optional.of(screen)),
-                "读不出来的选择文件必须硬停，不许当成「没有已存选择」继续问");
+        LandingChoiceGate.Resolved resolved = LandingChoiceGate.resolve(
+                analysisWith(conflict("fp-1")), Map.of(), choices, false, Optional.of(new Screen(0)));
+
+        assertTrue(resolved.blocked(), "读不出来必须停下，不许当成「没有已存选择」继续问");
+        assertEquals(dev.unimute.failure.Refusals.LAUNCH_CHOICES_UNREADABLE,
+                resolved.refusalCode().orElseThrow(), "要带码，不能走崩溃档");
+        assertTrue(resolved.refusalWhy().contains("没有") || resolved.refusalWhy().contains("不写回"),
+                "理由要说清旧选择没被覆盖: " + resolved.refusalWhy());
     }
 
     /** 选项文案必须点到模组与计划键——玩家得知道自己选的是谁的哪一条注入。 */

@@ -125,13 +125,16 @@ final class LandingChoiceGate {
             return Resolved.refused(dev.unimute.failure.LedgerCodes.INJECT_LANDING_CONFLICT, detail.toString());
         }
 
-        ArbitrationChoices.Loaded stored = ArbitrationChoices.load(choicesFile);
+        ArbitrationChoices.Loaded stored;
+        try {
+            stored = ArbitrationChoices.load(choicesFile);
+        } catch (RuntimeException unreadable) {
+            // 坏 JSON 在 load 里就抛：读不出选择就等于替玩家猜他上次选了什么，带码停下、不写回。
+            return refuseUnreadableChoices(choicesFile, unreadable.getMessage());
+        }
         if (!stored.problems().isEmpty()) {
-            // 读不出选择就等于替玩家猜他上次选了什么；更糟的是 record() 会先 load 再整份重写，
-            // 带着坏行继续问 = 把旧选择永久丢掉。所以这里硬停，且根本不走到写回那一步。
-            throw new IllegalStateException("注入落点选择文件读不出一部分（" + choicesFile + "）："
-                    + String.join("；", stored.problems())
-                    + "——不写回、也不继续问，避免把旧选择覆盖掉（专用码 LAUNCH_CHOICES_UNREADABLE 待码表批登记）");
+            // 版本不认识 / 坏行：同样硬停。record() 会先 load 再整份重写，带着坏行继续问会把旧选择永久丢掉。
+            return refuseUnreadableChoices(choicesFile, String.join("；", stored.problems()));
         }
         List<String> lines = new ArrayList<>();
         Map<String, String> remembered = new LinkedHashMap<>();
@@ -183,6 +186,18 @@ final class LandingChoiceGate {
             }
         }
         return new Resolved(choices, lines, Optional.empty(), "");
+    }
+
+    /**
+     * 选择文件读不出来：带码停下，**不写回**。
+     *
+     * <p>名字以 {@code refuse} 开头不是风格：静态检查按名字认「这条路的失败出口」，
+     * 一个只把异常转成返回值的 catch 会被读成静默吞异常。
+     */
+    private static Resolved refuseUnreadableChoices(Path choicesFile, String why) {
+        return Resolved.refused(Refusals.LAUNCH_CHOICES_UNREADABLE,
+                "注入落点的选择文件读不出来（" + choicesFile + "）：" + why
+                        + "——读不出选择就等于替玩家猜他上次选了什么，所以停下，且不写回（你的旧选择没有被覆盖）");
     }
 
     /** 选项正文：现场一行 + 两侧各一行（界面把最后两行当选项，前缀与排版由界面自己加）。 */

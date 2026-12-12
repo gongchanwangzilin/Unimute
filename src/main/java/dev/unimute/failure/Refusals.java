@@ -371,6 +371,15 @@ public final class Refusals {
     public static final String INJECT_LANDING_COMPARISON_FAILED = "INJECT_LANDING_COMPARISON_FAILED";
 
     /**
+     * 注入落点的选择文件读不出来（坏 JSON、版本不认识、坏行）：拒绝加载。
+     *
+     * <p>归 {@code LOADER_DEFECT} 的读盘一侧（文件是我们写的、格式是我们定的）：读不出选择就等于替玩家
+     * 猜他上次选了什么，而 {@code ArbitrationChoices.record} 会先读再整份重写——带着坏行继续问会把旧选择
+     * 永久丢掉。所以硬停，不写回。
+     */
+    public static final String LAUNCH_CHOICES_UNREADABLE = "LAUNCH_CHOICES_UNREADABLE";
+
+    /**
      * 映射表的内容与发行清单里声明的 sha256 不符：**拒绝加载**。
      *
      * <p>归 {@code MOD_DEFECT}：清单是发行包的一部分，按表算出来的名字与包里那份不一致，只可能是表被替换或被改坏。
@@ -822,6 +831,7 @@ public final class Refusals {
             MIXIN_WILDCARD_NOT_EXPANDED,
             MIXIN_REQUIRE_COUNT_UNMET,
             INJECT_LANDING_COMPARISON_FAILED,
+            LAUNCH_CHOICES_UNREADABLE,
             DEPENDENCY_CONFLICT,
             DEPENDENCY_MISSING,
             ENTRYPOINT_CLASS_ABSENT,

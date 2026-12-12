@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.303",
+  "frozenVersion" : "1.2.304",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "#502 同一 mod id 且内嵌载荷字节相同才去重：两件不同父制品各自打包同一内嵌库时保留一份，同 id 不同载荷仍按重复模组拒绝。新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/convert/NestedModIdSamePayloadDedupeTest.java；convert/** 不在冻结根内，convert/NestedModules.java 不进账。按 CLS-016 与 CLS-024 记账。",
-    "added" : [ "src/test/java/dev/unimute/convert/NestedModIdSamePayloadDedupeTest.java" ],
+    "reason" : "#480 成员命名空间裁定只做一次（缺口轮次重判不再叠加），并补两处判定来源用例：新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java、src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java；host/** 与 plan/** 不在冻结根内，host/LoaderPipeline.java 与 plan/MemberNamespacePlan.java 不进账。渲染风险展示已随裁定搬进同一处判定，每次加载只打一遍。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java", "src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -1428,6 +1428,11 @@
     "added" : [ "src/test/java/dev/unimute/convert/NestedModIdSamePayloadDedupeTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "#480 成员命名空间裁定只做一次（缺口轮次重判不再叠加），并补两处判定来源用例：新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java、src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java；host/** 与 plan/** 不在冻结根内，host/LoaderPipeline.java 与 plan/MemberNamespacePlan.java 不进账。渲染风险展示已随裁定搬进同一处判定，每次加载只打一遍。按 CLS-016 与 CLS-024 记账。",
+    "added" : [ "src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java", "src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/adep/Entry.java" : [ "onInitialize" ],
@@ -1719,6 +1724,7 @@
     "src/test/java/dev/unimute/host/MappingRoleHeaderTest.java" : [ "malformedHeadersAreRefusedWithTheActualHeader", "threeColumnHeaderIsReadAsOfficialToIntermediary", "twoColumnHeaderKeepsItsRole" ],
     "src/test/java/dev/unimute/host/MappingTablePinningTest.java" : [ "aDevelopmentTreeWithoutAnyManifestIsOnlyRecordedNotRefused", "aMatchingManifestLetsTheTablesThroughAndCountsBoth", "aTableWithoutItsManifestLineIsRefused", "oneChangedByteIsRefusedWithTheTableNameAndBothHashes", "reset", "sha256" ],
     "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java" : [ "launchRefusesWithoutMappingsInsteadOfThrowingNullPointer", "loaderItselfGuardsAgainstNullPaths", "refusedAssemblyStillHasAReportSource" ],
+    "src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java" : [ "overwrittenAccessorAndInvokerMembersAreNotAdditions", "shadowedMembersAreNotAdditions", "theSameBytesWithoutTheAnnotationStayAdditions" ],
     "src/test/java/dev/unimute/host/MemberNamespaceRewriteTest.java" : [ "aCleanRewritePassesVerification", "aMissingDeclarationIsRefusedWithTheAbsentCode", "aStaleReferenceIsRefusedWithTheStaleCode", "anOverloadReferenceIsReportedAsAmbiguousNeverAsStale", "contains", "renamedMemberAndItsCallSiteAreBothRewritten", "reset", "rewriteIsDeterministicForTheSameInput", "withoutAPlanTheSameArrayComesBack" ],
     "src/test/java/dev/unimute/host/MixinClassBytesAbsentTest.java" : [ "bytesAbsentIsReportedAsTheRegisteredGapWithClassAndConfig", "conversionRefusesTheSameArtifactFirstSoTheHostGapNeverFires" ],
     "src/test/java/dev/unimute/host/ModByteResidueGateTest.java" : [ "aCleanProjectedClassIsPassedWithoutAnyRecord", "aMappedResidueIsRefusedWithClassMemberAndByteOffset", "aResidueIsNotPassedSilently", "aResidueTheTableDoesNotCoverIsNeverRefused", "anUncoveredSrgResidueIsRecordedAsAGapAndLoadingContinues", "describe", "reset", "theGateRefusesAnUnprojectedMappedNameWithEvidence", "theSameSrgResidueIsNotGappedOnceItsTableIsInstalled" ],
@@ -1916,6 +1922,7 @@
     "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java" : [ "blankProvidedModIdIsRejected", "identityJsonShapeMatchesSchemaPropertiesExactly", "identityWithoutProvidesCarriesEmptyArrayNotMissingField", "providesAreSortedByModIdAndSerializeAsObjects" ],
     "src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java" : [ "accessWidenerDeclarationRequiresAllThreeParts", "accessWidenersAreOrderedByEntryAndDeclarationsAreDeduplicated", "blankShadowMemberIsRejectedRatherThanSilentlyDropped", "entrypointWithoutMethodReferenceCarriesNullAndWithItCarriesBothParts", "methodReferenceDescriptorMustCarryAReturnType", "mixinClassWithoutOptionalOrShadowsSaysNothingRatherThanDeclaringEmpty", "shadowMembersAreSortedAndDeduplicated" ],
     "src/test/java/dev/unimute/plan/InjectionMergeTest.java" : [ "differentCodeIsKeptForTheInjectionLayerToSettle", "falsificationOneOperandApartIsNeverMerged", "sameCodeMergesIntoOneEntryAndSaysWhichTwo", "uncomputablePayloadStopsWithItsCodeAndTheFirstReason" ],
+    "src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java" : [ "aLaterRunDoesNotDeleteAnEarlierRunsDecision", "aRealConflictWritesExactlyOneStoredEntry", "anAlreadyPrefixedNameIsNeverPrefixedAgain", "decidingTwiceOnTheSameFactsGivesTheSameRenames", "twoFactsFromTheSameUnitAreNotAConflict" ],
     "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java" : [ "printedRiskLinesCarryTheThreeExistingCodesInFixedOrder", "printedRiskLinesDoNotTouchTheGapCount", "renderOwnerInConflictProducesARiskRowWithoutChangingTheRename", "singleSidedRenderAdditionProducesNoRisk" ],
     "src/test/java/dev/unimute/plan/MemberNamespacePlanTest.java" : [ "conflictRenamesTheLaterUnitOnly", "decisionIsReusedAcrossRunsEvenWhenTheRankFlips", "differentDescriptorIsNotAConflict", "noConflictRenamesNothing", "swappingTheRankSwapsWhoIsRenamed", "threeWayCollisionKeepsExactlyOneOriginalName", "unimutePrefixIsDoubledSoAModCannotImpersonateUs", "unrenamableParticipantBecomesARiskNotARename" ],
     "src/test/java/dev/unimute/plan/PlanUniquenessTest.java" : [ "aDeclarationWithoutNamedClassesIsNotTreatedAsEqualToAnother", "byteIdenticalCodeKeepsOneOwnerAndSaysWhoSharesIt", "differentBytesKeepBothOwners", "differentRegistrationIdsCoexist", "digestOf", "ledgerIsIndependentOfInputOrder", "perturbingOneUnitsBytesPreventsTheMerge", "sameRegistrationIdFromTwoUnitsIsRefusedAsLoaderDefect", "threeDeclarationsOfOneJarCollapseToOneCodeCopy" ],
@@ -3114,6 +3121,9 @@
     "path" : "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java",
     "sha256" : "eacd0eb3afaa130281c99c5c4c1c9c681be56d7f362e1fc5bf005df8655eddff"
   }, {
+    "path" : "src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java",
+    "sha256" : "cf1702a5777a2baa5b676a144d760870f542d949901d2cc532409f6fbf7c8bd7"
+  }, {
     "path" : "src/test/java/dev/unimute/host/MemberNamespaceRewriteTest.java",
     "sha256" : "87f9538c6f318805fd2904e39903b0e4ca3ef07c1f68a5d47638f18f2cfe54aa"
   }, {
@@ -3704,6 +3714,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/plan/InjectionMergeTest.java",
     "sha256" : "cd49b2f6ca493a4f65d6027e24089770aacaf9c9f8bd38bf1b5e69ccc058eb84"
+  }, {
+    "path" : "src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java",
+    "sha256" : "1049a0d5ade3dd8a3e151800cd4eeaae3dcb626d8ded0eb57f7f543b6aa795d7"
   }, {
     "path" : "src/test/java/dev/unimute/plan/MemberNamespacePlanRenderTest.java",
     "sha256" : "5b7caa279132041efa60ba0a6d1f8685de516a89fe942308bb8c050800ee28c2"

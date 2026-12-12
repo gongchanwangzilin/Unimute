@@ -2940,5 +2940,17 @@
     "changed" : [ "contracts/frozen-chain.json", "contracts/frozen-files.anchor.json", "contracts/frozen-files.json", "src/test/java/dev/unimute/convert/NestedModIdSamePayloadDedupeTest.java" ],
     "removed" : [ ],
     "reason" : "#502 同一 mod id 且内嵌载荷字节相同才去重：两件不同父制品各自打包同一内嵌库时保留一份，同 id 不同载荷仍按重复模组拒绝。新增 1 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/convert/NestedModIdSamePayloadDedupeTest.java；convert/** 不在冻结根内，convert/NestedModules.java 不进账。按 CLS-016 与 CLS-024 记账。"
+  }, {
+    "seq" : 278,
+    "version" : "1.2.304",
+    "manifestSha256" : "c0acdcb14afb107337538575929c1e6c49f3ba62465f0882a5585c6b931e0cb9",
+    "anchorSha256" : "3d85bf099a0f70696bf2147195d0810153b587b966def18d8018bb414f849fe5",
+    "previousEntrySha256" : "84dcdcbb1c46de5c6592d8edc13fe07c00ff52af9be2857ee21dc859c251ac21",
+    "commit" : "65e96e07be5ee38a4c9c12430185db65e63d44ab",
+    "parentCommit" : "4f42d63bdda2794029a2c081d6de65d4125afac3",
+    "added" : [ "src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java", "src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java", "src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java" ],
+    "removed" : [ ],
+    "reason" : "#480 成员命名空间裁定只做一次（缺口轮次重判不再叠加），并补两处判定来源用例：新增 2 / 变更 0 / 移除 0。新增 src/test/java/dev/unimute/host/MemberNamespaceFactsTest.java、src/test/java/dev/unimute/plan/MemberNamespaceIdempotenceTest.java；host/** 与 plan/** 不在冻结根内，host/LoaderPipeline.java 与 plan/MemberNamespacePlan.java 不进账。渲染风险展示已随裁定搬进同一处判定，每次加载只打一遍。按 CLS-016 与 CLS-024 记账。"
   } ]
 }

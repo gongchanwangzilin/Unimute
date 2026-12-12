@@ -107,6 +107,10 @@ bash scripts/judge-corpus.sh --corpus <dir> --dist dist --libraries <libs> \
 判决会是 `MOD_DEFECT/DEPENDENCY_UNRESOLVABLE`（`CLS-006`）。**通过率只认 batch**；single 只用来定位
 「哪一件单独就不行」。本条实测过一次（appleskin 单件 → `subject=appleskin -> fabric-api`）。
 
+**由此得一条禁令**：single 模式下出现的 `REFUSED_OURS` / `REFUSED_MOD_DEPENDENCY` **不得**被引用成
+「我们不支持这件模组」的证据——同伴不在集合里，是集合的问题，不是能力的问题。要用这类结论，必须换 batch
+（整批装载）重跑，并在报告里写清模式。
+
 ---
 
 ## 3. 产物路径

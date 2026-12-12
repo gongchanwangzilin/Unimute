@@ -700,7 +700,19 @@ public final class CapabilityGapCodes {
          *
          * <p><b>按引用计，不区分可达</b>：常量池里有符号不等于运行期会走到那行代码。
          */
-        LOADER_FAMILY_AMBIGUOUS;
+        LOADER_FAMILY_AMBIGUOUS,
+        /**
+         * `fabric.mod.json#/entrypoints` 里有一个我们**不认识**的插槽名。
+         *
+         * <p><b>为什么单独一枚码</b>：这与「元数据键没映射」不是一回事。插槽名由加载器定义，
+         * 主流 Fabric 生态里 `modmenu`/`rei_client`/`jei_mod_plugin`/`emi`/`fabric-datagen` 等都是
+         * 别的加载器或别的模组约定的扩展插槽；我们既不执行它，也不该把它记成「元数据键缺失」——
+         * 那条码的语义是「v1 还没有该键的映射」，玩家读到的是"少一个元数据字段"，而这里真实的后果是
+         * **这个插槽里的入口点不会执行**。
+         *
+         * <p>结局：记缺口、制品照常装载（与 `ENTRYPOINT_NOT_REACHED` 的区别是那条指「认识的插槽但没执行到」）。
+         */
+        ENTRYPOINT_SLOT_UNKNOWN;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -814,7 +826,9 @@ public final class CapabilityGapCodes {
             Code.STATIC_MEMBER_PATCH_UNAVAILABLE.code(),
             Code.MOD_CLASS_NOT_PROJECTED.code(),
             // 2026-12-12：1.20.1 Forge 线制品探 net/neoforged 面（按引用计）。产出点 convert/NestedModules。
-            Code.LOADER_FAMILY_AMBIGUOUS.code());
+            Code.LOADER_FAMILY_AMBIGUOUS.code(),
+            // 2026-12-12：fabric.mod.json 里不认识的入口点插槽（convert/FabricConverter#convertEntrypoints）。
+            Code.ENTRYPOINT_SLOT_UNKNOWN.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。
@@ -876,6 +890,7 @@ public final class CapabilityGapCodes {
         ARG_TRANSFORM,
         DIAGNOSTIC_SIDE,
         ENTRYPOINT_ARGUMENT,
+        ENTRYPOINT_SLOT,
         HANDLER_COERCION,
         HOST_LEVEL,
         HOST_SIDE,
@@ -918,6 +933,7 @@ public final class CapabilityGapCodes {
                 Code.UI_BRAND_TITLE_FAILED,
                 Code.UI_BRAND_TITLE_THREAD_UNPROVEN);
         put(map, Family.ENTRYPOINT_ARGUMENT, Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED);
+        put(map, Family.ENTRYPOINT_SLOT, Code.ENTRYPOINT_SLOT_UNKNOWN);
         put(map, Family.HANDLER_COERCION, Code.HANDLER_COERCION_UNSUPPORTED);
         put(map, Family.HOST_LEVEL, Code.CAPABILITY_DATA_NOT_PERSISTED, Code.STATIC_MEMBER_PATCH_UNAVAILABLE);
         put(

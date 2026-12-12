@@ -57,8 +57,9 @@ import java.util.function.Consumer;
  * 让缺口在报告里看得见，但不把一个合法模组判成坏的——那是误杀，优先级高于「报告好看」。
  *
  * <p><b>游戏路径的差别要说清</b>：{@link #bindInGame} 只产出证据、不替调用方决定停机，模组缺陷装进
- * {@link GameBinding#failures()}。那条链要求调用方消费这一栏（非空 → 拒绝启动）；在它补齐之前，
- * 本类自己把每一条失败打成 {@code refusal} 行，至少不会「既不拒也不打印」。
+ * {@link GameBinding#failures()}。那条链要求调用方消费这一栏，且**不许**把它当「没进运行期」处理——
+ * 绑定发生在模组类加载器建好之后，这些制品已经在运行期里，所以它们走「已交付 + 部分生效」
+ * （{@code LoadReportWriter#bindingFailures}），不走 {@code REFUSED}。
  */
 public final class HostRunner implements AutoCloseable {
 
@@ -597,7 +598,8 @@ public final class HostRunner implements AutoCloseable {
             reportModClass(mod, artifactName, containers, loader);
             // 容器回答 IModInfo 的四项真数据从这里来（flywheel 用 getVersion() 比版本）。
             dev.unimute.host.shims.ForgeModContainers.forMod(mod.mod().id())
-                    .declareMetadata(mod.mod().name(), mod.mod().version());
+                    .declareMetadata(mod.mod().name(), mod.mod().version(),
+                            dev.unimute.host.shims.ModVersionView.fromDependencies(mod.dependencies()));
             opened.put(mod.mod().id(), loader);
         }
         // 双向可见：宿主类里的注入代码引用模组类时必须解析得到（Sodium 的真崩溃）。
@@ -792,15 +794,15 @@ public final class HostRunner implements AutoCloseable {
         ModByteProjection.resetGaps();
         List<Gap> gaps = new ArrayList<>();
         List<LoadRefusal> failures = runner.bind(mods, declarations, registered, subscribed, clientHookLines, gaps);
-        // 绑定失败不许只装进返回值：游戏路径的调用方（HostLauncher）今天只读 gaps，`failures` 一次都没被读过——
-        // 重复订阅、重复注册在游戏路径上既不拒也不打印，日志里什么都不出现。这里逐条打出来（带码 + 制品 + 声明原文），
-        // 至少让「模组自己写重了」这件事在日志里可见；真正的停机仍由调用方决定（见 GameBinding#failures 的说明）。
+        // 绑定失败不许只装进返回值：这里先逐条打出来（带码 + 制品 + 声明原文），让「模组自己写重了」在日志里可见。
+        // 注意用词：这些制品**已经进了运行期**（类加载器已建、入口点已登记），所以这不是「拒绝加载」，
+        // 而是「这一项没生效」。判决与落盘由调用方按同一口径处理（HostLauncher → 已交付 + 部分生效）。
         for (LoadRefusal failure : failures) {
             System.out.println("refusal " + failure);
         }
         if (!failures.isEmpty()) {
-            System.out.println("game-bind refused=" + failures.size()
-                    + "：绑定阶段有模组缺陷，这些模组不应该带着跑（判据见上逐条 refusal 行）");
+            System.out.println("game-bind failures=" + failures.size()
+                    + "：绑定阶段有模组自己写重了的条目；这些制品已进运行期，重复的那几项不生效（判据见上逐条 refusal 行）");
         }
         RegistryScan scan = scanRegistrations(
                 mods, declarations, RegistryBridge.Route.GAME, RegistryBridge.Landing.PENDING);
@@ -811,11 +813,14 @@ public final class HostRunner implements AutoCloseable {
     /**
      * 游戏内绑定之后的一次性句柄：落地要等引导跑过，所以执行体必须交回调用方。
      *
-     * <p>{@link #failures()} <b>不是</b>只给日志看的：它是「这批模组里有谁不该被放进来」的唯一凭据
-     * （重复订阅、重复注册都记 {@code MOD_DEFECT}）。按项目口径这类失败要显式拒绝并停止，
-     * 而绑定阶段只负责产出证据、不替调用方决定停机——所以调用方**必须**读它：非空时不许继续进世界，
-     * 而要按 refusal 行拒绝这次启动。目前 {@code HostLauncher} 只读了 {@link #gaps()}（缺口是债、继续跑），
-     * 没读这一栏；这条链在调用方补齐之前，模组缺陷只会在日志里出现，不影响启动判决。
+     * <p>{@link #failures()} <b>不是</b>只给日志看的：它是「这批模组里有哪几项没生效」的唯一凭据
+     * （重复订阅、重复注册都记 {@code MOD_DEFECT}）。<b>它们不是「没进运行期」</b>——绑定发生在模组类加载器
+     * 建好、入口点登记之后，这些制品此刻已经在运行期里。所以调用方不许把它们写成 {@code REFUSED}
+     * （那会让写盘前的不变式直接抛、整场启动变成 {@code EXIT=3}），而要走「已交付 + 部分生效」：
+     * {@code LoadReportWriter#bindingFailures} 把每条失败挂成 {@code GAP} 明细，结论自然落成
+     * {@code PARTIALLY_EFFECTIVE}，玩家在启动摘要的 abandoned 一节与 Mods 屏都能看到少了哪一项。
+     * {@code HostLauncher} 是这条路的唯一调用方（跨模组 id 撞名在装配阶段就已经显式拒绝了，
+     * 走到这里的是同一个模组自己写重了的条目）。
      */
     record GameBinding(
             HostRunner runner,
@@ -863,6 +868,10 @@ public final class HostRunner implements AutoCloseable {
         for (Gap gap : readbackGaps) {
             gaps.add(gap);
             out.accept(gap.line());
+        }
+        // 缺口首因的分组计数：逐行只写「（同 #N）」时，读的人靠这一行知道到底有几族、每族几条。
+        for (String line : RegistryBridge.rootCauseSummary()) {
+            out.accept(line);
         }
         RegistryBridge.Summary summary =
                 binding.scan().summary(landing.landed(), RegistryBridge.Landing.DONE);
@@ -1278,7 +1287,31 @@ public final class HostRunner implements AutoCloseable {
     private static List<Gap> siteGaps(String modId, ModDeclarations declared) {
         RegistrySiteScanner.Scan sites = declared.sites();
         if (sites.scannedSites()) {
-            return List.of();
+            // 「认出来了、但我们没有执行路径」的站点必须逐条点名：摘要里那格 blocked 数就是按这些站点算的，
+            // 只报 blocked=1 而不点名，读者拿到的只是「有缺口」四个字，复查的人无从下手——那正是
+            // 「静默少做」在报表侧的形态（数字说有债，台账里找不到是哪一笔）。
+            //
+            // 声明面已经把这批形态交成 UnmappedRegistryCall 时（SCANNED_PARTIAL 那条路），绑定层会逐条记一次；
+            // 这里按（形态, 位置）去重，同一个事实不进两栏。
+            java.util.Set<String> alreadyNamed = new java.util.HashSet<>();
+            for (RegistryScanResult scan : declared.registry()) {
+                for (UnmappedRegistryCall call : scan.unmapped()) {
+                    alreadyNamed.add(call.shape() + "@" + call.sourceRef());
+                }
+            }
+            List<Gap> named = new ArrayList<>();
+            for (RegistrySiteScanner.Site site : sites.matched()) {
+                if (alreadyNamed.contains(site.shape() + "@" + site.sourceRef())) {
+                    continue;
+                }
+                site.kind().gapReason().ifPresent(reason -> named.add(RegistryBridge.gap(
+                        CapabilityGapCodes.Code.REGISTRY_UNMAPPED.code(),
+                        modId,
+                        site.shape() + "（" + site.sourceRef() + "）",
+                        "registry-scan",
+                        reason)));
+            }
+            return List.copyOf(named);
         }
         // 「没扫过」有两种来处，必须分开：**声明本来就不是从类字节扫出来的**（源码级声明、L2 读回的
         // 声明面）时，没有扫描面是我们的路径选择，不是「类都在嵌套 jar 里」这个事实。把后者盖到前者头上，
@@ -1374,7 +1407,9 @@ public final class HostRunner implements AutoCloseable {
         Object event = eventClass == null ? null : newLifecycleEvent(modParent, eventClass);
         // 事件对象构造不出来时**一个监听器都不调**：标记串或占位对象都不是事件，递过去只会让模组按假前提走。
         // 跳过的事实由 HostRunner 的缺口出口落成 EVENT_DISPATCH_INCOMPLETE 一行（已登记的缺口码），
-        // 不另造 EVENT_PAYLOAD_UNAVAILABLE：同一件事两个码，报表侧就分不清是哪一种结局。
+        // detail 里写明「荷载构造不出：哪一类没有对应事件类 / 哪个类构造时抛了什么」。
+        // 一次派发只有一个结局码：同一件事挂两枚码，报表按码聚合时就会把它算成两种结局，
+        // 读者分不清「根本没派发」与「派发了但监听器没落地」——那是两个不同的排查方向。
         HostEvents.Dispatch dispatch = event == null
                 ? events.skip(kind, "荷载构造不出（" + (eventClass == null ? "这一类没有对应事件类" : eventClass)
                         + "）：本次派发全部跳过，不向监听器递占位对象")

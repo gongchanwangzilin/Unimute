@@ -220,8 +220,14 @@ class InjectionPlanParserTest {
                 .handler("onTick", "(F)F", MixinFixture.MODIFY_ARG,
                         elements -> elements.selectors("tick()V").at("INVOKE", INVOKE_TICK).number("index", 0)));
 
-        assertEquals(List.of(InjectionRejectionCode.ELEMENT_UNSUPPORTED), codes(result));
-        assertTrue(rejections(result).get(0).reason().contains("index"), rejections(result).get(0).reason());
+        InjectionPlanResult.Accepted accepted = assertInstanceOf(InjectionPlanResult.Accepted.class, result);
+        assertEquals(
+                List.of(InjectionRejectionCode.ELEMENT_UNSUPPORTED),
+                accepted.rejections().stream().map(InjectionRejection::code).toList(),
+                "元素 index 是上游合法写法、我们还没实现：按缺口记进台账，不动整件制品的判决");
+        assertTrue(
+                accepted.rejections().get(0).reason().contains("index"),
+                accepted.rejections().get(0).reason());
     }
 
     @Test
@@ -241,8 +247,14 @@ class InjectionPlanParserTest {
                 .handler("onTick", "(F)F", MixinFixture.MODIFY_VARIABLE,
                         elements -> elements.selectors("tick()V").at("HEAD").number("index", 3)));
 
-        assertEquals(List.of(InjectionRejectionCode.ELEMENT_UNSUPPORTED), codes(result));
-        assertTrue(rejections(result).get(0).reason().contains("index"), rejections(result).get(0).reason());
+        InjectionPlanResult.Accepted accepted = assertInstanceOf(InjectionPlanResult.Accepted.class, result);
+        assertEquals(
+                List.of(InjectionRejectionCode.ELEMENT_UNSUPPORTED),
+                accepted.rejections().stream().map(InjectionRejection::code).toList(),
+                "元素 index 是上游合法写法、我们还没实现：按缺口记进台账，不动整件制品的判决");
+        assertTrue(
+                accepted.rejections().get(0).reason().contains("index"),
+                accepted.rejections().get(0).reason());
     }
 
     @Test
@@ -374,9 +386,17 @@ class InjectionPlanParserTest {
                         .at("INVOKE", INVOKE_TICK)
                         .slice("JUMP", null, "TAIL", null)));
 
-        assertEquals(List.of(InjectionRejectionCode.MIXIN_SLICE_UNSUPPORTED), codes(result),
+        InjectionPlanResult.Accepted accepted = assertInstanceOf(InjectionPlanResult.Accepted.class, result,
                 "JUMP 是已知的注入点种类（只是不适用于切片端点）：判成未知种类会把「我们的端点没实现」"
                         + "写成「模组写了不存在的种类」");
+        assertEquals(
+                List.of(InjectionRejectionCode.MIXIN_SLICE_FORM_UNIMPLEMENTED),
+                accepted.rejections().stream().map(InjectionRejection::code).toList(),
+                "端点种类合法、我们没把 JUMP 做成区间边界：这一档是我方债，记缺口而不是整件拒绝");
+        assertTrue(
+                dev.unimute.failure.CapabilityGapCodes.isCapabilityGap(
+                        accepted.rejections().get(0).code().name()),
+                "MIXIN_SLICE_FORM_UNIMPLEMENTED 必须登记为能力缺口，否则它会掉进加载器缺陷桶");
     }
 
     @Test

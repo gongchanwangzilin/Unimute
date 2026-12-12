@@ -172,6 +172,9 @@ public final class DecisionRecordValidator {
             }
         }
         CommandCatalog commands = CommandCatalog.forRepository(repositoryRoot);
+        List<JsonNode> amendments = AmendmentChecks.amendmentsFor(
+                repositoryRoot, record.path("recordId").asText(""));
+        int position = 0;
         for (JsonNode correction : record.path("corrections")) {
             String commandId = correction.path("commandId").asText("");
             if (!commands.contains(commandId)) {
@@ -179,11 +182,15 @@ public final class DecisionRecordValidator {
                         .map(CommandCatalog.Command::id).toList() + "）");
             }
             String target = correction.path("target").asText("");
-            if (!hasConcreteAnchor(target)) {
+            // 与 evidence 同一条规矩：原文不动，更正以勘误记录存在，校验看「有效值」。
+            // 少了这一步，「用例改名」这类正常变更只能靠就地改写历史记录才过得了闸——那才是审计链最大的洞。
+            String effective = amendedValue(amendments, "/corrections/" + position + "/target").orElse(target);
+            if (!hasConcreteAnchor(effective)) {
                 problems.add("修正指令的 target 缺少具体锚点（失败码 / 文件:行 / 方法引用 / 文件名），"
-                        + "空泛指令无法执行: \"" + target + "\"");
+                        + "空泛指令无法执行: \"" + effective + "\"");
             }
-            problems.addAll(checkSymbolReferences(repositoryRoot, "修正指令的 target", target));
+            problems.addAll(checkSymbolReferences(repositoryRoot, "修正指令的 target", effective));
+            position++;
         }
         String summary = record.path("defectSummary").asText("");
         for (String banned : BANNED_PHRASES) {
@@ -195,10 +202,21 @@ public final class DecisionRecordValidator {
             problems.add("defectSummary 缺少具体锚点（失败码 / 文件:行 / 测试方法引用），属于空泛理由: \"" + summary + "\"");
         }
         problems.addAll(checkSymbolReferences(repositoryRoot, "defectSummary", summary));
-        List<JsonNode> amendments = AmendmentChecks.amendmentsFor(
-                repositoryRoot, record.path("recordId").asText(""));
         problems.addAll(checkEvidence(repositoryRoot, record, amendments));
         problems.addAll(checkSummaryIsBackedByEvidence(repositoryRoot, record, summary));
+    }
+
+    /** 指向该位置的勘误陈述（有效值）；没有勘误就返回空，调用方用原文。 */
+    private static java.util.Optional<String> amendedValue(List<JsonNode> amendments, String pointer) {
+        for (JsonNode amendment : amendments) {
+            if (pointer.equals(amendment.path("targetPath").asText())) {
+                String statement = amendment.path("statement").asText("");
+                if (!statement.isBlank()) {
+                    return java.util.Optional.of(statement);
+                }
+            }
+        }
+        return java.util.Optional.empty();
     }
 
     /**

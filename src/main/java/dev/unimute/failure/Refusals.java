@@ -188,7 +188,16 @@ public final class Refusals {
     public static final String REGISTRY_NAMESPACE_RESERVED = "REGISTRY_NAMESPACE_RESERVED";
 
     /** 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。 */
-    public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
+    public static final String MIXIN_SLICE_MALFORMED = "MIXIN_SLICE_MALFORMED";
+
+    /**
+     * 旧名，只为 {@code convert/**} 那三处产出点编译不断而保留；它印出来的码是 {@link #MIXIN_SLICE_MALFORMED}。
+     *
+     * <p>缺口码 {@code MIXIN_SLICE_UNSUPPORTED}（我们不会这种注入范围形态）在 {@link CapabilityGapCodes.Code} 里，
+     * 是另一个名字：同一个字符串不许同时当拒绝码和缺口码，否则报表按码聚合时「我们不肯装的制品」与
+     * 「装了但少了东西」会被算进同一个键。产出点迁到新名之后这个别名由 L2 删掉。
+     */
+    public static final String MIXIN_SLICE_UNSUPPORTED = MIXIN_SLICE_MALFORMED;
 
     /**
      * 同一个宿主插槽被多个模组以排他策略（{@code OVERWRITE}）占用。
@@ -214,6 +223,29 @@ public final class Refusals {
      * 目标方法上真实存在的 slice id 清单，否则读的人无法判断是模组写错还是我们没读到。
      */
     public static final String AT_SLICE_ID_UNKNOWN = "AT_SLICE_ID_UNKNOWN";
+
+    /**
+     * {@code @At} 的字面量不在上游词表里（例：{@code @At("NOPE")}）。
+     *
+     * <p><b>与 {@code CapabilityGapCodes.AT_KIND_UNKNOWN} 的分界（写反了就是把账算错人）</b>：
+     * 那一枚管「上游<b>有</b>这个词、我们还没实现」，归 {@code LOADER_DEBT}；
+     * 这一枚管「上游<b>没有</b>这个词」，是作者打错了字，归 {@code MOD_DEFECT}。
+     * 同一份 {@code @At} 字符串，落进哪一枚取决于它在不在上游词表里，与我们的实现进度无关。
+     *
+     * <p>detail 必须写出三样：原文、上游词表、我们按词表查到的那一格。
+     */
+    public static final String AT_LITERAL_UNKNOWN = "AT_LITERAL_UNKNOWN";
+
+    /**
+     * {@code At.Shift} 的取值不在上游词表里（{@code NONE / BEFORE / AFTER / BY} 之外）。
+     *
+     * <p><b>与 {@code CapabilityGapCodes.AT_SHIFT_BY_UNSUPPORTED} 的分界</b>：那一枚管
+     * 「{@code BY} 是上游合法取值、我们还没按它算位移」，归 {@code LOADER_DEBT}；
+     * 这一枚管「上游没有这个取值」，归 {@code MOD_DEFECT}。
+     *
+     * <p>detail 必须写出原文与上游那四个取值。
+     */
+    public static final String AT_SHIFT_UNKNOWN = "AT_SHIFT_UNKNOWN";
 
     /**
      * 必需依赖构成环（自依赖是长度为 1 的环）。
@@ -297,6 +329,44 @@ public final class Refusals {
     public static final String MIXIN_WILDCARD_NOT_EXPANDED = "MIXIN_WILDCARD_NOT_EXPANDED";
 
     /**
+     * {@code require = N} 声明了 N 处注入点，实测匹配到 M（M ≠ N）。
+     *
+     * <p><b>两枚的分界（这一批里最容易写反的一处）</b>：
+     *
+     * <ul>
+     *   <li>{@code MIXIN_REQUIRE_COUNT_UNSUPPORTED}：<b>能力缺口（我方债）</b>——一条注入的注解级
+     *       {@code require} 与配置级 {@code defaultRequire} <b>不一致</b>时，三处转换器各写一条
+     *       {@code mixinRequire.override (<config>)} 未承载声明，由 {@code GapLedger} 映射到这一枚。
+     *       IR 只有<b>配置级</b> {@code requiredCount} 一个槽位，逐注解覆盖确实做不到——所以它是活的债，
+     *       不是历史态：继续加载并逐条列出（2026-12-05 更正，此前注释写「已退役」只对一半）；</li>
+     *   <li>{@code MIXIN_REQUIRE_COUNT_UNMET}：<b>计数要求没被满足</b>——配置级 {@code requiredCount >= 1}
+     *       而实测匹配数不足（含零匹配），硬拒，归 {@code MOD_DEFECT}。把这一枚写成我方债，
+     *       等于替模组背它的债。</li>
+     * </ul>
+     *
+     * <p>detail 必须同时写出两个数：{@code require=N} 与实测匹配数 {@code M}，缺一个就等于没说差多少。
+     */
+    public static final String MIXIN_REQUIRE_COUNT_UNMET = "MIXIN_REQUIRE_COUNT_UNMET";
+
+    /**
+     * 映射表的内容与发行清单里声明的 sha256 不符：**拒绝加载**。
+     *
+     * <p>归 {@code MOD_DEFECT}：清单是发行包的一部分，按表算出来的名字与包里那份不一致，只可能是表被替换或被改坏。
+     * 继续加载的后果比停下糟得多——映射错一处，注入会静默落到同描述符的另一个方法上，看起来「成功」。
+     * detail 必须给出表名、清单声明的 sha256 与实测 sha256 两个值。
+     */
+    public static final String MAPPING_TABLE_SHA_MISMATCH = "MAPPING_TABLE_SHA_MISMATCH";
+
+    /**
+     * 发行包里带了映射表，但发行清单里没有该表的登记行：**拒绝加载**。
+     *
+     * <p>归 {@code MOD_DEFECT}：无法校验的表等于无法追责的输入——我们既证明不了它是对的，也证明不了它没被换过。
+     * 与 {@link #MAPPING_TABLE_SHA_MISMATCH} 分开：那条是「核过了、不符」，这条是「根本没有可核的声明」。
+     * detail 必须给出表名与清单里已登记的键。
+     */
+    public static final String MAPPING_TABLE_UNPINNED = "MAPPING_TABLE_UNPINNED";
+
+    /**
      * 本类里声明的全部拒绝码。
      *
      * <p>存在的理由是一处重复了两次的漂移：归因表的键必须「有声明处」，而那条判据原先由用例<b>手抄</b>一份
@@ -315,6 +385,8 @@ public final class Refusals {
             REGISTRY_IDENTIFIER_REDECLARED,
             UNMAPPED_DECLARATIONS,
             TRACE_INVALID,
+            MAPPING_TABLE_SHA_MISMATCH,
+            MAPPING_TABLE_UNPINNED,
             REGISTRY_DUPLICATE_ENTRY,
             MOD_METADATA_AMBIGUOUS,
             MOD_METADATA_MISSING,
@@ -331,15 +403,18 @@ public final class Refusals {
             EVENT_DUPLICATE_SUBSCRIPTION,
             CLIENT_DUPLICATE_HOOK,
             REGISTRY_NAMESPACE_RESERVED,
-            MIXIN_SLICE_UNSUPPORTED,
+            MIXIN_SLICE_MALFORMED,
             MIXIN_SLOT_EXCLUSIVE_CONFLICT,
             AT_SLICE_ID_UNKNOWN,
+            AT_LITERAL_UNKNOWN,
+            AT_SHIFT_UNKNOWN,
             DEPENDENCY_CYCLE,
             CROSS_PLATFORM_API_CONFLICT,
             CRITICAL_DEPENDENCY_CONFLICT,
             DEPENDENCY_UNRESOLVABLE,
             PROVIDES_IMPERSONATES,
             MIXIN_WILDCARD_NOT_EXPANDED,
+            MIXIN_REQUIRE_COUNT_UNMET,
             ENTRYPOINT_NOT_REACHED,
             TARGET_VERSION_MISMATCH);
 
@@ -389,16 +464,28 @@ public final class Refusals {
             if (counterpart.isPresent()) {
                 String degraded = detail + "；degraded-from=" + code + " " + view.describe()
                         + "（视野不全时这一条只能记我们没证，不许记模组有罪）";
-                return capabilityGapUngated(component, invariant, clause, counterpart.get(), subject, degraded);
+                return capabilityGapUngated(
+                        component, invariant, clause, counterpart.get(), subject, degraded, false);
             }
         }
-        return capabilityGapUngated(component, invariant, clause, code, subject, detail);
+        return capabilityGapUngated(component, invariant, clause, code, subject, detail, view.complete());
     }
 
-    /** 已经过了视野闸的产出点：这里只做归因分派，不再看 coverage。 */
+    /**
+     * 归因分派。{@code coverageComplete} 必须由产出点带进来，不许在这里自行假设：
+     * 「视野完整」是「把责任记到模组头上」的唯一凭据，缺了它
+     * {@code MIXIN_TARGET_MEMBER_UNRESOLVED} / {@code MIXIN_TARGET_CLASS_UNRESOLVED} 会被答成我们自己的债，
+     * 于是我们替模组背债、模组写错这件事也从报表里消失（通读率因此虚低，而读者看不出是谁的错）。
+     */
     private static LoadRefusal capabilityGapUngated(
-            String component, String invariant, String clause, String code, String subject, String detail) {
-        return switch (AttributionTable.of(code)) {
+            String component,
+            String invariant,
+            String clause,
+            String code,
+            String subject,
+            String detail,
+            boolean coverageComplete) {
+        return switch (AttributionTable.of(code, coverageComplete)) {
             case OUR_DEBT -> refuse(new FailureClassifier.Draft(
                     code, subject, clause, detail, new Attribution.LoaderInternal(component, invariant, true)));
             case MOD_DEFECT -> refuse(new FailureClassifier.Draft(

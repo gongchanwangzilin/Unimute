@@ -143,7 +143,7 @@ class VersionMergeTest {
 
         assertFalse(report.complete());
         assertEquals(2, report.gaps().size(), report.render());
-        assertTrue(report.gaps().get(0).contains("mainClass 不是我们的入口"), report.render());
+        assertTrue(report.gaps().get(0).contains("mainClass 不是加载器的入口"), report.render());
         assertTrue(report.gaps().get(1).contains("unimute.bootstrap.main"), report.render());
     }
 

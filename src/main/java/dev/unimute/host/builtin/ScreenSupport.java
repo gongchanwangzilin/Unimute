@@ -238,8 +238,9 @@ final class ScreenSupport {
 
     /** 失败的可读汇：一条带码台账 + 一行 stdout。闸门认这个名字，保证「按了没反应」不是静默降级。 */
     static void reportDefect(String detail) {
-        dev.unimute.host.HostBridge.recordGap(SCREEN_UNRESOLVED, detail);
-        System.out.println(detail);
+        dev.unimute.host.HostBridge.FacadeGap gap = dev.unimute.host.HostBridge.recordGap(SCREEN_UNRESOLVED,
+                "屏切换", detail, dev.unimute.host.HostBridge.ATTRIBUTION_OURS);
+        System.out.println(gap.line());
     }
 
     /**

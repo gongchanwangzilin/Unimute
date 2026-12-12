@@ -228,16 +228,57 @@ public final class InjectionEngine {
         }
     }
 
-    /** 一个 Mixin 类：点分类名 + class 字节码。 */
-    public record MixinSource(String className, byte[] bytes) {
+    /**
+     * 一个 Mixin 类：点分类名 + class 字节码 + <b>本配置的下界</b>。
+     *
+     * <p>{@code defaultRequire} 是这份 mixin 配置的 {@code defaultRequire}：语义是「<b>本配置内没有自己写
+     * {@code require} 的注入点，至少要被匹配到几处</b>」。注解上写了自己的 {@code require} 时以注解为准。
+     *
+     * <p><b>为什么是字段而不是 {@code Map<String, Integer>} 参数。</b>Map 查不到 key 的默认行为是「当 0 用」，
+     * 而 0 的含义是「这一条配置不要求任何注入点」——一个拼错的类名、一次键不一致，就把「我们不知道」
+     * 静默降级成「不要求」，玩家少的功能一个字都不会出现在日志里。字段没有「缺席」这个值：
+     * 构造时必须填，填错就编译不过。
+     *
+     * <p>没有逐类下界的老调用点用两参构造，等价于填 0（上游缺省就是 0），与
+     * {@code apply(List, Targets)} 语义一致。
+     */
+    public record MixinSource(String className, byte[] bytes, int defaultRequire, boolean boundDeclared) {
 
+        /**
+         * <b>下界缺失与下界为 0 是两个事实</b>：前者是我们的接线错（某份配置忘了填），后者是上游语义
+         * （这条配置不要求任何注入点）。把前者当后者，就是静默少做——而这正是我们刚花两笔挖出来的那处缺陷的形态。
+         *
+         * <p>所以「有没有显式给出」本身记成一个事实（{@link #boundDeclared()}），由
+         * {@link #applyPerSource(List, Targets)} 逐个核对：缺了就抛，说清是哪一份 source、缺什么。
+         * 两参构造保留给旧入口与测试，但它造出来的 source 进不了逐份入口。
+         */
         public MixinSource {
             Objects.requireNonNull(className, "mixinSource.className");
             Objects.requireNonNull(bytes, "mixinSource.bytes");
             if (className.isBlank()) {
                 throw new IllegalArgumentException("mixinSource.className 不能为空白");
             }
+            if (defaultRequire < 0) {
+                throw new IllegalArgumentException(
+                        "mixinSource.defaultRequire 不能为负（负数表示「用默认值」，应在上游解析时就折成实际值）："
+                                + defaultRequire);
+            }
             bytes = bytes.clone();
+        }
+
+        /** 显式给出下界：进逐份入口的唯一合法形态。 */
+        public MixinSource(String className, byte[] bytes, int defaultRequire) {
+            this(className, bytes, defaultRequire, true);
+        }
+
+        /** 兼容入口：不带逐类下界时按 0 处理（与 {@code apply(List, Targets)} 同一语义），不满足逐份入口的要求。 */
+        public MixinSource(String className, byte[] bytes) {
+            this(className, bytes, 0, false);
+        }
+
+        /** 显式给出的下界；没给出就是空——调用方必须自己决定「缺失」怎么办，不许当 0 用。 */
+        public java.util.OptionalInt declaredDefaultRequire() {
+            return boundDeclared ? java.util.OptionalInt.of(defaultRequire) : java.util.OptionalInt.empty();
         }
 
         @Override
@@ -328,7 +369,7 @@ public final class InjectionEngine {
      * @param hostClasses 宿主类字节码；键可以是内部名（{@code net/minecraft/client/Minecraft}）或点分名
      */
     public static Outcome apply(List<MixinSource> mixins, Map<String, byte[]> hostClasses) {
-        return SHARED.run(mixins, Targets.ofHosts(hostClasses), null, DEFAULT_REQUIRE);
+        return SHARED.run(mixins, Targets.ofHosts(hostClasses), null, mixin -> DEFAULT_REQUIRE, false);
     }
 
     /**
@@ -421,8 +462,20 @@ public final class InjectionEngine {
         ABSENT
     }
 
+    /**
+     * 兼容入口：等价于 {@code apply(mixins, targets, 0, false)}（下界取上游缺省 0，不启用严格模式）。
+     *
+     * <p>与带 {@code strict} 的入口是**同一条路**，只差两个数：本入口把「下界」固定成 {@code DEFAULT_REQUIRE}、
+     * 把「严格」固定成 {@code false}。产品侧玩家开了 {@code --strict} 时必须走带 {@code strict} 的那个，
+     * 由 {@code InjectionEngineEntryEquivalenceTest} 钉住「同一输入两个入口同结论」——留便捷入口可以，
+     * 留出一条结论不同的路不行。
+     *
+     * <p><b>兼容/测试镜像入口</b>：仓内产品装配点（{@code host/InjectionWiring}）只调 {@code applyPerSource}
+     * 一系，本签名在产品里没有调用点；留它是为了测试与既有调用方，判据必须与产品走的那条一致，
+     * 不许另写一份。
+     */
     public static Outcome apply(List<MixinSource> mixins, Targets targets) {
-        return SHARED.run(mixins, targets, null, DEFAULT_REQUIRE);
+        return SHARED.run(mixins, targets, null, mixin -> DEFAULT_REQUIRE, false);
     }
 
     /**
@@ -436,26 +489,117 @@ public final class InjectionEngine {
      * injection point … is not considered an error condition」。所以 0 的含义是<b>没有计数要求</b>：
      * 零匹配不算失败，只落一行台账（{@link Status#SKIPPED}），玩家少的功能仍然看得见。
      *
-     * <p>严格模式不需要单独开关：调用方在 {@code --strict} 下传 1 即可，判据只有这一个数。
+     * <p><b>本签名不带严格模式</b>：它等价于 {@code apply(mixins, targets, requiredCount, false)}。严格模式是
+     * 另一个形参（见 {@code apply(List, Targets, int, boolean)}）——{@code requiredCount} 说的是「这份配置要求
+     * 至少几处匹配」，不是「不许有任何能力缺口」，拿它当严格开关是两个判据共用同一个数。
      *
      * <p>为什么必须在注入侧强制：模组要求两处、我们只落了一处、却没有任何码报出来，就是静默少做。
      * 数字传下来了不比对，等于没传。
+     *
+     * <p><b>兼容/测试镜像入口</b>：仓内产品装配点（{@code host/InjectionWiring}）只调 {@code applyPerSource}
+     * 一系，本签名在产品里没有调用点；留它是为了测试与既有调用方，判据必须与产品走的那条一致，
+     * 不许另写一份。
      */
     public static Outcome apply(List<MixinSource> mixins, Targets targets, int requiredCount) {
+        return apply(mixins, targets, requiredCount, false);
+    }
+
+    // 上面这条是不带严格模式的兼容签名：判据与带 strict 的那条完全一致（它直接委派过去），
+    // 等价性由 InjectionEngineEntryEquivalenceTest 钉住。
+
+    /**
+     * 同上，并显式给出严格模式：{@code true} 时**任何能力缺口都升级成拒绝并停止**（见 {@link #applyPerSource(List, Targets, boolean)}）。
+     *
+     * <p>严格与否由调用方（加载器的 {@code --strict}）决定，**不再由 {@code defaultRequire >= 1} 推**：
+     * 那是把「这份配置要求至少几处匹配」错当成「不许有任何能力缺口」，同一个数被两个判据用掉。
+     */
+    public static Outcome apply(List<MixinSource> mixins, Targets targets, int requiredCount, boolean strict) {
         if (requiredCount < 0) {
             throw new IllegalArgumentException(
                     "requiredCount 不能为负（负数表示「用默认值」，应在上游解析时就折成实际值）：" + requiredCount);
         }
-        return SHARED.run(mixins, targets, null, requiredCount);
+        return SHARED.run(mixins, targets, null, mixin -> requiredCount, strict);
     }
 
-    /** 带宿主 loader 交付的入口：{@code sink} 在解析任何计划之前先收到 {@link Targets#hostLoader()}。 */
+    /**
+     * 逐份配置取下的下界：每个 {@link MixinSource#defaultRequire()} 只作用于它自己那份配置里的注入点。
+     *
+     * <p>存在的理由是粒度：一次装配里往往同时装着几份 mixin 配置，各自的 {@code defaultRequire} 互不相干。
+     * 用一个全局数把它们折成同一个判据，其中一份的 {@code require=2} 就会落到另一份的注入点上。
+     *
+     * <p>与 {@code apply(List, Targets, int)} 的关系：同输入（每份都填同一个数）必须同结论，
+     * 由 {@code PerSourceRequireBoundTest} 钉住——「测试走 A、产品走 B」那种分流不许再出现。
+     */
+    /**
+     * 兼容入口：等价于 {@code applyPerSource(mixins, targets, false)}（不启用严格模式）。
+     *
+     * <p>逐份下界的判据不在这里另写一份：本签名只把 strict 固定成 {@code false} 就委派过去，
+     * 输入相同时两个入口必须同结论（{@code InjectionEngineEntryEquivalenceTest}）。
+     */
+    public static Outcome applyPerSource(List<MixinSource> mixins, Targets targets) {
+        return applyPerSource(mixins, targets, false);
+    }
+
+    /**
+     * 逐份下界 + 显式严格模式。
+     *
+     * <p>{@code strict} 为 {@code true} 时，形态合法而没承载的声明（{@link SelectorGap}）不再「记缺口继续加载」，
+     * 而是**带同一个码拒绝并停下**——两档说的是同一批事实，只有结局不同，所以**码一一对应**，strict 下不换码。
+     * 宽松档的知情权是「摘要里逐条写明」，严格档的判据是「直接不肯装载」。
+     */
+    public static Outcome applyPerSource(List<MixinSource> mixins, Targets targets, boolean strict) {
+        return SHARED.run(mixins, targets, null, mixin -> {
+            if (!mixin.boundDeclared()) {
+                throw new IllegalArgumentException("mixin " + mixin.className()
+                        + " 没有给出下界（defaultRequire）：下界缺失与下界为 0 是两个事实——前者是我们的接线错，"
+                        + "后者是上游语义「这条配置不要求任何注入点」。把前者当后者，就是静默少做。"
+                        + "逐份入口要求每份配置显式给出，缺了就在这里停下");
+            }
+            return mixin.defaultRequire();
+        }, strict);
+    }
+
+    /**
+     * 带宿主 loader 交付的入口：{@code sink} 在解析任何计划之前先收到 {@link Targets#hostLoader()}。
+     *
+     * <p><b>兼容/测试镜像入口</b>：仓内产品装配点（{@code host/InjectionWiring}）只调 {@code applyPerSource}
+     * 一系，本签名在产品里没有调用点；留它是为了测试与既有调用方，判据必须与产品走的那条一致，
+     * 不许另写一份。
+     */
     public static Outcome apply(List<MixinSource> mixins, Targets targets, HostLoaderSink sink) {
         Objects.requireNonNull(targets, "targets");
-        return SHARED.run(mixins, targets, sink, DEFAULT_REQUIRE);
+        return SHARED.run(mixins, targets, sink, mixin -> DEFAULT_REQUIRE, false);
     }
 
-    private Outcome run(List<MixinSource> mixins, Targets targets, HostLoaderSink sink, int requiredCount) {
+    private Outcome run(
+            List<MixinSource> mixins,
+            Targets targets,
+            HostLoaderSink sink,
+            java.util.function.ToIntFunction<MixinSource> lowerBound,
+            boolean strict) {
+        // 每份配置的下界按 mixin 类名索引。**查不到就是缺陷，不是 0**：0 的含义是「这条配置不要求任何注入点」，
+        // 拿它给「我们不知道这份配置要几处」兜底，等于把一份真实的计数要求静默吞掉。
+        Map<String, Integer> defaultRequireByMixin = new TreeMap<>();
+        for (MixinSource mixin : mixins) {
+            int bound = lowerBound.applyAsInt(mixin);
+            if (bound < 0) {
+                throw new IllegalArgumentException(
+                        "mixin " + mixin.className() + " 的下界不能为负（负数表示「用默认值」）：" + bound);
+            }
+            defaultRequireByMixin.putIfAbsent(mixin.className(), bound);
+        }
+        // 下界按 **mixin 类** 查，不按计划种类查：注入点族与实参族的配置级下界是同一个 `injectors.defaultRequire`，
+        // 两族各查一份就会漂成「一族认配置、另一族只认注解」。查不到一律抛，不许折成 0。
+        java.util.function.ToIntFunction<String> boundOf = mixinClass -> {
+            Integer bound = defaultRequireByMixin.get(mixinClass);
+            if (bound == null) {
+                throw new IllegalStateException("计划来自未登记的 mixin 类 " + mixinClass
+                        + "：下界查不到时不许当 0 用（0 是「不要求」，与「不知道」是两件事）");
+            }
+            return bound;
+        };
+        java.util.function.ToIntFunction<InjectionPlan> defaultRequireOf =
+                plan -> boundOf.applyAsInt(plan.sourceRef().mixinClass());
         if (sink != null) {
             sink.onHostLoader(targets.hostLoader());
         }
@@ -478,7 +622,7 @@ public final class InjectionEngine {
 
         for (MixinSource mixin : mixins) {
             parseMixin(mixin, inventory, targets.translation(), ledger, injectPlansByClass, argPlansByClass,
-                    requiredCount >= 1);
+                    strict);
         }
         relocate(injectPlansByClass, hosts, members, mixinBytes, targets.translation(), ledger);
 
@@ -528,15 +672,33 @@ public final class InjectionEngine {
         for (Map.Entry<String, List<PlannedArg>> entry : argByDeclaring.entrySet()) {
             ArgMerge merge = argMerges.get(entry.getKey());
             byte[] working = merge == null ? hosts.get(entry.getKey()) : merge.bytes();
+            List<LedgerEntry> classLedger = new ArrayList<>();
             boolean rewritten = false;
             for (PlannedArg planned : entry.getValue()) {
-                ClassTransform applied = applyArgPlan(planned, working, argLookup, hosts);
-                ledger.addAll(applied.ledger());
+                ClassTransform applied = applyArgPlan(planned, working, argLookup, hosts,
+                        boundOf.applyAsInt(planned.mixinClass()));
+                classLedger.addAll(applied.ledger());
                 if (applied.bytes() != null) {
                     working = applied.bytes();
                     rewritten = true;
                 }
             }
+            Optional<String> countRefused = classLedger.stream()
+                    .filter(classEntry -> classEntry.status() == Status.REFUSED
+                            && COUNT_REFUSAL_CODES.contains(classEntry.code()))
+                    .map(LedgerEntry::code)
+                    .findFirst();
+            if (countRefused.isPresent()) {
+                // 与注入点族同一条处置：计数要求是上游的硬失败，本类这次一条都不写入。
+                // 已写的 APPLIED 行必须撤回——字节丢掉了而台账还写着「已落地」，下一个人会拿它当证据。
+                for (LedgerEntry classEntry : classLedger) {
+                    ledger.add(classEntry.status() == Status.APPLIED
+                            ? withdrawnEntry(classEntry, countRefused.get())
+                            : classEntry);
+                }
+                continue;
+            }
+            ledger.addAll(classLedger);
             if (!rewritten) {
                 continue;
             }
@@ -553,7 +715,7 @@ public final class InjectionEngine {
                     entry.getKey(), entry.getValue(),
                     carried.getOrDefault(entry.getKey(), hosts.get(entry.getKey())),
                     handlers, mixinBytes, optionalMixins, hosts, targets.translation(), targets.types(),
-                    requiredCount, mergedPairs, mergedByArgs);
+                    defaultRequireOf, mergedPairs, mergedByArgs);
             ledger.addAll(outcome.ledger());
             if (outcome.bytes() != null) {
                 transformed.put(entry.getKey(), outcome.bytes());
@@ -763,6 +925,20 @@ public final class InjectionEngine {
         }
 
         InjectionPlanResult parsed = injectParser.parse(bytes, inventory, translation);
+        if (strict && parsed instanceof InjectionPlanResult.Accepted lenient && !lenient.gaps().isEmpty()) {
+            // `--strict`：缺口升级成拒绝，**码不变**（缺口码就是这一行要写的码），本类一条计划都不承载。
+            // 宽松档把同一批事实记成 SKIPPED 并在摘要里逐条写明；两档只有结局不同，读报表的人按码聚合时
+            // 看到的是同一批名字——换一套码就会变成「两件事」。
+            for (InjectionRejection rejection : lenient.rejections()) {
+                ledger.add(parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(),
+                        ledgerCodeOf(rejection.code()), rejection.reason()));
+            }
+            for (SelectorGap gap : lenient.gaps()) {
+                ledger.add(new LedgerEntry(gap.mixinClass(), annotationOf(gap.reason()), "", gap.targetClass(),
+                        "", "", "", Status.REFUSED, gap.code(), "", tagged(gap.code(), gap.summary())));
+            }
+            return;
+        }
         if (strict && parsed instanceof InjectionPlanResult.Accepted lenient
                 && lenient.plans().isEmpty() && !lenient.rejections().isEmpty()) {
             // `--strict` 下同一批缺口升级为拒绝，**码不变**：宽松口径的「照常加载、摘要里吵一行」
@@ -778,8 +954,15 @@ public final class InjectionEngine {
             return;
         }
         for (InjectionRejection rejection : ((InjectionPlanResult.Accepted) parsed).rejections()) {
-            ledger.add(parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(),
-                    ledgerCodeOf(rejection.code()), rejection.reason()));
+            String code = ledgerCodeOf(rejection.code());
+            LedgerEntry entry = parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(), code,
+                    rejection.reason());
+            if (entry.status() == Status.REFUSED
+                    && dev.unimute.failure.CapabilityGapCodes.isCapabilityGap(rejection.code().name())) {
+                // 缺口是债，不是失败：我们没实现某个端点，不该让整件制品变成未完成。
+                entry = entry.withStatus(Status.SKIPPED, code, rejection.declaration() + ": " + rejection.reason());
+            }
+            ledger.add(entry);
         }
         // 缺口不是拒绝：这条声明缺席，同一类的其余计划照常落地。码与理由一起进台账，
         // 报表按码聚合时能直接数出「我们没承载多少条」，而不必去读日志。
@@ -1015,7 +1198,7 @@ public final class InjectionEngine {
             Map<String, byte[]> classTable,
             TargetNameTranslation translation,
             TypeAssignability types,
-            int requiredCount,
+            java.util.function.ToIntFunction<InjectionPlan> defaultRequireOf,
             Set<String> preMergedPairs,
             Map<String, HandlerMethod> preMergedHandlers) {
         List<LedgerEntry> ledger = new ArrayList<>();
@@ -1195,13 +1378,23 @@ public final class InjectionEngine {
                 case MODIFY_CONSTANT -> ConstantTransform.apply(current, plan, lookup, types);
                 default -> InjectTransform.apply(current, List.of(plan), lookup, classTable);
             };
-            if (zeroMatchTolerated(plan, requiredCount, result)) {
+            int defaultRequire = defaultRequireOf.applyAsInt(plan);
+            Optional<LedgerEntry> zeroMatchBelowBound = zeroMatchBelowBound(plan, defaultRequire, result);
+            if (zeroMatchBelowBound.isPresent()) {
+                ledger.add(zeroMatchBelowBound.get());
+                continue;
+            }
+            if (zeroMatchTolerated(plan, defaultRequire, result)) {
                 ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
                         plan.at().map(InjectionPoint::describe).orElse(""),
                         plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
-                        Status.SKIPPED, "", "",
-                        "零匹配，按上游宽容放行：这条注入没有声明 require（上游缺省 0 = 没有计数要求），"
+                        Status.SKIPPED, LedgerCodes.AT_TARGET_ABSENT_IN_METHOD, "",
+                        // 「被宽容」这件事写在 detail 里而不是挂在码上：宽容是我们的决定，跳过的原因是注入点没找到。
+                        // 同一行挂两枚码会把一次跳过在报表里数两遍，而分母一被重复计数就没人敢用。
+                        "零匹配，按上游宽容放行（require=0 source="
+                                + boundSource(plan.require(), plan.expect(), defaultRequire)
+                                + "：没有计数要求，零匹配不算失败，上游缺省 0 就是这个意思），"
                                 + "注入点在 " + plan.targetSelector() + " 里一处都没匹配；"
                                 + "功能缺席这件事记在这一行上，不静默。定位期算出来的理由："
                                 + zeroMatchReasons(result)));
@@ -1232,7 +1425,8 @@ public final class InjectionEngine {
         }
         List<LedgerEntry> countFailures = new ArrayList<>();
         for (Map.Entry<InjectionPlan, Integer> entry : appliedSites.entrySet()) {
-            countViolation(entry.getKey(), entry.getValue(), requiredCount).ifPresent(countFailures::add);
+            countViolation(entry.getKey(), entry.getValue(), defaultRequireOf.applyAsInt(entry.getKey()))
+                    .ifPresent(countFailures::add);
         }
         if (!countFailures.isEmpty()) {
             // 与 @Group 同一条处置：计数要求是上游的硬失败，本类这次一条都不写入，
@@ -1342,28 +1536,53 @@ public final class InjectionEngine {
      * <p>注入器族（{@link InjectionPlan}）与实参族（{@code ArgPlan}）都从这里取判定，避免两族各写一份
      * 上下界算法——那种漂移在报表上表现为「同一个 allow 在两个注解上结论不同」，最难查。
      */
+    /**
+     * 下界是从哪儿来的：注解上写的 {@code require}、注解上写的 {@code expect} 断言，还是配置的
+     * {@code defaultRequire}。
+     *
+     * <p>只写「下界是 2」读的人还得回头翻配置；而「下界是 2 而它来自配置」与「来自注解」是两种完全不同的
+     * 现场——前者要改 mixin 配置，后者要改模组。与 {@link #countBounds} 取同一份优先级，两处各写一遍就会
+     * 出现「数字按注解、来源按配置」的自相矛盾行。
+     */
+    private static String boundSource(OptionalInt require, OptionalInt expect, int defaultRequire) {
+        if (require.isPresent()) {
+            return "ANNOTATION";
+        }
+        if (!expect.isEmpty()) {
+            return "EXPECT";
+        }
+        return "CONFIG(default=" + defaultRequire + ")";
+    }
+
     private static int[] countBounds(
             OptionalInt require, OptionalInt expect, OptionalInt allow, int defaultRequire) {
-        int least = require.isPresent() ? require.getAsInt() : !expect.isEmpty() ? expect.getAsInt() : defaultRequire;
-        int most;
-        if (!allow.isEmpty() && allow.getAsInt() >= 0) {
-            most = allow.getAsInt();
-        } else if (require.isEmpty() && !expect.isEmpty() && expect.getAsInt() >= 0) {
-            most = expect.getAsInt();
-        } else {
-            most = -1;
-        }
-        return new int[] {least, most};
+        return dev.unimute.inject.arg.CountRequirement.bounds(require, expect, allow, defaultRequire);
     }
 
     /**
      * 越界时该报哪个码：下界不足且写了 {@code require} → {@code REQUIRE_COUNT_UNMET}；上界超出且写了
      * {@code allow} → {@code ALLOW_COUNT_EXCEEDED}；其余都是 {@code expect} 断言的落差 → {@code EXPECT_COUNT_MISMATCH}。
      */
-    private static String countCode(boolean below, OptionalInt require, OptionalInt allow) {
+    /**
+     * 计数不符的三种结局码：下界不足（注解的 {@code require}，或配置的 {@code defaultRequire}）、
+     * 上界超出（{@code allow}）、{@code expect} 断言的落差。
+     *
+     * <p>实参族要按这三个码判「这次是不是计数不符」，才能照注入点族那条规矩整类回退：计数是上游的硬失败，
+     * 本类一条都不许写出去。判据本身仍是 {@link #countCode}，这里只是它的三种取值，不另立语义。
+     */
+    private static final java.util.Set<String> COUNT_REFUSAL_CODES = java.util.Set.of(
+            dev.unimute.failure.Refusals.MIXIN_REQUIRE_COUNT_UNMET,
+            LedgerCodes.INJECTION_ALLOW_COUNT_EXCEEDED,
+            LedgerCodes.INJECTION_EXPECT_COUNT_MISMATCH);
+
+    private static String countCode(
+            boolean below, OptionalInt require, OptionalInt expect, OptionalInt allow) {
         if (below) {
-            return require.isPresent()
-                    ? LedgerCodes.INJECTION_REQUIRE_COUNT_UNMET
+            // 下界不足只有两种来源：注解自己写的 require，或上一层的 defaultRequire。两者都是
+            // 「要求的处数没到」，同一个码；只有当作者写的是 expect 断言时才是另一件事。
+            boolean requireLike = require.isPresent() || expect.isEmpty();
+            return requireLike
+                    ? dev.unimute.failure.Refusals.MIXIN_REQUIRE_COUNT_UNMET
                     : LedgerCodes.INJECTION_EXPECT_COUNT_MISMATCH;
         }
         return allow.isPresent()
@@ -1380,7 +1599,47 @@ public final class InjectionEngine {
      * 多改了指令，后者更危险。
      */
     private static Optional<LedgerEntry> countViolation(InjectionPlan plan, int landed, int defaultRequire) {
-        int[] bounds = countBounds(plan.require(), plan.expect(), plan.allow(), defaultRequire);
+        return countViolation(plan, landed, defaultRequire, "");
+    }
+
+    /**
+     * 同上，另把「一处都没匹配」的**机制**写进 detail。
+     *
+     * <p>机制只是原因，不占码位：同一行挂两枚码（{@code MIXIN_REQUIRE_COUNT_UNMET} 加
+     * {@code AT_TARGET_ABSENT_IN_METHOD}）会把一次落空在报表里数两遍，而码位该回答的是「结局是什么」这一件事。
+     */
+    private static Optional<LedgerEntry> countViolation(
+            InjectionPlan plan, int landed, int defaultRequire, String mechanism) {
+        return countViolation(
+                new CountSubject(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                        plan.kind().name(), plan.targetClass(), plan.targetSelector(),
+                        plan.at().map(InjectionPoint::describe).orElse(""),
+                        plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                        plan.require(), plan.expect(), plan.allow()),
+                landed, defaultRequire, mechanism);
+    }
+
+    /**
+     * 实参族取<b>同一份</b>判决：{@code @ModifyArg} 一族的配置级下界（{@code injectors.defaultRequire}）
+     * 此前没有任何一处读过——注解级的 {@code require}/{@code expect} 由 {@code ArgPointResolver} 判，
+     * 而配置级下界只有装配层知道，于是「配置要求 2 处、只落 1 处」被记成 APPLIED。
+     *
+     * <p>不另写判据：上下界算法、越界码、理由文字全在 {@link #countViolation(CountSubject, int, int, String)}
+     * 一处。两族各写一份，报表上就会出现「同一个 defaultRequire 在两个注解上结论不同」，那是最难查的一种漂移。
+     */
+    private static Optional<LedgerEntry> countViolation(
+            PlannedArg planned, int landed, int defaultRequire, String mechanism) {
+        ArgPlan plan = planned.plan();
+        return countViolation(
+                new CountSubject(planned.mixinClass(), plan.annotation(), plan.kind().name(),
+                        plan.targetClass(), plan.targetSelector(), plan.at().describe(), sliceOf(plan),
+                        plan.require(), plan.expect(), plan.allow()),
+                landed, defaultRequire, mechanism);
+    }
+
+    private static Optional<LedgerEntry> countViolation(
+            CountSubject subject, int landed, int defaultRequire, String mechanism) {
+        int[] bounds = countBounds(subject.require(), subject.expect(), subject.allow(), defaultRequire);
         int least = bounds[0];
         int most = bounds[1];
         boolean below = landed < least;
@@ -1388,15 +1647,22 @@ public final class InjectionEngine {
         if (!below && !above) {
             return Optional.empty();
         }
-        String code = countCode(below, plan.require(), plan.allow());
+        String code = countCode(below, subject.require(), subject.expect(), subject.allow());
         String bound = below ? "至少 " + least + " 处" : "至多 " + most + " 处";
-        return Optional.of(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
-                plan.kind().name(), plan.targetClass(), plan.targetSelector(),
-                plan.at().map(InjectionPoint::describe).orElse(""),
-                plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+        // 作者要的处数与实际落到的处数都要以「原文形态」进这一行：只写「数量不符」时，读日志的人
+        // 得回头去数目标方法里有几条指令才能知道差多少，而那条路径正是他打不开的地方。
+        String counts = below
+                ? "（require=" + least + " matched=" + landed + " source="
+                        + boundSource(subject.require(), subject.expect(), defaultRequire) + "）"
+                : "";
+        return Optional.of(new LedgerEntry(subject.mixinClass(), subject.annotation(),
+                subject.kind(), subject.targetClass(), subject.selector(),
+                subject.at(),
+                subject.slice(),
                 Status.REFUSED, code, landed + "/" + (below ? least : most),
-                plan.sourceRef().annotation() + " 要求" + bound + "匹配，实际落到 " + landed
-                        + " 处；上游对计数不符是硬失败，本类这次一条都没有写入"));
+                subject.annotation() + " 要求" + bound + "匹配，实际落到 " + landed
+                        + " 处" + counts + "；上游对计数不符是硬失败，本类这次一条都没有写入"
+                        + (mechanism.isEmpty() ? "" : "；" + mechanism)));
     }
 
     /**
@@ -1444,6 +1710,32 @@ public final class InjectionEngine {
         return rejected.rejections().stream()
                 .map(rejection -> rejection.reason())
                 .collect(java.util.stream.Collectors.joining("；"));
+    }
+
+    /**
+     * 一处都没匹配、而计数下界大于 0：结局是**计数不足**，不是「缺席被宽容」。
+     *
+     * <p>两条轴不许混：宽不宽容只看下界（{@code require} / {@code expect} / 配置的 {@code defaultRequire}），
+     * 与「零匹配」这件事本身无关。下界大于 0 时上游是硬失败；此前这种情形会落到定位期的
+     * {@code AT_TARGET_ABSENT_IN_METHOD} 上，读的人分不出「我们要求 2 处、一处都没找到」与
+     * 「没要求、本来就可以没有」——而这正是玩家要问的那句话。
+     *
+     * <p>配置级下界（{@code defaultRequire}）与注解级 {@code require} 走同一枚码：都是「要求的处数没到」，
+     * 来源不同不是两种结局。机制写进 detail，不另立码。
+     */
+    private static Optional<LedgerEntry> zeroMatchBelowBound(
+            InjectionPlan plan, int defaultRequire, TransformResult result) {
+        if (!(result instanceof TransformResult.Rejected rejected)) {
+            return Optional.empty();
+        }
+        boolean onlyAbsent = rejected.rejections().stream()
+                .allMatch(rejection -> rejection.code() == TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD);
+        if (!onlyAbsent) {
+            return Optional.empty();
+        }
+        return countViolation(plan, 0, defaultRequire,
+                "注入点在 " + plan.targetSelector() + " 里一处都没匹配（机制：AT_TARGET_ABSENT_IN_METHOD，"
+                        + "它只是原因，不另占码位）；定位期算出来的理由：" + zeroMatchReasons(result));
     }
 
     private static boolean zeroMatchTolerated(InjectionPlan plan, int defaultRequire, TransformResult result) {
@@ -1620,7 +1912,8 @@ public final class InjectionEngine {
      * 一类，处理器形状不对是 {@code ARG_HANDLER_DESCRIPTOR_MISMATCH} 一类，两者混成一个码就查不出方向。
      */
     private ClassTransform applyArgPlan(
-            PlannedArg planned, byte[] host, HandlerLookup handlers, Map<String, byte[]> classTable) {
+            PlannedArg planned, byte[] host, HandlerLookup handlers, Map<String, byte[]> classTable,
+            int defaultRequire) {
         ArgPlan plan = planned.plan();
         if (isIndexSkeleton(host)) {
             return new ClassTransform(null, List.of(new LedgerEntry(planned.mixinClass(), plan.annotation(),
@@ -1655,9 +1948,12 @@ public final class InjectionEngine {
         List<ArgPoint> points = ((ArgResolveResult.Resolved) resolved).points();
         TransformResult result = ArgTransform.apply(host, plan, points, handler.get(), classTable);
         if (result instanceof TransformResult.Transformed transformed) {
-            Optional<LedgerEntry> violation = argAllowExceeded(planned, points.size());
-            if (violation.isPresent()) {
-                return new ClassTransform(null, List.of(violation.get()));
+            // 落地的最后一道闸是**两族共用**的计数判决：注解上的 require/expect、配置级的 defaultRequire、
+            // 以及 allow 上限，全部走 countViolation 那一份 countBounds。此前这里只核 allow，
+            // 于是「配置要求 2 处、只落 1 处」被记成 APPLIED——模组少了功能，台账写着做完了。
+            Optional<LedgerEntry> countRefusal = countViolation(planned, points.size(), defaultRequire, "");
+            if (countRefusal.isPresent()) {
+                return new ClassTransform(null, List.of(countRefusal.get()));
             }
             return new ClassTransform(transformed.bytes(), List.of(new LedgerEntry(
                     planned.mixinClass(), plan.annotation(), plan.kind().name(), plan.targetClass(),
@@ -1669,28 +1965,6 @@ public final class InjectionEngine {
         return new ClassTransform(null, List.of(new LedgerEntry(planned.mixinClass(), plan.annotation(),
                 plan.kind().name(), plan.targetClass(), plan.targetSelector(), plan.at().describe(),
                 sliceOf(plan), Status.REFUSED, first.code().name(), "", first.reason())));
-    }
-
-    /**
-     * 实参族的<b>上界</b>核对：{@code allow} 是「至多几处」，而 {@code ArgPointResolver} 只看下界
-     * （{@code require} 与 {@code expect}），没有谁读 {@code allow}——作者写 {@code allow = 1} 而我们在同一个
-     * 方法里落 3 处，台账仍是一条 APPLIED。上游对超出上限同样是硬失败。
-     *
-     * <p>下界与 {@code expect} 不在这里重复判：那是 {@code ArgPointResolver}（{@code POINT_REQUIRE_UNMET} /
-     * {@code AT_*_EXPECT_MISMATCH}）的职责。两处各判一次，同一个越界会给出两个码，报表按码聚合就分不清。
-     */
-    private static Optional<LedgerEntry> argAllowExceeded(PlannedArg planned, int landed) {
-        ArgPlan plan = planned.plan();
-        int allowed = plan.allow().isEmpty() ? -1 : plan.allow().getAsInt();
-        // 写成值而不是「守卫分支直接返回」：没写 allow（或写了负数）等价于不限，那是判据的一部分，
-        // 不是「查不到就当正常」（SC006）。
-        return allowed >= 0 && landed > allowed
-                ? Optional.of(new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(),
-                        plan.targetClass(), plan.targetSelector(), plan.at().describe(), sliceOf(plan),
-                        Status.REFUSED, LedgerCodes.INJECTION_ALLOW_COUNT_EXCEEDED, landed + "/" + allowed,
-                        "@" + plan.annotation() + " 要求至多 " + allowed + " 处匹配，实际解析出 " + landed
-                                + " 个注入点；上游对超出上限是硬失败，这条声明不写入"))
-                : Optional.empty();
     }
 
     private LedgerEntry resolveArgPlan(PlannedArg planned, byte[] host) {
@@ -1769,28 +2043,17 @@ public final class InjectionEngine {
     }
 
     /**
-     * 实参族缺口码 → 台账码。
+     * 实参族缺口事实 → 台账码：翻译表只有一份，在 {@code arg/ArgLedgerCodes}（含分栏口径说明）。
      *
-     * <p>{@link ArgGapCode} 的每一枚各给自己的台账码（选择器与 {@code @At.target} 两处、各两枚），
-     * 报表按码聚合时才分得出「量词/正则没实现」与「不带描述符没实现」、以及「缺的是哪一侧的匹配器」；
-     * 混成一个码，修掉一种之后剩下的那种就从数字里消失了。
-     * 这里用 switch 而不是查表：将来 {@link ArgGapCode} 加一枚，编译期就会逼着我们给它一个台账码，
-     * 而不是让新缺口静默落进「其它」栏（AGENTS.md「码表是唯一入口」）。
+     * <p>这里只委派，不另写一份 switch——两份表各改一次就会静默分叉。{@link ArgGapCode} 每一枚
+     * 各给自己的台账码（选择器与 {@code @At.target} 两处、各两枚），报表按码聚合时才分得出
+     * 「量词/正则没实现」与「不带描述符没实现」、以及「缺的是哪一侧的匹配器」；混成一个码，
+     * 修掉一种之后剩下的那种就从数字里消失了。那张表也用 switch 而不是查表：将来
+     * {@link ArgGapCode} 加一枚，编译期就会逼着我们给它一个台账码，而不是让新缺口静默落进
+     * 「其它」栏（AGENTS.md「码表是唯一入口」）。
      */
     private static String ledgerCodeOf(ArgGapCode code) {
-        return switch (code) {
-            case SELECTOR_SHAPE_UNIMPLEMENTED -> LedgerCodes.ARG_SELECTOR_SHAPE_UNIMPLEMENTED;
-            case SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_SELECTOR_WITHOUT_DESCRIPTOR;
-            case AT_TARGET_SHAPE_UNIMPLEMENTED -> LedgerCodes.ARG_AT_TARGET_SHAPE_UNIMPLEMENTED;
-            case AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_AT_TARGET_WITHOUT_DESCRIPTOR;
-            // 「目标类名所在的命名空间我们没覆盖」在报表里归到视野未覆盖那一档（我方债），
-            // 但台账理由里保留 TARGET_NOT_INDEXED 这个更具体的事实，审计时才数得清是「覆盖不全」还是别的。
-            case TARGET_NOT_INDEXED -> dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code();
-            // 「裸名展开后目标类里没有同名方法」与「名字+描述符在宿主里不命中」是同一件事：
-            // 一枚事实只给一个码，报表按码聚合时才不会把一份缺失拆成两栏。
-            case TARGET_METHOD_ABSENT -> LedgerCodes.TARGET_MEMBER_UNRESOLVED;
-            case TARGET_CLASS_ABSENT -> LedgerCodes.TARGET_CLASS_ABSENT;
-        };
+        return dev.unimute.inject.arg.ArgLedgerCodes.of(code);
     }
 
     /**
@@ -2111,6 +2374,15 @@ public final class InjectionEngine {
         String name = cut < 0 ? rest : rest.substring(0, cut);
         return name.matches("[A-Za-z][A-Za-z0-9]*") ? name : "";
     }
+
+    /**
+     * 一条被核计数的声明。两族的计划类型不同（{@code InjectionPlan} / {@code ArgPlan}），但判决只看这几项，
+     * 所以在这里对齐一次：{@link #countViolation(CountSubject, int, int, String)} 因此只有一份。
+     */
+    private record CountSubject(
+            String mixinClass, String annotation, String kind, String targetClass, String selector,
+            String at, String slice,
+            java.util.OptionalInt require, java.util.OptionalInt expect, java.util.OptionalInt allow) {}
 
     private record PlannedArg(ArgPlan plan, String mixinClass) {}
 

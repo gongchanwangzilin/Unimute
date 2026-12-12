@@ -116,6 +116,16 @@ public final class WindowTitle {
     /** 第一个说「主循环开始了」的家伙凭什么这么说；没开就是 {@code "-"}。 */
     private static volatile String mainLoopEvidence = "-";
 
+    /** 本次运行的收尾句柄：整场退出时用它补最后一行，保证日志里有「设没设」的答案。 */
+    private static final java.util.concurrent.atomic.AtomicReference<TitleReport> CURRENT =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    /** 退出钩子里要复述的品牌串（与 {@link #CURRENT} 同一时刻写入）。 */
+    private static volatile String closingBrand = "-";
+
+    private static final java.util.concurrent.atomic.AtomicBoolean CLOSING_HOOK =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
     private WindowTitle() {}
 
     /**
@@ -131,6 +141,10 @@ public final class WindowTitle {
         private String lastReason;
         private int attempts;
         private int suppressed;
+        /** 真正写进窗口的那一串；{@code null} 表示一次都没成功。 */
+        private String appliedTitle;
+        /** 收尾那一行是否已经打过（{@code summary} 与退出钩子只能有一个说了算）。 */
+        private boolean closed;
 
         TitleReport(PrintStream out) {
             this.out = out;
@@ -152,16 +166,39 @@ public final class WindowTitle {
         }
 
         void set(String brand, long windowHandle) {
+            appliedTitle = brand;
             out.println("UNIMUTE_TITLE set brand=" + brand + " windowHandle=" + windowHandle);
         }
 
-        /** 收尾一行：试了几次、成了没有、同因被压掉几条。 */
+        /** 收尾一行：试了几次、成了没有、同因被压掉几条，以及最后真正写进窗口的是哪一串。 */
         void summary(String brand, boolean renamed, String why) {
+            closeOut(brand, renamed ? "set" : "absent", why);
+        }
+
+        /**
+         * 进程要退出时补的最后一行。
+         *
+         * <p>为什么需要它：这条线程是守护线程，等主循环等到一半时整场退出，它就<b>静默消失</b>——
+         * 日志里只剩那行 {@code pending}，「到底设没设」没有答案，只能靠一张截图去猜。
+         * 有了这一行，日志自己就能回答，和截图无关。
+         */
+        void closing(String brand) {
+            closeOut(brand, appliedTitle == null ? "absent" : "set",
+                    appliedTitle == null ? (lastReason == null ? "窗口未出现" : lastReason) : null);
+        }
+
+        private void closeOut(String brand, String result, String why) {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            boolean renamed = "set".equals(result);
             out.println("UNIMUTE_TITLE summary brand=" + brand + " attempts=" + attempts
-                    + " result=" + (renamed ? "set" : "absent")
+                    + " result=" + result
                     + " suppressedSameReason=" + suppressed
                     + (renamed ? " via-loader=" + lastLoader + " via-name=" + lastClientName : "")
-                    + (why == null ? "" : " why=" + why));
+                    + " title=\"" + (appliedTitle == null ? "-" : appliedTitle) + "\""
+                    + (why == null ? "" : " reason=" + why));
         }
     }
 
@@ -230,6 +267,17 @@ public final class WindowTitle {
      */
     public static void watch(String brand, PrintStream out) {
         Thread gameThread = Thread.currentThread();
+        closingBrand = brand;
+        if (CLOSING_HOOK.compareAndSet(false, true)) {
+            // 守护线程会在进程退出时被直接收掉——那时它还没来得及打收尾行。
+            // 钩子让「设没设」这件事在任何一种退出路径上都有一行答案（已收尾过就是空操作）。
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                TitleReport live = CURRENT.get();
+                if (live != null) {
+                    live.closing(closingBrand);
+                }
+            }, "unimute-window-title-closing"));
+        }
         Thread thread = new Thread(() -> run(brand, out, gameThread), "unimute-window-title");
         thread.setDaemon(true);
         // 兜底：线程里逃出来的任何东西都必须在这里落地成一行证据，不许变成 `Exception in thread`。
@@ -279,6 +327,7 @@ public final class WindowTitle {
         gameThread = ownerThread;
         TitleReport report = new TitleReport(out);
         sink = report;
+        CURRENT.set(report);
         try {
             if (keepAsserting && !awaitMainLoop(out)) {
                 report.summary(brand, false, "游戏主循环始终没开始（已记缺席）");

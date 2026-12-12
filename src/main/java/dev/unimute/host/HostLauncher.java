@@ -264,6 +264,8 @@ public final class HostLauncher {
         // 报告来源在**装配之前**登记：任何一条拒绝路径都要能报告。放在注入与绑定之后是错的——
         // 第二次真启动就死在「报告来源没有登记」，那条拒绝把一次走到注入的启动判成了加载器缺陷。
         LoadReportHandle.startNewSession();
+        // 监听器失败的行跟着本次启动的输出走：派发机默认打标准输出，那是「宁可吵」，不是「接得上」。
+        EventDispatch.failureSink(out);
         ReportSource reportSource = new ReportSource(modJars);
         LoadReportHandle.publish(reportSource);
         // 看门狗先起：它要的是「从这一步之后每一步都留心跳」。游戏目录只从透传参数里取，
@@ -811,9 +813,12 @@ public final class HostLauncher {
                 }
                 // 组模式：放行的那几件与拒绝的那几行必须出现在**同一份报表**里，否则「部分拒绝」
                 // 在文件里只剩半边事实——被拒的制品缺席等于把拒绝藏起来。
-                List<LoadReport.Artifact> artifacts = new ArrayList<>(delivered.artifacts());
-                artifacts.addAll(LoadReportWriter.refused(partialRefusals, mods, modJars).artifacts());
-                return new LoadReport(artifacts);
+                //
+                // 但**同一件制品只许一行**：真机 A 组实测过把整批拒绝那一路的结果直接拼上来的后果——
+                // 那一路按「每一件都被拒」给所有 jar 各开一行，于是 solmaid 出现两次，
+                // LoadReport 的不变式抛 IllegalArgumentException，整份报表退回「每件一行 INTERNAL_DEFECT」。
+                // 已放行的制品把逐条拒绝并进同一行、记 GAP；没进运行期的才各占一行 REFUSED。
+                return LoadReportWriter.withPartialRefusals(delivered, partialRefusals);
             } catch (RuntimeException broken) {
                 // 最后一道：连逐件兜底都失效时，报表仍要出来（每件一行自证），加载不许因此停下。
                 return LoadReportWriter.reportDefect(broken, mods);
@@ -998,6 +1003,9 @@ public final class HostLauncher {
         for (String line : lines) {
             out.accept("abandoned " + line);
         }
+        // 监听器失败也要进这一屏：故障隔离之后它们是「这一轮谁没生效」的主要来源，
+        // 只写在逐行日志里，读摘要的人会以为本次一件都没坏。
+        out.accept(EventDispatch.failureSummaryLine());
         // 宿主门面那一栏：AT 成员定位不到、界面/启动画面建不起来、事件永不派发这些带码事实。
         // 它们不属于任何一件制品（是我们自己的装配面），所以不并进上面按制品分行的那一段。
         // 文本只有一个来源：{@link HostBridge.FacadeGap#line()}——即时那一行与这里印的是同一份。

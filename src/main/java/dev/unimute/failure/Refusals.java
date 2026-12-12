@@ -617,6 +617,66 @@ public final class Refusals {
     public static final String NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE = "NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE";
 
     /**
+     * 中央目录条目数超过本加载器的展开限额。
+     *
+     * <p><b>什么情况才算命中</b>：中央目录声明的条目数大于 MAX_ENTRY_COUNT（40000）。
+     *
+     * <p>归 {@code LOADER_DEFECT}：限额是本加载器设的，模组本身没有违反 JAR 规范。
+     * 与路径穿越（{@link #MOD_ARCHIVE_PATH_TRAVERSAL}，归 {@code MOD_DEFECT}）分属两种债：
+     * 那个是制品要往我们目录外写，这个是我们不收这么大的包——不许并成一个码。
+     * detail 必须给出实测条目数与限额值。
+     */
+    public static final String ARTIFACT_ENTRY_COUNT_EXCEEDED = "ARTIFACT_ENTRY_COUNT_EXCEEDED";
+
+    /**
+     * 单个条目解压后超过本加载器的展开限额。
+     *
+     * <p><b>什么情况才算命中</b>：任一非目录条目声明解压后大于 MAX_ENTRY_UNCOMPRESSED_BYTES（32 MiB）。
+     *
+     * <p>归 {@code LOADER_DEFECT}：限额是本加载器设的，模组本身没有违反 JAR 规范。
+     * 与路径穿越（{@link #MOD_ARCHIVE_PATH_TRAVERSAL}，归 {@code MOD_DEFECT}）分属两种债：
+     * 那个是制品要往我们目录外写，这个是我们不收这么大的包——不许并成一个码。
+     * detail 必须给出条目名、声明的解压字节数与限额值。
+     */
+    public static final String ARTIFACT_ENTRY_TOO_LARGE = "ARTIFACT_ENTRY_TOO_LARGE";
+
+    /**
+     * 整包声明解压总量超过本加载器的展开限额。
+     *
+     * <p><b>什么情况才算命中</b>：中央目录累计声明解压量大于 MAX_ARCHIVE_UNCOMPRESSED_BYTES（256 MiB）。
+     *
+     * <p>归 {@code LOADER_DEFECT}：限额是本加载器设的，模组本身没有违反 JAR 规范。
+     * 与路径穿越（{@link #MOD_ARCHIVE_PATH_TRAVERSAL}，归 {@code MOD_DEFECT}）分属两种债：
+     * 那个是制品要往我们目录外写，这个是我们不收这么大的包——不许并成一个码。
+     * detail 必须给出累计到第几个条目时的总量与限额值。
+     */
+    public static final String ARTIFACT_ARCHIVE_LIMIT_EXCEEDED = "ARTIFACT_ARCHIVE_LIMIT_EXCEEDED";
+
+    /**
+     * 条目压缩比超过本加载器的展开限额（压缩炸弹形态）。
+     *
+     * <p><b>什么情况才算命中</b>：解压后 ≥ 8 MiB 的条目，解压比大于 MAX_COMPRESSION_RATIO（200）。
+     *
+     * <p>归 {@code LOADER_DEFECT}：限额是本加载器设的，模组本身没有违反 JAR 规范。
+     * 与路径穿越（{@link #MOD_ARCHIVE_PATH_TRAVERSAL}，归 {@code MOD_DEFECT}）分属两种债：
+     * 那个是制品要往我们目录外写，这个是我们不收这么大的包——不许并成一个码。
+     * detail 必须给出条目名、解压与压缩字节数、生效的地板值。
+     */
+    public static final String ARTIFACT_COMPRESSION_RATIO_EXCEEDED = "ARTIFACT_COMPRESSION_RATIO_EXCEEDED";
+
+    /**
+     * 内嵌 jar 的展开层数超过本加载器的限额。
+     *
+     * <p><b>什么情况才算命中</b>：嵌套展开深度大于 MAX_NESTED_DEPTH（5 层）。
+     *
+     * <p>归 {@code LOADER_DEFECT}：限额是本加载器设的，模组本身没有违反 JAR 规范。
+     * 与路径穿越（{@link #MOD_ARCHIVE_PATH_TRAVERSAL}，归 {@code MOD_DEFECT}）分属两种债：
+     * 那个是制品要往我们目录外写，这个是我们不收这么大的包——不许并成一个码。
+     * detail 必须给出已展开到第几层、内嵌条目名与限额值。
+     */
+    public static final String ARTIFACT_NESTED_TOO_DEEP = "ARTIFACT_NESTED_TOO_DEEP";
+
+    /**
      * 本类里声明的全部拒绝码。
      *
      * <p>存在的理由是一处重复了两次的漂移：归因表的键必须「有声明处」，而那条判据原先由用例<b>手抄</b>一份
@@ -667,6 +727,11 @@ public final class Refusals {
             MIXIN_REQUIRE_COUNT_UNMET,
             ENTRYPOINT_NOT_REACHED,
             TARGET_VERSION_MISMATCH,
+            ARTIFACT_ENTRY_COUNT_EXCEEDED,
+            ARTIFACT_ENTRY_TOO_LARGE,
+            ARTIFACT_ARCHIVE_LIMIT_EXCEEDED,
+            ARTIFACT_COMPRESSION_RATIO_EXCEEDED,
+            ARTIFACT_NESTED_TOO_DEEP,
             MOD_METADATA_INVALID,
             MIXIN_CONFIG_INVALID,
             MIXIN_CONFIG_UNREADABLE,

@@ -73,10 +73,10 @@ public final class SourceJar {
      */
     public static final int COMPRESSION_RATIO_FLOOR_BYTES = 8 * 1024 * 1024;
 
-    public static final String CODE_ENTRY_COUNT_EXCEEDED = "ARTIFACT_ENTRY_COUNT_EXCEEDED";
-    public static final String CODE_ENTRY_TOO_LARGE = "ARTIFACT_ENTRY_TOO_LARGE";
-    public static final String CODE_ARCHIVE_LIMIT_EXCEEDED = "ARTIFACT_ARCHIVE_LIMIT_EXCEEDED";
-    public static final String CODE_COMPRESSION_RATIO_EXCEEDED = "ARTIFACT_COMPRESSION_RATIO_EXCEEDED";
+    public static final String CODE_ENTRY_COUNT_EXCEEDED = dev.unimute.failure.Refusals.ARTIFACT_ENTRY_COUNT_EXCEEDED;
+    public static final String CODE_ENTRY_TOO_LARGE = dev.unimute.failure.Refusals.ARTIFACT_ENTRY_TOO_LARGE;
+    public static final String CODE_ARCHIVE_LIMIT_EXCEEDED = dev.unimute.failure.Refusals.ARTIFACT_ARCHIVE_LIMIT_EXCEEDED;
+    public static final String CODE_COMPRESSION_RATIO_EXCEEDED = dev.unimute.failure.Refusals.ARTIFACT_COMPRESSION_RATIO_EXCEEDED;
     public static final String CODE_ENTRY_PATH_ESCAPES = "ARTIFACT_ENTRY_PATH_ESCAPES";
 
     /**
@@ -93,7 +93,7 @@ public final class SourceJar {
     public static final String CODE_ARTIFACT_UNREADABLE = dev.unimute.failure.Refusals.MOD_ARCHIVE_UNREADABLE;
 
     /** 嵌套 jar 展开深度超限：同样是本加载器的策略上限，归 LOADER_DEFECT。 */
-    public static final String CODE_NESTED_TOO_DEEP = "ARTIFACT_NESTED_TOO_DEEP";
+    public static final String CODE_NESTED_TOO_DEEP = dev.unimute.failure.Refusals.ARTIFACT_NESTED_TOO_DEEP;
 
     /**
      * 嵌套 jar 的展开深度上限（外层制品本身的条目算第 0 层，直接子 jar 算第 1 层）。

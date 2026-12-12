@@ -1033,6 +1033,32 @@ public final class CodeLabels {
                 "只保留一个 public 无参构造器；实测的构造器清单见证据段。",
                 "CLS-006"));
 
+        register(map, new Label(
+                Refusals.ARTIFACT_ENTRY_COUNT_EXCEEDED, Owner.LOADER_DEFECT,
+                "这个模组包里的文件数量超出了本加载器的展开限额，我们按限额拒绝了它；这是限额设的，不是模组坏了。",
+                "模组作者无需改动；把这次报告交给我们——限额是本加载器设的，需要时可以调大。",
+                "CLS-006"));
+        register(map, new Label(
+                Refusals.ARTIFACT_ENTRY_TOO_LARGE, Owner.LOADER_DEFECT,
+                "这个模组包里有单个文件超出本加载器的展开限额，我们按限额拒绝了它；这是限额设的，不是模组坏了。",
+                "模组作者无需改动；把这次报告交给我们——限额是本加载器设的，需要时可以调大。",
+                "CLS-006"));
+        register(map, new Label(
+                Refusals.ARTIFACT_ARCHIVE_LIMIT_EXCEEDED, Owner.LOADER_DEFECT,
+                "这个模组包解压后的总量超出本加载器的展开限额，我们按限额拒绝了它；这是限额设的，不是模组坏了。",
+                "模组作者无需改动；把这次报告交给我们——限额是本加载器设的，需要时可以调大。",
+                "CLS-006"));
+        register(map, new Label(
+                Refusals.ARTIFACT_COMPRESSION_RATIO_EXCEEDED, Owner.LOADER_DEFECT,
+                "这个模组包里有文件压缩得过狠、解压后会膨胀很多，超出本加载器的限额，我们拒绝了它；这不是模组坏了。",
+                "模组作者无需改动；把这次报告交给我们——限额是本加载器设的，压缩炸弹形态本来就该拦。",
+                "CLS-006"));
+        register(map, new Label(
+                Refusals.ARTIFACT_NESTED_TOO_DEEP, Owner.LOADER_DEFECT,
+                "这个模组包的内嵌分层超出了本加载器的展开限额，我们按限额停下了；这是限额设的，不是模组坏了。",
+                "模组作者无需改动；把这次报告交给我们——层数限额是本加载器设的，需要时可以调大。",
+                "CLS-006"));
+
         return Collections.unmodifiableMap(map);
     }
 

@@ -67,7 +67,7 @@ public final class AliasAudit {
         String parentId = parent.path("id").asText("");
         if (inheritsFrom.isEmpty()) {
             throw BootRefusal.refuse(BootCode.LAUNCHER_ALIAS_INCOMPLETE,
-                    "别名 json 没有 inheritsFrom；不写继承链，启动器只会看到我们这一层，原版的库和参数一条都不会来");
+                    "别名 json 没有 inheritsFrom；不写继承链，启动器只会看到加载器这一层，原版的库和参数一条都不会来");
         }
         if (!parentId.isEmpty() && !parentId.equals(inheritsFrom)) {
             throw BootRefusal.refuse(BootCode.LAUNCHER_ALIAS_INCOMPLETE,
@@ -78,7 +78,7 @@ public final class AliasAudit {
                 parent, alias, parentJar, librariesRoots, VersionMerge.Os.of(LaunchTarget.current()));
         List<String> gaps = new ArrayList<>();
         if (!VersionMerge.entryIsOurs(resolved.mainClass())) {
-            gaps.add("mainClass 不是我们的入口: " + resolved.mainClass());
+            gaps.add("mainClass 不是加载器的入口: " + resolved.mainClass());
         }
         if (!VersionMerge.carriesBootstrapMain(resolved.jvmArguments())) {
             gaps.add("JVM 参数里没有 -D" + dev.unimute.boot.UnimuteEntry.BOOTSTRAP_MAIN_PROPERTY

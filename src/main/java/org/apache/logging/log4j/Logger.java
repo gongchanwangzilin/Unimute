@@ -75,6 +75,41 @@ public interface Logger {
     /** 写一行日志并附上异常。 */
     void log(Level level, String message, Throwable throwable);
 
+    /**
+     * 定长形参族（{@code p0} … {@code p9}，上游 2.19.0 的十个重载）。
+     *
+     * <p><b>为什么必须有</b>：模组字节码里 {@code logger.log(Level.WARN, "…", a, b)} 编译出来是
+     * {@code invokeinterface log(Level,String,Object,Object)}——**定长那条**，不是 varargs 那条。
+     * 少一条就是运行期的 {@code NoSuchMethodError}，而那句报错读起来像模组写错了。
+     *
+     * <p>语义与 {@link #log(Level, String, Object...)} 完全一致（同一套 {@code {}} 替换、同一条
+     * 「末位是异常就当异常」）：两族落到同一个写出点，不各写一份。上游另有带 {@code Marker} 的定长族，
+     * 那一族还没有（我们没有 marker 体系），属具名缺口。
+     */
+    void log(Level level, String message, Object p0);
+
+    void log(Level level, String message, Object p0, Object p1);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2, Object p3);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2, Object p3, Object p4);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2, Object p3, Object p4, Object p5);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2, Object p3, Object p4, Object p5,
+            Object p6);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2, Object p3, Object p4, Object p5,
+            Object p6, Object p7);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2, Object p3, Object p4, Object p5,
+            Object p6, Object p7, Object p8);
+
+    void log(Level level, String message, Object p0, Object p1, Object p2, Object p3, Object p4, Object p5,
+            Object p6, Object p7, Object p8, Object p9);
+
     /** 写一行日志；{@code message} 取 {@code String.valueOf}。 */
     void log(Level level, Object message);
 
@@ -384,6 +419,197 @@ public interface Logger {
     }
     default void fatal(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
         log(Level.FATAL, message, new Object[] {arg1, arg2, arg3, arg4});
+    }
+
+
+    // ---- 定长形参 5..10 参：上游同族，擦除后每条都是独立成员 ----
+    //
+    // 依据上游 log4j-api 2.19.0 的 {@code javap -p -s org.apache.logging.log4j.Logger}：六个级别各有
+    // {@code (String, Object …)} 的 0..10 参共 11 条。0..4 参在上；本节补 5..10，整族到此与上游同形。
+    // 不是「上游有就补」：语料普查里 5 参及以上已经出现真实引用（{@code error} 5 参 2 件、
+    // {@code warn} 5 参 3 件、{@code info} 5 参 1 件、6/7 参各 1~2 件），而可变参那条的擦除描述符是
+    // {@code (Ljava/lang/String;[Ljava/lang/Object;)V}——缺一条就是一处 {@code NoSuchMethodError}。
+    default void trace(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5) {
+        log(Level.TRACE, message, new Object[] {arg1, arg2, arg3, arg4, arg5});
+    }
+    default void trace(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6) {
+        log(Level.TRACE, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6});
+    }
+    default void trace(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7) {
+        log(Level.TRACE, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7});
+    }
+    default void trace(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8) {
+        log(Level.TRACE, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8});
+    }
+    default void trace(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8, final Object arg9) {
+        log(Level.TRACE, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9});
+    }
+    default void trace(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8, final Object arg9, final Object arg10) {
+        log(Level.TRACE, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10});
+    }
+    default void debug(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5) {
+        log(Level.DEBUG, message, new Object[] {arg1, arg2, arg3, arg4, arg5});
+    }
+    default void debug(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6) {
+        log(Level.DEBUG, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6});
+    }
+    default void debug(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7) {
+        log(Level.DEBUG, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7});
+    }
+    default void debug(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8) {
+        log(Level.DEBUG, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8});
+    }
+    default void debug(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8, final Object arg9) {
+        log(Level.DEBUG, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9});
+    }
+    default void debug(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8, final Object arg9, final Object arg10) {
+        log(Level.DEBUG, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10});
+    }
+    default void info(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5) {
+        log(Level.INFO, message, new Object[] {arg1, arg2, arg3, arg4, arg5});
+    }
+    default void info(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6) {
+        log(Level.INFO, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6});
+    }
+    default void info(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7) {
+        log(Level.INFO, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7});
+    }
+    default void info(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8) {
+        log(Level.INFO, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8});
+    }
+    default void info(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8, final Object arg9) {
+        log(Level.INFO, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9});
+    }
+    default void info(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8, final Object arg9, final Object arg10) {
+        log(Level.INFO, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10});
+    }
+    default void warn(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5) {
+        log(Level.WARN, message, new Object[] {arg1, arg2, arg3, arg4, arg5});
+    }
+    default void warn(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6) {
+        log(Level.WARN, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6});
+    }
+    default void warn(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7) {
+        log(Level.WARN, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7});
+    }
+    default void warn(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8) {
+        log(Level.WARN, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8});
+    }
+    default void warn(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8, final Object arg9) {
+        log(Level.WARN, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9});
+    }
+    default void warn(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8, final Object arg9, final Object arg10) {
+        log(Level.WARN, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10});
+    }
+    default void error(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5) {
+        log(Level.ERROR, message, new Object[] {arg1, arg2, arg3, arg4, arg5});
+    }
+    default void error(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6) {
+        log(Level.ERROR, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6});
+    }
+    default void error(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7) {
+        log(Level.ERROR, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7});
+    }
+    default void error(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8) {
+        log(Level.ERROR, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8});
+    }
+    default void error(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8, final Object arg9) {
+        log(Level.ERROR, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9});
+    }
+    default void error(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8, final Object arg9, final Object arg10) {
+        log(Level.ERROR, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10});
+    }
+    default void fatal(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5) {
+        log(Level.FATAL, message, new Object[] {arg1, arg2, arg3, arg4, arg5});
+    }
+    default void fatal(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6) {
+        log(Level.FATAL, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6});
+    }
+    default void fatal(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7) {
+        log(Level.FATAL, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7});
+    }
+    default void fatal(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8) {
+        log(Level.FATAL, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8});
+    }
+    default void fatal(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8, final Object arg9) {
+        log(Level.FATAL, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9});
+    }
+    default void fatal(final String message, final Object arg1, final Object arg2, final Object arg3, final Object arg4, final Object arg5, final Object arg6, final Object arg7, final Object arg8, final Object arg9, final Object arg10) {
+        log(Level.FATAL, message, new Object[] {arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10});
+    }
+
+    // ---- 上游其余的直通形：{@code catching}/{@code throwing}、{@code log(Level, String, …)}、{@code CharSequence} ----
+    //
+    // {@code catching}/{@code throwing} 的语义照上游 {@code AbstractLogger}：前者把异常按 ERROR（或指定级别）写出去，
+    // 后者写完照样把异常返回，好让模组写成 {@code throw LOGGER.throwing(e)}。上游把 message 传 null、异常单独挂；
+    // 我们的后端在一行里有标题才留得住现场，所以用 {@code throwable.toString()} 当标题、异常照旧挂上去——栈不丢。
+
+    default void catching(final Throwable throwable) {
+        catching(Level.ERROR, throwable);
+    }
+
+    default void catching(final Level level, final Throwable throwable) {
+        log(level, throwable.toString(), throwable);
+    }
+
+    default <T extends Throwable> T throwing(final Level level, final T throwable) {
+        log(level, throwable.toString(), throwable);
+        return throwable;
+    }
+
+    // ---- 明确「不声明」的一族：{@code log(Level, String, Object …)} 的定长重载 ----
+    //
+    // 上游有 {@code log(Level, String, Object p0)} 这类定长重载（普查里 jei 各引用 1 处），我们**不声明**，
+    // 理由不是「做不了」，而是声明了会静默改掉本接口里所有定长族的绑定：
+    // {@code Object[]} 也是一个 {@code Object}，于是本文件里每一处 {@code log(level, message, new Object[]{…})}
+    // 都会在编译期改绑到那条单参重载——参数被打包成「一个参数」，占位符替换从此静默失效
+    // （打印出来的是 {@code [Ljava.lang.Object;@1b6}），而日志本身照常写出、不报错。
+    // 要让两族并存，得先把本接口的 {@code log(Level, String, Object...)} 拆成内部不含歧义的形态，
+    // 那是接口整体重构（上游根本没有 {@code log(Level, String, Object...)} 这一条，是我们早先的简化）。
+    // 在此之前，jei 的那两处 {@code log(Level, String, Object…)} 记作**已知缺口**，见 PR 说明。
+
+    /** 上游 {@code CharSequence} 族的两条（{@code info((CharSequence) sb)} 在语料里真被调用过）。 */
+    default void trace(final CharSequence message) {
+        log(Level.TRACE, String.valueOf(message));
+    }
+
+    default void trace(final CharSequence message, final Throwable throwable) {
+        log(Level.TRACE, String.valueOf(message), throwable);
+    }
+    default void debug(final CharSequence message) {
+        log(Level.DEBUG, String.valueOf(message));
+    }
+
+    default void debug(final CharSequence message, final Throwable throwable) {
+        log(Level.DEBUG, String.valueOf(message), throwable);
+    }
+    default void info(final CharSequence message) {
+        log(Level.INFO, String.valueOf(message));
+    }
+
+    default void info(final CharSequence message, final Throwable throwable) {
+        log(Level.INFO, String.valueOf(message), throwable);
+    }
+    default void warn(final CharSequence message) {
+        log(Level.WARN, String.valueOf(message));
+    }
+
+    default void warn(final CharSequence message, final Throwable throwable) {
+        log(Level.WARN, String.valueOf(message), throwable);
+    }
+    default void error(final CharSequence message) {
+        log(Level.ERROR, String.valueOf(message));
+    }
+
+    default void error(final CharSequence message, final Throwable throwable) {
+        log(Level.ERROR, String.valueOf(message), throwable);
+    }
+    default void fatal(final CharSequence message) {
+        log(Level.FATAL, String.valueOf(message));
+    }
+
+    default void fatal(final CharSequence message, final Throwable throwable) {
+        log(Level.FATAL, String.valueOf(message), throwable);
     }
 
 

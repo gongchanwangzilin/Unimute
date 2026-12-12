@@ -90,6 +90,44 @@ public final class MemberNamespacePlan {
      * @param additions        全部新增成员事实；同一 key 有多条即候选冲突
      * @param gameDir          游戏目录（存盘根）；为 {@code null} 表示不落盘
      */
+    /**
+     * 一条渲染档风险：哪个落点、涉及哪几个单元、三查各自「我们看不到什么」。
+     *
+     * <p><b>它是第三栏，不是缺口</b>：不进 {@code gaps=} 计数、不进 {@code DEBT} 汇总、不改变任何判决。
+     * 渲染档只说「我们的证据只能到静态」，把它算成缺口会让 sodium/iris 这类制品永远不可能通过；
+     * 而它也确实不是「我们没做到」——静态判据已经是这一层能拿到的全部证据。
+     */
+    public record RenderRisk(MemberKey key, List<String> units, List<String> queries) {
+        public RenderRisk {
+            units = List.copyOf(units);
+            queries = List.copyOf(queries);
+        }
+    }
+
+    /**
+     * 渲染档风险行：只对「渲染包里的 owner 且真的有多方争用」的落点产行。
+     *
+     * <p>单独成方法而不是塞进 {@link Decision}：它与改名/拒绝是两条轴，混进同一个 record 迟早有人拿它去
+     * 影响判决（那一格的口径见类注释与 {@code docs/known-gaps.md}）。
+     */
+    public static List<RenderRisk> renderRisks(List<MemberAddition> additions) {
+        Map<MemberKey, List<MemberAddition>> byKey = group(additions);
+        List<RenderRisk> risks = new ArrayList<>();
+        byKey.forEach((key, same) -> {
+            if (!RenderTargets.isRenderTarget(key.owner()) || same.size() < 2) {
+                return;
+            }
+            List<String> units = new ArrayList<>();
+            for (MemberAddition addition : same) {
+                units.add(addition.unitId());
+            }
+            java.util.Collections.sort(units);
+            risks.add(new RenderRisk(key, units, RenderTargets.falseNegatives()));
+        });
+        risks.sort(java.util.Comparator.comparing(risk -> risk.key().slot()));
+        return List.copyOf(risks);
+    }
+
     public static Decision decide(String rulesFingerprint, List<MemberAddition> additions, Path gameDir) {
         if (rulesFingerprint == null || rulesFingerprint.isBlank()) {
             throw new IllegalArgumentException("rulesFingerprint 不得为空：规则变了却沿用旧裁定是错的");

@@ -237,6 +237,7 @@
     {"code": "LEVEL_SUMMARY_LIFECYCLE_UNIMPLEMENTED", "kind": "crash", "zh_hint": "LevelSettings#getLifecycle 是补丁成员，未承载", "detail": "加载器侧能力缺口（加载器没做到，模组继续跑）"},
     {"code": "LISTENER_FAILED", "kind": "crash", "zh_hint": "EventDispatch 隔离的监听器失败（注释自称已登记，实际没有）", "detail": "加载器侧能力缺口（加载器没做到，模组继续跑）"},
     {"code": "LOADER_FAMILY_AMBIGUOUS", "kind": "gap", "category": "LOADER_DEBT", "clause": "CLS-001", "zh_hint": "这件模组会自己去探 NeoForge 有没有，而 1.20.1 上加载器分不出它装的是 Forge 还是 NeoForge；游戏可以继续，它按 Forge 那条路走。"},
+    {"code": "LOADER_OUT_OF_MEMORY", "kind": "refusal", "category": "LOADER_DEFECT", "clause": "CLS-006", "zh_hint": "装载时内存不够用，这次装载停了；这不是模组坏了，是给加载器的堆太小。"},
     {"code": "LOADER_SELF_CLASS_UNREACHABLE", "kind": "crash", "zh_hint": "加载器自己的类在两次解析之间从类路径消失", "detail": "环境（构建目录被重建：不归模组，也不归加载器的代码缺陷）"},
     {"code": "LOAD_REPORT_NOTHING_ASSEMBLED", "kind": "crash", "zh_hint": "报告在装配完成前被取走，本次一件制品都没装配出来", "detail": "加载器侧记账（真实原因由触发它的那个码说明）"},
     {"code": "MAPPINGS_UNREADABLE", "kind": "refusal", "category": "LOADER_DEFECT", "clause": "CLS-004", "zh_hint": "命令行指定的映射表读不到，这次没有启动；这不是模组的问题，是这次安装里的映射素材不齐或指错了位置。"},

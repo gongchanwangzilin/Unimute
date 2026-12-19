@@ -80,6 +80,22 @@ public final class LoaderMain {
     public static final int EXIT_USAGE = 2;
     public static final int EXIT_ERROR = 3;
 
+    /**
+     * 装载 1.20.1 客户端索引 + 转换一件模组所需的最小堆（MiB）。
+     *
+     * <p><b>实测得出的数字，不是拍的</b>：本机（16 GB、JDK 21）用真实 host jar
+     * {@code 1.20.1-47.4.28.jar} + {@code meta/libraries} 下 98 个库 + Jade 做二分：
+     * {@code -Xmx320m/384m/448m} 全部 {@code OutOfMemoryError: Java heap space}，
+     * {@code -Xmx512m} 起 PASS。它是「我们自己的容量需求」，所以在人话里给出，玩家照着调就行。
+     */
+    private static final long MINIMUM_HEAP_MIB = 512;
+
+    /**
+     * OOM 之后还要打印一行可读的理由，而那时堆是真的满了：预留一小块，进 {@link #refuseOutOfMemory}
+     * 第一件事就是把它放掉。
+     */
+    private static byte[] heapReserve = new byte[1 << 20];
+
     private static final String USAGE = """
             用法: java -cp <classpath> dev.unimute.host.LoaderMain [--run] [--mappings <tiny>] [--dump-unmapped [<path>]]
                    <hostJar> [<modJar>...]
@@ -168,6 +184,8 @@ public final class LoaderMain {
         } catch (dev.unimute.preflight.host.MappingProfile.MissingProfile missing) {
             // 目标版本没有档案：装配点不会退回默认版本（那等于「猜一份」），在这里落成带码拒绝。
             return refuseMappingProfile(missing, out);
+        } catch (OutOfMemoryError exhausted) {
+            return refuseOutOfMemory(exhausted, out);
         } catch (IOException | RuntimeException failure) {
             return refuseUncaught(failure, artifactNamesOf(args), err);
         } catch (LinkageError failure) {
@@ -205,6 +223,39 @@ public final class LoaderMain {
         BadArgument(String problem) {
             super(problem);
         }
+    }
+
+    /**
+     * 装载期间堆不够：<b>容量不足有自己的码与人话</b>，不许贴成「加载器自身崩溃」。
+     *
+     * <p>低配机 + 启动器默认小堆是真实玩家形态（健壮性场景 {@code env-heap-64m} / {@code env-heap-16m}）：
+     * 此前抛到 {@link #refuseUncaught} 的打法把责任揽到加载器身上，玩家看到「[INTERNAL_DEFECT] 加载器自身崩溃」，
+     * 而他实际要做的是把 {@code -Xmx} 调大。这里给两个数字：本机实测需要约多少（{@link #MINIMUM_HEAP_MIB}），
+     * 以及当前堆上限是多少（{@code Runtime.maxMemory()}，是 JVM 真给的值，不是我们以为的值）。
+     *
+     * <p>退出码用 {@value #EXIT_REFUSED} 而不是 {@value #EXIT_ERROR}：这是一条**带码的判决**（我方债，
+     * 完全没有任何可造的计划），不是一个没有身份的内部故障。码归 {@code LOADER_DEFECT}——同一件模组
+     * 在足够大的堆下能过，说明缺的是我们的容量，不是制品坏了。
+     */
+    private static int refuseOutOfMemory(OutOfMemoryError exhausted, PrintStream out) {
+        heapReserve = null;
+        long limitMib = Runtime.getRuntime().maxMemory() / (1024L * 1024L);
+        LoadRefusal refusal = Refusals.refuse(new dev.unimute.failure.FailureClassifier.Draft(
+                Refusals.LOADER_OUT_OF_MEMORY,
+                "java-heap",
+                "CLS-006",
+                "内存不足：本次装载需要约 " + MINIMUM_HEAP_MIB + " MiB（本机实测：1.20.1 客户端索引 + 库 + 一件模组在 "
+                        + "-Xmx448m 仍 OutOfMemoryError、-Xmx512m 通过），当前堆上限 " + limitMib
+                        + " MiB；请把 -Xmx 调到 ≥ " + MINIMUM_HEAP_MIB + "m"
+                        + "（原始异常: " + exhausted.getMessage() + "）",
+                new Attribution.LoaderInternal(
+                        "loader-heap", "装载 1.20.1 客户端索引与转换所需的最小堆", true)));
+        out.println("REFUSED");
+        out.println("refusal " + refusal);
+        RefusalTally tally = RefusalTally.of(List.of(refusal));
+        out.println("tally LOADER_DEFECT=" + tally.byBucket().get(RefusalTally.Bucket.LOADER_DEFECT)
+                + " total=" + tally.total());
+        return EXIT_REFUSED;
     }
 
     /**

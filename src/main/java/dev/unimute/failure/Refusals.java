@@ -683,6 +683,19 @@ public final class Refusals {
     public static final String ARTIFACT_COMPRESSION_RATIO_EXCEEDED = "ARTIFACT_COMPRESSION_RATIO_EXCEEDED";
 
     /**
+     * 装载过程中堆内存不够用（{@code OutOfMemoryError}）。
+     *
+     * <p><b>什么情况才算命中</b>：进程在装载（含建宿主索引）过程中抛 {@code OutOfMemoryError: Java heap space}。
+     *
+     * <p><b>归 {@code LOADER_DEFECT}，不许归模组</b>：它是本加载器对内存的需求与当前堆上限不匹配，
+     * 不是制品违反任何规范——同一件模组在 {@code -Xmx512m} 下能过（实测，见下），在 {@code -Xmx64m} 下过不去。
+     * 此前这一形态被贴成 {@code [INTERNAL_DEFECT]}「加载器自身崩溃」（健壮性场景 {@code env-heap-64m} /
+     * {@code env-heap-16m}），玩家读到的是加载器坏了，实际要做的是把 {@code -Xmx} 调大。
+     * detail 必须给出「本次需要约 X」与「当前堆上限 Y」两个数字，数字来源要能说出来。
+     */
+    public static final String LOADER_OUT_OF_MEMORY = "LOADER_OUT_OF_MEMORY";
+
+    /**
      * 内嵌 jar 的展开层数超过本加载器的限额。
      *
      * <p><b>什么情况才算命中</b>：嵌套展开深度大于 MAX_NESTED_DEPTH（5 层）。
@@ -1018,6 +1031,7 @@ public final class Refusals {
             ENTRYPOINT_NOT_REACHED,
             TARGET_VERSION_MISMATCH,
             ARTIFACT_ENTRY_COUNT_EXCEEDED,
+            LOADER_OUT_OF_MEMORY,
             ARTIFACT_ENTRY_TOO_LARGE,
             ARTIFACT_ARCHIVE_LIMIT_EXCEEDED,
             ARTIFACT_COMPRESSION_RATIO_EXCEEDED,

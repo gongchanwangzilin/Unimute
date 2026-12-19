@@ -1167,6 +1167,12 @@ public final class CodeLabels {
                 "模组作者无需改动；把这次报告交给加载器开发者——限额是加载器设的，需要时可以调大。",
                 "CLS-006"));
         register(map, new Label(
+                Refusals.LOADER_OUT_OF_MEMORY, Owner.LOADER_DEFECT,
+                "装载时内存不够用，这次装载停了；这不是模组坏了，是给加载器的堆太小。",
+                "把 -Xmx 调大（本次需要约 512m 起），或在启动器里给这个实例更多内存；"
+                        + "同一件模组在足够大的堆下能正常装载。",
+                "CLS-006"));
+        register(map, new Label(
                 Refusals.ARTIFACT_ENTRY_TOO_LARGE, Owner.LOADER_DEFECT,
                 "这个模组包里有单个文件超出加载器的展开限额，加载器按限额拒绝了它；限额是加载器设的，不是模组坏了。",
                 "模组作者无需改动；把这次报告交给加载器开发者——限额是加载器设的，需要时可以调大。",
